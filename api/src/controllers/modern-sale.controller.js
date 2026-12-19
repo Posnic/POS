@@ -4,6 +4,7 @@ const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const sales = require('./sales.controller');
 const LoyaltyService = require('../services/loyalty.service');
+const { walletOffer } = require('../services/wallet-checkout');
 const { quotePoints } = require('../services/loyalty-checkout');
 const service = require('../services/sale.service');
 const { defaultChargeTax } = require('../services/sale-charges');
@@ -204,7 +205,7 @@ async function total(req, res, next) {
     const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
     const buyer = customer_id && await db.collection('customers').findOne(
       { _id: new ObjectId(customer_id), license, branch_id: branch, is_deleted: { $ne: true } },
-      { projection: canRead ? { 'loyalty.points': 1 } : { _id: 1 } }
+      { projection: canRead ? { 'loyalty.points': 1, balance: 1, partial_balance: 1 } : { _id: 1 } }
     );
     if (customer_id && !buyer)
       return res.status(422).json({ message: 'Choose a customer from this branch.' });
@@ -305,8 +306,11 @@ async function total(req, res, next) {
           sales_total: header.salesTotalForDoc,
         })
       : undefined;
+    const wallet = canRead && !result.data.tip?.collect &&
+      walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
     return res.json({
       subtotal,
+      ...(wallet ? { wallet } : {}),
       ...(rules?.enabled ? { loyalty: {
         balance,
         ...(requested !== undefined ? { used: header.loyaltyRedeemPoints, discount: header.loyaltyRedeemValue } : {}),

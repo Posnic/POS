@@ -110,6 +110,9 @@ test('coupon use stays with the issuer and the sale remains branch scoped', () =
 test('only the issuing API can own a pending loyalty checkout', () => {
   assert.strictEqual(decisions.synced.sales, 'branch');
   assert.strictEqual(decisions.synced.customers, 'branch');
+  assert.ok(decisions.local_only.wallet_checkouts);
+  assert.ok(!decisions.synced.wallet_checkouts);
+  assert.ok(!decisions.undecided.wallet_checkouts);
   assert.ok(decisions.local_only.loyalty_checkouts);
   assert.ok(!decisions.synced.loyalty_checkouts);
   assert.ok(!decisions.undecided.loyalty_checkouts);

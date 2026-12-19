@@ -218,6 +218,7 @@ const processSale = async (
   const decisionContext = context;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let wallet;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -288,6 +289,9 @@ const processSale = async (
     }
 
     const savedAnswer = async (saleId, saleNumber, duplicate = false) => {
+      const walletBalance = id === '' && [true, 'true'].includes(data.wallet_check)
+        ? await require('./wallet-checkout').finishWallet(await BaseModel.getDb(), context, saleId)
+        : undefined;
       if (data.create_customer_on_save === true)
         await require('./sale-customer').finish(
           await BaseModel.getDb(),
@@ -307,7 +311,7 @@ const processSale = async (
           waring: 'success',
           name: (data.customer_name || '').trim(),
           phone: (data.customer_phone || '').trim(),
-          customer_balance: duplicate ? 0 : customer ? customer.balance || 0 : 0,
+          customer_balance: walletBalance ?? (duplicate ? 0 : customer ? customer.balance || 0 : 0),
           country_sort: context.branchSettings?.sortname || 'in',
           ...(duplicate ? { duplicate: true } : {}),
         },
@@ -1721,6 +1725,18 @@ const processSale = async (
       }
     }
 
+    // Lock the reviewed customer funds before acquiring stock.
+    if (id === '' && [true, 'true'].includes(data.wallet_check)) {
+      if (extensionStock || process !== 'Add')
+        return { status: false, message: 'Review wallet payment on a new sale.' };
+      wallet = require('./wallet-checkout').walletCheckout(await BaseModel.getDb(), context, data);
+      const message = await wallet.reserve(finalSaleData, effectiveDue);
+      if (message) return {
+        status: false, message,
+        data: typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey } : null,
+      };
+    }
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
@@ -1827,6 +1843,7 @@ const processSale = async (
           billTotal: finalSaleData.sales_total,
           discount: finalSaleData.coupon_discount_value,
         });
+        await wallet?.bind(finalSaleData);
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
@@ -1835,6 +1852,7 @@ const processSale = async (
         for (const reservation of stockReservations.values()) {
           await itemRepository.updateStock(reservation.itemId, reservation.quantity);
         }
+        await wallet?.insertFailed(error, finalSaleData._id);
         await redemption?.insertFailed(error);
         await couponReservation?.insertFailed(error);
         if (submissionDb && error.code === 11000) {
@@ -2129,7 +2147,7 @@ const processSale = async (
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
     // Create/Update transaction collection record for partial payment customers
-    if (partialCheck && String(partialCheck) === 'true') {
+    if (!wallet && partialCheck && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
       const transactionCollection = db.collection('transaction');
 
@@ -2145,47 +2163,10 @@ const processSale = async (
 
       if (id === '') {
         // ADD: Insert new transaction record (PHP lines 822-876)
-        let transactionInsertData = {};
-        const walletCheck = data.wallet_check === 'true' || data.wallet_check === true;
-        const customerCurrentBalance = parseFloat(data.customer_current_balance || 0);
-
-        if (walletCheck && customerCurrentBalance >= finalSaleTotAmount) {
-          // Customer wallet covers full sale amount
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: finalSaleTotAmount,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale wallet',
-          };
-
-          // Update sale wallet_amount
-          await salesRepository.updateWalletAmount(saleId, finalSaleTotAmount);
-        } else if (walletCheck && customerCurrentBalance < finalSaleTotAmount) {
-          // Customer wallet partially covers sale amount
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: customerCurrentBalance,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale',
-          };
-
-          // Update sale wallet_amount
-          await salesRepository.updateWalletAmount(saleId, customerCurrentBalance);
-        } else {
-          // No wallet usage
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: 0.0,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale',
-          };
-        }
+        const transactionInsertData = {
+          sale_id: saleId, amount: 0.0, type: 'out', pending: finalSaleTotAmount - partialBalance,
+          sale_total: finalSaleTotAmount, description: 'Add sale',
+        };
 
         const transactionCollectionData = { ...commonTransactionData, ...transactionInsertData };
         await transactionCollection.insertOne(transactionCollectionData);
@@ -2323,6 +2304,7 @@ const processSale = async (
         : {}),
     };
   } finally {
+    await wallet?.release();
     if (finishCapacityEdit) {
       try {
         await finishCapacityEdit();

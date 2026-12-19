@@ -526,6 +526,16 @@ class SalesController extends BaseController {
 
   async duplicateBillingData(req, sale) {
     const data = duplicateSaleData(sale);
+    if (sale.wallet_amount > 0) {
+      const { branchId } = this.buildLoyaltyCtx(req);
+      if (branchId && BaseModel.license && String(sale.license) === String(BaseModel.license) &&
+          String(sale.branch_id) === String(branchId)) {
+        const balance = await require('../services/wallet-checkout').finishWallet(
+          await BaseModel.getDb(), { branchId, licenseId: BaseModel.license }, sale._id
+        );
+        if (balance !== undefined) data.customer_balance = balance;
+      }
+    }
     if (!(sale.loyalty_redeem_points > 0)) return data;
     try {
       const ctx = this.buildLoyaltyCtx(req);

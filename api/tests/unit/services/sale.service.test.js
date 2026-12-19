@@ -2405,7 +2405,7 @@ describe('SalesService', () => {
       expect(BaseModel.getDb).toHaveBeenCalled();
     });
 
-    test('uses wallet when wallet_check=true and balance covers full amount', async () => {
+    test('a supplied wallet balance alone cannot authorize an unreviewed debit', async () => {
       const data = makeSaleData({
         partial_check: 'true',
         partial_balance: '200',
@@ -2414,8 +2414,9 @@ describe('SalesService', () => {
         customer_current_balance: '300',
       });
       const result = await salesService.processSale(data, '', 'Add', makeContext());
-      expect(result.status).toBe(true);
-      expect(salesRepository.updateWalletAmount).toHaveBeenCalled();
+      expect(result.status).toBe(false);
+      expect(salesRepository.updateWalletAmount).not.toHaveBeenCalled();
+      expect(salesRepository.createSaleUnique).not.toHaveBeenCalled();
     });
   });
 

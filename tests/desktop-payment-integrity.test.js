@@ -16,6 +16,10 @@ function setup(status = 'Unpaid', payments = { Upi: 250 }) {
   win.PosnicPro = { authority: require('./helpers/ui-authority'), local: { get: () => 'Rs.' }, configPaymentType: [{ payment_value: 'Upi' }], alert: (_type, message) => { win.lastError = message; }, sales: {
     extraDiscount: { sale_new_tot: 262.5 }, EditRecentSaleParams: { sales_total: 262.5, payment_status: status, multi_payment: payments }, paymentOnlyMode: true
   } };
+  const walletStart = source.indexOf('PosnicPro.sales.walletDebit = function');
+  const walletEnd = source.indexOf('PosnicPro.sales.walletReview = function', walletStart);
+  assert.ok(walletStart >= 0 && walletEnd > walletStart);
+  win.eval(source.slice(walletStart, walletEnd));
   for (const name of ['sub', 'paymentMethodEnabled', 'showPaymentMode', 'showMultiPaymentMode', 'getPaymentObject', 'payableCap', 'initPaymentValidation', 'openTenderModel']) {
     const start = source.indexOf('    ' + name + ': function');
     const end = source.indexOf('\n    },', start);
@@ -478,5 +482,20 @@ test('disabled Cash and UPI are absent from single and split tender choices', ()
   assert.equal($('#cash_input').length,0);
   assert.equal($('#upi_input').length,0);
   assert.equal($('#card_input').length,1);
+  dom.window.close();
+});
+
+test('wallet plus one tender covers the bill even after changing the selected method', () => {
+  const { dom, $, sales } = setup('Paid', { Cash: 262.5 });
+  sales.SaleAction = 'add';
+  sales.paymentOnlyMode = false;
+  $('<input type="checkbox" id="wallet_balance" checked><input id="customer_current_balance" value="62.50">')
+    .appendTo(dom.window.document.body);
+  sales.showMultiPaymentMode();
+  $('#cash_input').val('200').trigger('input');
+  assert.equal(sales.walletDebit(), 62.5);
+  $('#upi_input').closest('.payment-method-card').find('button').trigger('click');
+  assert.deepEqual(JSON.parse(JSON.stringify(sales.getPaymentObject())), { Upi: 200 });
+  assert.equal($('#save_btn').prop('disabled'), false);
   dom.window.close();
 });

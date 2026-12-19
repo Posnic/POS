@@ -2076,6 +2076,8 @@ PosnicPro.sales = {
         var current_balance = $('#customer_current_balance').val();
         $('.walletbalance').number(current_balance);
         let checked = $("#sales_new_customer_partial_balance").val();
+        $('#wallet_balance').prop('checked', false);
+        $('#wallet-review').empty().prop('hidden',true);
         // walk-in sales must not be refused: fill from the cached default
         // customer when nothing was chosen (see ensureCustomer)
         if (PosnicPro.sales.ensureCustomer) { PosnicPro.sales.ensureCustomer(); }
@@ -3063,8 +3065,8 @@ PosnicPro.sales = {
                 return;
             }
             
-            // Use Pay amount field as the target amount for multipayment
-            const payAmount = parseFloat($('#Partial_amount').val()) || 0;
+            // Allocate only the tender still needed after wallet funds.
+            const payAmount = Math.max(0,(parseFloat($('#Partial_amount').val()) || 0) - PosnicPro.sales.walletDebit());
             
             // Calculate total from ALL inputs BEFORE switching
             let allPaymentsTotal = 0;
@@ -3457,6 +3459,7 @@ PosnicPro.sales = {
         const isPaid = $('#unpaid_payment_toggle').is(':checked');
         var sum = 0;
 
+        if (typeof PosnicPro.sales.walletDebit === 'function') sum = PosnicPro.sales.walletDebit();
         // Calculate sum from multipayment inputs
         $('.payment-amount-input').each(function () {
             let val = parseFloat($(this).val()) || 0;
@@ -4332,7 +4335,7 @@ PosnicPro.sales.addSale = {
         
         // Final validation: Check if multipayment total exceeds Pay amount
         if (PosnicPro.local.get('enable_multi_payment') === 'enable') {
-            var multipaymentTotal = 0;
+            var multipaymentTotal = PosnicPro.sales.walletDebit();
             for (var mode in payments) {
                 multipaymentTotal += parseFloat(payments[mode]) || 0;
             }
@@ -4479,6 +4482,16 @@ PosnicPro.sales.addSale = {
                 !Object.keys(payments).length) {
                 payments = { [payment_mode_val]: Number(partial) };
             }
+            const useWallet = $('#wallet_balance').is(':checked');
+            const walletAmount = PosnicPro.sales.walletDebit();
+            if (useWallet) {
+                partial_check='true';
+                if (walletAmount===Number(partial)) payment_mode_val='Wallet';
+                if (PosnicPro.local.get('enable_multi_payment') !== 'enable') {
+                    const remaining=Number((Number(partial)-walletAmount).toFixed(2));
+                    payments=remaining>0 ? { [payment_mode_val]:remaining } : {};
+                }
+            }
             let register_id = PosnicPro.sales.saleRegisterId();
             var isKotNewSale = (PosnicPro.sales.saleProcess === 'KOT');
             var newSaleTableNumber = '';
@@ -4541,7 +4554,8 @@ PosnicPro.sales.addSale = {
                     partial_balance: partial,
                     customer_current_balance: ($('#customer_current_balance').val() > 0) ? $('#customer_current_balance').val() : 0,
                     partial_check: partial_check,
-                    wallet_check: ($('#wallet_balance').is(":checked")) ? 'true' : 'false',
+                    wallet_check: useWallet ? 'true' : 'false',
+                    ...(useWallet ? { wallet_amount: walletAmount } : {}),
                     extra_discount: parseFloat($('#extraDisc').text()),
                     extra_discount_type: !$('#percentIcon').hasClass('d-none') ? "percent" : "price",
                     tip_amount: parseFloat($('#sale_tip_input').val()) || 0,
@@ -13267,6 +13281,8 @@ $('#Partial_amount').keyup(
             }
         }
 
+        if ($('#wallet_balance').is(':checked') && PosnicPro.sales.SaleAction==='add' && !PosnicPro.sales.paymentOnlyMode)
+            PosnicPro.sales.walletReview();
         let $multiInputs = $('.payment-amount-input');
         if ($multiInputs.length > 0) {
             let nonZeroCount = 0;
@@ -13279,7 +13295,7 @@ $('#Partial_amount').keyup(
                 }
             });
 
-            const payAmount = isNaN(Partial_amount) ? 0 : Partial_amount;
+            const payAmount = isNaN(Partial_amount) ? 0 : Math.max(0,Partial_amount-PosnicPro.sales.walletDebit());
 
             if (!isNaN(payAmount)) {
                 if (nonZeroCount === 1 && $lastNonZero) {
@@ -13372,7 +13388,42 @@ $("#sms_form").submit(function (event) {
         PosnicPro.sales.addSale.sendSms();
     }
 });
+PosnicPro.sales.walletDebit = function () {
+    if (PosnicPro.sales.SaleAction!=='add' || PosnicPro.sales.paymentOnlyMode ||
+        !$('#wallet_balance').is(':checked')) return 0;
+    return Math.min(Number($('#customer_current_balance').val()),Number(PosnicPro.sales.extraDiscount.sale_new_tot));
+};
+
+PosnicPro.sales.walletReview = function () {
+    const enabled=$('#wallet_balance').is(':checked');
+    const total=Number(PosnicPro.sales.extraDiscount.sale_new_tot);
+    const debit=PosnicPro.sales.walletDebit();
+    const pay=Math.max(debit,Number($('#Partial_amount').val()) || 0);
+    if (enabled && Number($('#Partial_amount').val())<debit) {
+        $('#Partial_amount').val(pay.toFixed(2));
+        $('.balanceDue').text((total-pay).toFixed(2));
+    }
+    const remainder=(pay-debit).toFixed(2);
+    $('#wallet-review').text(enabled ? PosnicPro.i18n.t('lang_wallet','Wallet')+' '+debit.toFixed(2) : '').prop('hidden',!enabled);
+    $('#tendered_payment').text(remainder);
+    $('#tendered_amount').val(remainder);
+    $('#tendered_balance').text('0.00');
+    return debit;
+};
+
 $('#wallet_balance').click(function () {
+    if (PosnicPro.sales.SaleAction==='add' && !PosnicPro.sales.paymentOnlyMode) {
+        const debit=PosnicPro.sales.walletReview();
+        const inputs=$('.payment-amount-input');
+        if (inputs.length) {
+            // Preserve deliberate splits. Auto-adjust only the single default tender.
+            const filled=inputs.filter(function(){ return Number(this.value)>0; });
+            const target=filled.length ? filled : $('.payment-method-card.payment-active .payment-amount-input');
+            if (target.length===1) target.val(Math.max(0,Number($('#Partial_amount').val())-debit).toFixed(2));
+            PosnicPro.sales.initPaymentValidation();
+        }
+        return;
+    }
     const saleNewTot = PosnicPro.sales.extraDiscount.sale_new_tot;
     let Partial_amount = !isNaN(parseFloat($('#Partial_amount').val())) ? parseFloat($('#Partial_amount').val()) : 0;
     let wallet_balance = parseFloat($('#customer_current_balance').val());

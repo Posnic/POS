@@ -783,3 +783,45 @@ repeat with `--loyalty-earn`, `--loyalty-off`, `--loyalty-retry` and
 `--loyalty-touch` for the smaller web view. The separate
 `node frontend/modern/tests/run.cjs --points` check uses a synthetic balance
 for visual testing. It exercises each live theme without submitting a sale.
+
+### Wallet payment on a new retail sale
+
+Classic's Use wallet checkbox maps to a payment choice in Modern's cash
+review, after choosing a saved customer. Selecting it allocates up to the
+total. Removing it or returning to the cart restores cash. Nothing is
+selected automatically. A wallet payment is a tender, never an order
+discount, loyalty redemption or customer debt. No new navigation destination
+or shortcut. The existing payment action and journal remain authoritative.
+
+The branch-scoped preview requires sales write and customer read access.
+It offers the cached balance only for accounts with partial payments
+enabled. The issuing API verifies the available amount against incoming
+less outgoing customer transactions, checks the reviewed total and split,
+then reserves funds before stock. The sale includes the Wallet allocation
+in its method breakdown. One linked outgoing entry records the debit and
+any unpaid remainder. The customer balance carries the latest wallet sale
+ID so an interrupted retry can recognize the original debit. Previous
+customers need no initial marker. Retry only the original request.
+
+The issuing installation owns wallet_checkouts. These reservations and
+their tokens must stay local. Unbound reviews can expire, but after binding
+to a sale the reservation must remain until its outcome is known. Customer
+and sale records use existing lanes. The transaction ledger still lacks
+a verified cross-installation authority. Do not enable across independent
+installations. Copying a reservation or replaying the debit on sync could
+spend money twice. No Gateway or agent changes in this review.
+
+Deploy neither side in isolation. An older client without an explicit
+wallet amount cannot authorize a debit. Before rollback stop wallet use,
+reconcile pending sales, wallet claims and transaction rows, then revert
+API and clients together. No release approval is implied. Test concurrent
+manual withdrawals and cancellations, offline reconciliation, registers,
+receipts, tips on the bill and correction flows before rollout.
+
+Use `node frontend/modern/tests/authenticated.cjs` with `--wallet-full`,
+`--wallet-part`, `--wallet-retry`, `--wallet-touch`, `--wallet-stale` or
+`--wallet-race`. Classic cases use `--wallet-full-classic`,
+`--wallet-part-classic`, `--wallet-credit-classic`, `--wallet-multi-classic`
+and `--wallet-full-multi-classic`. Add `--electron` for desktop.
+`node frontend/modern/tests/run.cjs --wallet` checks a synthetic split
+in every live preset and a custom RTL layout.

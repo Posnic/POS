@@ -1,0 +1,159 @@
+const assert=require('node:assert/strict');
+
+const opening=mode=>mode.includes('full')?60:15;
+exports.seed=async(db,mode)=>{
+    await require('./barcode.cjs').seed(db,10);
+    const customer=await db.collection('customers').findOne({name:'Test customer'});
+    const amount=opening(mode);
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount}});
+    await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
+        license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
+};
+
+exports.exercise=async options=>{
+    const {page,db,walletCase,capture,writes,errors,classicScan}=options;
+    const debt=walletCase==='--wallet-credit-classic'?20:0;
+    const start=opening(walletCase),wallet=Math.min(40,start);
+    try {
+        if(classicScan){
+            if(walletCase.includes('multi'))await page.evaluate(()=>PosnicPro.local.set('enable_multi_payment','enable'));
+            await require('./loyalty.cjs').review({...options,loyaltyCase:'--loyalty-off-classic'});
+            const state=()=>page.evaluate(()=>Object.fromEntries(['wallet_balance','Partial_amount','sales_new_customer_partial_balance','customer_current_balance','tendered_amount'].map(id=>{
+                const el=document.getElementById(id);
+                return [id,[el.value,el.checked,el.disabled]];
+            })));
+            console.log('Before',JSON.stringify(await state()));
+            await page.waitForSelector('label[for=wallet_balance]',{visible:true,timeout:5000});
+            await page.click('label[for=wallet_balance]');
+            await page.waitForFunction(()=>document.querySelector('#wallet_balance').checked);
+            if(debt){
+                await page.click('#Partial_amount',{clickCount:3});
+                await page.keyboard.type('20');
+                await page.waitForFunction(()=>Number(document.querySelector('#tendered_amount').value)===5);
+            }
+            assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),40-wallet-debt);
+            if(walletCase.includes('multi')){
+                const amounts=await page.$$eval('.payment-amount-input',els=>els.map(el=>Number(el.value)));
+                console.log('Tenders',amounts);
+                assert.ok(amounts.length);
+                assert.equal(amounts.reduce((a,b)=>a+b,0),40-wallet);
+            }
+            await capture('wallet');
+            console.log('After',JSON.stringify(await state()));
+            const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
+            await page.click('#save_btn');
+            const response=await reply;
+            console.log('HTTP',response.status());
+            assert.equal(response.status(),200);
+            await page.waitForSelector('.sale-done-primary',{visible:true});
+        } else {
+            await modern(options,wallet);
+            if(['--wallet-stale','--wallet-race'].includes(walletCase)) return;
+        }
+        await capture('result');
+        const sales=await db.collection('sales').find().toArray();
+        const sale=sales[0];
+        const buyer=await db.collection('customers').findOne({name:'Test customer'});
+        const entries=await db.collection('transaction').find({type:'out'}).toArray();
+        const stock=await db.collection('stocklogs').countDocuments();
+        console.log('Saved',JSON.stringify({sales:sales.length,stock,wallet:sale?.wallet_amount,
+            cash:sale?.multi_payment,status:sale?.payment_status,paid:sale?.partial_balance,
+            due:sale?.payment_pending,balance:buyer.balance,ledger:entries.map(e=>[e.amount,e.pending])}));
+        assert.equal(sales.length,1);
+        assert.equal(stock,1);
+        assert.equal(writes(),walletCase==='--wallet-retry'?2:1);
+        assert.equal(sale.sales_total,40);
+        assert.equal(sale.wallet_amount,wallet);
+        assert.equal(sale.multi_payment.Wallet,wallet);
+        assert.equal(await db.collection('wallet_checkouts').countDocuments(),0);
+        assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+        assert.equal(sale.payment_status,debt?'Partialy Paid':'Paid');
+        assert.equal(sale.payment_pending,debt);
+        assert.equal(sale.multi_payment?.Cash||0,40-wallet-debt);
+        assert.equal(buyer.balance,start-wallet);
+        assert.equal(entries.length,1);
+        assert.equal(String(entries[0].sale_id),String(sale._id));
+        assert.equal(entries[0].amount,wallet);
+        assert.equal(entries[0].pending,debt);
+        assert.deepEqual(errors,[]);
+        console.log('PASS',walletCase);
+    }catch(error){
+        await capture('failure');
+        throw error;
+    }
+};
+
+async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writes},wallet){
+    const activate=async selector=>{
+        if(touch)return page.tap(selector);
+        for(let i=0;i<55;i++){
+            if(await page.evaluate(s=>document.activeElement.matches(s),selector))return key('Enter');
+            await key('Tab');
+        }
+        assert.fail('Unreachable '+selector);
+    };
+    await page.focus('#product-query');
+    await page.keyboard.type('5011397027414');
+    await key('Enter');
+    await page.waitForSelector('#review:enabled');
+    if(touch){
+        await page.setViewport({width:390,height:768,hasTouch:true});
+        await page.tap('#open-cart');
+    }
+    await activate('#choose-customer');
+    await page.type('#customer-picker input','Test');
+    const target='#customer-picker [aria-label="Test customer"]';
+    await page.waitForSelector(target,{visible:true});
+    await activate(target);
+    await page.waitForSelector('#review:enabled');
+    await activate('#review');
+    await page.waitForSelector('#use-wallet',{visible:true});
+    assert.equal(await page.$eval('#use-wallet',el=>el.getAttribute('aria-pressed')),'false');
+    await capture('offer-wallet');
+    await activate('#use-wallet');
+    if(mode==='--wallet-full'){
+        await activate('#use-wallet');
+        assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹40.00');
+        await activate('#use-wallet');
+        await key('Escape');
+        await activate('#review');
+        assert.equal(await page.$eval('#use-wallet',el=>el.getAttribute('aria-pressed')),'false');
+        await activate('#use-wallet');
+    }
+    await capture('wallet');
+    const details=await page.$eval('#cash',el=>({
+        amounts:[...el.querySelectorAll('dd[data-tender]')].map(dd=>dd.textContent),
+        fits:el.scrollWidth<=el.clientWidth+1
+    }));
+    assert.deepEqual(details,{amounts:[40,wallet,40-wallet].map(v=>'₹'+v+'.00'),fits:true});
+    assert.equal(writes(),0);
+    if(mode==='--wallet-stale'){
+        await db.collection('customers').updateOne({name:'Test customer'},{$set:{balance:10}});
+        await activate('#confirm');
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Wallet or total changed'));
+        assert.equal(writes(),0);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        await capture('stale');
+        console.log('PASS changed wallet stopped payment');
+        return;
+    }
+    await activate('#confirm');
+    if(mode==='--wallet-race'){
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Check the customer wallet'));
+        assert.equal(writes(),1);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        assert.equal(await db.collection('wallet_checkouts').countDocuments(),0);
+        await capture('rejected');
+        console.log('PASS changed ledger stopped sale before stock');
+        return;
+    }
+    if(mode==='--wallet-retry'){
+        await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+        assert.ok(await page.$eval('#use-wallet',b=>b.disabled));
+        await capture('uncertain');
+        await activate('#confirm');
+    }
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Sale recorded · Wallet'));
+}

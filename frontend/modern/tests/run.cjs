@@ -5,6 +5,7 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
+const wallet = process.argv.includes('--wallet');
 const points = process.argv.includes('--points');
 const tips = process.argv.includes('--tips');
 const zeroDue = process.argv.includes('--zero-due');
@@ -35,7 +36,7 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon, tips, points) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon, tips, points, wallet) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
@@ -68,6 +69,7 @@ async function test(shop, origin) {
                         });
                     }
                     const result = await preview(draft);
+                    if (wallet && draft.customer_id) result.wallet={available:15,amount:15,remaining:57};
                     if (points && draft.customer_id) result.loyalty={balance:20};
                     if (charges && draft.charges) {
                         result.chargeOptions={rate:12.5,taxName:'Sales tax'};
@@ -81,7 +83,7 @@ async function test(shop, origin) {
                 pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points);
+        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points, wallet);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -157,11 +159,18 @@ async function test(shop, origin) {
         assert.equal(await page.$eval('#review',b=>b.disabled),false);
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
         console.log('presets', themes);
-        if (points) {
-            await page.click('#points');
-            await page.type('#sale-points input','-1');
-            await key('Enter');
-            await page.waitForSelector('#sale-points [aria-invalid=true]');
+        if (points || wallet) {
+            const kind=wallet?'wallet':'points';
+            if (wallet) {
+                await page.click('#review');
+                await page.click('#use-wallet');
+                assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹57.00');
+            } else {
+                await page.click('#points');
+                await page.type('#sale-points input','-1');
+                await key('Enter');
+                await page.waitForSelector('#sale-points [aria-invalid=true]');
+            }
             for (const preset of [...themes,'custom']) {
                 await page.evaluate(preset=>{
                     document.documentElement.dir=preset==='custom'?'rtl':'ltr';
@@ -170,21 +179,22 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
-                    for(const selector of ['#points-result','#sale-points input','#sale-points .primary']){
+                    for(const selector of wallet ? ['#use-wallet','#confirm','#cash dd:last-child'] : ['#points-result','#sale-points input','#sale-points .primary']){
                         assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
                     }
-                    assert.ok(await page.evaluate(()=>{
-                        const dialog=document.querySelector('#sale-points');
+                    assert.ok(await page.evaluate(wallet=>{
+                        const dialog=document.querySelector(wallet?'#cash':'#sale-points');
                         return dialog.scrollWidth<=dialog.clientWidth+1 &&
                             dialog.getBoundingClientRect().right<=innerWidth &&
+                            (wallet ? document.activeElement.id==='use-wallet' :
                             document.activeElement===dialog.querySelector('input') &&
                             getComputedStyle(document.activeElement).direction==='ltr' &&
-                            getComputedStyle(dialog.querySelector('#points-result')).direction==='ltr' &&
+                            getComputedStyle(dialog.querySelector('#points-result')).direction==='ltr') &&
                             [...dialog.querySelectorAll('button:not([hidden]),input')].every(el=>
                                 el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
-                    }),preset+' points '+width);
+                    },wallet),preset+' '+kind+' '+width);
                     if(process.env.PROOF && ['default','dark','custom'].includes(preset))
-                        await page.screenshot({path:path.join(process.env.PROOF,client+'-points-'+preset+'-'+width+'.png')});
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-'+kind+'-'+preset+'-'+width+'.png')});
                 }
             }
             await key('Escape');
@@ -202,7 +212,7 @@ async function test(shop, origin) {
             assert.equal(await page.evaluate(()=>window.dispose()),true);
             assert.deepEqual(errors,[]);
             assert.equal(await shop.db.collection('sales').countDocuments(),0);
-            console.log('PASS points dialog',themes.length,'presets and custom RTL, 320 and 1024');
+            console.log('PASS '+kind+' dialog',themes.length,'presets and custom RTL, 320 and 1024');
             return;
         }
         for (const preset of [...themes, 'custom']) {

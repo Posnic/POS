@@ -146,6 +146,7 @@ class CustomerModel extends BaseModel {
       // Credit/Payment Information
       creditLimit: { type: Number, default: 0, min: 0 },
       currentBalance: { type: Number, default: 0 },
+      lastWalletSale: { type: ObjectId },
       paymentTerms: {
         type: String,
         enum: ['immediate', 'net15', 'net30', 'net60', 'net90', 'custom'],
