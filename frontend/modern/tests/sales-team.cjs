@@ -88,6 +88,26 @@ async function run() {
     await page.evaluate(() => PosnicPro.sales.setDefaults());
     assert.equal(await page.$eval("#classic-salesperson select", el => el.value), "");
     assert.equal(await page.evaluate(() => PosnicPro.sales.seller.value()), "");
+    // Exercise a scanner that finishes before the initial directory response.
+    await page.evaluate(() => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      let ready;
+      const requests = [];
+      const selector = window.salespersonPicker(container, {
+        get(_, done) { ready = done; },
+        post(req, done) {
+          requests.push(JSON.parse(req.data).code);
+          done({ data: { id: "demo", via: "badge" } });
+        },
+      });
+      selector.scan("PNSELL1-early");
+      if (requests.length) throw Error("Resolved a badge without a directory");
+      ready({ data: { mode: "optional", people: [{ id: "demo", code: "S014", name: "Meena Demo" }] } });
+      if (requests.length !== 1 || selector.value() !== "PNSELL1-early")
+        throw Error("Lost the first badge scan");
+      container.remove();
+    });
     await page.focus("#sales_new_item_name");
     await page.keyboard.sendCharacter("PNSELL1-" + doc.people[0].badge);
     await page.keyboard.press("Enter");
@@ -138,6 +158,13 @@ async function run() {
     const statement = await page.$eval("#team-result", (el) => el.innerText);
     assert.match(statement, /Meena/);
     assert.match(statement, /0[.,]80/);
+    assert.match(await page.evaluate(() => location.hash), /salesteamreport$/);
+    await page.type('#team-panel [name=q]', 'no-such-person');
+    await wait("#team-result .team-empty");
+    await page.click("#team-people");
+    await wait("#team-filter");
+    await page.click("#team-report");
+    await wait("#team-result details");
     assert.deepEqual(errors, []);
     console.log(
       "PASS Sales Team settings, preview, Classic selection, Modern badge, payment and reset",

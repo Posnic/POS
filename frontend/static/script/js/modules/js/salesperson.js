@@ -3,6 +3,7 @@
   host.salespersonPicker = function (mount, client, previous, focusItems) {
     let generation = 0,
       pending = true,
+      queuedBadge,
       mode,
       selected,
       people = [],
@@ -33,7 +34,17 @@
     applyCode.textContent = "Apply";
     applyCode.onclick = () => scan(input.value);
     entry.append(input, applyCode);
-    picker.append(entry, select, message);
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "seller-clear";
+    clear.textContent = "Leave unassigned";
+    clear.hidden = true;
+    clear.onclick = () => {
+      selectPerson(null);
+      close();
+      focusItems?.();
+    };
+    picker.append(entry, select, message, clear);
     const close = () => { if (picker.open) picker.close(); };
     picker.querySelector("button").onclick = close;
     picker.onclick = (e) => {
@@ -57,6 +68,12 @@
     function apply(p) {
       selected = p;
       caption.textContent = p?.name || (mode === "required" ? "Seller *" : "Seller");
+      if (p) {
+        const badge = document.createElement("small");
+        badge.textContent = p.code;
+        caption.append(badge);
+      }
+      clear.hidden = !p || mode === "required";
       trigger.title = p ? p.name + " · " + p.code : "Scan a salesperson badge or choose a seller";
       trigger.classList.toggle("assigned", !!p);
       trigger.classList.remove("invalid");
@@ -83,6 +100,7 @@
     }
     function reset() {
       close();
+      queuedBadge = null;
       generation++;
       input.value = "";
       pending = !mode;
@@ -91,6 +109,7 @@
     function error(text) {
       pending = false;
       invalid = true;
+      clear.hidden = !mode || mode === "required";
       caption.textContent = "Check seller";
       trigger.title = text;
       trigger.classList.remove("assigned");
@@ -101,13 +120,27 @@
     }
     function scan(code) {
       code = String(code || "").trim();
-      if (!code || !mount.contains(trigger)) return;
+      if (!mount.contains(trigger)) return;
+      if (!code) {
+        message.textContent = "Enter a code or choose a salesperson.";
+        input.focus();
+        return;
+      }
       if (!mode) {
-        message.textContent = "Wait for Sales Team, then scan again.";
+        if (invalid) {
+          openPicker();
+          return;
+        }
+        queuedBadge = code;
+        caption.textContent = "Checking…";
+        message.textContent = "Checking salesperson…";
         return;
       }
       const id = ++generation;
       pending = true;
+      clear.hidden = true;
+      caption.textContent = "Checking…";
+      trigger.classList.remove("assigned", "invalid");
       select.disabled = true;
       input.value = "";
       message.textContent = "Checking salesperson…";
@@ -180,6 +213,7 @@
             ),
           ),
         );
+        const earlyScan = queuedBadge;
         reset();
         if (previous) {
           const prior = people.find((p) => p.id === previous.id);
@@ -187,6 +221,7 @@
           if (previous.id && !prior)
             error("Previous salesperson is inactive. Choose again.");
         }
+        if (earlyScan) scan(earlyScan);
       },
       () => error("Sales Team unavailable. Reload the sale."),
     );
@@ -206,8 +241,9 @@
     }
     return {
       reset() {
+        previous = null;
         reset();
-        select.disabled = false;
+        select.disabled = !mode;
       },
       scan,
       valid,

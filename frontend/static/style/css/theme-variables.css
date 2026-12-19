@@ -3603,12 +3603,15 @@ html:not([data-theme]) .loadingSpinner::after {
 .seller-trigger svg { flex: none; color: var(--theme-primary-color); }
 .seller-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #classic-salesperson { flex: 0 0 auto; }
-#classic-salesperson .seller-trigger { width: clamp(104px, 9vw, 160px); justify-content: center; }
+#classic-salesperson .seller-trigger { width: clamp(146px, 10vw, 180px); justify-content: center; }
 :is(#classic-salesperson, #seller-selection) .seller-trigger:is(.assigned, :hover) {
     background: color-mix(in srgb, var(--theme-primary-color) 9%, var(--theme-card-bg));
     border-color: var(--theme-primary-color); color: var(--theme-primary-color); font-weight: 600;
 }
-.seller-trigger.assigned::after { content: '✓'; }
+.seller-trigger.assigned span { text-align: start; font-size: 14px; line-height: 16px; min-width: 0; }
+.seller-trigger.assigned small { display: block; font-size: 11px; line-height: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.seller-trigger.assigned small::before { content: "✓ "; }
+.seller-picker .seller-clear { padding: 6px 0; margin-top: 8px; border: none; background: none; color: var(--theme-primary-color); cursor: pointer; font-size: 14px; }
 :is(#classic-salesperson, #seller-selection) .seller-trigger.invalid { border-color: #cb4545; color: #cb4545; }
 :is(#classic-salesperson, #seller-selection) .seller-picker {
     position: fixed; inset: auto; margin: 0; padding: 16px; border-radius: 10px;
@@ -3629,8 +3632,8 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     flex-wrap: wrap;
 }
 .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 0 1 194px; }
-@container seller-tools (max-width: 595px) {
-    #classic-salesperson .seller-trigger { width: 148px; }
+@container seller-tools (max-width: 620px) {
+    #classic-salesperson .seller-trigger { width: min(166px, 40cqw); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }

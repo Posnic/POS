@@ -60,8 +60,8 @@ PosnicPro.settings = {
         PosnicPro.settings.viewRecycleBinDetails(id);
     },
     openSection: function (key) {
-        var teamReport = key === 'salesteamreport';
-        if (teamReport) key='salesteam';
+        var teamTab = /^salesteam(report|plans|rules)?$/.exec(key);
+        if (teamTab) key = 'salesteam';
         var openWording = key === 'wording';
         if (openWording) key = 'general';
         var openReceiptDesign = key === 'print';
@@ -124,7 +124,10 @@ PosnicPro.settings = {
            event handler doing it again is harmless. */
         $('.manage-settings-entry').removeClass('active');
         $('#manage_sec_' + key).addClass('active');
-        if (key === 'salesteam') PosnicPro.salesTeam.load(teamReport);
+        if (teamTab) {
+            $('#settings_page_title').text($.trim($pill.text()));
+            PosnicPro.salesTeam.load(teamTab[1] || 'people');
+        }
         if (key === 'general') { PosnicPro.settings.restoreCoreTab(); }
         if (openWording) {
             $('#core-wording-tab').tab('show');
@@ -5470,6 +5473,11 @@ $(function () {
         var m = /^v-pills-(.+?)(?:-tab)?$/.exec(this.id || '');
         if (!m) { return; }
         var target = 'settings/' + m[1];
+        // The Sales Team pill owns several deep links. Bootstrap shows the
+        // parent pill asynchronously and must preserve the requested tab.
+        if (m[1] === 'salesteam' && /^#\/settings\/salesteam(report|plans|rules)$/.test(location.hash)) {
+            target = location.hash.slice(2);
+        }
         if (window.location.hash.slice(2) !== target) {
             hasher.setHash(target);
         }

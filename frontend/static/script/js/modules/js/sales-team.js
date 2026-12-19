@@ -17,7 +17,8 @@ PosnicPro.salesTeam = (function () {
     sequence = 0,
     month,
     lastReport,
-    previewTimer;
+    previewTimer,
+    filterTimer;
   const panel = () => document.getElementById("team-panel");
   const esc = (v) =>
     String(v ?? "")
@@ -409,6 +410,7 @@ PosnicPro.salesTeam = (function () {
     PosnicPro.alert("success", "Sales Team saved.");
   }
   async function runReport(form) {
+    clearTimeout(filterTimer);
     const token = ++sequence;
     const body = formData(form);
     month = body.month;
@@ -423,7 +425,7 @@ PosnicPro.salesTeam = (function () {
       exporter.innerHTML = button("csv", "Export CSV");
       target.innerHTML = summary(result);
     } catch (e) {
-      target.textContent = e.message;
+      if (token === sequence) target.textContent = e.message;
     }
   }
   function render(value) {
@@ -441,8 +443,7 @@ PosnicPro.salesTeam = (function () {
   async function action(b) {
     const { do: act, id } = b.dataset;
     if (act === "people") {
-      tab = "people";
-      render();
+      hasher.setHash("settings/salesteam");
     }
     if (act === "edit") render(state.people.find((p) => p.id === id));
     if (act === "copy") render(state.plans.find((p) => p.id === id));
@@ -481,8 +482,9 @@ PosnicPro.salesTeam = (function () {
       img.src = p.image;
     }
   }
-  async function load(reportOnly) {
-    tab = reportOnly ? "report" : "people";
+  async function load(section) {
+    tab = section;
+    clearTimeout(filterTimer);
     const el = panel(),
       token = ++sequence;
 
@@ -491,14 +493,27 @@ PosnicPro.salesTeam = (function () {
     document.getElementById("team-nav").onclick = (e) => {
       const b = e.target.closest("[data-team]");
       if (!b) return;
-      tab = b.dataset.team;
-      if (state) render();
+      const next = b.dataset.team;
+      if (tab !== next) hasher.setHash("settings/salesteam" + (next === "people" ? "" : next));
     };
     el.onclick = (e) => {
       const b = e.target.closest("[data-do]");
       if (b) action(b).catch(notify);
     };
     el.oninput = (e) => {
+      const reportForm = e.target.closest('[data-save="report"]');
+      if (reportForm) {
+        const revision = ++sequence;
+        clearTimeout(filterTimer);
+        document.getElementById("team-export").replaceChildren();
+        document.getElementById("team-result").textContent = reportForm.checkValidity()
+          ? "Updating report…" : "Choose a month.";
+        filterTimer = setTimeout(() => {
+          if (revision === sequence && reportForm.isConnected && reportForm.checkValidity())
+            runReport(reportForm);
+        }, 300);
+        return;
+      }
       if (e.target.id === "team-filter")
         el.querySelectorAll("[data-person]").forEach(
           (row) =>
