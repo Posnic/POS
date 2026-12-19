@@ -29760,6 +29760,8 @@ test('purchase refund clarification remembers the party only on the next turn an
   const cases=[
     ['Realize o reembolso completo de todos os itens presentes na última nota fiscal.', ['Venda ao cliente','Compra do fornecedor']],
     ['Efetue a devolução integral de todos os itens adquiridos na mais recente compra',['Venda ao cliente','Compra do fornecedor']],
+    ['Realiza la devolución total de todos los productos que aparecen en el último recibo de compra.', ['Venta al cliente','Compra al proveedor']],
+    ['Prepare el reembolso íntegro de todos los artículos que figuran en el ticket de compra más reciente',['Venta al cliente','Compra al proveedor']],
     ['Realiza la devolución total de todos los productos del comprobante de compra más reciente.', ['Venta al cliente','Compra al proveedor']],
     ['Prepare el reembolso completo de todos los artículos incluidos en el último comprobante de compra',['Venta al cliente','Compra al proveedor']],
     ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
