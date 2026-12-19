@@ -9725,6 +9725,10 @@ $(function () {
                 if(salePicker!==state||sending||revision!==turn)return;
                 salePicker=null;
                 host.remove();
+                if(picker.newDraft===true && conversation && !cart){
+                    enqueue({priority:true,text:'Cancel bill setup'});
+                    queuePaused=false;renderQueue();drain();
+                }
                 if(cart)cart.resume();else input.trigger('focus');
             });
         field.trigger('focus').trigger('select');

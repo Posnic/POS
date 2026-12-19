@@ -860,7 +860,7 @@ async function editCartLines(req, bill, change, allowEmpty=false) {
 }
 
 function billDiscount(question) {
-  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(question);
+  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(question);
 }
 
 // A series of edits has one approval boundary. Resolve intermediate products
@@ -903,15 +903,56 @@ async function planLines(req,bill,plan) {
 
 async function reviseFromChat(req, question) {
   const splitRequest=/^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(question.trim());
-  // A checkout instruction without a bill must not be reported as historical sales.
+  // Never substitute a saved receipt for a missing draft or silently start
+  // a second bill. Only explicit checkout edits belong to this recovery flow.
+  const scoped=/\b(?:bill|sale|checkout|basket|cart)[.!?]?$/i.test(question.trim());
+  const deal=scoped && billDiscount(question);
+  const target=scoped && !deal && cartEdit(question);
+  const unnamed=target && /^(?:(?:another|an?|one(?: more)?)\s+)?(?:item|product)$/i.test(target.text);
   const missingBill=async()=>{
-    if (!splitRequest) return null;
+    if(!splitRequest && !deal && !unnamed)return null;
     const response={intent:'receipt_help',answer:'Start a sale with the items and quantities first. Then ask to split the payment on that open bill. No payment has been recorded.'};
+    if(!splitRequest){
+      await authorize(req);
+      const rate=deal ? Number(deal[1]) : 0;
+      if(!Number.isFinite(rate) || rate>100 || Math.abs(rate*100-Math.round(rate*100))>1e-8)
+        fail('Enter a discount between 0 and 100 percent with at most two decimal places.');
+      response.page='sales/new';
+      response.answer='There’s no open bill in this chat. ';
+      if(unnamed && !target.adding){
+        response.answer+='If you’re using New Sale, remove the item from that cart. For a completed sale, open Sales History to review a return.';
+      }else{
+        response.answer+=(deal ? 'To start a draft with '+rate+'% off, ' :
+          'To add to an existing cart, open New Sale. To start a new draft here, ')+
+          'choose a product or enter quantities and names. You’ll review the total and payment before checkout.';
+        response.pending_basket={branch:String(req.tenantContext.branchId),discount:rate};
+      }
+    }
     const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
-    await platform.saveMessage(req,conversation_id,'assistant',response);
-    return {...response,conversation_id};
+    if(conversation_id)await platform.saveMessage(req,conversation_id,'assistant',response);
+    const item_picker=response.pending_basket && {newDraft:true,quantity:1,query:'',line:0,lines:[''],choices:[],
+      discountPercent:response.pending_basket.discount};
+    return {...response,conversation_id,...(item_picker ? {item_picker} : {})};
   };
   if (!req.body.conversation_id && !req.body.cart_review) return missingBill();
+  const cancelSetup=/^(?:cancel(?: (?:bill setup|checkout|sale))?|never mind|nevermind)[.!]?$/i.test(question.trim());
+  if(!req.body.cart_review && (cancelSetup || (startsWithQuantity(question) &&
+     !/\b(?:sales?|discount|off|instead|unless|if|without|not|orders?|purchase|stock|inventory|suppliers?|refund|remove|return|yesterday|today|last)\b|[%?]/i.test(question)))){
+    const previous=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+    const pending=previous?.pending_basket;
+    if(previous?.intent==='receipt_help' && pending?.branch===String(req.tenantContext.branchId)){
+      if(cancelSetup){
+        const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+        const response={intent:'receipt_help',answer:'Bill setup cancelled. No sale or payment was recorded.'};
+        await platform.saveMessage(req,conversation_id,'assistant',response);
+        return {...response,conversation_id};
+      }
+      const draft=parse('Sell '+question);
+      const basket=draft || parse('Add '+question);
+      if(basket && !basket.priced)
+        return propose(req,question,{...basket,orderText:pending.discount ? basket.orderText+' with '+pending.discount+'% off' : basket.orderText});
+    }
+  }
   const plan=cartPlan(question);
   const discount=plan ? plan.discount : billDiscount(question);
   const itemDeal=plan ? null : !discount && !/\boff (?:the |our )?(?:entire |whole )?menu[.!?]?$/i.test(question.trim()) &&

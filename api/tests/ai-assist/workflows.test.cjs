@@ -22676,6 +22676,90 @@ test('original bill request opens a two-product checkout basket without assuming
   if (process.env.ASSIST_BILL_BASKET) fs.writeFileSync(process.env.ASSIST_BILL_BASKET,JSON.stringify({instruction,reply,cart},null,2));
 });
 
+test('missing bill edits guide checkout and preserve a requested discount on a fresh draft', async t=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,currency:'INR',cash_register_enable:false}});
+  const id=await item('OATS',{selling_price:80,available_quantity:20});
+  const remove=await ask('Remove an item from the current bill.');
+  assert.equal(remove.page,'sales/new',remove.answer);
+  assert.ok(!remove.cash_review && !remove.item_picker);
+  const add=await ask('Add another product to the current bill.');
+  assert.equal(add.item_picker.quantity,1);
+  assert.equal(add.item_picker.discountPercent,0);
+  const plain=await post('ask',{conversation_id:add.conversation_id,question:'2 OATS'});
+  assert.equal(plain.receipt_summary.total,160);
+  const question='Apply a 10% discount and complete the sale.';
+  const first=await ask(question);
+  assert.equal(first.item_picker.discountPercent,10);
+  const abandoned=await ask('Apply 15% off the current bill');
+  assert.equal(abandoned.item_picker.discountPercent,15);
+  const follow=question=>post('ask',{conversation_id:abandoned.conversation_id,question});
+  assert.match((await follow('Cancel bill setup')).answer,/cancelled/);
+  const unrelated=await follow('Sell 1 OATS for cash');
+  assert.equal(unrelated.receipt_summary.total,80);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  if(process.env.ASSIST_EMPTY_CART){
+    const dir=process.env.ASSIST_EMPTY_CART;
+    for(const width of [390,768,1440]){
+      const {page,panel}=await openReviewWidget(t,width,dir,question,false);
+      const search='.assist-item-choice input[type=search]';
+      await page.waitForSelector(search,{visible:true});
+      await page.type(search,'OATS');
+      const option='.assist-item-options button';
+      await page.waitForSelector(option,{visible:true});
+      await panel.screenshot({path:dir+'/picker-'+width+'.png'});
+      if(width===390){
+        await page.click('.assist-picker-return');
+        await page.waitForFunction(()=>window.events.some(e=>e.response?.answer?.includes('Bill setup cancelled')));
+        await page.type('#ai-assist-chat textarea',question);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(search,{visible:true});
+        await page.type(search,'OATS');
+        await page.waitForSelector(option,{visible:true});
+      }
+      await page.click(option);
+      await page.waitForFunction(()=>window.events.some(e=>e.response?.receipt_summary));
+
+      const response=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1).response);
+      assert.equal(response.receipt_summary?.total,72,JSON.stringify(response).slice(0,200));
+      await panel.screenshot({path:dir+'/draft-'+width+'.png'});
+      await page.browser().close();
+    }
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+  const draft=await next('3 OATS for cash');
+  assert.equal(draft.receipt_summary.total,216);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const changed=await next('Add one OATS to the current bill');
+  assert.equal(changed.cash_review,draft.cash_review);
+  assert.equal(changed.receipt_summary.total,288);
+  const route='cash-sales/'+draft.cash_review+'/confirm';
+  const body={revision:changed.revision,cash_received:300};
+  const readStock=async()=> (await db.collection('items').findOne({_id:id})).available_quantity;
+  const before=await readStock();
+  assert.equal(before,20);
+  const done=await post(route,body);
+  const replay=await post(route,body);
+  assert.equal(replay.sales_id,done.sales_id);
+  const saved=await db.collection('sales').findOne({_id:new ObjectId(done.sales_id)});
+  const logs=await db.collection('stocklogs').find({...scope,view_item_id:id}).toArray();
+  assert.deepEqual(logs.map(r=>[r.opening_balance,r.closing_balance]),[[20,16]]);
+  assert.deepEqual([saved.sales_total,saved.sale_extra_discount,saved.change_due],[288,32,12]);
+  if(process.env.ASSIST_EMPTY_CART)fs.writeFileSync(path.join(process.env.ASSIST_EMPTY_CART,'checkout.json'),JSON.stringify({
+    questions:[question,'3 OATS for cash','Add one OATS to the current bill'],answer:first.answer,
+    preview:[draft.receipt_summary.total,changed.receipt_summary.total],approval:body,
+    expected:{total:4*80*.9,discount:4*80*.1,change:300-4*80*.9,stock:20-4},
+    saved:{receipt:saved.sales_id,total:saved.sales_total,discount:saved.sale_extra_discount,change:saved.change_due,
+      method:saved.payment_mode,status:saved.payment_status,stock:await readStock()},
+    movements:logs.map(r=>[r.opening_balance,r.closing_balance]),sameReceiptOnRetry:replay.sales_id===done.sales_id
+  },null,2));
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,16);
+  await post('ask',{question:'Apply a 120% discount and complete the sale.'},{status:400});
+});
+
 test('a conversational bill discount revises only the current open cash sale', async () => {
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
