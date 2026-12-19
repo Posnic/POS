@@ -33319,6 +33319,73 @@ if(process.env.INVOICE_BINDING) test('supplier payment checks the original purch
   fs.writeFileSync(path.join(process.env.INVOICE_BINDING,'Binding.json'),JSON.stringify({question,preview,request,review,initial,result,recorded,checks,verified,after},null,2));
 });
 
+test('parallel financial statements reconcile outlet cash, profit and spending through access changes',async t=>{
+  const stores=[];
+  for(const [i,tenant] of [license,license,new ObjectId()].entries()){
+    const outlet=new ObjectId(),user=new ObjectId();
+    const local={license:tenant,branch_id:outlet},date=new Date();
+    const gross=120+40*i,cost=45+i,tax=10+2*i,paid=15.25+i,debit=8.75+i;
+    await db.collection('branches').insertOne({_id:outlet,license:tenant,branch_name:'Shop '+i,currency:'INR'});
+    await db.collection('users').insertOne({_id:user,license:tenant,role:'cashier',usertype:'cashier',
+      username:'finance-'+i,isActive:true,status:'active',branch_access:[{branch_id:outlet}],
+      access:{report:{read:true},dashboard:{financials:true},sales:{read:true},expense:{read:true},receiving:{read:true},supplier:{read:true}}});
+    const tables=['sales','receivings','expenses'];
+    t.after(async()=>{
+      for(const table of tables)await db.collection(table).deleteMany(local);
+      await db.collection('users').deleteOne({_id:user});
+      await db.collection('branches').deleteOne({_id:outlet});
+    });
+    await db.collection('sales').insertOne({...local,date,sale_id:'CASH-1',currencyCode:'INR',
+      sales_total:gross,total_companyprice:cost,tax,payment_status:'Paid',sale_process:'Add'});
+    await db.collection('receivings').insertOne({...local,date,receiving_id:'BILL-1',currencyCode:'INR',
+      receiving_status:'Received',payment_status:'partial',total_amount:90,paid_amount:paid,balance:90-paid});
+    const expense=amount=>db.collection('expenses').insertOne({...local,date,category:'Fuel',type:'debit',currencyCode:'INR',amount});
+    await expense(debit);
+    const auth={outlet,bearer:jwt.sign({id:String(user)},secret,{expiresIn:'1h'})};
+    const send=(route,body,status=200)=>post(route,body,{...auth,status});
+    const snapshot=()=>Promise.all(tables.map(name=>db.collection(name).find(local).sort({_id:1}).toArray()));
+    const permit=value=>db.collection('users').updateOne({_id:user},{$set:{'access.expense.read':value}});
+    const verify=async(extra=0)=>{
+      const fmt=n=>n.toFixed(2),spent=debit+extra;
+      const cases=[
+        ['expenses','Generate an expense breakdown by category this month',['Fuel','INR',extra?2:1,fmt(spent)]],
+        ['cash-flow','Generate a cash flow report.',['INR',fmt(gross),fmt(paid),'0.00',fmt(spent),fmt(gross),fmt(paid+spent),fmt(gross-paid-spent)]],
+        ['earnings','What is my actual net profit this month?',['INR',1,'0.00',fmt(tax),fmt(gross-tax),fmt(cost),fmt(gross-tax-cost),fmt(spent),fmt(gross-tax-cost-spent)]]
+      ];
+      const reports=[];
+      for(const [name,question,expected] of cases){
+        const r=await send('ask',{question});
+        const query={report_branch:String(outlet),...(name==='expenses'?{intent:r.intent,period:r.period,check:r.expense_export}:
+          {from:r.scope.from,to:r.scope.to,...(name==='earnings'?r.earnings_export:{check:r.flow_export})})};
+        const route='reports/'+name,file=await send(route,query);
+        const rows=file.view?.rows||file.rows;
+        assert.deepEqual(rows,[expected],route+' '+JSON.stringify(rows));
+        if(name==='expenses')assert.deepEqual(file.view,r.presentation);
+        if(name==='cash-flow')assert.deepEqual(r.presentation.stats,[['Net flow',expected[7]],['Money in',expected[5]],['Money out',expected[6]]]);
+        if(name==='earnings')assert.deepEqual(r.metrics,[{label:'Net profit',value:expected[8]}]);
+        reports.push({route,question,query,answer:r.answer,expected,rows});
+      }
+      return reports;
+    };
+    stores.push(async()=>{
+      const before=await snapshot(),original=await verify();
+      await permit(false);
+      for(const {route,query} of original)await send(route,query,403);
+      await permit(true);
+      for(const {route,query} of original)await send(route,query);
+      assert.deepEqual(await snapshot(),before);
+      await expense(2.25);
+      const updated=await snapshot();
+      for(const {route,query} of original)await send(route,query,409);
+      const refreshed=await verify(2.25),after=await snapshot();
+      assert.deepEqual(after,updated);
+      return {company:i===2?'B':'A',shop:i+1,before,original,revoked:403,restored:200,updated,stale:409,refreshed,after};
+    });
+  }
+  const results=await Promise.all(stores.map(run=>run()));
+  if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(results,null,2));
+});
+
 test('parallel supplier credits reconcile payments, stock and balances at each outlet',async t=>{
   const stores=[],proof=[];
   const companyB=new ObjectId();
@@ -35935,6 +36002,9 @@ test('expense reports reconcile money out and compare categories to prior median
     await post('ask',{question},{bearer:staffToken,status:403});
     runs.push({question,reply});
   }
+  assert.ok(runs[0].reply.answer.includes('INR 324.99 across 3 entries. Largest category was Rent (INR 225.00).'));
+  assert.ok(runs[0].reply.answer.includes('KWD 12.345 across 1 entry.'));
+  assert.ok(runs[1].reply.answer.includes('INR 324.99, down 125.01 from 450.00 in the previous period.'));
   assert.deepEqual(runs[0].reply.presentation.rows,[['Fuel','INR',2,'99.99'],['Rent','INR',1,'225.00'],['Meals','KWD',1,'12.345']]);
   assert.deepEqual(runs[1].reply.presentation.rows,[['Fuel','INR','100.00','99.99','-0.01'],['Rent','INR','350.00','225.00','-125.00'],['Meals','KWD','0.000','12.345','12.345']]);
   assert.deepEqual(runs[2].reply.presentation.rows.map(r=>[r[0],r[3],r[4]]),[['Fuel','50.00','50.00'],['Rent','225.00','200.00']]);
@@ -35957,6 +36027,11 @@ test('expense reports reconcile money out and compare categories to prior median
       await new Promise(resolve=>setTimeout(resolve,1000*(1+Number(probe.headers.get('ratelimit-reset')||60))));
     await require('./expense-web.cjs')(t,{url,token,branch,db,cases:runs,target:records[7]});
   }
+  const tie=await expenses.insertOne(entry('Fuel',125.01));
+  const tied=await ask(runs[0].question);
+  assert.ok(tied.answer.includes('2 categories tied for highest spending at INR 225.00 each.'));
+  assert.ok((await ask(runs[1].question)).answer.includes('INR 450.00, unchanged from 450.00 in the previous period.'));
+  await expenses.deleteOne({_id:tie.insertedId});
   const persisted=await expenses.find({_id:{$in:records.map(doc=>doc._id)}}).toArray();
   assert.deepEqual(persisted,records);
   const extra=await expenses.insertOne(entry('Fuel','1.001'));

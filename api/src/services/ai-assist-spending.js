@@ -89,7 +89,25 @@ async function read(req,model,intent,period,question) {
       stats.push(['Money out · '+code,fmt(total)]);
       if (compare) stats.push(['Change · '+code,fmt(total-previous)]);
     }
-    if (!review) summary.push(code+' '+fmt(total)+(compare?' vs '+fmt(previous)+' previously. Change '+fmt(total-previous):''));
+    if (compare) {
+      const change=total-previous;
+      const direction=change>0n?'up ':change<0n?'down ':'';
+      summary.push(code+' '+fmt(total)+', '+(direction?direction+fmt(change<0n?-change:change):'unchanged')+
+        ' from '+fmt(previous)+' in the previous period.');
+    } else if (!review) {
+      let count=0,largest=0n,leader='',ties=0;
+      for(const [category,g] of groups){
+        count+=g.current.length;
+        if(g.sum>largest){largest=g.sum;leader=category;ties=1;}
+        else if(g.sum===largest)ties++;
+      }
+      let line=code+' '+fmt(total)+' across '+count+(count===1?' entry.':' entries.');
+      if(groups.size>1 && largest>0n){
+        line+=' '+(ties>1?ties+' categories tied for highest spending at '+code+' '+fmt(largest)+' each.':
+          'Largest category was '+leader+' ('+code+' '+fmt(largest)+').');
+      }
+      summary.push(line);
+    }
     for (const [category,g] of [...groups].sort(([a],[b])=>a.localeCompare(b))) {
       if (compare) rows.push([category,code,fmt(g.previous),fmt(g.sum),fmt(g.sum-g.previous)]);
       else if (!review) rows.push([category,code,g.current.length,fmt(g.sum)]);
@@ -110,7 +128,7 @@ async function read(req,model,intent,period,question) {
   const label=day(from)+(day(from)===day(to)?'':' – '+day(to));
   const baseline=scope.previous_from?' Previous period '+day(prior)+' – '+day(scope.previous_to)+'.':'';
   const answer=review?rows.length+' flagged among '+checked+' assessed. '+missing+' lacked a reliable baseline.':
-    summary.join('\n')||'No recorded Money Out entries for this period.';
+    summary.length?'Cash Book expenses for '+label+'\n'+summary.join('\n'):'No recorded Money Out entries for this period.';
   if (review) stats.push(['Flagged',rows.length],['Assessed',checked],['No baseline',missing]);
   const presentation={version:1,layout:'visitHistory',paginate:true,rows,stats:stats.length<=8?stats:undefined,
     title:(review?'High expenses':compare?'Expense comparison':'Expenses by category')+' · '+label,
