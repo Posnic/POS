@@ -9,7 +9,7 @@ exports.seed = async (db,mode)=>{
     });
 };
 
-exports.exercise = async ({page,db,loyaltyCase,key,capture,writes,errors})=>{
+exports.review = async ({page,db,loyaltyCase,key,capture,writes,points=5})=>{
     const redeem=loyaltyCase==='--loyalty-redeem-classic', off=loyaltyCase==='--loyalty-off-classic';
     await page.focus('#sales_new_item_name');
     await page.keyboard.type('5011397027414',{delay:65});
@@ -21,10 +21,9 @@ exports.exercise = async ({page,db,loyaltyCase,key,capture,writes,errors})=>{
     await page.waitForSelector('#sales_new_customer_name',{visible:true});
     await page.click('#sales_new_customer_name',{clickCount:3});
     await page.keyboard.type('Test',{delay:70});
-    const suggestion='#sales_customer_results .autocomplete-suggestion';
-    await page.waitForFunction(selector=>Array.from(document.querySelectorAll(selector)).some(el=>el.offsetWidth && el.innerText.includes('Test customer')),{},suggestion);
-    const match=await page.evaluateHandle(selector=>Array.from(document.querySelectorAll(selector)).find(el=>el.offsetWidth && el.innerText.includes('Test customer')),suggestion);
-    await match.asElement().click();
+    // Autocomplete can replace its suggestions while a previous search settles.
+    await page.locator(()=>Array.from(document.querySelectorAll('#sales_customer_results .autocomplete-suggestion'))
+        .find(el=>el.offsetWidth && el.innerText.includes('Test customer'))).click();
     await page.waitForFunction(()=>document.querySelector('#sales_new_customer_name').value==='Test customer' && !window.jQuery.active);
     await capture('customer');
     if (off) {
@@ -34,12 +33,12 @@ exports.exercise = async ({page,db,loyaltyCase,key,capture,writes,errors})=>{
         assert.match(await page.$eval('#sales_loyalty_badge',el=>el.innerText),/20/);
     }
     if (redeem) {
-        await page.type('#sales_loyalty_redeem_points','5');
+        await page.type('#sales_loyalty_redeem_points',String(points));
         await page.click('#sales_loyalty_redeem_apply');
         await page.waitForSelector('#sales_loyalty_redeem_status .text-success',{visible:true});
         await capture('applied');
     }
-    const due=redeem?35:40;
+    const due=redeem?40-points:40;
     assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.innerText)),due);
     await key('F9');
     await page.waitForFunction(()=>document.querySelector('#save_btn:enabled')?.offsetWidth && !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
@@ -47,6 +46,12 @@ exports.exercise = async ({page,db,loyaltyCase,key,capture,writes,errors})=>{
     assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),due);
     assert.equal(writes(),0);
     assert.equal(await db.collection('loyalty_ledger').countDocuments(),0);
+    return {due,redeem,off};
+};
+
+exports.exercise = async options=>{
+    const {page,db,loyaltyCase,capture,writes,errors}=options;
+    const {due,redeem,off}=await exports.review(options);
     const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
     await page.click('#save_btn');
     const response=await reply;

@@ -439,13 +439,14 @@ class LoyaltyService {
       tierAt: (cust.loyalty && cust.loyalty.tier) || '',
       ctx,
     });
-    await custCol.updateOne(
-      { _id: oid(customerId) },
+    const debit = await custCol.updateOne(
+      { _id: oid(customerId), license: BaseModel.license },
       {
         $inc: { 'loyalty.points': -pts, 'loyalty.pointsRedeemed': pts },
         $set: { 'loyalty.lastUpdated': new Date() },
       }
     );
+    if (debit.matchedCount !== 1) throw new Error('Redeemed points need reconciliation.');
     return {
       status: true,
       data: { points: pts, balance: balanceAfter },

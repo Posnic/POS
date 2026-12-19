@@ -718,3 +718,28 @@ a sale must never run its spend or earn hooks again. Concurrent requests,
 interrupted ledger updates, reversals and cross-till authority need separate
 verification before enabling Modern redemption. If rolling back the API,
 stop redemption first and retain both fields and all ledger entries.
+
+### Two checkouts using one points balance
+
+Classic now includes the approved value with the requested points. The API
+recalculates the value from the branch rules, the accessible customer and
+the priced bill after coupon and manual discounts. A changed amount or an
+unavailable balance stops the sale. Cancel payment and clear points to
+refresh the balance before reviewing cash again. Deploy the API and Classic
+assets together. An older client cannot confirm a changed conversion rate.
+
+Run `node frontend/modern/tests/loyalty-tills.cjs --workers` for simultaneous
+Classic checkouts using separate API processes on one isolated database.
+Use `--stale` and `--rate` separately to change the balance or conversion
+rate during review. Both require explicit removal and a new confirmation.
+
+The issuing API owns `loyalty_checkouts`. It serializes redemption by
+customer ID on that database, including a customer shared with another
+authorized branch. An expired, unbound claim can be replaced. After binding
+the exact sale ID, the claim survives uncertainty until a confirmed debit
+or a definitive failed insert. Do not clear bound claims on a timer, replay
+a debit on sync or enable older writers alongside this API. If posting
+was interrupted, keep the claim and reconcile the sale, ledger and balance
+before permitting another spend. Recovery across process crashes and
+independent databases still needs verification. No Gateway or sync agent
+lane is required for the local claim.

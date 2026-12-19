@@ -4514,6 +4514,7 @@ PosnicPro.sales.addSale = {
                     sales_sub_total: String($('#sales_new_subtotal').text() || '').replace(/,/g, ''),
                     customer_id: $('#sales_new_customer_id').val(),
                     redeem_points: (PosnicPro.loyalty ? PosnicPro.loyalty.redeemPointsForPayload() : 0),
+                    loyalty_expected_value: PosnicPro.loyalty?.tillState?.redeem?.value,
                     coupon_code: (PosnicPro.coupons ? PosnicPro.coupons.codeForPayload() : ''),
                     customer_name: $('#sales_new_customer_name').val(),
                     create_customer_on_save: !$('#sales_new_customer_id').val() && !!$.trim($('#sales_new_customer_name').val()),

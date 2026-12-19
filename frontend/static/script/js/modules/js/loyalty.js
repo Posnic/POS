@@ -209,8 +209,10 @@ PosnicPro.loyalty = {
       PosnicPro.loyalty.tillClear();
       return;
     }
+    var selection = PosnicPro.loyalty.tillState;
+    $('#sales_loyalty_panel').hide();
     PosnicPro.loyalty.summary(customerId, function (s) {
-      if (PosnicPro.loyalty.tillState.customerId !== customerId) return; // selection moved on
+      if (PosnicPro.loyalty.tillState !== selection) return; // selection moved on
       if (!s || !s.enabled) {
         PosnicPro.loyalty.tillClear();
         return;
@@ -307,6 +309,7 @@ PosnicPro.loyalty.recalc = function () {
 $(document).on('click', '#sales_loyalty_redeem_apply', function () {
   var st = PosnicPro.loyalty.tillState;
   if (!st || !st.customerId || !st.summary) return;
+  var preview = st.preview = {};
   var pts = PosnicPro.loyalty.num($('#sales_loyalty_redeem_points').val(), 0);
   if (pts <= 0) {
     PosnicPro.loyalty.tillState.redeem = null;
@@ -321,6 +324,7 @@ $(document).on('click', '#sales_loyalty_redeem_apply', function () {
       data: JSON.stringify({ redeemPoints: pts, billTotal: bill, availablePoints: st.summary.balance }),
     },
     function (res) {
+      if (st !== PosnicPro.loyalty.tillState || st.preview !== preview) return;
       var rd = res && res.data ? res.data.redeem : null;
       if (!res || res.type !== 'success' || !rd) {
         PosnicPro.alert('error', (res && res.message) || 'Could not apply points');
@@ -347,8 +351,15 @@ $(document).on('click', '#sales_loyalty_redeem_apply', function () {
 });
 
 $(document).on('click', '#sales_loyalty_redeem_clear', function () {
-  if (PosnicPro.loyalty.tillState) PosnicPro.loyalty.tillState.redeem = null;
+  if (PosnicPro.loyalty.tillState) {
+    PosnicPro.loyalty.tillState.preview = null;
+    PosnicPro.loyalty.tillState.redeem = null;
+  }
   $('#sales_loyalty_redeem_points').val('');
   $('#sales_loyalty_redeem_status').empty();
   PosnicPro.loyalty.recalc();
+  // Another till may have changed the available balance since the cashier
+  // applied this discount. Refresh only after the cashier chooses to clear.
+  var customerId = PosnicPro.loyalty.tillState && PosnicPro.loyalty.tillState.customerId;
+  if (customerId) PosnicPro.loyalty.tillShow(customerId);
 });

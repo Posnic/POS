@@ -144,6 +144,7 @@
     "campaign_sends": "Recipient execution journal belongs to the campaign sending authority; copying it separately from its owner would undermine duplicate prevention.",
     "credit_settings": "Credit reminder execution settings belong to this API authority. The UI edits that server settings only; independent offline tills do not inherit reminder schedules. Cross-installation credit policy remains pending explicit coordination.",
     "coupons": "The issuing database owns offers and checkout reservations. API workers share the same conditional claim on the coupon. Independent offline installations must not inherit an in-flight claim, sale binding, eligibility or usage counter.",
+    "loyalty_checkouts": "The issuing API owns each temporary points claim and unresolved sale binding. Never replay a balance debit when synchronizing the completed sale to another till.",
     "coupon_redemptions": "The issuing API records and reverses uses against its sales. Replicate the sale discount through sales, never replay redemption on receipt. Shared limits across independent APIs require an authenticated reservation at the issuer.",
     "cashback_settings": "Coupon issuance and messaging settings belong to the issuing API. Independent offline tills must not execute cloned issuance rules; the UI shows only the connected authority configuration.",
     "cashback_issues": "Coupon issuance and delivery journal belongs to the issuing API; generic last-writer-wins copying cannot arbitrate issuance or redemption.",

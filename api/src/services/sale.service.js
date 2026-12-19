@@ -201,6 +201,7 @@ const processSale = async (
     preview = false,
     priceCoupon,
     couponReservation,
+    redemption,
     quoteChargeTax = false,
     quotedRate,
     beforeCommit,
@@ -1039,6 +1040,23 @@ const processSale = async (
         };
       }
     }
+    if (redemption) {
+      // A repeat submission has already returned above. Price against the
+      // actual merchandise left after coupon and manual discounts.
+      const basis = calculateSaleHeader(data, sale_tot_amount, {
+        ...context, roundOff: false, outletCharge: 0,
+      }).salesTotalForDoc;
+      const message = await redemption.price(data, basis);
+      if (message) {
+        return {
+          status: false,
+          message,
+          data: id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+    }
     if (outlet) {
       const base = calculateSaleHeader(data, sale_tot_amount, {
         ...context,
@@ -1802,6 +1820,7 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
+        await redemption?.bind(finalSaleData);
         await couponReservation?.bind(finalSaleData, {
           customerId: data.customer_id,
           userId,
@@ -1816,6 +1835,7 @@ const processSale = async (
         for (const reservation of stockReservations.values()) {
           await itemRepository.updateStock(reservation.itemId, reservation.quantity);
         }
+        await redemption?.insertFailed(error);
         await couponReservation?.insertFailed(error);
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(

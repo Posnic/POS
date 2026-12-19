@@ -31,6 +31,7 @@ async function shopTransportOf(req) {
 const ItemService = require('../services/item.service');
 const LoyaltyService = require('../services/loyalty.service');
 const loyaltyService = new LoyaltyService();
+const { loyaltyCheckout } = require('../services/loyalty-checkout');
 const { beginCouponCheckout, reserveCoupon } = require('../services/coupon-checkout');
 const CouponService = require('../services/coupon.service');
 const couponService = new CouponService();
@@ -452,54 +453,6 @@ class SalesController extends BaseController {
   }
 
   /*
-   * Turn a redemption request into a validated discount before the sale is
-   * priced. The client only says how many points the customer wants to spend;
-   * the server decides what that is worth, against this branch's loyalty rules
-   * and the customer's real balance, and caps it at the configured share of the
-   * bill. An invalid or stale request is dropped (the sale proceeds at full
-   * price) rather than allowed to fail the sale.
-   */
-  async prepareLoyaltyRedemption(req, payload) {
-    try {
-      const requested = Math.max(
-        0,
-        parseInt(
-          payload.redeem_points != null ? payload.redeem_points : payload.loyalty_redeem_points,
-          10
-        ) || 0
-      );
-      // The server owns these fields; never trust a client-sent value.
-      payload.loyalty_redeem_points = 0;
-      delete payload.loyalty_redeem_value;
-      if (!requested || !payload.customer_id) return;
-      if (!mongoose.Types.ObjectId.isValid(String(payload.customer_id))) return;
-
-      const ctx = this.buildLoyaltyCtx(req);
-      const cfg = await loyaltyService.getConfig(ctx.branchId);
-      if (!cfg || !cfg.enabled) return;
-
-      const db = await BaseModel.getDb();
-      const cust = await db.collection('customers').findOne({
-        _id: new mongoose.Types.ObjectId(String(payload.customer_id)),
-        license: BaseModel.license,
-      });
-      const available = cust && cust.loyalty ? Number(cust.loyalty.points) || 0 : 0;
-      const billBasis = Number(payload.loyalty_bill_total || payload.sales_total || 0);
-      const r = LoyaltyService.computeRedeem(requested, billBasis, available, cfg);
-      if (!r.valid) {
-        console.error('[loyalty] redemption ignored:', r.error);
-        return;
-      }
-      payload.loyalty_redeem_points = r.points;
-      payload.loyalty_redeem_value = r.value;
-    } catch (e) {
-      console.error('[loyalty] prepare redemption skipped:', e && e.message);
-      payload.loyalty_redeem_points = 0;
-      delete payload.loyalty_redeem_value;
-    }
-  }
-
-  /*
    * Turn a coupon code into a validated discount before the sale is priced. The
    * client sends a code; the server decides what it is worth against this
    * branch's coupons and the customer, and caps it. The validated code and its
@@ -578,7 +531,7 @@ class SalesController extends BaseController {
    * the spend and the earn are idempotent per sale, so a retry or an Edit will
    * not double-spend points or double-credit them.
    */
-  async applyLoyaltyEarn(req, saleData) {
+  async applyLoyaltyEarn(req, saleData, redemption) {
     try {
       const saleId = saleData && (saleData._id || saleData.sales_id);
       if (!saleId) return;
@@ -591,13 +544,14 @@ class SalesController extends BaseController {
       // Spend first: the points the customer chose to redeem on this bill.
       const redeemPts = Math.max(0, parseInt(sale.loyalty_redeem_points, 10) || 0);
       if (redeemPts > 0) {
-        await loyaltyService.applyRedeemPoints(sale.customer_id, {
+        const posted = await loyaltyService.applyRedeemPoints(sale.customer_id, {
           points: redeemPts,
           value: Number(sale.loyalty_redeem_value) || 0,
           saleId: sale._id || saleId,
           reference: sale.sales_id || '',
           ctx,
         });
+        await redemption?.posted(sale, posted);
       }
 
       // Then earn on what they actually paid (already net of the redemption).
@@ -658,7 +612,7 @@ class SalesController extends BaseController {
   // till action. If this user can't apply discounts on their own, a valid
   // manager-approval token is required - the same server-side gate as
   // void/refund. Coupon and loyalty discounts are validated by their own rules
-  // (prepareCouponRedemption / prepareLoyaltyRedemption) and are never counted
+  // (prepareCouponRedemption / loyaltyCheckout) and are never counted
   // by collectSaleAuditChanges, so they never trip this. Fails open for
   // unconfigured users so existing tills are never blocked.
   discountNeedsApproval(req, payload, auditChanges) {
@@ -759,7 +713,7 @@ class SalesController extends BaseController {
     next,
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
-    let releaseOffer, reservation;
+    let releaseOffer, reservation, redemption;
     try {
       let payload = req.createSalePayload || req.body;
       if (typeof payload === 'string') {
@@ -812,12 +766,16 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL, 403);
       }
 
-      // Validate any loyalty redemption and coupon BEFORE the sale is priced, so
-      // the discounts that reach processSale are ones the branch's rules, the
-      // customer's balance and the coupon's limits actually allow. A held bill
+      // Price discounts after retry lookup and line pricing. A held bill
       // earns and spends nothing.
       if (processValue !== 'Hold') {
-        await this.prepareLoyaltyRedemption(req, payload);
+        const requested = Number(payload.redeem_points ?? payload.loyalty_redeem_points ?? 0);
+        payload.loyalty_redeem_points = 0;
+        delete payload.loyalty_redeem_value;
+        if (requested !== 0) {
+          payload.redeem_points = requested;
+          redemption = loyaltyCheckout(await BaseModel.getDb(), loyaltyService, context, requested);
+        }
         // Keep server-derived discounts out of the retry identity. Check the
         // offer only after an already committed request has been resolved.
         payload.coupon_code = String(payload.coupon_code || '').trim();
@@ -853,6 +811,7 @@ class SalesController extends BaseController {
           },
         };
       }
+      if (redemption) decisionOptions = { ...decisionOptions, redemption };
       const result = decisionOptions
         ? await salesService.processSale(payload, '', processValue, context, decisionOptions)
         : await salesService.processSale(payload, '', processValue, context);
@@ -919,7 +878,8 @@ class SalesController extends BaseController {
 
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
-        await this.applyLoyaltyEarn(req, result.data);
+        if (!redemption || !result.data?.duplicate)
+          await this.applyLoyaltyEarn(req, result.data, redemption);
         try {
           await reservation?.finish();
         } catch (error) {
@@ -934,6 +894,11 @@ class SalesController extends BaseController {
         return res.status(error.status).json({ error: { code: error.code } });
       next(error);
     } finally {
+      try {
+        await redemption?.release();
+      } catch (error) {
+        console.error('[loyalty] reservation cleanup pending:', error.message);
+      }
       try {
         await reservation?.release();
       } catch (error) {
