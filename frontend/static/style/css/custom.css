@@ -7077,7 +7077,8 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
     color: var(--theme-text-primary, #1c2430);
 }
 .demo-data-card-title i { color: var(--theme-warning-color, #b26a00); }
-.demo-data-card-actions { display: inline-flex; align-items: center; gap: 4px; }
+.demo-data-bar .btn, .demo-data-card-actions .btn { white-space: nowrap; font-weight: 600; }
+.demo-data-card-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .demo-data-card-counts {
     display: flex;
     flex-wrap: wrap;
@@ -8123,7 +8124,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 
 /* Temporary keyboard hints sit outside the layout and never intercept a scan or click. */
 #posnic-keytips { position:fixed; inset:0; z-index:2147483646; pointer-events:none; overflow:hidden; }
-#posnic-keytips kbd { position:absolute; display:block; white-space:nowrap; padding:2px 6px; color:#fff; background:#172d59; border:1px solid #fff; border-radius:5px; box-shadow:0 2px 5px #13295844; font:600 13px/17px system-ui,sans-serif; }
-#sale_keys .keytips-note { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:9px 12px; margin:10px 0; border-radius:6px; background:rgba(82,111,230,.08); font-size:14px; }
+#posnic-keytips kbd { position:absolute; display:block; white-space:nowrap; padding:2px 6px; color:var(--theme-card-bg, #fff); background:var(--theme-text-primary, #172d59); border:1px solid var(--theme-card-bg, #fff); border-radius:5px; box-shadow:0 2px 5px #13295844; font:600 13px/17px system-ui,sans-serif; }
+#sale_keys .keytips-note { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:9px 12px; margin:10px 0; border-radius:6px; background:var(--theme-light-bg, #eef2fb); font-size:14px; }
 #keys_show_tips { flex:none; white-space:nowrap; }
 @media(max-width:480px){ #sale_keys .keytips-note { flex-wrap:wrap; } }

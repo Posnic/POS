@@ -76,10 +76,8 @@ test('the dashboard says how many of each kind, and removes them from there', ()
   assert.match(DASH_JS, /PosnicPro\.demoSamples\.load\(function \(status\) \{/, 'the card does not read the count');
   assert.match(DASH_JS, /if \(!status \|\| !status\.on \|\| !\(Number\(status\.total\) > 0\)\)/, 'the card shows with nothing to show');
   assert.match(DASH_JS, /on\('click', '#demo_card_remove', function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);/);
-  /* Kept for a month, not for ever: somebody interrupted at the counter
-     should be asked again. */
-  assert.match(DASH_JS, /30 \* 24 \* 60 \* 60 \* 1000/, 'keeping them quiets the card for ever');
-  assert.match(DASH_JS, /PosnicPro\.local\.set\('demo_card_kept', String\(Date\.now\(\)\)\)/);
+  assert.match(DASH_JS, /PosnicPro\.demoSamples\.keep\(\)/);
+  assert.match(samples, /30 \* 24 \* 60 \* 60 \* 1000/);
 });
 
 test('each kind is named by a key a translator is actually offered', () => {
@@ -157,4 +155,46 @@ test('the bar and the card are painted from theme variables', () => {
   }
   const bare = all.match(/(?<![-\w(,\s])color:\s*#[0-9a-f]{3,6}/gi) || [];
   assert.deepStrictEqual(bare, [], 'a colour spelled out by hand where a theme could want a say');
+});
+
+test('Start fresh is prominent and keeping samples quiets both notices for this user and branch', () => {
+  for (const surface of [HEADER, DASH_HTML, HTML]) assert.match(surface, /lang_demo_start_fresh">Start fresh/);
+  assert.ok(HTML.indexOf('id="demo_remove_all"') < HTML.indexOf('id="demo_pack_reset"'));
+  assert.match(read('frontend','layouts','sidebar.html'), /settings\/demodata" data-search-aliases="start fresh/);
+  const store = new Map([['branch_id_set','A'],['userid','owner']]);
+  const app = { local: {get:k=>store.get(k), set:(k,v)=>store.set(k,v)} };
+  let hidden;
+  require('node:vm').runInNewContext(samples, {PosnicPro:app, $:selector=>({hide(){hidden=selector;}})});
+  const demo = app.demoSamples;
+  demo._status = {on:true,total:8};
+  assert.equal(demo.showable(),true);
+  demo.keep();
+  assert.equal(hidden,'#demo_data_bar,#demo_data_card');
+  assert.equal(demo.showable(),false);
+  store.set('branch_id_set','B');
+  assert.equal(demo.showable(),true);
+  store.set('branch_id_set','A');
+  store.set('userid','cashier');
+  assert.equal(demo.showable(),true);
+  store.set('userid','owner');
+  store.set(demo.keepKey(),String(Date.now()-31*86400000));
+  assert.equal(demo.showable(),true);
+});
+
+test('the complete English warning survives translation extraction and cancel makes no write', () => {
+  const en = JSON.parse(read('languages','_english.json'));
+  let prompt, accept;
+  const writes = [];
+  const app = {i18n:{t:(key,fallback)=>en[key] || fallback},
+    put:(req,done)=>{writes.push(req);done();}, delete:req=>writes.push(req)};
+  require('node:vm').runInNewContext(samples, {PosnicPro:app,$:()=>({prop(){}}),
+    swal:opts=>{prompt=opts;return {then(ok,cancel){accept=ok;cancel();}};}});
+  app.demoSamples.remove();
+  assert.match(prompt.text,/including mixed sales/);
+  assert.match(prompt.text,/only your own products stay/);
+  assert.match(prompt.text,/cannot undo/);
+  assert.equal(writes.length,0);
+  accept();
+  assert.deepEqual(writes.map(r=>r.url),['settings/group/features','items/demo']);
+  assert.equal(JSON.parse(writes[1].data).clear_related_sales,true);
 });

@@ -5982,12 +5982,18 @@ PosnicPro.returnTo = '';
  * every other page carries. Both stop saying anything the moment the total
  * is zero, which is what keeps it from becoming noise.
  *
- * The removal itself lives here rather than in the settings screen, because
- * a shop should be able to do it from wherever it noticed - and both doors
- * then run the same guarded removal, which refuses anything edited, sold or
- * received and names it back.
+ * Dashboard, header and Settings share one confirmation and cleanup path.
  */
 PosnicPro.demoSamples = {
+    keepKey: function () {
+        return 'demo_card_kept:' + PosnicPro.local.get('branch_id_set') + ':' + PosnicPro.local.get('userid');
+    },
+
+    keep: function () {
+        try { PosnicPro.local.set(this.keepKey(), String(Date.now())); } catch (e) { /* storage unavailable */ }
+        $('#demo_data_bar,#demo_data_card').hide();
+    },
+
     _status: null,
     _asked: false,
 
@@ -6014,6 +6020,8 @@ PosnicPro.demoSamples = {
         var s = PosnicPro.demoSamples._status;
         if (!s || !s.on || !(Number(s.total) > 0)) { return false; }
         try {
+            var quiet = Number(PosnicPro.local.get(PosnicPro.demoSamples.keepKey()));
+            if (quiet && Date.now() - quiet < 30 * 24 * 60 * 60 * 1000) { return false; }
             if (PosnicPro.local.get('demo_bar_hidden') === new Date().toDateString()) { return false; }
         } catch (e) { /* private window: say it */ }
         return true;
@@ -6041,11 +6049,8 @@ PosnicPro.demoSamples = {
      */
     remove: function (done) {
         swal({
-            title: PosnicPro.i18n.t('lang_demoremove_q', 'Remove the sample data?'),
-            text: PosnicPro.i18n.t('lang_demo_clean_start_confirmation',
-                'The sample products, sales, purchases, quotes, customers and suppliers go. '
-                + 'Every sale containing a demo product is also removed, including mixed sales with your own products. '
-                + 'Sales containing only your own products stay. This cannot be undone here.'),
+            title: PosnicPro.i18n.t('lang_demo_start_fresh_q', 'Start fresh and remove sample data?'),
+            text: PosnicPro.i18n.t('lang_demo_start_fresh_warning', 'This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers. It also removes every sale containing a sample product, including mixed sales with your own products. Sales containing only your own products stay. You cannot undo this here.'),
             showCancelButton: true,
             confirmButtonClass: 'btn btn-danger',
             cancelButtonClass: 'btn btn-light m-l-10',
@@ -6099,6 +6104,10 @@ PosnicPro.demoSamples = {
 $(document).on('click', '#demo_data_bar_hide', function () {
     try { PosnicPro.local.set('demo_bar_hidden', new Date().toDateString()); } catch (e) { /* private window */ }
     $('#demo_data_bar').hide();
+});
+
+$(document).on('click', '#demo_bar_keep', function () {
+    PosnicPro.demoSamples.keep();
 });
 
 /* The same removal, from the line every page carries. */

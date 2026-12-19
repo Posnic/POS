@@ -4119,9 +4119,24 @@
                             <div class="card m-b-30">
                                 <div class="card-header">
                                     <h5 class="card-title mb-0"><lang class="lang_module_demodata">Demo Data</lang></h5>
-                                    <small class="text-muted"><lang class="lang_demodata_hint">The sample records your shop can try itself with - choose a trade, reset for a fresh set, or switch the feature off to remove them.</lang></small>
+                                    <small class="text-muted"><lang class="lang_demodata_hint">Start fresh to remove sample records, or choose a sample set to keep exploring.</lang></small>
                                 </div>
                                 <div class="card-body">
+                                    <div class="fc-section" id="fc_demoremove">
+                                        <h6 class="fc-title"><lang class="lang_demoremove_title">Ready to use your own data?</lang></h6>
+                                        <p class="text-muted mb-2" style="font-size:13px;">
+                                            <lang class="lang_demoremove_help">This removes the sample products, sales,
+                                                purchases, quotes, customers and suppliers, and switches sample data off.</lang>
+                                        </p>
+                                        <div class="demo-safe-note">
+                                            <i class="feather icon-shield mr-1"></i>
+                                            <span><lang class="lang_demo_clean_start_scope">Demo products are removed even if edited or sold. Every sale containing a demo product is removed too, including mixed sales. Sales containing only your own products stay.</lang></span>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-primary mt-2" id="demo_remove_all">
+                                            <i class="feather icon-arrow-right mr-1"></i><lang class="lang_demo_start_fresh">Start fresh</lang>
+                                        </button>
+                                        <small id="demo_remove_status" class="text-muted d-block mt-1"></small>
+                                    </div>
                                     <!--
                                         Reads top to bottom the way it is used: what this is,
                                         pick a trade, act on it, the promise. The chooser and
@@ -4162,31 +4177,6 @@
                                         </p>
                                     </div>
 
-                                    <!--
-                                        THE DOOR OUT, where somebody looking at the samples is
-                                        standing. Owner: "able to disable quickly ... people also
-                                        afraid clear existing data option will delete newly created
-                                        or not. so make it clear on this things."
-
-                                        The Features switch can still do this, and asks the same
-                                        question. What it cannot do is be found by somebody who is
-                                        already on this page wondering how to be rid of them.
-                                    -->
-                                    <div class="fc-section" id="fc_demoremove">
-                                        <h6 class="fc-title"><lang class="lang_demoremove_title">Finished with the samples?</lang></h6>
-                                        <p class="text-muted mb-2" style="font-size:13px;">
-                                            <lang class="lang_demoremove_help">This removes the sample products, sales,
-                                                purchases, quotes, customers and suppliers, and switches sample data off.</lang>
-                                        </p>
-                                        <div class="demo-safe-note">
-                                            <i class="feather icon-shield mr-1"></i>
-                                            <span><lang class="lang_demo_clean_start_scope">Demo products are removed even if edited or sold. Every sale containing a demo product is removed too, including mixed sales. Sales containing only your own products stay.</lang></span>
-                                        </div>
-                                        <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="demo_remove_all">
-                                            <i class="feather icon-trash-2 mr-1"></i><lang class="lang_demoremove_button">Remove the sample data</lang>
-                                        </button>
-                                        <small id="demo_remove_status" class="text-muted d-block mt-1"></small>
-                                    </div>
                                 </div>
                             </div>
                         </div>

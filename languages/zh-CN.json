@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "注册响应不完整。",
   "lang_total_100_00": "总计：100.00",
   "lang_view_extension_updates": "查看更新",
-  "lang_purchase_order": "采购订单"
+  "lang_purchase_order": "采购订单",
+  "lang_demo_start_fresh": "从头开始",
+  "lang_show_keytips": "显示快捷键"
 }

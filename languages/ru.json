@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "Ответ реестра был неполным.",
   "lang_total_100_00": "Всего: 100,00",
   "lang_view_extension_updates": "Смотреть обновления",
-  "lang_purchase_order": "Заказ на покупку"
+  "lang_purchase_order": "Заказ на покупку",
+  "lang_demo_start_fresh": "Начать с чистого листа",
+  "lang_show_keytips": "Показать сочетания клавиш"
 }

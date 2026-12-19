@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Reģistra atbilde bija nepilnīga.",
   "lang_total_100_00": "Kopā: 100.00",
   "lang_view_extension_updates": "Skatīt atjauninājumus",
-  "lang_purchase_order": "Pirkuma pasūtījums"
+  "lang_purchase_order": "Pirkuma pasūtījums",
+  "lang_demo_start_fresh": "Sākt no jauna",
+  "lang_show_keytips": "Rādīt īsinājumtaustiņus"
 }

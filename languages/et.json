@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Registri vastus oli puudulik.",
   "lang_total_100_00": "Kokku: 100.00",
   "lang_view_extension_updates": "Vaadake värskendusi",
-  "lang_purchase_order": "Ostutellimus"
+  "lang_purchase_order": "Ostutellimus",
+  "lang_demo_start_fresh": "Alusta puhtalt lehelt",
+  "lang_show_keytips": "Näita kiirklahve"
 }

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Svar skráningarinnar var ófullnægjandi.",
   "lang_total_100_00": "Samtals: 100.00",
   "lang_view_extension_updates": "Skoða uppfærslur",
-  "lang_purchase_order": "Kaupöntun"
+  "lang_purchase_order": "Kaupöntun",
+  "lang_demo_start_fresh": "Byrja upp á nýtt",
+  "lang_show_keytips": "Sýna flýtilykla"
 }

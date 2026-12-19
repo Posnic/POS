@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "등록 응답이 완료되지 않았습니다.",
   "lang_total_100_00": "합계: 100.00",
   "lang_view_extension_updates": "업데이트 보기",
-  "lang_purchase_order": "구매 주문"
+  "lang_purchase_order": "구매 주문",
+  "lang_demo_start_fresh": "새로 시작",
+  "lang_show_keytips": "단축키 표시"
 }

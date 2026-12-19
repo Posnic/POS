@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Ir-risposta tar-reġistru ma kinitx kompluta.",
   "lang_total_100_00": "Totali: 100.00",
   "lang_view_extension_updates": "Ara l-aġġornamenti",
-  "lang_purchase_order": "Ordni tax-xiri"
+  "lang_purchase_order": "Ordni tax-xiri",
+  "lang_demo_start_fresh": "Ibda mill-ġdid",
+  "lang_show_keytips": "Uri s-shortcuts tat-tastiera"
 }

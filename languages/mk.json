@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Одговорот на регистарот беше нецелосен.",
   "lang_total_100_00": "Вкупно: 100.00",
   "lang_view_extension_updates": "Прикажи ажурирања",
-  "lang_purchase_order": "Нарачка за купување"
+  "lang_purchase_order": "Нарачка за купување",
+  "lang_demo_start_fresh": "Почни одново",
+  "lang_show_keytips": "Прикажи кратенки на тастатурата"
 }

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Odpoveď registra bola neúplná.",
   "lang_total_100_00": "Celkom: 100.00",
   "lang_view_extension_updates": "Zobraziť aktualizácie",
-  "lang_purchase_order": "Nákupná objednávka"
+  "lang_purchase_order": "Nákupná objednávka",
+  "lang_demo_start_fresh": "Začať odznova",
+  "lang_show_keytips": "Zobraziť klávesové skratky"
 }

@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "Kayıt yanıtı eksikti.",
   "lang_total_100_00": "Toplam: 100.00",
   "lang_view_extension_updates": "Güncellemeleri görüntüle",
-  "lang_purchase_order": "Satınalma siparişi"
+  "lang_purchase_order": "Satınalma siparişi",
+  "lang_demo_start_fresh": "Sıfırdan başla",
+  "lang_show_keytips": "Klavye kısayollarını göster"
 }

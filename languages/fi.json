@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Rekisterin vastaus oli puutteellinen.",
   "lang_total_100_00": "Yhteensä: 100,00",
   "lang_view_extension_updates": "Näytä päivitykset",
-  "lang_purchase_order": "Ostotilaus"
+  "lang_purchase_order": "Ostotilaus",
+  "lang_demo_start_fresh": "Aloita puhtaalta pöydältä",
+  "lang_show_keytips": "Näytä pikanäppäimet"
 }

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Η απάντηση στο μητρώο ήταν ελλιπής.",
   "lang_total_100_00": "Σύνολο: 100.00",
   "lang_view_extension_updates": "Προβολή ενημερώσεων",
-  "lang_purchase_order": "Εντολή αγοράς"
+  "lang_purchase_order": "Εντολή αγοράς",
+  "lang_demo_start_fresh": "Έναρξη από την αρχή",
+  "lang_show_keytips": "Εμφάνιση συντομεύσεων πληκτρολογίου"
 }

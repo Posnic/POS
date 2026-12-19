@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Registersvaret var ofullständigt.",
   "lang_total_100_00": "Totalt: 100,00",
   "lang_view_extension_updates": "Visa uppdateringar",
-  "lang_purchase_order": "Inköpsorder"
+  "lang_purchase_order": "Inköpsorder",
+  "lang_demo_start_fresh": "Börja om",
+  "lang_show_keytips": "Visa kortkommandon"
 }

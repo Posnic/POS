@@ -5199,5 +5199,7 @@
   "lang_review_this_purchase_before_saving_changes": "परिवर्तनहरू सुरक्षित गर्नुअघि यो खरिद जाँच गर्नुहोस्।",
   "lang_save_order": "आदेश सुरक्षित गर्नुहोस्",
   "lang_search_above_or_scan_a_barcode_then_enter": "माथि खोज्नुहोस् वा बारकोड स्क्यान गर्नुहोस्, त्यसपछि परिमाण र प्रति एकाइ लागत प्रविष्ट गर्नुहोस्।",
-  "lang_stock_receipt_saved": "मौज्दात प्राप्तिको विवरण सुरक्षित भयो।"
+  "lang_stock_receipt_saved": "मौज्दात प्राप्तिको विवरण सुरक्षित भयो।",
+  "lang_demo_start_fresh": "नयाँ सुरुवात गर्नुहोस्",
+  "lang_show_keytips": "किबोर्ड सर्टकटहरू देखाउनुहोस्"
 }

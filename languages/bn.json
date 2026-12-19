@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "রেজিস্টারের প্রতিক্রিয়া অসম্পূর্ণ ছিল।",
   "lang_total_100_00": "মোট: 100.00",
   "lang_view_extension_updates": "আপডেট দেখুন",
-  "lang_purchase_order": "ক্রয় আদেশ"
+  "lang_purchase_order": "ক্রয় আদেশ",
+  "lang_demo_start_fresh": "নতুন করে শুরু করুন",
+  "lang_show_keytips": "কীবোর্ড শর্টকাট দেখান"
 }

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Odgovor registra je bio nepotpun.",
   "lang_total_100_00": "Ukupno: 100.00",
   "lang_view_extension_updates": "Pogledajte ažuriranja",
-  "lang_purchase_order": "Nalog za kupovinu"
+  "lang_purchase_order": "Nalog za kupovinu",
+  "lang_demo_start_fresh": "Почни изнова",
+  "lang_show_keytips": "Прикажи пречице на тастатури"
 }

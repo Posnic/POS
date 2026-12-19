@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "രജിസ്റ്റർ പ്രതികരണം അപൂർണ്ണമായിരുന്നു.",
   "lang_total_100_00": "ആകെ: 100.00",
   "lang_view_extension_updates": "അപ്ഡേറ്റുകൾ കാണുക",
-  "lang_purchase_order": "വാങ്ങൽ ഓർഡർ"
+  "lang_purchase_order": "വാങ്ങൽ ഓർഡർ",
+  "lang_demo_start_fresh": "പുതുതായി തുടങ്ങുക",
+  "lang_show_keytips": "കീബോർഡ് കുറുക്കുവഴികൾ കാണിക്കുക"
 }

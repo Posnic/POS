@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "登記冊回應不完整。",
   "lang_total_100_00": "總數:100.00",
   "lang_view_extension_updates": "檢視更新",
-  "lang_purchase_order": "採購訂單"
+  "lang_purchase_order": "採購訂單",
+  "lang_demo_start_fresh": "重新開始",
+  "lang_show_keytips": "顯示快速鍵"
 }

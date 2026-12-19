@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Відповідь реєстру була неповною.",
   "lang_total_100_00": "Разом: 100.00",
   "lang_view_extension_updates": "Перегляд оновлень",
-  "lang_purchase_order": "Замовлення на закупівлю"
+  "lang_purchase_order": "Замовлення на закупівлю",
+  "lang_demo_start_fresh": "Почати з чистого аркуша",
+  "lang_show_keytips": "Показати сполучення клавіш"
 }

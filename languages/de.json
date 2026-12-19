@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "Die Antwort auf das Register war unvollständig.",
   "lang_total_100_00": "Insgesamt: 100,00",
   "lang_view_extension_updates": "Updates anzeigen",
-  "lang_purchase_order": "Bestellung"
+  "lang_purchase_order": "Bestellung",
+  "lang_demo_start_fresh": "Neu anfangen",
+  "lang_show_keytips": "Tastenkürzel anzeigen"
 }

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "A nyilvántartási válasz hiányos volt.",
   "lang_total_100_00": "Összesen: 100.00",
   "lang_view_extension_updates": "Frissítések megtekintése",
-  "lang_purchase_order": "Vásárlási rendelés"
+  "lang_purchase_order": "Vásárlási rendelés",
+  "lang_demo_start_fresh": "Újrakezdés",
+  "lang_show_keytips": "Billentyűparancsok megjelenítése"
 }

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Odgovor iz registra je bil nepopoln.",
   "lang_total_100_00": "Skupaj: 100.00",
   "lang_view_extension_updates": "Oglejte si posodobitve",
-  "lang_purchase_order": "Naročilo za nakup"
+  "lang_purchase_order": "Naročilo za nakup",
+  "lang_demo_start_fresh": "Začni znova",
+  "lang_show_keytips": "Prikaži bližnjice na tipkovnici"
 }

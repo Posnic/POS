@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Registro atsakymas buvo neišsamus.",
   "lang_total_100_00": "Iš viso: 100.00",
   "lang_view_extension_updates": "Peržiūrėti naujinimus",
-  "lang_purchase_order": "Pirkimo užsakymas"
+  "lang_purchase_order": "Pirkimo užsakymas",
+  "lang_demo_start_fresh": "Pradėti iš naujo",
+  "lang_show_keytips": "Rodyti sparčiuosius klavišus"
 }
