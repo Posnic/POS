@@ -568,7 +568,13 @@ class SalesController extends BaseController {
       let settled;
       if (redemption) {
         settled = await redemption.settle(sale, ctx);
-        if (!settled) return;
+        if (!settled) {
+          if (this.checkPermission('customer', 'read', req.user)) {
+            const receipt = await redemption.receipt(sale);
+            if (receipt) saleData.loyalty_result = receipt;
+          }
+          return;
+        }
         saleData.loyalty_result = {
           redeemed: sale.loyalty_redeem_points,
           earned: settled.data.points,

@@ -4,7 +4,7 @@ exports.seed = async (db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const {_id:branch_id,license}=await db.collection('branches').findOne({});
     await db.collection('customers').updateOne({name:'Test customer'},{$set:{'loyalty.points':20}});
-    if (mode!=='--loyalty-off-classic') await db.collection('loyalty_config').insertOne({
+    if (!mode.startsWith('--loyalty-off')) await db.collection('loyalty_config').insertOne({
         branch_id,license,enabled:true,earn_points:1,earn_amount:10,redeem_points:1,redeem_value:1
     });
 };
@@ -50,6 +50,7 @@ exports.review = async ({page,db,loyaltyCase,key,capture,writes,points=5})=>{
 };
 
 exports.exercise = async options=>{
+    if (!options.classicScan) return modern(options);
     const {page,db,loyaltyCase,capture,writes,errors}=options;
     const {due,redeem,off}=await exports.review(options);
     const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
@@ -93,3 +94,120 @@ exports.exercise = async options=>{
     assert.deepEqual(errors,[]);
     console.log('PASS',loyaltyCase);
 };
+
+async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,errors,writes}) {
+    const changed=mode==='--loyalty-changed', lost=mode==='--loyalty-retry', off=mode==='--loyalty-off';
+    const redeem=!off && mode!=='--loyalty-earn';
+    const activate=async selector=>{
+        if (touch) return page.tap(selector);
+        for(let i=0;i<60;i++){
+            if(await page.evaluate(s=>document.activeElement.matches(s),selector)) return key('Enter');
+            await key('Tab');
+        }
+        assert.fail('Unreachable '+selector);
+    };
+    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent==='₹'+value,{},n+'.00');
+    const pick=async name=>{
+        await activate('#choose-customer');
+        await page.waitForSelector('#customer-picker[open]');
+        if(name!=='Walk-in')await page.type('#customer-picker input',name);
+        const selector='#customer-picker [aria-label="'+name+'"]';
+        await page.waitForSelector(selector,{visible:true});
+        await activate(selector);
+        await page.waitForSelector('#review:enabled');
+    };
+    try {
+        await page.focus('#product-query');
+        await page.keyboard.type('5011397027414');
+        await key('Enter');
+        await total(40);
+        if(touch){
+            await page.setViewport({width:390,height:768,hasTouch:true});
+            await page.tap('#open-cart');
+        }
+        assert.equal(await page.$eval('#points',el=>el.hidden),true);
+        await pick('Test customer');
+        await capture('customer');
+        assert.equal(await page.$eval('#points',el=>el.hidden),off);
+        if(redeem){
+            const apply=async mistake=>{
+                await activate('#points');
+                await page.waitForSelector('#sale-points[open]');
+                const submit='#sale-points [type=submit]';
+                if(mistake){
+                    await page.type('#sale-points input','21');
+                    await activate(submit);
+                    await page.waitForSelector('#sale-points [aria-invalid=true]');
+                    await capture('invalid');
+                    await key('Escape');
+                    await activate('#points');
+                }
+                await page.type('#sale-points input','5');
+                await activate(submit);
+                await page.waitForFunction(()=>document.querySelector('#points-result').textContent.includes('35.00'));
+                await capture('quote');
+                assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+                await activate(submit);
+                await total(35);
+            };
+            await apply(!touch);
+            if(mode==='--loyalty-modern'){
+                await pick('Walk-in');
+                await total(40);
+                assert.equal(await page.$eval('#points',el=>el.hidden),true);
+                await pick('Test customer');
+                await apply(false);
+            }
+            await capture('applied');
+        }
+        const review=async()=>{
+            await activate('#review');
+            await page.waitForSelector('#cash[open]');
+            await capture('review'+(changed && await page.$eval('#points',el=>el.textContent.includes('available'))?'-corrected':''));
+        };
+        await review();
+        if(changed){
+            await db.collection('loyalty_config').updateOne({},{$set:{redeem_value:0.5}});
+            await activate('#confirm');
+            await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Points changed'));
+            assert.equal(writes(),0);
+            await page.waitForFunction(()=>document.activeElement.id==='points');
+            await capture('changed');
+            await activate('#points');
+            await activate('#clear-points');
+            await total(40);
+            await review();
+        }
+        await activate('#confirm');
+        if(lost){
+            await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+            await capture('uncertain');
+            await activate('#confirm');
+        }
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Cash sale recorded'));
+        await capture('ready');
+        const message=await page.$eval('[role=status]',el=>el.textContent);
+        console.log('Confirmation',message);
+        const due=redeem && !changed?35:40;
+        const balance=off?20:due===35?18:24;
+        if(!off) assert.ok(message.includes(balance+' points left'));
+        assert.equal(writes(),lost?2:1);
+        const sales=await db.collection('sales').find().toArray();
+        assert.equal(sales.length,1);
+        assert.equal(sales[0].sales_total,due);
+        assert.equal(sales[0].partial_balance,due);
+        assert.equal(sales[0].payment_status,'Paid');
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+        assert.equal((await db.collection('customers').findOne({name:'Test customer'})).loyalty.points,balance);
+        const ledger=await db.collection('loyalty_ledger').find().toArray();
+        assert.deepEqual(ledger.map(e=>e.points),off?[]:due===35?[-5,3]:[4]);
+        for(const row of ledger)assert.equal(String(row.sale_id),String(sales[0]._id));
+        assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+        assert.deepEqual(errors,[]);
+        console.log('PASS',mode,due,balance);
+    } catch(error){
+        await capture('failure');
+        throw error;
+    }
+}

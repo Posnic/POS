@@ -383,3 +383,10 @@
 .modern-sale #tip-error:empty { display:none; }
 .modern-sale #tip-amount[aria-invalid=true] { border:2px solid currentColor; }
 .modern-sale #sale-tip :is(button,div,span) { overflow-wrap:anywhere; }
+
+.modern-sale #sale-points { width: min(400px,95vw); }
+.modern-sale #sale-points form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.modern-sale #sale-points h2 { margin:0; }
+.modern-sale #sale-points [aria-invalid=true] { border:2px solid currentColor; }
+.modern-sale #points-result:empty { display:none; }
+.modern-sale #points-result { font-weight:600; }

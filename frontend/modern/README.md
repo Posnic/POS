@@ -757,5 +757,29 @@ before allowing another spend. Disable redemption and reconcile pending
 claims before rolling back the API. Keep older writers offline. Standalone
 earn failures, referrals, reversals, lost retries and conflicting writes
 on independent databases still need verification. Loyalty configuration
-and ledger replication remain unresolved. Keep Modern redemption unavailable
-until its payment path and recovery are verified.
+and ledger replication remain unresolved. Keep redemption inside the isolated review until these checks pass.
+
+### Modern cash sale with loyalty
+
+Classic's points panel moves below the selected customer in Modern. Add
+merchandise and select an existing customer. Check the saving, apply points,
+then review the line and cash due. Change customers to clear the offer.
+No new route, preference, package, global shortcut or search destination.
+The Modern session remains isolated by branch, permission and review flag.
+Use Classic for all other workflows. A downgrade must preserve the journal
+and leave no outstanding payment or redemption before switching writers.
+
+The preview returns a balance only for customer readers in the selected
+branch with loyalty enabled. The shared sale service prices the request on
+the remaining merchandise. Preview has no claim or ledger writes. Confirm
+rechecks the selected value. An uncertain response retains the original
+request. If posting already finished, the matching sale, customer marker
+and scoped ledger supply the receipt without rerunning referral or award
+hooks. The balance shown is the balance after that sale.
+
+Run `node frontend/modern/tests/authenticated.cjs --loyalty-modern` and
+repeat with `--loyalty-earn`, `--loyalty-off`, `--loyalty-retry` and
+`--loyalty-changed`. Add `--electron` to each for desktop. Use
+`--loyalty-touch` for the smaller web view. The separate
+`node frontend/modern/tests/run.cjs --points` check uses a synthetic balance
+for visual testing. It exercises each live theme without submitting a sale.

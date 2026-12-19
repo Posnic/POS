@@ -8,7 +8,7 @@ jest.mock('../../../src/controllers/sales.controller', () => ({
   manualDiscountPolicy: jest.fn(),
   buildSaleContext: jest.fn(),
 }));
-jest.mock('../../../src/models/base.model', () => ({ getDb: jest.fn() }));
+jest.mock('../../../src/models/base.model', () => class BaseModel { static getDb = jest.fn(); });
 jest.mock('../../../src/services/payment-methods', () => ({ read: async () => ['Cash'] }));
 jest.mock('../../../src/services/sale.service', () => ({ previewSale: jest.fn() }));
 
@@ -365,4 +365,35 @@ describe('staff tip review', () => {
     expect(body.staff_tips_enable).toBeUndefined();
     expect(res.json.mock.calls[0][0]).toMatchObject({ header: { salesTotalForDoc: 40 }, tip });
   });
+});
+
+test('preview discloses only the authorized balance and prices whole points without a write', async () => {
+  const customer_id = String(new ObjectId());
+  const buyer = jest.fn().mockResolvedValue({ loyalty: { points: 20, tier: 'private' } });
+  const config = jest.fn().mockResolvedValue({ enabled: true, redeem_points: 2, redeem_value: 1 });
+  base.getDb.mockResolvedValue({ collection: name => {
+    if (name === 'customers') return { findOne: buyer };
+    if (name === 'loyalty_config') return { findOne: config };
+    if (name === 'items') return { find };
+    throw Error(name);
+  } });
+  service.previewSale.mockImplementationOnce(async (sale, scope, options) => {
+    expect(sale.loyalty_redeem_value).toBeUndefined();
+    expect(options.redemption.price(sale, 40)).toBeUndefined();
+    return { status: true, data: { items: [], header: {
+      loyaltyRedeemPoints: sale.loyalty_redeem_points, loyaltyRedeemValue: sale.loyalty_redeem_value,
+    } } };
+  });
+  const reply = await preview([box], { customer_id, redeem_points: 10, loyalty_redeem_value: 40 });
+  expect(reply.json.mock.calls[0][0].loyalty).toEqual({ balance: 20, used: 10, discount: 5 });
+  expect(buyer.mock.calls[0][0]).toMatchObject({ license, branch_id: branch });
+  for (const redeem_points of [0, 0.1, -1, '10']) {
+    expect((await preview([box], { customer_id, redeem_points })).status).toHaveBeenCalledWith(422);
+  }
+  config.mockClear();
+  sales.checkPermission.mockReturnValueOnce(true).mockReturnValueOnce(false);
+  const denied = await preview([box], { customer_id, redeem_points: 5 });
+  expect(denied.status).toHaveBeenCalledWith(422);
+  expect(config).not.toHaveBeenCalled();
+  expect(buyer.mock.calls.at(-1)[1].projection).toEqual({ _id: 1 });
 });

@@ -1,4 +1,5 @@
 import { mountTip, quotedDue } from './tips.mjs';
+import { mountLoyalty, outcome } from './loyalty.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
 import { lineFields, mountLineDiscount } from './line-discount.mjs';
@@ -105,6 +106,16 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     }) : undefined;
     let couponCode='';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+    let points;
+    const renderPoints=mountLoyalty(root,{
+        on,signal:life.signal,money,locale,customerName:customerLabel,
+        async price(used) {
+            const draft={...saleDraft(),redeem_points:used};
+            const pricing=await preview(draft);
+            return {loyalty:pricing.loyalty,due:quotedDue(pricing,draft)};
+        },
+        apply:offer=>{points=offer;update();}
+    });
     const coupon = couponsEnabled ? mountCoupon(root,{
         on,signal:life.signal,money,
         customerName:customerLabel,
@@ -167,6 +178,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         if (createCustomer && Array.isArray(customerFields))
             customerEntry=mountCustomer(root,{fields:customerFields,create:createCustomer,on,picker,select,search:input});
         function select(person) {
+            if (customer.value!==person.id) points=undefined;
             deferred=person.draft;
             customer.replaceChildren(new Option(person.name, person.id));
             trigger.textContent = person.name+(deferred?' · Save with sale':'');
@@ -481,6 +493,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         return {
             ...(tip ? {tip_amount:tip.amount,tip_in_total:tip.collect} : {}),
             ...(charges.length ? {charges} : {}),
+            ...(points ? {redeem_points:points.used} : {}),
             ...(couponCode ? {coupon_code:couponCode} : {}),
             items: Array.from(cart.values(), line => {
                 const {item,count,lineId}=line;
@@ -518,7 +531,9 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             charges=[];
             tip=undefined;
             couponCode='';
+            points=undefined;
         }
+        renderPoints(points);
         coupon?.render(couponCode,!cart.size);
         renderCharges?.(charges,!cart.size);
         renderTip?.(tip,!cart.size);
@@ -546,6 +561,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (!pricing.zeroDueReview) throw Error('Reopen the register to check this zero total.');
                 draft.zero_due_review=pricing.zeroDueReview;
                 if (total===0) review.textContent='Review sale';
+            }
+            renderPoints(points,pricing.loyalty);
+            if (points) {
+                if (pricing.loyalty?.used!==points.used || pricing.loyalty.discount!==points.discount)
+                    throw Error('Points changed. Check or remove the points.');
+                draft.loyalty_expected_value=points.discount;
             }
             if (draft.coupon_code) {
                 if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
@@ -596,7 +617,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         else if (!discount.value) mode(false);
         else update();
     });
-    on(customer, 'change', update);
+    on(customer, 'change', ()=>{points=undefined;update();});
     const barcode = lookup && mountBarcode(root, {
         lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
@@ -663,6 +684,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
+        if (quote.draft.redeem_points) row(quote.draft.redeem_points+' points',-quote.draft.loyalty_expected_value);
         if (quote.pricing.coupon) row('Coupon '+quote.pricing.coupon.code,-quote.pricing.coupon.discount);
         for (const charge of quote.draft.charges || []) {
             row(charge.name,charge.amount);
@@ -690,15 +712,15 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const {draft,total,key} = quote;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
-            if ((total===0 || draft.tip_amount || draft.charges || draft.coupon_code) && !uncertain) {
+            if ((total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
                     fresh=await preview(draft);
                 } catch (cause) {
-                    if ((draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
+                    if ((draft.redeem_points || draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
                         dialog.close();
                         await update();
-                        get(draft.tip_amount?'#staff-tip':'#coupon').focus();
+                        get(draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':'#coupon').focus();
                         return;
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
@@ -706,18 +728,25 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (quotedDue(fresh,draft)!==total ||
                     fresh.header.salesTotalForDoc!==quote.pricing.header.salesTotalForDoc ||
                     fresh.zeroDueReview!==draft.zero_due_review ||
+                    fresh.loyalty?.discount!==draft.loyalty_expected_value ||
+                    fresh.loyalty?.used!==draft.redeem_points ||
                     fresh.coupon?.discount!==draft.coupon_expected_discount ||
                     fresh.coupon?.code!==draft.coupon_code ||
                     JSON.stringify(fresh.charges)!==JSON.stringify(draft.charges)) {
                     dialog.close();
                     await update();
                     refreshPrices();
-                    status.textContent='Prices or discounts changed. Review the sale again.';
-                    review.focus();
+                    if (draft.redeem_points && review.disabled) {
+                        get('#points').focus();
+                    } else {
+                        status.textContent='Prices or discounts changed. Review the sale again.';
+                        review.focus();
+                    }
                     return;
                 }
             }
-            await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc);
+            const quoteCustomer=quote.pricing.loyalty;
+            const saved=await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc);
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
@@ -733,19 +762,20 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             }
             mode(false);
             status.textContent = total===0 ? 'Sale recorded · No payment due' : 'Cash sale recorded';
+            if (quoteCustomer) status.textContent+=outcome(saved,locale);
             get('#receipt-status').textContent = status.textContent + ' · ' + money(total);
             showCart(false);
             shelf();
             search.focus();
         } catch (error) {
-            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
+            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
                 confirm.textContent='Confirm cash';
                 dialog.close();
                 await update();
                 refreshPrices();
                 status.textContent=error.message;
-                (review.disabled ? get(tip?'#staff-tip':'#coupon') || discount : review).focus();
+                (review.disabled ? get(points?'#points':tip?'#staff-tip':'#coupon') || discount : review).focus();
                 return;
             }
             if (!error.uncertain && error.status === 403 && quote.approval) {

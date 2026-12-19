@@ -114,6 +114,7 @@ export function checkout(client, session) {
                         stock.available = Math.round((stock.available - sold) * 1e9) / 1e9;
                     }
                 }
+                return result.data;
             } catch (error) {
                 if (!session.journal.reject(entry, error.response)) error.uncertain = true;
                 throw error;

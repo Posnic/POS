@@ -10,6 +10,19 @@ const unavailable = 'Points unavailable. Check the customer balance or remove th
 const busy = 'Another sale is using these points. Check the previous sale before trying again.';
 const oid = (value) => ObjectId.isValid(String(value)) ? new ObjectId(String(value)) : null;
 
+// A preview uses the same exact-points rule as a committed redemption,
+// without claiming the balance or exposing the customer's ledger.
+function quotePoints(data, requested, basis, balance, cfg) {
+  if (!Number.isSafeInteger(requested) || requested < 1 || !(basis > 0) || !cfg?.enabled)
+    return unavailable;
+  const quote = LoyaltyService.computeRedeem(requested, basis, balance, cfg);
+  if (!quote.valid || quote.points !== requested || !(quote.value > 0) || quote.value > basis ||
+      (data.loyalty_expected_value !== undefined && data.loyalty_expected_value !== quote.value))
+    return unavailable;
+  data.loyalty_redeem_points = quote.points;
+  data.loyalty_redeem_value = quote.value;
+}
+
 // A single customer can spend on only one checkout at a time, including
 // across API workers. Nothing from this local journal travels with a customer.
 function loyaltyCheckout(db, service, context, requested) {
@@ -53,14 +66,12 @@ function loyaltyCheckout(db, service, context, requested) {
       const cfg = await service.getConfig(branch_id);
       const buyer = await customers.findOne(eligible, { projection: { loyalty: 1 } });
       if (!buyer || !cfg?.enabled) return unavailable;
-      const quote = LoyaltyService.computeRedeem(requested, basis, buyer.loyalty?.points, cfg);
-      if (!quote.valid || quote.points !== requested || !(quote.value > 0) || quote.value > basis ||
-          (data.loyalty_expected_value !== undefined && data.loyalty_expected_value !== quote.value))
-        return unavailable;
+      const error = quotePoints(data, requested, basis, buyer.loyalty?.points, cfg);
+      if (error) return error;
       wallet = buyer.loyalty;
       rules = cfg;
-      points = data.loyalty_redeem_points = quote.points;
-      value = data.loyalty_redeem_value = quote.value;
+      points = data.loyalty_redeem_points;
+      value = data.loyalty_redeem_value;
     },
 
     async bind(doc) {
@@ -160,10 +171,38 @@ function loyaltyCheckout(db, service, context, requested) {
       return done.deletedCount ? { data: { points: plan.earned, balance, tier: plan.nextTier } } : null;
     },
 
+    // A lost HTTP response may arrive after the claim was already closed.
+    // Recover the receipt only, without running award or referral hooks again.
+    async receipt(sale) {
+      const id = oid(sale.customer_id);
+      const saved = oid(sale._id);
+      if (!id || !saved || !license || !branch_id || String(sale.license) !== String(license) ||
+          String(sale.branch_id) !== String(branch_id) ||
+          [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED].includes(sale.status))
+        return null;
+      const scope = await scopeBranch('customers', branch_id, context);
+      const buyer = await db.collection('customers').findOne(withBranchScope({
+        _id: id, license, is_deleted: { $ne: true }, 'loyalty.lastRedemptionSale': saved,
+      }, scope), { projection: { _id: 1 } });
+      if (!buyer) return null;
+      const rows = await db.collection('loyalty_ledger').find({
+        license, branch_id, customer_id: id, sale_id: saved, type: { $in: ['redeem', 'earn'] },
+      }, { projection: { type: 1, points: 1, value: 1, balance_after: 1 } }).limit(3).toArray();
+      const debit = rows.find(row => row.type === 'redeem');
+      const credit = rows.find(row => row.type === 'earn');
+      if (!debit || debit.points !== -sale.loyalty_redeem_points ||
+          debit.value !== sale.loyalty_redeem_value || rows.length !== (credit ? 2 : 1) ||
+          (credit && credit.balance_after !== debit.balance_after + credit.points)) return null;
+      return {
+        redeemed: -debit.points, earned: credit?.points ?? 0,
+        balance: credit?.balance_after ?? debit.balance_after,
+      };
+    },
+
     async release() {
       if (owner && !saleId) await claims.deleteOne({ ...owner, sale_id: { $exists: false } });
     },
   };
 }
 
-module.exports = { loyaltyCheckout };
+module.exports = { loyaltyCheckout, quotePoints };

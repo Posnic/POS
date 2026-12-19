@@ -1,0 +1,108 @@
+export function pointInput(locale) {
+    const format=new Intl.NumberFormat(locale,{useGrouping:false}).format;
+    const digits=new Map(Array.from({length:10},(_,i)=>[format(i),String(i)]));
+    return value=>{
+        const raw=Array.from(value.trim(),digit=>digits.get(digit) ?? digit).join('');
+        const points=Number(raw);
+        return /^[0-9]+$/.test(raw) && Number.isSafeInteger(points) && points>0 ? points : null;
+    };
+}
+
+// Only the customer's selected points travel with the draft. The server quotes their value.
+export function mountLoyalty(root,{on,signal,money,locale,price,apply,customerName}) {
+    const count=new Intl.NumberFormat(locale).format;
+    const parse=pointInput(locale);
+    const launch=document.createElement('button');
+    launch.id='points';
+    launch.hidden=true;
+    launch.setAttribute('aria-haspopup','dialog');
+    root.querySelector('aside label').after(launch);
+    const dialog=document.createElement('dialog');
+    dialog.id='sale-points';
+    dialog.setAttribute('aria-labelledby','points-title');
+    dialog.innerHTML=`<form novalidate>
+        <h2 id="points-title">Use points</h2>
+        <bdi></bdi><div id="available" dir="auto"></div>
+        <label>Points to use<input dir="ltr" inputmode="numeric" autofocus autocomplete="off" aria-describedby="points-result"></label>
+        <div id="points-result" dir="auto" aria-live="polite"></div>
+        <button class="primary" type="submit">Check discount</button>
+        <button type="button" id="clear-points">Remove points</button>
+        <button type="button" id="cancel-points">Cancel</button>
+    </form>`;
+    root.append(dialog);
+    const get=s=>dialog.querySelector(s);
+    const input=get('input'), submit=get('button'), remove=get('#clear-points'), result=get('#points-result');
+    let used, balance, checked, generation=0;
+    function reset(){
+        generation++;
+        checked=undefined;
+        result.textContent='';
+        input.removeAttribute('aria-invalid');
+        submit.disabled=false;
+        submit.textContent='Check discount';
+    }
+    on(launch,'click',()=>{
+        reset();
+        get('bdi').textContent=customerName();
+        get('#available').textContent=balance===undefined?'Check the current balance':count(balance)+' points available';
+        remove.hidden=!used;
+        input.value=used || '';
+        dialog.showModal();
+        input.select();
+    });
+    on(input,'input',reset);
+    on(get('#cancel-points'),'click',()=>dialog.close());
+    on(remove,'click',()=>{dialog.close();apply();});
+    on(get('form'),'submit',async event=>{
+        event.preventDefault();
+        if (submit.disabled) return;
+        const points=parse(input.value);
+        if (checked && checked.used===points) {
+            dialog.close();
+            apply(checked);
+            return;
+        }
+        const version=++generation;
+        submit.disabled=true;
+        result.textContent='Checking points…';
+        try {
+            if (!points)
+                throw Error('Enter a whole number of points above zero.');
+            const {loyalty,due}=await price(points);
+            if (!dialog.open || version!==generation || signal.aborted) return;
+            if (loyalty?.used!==points || !(loyalty.discount>0) || !Number.isFinite(due) || due<0)
+                throw Error('Check the points and amount due.');
+            checked=loyalty;
+            get('#available').textContent=count(loyalty.balance)+' points available';
+            result.textContent=money(loyalty.discount)+' off · '+(due?'Cash due '+money(due):'No payment due');
+            submit.disabled=false;
+            submit.textContent='Apply points';
+            submit.focus();
+        } catch (error) {
+            if (!dialog.open || version!==generation || signal.aborted) return;
+            submit.disabled=false;
+            result.textContent=error.message;
+            input.setAttribute('aria-invalid','true');
+            input.focus();
+            input.select();
+        }
+    });
+    return (selected,offer)=>{
+        used=selected?.used;
+        balance=offer?.balance;
+        launch.hidden=!used && balance===undefined;
+        launch.disabled=!used && !balance;
+        launch.textContent=used ? (offer?.discount===selected.discount
+            ? count(used)+' points · '+money(-selected.discount) : 'Check '+count(used)+' points') :
+            balance ? 'Use points · '+count(balance)+' available' : '0 points available';
+    };
+}
+
+export function outcome(data,locale) {
+    if (data?.loyalty_pending) return ' · Check pending points before redeeming again';
+    const posted=data?.loyalty_result, earned=data?.loyalty_earned;
+    if (!posted && !earned) return '';
+    const n=new Intl.NumberFormat(locale).format;
+    return (posted?' · '+n(posted.redeemed)+' points used':'')+
+        ' · '+n(posted?posted.earned:earned.points)+' earned · '+n((posted||earned).balance)+' points left';
+}

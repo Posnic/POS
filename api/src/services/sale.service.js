@@ -3446,8 +3446,8 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
 
 module.exports = {
   processSale,
-  previewSale: (data, context, { quoteChargeTax = false, quotedRate, priceCoupon } = {}) =>
-    processSale(data, '', 'Add', context, { preview: true, quoteChargeTax, quotedRate, priceCoupon }),
+  previewSale: (data, context, { quoteChargeTax = false, quotedRate, priceCoupon, redemption } = {}) =>
+    processSale(data, '', 'Add', context, { preview: true, quoteChargeTax, quotedRate, priceCoupon, redemption }),
   getTablesWithActiveOrders,
   enrichSaleContext,
   getSaleById,

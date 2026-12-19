@@ -3,6 +3,8 @@
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const sales = require('./sales.controller');
+const LoyaltyService = require('../services/loyalty.service');
+const { quotePoints } = require('../services/loyalty-checkout');
 const service = require('../services/sale.service');
 const { defaultChargeTax } = require('../services/sale-charges');
 const paymentMethods = require('../services/payment-methods');
@@ -198,19 +200,18 @@ async function total(req, res, next) {
       .toArray();
     if (products.length !== ids.length)
       return res.status(422).json({ message: 'An item is unavailable for this sale.' });
-    if (
-      customer_id &&
-      !(await db.collection('customers').findOne(
-        {
-          _id: new ObjectId(customer_id),
-          license,
-          branch_id: branch,
-          is_deleted: { $ne: true },
-        },
-        { projection: { _id: 1 } }
-      ))
-    )
+    const requested = req.body.redeem_points;
+    const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
+    const buyer = customer_id && await db.collection('customers').findOne(
+      { _id: new ObjectId(customer_id), license, branch_id: branch, is_deleted: { $ne: true } },
+      { projection: canRead ? { 'loyalty.points': 1 } : { _id: 1 } }
+    );
+    if (customer_id && !buyer)
       return res.status(422).json({ message: 'Choose a customer from this branch.' });
+    const rules = canRead && await new LoyaltyService().getConfig(branch);
+    const balance = Math.max(0, Math.floor(Number(buyer?.loyalty?.points) || 0));
+    if (requested !== undefined && (!rules?.enabled || !Number.isSafeInteger(requested) || requested < 1))
+      return res.status(422).json({ message: 'Check the customer and points.' });
     const catalog = new Map(products.map((item) => [String(item._id), item]));
     const choices = new Set();
     const linesToPrice = [];
@@ -280,6 +281,9 @@ async function total(req, res, next) {
       scope,
       {
         quoteChargeTax: !!charges, quotedRate,
+        ...(requested !== undefined ? {
+          redemption: { price: (sale, basis) => quotePoints(sale, requested, basis, balance, rules) },
+        } : {}),
         ...(coupon ? { priceCoupon: (sale, basis) => sales.prepareCouponRedemption(req, sale, basis) } : {}),
       }
     );
@@ -303,6 +307,10 @@ async function total(req, res, next) {
       : undefined;
     return res.json({
       subtotal,
+      ...(rules?.enabled ? { loyalty: {
+        balance,
+        ...(requested !== undefined ? { used: header.loyaltyRedeemPoints, discount: header.loyaltyRedeemValue } : {}),
+      } } : {}),
       ...(tip ? { tip: result.data.tip } : {}),
       ...(result.data.zeroDueReview ? { zeroDueReview: result.data.zeroDueReview } : {}),
       ...(charges ? { charges: result.data.charges, chargeOptions: chargeOptions(quotedRate) } : {}),

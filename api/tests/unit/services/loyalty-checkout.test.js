@@ -118,6 +118,9 @@ test('parallel retries settle one wallet and one pair of entries under the origi
     expect(row.license).toEqual(customer.license);
   }
   await expect(checkout().settle(doc, context)).resolves.toBeNull();
+  await expect(checkout().receipt(doc)).resolves.toEqual({ redeemed: 20, earned: 2, balance: 2 });
+  await expect(checkout().receipt({ ...doc, branch_id: new ObjectId() })).resolves.toBeNull();
+  await expect(checkout().receipt({ ...doc, status: 'refunded' })).resolves.toBeNull();
 });
 
 test('a changed wallet, wrong scope, reversed sale or missing plan leaves the claim for review', async () => {
