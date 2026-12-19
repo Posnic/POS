@@ -10,20 +10,45 @@ const {
   REGISTER_STATUS,
 } = require('../constants/registers.constants');
 
+// Current rows use sales_id. A legacy sale_id may be a string. Only
+// consult the alias when the current field is absent.
+function saleLink(id) {
+  const keys = [new ObjectId(id), String(id)];
+  return {
+    $or: [{ sales_id: { $in: keys } }, { sales_id: null, sale_id: { $in: keys } }],
+  };
+}
+
+function openShift({ registerId, branchId, licenseId, userId, deviceId }) {
+  if (!registerId || !branchId || !licenseId || !userId)
+    throw new Error('A signed-in register session is required.');
+  return {
+    _id: new ObjectId(registerId),
+    branch_id: branchId,
+    license: licenseId,
+    register_status: REGISTER_STATUS.OPENED,
+    current_user_id: { $in: [userId, String(userId)] },
+    lock_device_id: String(deviceId || 'unknown'),
+  };
+}
+
 class RegisterRepository {
   constructor(model) {
     this.model = model || new RegisterModel();
   }
 
-  async validateSessionOwner(registerId, userId, deviceId, { acquire = true } = {}) {
+  async validateSessionOwner(registerId, userId, deviceId, { acquire = true, branchId, licenseId } = {}) {
     if (!registerId || !ObjectId.isValid(registerId)) {
       return { status: false, message: ERROR_MESSAGES.INVALID_REGISTER_ID };
     }
     const collection = await this.model.getCollection('cashregister');
-    const document = await collection.findOne({
+    const scope = {
       _id: new ObjectId(registerId),
       register_status: REGISTER_STATUS.OPENED,
-    });
+      ...(branchId && { branch_id: branchId }),
+      ...(licenseId && { license: licenseId }),
+    };
+    const document = await collection.findOne(scope);
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
     const ownerId = document.current_user_id ? String(document.current_user_id) : '';
@@ -44,11 +69,11 @@ class RegisterRepository {
     }
 
     if (!document.lock_device_id && acquire) {
-      await collection.updateOne(
+      const claim = await collection.updateOne(
         {
-          _id: document._id,
-          register_status: REGISTER_STATUS.OPENED,
-          lock_device_id: { $exists: false },
+          ...scope,
+          current_user_id: document.current_user_id ?? null,
+          lock_device_id: document.lock_device_id ?? null,
         },
         {
           $set: {
@@ -58,6 +83,8 @@ class RegisterRepository {
           },
         }
       );
+      if (claim.matchedCount !== 1)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
     }
     return { status: true, data: document };
   }
@@ -1856,15 +1883,16 @@ class RegisterRepository {
     }
   }
 
-  async addSaleRegisterEntry({ registerId, licenseId, registerData }) {
+  async addSaleRegisterEntry({ registerData, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
-      const _id = new ObjectId(registerId);
-
-      await collection.updateOne(
-        { _id, license: licenseId },
-        { $push: { register_sales: registerData } }
+      const link = saleLink(registerData.sales_id ?? registerData.sale_id);
+      const result = await collection.updateOne(
+        { ...openShift(session), register_sales: { $not: { $elemMatch: link } } },
+        { $push: { register_sales: registerData }, $set: { updated_date: new Date() } }
       );
+      if (result.matchedCount !== 1)
+        return { status: false, message: 'Check the register session and existing sale entry.' };
 
       return {
         status: true,
@@ -1881,15 +1909,33 @@ class RegisterRepository {
     }
   }
 
-  async updateSaleRegisterEntry({ saleId, licenseId, registerData }) {
+  async updateSaleRegisterEntry({ saleId, registerData, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const saleObjectId = new ObjectId(saleId);
 
-      await collection.updateOne(
-        { 'register_sales.sale_id': saleObjectId, license: licenseId },
+      const result = await collection.updateOne(
+        {
+          ...openShift(session),
+          register_sales: { $elemMatch: saleLink(saleId) },
+          // Never choose an arbitrary row if a legacy register has duplicates.
+          $expr: {
+            $eq: [
+              { $size: { $filter: {
+                input: { $ifNull: ['$register_sales', []] },
+                as: 'row',
+                cond: { $in: [
+                  { $ifNull: ['$$row.sales_id', '$$row.sale_id'] },
+                  [saleObjectId, String(saleId)],
+                ] },
+              } } },
+              1,
+            ],
+          },
+        },
         {
           $set: {
+            updated_date: new Date(),
             'register_sales.$.sales_id': saleObjectId,
             'register_sales.$.date': registerData.date,
             'register_sales.$.register_amount': registerData.register_amount,
@@ -1900,6 +1946,8 @@ class RegisterRepository {
           },
         }
       );
+      if (result.matchedCount !== 1)
+        return { status: false, message: 'Check the register session and sale link.' };
 
       return {
         status: true,

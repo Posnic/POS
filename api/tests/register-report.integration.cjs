@@ -82,6 +82,55 @@ const { MongoClient, ObjectId } = require('mongodb');
     await collection.updateOne({ _id: active._id }, { $set: { register_status: 'Closed' } });
     result = await repo.cashRegisterOpenManualModel(String(registerId));
     assert.equal(result.status, false, 'closed history must not be shown as an active shift');
+    const userId = new ObjectId();
+    const saleId = new ObjectId();
+    const shift = { registerId: active._id, licenseId, branchId, userId, deviceId: 'A' };
+    const row = {
+      sales_id: saleId, sale_no: 'TEST-1', register_amount: 40, date: new Date(),
+      register_paymentmode: '', multi_payment: {}, register_tax: 0, register_discount: 0,
+    };
+    const paid = { ...row, register_amount: 120, register_paymentmode: 'Cash', multi_payment: { Cash: 120 } };
+    const reset = async rows => collection.replaceOne({ _id: active._id }, {
+      ...active, register_sales: rows, current_user_id: userId, lock_device_id: 'A',
+    }, { upsert: true });
+    const snapshot = () => collection.findOne({ _id: active._id });
+    const update = (overrides = {}) => repo.updateSaleRegisterEntry({
+      ...shift, saleId, registerData: paid, ...overrides,
+    });
+    await reset([]);
+    assert.equal((await repo.addSaleRegisterEntry({ ...shift, registerData: row })).status, true);
+    assert.equal((await repo.addSaleRegisterEntry({ ...shift, registerData: row })).status, false);
+    const original = await snapshot();
+    for (const overrides of [
+      { userId: new ObjectId() }, { branchId: new ObjectId() }, { licenseId: new ObjectId() },
+      { registerId: closed._id }, { deviceId: 'B' }, { saleId: new ObjectId() },
+    ]) {
+      assert.equal((await update(overrides)).status, false);
+      assert.deepEqual(await snapshot(), original);
+    }
+    for (const link of [
+      { sales_id: saleId }, { sale_id: saleId },
+      { sales_id: String(saleId) }, { sale_id: String(saleId) },
+    ]) {
+      const other = { ...row, sales_id: new ObjectId(), sale_id: saleId };
+      await reset([other, link]);
+      assert.equal((await update()).status, true);
+      assert.equal((await update()).status, true);
+      const result = await snapshot();
+      assert.deepEqual(result.register_sales[0], other);
+      assert.equal(result.register_sales.length, 2);
+      assert.equal(result.register_sales[1].register_amount, 120);
+      assert.equal(result.register_sales[1].register_paymentmode, 'Cash');
+      assert.deepEqual(result.register_sales[1].multi_payment, { Cash: 120 });
+      assert.ok(result.updated_date instanceof Date);
+    }
+    await reset([row, { sale_id: saleId }]);
+    assert.equal((await update()).status, false);
+    await reset([row]);
+    await collection.updateOne({ _id: active._id }, { $set: { register_status: 'Closed' } });
+    assert.equal((await update()).status, false);
+    assert.deepEqual((await snapshot()).register_sales, [row]);
+    console.log('PASS register payment 40 to 120, legacy links, replay, missing, duplicate, closed and foreign shifts');
     console.log(
       'PASS: open shift selection, branch/license isolation, no report writes, closed-only rejection'
     );

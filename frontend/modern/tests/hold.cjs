@@ -30,7 +30,21 @@ exports.exercise=async options=>{
         await key('Escape');
         await page.focus('#sales_new_item_name');
         const short=options.holdCase==='--hold-short-classic';
-        const increase=short||options.holdCase==='--hold-increase-classic';
+        const shift=options.holdCase.startsWith('--hold-register');
+        async function verifyFloat(session,expected){
+            const Repository=require('../../../api/src/repositories/register.repository');
+            const Register=require('../../../api/src/models/register.model');
+            const model=new Register();
+            model.branchId=session.branch_id;
+            model.licenseId=session.license;
+            model.getCollection=async()=>db.collection('cashregister');
+            const repository=new Repository(model);
+            const report=await repository.cashRegisterOpenManualModel(String(session.register_id));
+            assert.equal(report.data.paymentTally.Cash,expected);
+            assert.equal(repository._expectedCashAtClose(session),expected);
+            console.log('Live tally and expected cash at close',expected);
+        }
+        const increase=shift||short||options.holdCase==='--hold-increase-classic';
         const decrease=options.holdCase==='--hold-decrease-classic';
         const initial=decrease?3:1;
         let target=increase?3:1;
@@ -48,6 +62,15 @@ exports.exercise=async options=>{
         const first=await state('First');
         assert.equal(first.docs.length,1);
         const sale=first.docs[0];
+        if(shift){
+            const register=await db.collection('cashregister').findOne({});
+            assert.equal(sale.cashregister_id,String(register._id));
+            assert.equal(register.register_sales.length,1);
+            assert.equal(String(register.register_sales[0].sales_id),String(sale._id));
+            assert.equal(register.register_sales[0].register_amount,0);
+            await verifyFloat(register,25);
+            console.log('Parked register row',register.register_sales[0].register_amount,register.register_sales[0].register_paymentmode);
+        }
         await page.click('#parked-tab-justified');
         const link='#parked_sales_table a[href="#/sales/'+sale._id+'/hold"]';
         await page.waitForSelector(link,{visible:true});
@@ -134,6 +157,16 @@ exports.exercise=async options=>{
         assert.notEqual(second.docs[0].sale_process,'Hold');
         assert.equal(second.docs[0].payment_pending,0);
         assert.equal(second.docs[0].sales_total,target*40);
+        if(shift){
+            const register=await db.collection('cashregister').findOne({});
+            assert.equal(register.register_sales.length,1);
+            const [entry]=register.register_sales;
+            console.log('Register payment',entry.register_amount,entry.register_paymentmode,entry.multi_payment);
+            assert.equal(String(entry.sales_id),String(sale._id));
+            assert.equal(entry.register_amount,120);
+            assert.equal(entry.register_paymentmode,'Cash');
+            await verifyFloat(register,145);
+        }
         assert.deepEqual(errors,[]);
         console.log('PASS hold and resume without duplicated reservations');
     }catch(error){

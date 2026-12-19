@@ -351,13 +351,17 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    const shift = { registerId: data.register_id, branchId, licenseId, userId, deviceId: context.deviceId };
+    let registerSnapshot;
+    let firstRegisterEntry = id === '';
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
         context.userId,
         context.deviceId,
-        ...(preview || preparePaidEdit ? [{ acquire: false }] : [])
+        { branchId, licenseId, acquire: !(preview || preparePaidEdit) }
       );
+      registerSnapshot = registerSession.data;
       if (!registerSession.status) {
         return {
           status: false,
@@ -416,6 +420,19 @@ const processSale = async (
           String(existingSale.license) !== String(licenseId)))
         return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
+        if (registerSnapshot) {
+          const links = (registerSnapshot.register_sales || []).filter(
+            row => String(row.sales_id ?? row.sale_id) === String(id)
+          );
+          // An unpaid order started without a drawer may first collect
+          // payment here. Never move an existing link between shifts.
+          firstRegisterEntry = !existingSale.cashregister_id && !links.length &&
+            !existingSale.paid_amount && !existingSale.partial_balance &&
+            ['Hold', 'KOT'].includes(existingSale.sale_process);
+          if ((!firstRegisterEntry && links.length !== 1) || (existingSale.cashregister_id &&
+              String(existingSale.cashregister_id) !== String(data.register_id)))
+            return { status: false, message: 'Check the original register and sale entry before editing.' };
+        }
         if (existingSale.payment_correction_pending)
           return { status: false, message: 'Finish the pending payment correction first.' };
         if (existingSale.extension_stock_operation)
@@ -2257,6 +2274,9 @@ const processSale = async (
         }
       }
     }
+    // A concurrent shift close can still win after the bill commits. Never
+    // tell the caller to submit a second sale in that case.
+    let registerReview = false;
     // Update Register (PHP lines 713 (Add), 781 (Edit))
     if (data.register_id) {
       const registerData = {
@@ -2265,29 +2285,20 @@ const processSale = async (
         // Human-readable sale number for UI (e.g. SDS000123)
         sale_no: salePrefixedId,
         date: mongo_date,
-        register_amount: parseFloat(finalSaleTotAmount),
-        register_discount: parseFloat(sale_discount_amount),
-        register_tax: parseFloat(sale_tax_amount),
+        // Preserve the row identity without counting unpaid holds in the
+        // register overview. Settlement updates this same entry.
+        register_amount: process === 'Hold' ? 0 : parseFloat(finalSaleTotAmount),
+        register_discount: process === 'Hold' ? 0 : parseFloat(sale_discount_amount),
+        register_tax: process === 'Hold' ? 0 : parseFloat(sale_tax_amount),
         registerItems_return_total: 0.0,
         register_paymentmode: data.payment_mode,
         multi_payment: data.multi_payment || [],
       };
 
-      if (id === '') {
-        // ADD: push new register_sales entry
-        await registerRepository.addSaleRegisterEntry({
-          registerId: data.register_id,
-          licenseId,
-          registerData,
-        });
-      } else {
-        // EDIT: update existing register_sales entry for this sale
-        await registerRepository.updateSaleRegisterEntry({
-          saleId: id,
-          licenseId,
-          registerData,
-        });
-      }
+      const projection = firstRegisterEntry
+        ? await registerRepository.addSaleRegisterEntry({ ...shift, registerData })
+        : await registerRepository.updateSaleRegisterEntry({ ...shift, saleId: id, registerData });
+      registerReview = projection?.status === false;
     }
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
@@ -2430,7 +2441,9 @@ const processSale = async (
         console.warn('[takeaway] Completion reconciliation pending:', error.message);
       }
     }
-    return await savedAnswer(saleId, salePrefixedId);
+    const answer = await savedAnswer(saleId, salePrefixedId);
+    if (registerReview && answer.status) answer.data.register_review_required = true;
+    return answer;
   } catch (error) {
     if (error instanceof heldStock.HeldStockShortage) {
       return { status: false, message: error.message, data: { code: 'held_stock_shortage' } };

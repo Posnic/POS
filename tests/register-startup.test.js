@@ -66,19 +66,19 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
     PosnicPro: {
       users: {}, sales: { _loadPriceLists() {} },
       local: { get: (key) => state.get(key), set: (key, value) => state.set(key, value) },
-      shiftWidget: { _setting: (key) => key === 'cash_register_enable' ? moduleOn : false },
+      shiftWidget: { enabled: () => false, _setting: (key) => key === 'cash_register_enable' ? moduleOn : false },
       i18n: { t: (_, fallback) => fallback }, alert() {},
       get: (params, callback) => requests.push({ params, callback }),
     },
     db: { currentregister: { put: (record) => { indexed.push(record); return Promise.resolve(); } } },
     window: { location: '' },
-    $: (selector) => ({ val(value) { if (value !== undefined) state.set(selector, value); return state.get(selector); }, toggle() {}, show() { shown.push([selector, 'show']); }, hide() {},
+    $: (selector) => ({ val(value) { if (value !== undefined) state.set(selector, value); return state.get(selector); }, is() { return false; }, toggle() {}, show() { shown.push([selector, 'show']); }, hide() {},
       find() { return { remove() {} }; }, modal(action) { shown.push([selector, action]); } }),
   };
   const restore = users.slice(users.indexOf('    restoreRegisterSession: function'), users.indexOf('    selectedRegisterActiveBranchUser: function'));
   vm.runInNewContext('PosnicPro.users = {' + restore + '};', context);
   context.PosnicPro.users.fillRegisterSelect = (_, list) => { context.offered = list; };
-  const defaults = sales.slice(sales.indexOf('PosnicPro.sales.setSaleDefaults = function'), sales.indexOf('    // For normal new sales'));
+  const defaults = sales.slice(sales.indexOf('PosnicPro.sales.refreshTipVisibility = function'), sales.indexOf('    // For normal new sales'));
   vm.runInNewContext(defaults + '};', context);
   return { context, state, indexed, shown, requests };
 }
@@ -159,4 +159,20 @@ test('Cash Register offers Resume even when the browser still remembers Open', (
   assert.match(rendered, /Resume/);
   context.PosnicPro.registers.renderOverview({ register_data: [{ ...row, resume_required: false }] });
   assert.doesNotMatch(rendered, /Resume/);
+});
+
+test('a saved sale with a missing register entry asks for reconciliation without repeating payment', () => {
+  const alerts = [];
+  const client = { sales: {}, alert: (...values) => alerts.push(values), i18n: { t: (_, text) => text } };
+  const begin = sales.indexOf('PosnicPro.sales.showRegisterReview =');
+  const end = sales.indexOf('PosnicPro.sales.saleRegisterId =', begin);
+  vm.runInNewContext(sales.slice(begin, end), { PosnicPro: client });
+  client.sales.showRegisterReview({});
+  client.sales.showRegisterReview(null);
+  assert.equal(alerts.length, 0);
+  client.sales.showRegisterReview({ register_review_required: true });
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0][0], 'warning');
+  assert.match(alerts[0][1], /Sale saved.*Cash Register.*Do not charge again/);
+  assert.equal(sales.split('PosnicPro.sales.showRegisterReview(response.data)').length - 1, 2);
 });

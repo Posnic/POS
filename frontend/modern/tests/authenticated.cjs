@@ -39,7 +39,7 @@ const keyboard = (approval && !cardApproval) || capped || focusOff || process.ar
 const compact = process.argv.includes('--compact');
 const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -169,6 +169,22 @@ async function run() {
         else if (units) await require('./units.cjs').seed(db);
         else if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
         if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
+        const resumeShift=holdCase==='--hold-register-resume-classic';
+        const shiftCase=resumeShift||holdCase==='--hold-register-classic';
+        if(shiftCase){
+            const {ObjectId}=require('../../../api/node_modules/mongodb');
+            const {license,_id:branch_id}=await db.collection('branches').findOne({});
+            const user=await db.collection('users').findOne({username:'bakery'});
+            const register={register_id:new ObjectId(),register_name:'Bakery till'};
+            await db.collection('branches').updateOne({_id:branch_id},{$set:{
+                cash_register_enable:true,register:[register]
+            }});
+            if(resumeShift)await db.collection('cashregister').insertOne({
+                ...register,license,branch_id,current_user_id:user._id,current_user:'bakery',
+                register_status:'Opened',register_sales:[],opening_float:25,date:new Date(),
+                register_opendate:new Date(),lock_device_id:'a'.repeat(32)
+            });
+        }
         await page.goto(origin+'/public/login.html');
         if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
         await page.waitForSelector('#username',{visible:true});
@@ -181,6 +197,19 @@ async function run() {
         assert.ok(await page.evaluate(length=>document.querySelector('#username').value==='bakery' &&
             document.querySelector('#password').value.length===length,fixture.password.length));
         await page.click('#login_button');
+        if(shiftCase){
+            await page.waitForSelector('#open_register_log',{visible:true});
+            if(!resumeShift){
+                await page.click('#opening_float',{clickCount:3});
+                await page.keyboard.type('25');
+            }
+            await capture(resumeShift?'resume-shift':'open-shift');
+            const opened=page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/registerAdd');
+            await page.click('#open_register_log');
+            assert.equal((await opened).status(),200);
+            assert.equal(await db.collection('cashregister').countDocuments(),1);
+            assert.equal((await db.collection('cashregister').findOne({})).opening_float,25);
+        }
         await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
         // Branch storage can be populated before Classic finishes loading
         // and registers its hash listener, especially in offscreen Electron.
@@ -202,7 +231,11 @@ async function run() {
             console.log(noCash ? 'PASS cash-disabled branch stays in Classic' : 'PASS signed-in read-only cashier denied the review register');
             return;
         }
-        await page.waitForSelector('#modern-checkout',{visible:true});
+        if(shiftCase){
+            await page.waitForSelector('#sales_new_item_name',{visible:true});
+            await page.waitForFunction(()=>window.PosnicPro.sales.saleRegisterId() && !window.jQuery.active);
+            assert.equal(await page.$('#modern-checkout'),null);
+        }else await page.waitForSelector('#modern-checkout',{visible:true});
         await page.waitForFunction(() => window.jQuery.active === 0);
         if (manageEmail) {
             assert.ok(emailRequests.length > 0);

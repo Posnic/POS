@@ -822,12 +822,15 @@ describe('RegisterRepository', () => {
     });
   });
 
+  const shift = {
+    registerId: FAKE_ID, licenseId: FAKE_LICENSE, branchId: FAKE_BRANCH,
+    userId: FAKE_USER, deviceId: 'device-A',
+  };
   describe('addSaleRegisterEntry', () => {
     test('pushes sale entry', async () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.addSaleRegisterEntry({
-        registerId: FAKE_ID,
-        licenseId: FAKE_LICENSE,
+        ...shift,
         registerData: { sale_id: FAKE_ID },
       });
       expect(r.status).toBe(true);
@@ -852,8 +855,8 @@ describe('RegisterRepository', () => {
     test('updates sale entry', async () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.updateSaleRegisterEntry({
+        ...shift,
         saleId: FAKE_ID,
-        licenseId: FAKE_LICENSE,
         registerData: {
           date: new Date(),
           register_amount: 100,
@@ -867,7 +870,13 @@ describe('RegisterRepository', () => {
       expect(r.message).toBe(SUCCESS_MESSAGES.CHANGES_RETRIEVED);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          'register_sales.sale_id': expect.anything(),
+          register_sales: { $elemMatch: { $or: [
+            { sales_id: { $in: [expect.anything(), FAKE_ID] } },
+            { sales_id: null, sale_id: { $in: [expect.anything(), FAKE_ID] } },
+          ] } },
+          branch_id: FAKE_BRANCH,
+          register_status: 'Opened',
+          lock_device_id: 'device-A',
           license: FAKE_LICENSE,
         }),
         expect.objectContaining({ $set: expect.any(Object) })
@@ -919,6 +928,14 @@ describe('RegisterRepository', () => {
       expect(col.updateOne).not.toHaveBeenCalled();
       await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-A');
       expect(col.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    test('a lost race to claim a legacy session stops checkout', async () => {
+      const session = openSession(FAKE_USER);
+      delete session.lock_device_id;
+      col.findOne.mockResolvedValue(session);
+      col.updateOne.mockResolvedValue({ matchedCount: 0 });
+      expect((await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-A')).status).toBe(false);
     });
 
     test('a stale device cannot save and is told how to resume', async () => {

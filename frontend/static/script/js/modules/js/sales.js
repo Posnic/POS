@@ -4650,6 +4650,7 @@ PosnicPro.sales.addSale = {
                             PosnicPro.alert(response.type, response.message);
                         });
                     }
+                    PosnicPro.sales.showRegisterReview(response.data);
                     if (response.data.waring === 'warning') {
                         swal({
                             title: "Low Stock!",
@@ -5251,6 +5252,7 @@ PosnicPro.sales.editSale = {
             var submitEditSale = function () {
             PosnicPro.request(paramsEdit, function (response) {
                 if (response.type === 'success') {
+                    PosnicPro.sales.showRegisterReview(response.data);
                     // An edit moves stock; cached items are stale.
                     PosnicPro.sales.itemCache.clear();
                     // Normalise sale id for both legacy (string) and new (object) responses
@@ -11689,6 +11691,11 @@ PosnicPro.sales.defaultDenominations = function () {
        the two callers sorts the result in place - handing out the real array
        would reorder every till's buttons for the rest of the session. */
     return (POSNIC_DENOMINATION_SETS[sign] || [1, 2, 5, 10, 20, 50, 100, 200, 500]).slice();
+};
+PosnicPro.sales.showRegisterReview = function (data) {
+    if (!data || data.register_review_required !== true) return;
+    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_register_sale_review',
+        'Sale saved. Check the Cash Register entry before closing the shift. Do not charge again.'));
 };
 /* A sale carries a register session only while the Cash Register feature
    is ON - with it off, a register id left in localStorage from before the

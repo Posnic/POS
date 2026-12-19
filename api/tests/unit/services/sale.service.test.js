@@ -1180,7 +1180,7 @@ describe('SalesService', () => {
         data.register_id,
         makeContext().userId,
         makeContext().deviceId,
-        { acquire: false }
+        { acquire: false, branchId: expect.anything(), licenseId: expect.anything() }
       );
       expect(salesRepository.generateSalesIdForBranch).not.toHaveBeenCalled();
       expect(salesRepository.create).not.toHaveBeenCalled();
@@ -1755,6 +1755,30 @@ describe('SalesService', () => {
       );
       expect(mockRegisterRepositoryInstance.addSaleRegisterEntry).toHaveBeenCalledWith(
         expect.objectContaining({ registerId: 'reg001' })
+      );
+    });
+
+    test('a shift closing after commit signals review without asking for another payment', async () => {
+      mockRegisterRepositoryInstance.addSaleRegisterEntry.mockResolvedValueOnce({ status: false });
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'reg001' }), '', 'Add', makeContext()
+      );
+      expect(result.status).toBe(true);
+      expect(result.data.register_review_required).toBe(true);
+      expect(salesRepository.create).toHaveBeenCalledTimes(1);
+    });
+
+    test('an unpaid hold starts a zero drawer entry even with a default tender', async () => {
+      await salesService.processSale(
+        makeSaleData({ register_id: 'reg001', multi_payment: { Cash: 200 } }), '', 'Hold', makeContext()
+      );
+      expect(mockRegisterRepositoryInstance.addSaleRegisterEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          registerData: expect.objectContaining({
+            register_amount: 0, register_tax: 0, register_discount: 0,
+            register_paymentmode: '', multi_payment: {},
+          }),
+        })
       );
     });
 
@@ -2478,6 +2502,19 @@ describe('SalesService', () => {
         expect(salesRepository.save).toHaveBeenCalledWith(doc);
       }
     );
+
+    test('rejects a missing link in the original register before saving the sale', async () => {
+      salesRepository.getById.mockResolvedValue({ items: [], cashregister_id: 'reg001' });
+      mockRegisterRepositoryInstance.validateSessionOwner.mockResolvedValueOnce({
+        status: true, data: { register_sales: [] },
+      });
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'reg001' }), SALE_ID, 'Edit', makeContext()
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/original register/);
+      expect(salesRepository.save).not.toHaveBeenCalled();
+    });
 
     test('updates register entry for edit mode', async () => {
       const fakeSaleDoc = { items: [], changes: [], set: jest.fn(), sales_id: 'INV000001' };

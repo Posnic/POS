@@ -9,7 +9,7 @@ const { MongoClient: ApiClient, ObjectId: ApiId } = require('mongodb');
 const express = require('express');
 const gatewayRoot = process.env.POSNIC_GATEWAY_ROOT;
 test(
-  'two tills exchange unit snapshots, quotes and clear markers without replaying stock',
+  'two tills exchange register payments, unit snapshots, quotes and clear markers without replaying stock',
   { skip: !gatewayRoot },
   async () => {
     const { pushCollection, pullCollection } = require(
@@ -234,6 +234,53 @@ test(
         await cloud.collection('settings').countDocuments({ kind: 'parked_sale_clearance' }),
         1
       );
+      // Use the actual till writer with the API's driver. A shift row is
+      // replicated as state. Receiving it must not collect payment again.
+      const register = apiClient.db('till_a').collection('cashregister');
+      // The shared base repository starts a connection on import. Bind it
+      // to this isolated fixture before loading the register repository.
+      const BaseModel = require('../src/models/base.model');
+      BaseModel.mongoClient = apiClient;
+      BaseModel.database = apiClient.db('till_a');
+      const RegisterRepository = require('../src/repositories/register.repository');
+      const repository = new RegisterRepository({ getCollection: async () => register });
+      const shift = {
+        registerId: new ApiId(), licenseId: new ApiId(String(license)),
+        branchId: new ApiId(String(branch)), userId: new ApiId(), deviceId: 'A',
+      };
+      const linked = new ApiId();
+      await register.insertOne({
+        _id: shift.registerId, license: shift.licenseId, branch_id: shift.branchId,
+        register_status: 'Opened', current_user_id: shift.userId, lock_device_id: 'A',
+        opening_float: 25, register_sales: [], date: new Date(),
+      });
+      const row = {
+        sales_id: linked, date: new Date(), register_amount: 0, register_tax: 0,
+        register_discount: 0, register_paymentmode: '', multi_payment: {},
+      };
+      assert.equal((await repository.addSaleRegisterEntry({ ...shift, registerData: row })).status, true);
+      for (const amount of [0, 120]) {
+        if (amount) {
+          const edit = await repository.updateSaleRegisterEntry({
+            ...shift, saleId: linked,
+            registerData: { ...row, register_amount: amount, register_paymentmode: 'Cash', multi_payment: { Cash: amount } },
+          });
+          assert.equal(edit.status, true);
+        }
+        assert.equal(await pushCollection(a, sa, cfg('a'), 'cashregister'), 1);
+        assert.equal(await pullCollection(b, sb, cfg('b'), 'cashregister'), 1);
+        assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
+        for (const database of [a, cloud, b]) {
+          const session = await database.collection('cashregister').findOne({});
+          assert.equal(session.register_sales.length, 1);
+          assert.equal(String(session.register_sales[0].sales_id), String(linked));
+          assert.equal(session.register_sales[0].register_amount, amount);
+          assert.equal(repository._expectedCashAtClose(session), 25 + amount);
+        }
+      }
+      await sb.setPullSince('cashregister', null);
+      await pullCollection(b, sb, cfg('b'), 'cashregister');
+      assert.equal((await b.collection('cashregister').findOne({})).register_sales.length, 1);
       // A newer cloud item configuration travels back; old sale conversion remains unchanged.
       await cloud
         .collection('items')
