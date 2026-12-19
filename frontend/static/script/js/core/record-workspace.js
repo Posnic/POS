@@ -120,7 +120,7 @@
         panel.setAttribute('aria-modal', 'true');
         panel.addEventListener('keydown', function (event) {
             if (event.key !== 'Tab') return;
-            var focusable = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea')).filter(function (node) {
+            var focusable = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea,summary')).filter(function (node) {
                 return !node.disabled && node.tabIndex !== -1 && node.getClientRects().length;
             });
             var first = focusable[0], last = focusable[focusable.length - 1];

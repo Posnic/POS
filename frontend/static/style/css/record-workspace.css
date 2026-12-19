@@ -136,3 +136,43 @@
 
 #user_password_change_row { grid-column: 1 / -1; }
 #user_password_change_row[hidden] { display: none !important; }
+
+/* Checkout keeps the full customer form available beneath the contact fields. */
+.record-dialog.checkout-contact.sidebarshow {
+    width: min(680px, calc(100vw - 24px)) !important;
+    inset-inline: 0;
+    margin-inline: auto;
+    top: clamp(12px, 8dvh, 68px);
+    max-height: 84dvh;
+    border-radius: 12px;
+}
+.checkout-contact .infobar-settings-sidebar-head { padding: 12px 18px; align-items: center; }
+.checkout-contact .infobar-settings-sidebar-head h4 { margin: 0; }
+.checkout-contact .custom-mode-setting { padding: 14px 18px 0 !important; }
+.checkout-contact .record-section > h5 { display: none; }
+.checkout-contact .record-section { margin: 0; }
+.checkout-contact .record-grid { gap: 0 14px; }
+.checkout-contact .form-group { margin-bottom: 10px; }
+.checkout-contact .record-grid > .form-group > label { margin-bottom: 4px; }
+.checkout-contact .record-grid label:has(#customer_shared_phone) {
+    font-size: .85rem;
+    margin: 5px 0 0 !important;
+}
+.checkout-contact .form-control { min-height: 38px; }
+.checkout-contact .checkout-more { border-top: 1px solid var(--theme-border-color); }
+.checkout-contact .checkout-more > summary { cursor: pointer; color: var(--theme-primary-color); padding: 10px 0; font-weight: 500; }
+.checkout-contact .record-actions { margin: 0 !important; padding: 10px 0 !important; }
+.checkout-contact .record-actions .form-group { margin: 0; }
+.checkout-contact .record-actions .btn { min-height: 38px; padding: 6px 14px; }
+@media (min-width: 620px) {
+    .checkout-contact .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .checkout-contact .record-grid:not(:has(> .form-group:not([hidden]) ~ .form-group:not([hidden]))) > .form-group { grid-column: 1 / -1 !important; }
+}
+@media (pointer: coarse) {
+    .checkout-contact .form-control, .checkout-contact .record-actions .btn { min-height: 44px; }
+}
+@media (max-width: 619px), (max-height: 520px) {
+    .record-dialog.checkout-contact.sidebarshow { top: 10px; max-height: calc(100dvh - 20px); }
+    .checkout-contact .custom-mode-setting { padding: 10px 12px 0 !important; }
+    .checkout-contact .record-actions .btn { padding-inline: 9px; }
+}
