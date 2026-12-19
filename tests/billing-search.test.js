@@ -51,7 +51,7 @@ test('a late shelf page cannot overwrite a newer request or branch',()=>{
 test('quantity confirmation validates stock and adds full item details; cancel adds nothing',async()=>{
  let options,resolve;const added=[],alerts=[];let focused=false;
  const item={item_id:'tea',name:'Tea',selling_price:50,track_inventory:true,negative_stock:false,available_quantity:5};
- const context={Number,Object,swal(o){options=o;return new Promise(r=>resolve=r);},$:selector=>({length:0,val:()=>1,focus(){focused=true;}}),PosnicPro:{i18n:{t:(k,f)=>f},alert:(...args)=>alerts.push(args),sales:{itemCache:{get:(id,cb)=>cb(item)},addSalesLineItems:row=>added.push(row)}}};
+ const context={Number,Object,swal(o){options=o;return new Promise(r=>resolve=r);},$:selector=>({length:0,filter(s){assert.equal(s,':visible');return this;},val:()=>1,focus(){focused=true;}}),PosnicPro:{i18n:{t:(k,f)=>f},alert:(...args)=>alerts.push(args),sales:{itemCache:{get:(id,cb)=>cb(item)},addSalesLineItems:row=>added.push(row)}}};
  vm.runInNewContext(section('PosnicPro.sales.askSearchQuantity =','/* Owner: typing here'),context);
  const ask=()=>context.PosnicPro.sales.askSearchQuantity({name:'Tea'},'tea');
  ask();assert.equal(options,undefined);assert.equal(added.pop().item_quantity,1);
