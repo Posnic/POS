@@ -5,15 +5,16 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
-    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount}});
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
 
 exports.exercise=async options=>{
     const {page,db,walletCase,capture,writes,errors,classicScan}=options;
-    const debt=walletCase==='--wallet-credit-classic'?20:0;
-    const start=opening(walletCase),wallet=Math.min(40,start);
+    const debt=['--wallet-credit-classic','--wallet-limit-classic'].includes(walletCase)?20:0;
+    const limit=walletCase==='--wallet-limit-classic';
+    const start=opening(walletCase),wallet=limit?0:Math.min(40,start);
     try {
         if(classicScan){
             if(walletCase.includes('multi'))await page.evaluate(()=>PosnicPro.local.set('enable_multi_payment','enable'));
@@ -24,13 +25,17 @@ exports.exercise=async options=>{
             })));
             console.log('Before',JSON.stringify(await state()));
             await page.waitForSelector('label[for=wallet_balance]',{visible:true,timeout:5000});
-            await page.click('label[for=wallet_balance]');
-            await page.waitForFunction(()=>document.querySelector('#wallet_balance').checked);
+            if(!limit){
+                await page.click('label[for=wallet_balance]');
+                await page.waitForFunction(()=>document.querySelector('#wallet_balance').checked);
+            }
             if(debt){
                 await page.click('#Partial_amount',{clickCount:3});
                 await page.keyboard.type('20');
-                await page.waitForFunction(()=>Number(document.querySelector('#tendered_amount').value)===5);
+                await page.waitForFunction(v=>Number(document.querySelector('#tendered_amount').value)===v,{},20-wallet);
             }
+            if(debt)await page.waitForFunction(v=>Number(document.querySelector('.balanceDue').textContent)===v,{},debt);
+            assert.equal(await page.$eval('#tendered_payment',el=>Number(el.textContent)),40-wallet-debt);
             assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),40-wallet-debt);
             if(walletCase.includes('multi')){
                 const amounts=await page.$$eval('.payment-amount-input',els=>els.map(el=>Number(el.value)));
@@ -44,6 +49,21 @@ exports.exercise=async options=>{
             await page.click('#save_btn');
             const response=await reply;
             console.log('HTTP',response.status());
+            if(walletCase==='--wallet-limit-classic'){
+                console.log('Saved sales',await db.collection('sales').countDocuments());
+                assert.equal(response.status(),400);
+                assert.match((await response.json()).message,/Credit limit exceeded/);
+                for(const name of ['sales','stocklogs','wallet_checkouts'])
+                    assert.equal(await db.collection(name).countDocuments(),0);
+                assert.equal(await db.collection('transaction').countDocuments(),1);
+                assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15);
+                await page.waitForFunction(()=>[...document.querySelectorAll('.jq-toast-single')].some(el=>
+                    el.textContent.includes('Credit limit exceeded') && Number(getComputedStyle(el).opacity)===1 &&
+                    el.getBoundingClientRect().width>0));
+                await capture('limit');
+                console.log('PASS server price enforced before stock');
+                return;
+            }
             assert.equal(response.status(),200);
             await page.waitForSelector('.sale-done-primary',{visible:true});
         } else {

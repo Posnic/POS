@@ -202,6 +202,7 @@ const processSale = async (
     priceCoupon,
     couponReservation,
     redemption,
+    creditService,
     quoteChargeTax = false,
     quotedRate,
     beforeCommit,
@@ -1722,6 +1723,28 @@ const processSale = async (
           data: insufficientItems,
           message: 'Your sales item quantity is mismatched.',
         };
+      }
+    }
+
+    // Use the amount that will be posted, after pricing and duplicate resolution.
+    // The controller supplies this guard only for explicit credit requests.
+    if (creditService && id === '' && process !== 'Hold') {
+      const reject = message => ({
+        status: false, message,
+        data: typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey } : null,
+      });
+      if (!Number.isFinite(paymentPending) || (partialCheck &&
+          (!Number.isFinite(partialBalance) || partialBalance < 0 || partialBalance > effectiveDue)))
+        return reject('Review the amount paid before saving.');
+      if (paymentPending > 0) {
+        try {
+          const result = await creditService.checkCreditLimit(data.customer_id, paymentPending, branchId, context);
+          if (!result.allowed)
+            return reject('Credit limit exceeded. Increase the payment or review the customer account.');
+        } catch {
+          return reject('Unable to verify customer credit. Check the account and try again.');
+        }
       }
     }
 

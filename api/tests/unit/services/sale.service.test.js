@@ -676,6 +676,33 @@ describe('SalesService', () => {
         });
       }
     );
+    test.each(['exceeded', 'unavailable', 'retry'])('checks final credit after request lookup: %s', async mode => {
+      const checkCreditLimit = jest.fn().mockResolvedValue({ allowed: false });
+      if (mode === 'unavailable') checkCreditLimit.mockRejectedValue(new Error('Ledger unavailable'));
+      if (mode === 'retry') {
+        require('../../../src/services/desktop-submission').lookup.mockResolvedValueOnce({
+          _id: 'saved', sales_id: 'S1',
+        });
+      }
+      const data = taxableSale({ Upi: 100 }, {
+        partial_check: true, partial_balance: 100, sales_total: 100, idempotencyKey: 'credit-attempt',
+      });
+      const result = await salesService.processSale(
+        data, '', 'Add', makeContext(), { creditService: { checkCreditLimit } }
+      );
+      if (mode === 'retry') {
+        expect(result).toMatchObject({ status: true, data: { duplicate: true, _id: 'saved' } });
+        expect(checkCreditLimit).not.toHaveBeenCalled();
+      } else {
+        expect(checkCreditLimit.mock.calls[0][1]).toBe(162.5);
+        expect(result).toMatchObject({
+          status: false, data: { submission_outcome: 'not_saved', request_id: 'credit-attempt' },
+        });
+        expect(result.message).toMatch(mode === 'exceeded' ? /limit exceeded/ : /Unable to verify/);
+      }
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
     test('does not convert an explicit partial payment into a full payment', async () => {
       BaseModel.getDb.mockResolvedValue({
         collection: () => ({ insertOne: jest.fn().mockResolvedValue({}) }),

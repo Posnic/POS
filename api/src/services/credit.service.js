@@ -1,6 +1,7 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
+const Money = require('../utils/currency');
 const BaseModel = require('../models/base.model');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
@@ -108,7 +109,7 @@ class CreditService {
   // ============================ outstanding ============================
 
   /** A customer's outstanding = sum of `pending` across their ledger rows. */
-  async dueFor(customerId) {
+  async dueFor(customerId, money) {
     const db = await BaseModel.getDb();
     const rows = await db
       .collection('transaction')
@@ -117,7 +118,8 @@ class CreditService {
         { $group: { _id: '$customer_id', due: { $sum: '$pending' } } },
       ])
       .toArray();
-    return rows.length ? round2(rows[0].due) : 0;
+    const due = rows[0]?.due ?? 0;
+    return money ? Money.fromMinor(Money.toMinor(due, money), money) : round2(due);
   }
 
   /** Customers who owe money, most-owed first, with their phone for reminders. */
@@ -158,18 +160,46 @@ class CreditService {
    * Enforce an optional credit limit before a credit sale. The effective limit
    * is the customer's own if set, else the branch default. 0 = unlimited.
    */
-  async checkCreditLimit(customerId, addAmount, branchId) {
+  async checkCreditLimit(customerId, addAmount, branchId, context) {
     if (!customerId) return { allowed: true, limit: 0, outstanding: 0 };
     const db = await BaseModel.getDb();
-    const cust = await db
-      .collection('customers')
-      .findOne({ _id: oid(customerId), license: BaseModel.license });
+    let query = { _id: oid(customerId), license: BaseModel.license };
+    if (context) {
+      const branch = await require('./data-sharing').scopeBranch('customers', oid(branchId), context);
+      query = require('./branch-scope').withBranchScope({ ...query, is_deleted: { $ne: true } }, branch);
+    }
+    const cust = await db.collection('customers').findOne(query);
+    if (context && !cust) throw new Error('Customer unavailable');
     const settings = await this.getSettings(branchId);
     const custLimit = cust && Number(cust.creditLimit) > 0 ? Number(cust.creditLimit) : 0;
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
-    const outstanding = await this.dueFor(customerId);
-    const r = CreditService.withinLimit(limit, outstanding, addAmount);
+    const money = context?.branchSettings;
+    const outstanding = await this.dueFor(customerId, money);
+    const minor = amount => Money.toMinor(amount, money);
+    const r = money
+      ? CreditService.withinLimit(minor(limit), minor(outstanding), minor(addAmount))
+      : CreditService.withinLimit(limit, outstanding, addAmount);
+    if (money) {
+      for (const field of ['limit', 'outstanding', 'wouldBe'])
+        r[field] = Money.fromMinor(r[field], money);
+    }
     return { ...r, error: r.allowed ? null : 'Credit limit exceeded' };
+  }
+
+  // Outstanding is customer-wide within the license, even for a shared customer.
+  // This queue covers one worker only. It is never replicated to another till.
+  async beginCheckout(license, customer) {
+    this.checkouts ??= new Map();
+    const key = JSON.stringify([String(license), String(customer).toLowerCase()]);
+    const prior = this.checkouts.get(key);
+    let release;
+    const next = new Promise(resolve => { release = resolve; });
+    this.checkouts.set(key, next);
+    if (prior) await prior;
+    return () => {
+      if (this.checkouts.get(key) === next) this.checkouts.delete(key);
+      release();
+    };
   }
 
   // ============================ reminders ============================

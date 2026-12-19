@@ -499,3 +499,20 @@ test('wallet plus one tender covers the bill even after changing the selected me
   assert.equal($('#save_btn').prop('disabled'), false);
   dom.window.close();
 });
+
+test('editing partial cash updates tender immediately and leaves existing settlements alone', t => {
+  const { dom, $, sales } = setup();
+  t.after(() => dom.window.close());
+  $('body').append('<input id="tendered_amount" value="262.50"><span id="tendered_payment">262.50</span>');
+  const start = source.indexOf("$('#Partial_amount').on('input'");
+  const end = source.indexOf("$('#Partial_amount').keyup(", start);
+  assert.ok(start >= 0 && end > start);
+  dom.window.eval(source.slice(start, end));
+  sales.SaleAction = 'add';
+  $('#Partial_amount').val('20').trigger('input');
+  assert.equal($('#tendered_amount').val(), '262.50');
+  sales.paymentOnlyMode = false;
+  $('#Partial_amount').trigger('input');
+  assert.equal($('#tendered_amount').val(), '20.00');
+  assert.equal($('#tendered_payment').text(), '20.00');
+});

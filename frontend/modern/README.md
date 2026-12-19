@@ -825,3 +825,23 @@ Use `node frontend/modern/tests/authenticated.cjs` with `--wallet-full`,
 and `--wallet-full-multi-classic`. Add `--electron` for desktop.
 `node frontend/modern/tests/run.cjs --wallet` checks a synthetic split
 in every live preset and a custom RTL layout.
+
+### Credit checks on new sales
+
+An explicit partial or unpaid request for a saved customer uses the
+server-priced amount pending after duplicate lookup. An unavailable
+credit check stops a new debt before stock reservation. A paid bill
+does not need a ledger read for credit. The local checkout queue covers
+one API worker per license and customer, including shared customers.
+It does not coordinate other processes, offline tills or manual ledger
+changes. There are no new persisted fields or sync lanes. Sales, customers,
+branch credit settings and the transaction ledger retain their existing
+distribution. Cross-installation enforcement remains unverified.
+
+Run the authenticated fixture with `--wallet-limit-classic` to submit
+a stale total on a cash-only partial sale for a wallet customer. Confirm
+that 20 due against a limit of 19 leaves no sale or stock movement.
+`--wallet-credit-classic` checks the inclusive boundary with 15 from the
+wallet, 5 cash and 20 due. Before rolling back the API, stop accepting
+new credit and reconcile outstanding submissions against ledger entries.
+Changing layouts alone does not change the API check.

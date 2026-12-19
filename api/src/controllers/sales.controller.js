@@ -489,41 +489,6 @@ class SalesController extends BaseController {
     }
   }
 
-  /*
-   * Enforce the customer's credit limit before an on-credit sale is priced. Only
-   * an explicit credit sale (partial, or the unpaid toggle) counts; a normal paid
-   * sale is never touched. Returns { blocked, error } - blocked only when a limit
-   * is actually configured and this sale would break it. Fail-open: any error in
-   * the check lets the sale through rather than blocking a shop over a glitch.
-   */
-  async checkCustomerCreditLimit(req, payload) {
-    try {
-      const customerId = payload.customer_id;
-      if (!customerId) return { blocked: false };
-      const total = Number(payload.sales_total) || 0;
-      let creditAmount = 0;
-      if (String(payload.partial_check) === 'true') {
-        creditAmount = total - (Number(payload.partial_balance) || 0);
-      } else if (String(payload.unpaid) === 'true') {
-        creditAmount = total;
-      }
-      if (creditAmount <= 0) return { blocked: false };
-      const ctx = this.buildLoyaltyCtx(req);
-      const r = await creditService.checkCreditLimit(customerId, creditAmount, ctx.branchId);
-      if (r && !r.allowed) {
-        return {
-          blocked: true,
-          error: `Credit limit exceeded. Limit ${r.limit}, already outstanding ${r.outstanding}, this sale would make it ${r.wouldBe}.`,
-          data: r,
-        };
-      }
-      return { blocked: false };
-    } catch (e) {
-      console.error('[credit] limit check skipped:', e && e.message);
-      return { blocked: false };
-    }
-  }
-
   async duplicateBillingData(req, sale) {
     const data = duplicateSaleData(sale);
     if (sale.wallet_amount > 0) {
@@ -752,7 +717,7 @@ class SalesController extends BaseController {
     next,
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
-    let releaseOffer, reservation, redemption;
+    let releaseOffer, reservation, redemption, releaseCredit;
     try {
       let payload = req.createSalePayload || req.body;
       if (typeof payload === 'string') {
@@ -819,10 +784,10 @@ class SalesController extends BaseController {
         // offer only after an already committed request has been resolved.
         payload.coupon_code = String(payload.coupon_code || '').trim();
         payload.coupon_discount_value = 0;
-        const creditCheck = await this.checkCustomerCreditLimit(req, payload);
-        if (creditCheck.blocked) {
-          return this.error(res, creditCheck.error, 400, creditCheck.data);
-        }
+        // Queue before duplicate lookup so a concurrent retry sees the first
+        // submission's result, including its ledger entry, on this API worker.
+        if (payload.customer_id && [payload.partial_check, payload.unpaid].some(v => String(v) === 'true'))
+          releaseCredit = await creditService.beginCheckout(context.licenseId, payload.customer_id);
       }
 
       let decisionOptions;
@@ -851,6 +816,7 @@ class SalesController extends BaseController {
         };
       }
       if (redemption) decisionOptions = { ...decisionOptions, redemption };
+      if (releaseCredit) decisionOptions = { ...decisionOptions, creditService };
       const result = decisionOptions
         ? await salesService.processSale(payload, '', processValue, context, decisionOptions)
         : await salesService.processSale(payload, '', processValue, context);
@@ -943,6 +909,7 @@ class SalesController extends BaseController {
         console.error('[coupon] reservation cleanup pending:', error.message);
       } finally {
         releaseOffer?.();
+        releaseCredit?.();
       }
     }
   }

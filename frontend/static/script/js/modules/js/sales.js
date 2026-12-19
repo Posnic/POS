@@ -13232,6 +13232,20 @@ $(document).ready(function () {
     });
 });
 
+// Refresh the default cash tender while editing the payment, before the
+// cashier can enter cash received. A delayed reset would erase their change.
+$('#Partial_amount').on('input', function () {
+    if (PosnicPro.sales.SaleAction !== 'add' || PosnicPro.sales.paymentOnlyMode ||
+        $('#wallet_balance').is(':checked') || !$('#unpaid_payment_toggle').is(':checked')) return;
+    const total = Number(PosnicPro.sales.extraDiscount.sale_new_tot);
+    const paid = Number(this.value);
+    if (!Number.isFinite(total) || !Number.isFinite(paid) || paid < 0) return;
+    const cash = Math.min(total, paid).toFixed(2);
+    $('#tendered_payment').text(cash);
+    $('#tendered_amount').val(cash);
+    $('#tendered_balance').text('0.00');
+});
+
 $('#Partial_amount').keyup(
     PosnicPro.delayKeyUp(function () {
         const saleNewTot = PosnicPro.sales.extraDiscount.sale_new_tot;
