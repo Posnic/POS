@@ -25615,7 +25615,7 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   if(process.env.UNPAID_LOOKUP)fs.writeFileSync(process.env.UNPAID_LOOKUP,JSON.stringify({first,all,after,settled:{total:settled.sales_total,paid:settled.partial_balance,wallet:settled.wallet_amount,pending:settled.payment_pending,status:settled.payment_status,ledgerDebit:entry.amount}},null,2));
 });
 
-test('invoice search resolves phone, customer, receipt number and purchased product',async()=>{
+test('invoice search resolves phone, customer, receipt number and purchased product',async t=>{
   const moment=require('moment-timezone'), yesterday=moment.tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Devika',phone:'+91 98765-43210'});
@@ -25623,6 +25623,23 @@ test('invoice search resolves phone, customer, receipt number and purchased prod
     items:[{item_name:'Gift Card',item_quantity:1,item_price:30}],payment_mode:'Cash'};
   await db.collection('sales').insertMany([{...sale,sales_id:'0087'},{...sale,sales_id:87,customer_id:new ObjectId(),items:[]},
     {...sale,sales_id:'OTHER',branch_id:otherBranch},{...sale,sales_id:'KOT',sale_process:'KOT'}]);
+  for(const [question,field] of [
+    ['Find an invoice using a phone number, customer name, invoice number or product.','phone'],
+    ['Look up a receipt by product','product'],['Search bills by customer name','customer'],['Find invoice','number']
+  ]) assert.equal((await ask(question)).field,field,question);
+  const dir=process.env.ASSIST_INVOICE_INTAKE;
+  if(dir)for(const width of [390,1280]){
+    const {page,panel}=await openReviewWidget(t,width,dir,'Find an invoice',false);
+    const form='.assist-invoice-search';
+    await page.waitForSelector(form,{visible:true});
+    await page.select(form+' select','product');
+    await page.type(form+' input','Gift Card');
+    await panel.screenshot({path:dir+'/input-'+width+'.png'});
+    await page.click(form+' button');
+    await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('0087'));
+    await panel.screenshot({path:dir+'/found-'+width+'.png'});
+    await page.browser().close();
+  }
   const prompts=['Find invoices by phone +919876543210','Find invoices for customer Devika',
     'Find invoice number 0087','Find invoices containing Gift Card'];
   const records=[];
@@ -46709,6 +46726,13 @@ test('sales order invoicing reconciles recorded tax without rebooking cash or in
   });
   const before=await read();
   const confirm=(review,status=200)=>post('quotes/invoice',{token:review.invoice_review},{status});
+  const start=await ask('Convert a sales order into an invoice.');
+  assert.equal(start.intent,'order_number_input',JSON.stringify(start));
+  const retry=await post('ask',{conversation_id:start.conversation_id,question:'ORD-OTHER'});
+  assert.equal(retry.intent,'order_number_input');
+  const selected=await post('ask',{conversation_id:start.conversation_id,question:'ORD-250'});
+  assert.equal(selected.intent,'order_invoice_review');
+  assert.deepEqual(await read(),before);
   const outside=await ask('Convert sales order ORD-OTHER to invoice');
   assert.equal(outside.invoice_review,undefined);
   const stale=await ask(question);

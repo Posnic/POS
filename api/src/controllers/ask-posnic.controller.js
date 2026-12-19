@@ -1088,12 +1088,31 @@ class AskPosnicController {
       const collection = await invoicePayments.proposal(req,question);
       if (collection) return res.json({type:'success',data:collection});
       const invoice = require('../services/ai-assist-quote-invoice');
-      const conversion = invoice.request(question);
+      const lookupForm = /^(?:(?:please|can you|could you) )*(?:find|look up|search(?: for)?|locate)(?: me)? (?:(?:the|an?|my) )?(?:invoices?|receipts?|bills?)(?: (?:by|using|with|for) (.+?))?[.!?]*$/i.exec(question.trim().replace(/\s+/g,' '));
+      if (lookupForm) {
+        const fields=(lookupForm[1] || '').split(/\s*(?:, *(?:(?:or|and) )?| (?:or|and) |\/)\s*/i);
+        const labels=/^(?:an? |the )?(?:customer name|customer|(?:customer )?(?:phone|mobile)(?: number)?|(?:invoice|receipt|bill) (?:number|id)|product(?: name)?|item(?: name)?)$/i;
+        if (!lookupForm[1] || fields.every(field=>labels.test(field))) {
+          const first=fields[0];
+          const field=/phone|mobile/i.test(first)?'phone':/customer/i.test(first)?'customer':/item|product/i.test(first)?'product':'number';
+          const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+          const data={intent:'invoice_search_input',field,conversation_id,branch_id:String(req.tenantContext.branchId),
+            answer:'Choose how to find the invoice and enter a search value.'};
+          if(conversation_id)await platform.saveMessage(req,conversation_id,'assistant',data);
+          return res.json({type:'success',data});
+        }
+      }
+      let conversion = invoice.request(question);
+      if (!conversion && req.body.conversation_id) {
+        const reference=/^(?:(?:sales? order|order|receipt) )?#?((?=ORD-|[\w./-]*\d)[\w./-]{1,100})$/i.exec(question.trim());
+        if (reference && (await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true}))?.intent==='order_number_input')
+          conversion=invoice.request('Convert sales order #'+reference[1]+' to invoice');
+      }
       if (conversion) {
         const data = await invoice.prepare(req,conversion);
         const conversationId = await platform.saveMessage(req,req.body.conversation_id,'user',{question});
-        await platform.saveMessage(req,conversationId,'assistant',{intent:'receipt_help',answer:conversion.orderMatch?data.answer:'Requested quotation conversion.',quote_conversion_context:data.quote_conversion_context});
-        return res.json({type:'success',data:{...data,conversation_id:conversationId}});
+        await platform.saveMessage(req,conversationId,'assistant',{intent:data.intent==='order_number_input'?data.intent:'receipt_help',answer:conversion.orderMatch?data.answer:'Requested quotation conversion.',quote_conversion_context:data.quote_conversion_context});
+        return res.json({type:'success',data:{...data,conversation_id:conversationId,branch_id:String(req.tenantContext.branchId)}});
       }
       const receipts = require('../services/ai-assist-receipts');
       let receiptReference = receipts.reference(question);

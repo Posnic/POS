@@ -10296,6 +10296,45 @@ $(function () {
                             {basketSelection:{enquiry:'availability',lines}});
                     });
                 }
+            }else if(r.intent==='invoice_search_input' || r.intent==='order_number_input'){
+                const order=r.intent==='order_number_input';
+                const options={
+                    number:['Invoice number','Find invoice number '],
+                    customer:['Customer name','Find invoices for customer '],
+                    phone:['Phone number','Find invoices by phone '],
+                    product:['Product name','Find invoices containing ']
+                };
+                const host=$('<div class="assist-item-choice">').appendTo(feed);
+                const form=$('<div class="assist-new-price assist-invoice-search">').appendTo(host);
+                const choice=$('<select>');
+                if(!order){
+                    choice.appendTo($('<label>').text('Search by').appendTo(form));
+                    for(const [field,[name]] of Object.entries(options))choice.append($('<option>').val(field).text(name));
+                    choice.val(r.field || 'number');
+                }
+                const label=$('<label>').text(order?'Order or receipt number':'Search value').appendTo(form);
+                const value=$('<input type="text" autocomplete="off" maxlength="100">').appendTo(label);
+                const action=$('<button type="button" class="assist-inline-action">').text(order?'Review invoice':'Search invoices').appendTo(form);
+                const valid=()=>{
+                    const text=value.val().trim();
+                    if(order || choice.val()==='number')return /^[\w./-]{1,100}$/.test(text);
+                    if(choice.val()==='phone')return /^\+?[\d() -]+$/.test(text) && /^\d{5,15}$/.test(text.replace(/\D/g,''));
+                    return !!text;
+                };
+                const update=()=>action.prop('disabled',!valid());
+                choice.on('change',()=>{value.val('').trigger('focus');update();});
+                action.on('click',()=>{
+                    if(!valid() || sending || revision!==turn || conversation!==r.conversation_id ||
+                        r.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                    const text=value.val().trim();
+                    const command=order?'Convert sales order #'+text+' to invoice':options[choice.val()][1]+text;
+                    input.val(command).trigger('input');
+                    composer.trigger('submit');
+                });
+                value.on('input',update).on('keydown',event=>{
+                    if(event.key==='Enter'){event.preventDefault();action.trigger('click');}
+                });
+                update();
             }else if(r.intent==='catalog_price_input' && ['price','cost'].includes(r.catalog_kind) &&
                 /^[A-Z]{3}$/.test(r.currency) && (r.search || r.sku)){
                 const host=$('<div class="assist-item-choice assist-price-input">').appendTo(feed);

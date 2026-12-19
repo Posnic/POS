@@ -6,7 +6,7 @@ const platform=require('./ask-posnic-platform.service');
 const version=sale=>createHash('sha256').update(JSON.stringify(sale)).digest('hex');
 
 function request(text){
-  return /^(?:(?:please|could you|can you)\s+)*(?:convert|turn|change)\s+(?:(?:my|the)\s+)?(?:(last|latest)\s+)?(?:sales?\s+order|sale|receipt)(?:\s+#?([\w./-]+))?\s+(?:in)?to\s+(?:an?\s+)?invoice[.!?]?$/i.exec(text.trim());
+  return /^(?:(?:please|could you|can you)\s+)*(?:convert|turn|change)\s+(?:(?:my|the|a|an)\s+)?(?:(last|latest)\s+)?(?:sales?\s+order|sale|receipt)(?:\s+#?([\w./-]+))?\s+(?:in)?to\s+(?:an?\s+)?invoice[.!?]?$/i.exec(text.trim());
 }
 function fail(message,statusCode=409){throw Object.assign(new Error(message),{statusCode});}
 
@@ -33,11 +33,11 @@ async function existing(db,wall,sale,options={}){
 
 async function prepare(req,match,sign){
   const {filter,wall}=await access(req);
-  if(!match[1] && !match[2])return {intent:'receipt_help',answer:'Which order should I invoice? Include the receipt number from Sales History.'};
+  if(!match[1] && !match[2])return {intent:'order_number_input',answer:'Which order should I invoice? Include the receipt number from Sales History.'};
   if(match[2])filter.sales_id=match[2];
   else filter.sale_process={$in:['Add','Edit']};
   const rows=await req.db.collection('sales').find(filter).sort({date:-1,_id:-1}).limit(match[2]?2:1).toArray();
-  if(rows.length!==1)return {intent:'receipt_help',answer:'Check the order number in Sales History for this outlet.'};
+  if(rows.length!==1)return {intent:'order_number_input',answer:'Check the order number in Sales History for this outlet.'};
   const sale=rows[0];
   if(sale.sale_process==='Hold')return {intent:'receipt_help',answer:'Resume this held order in New Sale and finish checkout first. Stock has not been booked again.'};
   const prior=await existing(req.db,wall,sale);

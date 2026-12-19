@@ -3762,7 +3762,8 @@
 #ai-assist-chat .assist-new-price label {
     display:grid; grid-template-columns:minmax(0,1fr); gap:5px; flex:1 1 140px; min-width:0; margin:0;
 }
-#ai-assist-chat .assist-new-price input {
+#ai-assist-chat .assist-new-price input,
+#ai-assist-chat .assist-invoice-search select {
     box-sizing:border-box; width:100%; min-width:0; height:44px; padding:8px 12px; color:inherit;
     font:inherit; background:transparent; border:1px solid #8794a6; border-radius:9px;
 }
