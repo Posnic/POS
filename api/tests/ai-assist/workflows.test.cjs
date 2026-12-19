@@ -8551,6 +8551,10 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
   const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   for (const [intent,questions] of [
     ['recent_sales',['Display the information from the most recent transaction.',
+      'Bring up the newest invoice we rang up with the details on screen',
+      'Apresente o recibo mais atual com as informações detalhadas',
+      'पिछली बिक्री का विवरण सहित बिल दिखाओ',
+      'கடைசியா ரெக்கார்ட் செய்த ரசீட்டை காட்டு, அதுல இருக்கிற எல்லா விவரமும் சேர்த்து',
       'Show me the last receipt that was rung up, with all the items',
       'Mostra o último comprovante que saiu, com todos os detalhes',
       'Preséntame el recibo de venta más reciente junto con toda la información detallada.',
@@ -8598,6 +8602,11 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   for (const text of [
+    'Initiate a full return for every product from the previous checkout we processed',
+    'Prepare a complete refund of everything on the newest bill we recorded',
+    'Prépare un remboursement complet pour tous les produits listés sur le dernier reçu',
+    'Faça um reembolso integral de tudo o que foi comprado na venda mais recente',
+    'முந்தைய பில்லில் இருக்கிற எல்லா பொருட்களுக்கும் முழு ரீஃபண்ட் தயார் செய்யவும்',
     'முந்தைய ரசீத்தில் உள்ள அனைத்துப் பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தரவும்',
     'Stellen Sie eine volle Rückzahlung für alle Positionen auf dem letzten Kassenbon bereit',
     'Veranlassen Sie eine vollständige Rückerstattung für sämtliche Waren vom neuesten Verkaufsbeleg',
