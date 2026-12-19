@@ -222,13 +222,21 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     await page.keyboard.type('5011397027414');
     await key('Enter');
     await page.waitForSelector('#hold-sale:enabled');
-    if(down){
+    const change=mode.startsWith('--hold-shift-change');
+    if(mode.endsWith('-wide'))await page.setViewport({width:1366,height:768});
+    if(change && touch){
+        await page.setViewport({width:390,height:768,hasTouch:true});
+        await page.waitForSelector('#open-cart',{visible:true});
+        await page.tap('#open-cart');
+    }
+    if(down || change){
         for(let i=2;i<=3;i++){
-            await page.click('[aria-label="Increase Croissant"]');
+            if(touch)await page.tap('[aria-label="Increase Croissant"]');
+            else await page.click('[aria-label="Increase Croissant"]');
             await page.waitForFunction(n=>document.querySelector('output').textContent.endsWith(n+'.00'),{},i*40);
         }
     }
-    if(touch){
+    if(touch && !change){
         await page.setViewport({width:390,height:768,hasTouch:true});
         await page.tap('#open-cart');
     }
@@ -269,10 +277,40 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         page.on('request',r=>{
             if(new URL(r.url()).pathname==='/sales' && r.method()==='POST')posted.push(JSON.parse(r.postData()));
         });
-        await key('F9');
+        if(touch)await page.tap('#review');
+        else await key('F9');
         await page.waitForSelector('#cash[open]');
         assert.match(await page.$eval('#cash p',el=>el.textContent),/Bakery till/);
         await capture('tender');
+        if(change){
+            assert.equal(await page.$eval('#cash-given',el=>el.value),'120.00');
+            for(const [value,msg,invalid] of [['200','80.00',false],['100','20.00 still to pay',true],
+                ['120','Exact amount',false],['200','80.00',false]]){
+                if(touch)await page.tap('#cash-given');
+                await page.keyboard.down('Control');
+                await key('a');
+                await page.keyboard.up('Control');
+                await page.keyboard.type(value);
+                const result=await page.$eval('#change-result',el=>el.textContent);
+                console.log('Tender',value,result);
+                assert.ok(result.includes(msg));
+                assert.equal(await page.$eval('#confirm',el=>el.disabled),invalid);
+                if(invalid){
+                    await key('Enter');
+                    await page.click('#confirm');
+                    assert.equal(posted.length,0);
+                    assert.deepEqual(await state('Short'),{docs:[],stock:10,logs:0,ledger:0});
+                    await capture('short');
+                }
+                if(!touch)await page.focus('#cash-given');
+            }
+            await capture('change');
+            if(!touch){
+                await key('Tab');
+                await key('Tab');
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+            }
+        }
         if(mode.endsWith('-transfer')){
             await shifts.updateOne({},{$set:{lock_device_id:'other-device'}});
             await page.click('#confirm');
@@ -285,18 +323,26 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal((await shifts.findOne({})).lock_device_id,original.lock_device_id);
             assert.equal(posted.length,1);
         }
-        await page.click('#confirm');
+        const submitted=performance.now();
+        if(change && !touch)await key('Enter');
+        else if(touch)await page.tap('#confirm');
+        else await page.click('#confirm');
         await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Cash sale recorded'));
+        if(change){
+            assert.match(await page.$eval('#receipt-status',e=>e.textContent),/Change to give back .*80[.]00 · Sale total .*120[.]00/);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+            console.log('Confirm to next scan ms',Math.round(performance.now()-submitted),'sale POSTs',posted.length);
+        }
         const result=await state('Cash');
         assert.equal(result.docs.length,1);
-        assert.equal(result.stock,9);
+        assert.equal(result.stock,change?7:9);
         assert.equal(result.logs,1);
         assert.equal(result.docs[0].cashregister_id,String(original._id));
         assert.equal(posted.length,mode.endsWith('-transfer')?2:1);
         assert.equal(new Set(posted.map(p=>p.idempotencyKey)).size,posted.length);
         const paid=await shifts.findOne({});
         assert.equal(paid.register_sales.length,1);
-        await verifyFloat(db,paid,65);
+        await verifyFloat(db,paid,change?145:65);
         await capture('paid');
         console.log('PASS',mode);
         return;

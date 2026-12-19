@@ -323,7 +323,7 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
-                    for(const selector of debt ? ['#pay-later','#credit-cash','#credit-help','#confirm','#cash dd:last-child'] : wallet ? ['#use-wallet','#confirm','#cash dd:last-child'] : ['#points-result','#sale-points input','#sale-points .primary']){
+                    for(const selector of debt ? ['#pay-later','#credit-cash','#credit-help','#confirm','#cash dd:last-child'] : wallet ? ['#use-wallet','#confirm','#cash dd:last-child','#cash-given','#change-result'] : ['#points-result','#sale-points input','#sale-points .primary']){
                         assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
                     }
                     assert.ok(await page.evaluate(({wallet,debt})=>{
@@ -337,6 +337,21 @@ async function test(shop, origin) {
                             [...dialog.querySelectorAll('button:not([hidden]),input:not([hidden] input)')].every(el=>
                                 el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
                     },{wallet,debt}),preset+' '+kind+' '+width);
+                    if(wallet && !debt) {
+                        await page.focus('#cash-given');
+                        for(const amount of ['50','100']){
+                            await page.keyboard.down('Control');
+                            await key('a');
+                            await page.keyboard.up('Control');
+                            await page.keyboard.type(amount);
+                            assert.equal(await page.$eval('#confirm',el=>el.disabled),amount==='50');
+                            assert.ok(await page.$eval('#change-result',el=>el.scrollWidth<=el.clientWidth+1 &&
+                                getComputedStyle(el).direction==='ltr'));
+                            assert.ok(await page.$eval('#cash-given',el=>getComputedStyle(el).outlineStyle!=='none'));
+                            assert.ok(await contrast('#change-result')>=4.5);
+                        }
+                        await page.focus('#use-wallet');
+                    }
                     if(process.env.PROOF && ['default','dark','custom'].includes(preset))
                         await page.screenshot({path:path.join(process.env.PROOF,client+'-'+kind+'-'+preset+'-'+width+'.png')});
                 }

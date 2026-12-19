@@ -146,6 +146,17 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
         assert.equal(await page.$eval('#use-wallet',el=>el.getAttribute('aria-pressed')),'false');
         await activate('#use-wallet');
     }
+    assert.equal(await page.$eval('#change-panel',el=>el.hidden),wallet===40);
+    if(mode==='--wallet-retry'){
+        assert.equal(await page.$eval('#cash-given',el=>el.value),'25.00');
+        await page.focus('#cash-given');
+        await page.keyboard.type('30');
+        assert.match(await page.$eval('#change-result',el=>el.textContent),/₹5[.]00/);
+        await activate('#use-wallet');
+        assert.ok(await page.$eval('#confirm',el=>el.disabled));
+        assert.match(await page.$eval('#change-result',el=>el.textContent),/₹10[.]00 still to pay/);
+        await activate('#use-wallet');
+    }
     await capture('wallet');
     const details=await page.$eval('#cash',el=>({
         amounts:[...el.querySelectorAll('dd[data-tender]')].map(dd=>dd.textContent),
@@ -178,6 +189,7 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
     if(mode==='--wallet-retry'){
         await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
         assert.ok(await page.$eval('#use-wallet',b=>b.disabled));
+        assert.ok(await page.$eval('#cash-given',b=>b.disabled && b.value==='30'));
         await capture('uncertain');
         await activate('#confirm');
     }
@@ -200,6 +212,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     }
     if(split)await activate('#use-wallet');
     await activate('#pay-later');
+    assert.ok(await page.$eval('#change-panel',el=>el.hidden));
     assert.ok(await page.$eval('#confirm',el=>el.disabled));
     await page.keyboard.type('40');
     assert.ok(await page.$eval('#confirm',el=>el.disabled));
