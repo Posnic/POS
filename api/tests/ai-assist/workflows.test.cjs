@@ -19063,7 +19063,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
   fs.writeFileSync(prefix+'.json',JSON.stringify({width,waiting,paused:paused.length,complete,errors,scans},null,2));
 });
 
-async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom,sharedBrowser){
+async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom,sharedBrowser,sessionToken=token){
   const dashboardStyles=sharedBrowser || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=sharedBrowser || await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
@@ -19127,7 +19127,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
           ...(o.url==='ask-posnic/access'?{}:{body:o.data?JSON.parse(o.data):undefined,response:json.data??{answer:json.message}})});
         res.ok?ok(json):fail({status:res.status,responseJSON:json});
       }};
-  },{token,outlet:String(branch)});
+  },{token:sessionToken,outlet:String(branch)});
   await page.addScriptTag({path:assets('script/js/core/ai-assist-widget.js')});
   await page.waitForSelector('#ai-assist-launch',{visible:true});
   if(prompt!==null){
@@ -47812,9 +47812,14 @@ if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without 
   const browser=await require('puppeteer').launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
   t.after(()=>browser.close());
   const field='.assist-cash-tender input',pay='.assist-cash-choices [data-pending-change]';
+  const users=db.collection('users'),admin=await users.findOne({_id:owner});
   for(const c of cases){
+    const actor=new ObjectId();
+    await users.insertOne({...admin,_id:actor,username:'checkout'+c.id});
+    const session=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
     const sku=await item('RF'+c.id,{name:c.name,selling_price:c.price,available_quantity:50,tax_type:'inclusive'});
     const snapshot=async()=>({
+      audit:(await db.collection('audit_log').find({event:'assist_checkout',actor_user_id:actor}).toArray()).map(a=>[a.entity_id,a.amount,a.details.payment_mode]),
       stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
       bills:await db.collection('sales').find({...scope,'items.item_id':{$in:[sku,String(sku)]}},
         {projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray(),
@@ -47822,8 +47827,11 @@ if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without 
     });
     const before=await snapshot();
     const context=await browser.createBrowserContext();
-    const {page}=await openReviewWidget(t,c.start,dir,c.question,false,870,null,context);
-    await page.waitForSelector(field,{visible:true});
+    const {page}=await openReviewWidget(t,c.start,dir,c.question,false,870,null,context,session);
+    await page.waitForSelector(field,{visible:true}).catch(async error=>{
+      const statuses=await page.evaluate(()=>window.events.map(e=>e.status));
+      throw Error('Case '+c.id+' HTTP '+statuses.join(', ')+' '+error.message);
+    });
     await page.click(field);
     await page.type(field,String(c.method==='cash'?c.cash:1));
     await page.setViewport({width:c.width,height:c.height});
@@ -47862,7 +47870,7 @@ if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without 
     const events=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm')).map(e=>({
       route:e.route,status:e.status,question:e.question,answer:e.response?.answer,summary:e.response?.receipt_summary,sale:e.response?.sales_id
     })));
-    fs.appendFileSync(log,JSON.stringify({id:c.id,build,seal,file,initial,state,events,before,pending,after})+'\n');
+    fs.appendFileSync(log,JSON.stringify({id:c.id,actor,build,seal,file,initial,state,events,before,pending,after})+'\n');
     await context.close();
   }
 });
