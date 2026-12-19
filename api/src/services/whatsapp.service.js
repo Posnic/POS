@@ -259,7 +259,8 @@ class WhatsAppService extends EventEmitter {
       if (error?.name === 'TimeoutError' || /Waiting failed: .*ms exceeded/i.test(message)) {
         return {
           status: false,
-          message: 'WhatsApp Web took too long to finish linking. Refresh the status before retrying. If this continues, contact support.',
+          message:
+            'WhatsApp Web took too long to finish linking. Refresh the status before retrying. If this continues, contact support.',
           connected: false,
         };
       }
