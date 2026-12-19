@@ -89,6 +89,7 @@ function receiptAverage(question) {
 // open-ended register balance or individual payment method must not do so.
 function recordedRegisterTotal(question) {
   const text=question.toLowerCase().replace(/\s+/g,' ').trim().replace(/[?!.]+$/,'');
+  if (/^(?:kal|aaj) (?:(?:pura|poora|pure|poore) din (?:mein |me )?)?kitn[ae] total bech diya (?:sab|sabhi|saare) (?:payment )?(?:methods?|modes?) se$/.test(text)) return true;
   // "gaye" is past tense. Keep the time, till and inclusive tender
   // qualifiers together so a cash balance never becomes a sales total.
   if (/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?kitn[ae] total (?:paise|rupaye) (?:register|till) (?:mein|me) (?:gaye|aaye),? (?:sab|sabhi|saare) (?:tariko|tareekon|tarikon|payment methods) se$/.test(text)) return true;
@@ -169,7 +170,7 @@ function combinedSales(question) {
     .replace(/ recorded$/,'')
     .replace(/\btotal (?:amount|value|sum) of (?:the )?(sales|revenue|turnover)$/,'total $1');
   return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total)?$/.test(measure) ||
-    /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
+    /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }
 
 // Match the complete subject and measure. Stock below reorder and stocked
@@ -182,7 +183,7 @@ function unitsLeader(question) {
 }
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
-  if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any| at all)?|move at all)|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
+  if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any| at all)?|move at all)|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';

@@ -8704,6 +8704,11 @@ test('whole basket language binds every item and rejects qualifiers before revie
     assert.equal(operation(q),undefined,q);
   for (const text of [
     'Effectue un remboursement intégral de tous les articles figurant sur le dernier reçu de caisse.',
+    'Prépare un remboursement complet pour tous les articles du tout dernier ticket.',
+    'हाल ही के बिल पर सभी वस्तुओं के लिए पूर्ण रीफंड की व्यवस्था करें।',
+    'கடைசி ரசீத்துல் இருக்குற எல்லா பொருளையும் முழுசா ரீஃபண்ட் பண்ணதுக்கு தயார் பண்ணுங்க',
+    'Realiza la devolución total de todos los productos indicados en el comprobante de venta más reciente.',
+    'Efetue a devolução integral de todos os produtos constando no último cupom fiscal.',
     'Naye receipt mein diye gaye saare saman ka poora paise wapas karne ki taiyari karo',
     'Refund all items from the most recent sale in full',
     'Issue a full refund for every product appearing on the latest invoice',
@@ -49798,4 +49803,31 @@ test('report dimensions preserve transaction units, total tender scope and expen
   for(const q of ['Present the details from the latest sales receipt.',
     'கடைசியா பதிவு செஞ்ச சேல்ஸ் ரசீத்ல என்னென்ன விவரம் இருக்குன்னு காட்டுங்க'])
     assert.equal(operation(q),'view',q);
+});
+
+test('spoken sales measures preserve product rank, completed day and zero movement',async()=>{
+  const {activityPeriod}=require('../../src/services/ask-posnic.service');
+  for(const [q,intent,period] of [
+    ['What is the total sales figure for today, combining all payment methods?','recorded_total','today'],
+    ['I would kindly like to inquire, which item achieved the highest number of unit sales today?','top_items','today'],
+    ['Kal pura din mein kitna total bech diya sab method se?','recorded_total','yesterday'],
+    ['Which items we’ve got in stock didn’t move at all today?','no_sale_items','today'],
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,intent,q+' '+r.answer);
+    assert.equal(r.period,period);
+  }
+  assert.equal(activityPeriod('நேத்து ஒருநாளைக்கு எல்லா பேமெண்ட் முறைகளிலும் சேர்த்து மொத்தமாக எவ்வளவு சேல்ஸ் ஆச்சு?',null),'yesterday');
+  assert.equal(activityPeriod('நாளைக்கு எவ்வளவு சேல்ஸ்?',null),undefined);
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  assert.equal(operation('Pull up the most recent receipt with all the details shown.'),'view');
+  assert.equal(operation('கடைசி ரசீத்தை திறந்து, தவறு இருந்தா சரி பண்ணலாம்'),'editor');
+  assert.equal(operation('கடைசி ரசீத்தை திறந்து, தவறு இருந்தா சரி பண்ணலாம் நாளை'),undefined);
+  const pending=await ask('Aaj tak ek bhi unit na bechi gayi konsi product hai stock mein?');
+  assert.equal(pending.intent,'clarification',pending.answer);
+  assert.match(pending.answer,/no sales/);
+  assert.equal(pending.period_selection,true);
+  const next=await post('ask',{conversation_id:pending.conversation_id,question:pending.suggestions[0]});
+  assert.equal(next.intent,'no_sale_items',next.answer);
+  assert.equal(next.period,'today');
 });

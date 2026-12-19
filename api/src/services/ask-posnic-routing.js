@@ -958,12 +958,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
   }
   // "Aaj tak" gives an end date only. Zero units sold is not zero inventory.
   if (reportAllowed && Object.hasOwn(reports,'unsold') && /\baaj tak\b/i.test(question) &&
-      /\b(?:nahi|nahin|nhi) bik[aei]\b/i.test(question) &&
+      /\b(?:na|nahi|nahin|nhi) (?:bik[aei]|bech[aei])\b/i.test(question) &&
       /\b(?:products?|items?|units?|samaan)\b/i.test(question)) {
     return {
-      mode:'clarification',
+      ...chooseWindow(question,{pending_calendar:'unsold'}),
       answer:'Which period should I check for in-stock products with no sales?',
-      suggestions:['Show unsold products today','Show unsold products this week','Show unsold products this month'],
+      suggestions:['today','this week','this month','this year'],
     };
   }
   // Reuse the payment report's subtotal logic only for standalone, scoped

@@ -94,7 +94,7 @@ function activityPeriod(question, proposed) {
   const dates=text.replace(/\bdepuis\s+le\s+début\s+de\s+la\s+journée(?=\s*[.!?]*\s*$)/u,'').replace(/\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,'');
   if (ambiguousDay.test(text) && !completedYesterday(text) && !/बीता कल/u.test(text)) return;
   if (/\b(?:desde|hasta|depuis|seit|bis|avant-hier|anteayer|vorgestern|anteontem|demain|morgen|kal se|kal tak)\b|mañana|amanhã|कल तक|परसों/u.test(dates)) return;
-  if (units.size>1 || /\b(?:between|since|until|tomorrow|next|past|from \d|\d+ (?:days?|weeks?|months?|years?))\b|(?:\d{1,4}[/.-]){2}\d{1,4}|நாளை|कल से|से आज तक/u.test(dates)) return;
+  if (units.size>1 || /\b(?:between|since|until|tomorrow|next|past|from \d|\d+ (?:days?|weeks?|months?|years?))\b|(?:\d{1,4}[/.-]){2}\d{1,4}|(?<![\p{L}\p{M}])நாளை|कल से|से आज तक/u.test(dates)) return;
   if (!units.size && /\b(?:ippothu|ippo)\b|தற்போது/iu.test(text) &&
       !/\b(?:week|month|year|last|previous|versus)\b|கடந்த|மாதம்|வாரம்|ஆண்டு/u.test(text)) return 'today';
   if (!units.size) return proposed;
@@ -475,7 +475,7 @@ function intentFrom(question) {
     return 'peak_sales_hour';
   // A product ranking measures units. A maximum bill measures money.
   if (/\b(?:products?|items?|skus?)\b/.test(text) &&
-      /\b(?:highest|greatest|largest|maximum|biggest) (?:number of (?:sales|units|pieces)|sales (?:volume|quantity)|quantity sold|unit sales)\b/.test(text) &&
+      /\b(?:highest|greatest|largest|maximum|biggest) (?:number of (?:sales|unit sales|units|pieces)|sales (?:volume|quantity)|quantity sold|unit sales)\b/.test(text) &&
       !/\b(?:amount|value|price|profit|revenue|turnover|bills?|transactions?|receipts?|by|for|branch|outlet|category|employee|cashier|excluding|except|only|purchase|returns?)\b/.test(text))
     return 'top_items';
   if (
