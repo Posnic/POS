@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Bhí freagra an chláir neamhiomlán.",
   "lang_total_100_00": "Iomlán: 100.00",
   "lang_view_extension_updates": "Féach nuashonruithe",
-  "lang_purchase_order": "Ordú ceannaigh"
+  "lang_purchase_order": "Ordú ceannaigh",
+  "lang_demo_start_fresh": "Tosaigh as an nua",
+  "lang_show_keytips": "Taispeáin aicearraí méarchláir"
 }

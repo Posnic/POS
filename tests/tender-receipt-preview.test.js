@@ -453,3 +453,19 @@ for (const layout of ['80', '58', 'a4']) {
         dom.window.close();
     });
 }
+
+test('offscreen payment sidebar ignores pending and subsequent cart changes', async () => {
+    const { dom, win, $, preview } = till();
+    try {
+        $.expr.pseudos.visible = () => true;
+        $('body').append('<div class="sidebarview" id="infobar-settings-sidebar-tender-details"><div id="tenderpage"></div></div><input id="sales_description">');
+        let reads = 0;
+        win.PosnicPro.get = () => { reads++; };
+        preview.show();
+        $('#sales_description').trigger('input');
+        $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
+        $('.tendered_total').text('42');
+        await new Promise(resolve => setTimeout(resolve, 200));
+        assert.equal(reads, 1);
+    } finally { dom.window.close(); }
+});

@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Răspunsul registrului a fost incomplet.",
   "lang_total_100_00": "Total: 100.00",
   "lang_view_extension_updates": "Vizualizați actualizările",
-  "lang_purchase_order": "Comanda de achizitie"
+  "lang_purchase_order": "Comanda de achizitie",
+  "lang_demo_start_fresh": "Începe de la zero",
+  "lang_show_keytips": "Afișează comenzile rapide de la tastatură"
 }

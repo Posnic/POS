@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "A resposta do registro estava incompleta.",
   "lang_total_100_00": "Total: 100,00",
   "lang_view_extension_updates": "Exibir atualizações",
-  "lang_purchase_order": "Pedido de compra"
+  "lang_purchase_order": "Pedido de compra",
+  "lang_demo_start_fresh": "Começar do zero",
+  "lang_show_keytips": "Mostrar atalhos de teclado"
 }

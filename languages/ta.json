@@ -5606,5 +5606,7 @@
   "lang_the_register_response_was_incomplete": "பதிவு பதில் முழுமையடையவில்லை.",
   "lang_total_100_00": "மொத்தம்: 100.00",
   "lang_view_extension_updates": "புதுப்பிப்புகளை காண்க",
-  "lang_purchase_order": "கொள்முதல் ஆர்டர்"
+  "lang_purchase_order": "கொள்முதல் ஆர்டர்",
+  "lang_demo_start_fresh": "புதிதாகத் தொடங்கவும்",
+  "lang_show_keytips": "விசைப்பலகைக் குறுக்குவழிகளைக் காட்டு"
 }

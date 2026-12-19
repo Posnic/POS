@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Odpowiedź rejestru była niekompletna.",
   "lang_total_100_00": "Razem: 100.00",
   "lang_view_extension_updates": "Wyświetl aktualizacje",
-  "lang_purchase_order": "Zamówienie zakupu"
+  "lang_purchase_order": "Zamówienie zakupu",
+  "lang_demo_start_fresh": "Zacznij od nowa",
+  "lang_show_keytips": "Pokaż skróty klawiaturowe"
 }

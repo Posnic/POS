@@ -376,6 +376,10 @@ class SettingsRepository extends BaseModel {
           if (value !== null && typeof value !== 'boolean')
             return { status: false, message: 'Exact numeric search must be on or off' };
           accepted[key] = value;
+        } else if (key === 'sales_ask_quantity') {
+          if (value !== null && typeof value !== 'boolean')
+            return { status: false, message: 'Quantity prompt must be on or off' };
+          accepted[key] = value;
         } else if (
           ['sales_search_fields', 'sales_search_display_fields', 'sales_customer_fields'].includes(
             key

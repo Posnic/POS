@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "كانت استجابة السجل غير مكتملة.",
   "lang_total_100_00": "العدد الإجمالي: 100.00",
   "lang_view_extension_updates": "عرض التحديثات",
-  "lang_purchase_order": "طلب شراء"
+  "lang_purchase_order": "طلب شراء",
+  "lang_demo_start_fresh": "البدء من جديد",
+  "lang_show_keytips": "إظهار اختصارات لوحة المفاتيح"
 }

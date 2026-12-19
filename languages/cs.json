@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Odpověď registru byla neúplná.",
   "lang_total_100_00": "Celkem: 100,00",
   "lang_view_extension_updates": "Zobrazit aktualizace",
-  "lang_purchase_order": "Objednávka"
+  "lang_purchase_order": "Objednávka",
+  "lang_demo_start_fresh": "Začít znovu",
+  "lang_show_keytips": "Zobrazit klávesové zkratky"
 }

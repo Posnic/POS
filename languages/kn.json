@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "ರಿಜಿಸ್ಟರ್ ಪ್ರತಿಕ್ರಿಯೆ ಅಪೂರ್ಣವಾಗಿತ್ತು.",
   "lang_total_100_00": "ಒಟ್ಟು: 100.00",
   "lang_view_extension_updates": "ನವೀಕರಣಗಳನ್ನು ವೀಕ್ಷಿಸಿ",
-  "lang_purchase_order": "ಖರೀದಿ ಆದೇಶ"
+  "lang_purchase_order": "ಖರೀದಿ ಆದೇಶ",
+  "lang_demo_start_fresh": "ಹೊಸದಾಗಿ ಪ್ರಾರಂಭಿಸಿ",
+  "lang_show_keytips": "ಕೀಬೋರ್ಡ್ ಶಾರ್ಟ್‌ಕಟ್‌ಗಳನ್ನು ತೋರಿಸಿ"
 }

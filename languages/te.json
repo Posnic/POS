@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "రిజిస్టర్ ప్రతిస్పందన అసంపూర్తిగా ఉంది.",
   "lang_total_100_00": "మొత్తం: 100.00",
   "lang_view_extension_updates": "నవీకరణలను చూడండి",
-  "lang_purchase_order": "కొనుగోలు ఆర్డర్"
+  "lang_purchase_order": "కొనుగోలు ఆర్డర్",
+  "lang_demo_start_fresh": "కొత్తగా ప్రారంభించండి",
+  "lang_show_keytips": "కీబోర్డ్ సత్వరమార్గాలను చూపించండి"
 }

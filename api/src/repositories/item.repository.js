@@ -3261,7 +3261,7 @@ class ItemRepository extends BaseModel {
         const groups = await collection
           .aggregate([
             { $match: match },
-            ...require('../utils/catalogue-order').stages(),
+            ...require('../utils/catalogue-order').shelfStages(),
             {
               $group: {
                 _id: {
@@ -3277,7 +3277,7 @@ class ItemRepository extends BaseModel {
                 _skuText: { $first: '$_skuText' },
                 name: { $first: '$name' },
                 first_id: { $first: '$_id' },
-                items: { $push: '$$ROOT' },
+                ids: { $push: '$_id' },
               },
             },
             {
@@ -3295,7 +3295,13 @@ class ItemRepository extends BaseModel {
           ])
           .toArray();
         nextOffset = groups.length > size ? offset + size : null;
-        items = groups.slice(0, size).flatMap((group) => group.items);
+        const ids = groups.slice(0, size).flatMap((group) => group.ids);
+        // Recheck visibility on the second read. $in does not preserve family/SKU order.
+        const docs = ids.length
+          ? await collection.find({ ...match, _id: { $in: ids } }).toArray()
+          : [];
+        const byId = new Map(docs.map((doc) => [String(doc._id), doc]));
+        items = ids.map((id) => byId.get(String(id))).filter(Boolean);
       } else {
         let cursor = collection.aggregate([
           { $match: match },

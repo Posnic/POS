@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "การตอบสนองการลงทะเบียนไม่สมบูรณ์",
   "lang_total_100_00": "ทั้งหมด: 100.00",
   "lang_view_extension_updates": "ดูการอัปเดต",
-  "lang_purchase_order": "คำสั่งซื้อ"
+  "lang_purchase_order": "คำสั่งซื้อ",
+  "lang_demo_start_fresh": "เริ่มต้นใหม่",
+  "lang_show_keytips": "แสดงแป้นพิมพ์ลัด"
 }

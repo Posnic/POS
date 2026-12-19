@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Përgjigja e regjistrit ishte e plotë.",
   "lang_total_100_00": "Gjithsej: 100.00",
   "lang_view_extension_updates": "Shiko përditësimet",
-  "lang_purchase_order": "Urdhri i blerjes"
+  "lang_purchase_order": "Urdhri i blerjes",
+  "lang_demo_start_fresh": "Fillo nga e para",
+  "lang_show_keytips": "Shfaq shkurtoret e tastierës"
 }

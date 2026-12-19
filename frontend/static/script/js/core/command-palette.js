@@ -49,7 +49,7 @@
 
   var ACTIONS = [
     {
-      name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier',
+      name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
       visible: () => typeof PosnicPro.showKeys === 'function',
       run: () => PosnicPro.showKeys(true),
     },
@@ -384,6 +384,12 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    // A standalone document editor is distinct from saving the current cart.
+    for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
+      if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {
+        list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
+      }
+    }
     if (PosnicPro.desktopSettings?.canManageMaintenance?.() && aclCan('branch', 'write') && list.has('settings/systemstatus')) {
       list.set('settings/systemstatus@desktop-maintenance-access', {
         hash: 'settings/systemstatus', control: 'desktop-maintenance-access',

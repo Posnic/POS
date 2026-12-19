@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "Tanggapan register tidak lengkap.",
   "lang_total_100_00": "Jumlah: 100.00",
   "lang_view_extension_updates": "Lihat pembaruan",
-  "lang_purchase_order": "Pesanan pembelian"
+  "lang_purchase_order": "Pesanan pembelian",
+  "lang_demo_start_fresh": "Mulai dari awal",
+  "lang_show_keytips": "Tampilkan pintasan keyboard"
 }

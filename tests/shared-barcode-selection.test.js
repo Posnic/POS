@@ -33,7 +33,7 @@ test('fresh barcode choice cannot reuse a stale cached price for the same ID',()
  t.pos.sales.itemCache._map.B={at:Date.now(),json:JSON.stringify(item('B',{selling_price:1.2}))};
  t.pos.sales.addSalesLineItems=row=>added.push(row);
  t.pos.sales.itemsMenu.clickEffect=()=>{};
- const start=source.indexOf('    addToLineItemsList: function (item_id)');
+ const start=source.indexOf('    addToLineItemsList: function (item_id,');
  const end=source.indexOf('    clickEffect:',start);
  t.pos.sales.itemsMenu.addToLineItemsList=vm.runInNewContext('({'+source.slice(start,end)+'}).addToLineItemsList',{PosnicPro:t.pos,$:t.$,window:{location:{hash:''}}});
  t.pos.get=(p,cb)=>{if(typeof p==='string'){fetched.push(p);cb({type:'success',data:rows[1]});}else cb({suggestions:rows});};
@@ -63,4 +63,29 @@ test('slow barcode input needs explicit Enter and resolves once even across a pa
  assert.deepEqual(found,['82821123']);
  assert.equal(input.val(),'');
  dom.window.close();
+});
+test('tender Enter checks only candidate dialogs and never bypasses a modal or a pending payment', () => {
+  const { $, pos } = setup([]);
+  $('body').append('<div id="infobar-settings-sidebar-tender-details" class="sidebarview"><input id="tendered_amount"><button id="save_btn"></button></div><div class="modal show"></div><div class="swal2-modal" hidden></div>');
+  const tender = $('#tendered_amount')[0];
+  const win = tender.ownerDocument.defaultView;
+  let saves = 0;
+  const inspected = [];
+  $.expr.pseudos.visible = el => { inspected.push(el); return !el.hidden; };
+  $('#save_btn').on('click', () => saves++);
+  const enter = (repeat = false) => tender.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat }));
+  enter();
+  $('.modal').prop('hidden', true);
+  $('.swal2-modal').prop('hidden', false);
+  enter();
+  $('.swal2-modal').prop('hidden', true);
+  enter(true);
+  pos.sales.submissionInProgress = true;
+  enter();
+  assert.equal(saves, 0);
+  pos.sales.submissionInProgress = false;
+  enter();
+  assert.equal(saves, 1);
+  assert.ok(inspected.every(el => el.matches('#tendered_amount,#save_btn,.modal.show,.swal2-modal')));
+  win.close();
 });

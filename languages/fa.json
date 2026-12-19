@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "پاسخ ثبت ناقص بود.",
   "lang_total_100_00": "مجموع: 100.00",
   "lang_view_extension_updates": "مشاهده به روز رسانی ها",
-  "lang_purchase_order": "سفارش خرید"
+  "lang_purchase_order": "سفارش خرید",
+  "lang_demo_start_fresh": "شروع از نو",
+  "lang_show_keytips": "نمایش میانبرهای صفحه‌کلید"
 }

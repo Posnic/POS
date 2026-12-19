@@ -1615,7 +1615,7 @@ $('#receiving_add_item_name').scannerDetection({
         validScan = true;
         var params = {
             url: 'items/getReceivingItemsAjaxList',
-            data: 'query=' + barcode + '&type=barcode'
+            data: 'query=' + encodeURIComponent(barcode) + '&type=barcode'
         };
         PosnicPro.get(params, function (response) {
             if (response.suggestions.length > 0) {
@@ -1630,7 +1630,14 @@ $('#receiving_add_item_name').scannerDetection({
                     PosnicPro.receivings.addReceivingLineItems(suggestion);
                 });
             } else {
-                $('#receiving_add_item_name').focus();
+                // A fast typist can meet the scanner timing threshold. Preserve
+                // names and SKUs on a miss without overwriting a newer search.
+                var search = $('#receiving_add_item_name');
+                if (document.activeElement !== search[0] || search.val()) return;
+                if (/[^0-9]/.test(barcode)) {
+                    search.val(barcode).trigger('input');
+                    return;
+                }
                 swal({
                     title: "Not found!",
                     text: "Barcode item not found. Please check item page.",
@@ -1669,7 +1676,7 @@ $(function () {
             var suggestions = [];
             var params = {
                 url: 'items/getReceivingItemsAjaxList',
-                data: 'query=' + query + '&id=' + id + '&type=normal'
+                data: 'query=' + encodeURIComponent(query) + '&id=' + id + '&type=normal'
             };
             PosnicPro.get(params, function (response) {
                 if (seq !== receivingLookupSeq) { return; }

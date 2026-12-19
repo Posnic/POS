@@ -5521,5 +5521,7 @@
   "lang_the_register_response_was_incomplete": "Отговорът на регистъра беше непълен.",
   "lang_total_100_00": "Общо: 100.00",
   "lang_view_extension_updates": "Преглед на актуализациите",
-  "lang_purchase_order": "Поръчка за покупка"
+  "lang_purchase_order": "Поръчка за покупка",
+  "lang_demo_start_fresh": "Започнете начисто",
+  "lang_show_keytips": "Покажи клавишните комбинации"
 }

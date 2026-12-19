@@ -350,6 +350,10 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
     await new Promise(resolve => w.setTimeout(resolve, 20));
     const key = (key, altKey = false) => $(w.document).trigger($.Event('keydown', { key, altKey }));
+    const prompt = $('<div class="swal2-container"><div class="swal2-modal swal2-show"></div></div>').appendTo('body');
+    key('/', true);
+    assert.equal(dialog.open, false);
+    prompt.children().removeClass('swal2-show').addClass('swal2-hide').hide();
     key('/', true);
     assert.equal($('#keys_manage').text(), 'Edit shortcuts');
     $('#sale_keys input').val('Add customer').trigger('input');
@@ -359,6 +363,10 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     const record = (key, options = {}) => $('#keys_choice')[0].dispatchEvent(
       new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
     assert.equal($('#keys_choice')[0].readOnly, true);
+    assert.equal(w.document.activeElement.id, 'keys_choice');
+    assert.equal($('#keys_choice').val(), '');
+    assert.equal($('#keys_current').text(), 'F3');
+    assert.equal($('#keys_save').prop('disabled'), true);
     record('k', { ctrlKey: true });
     assert.equal($('#keys_save').prop('disabled'), true);
     record('F9');
@@ -425,5 +433,109 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     w.history.replaceState(null, '', '#/sales/new');
     key('F3'); key('F7');
     assert.equal(routes.length, 3);
+  } finally { w.close(); }
+});
+
+test('creation keys focus only, follow the visible page, and keep dialogs isolated', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM(`<div class="page_loader" id="purchaseorders_new">
+    <input id="po_item_search"><input id="po_supplier_name"><input class="po-line-qty">
+    <button id="po_save_ordered">Create</button></div>
+    <div id="kot_v2" class="page_loader" hidden>
+    <button class="kv2-table">A</button><button class="kv2-table">B</button></div>
+    <dialog id="captain-payments"><button data-action="record" class="cp-primary">Record</button></dialog>`
+    + fs.readFileSync(path.join(__dirname, '../frontend/modals/shortcuts.html'), 'utf8'),
+    { url:'https://shop.example/#/purchaseorders/new', runScripts:'outside-only' });
+  const w = dom.window, d = w.document;
+  try {
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    $.expr.pseudos.visible = el => !el.closest('[hidden]');
+    w.Mousetrap = { bind() {}, stopCallback() {} };
+    w.PosnicPro = {userACL:{}, palette:{shortcutPages:()=>[{hash:'items/new',name:'Add Item'},{hash:'sales',name:'History'}]}};
+    w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+    let clicks = 0;
+    $('button').on('click', () => clicks++);
+    w.eval(source);
+    d.dispatchEvent(new w.Event('DOMContentLoaded',{bubbles:true}));
+    await new Promise(resolve => w.setTimeout(resolve,20));
+    const press = (key, opts={}) => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...opts}));
+    press('F2'); assert.equal(d.activeElement.id,'po_item_search');
+    press('F3'); assert.equal(d.activeElement.id,'po_supplier_name');
+    press('F7'); assert.equal(d.activeElement.className,'po-line-qty');
+    press('F9',{repeat:true}); assert.equal(d.activeElement.className,'po-line-qty');
+    press('F9'); assert.equal(d.activeElement.id,'po_save_ordered');
+    press('m',{altKey:true});
+    assert.equal($('#keys_group').val(),'create');
+    assert.equal($('#sale_keys_list button').length,1);
+    assert.match($('#sale_keys_list').text(),/Add Item/);
+    d.getElementById('sale_keys').close();
+    d.getElementById('purchaseorders_new').hidden = true;
+    d.getElementById('kot_v2').hidden = false;
+    press('F7'); assert.equal(d.activeElement.textContent,'A');
+    press('ArrowRight'); assert.equal(d.activeElement.textContent,'B');
+    d.getElementById('kot_v2').hidden = true;
+    d.body.insertAdjacentHTML('beforeend', '<div id="items_v2" class="page_loader"><div class="iv2-tab-panel" hidden><input id="iv2-barcode"></div></div>');
+    w.PosnicPro.itemsV2Workspace = {reveal(input) { input.parentElement.hidden = false; }};
+    press('F6'); assert.equal(d.activeElement.id,'iv2-barcode');
+    const payment = d.getElementById('captain-payments');
+    payment.open = true; d.activeElement.blur();
+    press('F9'); assert.equal(d.activeElement.dataset.action,'record');
+    assert.equal(clicks,0);
+  } finally { w.close(); }
+});
+
+test('KeyTips reflect personal keys, stay scoped to tender and dismiss without taking focus', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<div id="sales_new" class="page_loader"><input id="sales_new_item_name"><button id="holdSaleButton">Hold</button><button id="clearSaleButton" disabled>Clear</button></div>' +
+    '<div id="infobar-settings-sidebar-tender-details"><div id="payment_id"><button class="btn-payment-method">Card</button></div></div>' +
+    fs.readFileSync(path.join(__dirname, '../frontend/modals/shortcuts.html'), 'utf8'),
+    { url:'https://shop.example/#/sales/new', runScripts:'outside-only', pretendToBeVisual:true });
+  const w = dom.window, d = w.document;
+  try {
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    $.expr.pseudos.visible = el => !el.closest('[hidden]');
+    w.HTMLElement.prototype.getBoundingClientRect = function () {
+      const left = this.id === 'holdSaleButton' ? 220 : 50;
+      return {left,right:left+100,width:100,height:40,top:100,bottom:140};
+    };
+    const dialog = d.getElementById('sale_keys');
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    w.PosnicPro = {userACL:{sales:{write:true}},local:{get:k=>k==='userid'?'u':'b'}};
+    w.Mousetrap = { bind() {}, stopCallback() {} };
+    const profile = 'posnic.keys.v1.["u","b"]';
+    w.localStorage.setItem(profile, JSON.stringify({F2:'F10'}));
+    w.eval(source);
+    d.dispatchEvent(new w.Event('DOMContentLoaded',{bubbles:true}));
+    await new Promise(resolve => w.setTimeout(resolve,20));
+    const press = key => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    const badges = () => [...d.querySelectorAll('#posnic-keytips kbd')].map(el => el.textContent);
+    const input = d.getElementById('sales_new_item_name');
+    input.focus();
+    press('F1');
+    assert.deepEqual(badges(),['F10','F4']);
+    assert.equal(d.activeElement,input);
+    assert.equal(press('Escape'),false);
+    assert.deepEqual(badges(),[]);
+    w.PosnicPro.showKeys(false);
+    d.getElementById('keys_show_tips').click();
+    assert.equal(dialog.open,false);
+    assert.deepEqual(badges(),['F10','F4']);
+    press('F10');
+    assert.deepEqual(badges(),[]);
+    assert.equal(d.activeElement,input);
+    $('#infobar-settings-sidebar-tender-details').addClass('sidebarview');
+    press('F1');
+    assert.deepEqual(badges(),['Alt+1']);
+    assert.equal(d.querySelector('#posnic-keytips kbd').style.top,'136px');
+    press('F1');
+    assert.deepEqual(badges(),[]);
+    $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
+    w.localStorage.setItem(profile,JSON.stringify({F2:'F1'}));
+    press('F1');
+    assert.deepEqual(badges(),[]);
+    w.PosnicPro.showKeys(true);
+    assert.equal(d.getElementById('keys_f1_hint').hidden,true);
   } finally { w.close(); }
 });

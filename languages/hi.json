@@ -5602,5 +5602,7 @@
   "lang_the_register_response_was_incomplete": "रजिस्टर का जवाब अधूरा था।",
   "lang_total_100_00": "कुल: 100.00",
   "lang_view_extension_updates": "अपडेट देखें",
-  "lang_purchase_order": "खरीद आदेश"
+  "lang_purchase_order": "खरीद आदेश",
+  "lang_demo_start_fresh": "नई शुरुआत करें",
+  "lang_show_keytips": "कीबोर्ड शॉर्टकट दिखाएँ"
 }

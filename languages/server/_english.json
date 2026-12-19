@@ -1869,6 +1869,11 @@
   "QR status retrieved successfully": [
     "src/models/sale.model.js"
   ],
+  "Quantity prompt must be on or off": [
+    "src/controllers/settings.controller.js",
+    "src/models/setting.model.js",
+    "src/repositories/settings.repository.js"
+  ],
   "Quantity updated": [
     "src/repositories/item.repository.js"
   ],

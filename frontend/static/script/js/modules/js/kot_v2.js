@@ -1457,11 +1457,14 @@ default: return text; } };
         }
     });
     window.addEventListener('hashchange', () => {
-        state.generation++;
+        // The router can start this page's first refresh before the native
+        // hashchange is delivered. A subsequent refresh has its own generation.
+        if (!/^#\/kot(?:_v2)?(?:\/|$)/.test(location.hash)) state.generation++;
     });
     document.addEventListener('keydown', (e) => {
-        if (!root()?.offsetParent || document.querySelector('dialog[open]')) return;
-        if (e.key === 'F2') {
+        if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.shiftKey ||
+            !root()?.offsetParent || document.querySelector('dialog[open],.modal.show,.sidebarview,.sidebarshow,.swal2-show,#posnic-lock.is-open,.select2-container--open')) return;
+        if (!e.ctrlKey && e.key === 'F2') {
             e.preventDefault();
             if (!state.draft) startDraft();
             $('#kv2-search').trigger('focus');

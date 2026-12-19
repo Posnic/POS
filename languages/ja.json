@@ -5524,5 +5524,7 @@
   "lang_the_register_response_was_incomplete": "登録の応答が不完全でした。",
   "lang_total_100_00": "合計:100.00",
   "lang_view_extension_updates": "更新内容を表示",
-  "lang_purchase_order": "購入注文"
+  "lang_purchase_order": "購入注文",
+  "lang_demo_start_fresh": "最初から始める",
+  "lang_show_keytips": "ショートカットキーを表示"
 }

@@ -2,24 +2,31 @@
     <button type="button" class="close" aria-label="Close" data-t-aria-label="lang_close_title" id="sale_keys_close"><lang class="lang_text">&times;</lang></button>
     <div class="d-flex align-items-center flex-wrap mb-2" style="gap:8px">
         <h5 id="sale_keys_title" class="mb-0"><lang class="lang_shortcut_title">Shortcut Keys</lang><span id="keys_edit_title" hidden><lang class="lang_edit_shortcuts">Edit shortcuts</lang></span></h5>
-        <button type="button" id="keys_manage" class="btn btn-link" aria-controls="keys_editor" aria-expanded="false"><lang class="lang_edit_shortcuts">Edit shortcuts</lang></button>
+        <button type="button" id="keys_manage" class="btn btn-outline-primary btn-sm" aria-controls="keys_editor" aria-expanded="false"><lang class="lang_edit_shortcuts">Edit shortcuts</lang></button>
     </div>
     <div class="d-flex flex-wrap mb-2" style="gap:8px">
         <input autofocus type="search" class="form-control" style="flex:1 1 180px" placeholder="Find an action or key" data-t-placeholder="lang_find_an_action_or_key" aria-label="Find an action or key" data-t-aria-label="lang_find_an_action_or_key">
         <select id="keys_group" class="form-control w-auto" aria-label="Shortcut group" data-t-aria-label="lang_shortcut_group">
             <option value="sale"><lang class="lang_new_sale">New sale</lang></option>
             <option value="page"><lang class="lang_on_this_page">On this page</lang></option>
+            <option value="create"><lang class="lang_nav_add">Add</lang></option>
             <option value="nav"><lang class="lang_all_pages">All pages</lang></option>
             <option value="fixed"><lang class="lang_system_payment">System &amp; payment</lang></option>
         </select>
     </div>
+    <div class="keytips-note">
+        <span><span id="keys_f1_hint"><kbd>F1</kbd> · </span><lang class="lang_keytips_hint">See shortcuts beside the controls on this screen. Press Esc to hide them.</lang></span>
+        <button type="button" id="keys_show_tips" class="btn btn-sm btn-outline-primary"><lang class="lang_show_keytips">Show KeyTips</lang></button>
+    </div>
     <small id="keys_context" class="d-block text-muted mb-2"></small>
     <div id="keys_editor" hidden>
         <small class="d-block mb-2"><lang class="lang_personal_shortcuts_for_this_branch_on_this">Personal shortcuts for this branch on this device.</lang></small>
-        <div class="d-flex flex-wrap mb-2" style="gap:8px">
-            <select id="keys_action" class="form-control" style="flex:1 1 170px" aria-label="Action" data-t-aria-label="lang_action"></select>
-            <input id="keys_choice" class="form-control" style="flex:1 1 145px;min-width:0" type="text" readonly autocomplete="off"
-                placeholder="Press a key" data-t-placeholder="lang_press_a_key" aria-label="Record shortcut" data-t-aria-label="lang_record_shortcut" aria-describedby="keys_context keys_result">
+        <div class="key-editor-row mb-2">
+            <label for="keys_action"><lang class="lang_action">Action</lang> <kbd id="keys_current"></kbd>
+            <select id="keys_action" class="form-control" aria-label="Action" data-t-aria-label="lang_action"></select></label>
+            <label for="keys_choice"><lang class="lang_record_shortcut">Record shortcut</lang>
+            <input id="keys_choice" class="form-control" type="text" readonly autocomplete="off"
+                placeholder="Press a key" data-t-placeholder="lang_press_a_key" aria-label="Record shortcut" data-t-aria-label="lang_record_shortcut" aria-describedby="keys_context keys_result"></label>
             <button type="button" id="keys_save" class="btn btn-primary"><lang class="lang_save_key">Save key</lang></button>
             <button type="button" id="keys_reset" class="btn btn-light"><lang class="lang_reset_key">Reset key</lang></button>
         </div>
