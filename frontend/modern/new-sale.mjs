@@ -12,12 +12,13 @@ import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
 import { lineKey, mountUnits, remainingBase } from './units.mjs';
+import { mountReceipt } from './receipt.mjs';
 import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { readReceipt, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -136,6 +137,7 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
+    const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt});
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue;
     const cart = new Map();
@@ -1052,6 +1054,7 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
                 number.textContent='#'+saved.sale_number;
                 status.append(' ',number);
                 mobileStatus.append(' ',number.cloneNode(true));
+                if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
             }
             showCart(false);
             shelf();
@@ -1138,7 +1141,7 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
     update();
     ready();
     return () => {
-        if (balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (receipt?.dialog.open || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         sellerMount.replaceChildren();
         clearTimeout(searchTimer);

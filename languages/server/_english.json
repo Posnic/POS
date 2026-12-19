@@ -2037,6 +2037,12 @@
   "Quote updated": [
     "src/repositories/quote.repository.js"
   ],
+  "Receipt not found in this outlet.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Receipt printing is not permitted for this user.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Receipt sharing is unavailable. Configure receipt file storage before sending an SMS bill.": [
     "src/models/setting.model.js"
   ],

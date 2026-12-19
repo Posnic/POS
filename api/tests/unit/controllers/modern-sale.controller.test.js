@@ -13,7 +13,8 @@ jest.mock('../../../src/services/payment-methods', () => ({ read: async () => ['
 jest.mock('../../../src/services/sale.service', () => ({ previewSale: jest.fn() }));
 
 const { ObjectId } = require('mongodb');
-const { open, total, prepareCustomer } = require('../../../src/controllers/modern-sale.controller');
+jest.mock('../../../src/repositories/sale.repository', () => ({ getLegacyDetails: jest.fn() }));
+const { open, total, prepareCustomer, receipt } = require('../../../src/controllers/modern-sale.controller');
 const sales = require('../../../src/controllers/sales.controller');
 const service = require('../../../src/services/sale.service');
 const base = require('../../../src/models/base.model');
@@ -511,4 +512,42 @@ test.each(['read', 'write'])('balance lookup and collection both require sales %
     expect(res.status).toHaveBeenCalledWith(403);
   }
   expect(find).not.toHaveBeenCalled();
+});
+
+describe('saved receipt preview', () => {
+  const id = new ObjectId();
+  async function read(allowed, snapshot) {
+    const req = { user: { access: { pos: { reprint_receipt: allowed } } }, params: { id: String(id) } };
+    const res = { set: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const findOne = jest.fn().mockResolvedValue(snapshot);
+    base.getDb.mockResolvedValue({ collection: () => ({ findOne }) });
+    await receipt(req, res, (error) => { throw error; });
+    return { res, findOne };
+  }
+
+  test.each(['sales', 'reprint'])('requires %s access before looking up a receipt', async (gate) => {
+    sales.checkPermission.mockImplementation((_, action) => action !== 'read' || gate !== 'sales');
+    const { res, findOne } = await read(gate !== 'reprint');
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  test('excludes deleted, parked and other outlet sales without a recycle-bin fallback', async () => {
+    const { res, findOne } = await read(true, null);
+    expect(findOne).toHaveBeenCalledWith({
+      _id: id, license, branch_id: branch, is_deleted: { $ne: true }, sale_process: { $in: ['Add', 'Edit'] },
+    });
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  test('projects the authorized snapshot once and prevents caching', async () => {
+    const snapshot = { _id: id, sales_id: 'S1' };
+    const repo = require('../../../src/repositories/sale.repository');
+    repo.getLegacyDetails.mockResolvedValue({ status: true, data: snapshot });
+    const { res } = await read(true, snapshot);
+    expect(repo.getLegacyDetails).toHaveBeenCalledWith(String(id), { snapshot });
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json.mock.calls[0][0].data).toEqual(snapshot);
+    expect(res.json.mock.calls[0][0].presentation).not.toHaveProperty('license');
+  });
 });

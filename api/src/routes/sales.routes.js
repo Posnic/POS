@@ -478,6 +478,7 @@ router.use(protect);
 if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   const review = require('../controllers/modern-sale.controller');
   router.get('/modern/context', review.open);
+  router.get('/modern/receipt/:id', review.receipt);
   router.post('/modern/register-resume', review.resumeRegister);
   router.post('/modern/total', review.total);
   router.get('/modern/parked-review', review.reviewClear);

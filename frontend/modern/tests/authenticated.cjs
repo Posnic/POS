@@ -70,10 +70,19 @@ async function run() {
         let failCharge = chargeCase==='--charge-fixed';
         let failPrice = retryPrice;
         let failPage = variants && !classicScan && !mobileScan;
+        let rejectPreview=modes[0]==='--retry';
+        let previewRequests=0;
         let dropLookup=!!splitBalance;
         const cashAttempts=[];
         page.on('request', request => {
             const url = new URL(request.url());
+            if(url.pathname.startsWith('/sales/modern/receipt/')) {
+                previewRequests++;
+                if(rejectPreview) {
+                    rejectPreview=false;
+                    return request.respond({status:503,contentType:'application/json',body:'{}'});
+                }
+            }
             if(dropLookup && url.pathname==='/sales/modern/balance-review'){
                 dropLookup=false;
                 return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'Lookup unavailable'})});
@@ -757,6 +766,51 @@ async function run() {
             assert.ok(confirmation.text.includes(Number(recorded.sales_total).toFixed(2)),confirmation.text);
             console.log('PASS visible receipt number and total match saved sale');
             await capture('ready');
+            if (capped) {
+                assert.equal(await page.$('#saved-receipt'),null);
+                assert.equal(previewRequests,0);
+                const code=await page.evaluate(id=>new Promise(resolve=>PosnicPro.get({
+                    url:'sales/modern/receipt/'+id,quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),String(recorded._id));
+                assert.equal(code,403);
+                console.log('PASS restricted cashier has no preview control and receipt request refused');
+            }
+            if (['--keyboard','--compact','--retry'].includes(modes[0])) {
+                const trigger=compact?'#receipt-status button':'#sale-cart > [role=status] button';
+                await page.click(trigger);
+                if(modes[0]==='--retry'){
+                    await page.waitForSelector('#saved-receipt .retry',{visible:true});
+                    assert.equal(await page.$('#saved-receipt iframe'),null);
+                    await capture('receipt-retry');
+                    await page.click('#saved-receipt .retry');
+                }
+                await page.waitForSelector('#saved-receipt iframe',{timeout:6000});
+                for(const size of ['58','80','a4']) {
+                    await page.select('#saved-receipt select',size);
+                    const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+                    await frame.waitForSelector('[data-receipt-design="'+size+'"]',{timeout:4000});
+                    const text=await frame.evaluate(()=>document.body.innerText);
+                    assert.ok(text.includes(recorded.sales_id),text);
+                    assert.match(text,/Croissant/i);
+                    assert.match(text,/72[.]00/);
+                    const bounds=await page.$eval('#saved-receipt section',el=>[el.scrollWidth,el.clientWidth]);
+                    assert.ok(bounds[0]<=bounds[1]+1,JSON.stringify({size,bounds}));
+                    await capture('receipt-'+size);
+                }
+                assert.equal(previewRequests,modes[0]==='--retry'?2:1);
+                await page.select('#receipt-zoom','1');
+                if(compact) {
+                    assert.ok(await page.$eval('#saved-receipt section',el=>el.scrollWidth>el.clientWidth));
+                    await capture('receipt-actual');
+                    await page.select('#receipt-zoom','fit');
+                }
+                await key('Escape');
+                await page.waitForSelector('#saved-receipt:not([open])');
+                assert.ok(await page.$eval(trigger,el=>document.activeElement===el));
+                assert.deepEqual(await db.collection('sales').findOne({_id:recorded._id}),recorded);
+                await page.focus('.search input');
+                console.log('PASS receipt preview 58/80/A4, persisted total, focus return and unchanged sale');
+            }
             if (compact) {
                 await page.waitForFunction(() => document.activeElement.matches('.search input'));
                 assert.match(await page.$eval('#receipt-status',el=>el.innerText),/72\.00/);

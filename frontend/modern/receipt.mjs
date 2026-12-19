@@ -1,0 +1,122 @@
+// Load the existing saved-sale renderer only when a cashier asks for a receipt.
+async function renderer() {
+    await Promise.all([
+        import('./receipt-design.js'),import('./sale-payment-summary.js'),
+        import('../static/script/js/jquery-barcode.min.js'),
+        import('../static/script/js/core/receipt-design-labels.js')
+    ]);
+    await import('../static/script/js/core/receipt-designer.js');
+    const client=window.PosnicPro;
+    client.escapeHtml=value=>{
+        const span=document.createElement('span');
+        span.textContent=value;
+        return span.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#39;');
+    };
+    return client.receiptDesigner;
+}
+
+export function mountReceipt(root,{on,t,currency,readReceipt}) {
+    const dialog=document.createElement('dialog');
+    dialog.id='saved-receipt';
+    dialog.setAttribute('aria-labelledby','receipt-heading');
+    dialog.innerHTML='<h2 id="receipt-heading"></h2><button autofocus></button><label><span></span><select></select></label>'+
+        '<select id="receipt-zoom"></select><div role="alert"></div><button class="retry" hidden></button><section></section>';
+    root.append(dialog);
+    const get=selector=>dialog.querySelector(selector);
+    const paper=get('select'),message=get('[role=alert]'),retry=get('.retry'),preview=get('section');
+    const title=t('lang_receipt_preview','Receipt preview');
+    get('h2').textContent=title;
+    get('button').textContent=t('lang_close','Close');
+    get('span').textContent=t('lang_print_paper_size','Paper size');
+    retry.textContent=t('lang_retry','Retry');
+    const zoom=get('#receipt-zoom');
+    zoom.setAttribute('aria-label',t('lang_rd_preview_zoom','Preview zoom'));
+    zoom.add(new Option(t('lang_rd_fit_width','Fit width'),'fit'));
+    zoom.add(new Option(t('lang_actual_size_100','Actual size · 100%'),'1'));
+    for(const factor of [1.25,1.5,2]) zoom.add(new Option(factor*100+'%',String(factor)));
+    function sizePage() {
+        const frame=preview.firstElementChild;
+        if (!frame || !preview.clientWidth)return;
+        const width=Math.ceil(designer.contract.formats[paper.value].width*96/25.4);
+        const scale=zoom.value==='fit'?Math.min(1,(preview.clientWidth-2)/width):Number(zoom.value);
+        frame.style.width=width+'px';
+        frame.style.height=Math.floor((preview.clientHeight-2)/scale)+'px';
+        frame.style.zoom=String(scale);
+    }
+    const observer=new ResizeObserver(sizePage);
+    on(zoom,'change',sizePage);
+    let generation=0,selected,designer,data;
+    function clear() {
+        observer.disconnect();
+        preview.replaceChildren();
+        zoom.hidden=true;
+        zoom.value='fit';
+        paper.disabled=true;
+        paper.replaceChildren();
+        data=null;
+        retry.hidden=true;
+        message.textContent='';
+    }
+    function failed() {
+        clear();
+        message.textContent=t('lang_could_not_load_this_sale_to_print_check_th','Could not load this sale to print. Check that you are still signed in, then try again.');
+        retry.hidden=false;
+        retry.focus();
+    }
+    function show() {
+        try {
+            const html=designer.render(data,paper.value,false);
+            const frame=document.createElement('iframe');
+            frame.title=title+' #'+selected.sale_number;
+            frame.setAttribute('sandbox','');
+            // The saved receipt language can differ from the current cashier's UI.
+            const documentHtml=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'"><body dir="auto">`+html;
+            const format=designer.contract.formats[paper.value];
+            frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;width:'+format.width+'mm;'+
+                (format.height?'padding:12mm!important;':'')+'}</style>';
+            zoom.hidden=false;
+            preview.replaceChildren(frame);
+            observer.observe(preview);
+            sizePage();
+        } catch { failed(); }
+    }
+    async function load() {
+        const version=++generation;
+        clear();
+        message.textContent=t('lang_loading_3','Loading…');
+        try {
+            const [engine,result]=await Promise.all([renderer(),readReceipt(selected._id)]);
+            if(version!==generation || !dialog.open)return;
+            if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
+            designer=engine;
+            data={...result.presentation,...result.data};
+            if(!data.receipt_designs)data.receipt_designs=designer.defaults(result.presentation);
+            if(!data.currency_type)data.currency_type=currency;
+            for(const [value,format] of Object.entries(designer.contract.formats))
+                paper.add(new Option(designer.label(format.name),value));
+            paper.value=data.receipt_designs.defaultFormat;
+            paper.disabled=false;
+            message.textContent='';
+            show();
+        } catch {
+            if(version===generation && dialog.open)failed();
+        }
+    }
+    on(paper,'change',show);
+    on(retry,'click',load);
+    on(get('button'),'click',()=>dialog.close());
+    on(dialog,'close',()=>{generation++;clear();selected=null;});
+    return {dialog,offer({_id,sale_number},...targets){
+        for(const target of targets) {
+            const button=document.createElement('button');
+            button.textContent=title;
+            button.setAttribute('aria-haspopup','dialog');
+            button.onclick=()=>{
+                selected={_id,sale_number};
+                dialog.showModal();
+                load();
+            };
+            target.append(button);
+        }
+    }};
+}

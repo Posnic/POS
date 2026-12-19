@@ -114,6 +114,7 @@ async function open(req, res, next) {
       currency: money.currencyCode,
       digits: money.currencyDigits,
       canHold: true,
+      canPreviewReceipt: canPreviewReceipt(req.user),
       canCollect: sales.checkPermission('sales', 'read', req.user) && money.currencyDigits === 2,
       canResume: sales.checkPermission('sales', 'read', req.user),
       ...(sales.checkPermission('customer', 'write', req.user)
@@ -446,7 +447,48 @@ async function heldSale(req, res, next, settle) {
   }
 }
 
+function canPreviewReceipt(user) {
+  return sales.checkPermission('sales', 'read', user) &&
+    require('../utils/pos-permission.util').canPos(user, 'reprint_receipt');
+}
+
+async function receipt(req, res, next) {
+  try {
+    const scope = await context(req);
+    if (!scope || !canPreviewReceipt(req.user))
+      return res.status(403).json({ message: 'Receipt printing is not permitted for this user.' });
+    const missing = () => res.status(404).json({ message: 'Receipt not found in this outlet.' });
+    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return missing();
+    const db = await BaseModel.getDb();
+    const snapshot = await db.collection('sales').findOne({
+      _id: new ObjectId(req.params.id),
+      license: new ObjectId(scope.licenseId),
+      branch_id: new ObjectId(scope.branchId),
+      is_deleted: { $ne: true },
+      sale_process: { $in: ['Add', 'Edit'] },
+    });
+    if (!snapshot) return missing();
+    // Use the same saved receipt projection as Classic, without recycle-bin fallback.
+    const result = await require('../repositories/sale.repository').getLegacyDetails(req.params.id, { snapshot });
+    if (!result.status || !result.data) return missing();
+    const branch = scope.branchSettings;
+    const presentation = {};
+    for (const key of [
+      'branch_name', 'printing_address', 'store_telephone', 'store_email', 'website',
+      'print_type', 'print_width', 'print_logoimg', 'header_print', 'customer_print',
+      'print_sale_notes', 'footer_print', 'footer_qr_url', 'receipt_barcode', 'print_url',
+      'bill_print_table', 'bill_print_dine_type', 'bill_print_covers', 'bill_print_steward',
+      'bill_print_session', 'bill_print_fssai', 'bill_print_source', 'bill_print_hsn', 'bill_print_total_qty',
+    ]) presentation[key] = branch[key];
+    res.set('Cache-Control', 'no-store');
+    return res.json({ data: result.data, presentation });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
+  receipt,
   open, total, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),

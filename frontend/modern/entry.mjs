@@ -17,6 +17,7 @@ async function start() {
     document.documentElement.lang = locale;
     document.documentElement.dir = direction(locale);
     const labels = checkoutText(locale, client.local, API_URL).then(t => {
+        client.i18n={t,code:()=>locale};
         document.title = 'Posnic · ' + t('lang_new_sale', 'New sale');
         if (root.firstElementChild) root.firstElementChild.textContent = t('lang_loading_3', 'Loading…');
         return t;

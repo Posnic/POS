@@ -1093,6 +1093,29 @@ has its own left-to-right line. Do not substitute a database ID if it is
 absent. Only an outstanding sale preselects a number in Take payment.
 The confirmation is transient and adds no storage or sync behavior.
 
+## Preview a saved sale
+
+Use Receipt preview on the last confirmation before starting the next cart.
+The isolated review API requires the current outlet and register, sales
+read and write access, and the existing POS reprint permission. It reads a
+live Add or Edit snapshot in the current license and branch. It does not
+look up deleted sales. Close with Escape to return to the preview button.
+
+The receipt is the latest projection of the saved record. The preview
+loads the shared Classic receipt designer, payment summary, label and
+barcode helpers from the local build on demand. For branches without
+designer layouts it uses the designer's migration defaults. Legacy custom
+HTML, external images and physical printer output still require separate
+checks. Paper and zoom choices only affect this dialog. A failed read can
+be retried without sending another payment. No document is persisted or
+shared. Existing sales and branch sync rules apply. Closing clears preview
+data. Classic remains available for printing and receipt management.
+
+Verify with authenticated.cjs modes --keyboard, --compact, --electron
+--retry, --wallet-debt-balance-split-touch-ar and --discount-cap.
+Deploy the matching review API first. Older clients ignore its capability.
+Without that capability the optional preview stays hidden.
+
 ## Take payment on an issued retail receipt
 
 From a clear New Sale, use Take payment to look up the full receipt number.

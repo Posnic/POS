@@ -608,3 +608,22 @@
     .modern-sale #balance dl { gap: 5px; }
     .modern-sale #balance footer { gap: 8px; }
 }
+
+.modern-sale #saved-receipt[open] {
+    display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center; gap:12px;
+    width:min(900px,96vw); padding:16px; max-height:94dvh; overflow:auto;
+}
+.modern-sale #saved-receipt h2 { font-size:1.15rem; overflow-wrap:anywhere; }
+.modern-sale #saved-receipt :is(label,section,[role=alert],.retry) { grid-column:1/-1; }
+.modern-sale #saved-receipt label { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.modern-sale #saved-receipt select { flex:1; min-width:0; max-width:100%; }
+.modern-sale #saved-receipt :is(section,[role=alert]):empty { display:none; }
+.modern-sale #saved-receipt label { grid-column:1; }
+.modern-sale #saved-receipt #receipt-zoom { max-width:12em; }
+.modern-sale #saved-receipt section { display:block; padding:0; min-width:0; height:58dvh; overflow:auto; background:var(--theme-card-bg); }
+.modern-sale #saved-receipt iframe { display:block; margin-inline:auto; border:var(--edge); max-width:none; }
+@media (max-width:600px) {
+    .modern-sale #saved-receipt :is(label,#receipt-zoom) { grid-column:1/-1; max-width:100%; }
+    .modern-sale #saved-receipt section { height:50dvh; }
+}
+.modern-sale .receipt-number + button { margin-top:6px; }

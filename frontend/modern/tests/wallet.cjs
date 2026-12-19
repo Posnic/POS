@@ -479,6 +479,20 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         return [el.textContent,getComputedStyle(el).direction,range.getClientRects().length];
     }));
     assert.deepEqual(reference,[['#'+sale.sales_id,'ltr',1]]);
+    if(mode==='--wallet-debt-balance-split-touch-ar') {
+        await activate('#receipt-status button');
+        await page.waitForSelector('#saved-receipt iframe');
+        const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+        await frame.waitForSelector('.rd-document');
+        const text=await frame.evaluate(()=>document.body.innerText);
+        assert.ok(text.includes(sale.sales_id),text);
+        assert.equal(await page.evaluate(()=>document.documentElement.dir),'rtl');
+        assert.equal(await frame.evaluate(()=>getComputedStyle(document.body).direction),'ltr');
+        assert.match(text,/28[.]00/);
+        await capture('saved-document');
+        await activate('#saved-receipt > button[autofocus]');
+        await page.waitForSelector('#saved-receipt:not([open])');
+    }
     console.log('PASS visible credit sale reference matches database on one line');
     console.log('Credit',JSON.stringify({paid:sale.partial_balance,due:sale.payment_pending,
         methods:sale.multi_payment,status:sale.payment_status,ledger:entries.map(e=>[e.amount,e.pending])}));

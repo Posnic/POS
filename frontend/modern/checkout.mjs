@@ -107,6 +107,13 @@ export function checkout(client, session) {
                 if(String(response?.data)!==register)throw Error('Check the original shift in Cash Register.');
             }
         } : {}),
+        ...(session.canPreviewReceipt ? {
+            async readReceipt(id) {
+                const result=await request('get','sales/modern/receipt/'+encodeURIComponent(id),attachShift({}));
+                verifyScope();
+                return result;
+            }
+        } : {}),
         ...(session.canCollect ? {
             async reviewBalance(number){
                 const review=await request('post','sales/modern/balance-review',attachShift({sale_number:number}));
