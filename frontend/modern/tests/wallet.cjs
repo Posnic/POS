@@ -5,6 +5,16 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
+    if(mode==='--wallet-debt-replica'){
+        // This is the post-sync state verified in bharat-sync.integration.cjs.
+        await db.collection('sales').insertOne({
+            license:customer.license,branch_id:customer.branch_id,customer_id:customer._id,
+            customer_name:customer.name,sales_id:'BILL-REMOTE',sale_process:'Add',sales_total:40,
+            payment_status:'Partialy Paid',partial_check:'true',partial_balance:12,payment_pending:28,
+            updated_date:new Date(),date:new Date()
+        });
+        await db.collection('users').updateOne({username:'bakery'},{$set:{'access.branch':{read:true,write:true}}});
+    }
     if(mode==='--wallet-debt-collect'){
         const template=require('node:fs').readFileSync(require.resolve('../../../api/src/json/print_standard_html.txt'),'utf8');
         await db.collection('branches').updateOne({_id:customer.branch_id},
@@ -16,7 +26,7 @@ exports.seed=async(db,mode)=>{
             license:customer.license,branch_id:customer.branch_id,payment_field:'Card',payment_value:'Card',enabled:true
         });
     }
-    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-replica'||mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
@@ -242,6 +252,39 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     await key('Backspace');
     await page.keyboard.type(String(limit?19:cash));
     await capture('review');
+    if(mode==='--wallet-debt-replica'){
+        await activate('#confirm');
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Credit limit exceeded'));
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('transaction').countDocuments({type:'out'}),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        await capture('blocked');
+        await activate('#review');
+        await activate('#pay-later');
+        await page.keyboard.type('28');
+        await capture('corrected');
+        await activate('#confirm');
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Balance due'));
+        assert.equal(await db.collection('sales').countDocuments(),2);
+        assert.equal(await db.collection('transaction').countDocuments({type:'out'}),1);
+        assert.equal((await db.collection('transaction').findOne({type:'out'})).pending,12);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        console.log('PASS receipt 28 plus 20 blocked, plus 12 allowed, one new sale, debit and movement');
+        await capture('saved');
+        await page.click('#classic');
+        await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
+        await page.evaluate(()=>{location.hash='#/settings/credit';});
+        await page.waitForSelector('#credit_outstanding_body tr',{visible:true,timeout:30000});
+        const body=await page.$eval('#credit_outstanding_body',el=>el.innerText);
+        console.log('Outstanding',body);
+        assert.match(body,/40[.]00/);
+        assert.match(body,/28[.]00.*original till/);
+        assert.equal(await page.$$eval('#credit_remind_all:disabled,#credit_remind_test:disabled',els=>els.length),2);
+        assert.equal(await page.$('#credit_outstanding_body .credit-remind-one'),null);
+        await page.$eval('#credit_outstanding_body',el=>el.scrollIntoView({block:'center'}));
+        await capture('outstanding');
+        return;
+    }
     if(limit){
         await activate('#confirm');
         await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Credit limit exceeded'));

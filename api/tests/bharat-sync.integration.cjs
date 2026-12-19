@@ -403,6 +403,94 @@ test(
         assert.equal(await foreign.collection(name).countDocuments(), 0);
       }
       console.log('PASS split 50 cash, 70 card, drawer 75, disabled method, replay and isolation');
+
+      const credit = new (require('../src/services/credit.service'))();
+      const buyer = new ObjectId(), creditBill = new ObjectId();
+      const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
+      const balance = async name => {
+        BaseModel.database = apiClient.db(name);
+        BaseModel.license = shift.licenseId;
+        const limit = await credit.checkCreditLimit(String(buyer), 15, shift.branchId);
+        const list = await credit.outstanding(shift.branchId);
+        const row = list.data.find(r => String(r.customer_id) === String(buyer));
+        const report = await new (require('../src/repositories/customer.repository'))()
+          .getCustomerOutstandingReport({ branchIds: [String(branch)], customerId: String(buyer) });
+        assert.ok(report.status);
+        assert.equal(report.data.total, row ? 1 : 0);
+        assert.equal(report.data.list[0]?.due || 0, row?.due || 0);
+        if (row) assert.equal(row.receipt_only_due || 0, name === 'till_a' ? 0 : row.due);
+        console.log('Credit', name, limit.outstanding, limit.allowed, row?.due || 0);
+        return [limit.outstanding, limit.allowed, row?.due || 0];
+      };
+      await a.collection('customers').insertOne({
+        _id: buyer, license, branch_id: branch, name: 'Credit test', creditLimit: 40, updated_date: new Date(),
+      });
+      await a.collection('sales').insertOne({
+        ...creditScope, _id: creditBill, sales_id: 'CREDIT-1', items: [{ item_id: itemId, item_quantity: 1 }],
+        multi_payment: { Cash: 12 }, sale_process: 'Add', sales_total: 40, partial_check: 'true',
+        partial_balance: 12, payment_pending: 28, payment_status: 'Partialy Paid', updated_date: new Date(),
+      });
+      await a.collection('transaction').insertOne({ ...creditScope, sale_id: creditBill, amount: 0, pending: 28, type: 'out' });
+      for (const lane of ['customers','sales']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      for (const name of ['till_a','cloud','till_b'])
+        assert.deepEqual(await balance(name), [28, false, 28]);
+      const noReminder = await credit.sendReminder(String(buyer), { branchId: shift.branchId, dryRun: true });
+      assert.equal(noReminder.data.sent, 0);
+      assert.equal(await b.collection('reminder_sends').countDocuments(), 0);
+      const preview = await require('../src/services/balance-sale').reviewOrSettle(
+        apiClient.db('till_b'), shift, { sale_number: 'CREDIT-1' }, false, () => assert.fail('unexpected payment')
+      );
+      assert.equal(preview.status, 409);
+      assert.match(preview.body.message, /customer balance/);
+      console.log('PASS read-only original till requirement, no message job, matching report count and amount');
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
+      assert.equal(await foreign.collection('customers').countDocuments({ _id: buyer }), 0);
+      assert.equal(await b.collection('transaction').countDocuments(), 0);
+      await a.collection('sales').updateOne({ _id: creditBill }, { $set: {
+        payment_status: 'Paid', payment_pending: 0, partial_balance: 40, updated_date: new Date(Date.now()+2000),
+      } });
+      await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 0 } });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      assert.deepEqual(await balance('till_b'), [28, false, 28], 'offline snapshot');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      for (const name of ['till_a','cloud','till_b'])
+        assert.deepEqual(await balance(name), [0, true, 0]);
+      assert.equal(await b.collection('transaction').countDocuments(), 0);
+      console.log('PASS credit visibility, limit, offline snapshot, settlement and replay');
+
+      // A cloud-issued credit sale has no local debit on either receiver.
+      const remoteId = new ObjectId();
+      await cloud.collection('sales').insertOne({
+        ...creditScope, _id: remoteId, sales_id: 'CREDIT-2', sale_process: 'Add',
+        sales_total: 17, payment_status: 'Unpaid', payment_pending: 17, partial_balance: 0,
+        partial_check: true, updated_date: new Date(Date.now()+4000),
+      });
+      await cloud.collection('transaction').insertOne({
+        ...creditScope, sale_id: remoteId, amount: 0, pending: 17, type: 'out',
+      });
+      for (const [database, state, device] of [[a, sa, 'a'], [b, sb, 'b']]) {
+        await pullCollection(database, state, cfg(device), 'sales');
+        BaseModel.database = apiClient.db(database.databaseName);
+        const result = await credit.outstanding(shift.branchId);
+        const synced = result.data.find(r => String(r.customer_id) === String(buyer));
+        assert.equal(synced?.receipt_only_due, 17);
+        assert.equal(await database.collection('transaction').countDocuments({ sale_id: remoteId }), 0);
+      }
+      await cloud.collection('sales').updateOne({ _id: remoteId }, { $set: {
+        is_deleted: true, updated_date: new Date(Date.now()+6000),
+      } });
+      await cloud.collection('transaction').deleteOne({ sale_id: remoteId });
+      for (const [database, state, device] of [[a, sa, 'a'], [b, sb, 'b']]) {
+        await pullCollection(database, state, cfg(device), 'sales');
+        assert.deepEqual(await balance(database.databaseName), [0, true, 0]);
+      }
+      console.log('PASS cloud-issued unpaid 17 on both tills, soft deletion clears both, no debit copies');
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));
       await apiClient.close();

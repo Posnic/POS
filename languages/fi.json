@@ -1063,6 +1063,7 @@
   "lang_created": "Luotu",
   "lang_createdate_title": "Luontipäivämäärä",
   "lang_credit_carried": "Myönnetty luotto",
+  "lang_credit_check_original_till": "Tarkista alkuperäisellä kassalla",
   "lang_credit_default_limit": "Luottohäiriöraja",
   "lang_credit_limits_and_payment_reminders": "Luottorajat ja maksumuistutukset.",
   "lang_credit_reminder_channel": "Luottomuistutuskanava",

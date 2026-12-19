@@ -445,6 +445,9 @@
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
   ],
+  "Check on the original till": [
+    "src/services/credit.service.js"
+  ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
     "src/repositories/settings.repository.js"
