@@ -139,10 +139,11 @@ function combinedSales(question) {
   if (/^(?:இன்று|இன்றைக்கு|நேற்று) (?:பல்வேறு|அனைத்து|எல்லா) (?:பணம் செலுத்தும்|கட்டண) முறைகளில் (?:பதிவான |பதிவாகிய )?மொத்த விற்பனை(?:த் தொகை| தொகை)? (?:எவ்வளவு|என்ன|காட்டு)$/u.test(text)) return true;
   if (/^(?:आज|कल) की (?:सभी|सारी) (?:भुगतान )?(?:विधियों|तरीकों) को मिलाकर कुल बिक्री(?: राशि)? (?:बताएं|दिखाएं|कितनी हुई|कितनी थी)।?$/u.test(text)) return true;
   // Require a sale verb, a single calendar day and all tenders together.
-  const allMethods=/ (?:sab|sabhi|saare|sare) (?:payment )?(?:methods|modes)(?: (?:mein|me|ko|se))? mila (?:ke|kar)$/.exec(text);
+  const allMethods=/,? (?:sab|sabhi|saare|sare) (?:payment )?(?:methods|modes)(?: (?:mein|me|ko|se))? (?:mila (?:ke|kar)|include (?:karke|kar ke))$/.exec(text);
   if (allMethods) {
     const measure=text.slice(0,allMethods.index);
     if (/^(?:kitna |kitni )?total (?:record|register) (?:kiya|hua) hai aaj$/.test(measure)) return true;
+    if (/^(?:kitn[ai] )?total (?:becha|bechi|bika|biki|sales hui) hai aaj$/.test(measure)) return true;
     const days=measure.match(/\b(?:aaj|kal)\b/g);
     if (days?.length!==1) return false;
     const body=measure.replace(/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?| (?:kal|aaj)$/,'');

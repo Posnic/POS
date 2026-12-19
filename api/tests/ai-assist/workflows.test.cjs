@@ -8659,6 +8659,7 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'கடைசியா ரெக்கார்ட் ஆன விற்பனை ரசீதை காட்டுங்கள், விவரங்களும் சேர்த்து',
       'Show me the last receipt, printed or not, with all details',
       'सबसे नए बिल का विवरण दिखाएँ', 'Mujhe sabse nayi sales ki receipt dikha do',
+      'கடைசில எடுத்த சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
       'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
@@ -8699,10 +8700,18 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['Refund everything on the last sale in full except the pen',
+    'Storniere den gesamten letzten Beleg','Run a full refund for the latest purchase',
     'Do not refund everything on the last sale in full','கடைசி பில்லுக்கு முழுசா ரீஃபண்ட் தர தயார் பண்ணு நாளை',
     'Process a full refund for every item appearing on the last receipt except milk'])
     assert.equal(operation(q),undefined,q);
   for (const text of [
+    'Run a full refund for the most recent sale',
+    'Arrange a complete return of everything on the newest bill',
+    'Procédez au remboursement total de tous les articles du dernier reçu',
+    'Procède au remboursement total de tous les articles présents sur le reçu de vente le plus récent.',
+    'Storniere den kompletten letzten Beleg mit Rückerstattung für alle Artikel.',
+    'Naye receipt ke saare saman ka poora paise wapas karne ke liye taiyaar karo',
+    'சமீபத்திய விற்பனை ரசீத்ல உள்ள அனைத்து பொருட்களுக்கும் முழு தொகையையும் திருப்பித் தர ஏற்பாடு செய்யவும்',
     'Effectue un remboursement intégral de tous les articles figurant sur le dernier reçu de caisse.',
     'Prépare un remboursement complet pour tous les articles du tout dernier ticket.',
     'हाल ही के बिल पर सभी वस्तुओं के लिए पूर्ण रीफंड की व्यवस्था करें।',
@@ -49326,6 +49335,7 @@ test('translated sales keep the measure when date boundaries need confirmation',
     ['कल की कुल बिक्री सारे पेमेंट माध्यमों को जोड़कर बताएं', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की कुल बिक्री दिखाओ, सभी भुगतान विधियों को मिलाकर', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की सभी तरीकों को मिलाकर कुल बिक्री दिखाएं', /बीते कल/, 'recorded_total','yesterday'],
+    ['Kitna total becha hai aaj tak, sab payment methods include karke?', /across all payment methods/,'recorded_total','today'],
     ['Kitni total register hua hai aaj tak sabhi payment methods mein mila ke?', /across all payment methods/,'recorded_total','today'],
     ['Kitna total record kiya hai aaj tak sab payment modes mila kar?', /across all payment methods/,'recorded_total','today'],
     ['Affiche la moyenne des tickets par transaction depuis ce matin', /ticket moyen/,'receipt_average','today'],
@@ -49810,6 +49820,7 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   for(const [q,intent,period] of [
     ['What is the total sales figure for today, combining all payment methods?','recorded_total','today'],
     ['I would kindly like to inquire, which item achieved the highest number of unit sales today?','top_items','today'],
+    ['Kitna total becha hai aaj, sab payment methods include karke?', 'recorded_total','today'],
     ['Kal pura din mein kitna total bech diya sab method se?','recorded_total','yesterday'],
     ['Which items we’ve got in stock didn’t move at all today?','no_sale_items','today'],
   ]){
