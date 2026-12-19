@@ -156,10 +156,41 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
     if (matches.length !== 1) throw clarification();
     return matches[0];
   }
+  // Spoken orders may omit the pause between products. Only split a
+  // complete, unique catalog interpretation. Numeric sizes stay in names.
+  async function spokenBasket(row) {
+    const first = counted.exec(row);
+    if (!first || row.length > 200 || /,|\s+and\s+/i.test(row)) return;
+    const starts = [0];
+    const boundary = new RegExp('\\s+(?=(?:' + spokenQuantity + ')\\s+)', 'ig');
+    for (const hit of row.matchAll(boundary)) {
+      if (hit.index > row.length - first[3].length) starts.push(hit.index + hit[0].length);
+    }
+    if (starts.length < 2 || starts.length > 5 || await catalogLine(row)) return;
+    const ways = new Map([[starts.length, [[]]]]);
+    for (let i = starts.length - 1; i >= 0; i--) {
+      const paths = [];
+      for (let j = starts.length; j > i && paths.length < 2; j--) {
+        const rest = ways.get(j);
+        if (!rest.length) continue;
+        const part = row.slice(starts[i], starts[j]).trim();
+        const count = counted.exec(part);
+        if (!count || await lookup(part)) continue;
+        const product = await lookup(count[3]);
+        if (!product?.name || product.name.toLowerCase() !== count[3].toLowerCase()) continue;
+        for (const suffix of rest) paths.push([part, ...suffix]);
+      }
+      ways.set(i, paths);
+    }
+    const matches = ways.get(0);
+    if (matches.length === 1) return matches[0];
+  }
   for (const input of text.trim().split(/\r?\n/)) {
     const row = input.trim();
     if (!row) continue;
     let parts = row.split(separator);
+    if (forSale && channel === 'pos' && parts.length === 1 && !lines.length)
+      parts = await spokenBasket(row) ?? parts;
     if(forSale && channel==='pos' && !lookupItem && parts.length>1 && parts.length<=30){
       // Check for catalog names containing numbers and conjunctions before
       // interpreting them as quantities. Cache only proven misses for this order.

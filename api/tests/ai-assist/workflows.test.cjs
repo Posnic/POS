@@ -7460,6 +7460,18 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
  fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(runs));
 });
 
+test('spoken baskets require a unique complete catalog segmentation and preserve names', async()=>{
+  const {chatLines}=require('../../src/services/ai-assist-order-lines');
+  const catalog=new Set(['Hot Tea','Cake','Lime','Red','Blue','Red one Blue','Blue one Lime']);
+  const lines=text=>chatLines({},text,{forSale:true,channel:'pos',
+    lookupItem:async name=>catalog.has(name)?{name,_id:name}:null});
+  assert.equal(await lines('Two Hot Tea one Cake three Lime'),'2 x Hot Tea\n1 x Cake\n3 x Lime');
+  assert.equal(await lines('Two Hot Tea one Unknown'),'2 x Hot Tea one Unknown');
+  assert.equal(await lines('Two Red one Blue one Lime'),'2 x Red one Blue one Lime');
+  assert.equal(await lines('Three Red one Blue'),'3 x Red one Blue');
+  assert.equal(await lines('Two Tea 500 ml'),'2 x Tea 500 ml');
+});
+
 test('counted baskets separate conversational tender from item codes and quantities',()=>{
   const {parse}=require('../../src/services/ai-assist-cash-sales');
   for(const [request,basket] of [
