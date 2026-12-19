@@ -5,6 +5,7 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
+const discount = process.argv.includes('--discount');
 const customer = process.argv.includes('--customer');
 const client = desktop ? 'electron' : 'chrome';
 
@@ -28,7 +29,7 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity, customer) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer, discount) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
@@ -54,10 +55,17 @@ async function test(shop, origin) {
                         {...catalog[0],id:'long',name:'Long product name for a shared barcode',
                             sku:'ROLL-123',available:6,fields:['sku']}];
                 },
-                preview, pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+Y','F9'],{get: key=>key}),
+                preview: async draft=>{
+                    const result = await preview(draft);
+                    if (discount && draft.extra_discount === 11)
+                        result.discountPolicy = {cap:10,needsApproval:true};
+                    return result;
+                },
+                authorizeDiscount:async()=>{throw Error('Unexpected approval in theme check');},
+                pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity, customer);
+        }, shop.catalog, shop.customers, quantity, customer, discount);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -248,6 +256,29 @@ async function test(shop, origin) {
                         getComputedStyle(el).whiteSpace==='nowrap';
                 })),preset+' header '+width);
                 if ([320,1024].includes(width)) {
+                    if (discount) {
+                        const change = value=>page.$eval('.discount input',(el,value)=>{
+                            el.value = value;
+                            el.dispatchEvent(new Event('input',{bubbles:true}));
+                        },value);
+                        await change('11%');
+                        await page.waitForFunction(()=>document.querySelector('#review').textContent.includes('approval'));
+                        await page.tap('#review');
+                        await page.waitForSelector('#discount-approval[open]');
+                        assert.ok(await page.evaluate(()=>document.activeElement.matches('#discount-approval input')));
+                        assert.ok(await contrast('#discount-approval .primary')>=4.5,preset+' approval contrast');
+                        assert.ok(await page.$eval('#discount-approval',el=>el.scrollWidth<=el.clientWidth &&
+                            el.getBoundingClientRect().bottom<=innerHeight),preset+' approval width '+width);
+                        await key('F1');
+                        await page.waitForSelector('.sale-keytip');
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-approval-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await key('Escape');
+                        await page.waitForSelector('#discount-approval:not([open])');
+                        await change('10%');
+                        await waitTotal('72.00');
+                    }
                     if (quantity) {
                         await page.tap('.edit-quantity');
                         await page.waitForSelector('#ask-quantity[open]');

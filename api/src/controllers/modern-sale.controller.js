@@ -213,8 +213,18 @@ async function total(req, res, next) {
       scope
     );
     if (!result.status) return res.status(422).json({ message: result.message });
-    const { header, items: lines } = result.data;
+    const { header, items: lines, subtotal } = result.data;
+    const discountPolicy = extra_discount > 0
+      ? sales.manualDiscountPolicy(req.user, {
+          extra_discount,
+          extra_discount_type,
+          sales_sub_total: subtotal,
+          sales_total: header.salesTotalForDoc,
+        })
+      : undefined;
     return res.json({
+      subtotal,
+      discountPolicy,
       header: {
         salesTotalForDoc: header.salesTotalForDoc,
         salesExtraDiscount: header.salesExtraDiscount,

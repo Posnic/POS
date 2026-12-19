@@ -364,3 +364,39 @@ An immediate customer save persists even when the sale is abandoned.
     node frontend/modern/tests/run.cjs --customer
 
 Repeat with --electron for the disposable desktop host.
+
+## Order discounts and local manager approval
+
+New Sale keeps the discount with the cart. Enter an amount or use the percent
+button or suffix. The optional discount note uses the same discount_description
+as Classic. Clearing the discount clears the note. The cash review displays it
+separately from the amount due. This follows the existing Classic note behavior.
+There is no new required-reason preference.
+
+The API preview evaluates the cashier's discount_apply permission and
+discount_max_percent against the priced subtotal. The sale controller checks
+the same rule again at submission. The preview cannot grant approval.
+When required, the primary action and F9 open local approval for the displayed
+discount. Managers can use the existing PIN or card verification service.
+Cancel keeps the basket. Approval returns to review without taking payment.
+Repricing the cart discards approval. No PIN, card identifier or approval token
+belongs in a saved draft. Keep authorization in memory for the current quote.
+A failed confirmation still follows the existing order journal and sale key.
+
+The [Square discount guide](https://squareup.com/help/us/en/article/3955-create-and-manage-discounts)
+informed the explicit choice of amount or percentage and the separate
+authorization step. Posnic's server determines policy and amounts.
+
+Existing sales carry the note and amounts at branch scope. Existing user
+permissions and audit events keep their current ownership. No sync configuration
+changes. Cross-register delivery, branch-specific compliance, external business
+decisions, hardware readers and interrupted approval recovery after restart
+need separate verification. Use Classic for remote business approvals.
+
+    node frontend/modern/tests/authenticated.cjs --discount-cap
+    node frontend/modern/tests/authenticated.cjs --discount-pin
+    node frontend/modern/tests/authenticated.cjs --discount-card
+    node frontend/modern/tests/run.cjs --discount
+
+Repeat with --electron. The simulated decline in these tests is a fixture
+response. The subsequent approval goes through the actual service.

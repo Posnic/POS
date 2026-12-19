@@ -107,6 +107,11 @@
 .modern-sale .lines b { width: 100%; }
 .modern-sale .lines span { margin-inline-end: auto; }
 .modern-sale .discount { align-items: end; }
+.modern-sale #discount-approval form { display: grid; gap: 16px; }
+.modern-sale #discount-approval :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
+.modern-sale #discount-reason[hidden], .modern-sale #discount-policy:empty { display: none; }
+.modern-sale :is(#cash-reason, #discount-policy) { overflow-wrap: anywhere; }
+.modern-sale #discount-policy { font-weight: 600; }
 .modern-sale .discount label { flex: 1; min-width: 0; }
 .modern-sale [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
 .modern-sale .total { justify-content: space-between; font-weight: 700; font-size: 1.4em; }

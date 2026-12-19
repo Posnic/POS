@@ -85,7 +85,16 @@ export function checkout(client, session) {
         async preview(draft) {
             return request('post', session.previewRoute, draft);
         },
-        async pay(draft, total, key, pricedLines = []) {
+        async authorizeDiscount(method, value) {
+            const card = method === 'card';
+            const result = await request('post',card ? 'authorizations/verify-card' : 'authorizations/verify-pin',{
+                action:'discount_apply', [card ? 'card_uid' : 'pin']:value, sale_id:null
+            });
+            verifyScope();
+            if (!result.data?.approval_token) throw Error('Approval unavailable.');
+            return result.data.approval_token;
+        },
+        async pay(draft, total, key, pricedLines = [], approval) {
             verifyScope();
             const entry = session.journal.save({
                 ...draft, sales_total: total, payment_mode: 'Cash', multi_payment: { Cash: total },
@@ -93,7 +102,9 @@ export function checkout(client, session) {
             });
             if (entry.state !== 'pending') throw Error('Check the previous sale in Classic.');
             try {
-                const result = await request('post', 'sales', entry.payload, key);
+                // Keep manager authorization in memory, outside the persistent journal.
+                const payload = approval ? {...entry.payload, approval_token:approval} : entry.payload;
+                const result = await request('post', 'sales', payload, key);
                 session.journal.confirm(entry, result);
                 for (const [index,line] of draft.items.entries()) {
                     const stock = balances.get(line.item_id);

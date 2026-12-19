@@ -1,3 +1,4 @@
+import { mountApproval } from './approval.mjs';
 import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
@@ -7,7 +8,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -69,19 +70,23 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         <div class="lines"></div>
         <div id="stock-notice" aria-live="polite"></div>
         <div role="status"></div>
-        <div class="discount"><label>Order discount<input inputmode="decimal" placeholder="0"></label>
+        <div class="discount"><label>Order discount<input aria-describedby="discount-policy" inputmode="decimal" placeholder="0"></label>
           <button aria-label="Fixed discount" aria-pressed="true"></button>
           <button aria-label="Percentage discount" aria-pressed="false">%</button>
         </div>
+        <div id="discount-policy" aria-live="polite"></div>
+        <label id="discount-reason" hidden>Discount note (optional)<input id="discount-note" autocomplete="off"></label>
         <div class="total">Total <output></output></div>
         <button class="primary" id="review" disabled>Review cash payment</button>
       </aside>
       <dialog id="cash" aria-labelledby="cash-title"><h2 id="cash-title">Cash payment</h2>
-        <p></p><dl></dl><div role="alert"></div>
+        <p></p><dl></dl><p id="cash-reason" hidden></p><div role="alert"></div>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
     const get = selector => root.querySelector(selector);
     const search = get('.search input'), customer = get('select'), discount = get('.discount input');
+    const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount);
+    const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
@@ -393,6 +398,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     async function update() {
         const version = ++revision;
         quote = null;
+        review.textContent = 'Review cash payment';
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
         openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)
@@ -400,13 +406,22 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         amountDue(cart.size ? '…' : money(0));
         get('#receipt-status').textContent = '';
         status.textContent = '';
-        if (!cart.size) return;
+        policy.textContent = '';
+        discount.removeAttribute('aria-invalid');
+        get('#discount-reason').hidden = true;
+        if (!cart.size) {
+            note.value = '';
+            return;
+        }
         const raw = discount.value.trim().replace(/%$/, '').replace(decimal, '.');
         if (raw && !/^\d+(?:\.\d{1,2})?$/.test(raw)) {
             amountDue('—');
-            status.textContent = 'Enter a valid discount';
+            discount.setAttribute('aria-invalid','true');
+            policy.textContent = 'Enter a valid discount';
             return;
         }
+        if (!Number(raw)) note.value = '';
+        get('#discount-reason').hidden = !Number(raw);
         const draft = {
             items: Array.from(cart.values(), ({item, count, lineId}) => ({
                 ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
@@ -426,8 +441,17 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (version !== revision || life.signal.aborted) return;
             const total = pricing.header.salesTotalForDoc;
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
-            quote = { draft, pricing, total, key: crypto.randomUUID() };
             amountDue(money(total));
+            const rule = pricing.discountPolicy;
+            if (rule?.cap) policy.textContent = 'Your limit is ' +
+                new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
+            if (rule?.needsApproval) {
+                policy.textContent += 'Manager approval required. You can also reduce or remove the discount.';
+                if (!requestApproval) return;
+                review.textContent = 'Request manager approval';
+            }
+            if (Number(raw) && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
+            quote = { draft, pricing, total, key: crypto.randomUUID() };
             controls();
         } catch (error) {
             if (version === revision) {
@@ -480,6 +504,24 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     on(review, 'click', () => {
         if (!quote || pending) return;
         get('#cash p').textContent = customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+        if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
+            const current = quote;
+            const amount = money(quote.pricing.header.salesExtraDiscount);
+            const percentText = percentage ? discount.value.replace(/%$/, '') + '% · ' : '';
+            requestApproval(percentText + amount + ' off · Total ' + money(quote.total), token=>{
+                if (!token || current !== quote || life.signal.aborted) return;
+                quote.approval = token;
+                policy.textContent = 'Order discount approved';
+                review.textContent = 'Review cash payment';
+                review.focus();
+            });
+            return;
+        }
+        const reason = quote.draft.extra_discount > 0 ? note.value.trim() : '';
+        if (reason) quote.draft.discount_description = reason;
+        else delete quote.draft.discount_description;
+        get('#cash-reason').textContent = reason ? 'Discount note · ' + reason : '';
+        get('#cash-reason').hidden = !reason;
         const details = get('#cash dl');
         details.replaceChildren();
         function row(label, value) {
@@ -505,7 +547,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         pending = confirm.disabled = get('#cancel').disabled = true;
         try {
             const {draft,total,key} = quote;
-            await pay(draft,total,key,quote.pricing.items);
+            await pay(draft,total,key,quote.pricing.items,quote.approval);
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
@@ -526,6 +568,14 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             shelf();
             search.focus();
         } catch (error) {
+            if (!error.uncertain && error.status === 403 && quote.approval) {
+                quote.approval = undefined;
+                dialog.close();
+                review.textContent = 'Request manager approval';
+                policy.textContent = 'Sale declined. Check permissions and request approval again.';
+                review.focus();
+                return;
+            }
             uncertain ||= !!error.uncertain;
             if (uncertain) confirm.textContent = 'Retry same sale';
             get('[role=alert]').textContent = uncertain

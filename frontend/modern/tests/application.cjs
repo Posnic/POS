@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -32,9 +32,9 @@ exports.start = async function ({
             sales_prefix:'T', cash_register_enable:false, balance_view:true, register:[], first_run_decided:true,
             theme_settings:{preset:'github'}, currency:'INR', currency_symbol:'₹', stock_management:true });
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
-            activate:true, usertype:restricted ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
+            activate:true, usertype:restricted || discountCap ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{sales:{write:!restricted,read:true}, customer:{read:true}, pos:{discount_apply:!restricted},
+            access:{sales:{write:!restricted,read:true}, customer:{read:true}, pos:{discount_apply:!restricted, discount_max_percent:discountCap},
                 ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();
@@ -50,6 +50,17 @@ exports.start = async function ({
 
         process.env.POSNIC_MODERN_REVIEW_BRANCH = String(branch);
         const app = api('./app');
+        const managerPin = String(require('node:crypto').randomInt(100000,1000000));
+        const managerCard = randomBytes(8).toString('hex');
+        if (discountCap) {
+            const id = new ObjectId();
+            await db.collection('users').insertOne({_id:id,license,activate:true,username:'Manager fixture',
+                usertype:'manager',branch_access:[{branch_id:branch}],access:{pos:{discount_apply:true}}});
+            const service = api('./src/services/authorization.service');
+            const pin = await service.setManagerPin({userId:id,pin:managerPin,license});
+            const card = await service.setRfid({userId:id,cardUid:managerCard,license});
+            if (!pin.status || !card.status) throw Error('Manager fixture unavailable');
+        }
         const host = express();
         let resume;
         const paymentStarted = new Promise(resolve => {
@@ -90,7 +101,7 @@ exports.start = async function ({
         host.use(app);
         server = host.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');
-        return { db, close, password, customer, branch, paymentStarted, resume:() => resume(),
+        return { db, close, password, managerPin, managerCard, customer, branch, paymentStarted, resume:() => resume(),
             origin:'http://127.0.0.1:' + server.address().port };
     } catch (error) {
         await close();

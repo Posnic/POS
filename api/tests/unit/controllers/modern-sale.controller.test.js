@@ -5,6 +5,7 @@ jest.mock('../../../src/utils/currency', () => ({ policy: () => ({ currencyCode:
 jest.mock('../../../src/controllers/sales.controller', () => ({
   checkPermission: jest.fn(() => true),
   ensureContext: jest.fn(),
+  manualDiscountPolicy: jest.fn(),
   buildSaleContext: jest.fn(),
 }));
 jest.mock('../../../src/models/base.model', () => ({ getDb: jest.fn() }));
@@ -43,9 +44,9 @@ afterAll(() => {
   else process.env.POSNIC_MODERN_REVIEW_BRANCH = prior;
 });
 
-async function preview(items) {
+async function preview(items, extra = {}) {
   const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
-  const body = { items, customer_id: '', extra_discount: 0, extra_discount_type: 'price' };
+  const body = { items, customer_id: '', extra_discount: 0, extra_discount_type: 'price', ...extra };
   await total({ body }, res, (err) => {
     throw err;
   });
@@ -178,4 +179,27 @@ test('customer creation uses current branch, requires chosen fields and excludes
   await prepareCustomer(req, res, next);
   expect(next).toHaveBeenCalledWith();
   expect(req.body).toEqual({ name: 'Shopper', date_of_birth: '2000-02-29', branch_id: String(branch) });
+});
+
+test('discount policy uses priced subtotal, ignoring client totals and approvals', async () => {
+  service.previewSale.mockResolvedValue({
+    status: true,
+    data: { subtotal: 80, header: { salesTotalForDoc: 70 }, items: [{ quantity: 1 }] },
+  });
+  sales.manualDiscountPolicy.mockReturnValue({ cap: 10, needsApproval: true });
+  const res = await preview([single], {
+    extra_discount: 10,
+    sales_sub_total: 800,
+    approval_token: 'ignored',
+  });
+  expect(sales.manualDiscountPolicy).toHaveBeenCalledWith(undefined, {
+    extra_discount: 10,
+    extra_discount_type: 'price',
+    sales_sub_total: 80,
+    sales_total: 70,
+  });
+  expect(res.json.mock.calls[0][0]).toMatchObject({
+    subtotal: 80,
+    discountPolicy: { cap: 10, needsApproval: true },
+  });
 });

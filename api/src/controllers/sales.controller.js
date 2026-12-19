@@ -686,15 +686,18 @@ class SalesController extends BaseController {
     if (!auditChanges || !Array.isArray(auditChanges.discounts) || !auditChanges.discounts.length) {
       return false;
     }
-    if (canPos(req.user, 'discount_apply')) {
-      // Allowed to discount - but the role may cap how deep (0 = no cap).
-      const pos = (req.user && req.user.access && req.user.access.pos) || {};
-      const cap = Number(pos.discount_max_percent) || 0;
-      if (cap <= 0 || estimateManualDiscountPct(payload) <= cap) return false;
-    }
+    if (!this.manualDiscountPolicy(req.user, payload).needsApproval) return false;
     const token =
       (payload && payload.approval_token) || (req.body && req.body.approval_token) || null;
     return !isApprovedFor(token, 'discount_apply', req.user && req.user._id);
+  }
+
+  // Used for guidance during pricing and re-evaluated before the actual sale.
+  manualDiscountPolicy(user, payload) {
+    if (!canPos(user, 'discount_apply')) return { needsApproval: true };
+    const cap = Number(user?.access?.pos?.discount_max_percent) || 0;
+    if (cap <= 0) return { needsApproval: false };
+    return { cap, needsApproval: estimateManualDiscountPct(payload) > cap };
   }
 
   canOverrideCounterPrice(req, payload = {}) {

@@ -18,24 +18,27 @@ const classicScan = customerCase==='--customer-classic' || process.argv.includes
 const scan = !!customerCase || quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
-const fixed = process.argv.includes('--fixed');
+const cardApproval = process.argv.includes('--discount-card');
+const approval = cardApproval || process.argv.includes('--discount-pin');
+const capped = process.argv.includes('--discount-cap');
+const fixed = capped || process.argv.includes('--fixed');
 const noCash = process.argv.includes('--no-cash');
 const repeat = process.argv.includes('--repeat');
 const manageEmail = process.argv.includes('--email-settings');
 const loseReply = unitTouch || recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
-const keyboard = focusOff || process.argv.includes('--keyboard');
+const keyboard = (approval && !cardApproval) || capped || focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
-const touch = compact || process.argv.includes('--touch');
+const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
 async function run() {
-    const fixture = await require('./application.cjs').start({loseCustomerReply:customerCase==='--customer-lost',loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
+    const fixture = await require('./application.cjs').start({discountCap:capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -48,10 +51,15 @@ async function run() {
         page.setDefaultTimeout(20000);
         await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
+        let decline = approval;
         let failPrice = retryPrice;
         let failPage = variants && !classicScan && !mobileScan;
         page.on('request', request => {
             const url = new URL(request.url());
+            if (decline && url.pathname==='/authorizations/verify-pin') {
+                decline=false;
+                return request.respond({status:403,contentType:'application/json',body:JSON.stringify({message:'Fixture denial'})});
+            }
             if (failPage && url.pathname==='/items/onlineSalesItemsAjaxLists' && url.searchParams.get('offset')==='48') {
                 failPage=false;
                 return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'Shelf unavailable.'})});
@@ -350,12 +358,64 @@ async function run() {
         await page.waitForFunction(() => document.querySelector('#choose-customer').textContent === 'Test customer');
         if (touch) await page.tap('.discount input');
         else await tabTo('.discount input');
+        if (capped) {
+            await page.keyboard.type('13%');
+            await page.waitForFunction(()=>document.querySelector('#discount-policy')?.textContent.includes('12.5%'));
+            await capture('above-limit');
+            await key('F9');
+            await page.waitForSelector('#discount-approval[open]');
+            assert.equal(await page.$eval('#cash',d=>d.open),false);
+            assert.equal(writes,0);
+            await key('Escape');
+            await tabTo('.discount input');
+            await page.keyboard.down('Control');
+            await key('a');
+            await page.keyboard.up('Control');
+            await key('Backspace');
+            await total('80.00');
+        }
         await page.keyboard.type('10');
         await total('70.00');
+        if (capped) {
+            await tabTo('#discount-note');
+            await page.keyboard.type('  Damaged box  ');
+            assert.equal(await page.$eval('#review',b=>b.disabled),false);
+        }
         if (!fixed) {
             if (touch) await page.tap('[aria-label="Percentage discount"]');
             else await page.keyboard.type('%');
             await total('72.00');
+        }
+        if (approval) {
+            const start = () => touch ? page.tap('#review') : key('F9');
+            const input = '#discount-approval input';
+            await start();
+            await page.waitForSelector('#discount-approval[open]');
+            await capture('approval');
+            await key('Escape');
+            assert.equal(writes,0);
+            await start();
+            await page.waitForSelector('#discount-approval[open]');
+            await page.type(input,fixture.managerPin);
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#discount-approval [role=alert]').textContent.includes('declined'));
+            assert.equal(await page.$eval(input,el=>el.value===''),true);
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#discount-approval input')),true);
+            await capture('declined');
+            assert.equal(writes,0);
+            if (cardApproval) await page.select('#discount-approval select','card');
+            await page.type(input,cardApproval ? fixture.managerCard : fixture.managerPin);
+            if (touch) await page.tap('#discount-approval .primary');
+            else await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#discount-policy').textContent.includes('approved'));
+            assert.equal(await page.$eval(input,el=>el.value===''),true);
+            const events = await db.collection('audit_log').find({event:'manager_approval'}).toArray();
+            assert.equal(events.length,1);
+            assert.equal(events[0].details.action,'discount_apply');
+            assert.notEqual(String(events[0].actor_user_id),String(events[0].approved_by_user_id));
+            assert.equal(String(events[0].branch_id),String(fixture.branch));
+            console.log('PASS one manager approval for discount_apply, matching branch');
+            assert.equal(writes,0);
         }
         assert.equal(await page.$eval('#classic', b => b.disabled), true);
         await capture('cart');
@@ -416,6 +476,7 @@ async function run() {
         await page.waitForSelector('#confirm',{visible:true});
         const breakdown = await page.$$eval('#cash dd', cells => cells.map(cell => cell.textContent));
         assert.deepEqual(breakdown,fixed ? ['₹80.00','-₹10.00','₹70.00'] : ['₹80.00','-₹8.00','₹72.00']);
+        if (capped) assert.equal(await page.$eval('#cash-reason',el=>el.textContent),'Discount note · Damaged box');
         await capture('cash');
         if (keyboard) {
             await tabTo('#confirm');
@@ -475,6 +536,15 @@ async function run() {
         assert.equal(String(sale.customer_id),String(fixture.customer));
         assert.equal(String(sale.branch_id),String(fixture.branch));
         assert.equal(sale.payment_status,'Paid');
+        if (capped) {
+            assert.equal(sale.discount_description,'Damaged box');
+            assert.equal(Number(sale.sales_sub_total),80);
+        }
+        if (approval || capped) {
+            assert.equal(Object.hasOwn(sale,'approval_token'),false);
+            assert.equal(await db.collection('audit_log').countDocuments({event:'discount_applied'}),1);
+            console.log('PASS one discount audit event');
+        }
         const due = fixed ? 70 : 72;
         assert.equal(sale.extra_discount_type,fixed ? 'price' : 'percent');
         assert.equal(Number(sale.sales_total),due);
