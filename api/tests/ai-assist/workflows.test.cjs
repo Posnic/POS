@@ -7460,8 +7460,100 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
  fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(runs));
 });
 
+test('counted baskets separate conversational tender from item codes and quantities',()=>{
+  const {parse}=require('../../src/services/ai-assist-cash-sales');
+  for(const [request,basket] of [
+    ['Three 001122. Cash only.','Three 001122'],
+    ['I want two Apple Juice in cash','two Apple Juice'],
+    ["I'd like to pay cash for five L-14",'five L-14'],
+    ["Three 000233. I'd like to pay cash.",'Three 000233'],
+    ['2 Plum, can I have it paid in cash?','2 Plum'],
+    ['One Peach and two Melon. Cash, thanks.','One Peach and two Melon'],
+    ['3 Water 1.5 L, pay in cash','3 Water 1.5 L']
+  ]) assert.deepEqual(parse(request),{orderText:basket,tender:undefined},request);
+  for(const request of ['Cash only','Three Juice, no cash','Two Plum, do not pay cash',
+    "Three Buns, don't pay in cash",'One Mango or one Orange in cash','Three returns today in cash',
+    'Two Apples and one Pear, split with card and cash','One purchase in cash'])
+    assert.equal(parse(request),null,request);
+});
+
 // Opt-in release evaluation. The author file lives outside the repository.
 // Never send approvals or include the task labels in a question.
+if(process.env.ASSIST_ENTITY_TRIAL)test('sealed product entity trial against the signed-in API',async t=>{
+  const dir=process.env.ASSIST_ENTITY_TRIAL;
+  const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
+  const raw=fs.readFileSync(path.join(dir,'sealed.json'));
+  const seal=digest(raw),runner=digest(fs.readFileSync(__filename));
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(raw);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  assert.equal(new Set(cases.map(v=>v.question)).size,100);
+  const dest=path.join(dir,'attempts.jsonl');
+  fs.writeFileSync(dest,'',{flag:'wx'});
+  const rates=require('../../infra/ask-posnic-bedrock-pricing.json');
+  const ai=require('../../src/services/ai.service');
+  const original=ai.PROVIDERS.bedrock;
+  const runtime={POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',POSNIC_MANAGED_AI_MODEL:rates.model};
+  const previous={...process.env};
+  t.after(()=>{for(const k of Object.keys(runtime))if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];});
+  Object.assign(process.env,runtime);
+  assert.equal(process.env.AWS_REGION,rates.region);
+  let calls=[];
+  t.mock.method(ai.PROVIDERS,'bedrock',async input=>{
+    assert.equal(input.model,rates.model);
+    const record={model:input.model,tools:(input.tools||[]).map(x=>x.toolSpec.name),
+      system:digest(input.system||''),request:digest(input.prompt||''),max:input.maxOutputTokens};
+    calls.push(record);
+    const start=performance.now();
+    try{
+      const response=await original(input);
+      Object.assign(record,{input:response.tokensIn,output:response.tokensOut,choice:response.text});
+      return response;
+    }catch(err){record.error=err.name;throw err;}
+    finally{record.ms=Math.round(performance.now()-start);}
+  });
+  await setMode('ask');
+  {
+    const id=new ObjectId();
+    await db.collection('customers').insertOne({...scope,_id:id,name:'Walk-in'});
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:id,cash_register_enable:false,roundOff:false}});
+  }
+  const snapshot=async()=>{
+    const result={};
+    for(const key of ['items','sales','transaction','stocklogs'])
+      result[key]=await db.collection(key).find({}).sort({_id:1}).toArray();
+    return result;
+  };
+  const reviews=db.collection('assist_cash_reviews');
+  let last=0;
+  for(const row of cases){
+    const delay=1100-(Date.now()-last);
+    if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
+    const fixtures=row.items.map(p=>({...scope,name:p.name,itemid:p.itemid,selling_price:p.selling_price,
+      company_price:3,available_quantity:100,track_inventory:true,tax:0,mrp_price:150,
+      ...Object.fromEntries(['barcodes','barcode_id','translations','variant_parent_name','variant_value']
+        .filter(k=>p[k]!==undefined).map(k=>[k,p[k]]))}));
+    await db.collection('items').deleteMany({});
+    await reviews.deleteMany({});
+    await db.collection('items').insertMany([...fixtures,{...fixtures[0],branch_id:otherBranch},
+      {...fixtures[0],license:new ObjectId()}]);
+    const before=await snapshot();
+    calls=[];
+    last=Date.now();
+    const response=await nativeFetch(url+assistant+'ask',{method:'POST',redirect:'error',headers:{
+      authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({question:row.question})});
+    const body=await response.json(),ms=Date.now()-last;
+    const after=await snapshot();
+    const drafts=await reviews.find({},{projection:{'bill.lines':1}}).toArray();
+    const evidence={build,runner,seal,id:row.id,question:row.question,started:new Date(last).toISOString(),
+      status:response.status,ms,calls,response:body,before,after,
+      reviews:drafts.map(doc=>({_id:doc._id,lines:doc.bill.lines}))};
+    fs.appendFileSync(dest,JSON.stringify(evidence)+'\n');
+    assert.deepEqual(after,before);
+  }
+});
+
 if(process.env.ASSIST_SEALED_TRIAL)test('sealed checkout and receipt tasks exercise the signed-in API',async t=>{
   const dir=process.env.ASSIST_SEALED_TRIAL;
   const digest=x=>crypto.createHash('sha256').update(x).digest('hex');

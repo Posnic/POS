@@ -111,12 +111,14 @@ function countedCashOrder(command) {
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:sell|(?:add|create|record|make|do|process)\s+(?:(?:a|one|new)\s+)?sales?)\b/i.test(command)) return;
   const text = command.trim().replace(/[.!?]+$/, '')
     .replace(/^(?:(?:can you|could you|please) )+/i, '')
-    .replace(/^(?:ring up |(?:next|new) sale\s*[:\u2014-]\s*|add |process |can i get )/i, '')
-    .replace(/^(?:a )?new sale with cash for (.+)$/i, '$1, cash');
-  const suffix = /(?:\s*[,\u2014?!]\s*|\s+)(?:please[,\u2014]?\s*)?(?:i['’]ll\s+)?(?:(?:please )?(?:ring up and |process )?(?:quick )?(?:pay(?:ing)?|charge)(?: by| with| to)? |(?:please )?(?:process )?with |for |ring up and )?cash(?: payment| transaction| sale)?(?:,? please|, now)?$/i.exec(text);
+    .replace(/^(?:ring up |(?:next|new) sale\s*[:\u2014-]\s*|add |process |can i get |i want |i(?:['\u2019]d| would) like )/i, '')
+    .replace(/^(?:(?:a )?new sale with cash|pay (?:in |with )?cash) for (.+)$/i, '$1, cash');
+  // Keep payment language out of the item search. The basket must still
+  // pass the action exclusions and counted-line checks below.
+  const suffix = /(?:[,\u2014?!]\s*|\.?\s+)(?:please[,\u2014]?\s*)?(?:(?:can|could|may) i (?:have (?:that|it) )?|i(?:['\u2019]d| would) like to |i['\u2019]ll )?(?:(?:please )?(?:ring up and |process )?(?:quick )?(?:pay(?:ing)?|paid|charge)(?: by| in| with| to)? |(?:please )?(?:process )?with |in |for |ring up and )?cash(?: only| payment| transaction| sale)?(?:,? (?:please|thanks)|, now)?$/i.exec(text);
   if (!suffix) return;
   const order = text.slice(0, suffix.index).replace(/(?:,? please|,|[?!])$/i, '').trim();
-  if (/[;?!:%₹$]|\b(?:not|no|never|if|or|without|except|instead|cancel|refund|return|paid|credit|upi|card|discount|change|split|cash|purchase|sales?|report|yesterday|today|receipt|bills?|expense|balance)\b/i.test(order)) return;
+  if (/[;?!:%₹$]|\b(?:not|no|never|don['\u2019]t|if|or|without|except|instead|cancel|refund|return|paid|credit|upi|card|discount|change|split|cash|purchase|sales?|report|yesterday|today|receipt|bills?|expense|balance)\b/i.test(order)) return;
   const labelled = /^([^,]+),\s*(\d+(?:\.\d{1,3})?)\s*(?:qty|quantity)$/i.exec(order);
   if (labelled && !startsWithQuantity(labelled[1])) return labelled[2]+' x '+labelled[1];
   const parts = order.split(/,\s*(?:and\s+)?|\s+and\s+/i);
