@@ -111,7 +111,7 @@ function countedCashOrder(command) {
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:sell|(?:add|create|record|make|do|process)\s+(?:(?:a|one|new)\s+)?sales?)\b/i.test(command)) return;
   const text = command.trim().replace(/[.!?]+$/, '')
     .replace(/^(?:(?:can you|could you|please) )+/i, '')
-    .replace(/^(?:ring up |(?:next|new) sale\s*[:\u2014-]\s*|add |process |can i get |i want |i(?:['\u2019]d| would) like )/i, '')
+    .replace(/^(?:ring up |(?:next|new) sale\s*[:\u2014-]\s*|add |process |(?:can|could|may) (?:i|we) (?:get|have) |i want |i(?:['\u2019]d| would) like )/i, '')
     .replace(/^(?:(?:a )?new sale with cash|pay (?:in |with )?cash) for (.+)$/i, '$1, cash');
   // Keep payment language out of the item search. The basket must still
   // pass the action exclusions and counted-line checks below.

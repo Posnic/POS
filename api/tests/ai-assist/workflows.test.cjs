@@ -7463,6 +7463,8 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
 test('counted baskets separate conversational tender from item codes and quantities',()=>{
   const {parse}=require('../../src/services/ai-assist-cash-sales');
   for(const [request,basket] of [
+    ['Could we have two 001234 paid in cash?', 'two 001234'],
+    ['May I have one Red Apple in cash?', 'one Red Apple'],
     ['Three 001122. Cash only.','Three 001122'],
     ['I want two Apple Juice in cash','two Apple Juice'],
     ["I'd like to pay cash for five L-14",'five L-14'],
