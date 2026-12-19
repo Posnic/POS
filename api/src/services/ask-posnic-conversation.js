@@ -284,6 +284,12 @@ function resolve(question, previous) {
     const changeMethod=tenderOnly.test(question.trim());
     const changePeriod=periodOnly.test(question.trim()) || allTimeOnly.test(question.trim());
     const list=previous.recent_sales;
+    if (list?.printed && (changeMethod || changePeriod)) {
+      const period=changeMethod ? previous.period : allTimeOnly.test(question.trim())?'all_time':assistant.periodFrom(question);
+      return {intent:'recent_sales',period,receiptBranch:previous.scope.branch_id,
+        reuseReportWindow:changeMethod,keepReceiptTender:!changeMethod,
+        recent:{count:'1',single:true,printed:true,period}};
+    }
     const count=list?.single ? 1 : (list?.latest ?? previous.receipt_limit);
     if ((changeMethod || (changePeriod && previous.scope.tender)) &&
         (list?.periodList || (Number.isInteger(count) && count>=1 && count<=100))) {

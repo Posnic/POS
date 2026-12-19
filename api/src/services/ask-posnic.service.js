@@ -176,6 +176,12 @@ const receiptMethod = '(?:cash|upi|(?:(?:credit|debit)[ -])?card)';
 const qualifiedReceipt = new RegExp('\\b' + receiptMethod + '[ -](?:only[ -])?(?=(?:sales?|transactions?|receipts?|bills?)\\b)' +
     '|\\b(sales?|transactions?|receipts?|bills?)\\s+(?:paid\\s+)?(?:by|in|via|with|using)\\s+' + receiptMethod + '(?: only)?\\b','i');
 function recentRequest(question) {
+  // A print confirmation is a different ordering from a checkout. Only
+  // unqualified outlet lookups can use this queue (no "my" or named till).
+  const request = question.trim().toLowerCase().replace(/\s+/g,' ')
+    .replace(/^(?:please )?(?:(?:can|could|would) you )?(?:show(?: me)?|view|open|find|pull up|which was|what was) /,'');
+  const printed = /^(?:the |our )?(?:last|latest|most recent) (?:printed (?:sales? )?(?:receipt|bill|invoice)|(?:sales? )?(?:receipt|bill|invoice) (?:that was |was )?printed)(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?:,? please)?[?.!]*$/.exec(request);
+  if (printed) return {count:'1',single:true,printed:true,period:printed[1]};
   if (require('./ai-assist-receipt-language').operation(question) === 'view') return {count:'1',single:true};
   // The short possessive asks for a figure. Keep explicit lists and reports.
   if (/^(?:today|yesterday)['’]s\s+sales[?!.]*$/i.test(question.trim())) return null;

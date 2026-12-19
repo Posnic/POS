@@ -569,6 +569,7 @@ async function read(
   );
   const range = sharedRange || reportWindow(invoiceSelector?.period || question, period, timezone, branch);
   let start = range.start_date;
+  let sessionStart;
   const end = range.end_date;
   if (req.user.access?.sales?.session_filter === true) {
     const sessions = await model.getCollection('user_sessions');
@@ -581,6 +582,7 @@ async function read(
       throw Object.assign(new Error('Your current session does not include this report period.'), {
         statusCode: 403,
       });
+    sessionStart = login;
     if (!start || login > start) start = login;
   }
   const periodLabel =
@@ -828,6 +830,7 @@ async function read(
       payment_mode: 1,
       payment_status: 1,
       ...(recent?.single ? { lines: receiptLines() } : {}),
+      ...(recent?.printed ? { confirmedPrint: 1 } : {}),
     },
   });
   if (intent === 'recent_sales' || (intent === 'customer_revenue' && (recent?.customerInvoices || invoiceSelector))) {
@@ -844,14 +847,31 @@ async function read(
     const recentPipeline = resolvedEmployeeId ? [...pipeline, sort, limit]
       : verifyReceipts && !tender ? [pipeline[0], sort, limit, ...pipeline.slice(1)]
       : [pipeline[0], sort, ...pipeline.slice(1), limit];
-    const rows = await sales
-      .aggregate(
-        recentPipeline,
-        {
-          maxTimeMS: 10000,
-        }
-      )
-      .toArray();
+    let rows;
+    if (list.printed) {
+      // The queue is branch-scoped. Join only posted sales visible to this
+      // license and outlet using the same amount checks as a receipt lookup.
+      // Never read amounts, line items or customer data from printer payloads.
+      const jobs = await model.getCollection('printjobs');
+      // An older sale may be reprinted today. The calendar restricts the
+      // confirmation, while session restrictions still apply to both dates.
+      const saleScope = { ...match, license: licenseId, branch_id: branchId,
+        date: { ...(sessionStart ? { $gte:sessionStart } : {}), $lte:end } };
+      rows = await jobs.aggregate([
+        { $match: { branch_id: branchId, kind: 'bill', status: 'done',
+          sale_id: { $type: 'objectId' }, printed_at: { $type: 'date', ...(start ? { $gte:start } : {}), $lte:new Date(Math.min(+end,Date.now())) } } },
+        { $sort: { printed_at: -1, _id: -1 } },
+        { $project: { sale_id: 1, printed_at: 1 } },
+        { $lookup: { from: 'sales', localField: 'sale_id', foreignField: '_id',
+          pipeline: [{ $match: saleScope }], as: 'sale' } },
+        { $unwind: '$sale' },
+        { $replaceWith: { $mergeObjects: ['$sale', { confirmedPrint: '$printed_at' }] } },
+        ...pipeline.slice(1),
+        { $limit: 1 },
+      ], { maxTimeMS: 10000 }).toArray();
+    } else {
+      rows = await sales.aggregate(recentPipeline, { maxTimeMS: 10000 }).toArray();
+    }
     const currency = currencyCode(branch.currency) || currencySymbol(branch.currency);
     checkRows(rows);
     const more = rows.length > count;
@@ -876,7 +896,15 @@ async function read(
       };
     });
     const customerList=list.customerInvoices || invoiceSelector?.field==='phone';
-    const heading = unpaid
+    const printNote = list.printed && entries.length
+      ? moment(rows[0].confirmedPrint).tz(timezone).format('YYYY-MM-DD HH:mm z') +
+        ' · Current sale details' + (tender ? ' · '+when : '')
+      : null;
+    const heading = list.printed
+      ? entries.length
+        ? 'Last confirmed bill in the print queue'
+        : 'No completed bill print matches a posted sale at this outlet for '+when+'. Direct prints may be missing from the queue. Try a receipt number.'
+      : unpaid
       ? (entries.length?'Outstanding invoices':'No outstanding invoices') + (customerList?' for '+customerName:'') + ' · ' + when + (more?' (latest 50)':'')
       : invoiceSelector && !customerList
       ? (entries.length?'Invoices':'No invoices') + (invoiceSelector.field==='product'?' containing ':' matching number ') + invoiceSelector.value + ' · ' + when + (more?' (latest 50)':'')
@@ -916,11 +944,13 @@ async function read(
           entries.every(row=>row.currency===currency && row.currencyDigits===precision)
           ? {day:moment(end).tz(timezone).format('YYYY-MM-DD')} : {}),
         ...(list.single ? { single: true } : {}),
+        ...(list.printed ? { printed: true, printNote } : {}),
       },
       ...((list.single || customerList || invoiceSelector) && entries.length === 1 ? {receipt_context:entries[0].id} : {}),
       ...(list.periodList && !customerList && !invoiceSelector ? { sales_export: { tender, empty: !entries.length } } : {}),
       answer: [
         heading,
+        ...(printNote ? [printNote] : []),
         ...entries.map((row) => [row.receipt, row.date, row.amount, ...(unpaid ? ['Balance due ' + row.balance] : [])].join(' | ')),
       ].join('\n'),
     };

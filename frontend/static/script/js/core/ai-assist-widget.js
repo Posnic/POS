@@ -5241,6 +5241,7 @@ $(function () {
         if(!report.entries.length){line(report.heading);return;}
         const card=$('<section class="assist-sale-review">').appendTo(feed);
         $('<strong>').text(report.heading).appendTo(card);
+        if(report.printed && report.printNote) $('<small>').css({display:'block',marginTop:'4px'}).text(report.printNote).appendTo(card);
         const wrap=$('<div class="assist-transactions-scroll">').appendTo(card);
         const table=$('<table>').appendTo(wrap), head=$('<tr>').appendTo($('<thead>').appendTo(table));
         for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList && !report.outstanding?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total'),...(report.outstanding?[i18n.t('lang_balance_due_2','Balance due')]:[])])$('<th scope="col">').text(label).appendTo(head);

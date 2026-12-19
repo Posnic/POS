@@ -2029,7 +2029,7 @@ class AskPosnicController {
               .status(403)
               .json({ type: 'error', message: 'Sales read access is required.' });
           if (recent && !recent.period && !invoiceSelector) {
-            const scoped =
+            const scoped = !recent.printed &&
               ['recorded_total', 'sales', 'recent_sales'].includes(previous?.intent) &&
               previous.scope?.branch_id === String(model.branchId) &&
               previous.scope.to;

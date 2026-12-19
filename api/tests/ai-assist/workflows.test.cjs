@@ -48821,3 +48821,82 @@ test('calendar and expense qualifiers preserve the requested sales basis across 
   assert.equal(result.period,'yesterday',result.answer);
   assert.match(result.answer,/INR 33\.00/);
 });
+
+test('last confirmed queue bill uses print order, current receipt data and outlet permissions without printing',async t=>{
+  const jobs=db.collection('printjobs'),sales=db.collection('sales'),now=Date.now();
+  const bill=(sales_id,age,items_total,extra={})=>({...scope,_id:new ObjectId(),sales_id,date:new Date(now-age),
+    items_total,sales_total:items_total,payment_mode:'Cash',payment_status:'Paid',sale_process:'Add',
+    items:[{item_name:'Ink',item_quantity:1,item_price:items_total}],...extra});
+  const receipts=[bill('FIRST',172800000,21),bill('SECOND',172800000,42,{payment_mode:'Card'}),bill('THIRD',100000,63),
+    bill('REMOTE',80000,900,{branch_id:otherBranch}),bill('UNPOSTED',70000,910,{training:true}),
+    bill('EXTERNAL',60000,920,{license:new ObjectId()})];
+  await sales.insertMany(receipts);
+  const job=(i,age,extra={})=>({_id:new ObjectId(),branch_id:branch,sale_id:receipts[i]._id,kind:'bill',
+    status:'done',printed_at:new Date(now-age),payload:{sales_id:'STALE',total:9999},...extra});
+  const ignored=[job(1,3000,{status:'needs_attention'}),job(1,5000,{status:'failed'}),
+    job(2,1000,{kind:'kot'}),job(2,2000,{printed_at:null}),job(2,6000,{branch_id:otherBranch}),
+    job(3,500),job(4,400),job(5,300),job(1,200,{sale_id:new ObjectId()}),job(1,-60000)];
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
+  const confirmed=[job(1,50000,{printed_at:yesterday}),job(0,10000,{printed_at:new Date()})];
+  const filter={_id:{$in:[...ignored,...confirmed].map(j=>j._id)}};
+  t.after(()=>jobs.deleteMany(filter));
+  await jobs.insertMany(ignored);
+  const empty=await ask('Show me the last receipt printed');
+  assert.match(empty.answer,/No completed bill print/,JSON.stringify(empty));
+  assert.equal(empty.receipt_context,undefined);
+  await jobs.insertMany(confirmed);
+  const snapshot=async()=>({jobs:await jobs.find(filter).sort({_id:1}).toArray(),sales:await sales.find({}).sort({_id:1}).toArray()});
+  const before=await snapshot();
+  const results=[];
+  const prior=await ask('Show sales yesterday');
+  for (const question of ['Show me the last receipt printed','View the latest printed invoice','Can you show me the most recent receipt that was printed, please?']) {
+    const result=await post('ask',{question,conversation_id:prior.conversation_id});
+    assert.equal(result.intent,'recent_sales',result.answer);
+    assert.equal(result.receipt_context,String(receipts[0]._id),result.answer);
+    assert.match(result.answer,/Last confirmed bill in the print queue/);
+    assert.match(result.answer,/FIRST.*21\.00/);
+    assert.doesNotMatch(JSON.stringify(result),/REMOTE|UNPOSTED|EXTERNAL|STALE|9999\.00/);
+    assert.equal(result.receipt_print,undefined);
+    results.push({question,answer:result.answer,receipt:result.receipt_context});
+  }
+  const today=await ask('Show the latest printed receipt today');
+  assert.equal(today.receipt_context,String(receipts[0]._id),today.answer);
+  const previous=await post('ask',{question:'And yesterday?',conversation_id:today.conversation_id});
+  assert.equal(previous.receipt_context,String(receipts[1]._id),previous.answer);
+  const filtered=await post('ask',{question:'Cash instead',conversation_id:today.conversation_id});
+  assert.equal(filtered.receipt_context,undefined,filtered.answer);
+  assert.match(filtered.answer,/No completed bill print/);
+  const latest=await ask('Last sale');
+  assert.equal(latest.receipt_context,String(receipts[2]._id));
+  const {recentRequest}=require('../../src/services/ask-posnic.service');
+  for(const q of ['Print the last receipt','Show my last printed receipt','Last printed receipt on till 3',
+    'Show the last receipt printed yesterday from till A','Edit the latest printed invoice','Last printed receipt template'])
+    assert.ok(!recentRequest(q)?.printed,q);
+  if (process.env.PRINT_LOOKUP_SCREENS) {
+    const dir=process.env.PRINT_LOOKUP_SCREENS;
+    for(const width of [360,768,1440]){
+      const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,'Show the last printed receipt',false,width<500?740:900);
+      await waitText('#ai-assist-chat','Last confirmed bill in the print queue');
+      await waitText('#ai-assist-chat','Current sale details');
+      await audit('queue-'+width);
+      const content=await panel.evaluate(el=>el.innerText);
+      assert.match(content,/FIRST/);
+      assert.doesNotMatch(content,/STALE|THIRD|SECOND/);
+      await panel.screenshot({path:require('path').join(dir,'queue-'+width+'.png')});
+      await page.close();
+    }
+  }
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.session_filter':true,'access.dashboard.financials':true,'access.report.read':true}});
+  await db.collection('user_sessions').insertOne({...scope,user_id:cashier,is_active:true,login_time:new Date(now-1000),logout_time:null});
+  const limited=await post('ask',{question:'Last printed receipt'},{bearer:staffToken});
+  assert.match(limited.answer,/No completed bill print/);
+  assert.equal(limited.receipt_context,undefined);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+  const denied=await post('ask',{question:'Last printed receipt'},{bearer:staffToken,status:403,envelope:true});
+  assert.doesNotMatch(JSON.stringify(denied),/FIRST|SECOND|THIRD/);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.PRINT_LOOKUP_PROOF)fs.writeFileSync(process.env.PRINT_LOOKUP_PROOF,
+    JSON.stringify({before,after,empty:empty.answer,results,today:today.answer,previous:previous.answer,filtered:filtered.answer,limited:limited.answer,latest:latest.answer,denied:denied.message},null,2));
+});
