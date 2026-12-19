@@ -42,8 +42,10 @@ const excludedReceiptRequest = /\b(?:void|delete|cancel|except|excluding|instead
 // corrections and refunds. Both native tools and JSON plans share this scope.
 // Resolve the receipt independently of the action. Relative dates and
 // supplier invoices do not identify the latest completed checkout.
+const translatedReceipt = /(?:हालिया|पिछली|आखिरी)\s+बिक्री(?:\s+रसीद)?|சமீபத்தில்\s+விற்கப்பட்ட\s+(?:பில்|ரசீத)|\bsabse\s+recent\s+(?:sales?\s+)?(?:receipt|bill)\b|(?:últim[ao]\s+(?:factura|recibo|venta|venda)|derni(?:er|ère)\s+(?:reçu|vente|facture)|letzt(?:e|en|er)\s+(?:verkaufsrechnung|kassenbon|verkauf))(?!\p{L})/iu;
+const unsupportedReceipt = /(?<!\p{L})(?:sin|excepto|salvo|sauf|sans|pas|jamais|nicht|kein\w*|außer|não|exceto|sem|proveedor|fornecedor|fournisseur|lieferant|compra|achat|einkauf|annuler|stornieren|cancelar|anular|estado|statut|historial|historique|wie viel|comment|cómo|como)(?!\p{L})/iu;
 function mostRecentCheckout(text) {
-  return latestReceipt.test(text) || localizedLatestReceipt.test(text) ||
+  return latestReceipt.test(text) || localizedLatestReceipt.test(text) || translatedReceipt.test(text) ||
     /\b(?:last|previous|most recent|latest|newest)\s+(?:customer(?:'s)?(?:\s+(?:invoice|receipt|bill))?|invoice|receipt|bill|sale)\b|\b(?:customer|person|shopper|bill|invoice|receipt|sale)\s+(?:(?:who|that)\s+)?(?:we|i)\s+just\s+(?:served|printed|issued|rang up|made)\b|\bpich(?:h)?l[aeiy]+\s+(?:bill|receipt|sale)\b|अभी\s+(?:जो\s+)?बिल\s+(?:बनाया|काटा)/iu.test(text);
 }
 function receiptOperation(question) {
@@ -51,9 +53,13 @@ function receiptOperation(question) {
   if (guide.test(text) || excludedReceiptRequest.test(text) ||
       /\b(?:supplier|vendor|purchase order|stock receipt|layout|template|printer|design|already|did not|nahi|nahin|mat)\b/i.test(text) ||
       /\b(?:not|never|without|no|only show|status|history|rate|percentage|how many|how much)\b/i.test(text)) return;
-  const refund = /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
+  const localized = translatedReceipt.test(text);
+  if (localized && unsupportedReceipt.test(text)) return;
+  const refund = (localized && /(?:prepara|prepare|prépare|bereite|procesa|processar|effectue|erstatt).*(?:devolución|reembolso|remboursement|rückerstattung)/iu.test(text)) ||
+    /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
     /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திரும்பப்?\s+பெற|वापस|रिफंड|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
-  const edit = /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
+  const edit = (localized && /\b(?:corregir|corrigir|corriger|korrigieren|editar|modifier|bearbeiten)\b/iu.test(text)) ||
+    /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
   if (refund === edit) return;
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:show|check|view|read|list|tell|did|was|is|has|what|when)\b/i.test(text)) return;
   return refund ? 'return' : 'editor';
@@ -1014,8 +1020,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const snapshot=require('./ai-assist-outlet-reports').find(capability.intent);
     if (snapshot && !snapshot.supports(question))return fallback;
     if (plan.report==='stockValuation' && require('./ai-assist-stock-value').unsupported(question))return fallback;
-    if (['negativeStock','zeroStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
+    if (['negativeStock','zeroStock','lowStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
         (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;
+    if (plan.report === 'lowStock' && (require('./ask-posnic.service').activityPeriod(question,null) !== null ||
+        /\b(?:out of stock|zero|negative|above|over|only|more than|less than \d|next|forecast)\b/i.test(question))) return fallback;
     if (plan.report === 'latest' && /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|receipts|bills|transactions)\b/i.test(question)) return fallback;
     if (plan.report === 'loyaltyPoints' && require('./ai-assist-loyalty').unsupported.test(question)) return fallback;
     return {

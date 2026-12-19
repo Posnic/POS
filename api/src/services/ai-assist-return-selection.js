@@ -34,10 +34,23 @@ function parse(question) {
 // Derive whole-receipt scope from the operator alone. Any extra clause,
 // amount, condition or exclusion requires an explicit item selection.
 const entireReceipt=Symbol('entire receipt');
+// Whole-bill previews must consume the complete request. These grammars
+// deliberately exclude amounts, named products, conditions and exceptions.
+const wholeBill = [
+  /^(?:(?:i |we )?(?:want|need) to )?(?:(?:issue|process|prepare|start) )?(?:a )?(?:full|complete) (?:refund|return)(?: for| on| of)? (?:(?:everything|all (?:the )?items) (?:on|from) )?(?:the )?(?:last|latest|previous|most recent|this|that) (?:sales? receipt|receipt|invoice|bill|sale|checkout)(?:[.] all items back)?$/,
+  /^(?:prepara|procesa) (?:un |una )?(?:devolución completa|reembolso completo) de (?:todos los artículos de )?la última (?:factura|venta)$/,
+  /^(?:prépare|effectue) (?:un )?remboursement (?:intégral|complet) (?:pour|de) (?:tous les articles de )?la dernière (?:vente|facture)$/,
+  /^bereite eine vollständige rückerstattung für (?:alle artikel der letzten (?:verkaufsrechnung|rechnung)|den letzten verkauf) vor$/,
+  /^(?:prepare|processe) (?:um )?reembolso (?:completo|integral) (?:para|de) (?:todos os itens do |o |do )último recibo(?: de venda)?$/,
+  /^(?:last|latest|previous) (?:sales? receipt|bill|receipt) (?:ke (?:saare|sab) items ka |ka )full refund (?:(?:tayyar|taiyar) )?karo$/,
+  /^(?:सबसे हालिया|पिछली|आखिरी) बिक्री(?: रसीद)? (?:के सभी आइटम(?:्स)? का |का )पूरा रिफंड (?:तैयार )?करो$/,
+  /^(?:சமீபத்தில் விற்கப்பட்ட|கடைசி|முந்தைய) பில் முழுவதையும் திருப்பி (?:செலவு தயார் செய்யவும்|செலுத்தவும்)$/,
+];
 function fullScope(question) {
   const text=question.toLowerCase().trim().replace(/\s+/g,' ')
     .replace(/[.!?]+$/,'').replace(/^(?:please |(?:can|could|would) you )/,'')
     .replace(/[.!?] (?:can|could|would) you (?:bring up|open|start|prepare) (?:the |a )?(?:return|refund)$/,'');
+  if (wholeBill.some(pattern=>pattern.test(text))) return true;
   const request=text.replace(/^(?:(?:the )?(?:customer|shopper|buyer) (?:wants|requested|needs) (?:their )?money back for |(?:(?:start|prepare|issue|process) (?:a )?)?(?:reimbursement|refund|return)(?: for)? )/,'');
   if(request===text)return false;
   const target=request.replace(/^(?:everything|all (?:the )?(?:items|products|goods)) (?:on|from|in) /,'').replace(/ in full$/,'');

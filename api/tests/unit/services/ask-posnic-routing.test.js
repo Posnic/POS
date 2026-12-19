@@ -919,3 +919,64 @@ test.each(['bill','latest'])('the model cannot recover revoked invoice report %s
     async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report}}})}}));
   expect(result.tool).toBeUndefined();
 });
+
+describe('localized report and checkout planning', () => {
+  const askFor = (name, input) => async () => ({
+    status:true, data:{text:JSON.stringify({toolUse:{name,input}})},
+  });
+  test.each([
+    ['Ventas de ayer','yesterday'], ['Quel chiffre d’affaires hier ?','yesterday'],
+    ['Gesamtumsatz gestern','yesterday'], ['Total de ontem','yesterday'],
+    ['कल कितनी बिक्री हुई थी','yesterday'], ['kal kitni sales hui','yesterday'],
+    ['Vendas hoje','today'], ['Umsatz heute','today'], ['Ventas hoy','today'],
+    ['Ventes d’aujourd’hui','today'],
+  ])('resolves %s independently of model dates',async (text,period)=>{
+    const plan=await clarify(text,'report',{reportAllowed:true},askFor('report',{report:'total',period:period==='today'?'yesterday':'today'}));
+    expect(plan.tool).toMatchObject({intent:'recorded_total',period});
+  });
+  test.each(['Ventas desde ayer','आज और कल कितनी बिक्री हुई','kal sales','Ventes demain','heute und gestern'])('asks for a single calendar period on %s',async text=>{
+    const plan=await clarify(text,'report',{reportAllowed:true},askFor('report',{report:'total',period:'today'}));
+    expect(plan.period_selection).toBe(true);
+  });
+  test('the watchlist requires access and cannot report past inventory',async ()=>{
+    const run=(text,allowed)=>clarify(text,'report',{reportAllowed:true,catalogReportAllowed:allowed},askFor('report',{report:'lowStock'}));
+    expect((await run('Produits sous le seuil',true)).tool?.intent).toBe('low_stock');
+    expect((await run('Produits sous le seuil',false)).tool).toBeUndefined();
+    expect((await run('Produits sous le seuil hier',true)).tool).toBeUndefined();
+  });
+  test.each([
+    ['Editar la última venta','editor'],['Modifier la dernière facture','editor'],
+    ['Prepara un reembolso de la última venta','return'],['Bereite eine Rückerstattung für den letzten Verkauf vor','return'],
+    ['Abra o último recibo para corrigir os itens','editor'],['पिछली बिक्री सुधारो','editor'],
+    ['சமீபத்தில் விற்கப்பட்ட பில்லை திருத்த வேண்டும்','editor'],
+  ])('offers only the requested checkout review for %s',async (text,operation)=>{
+    const context={commands:['receipt_review'],mode:'ask'};
+    expect(classifyGap(text,'unknown')).toBe('action');
+    const run=op=>clarify(text,'action',context,askFor('receipt_review',{operation:op,target:'latest'}));
+    expect((await run(operation)).receiptReview).toEqual({field:operation});
+    expect((await run(operation==='editor'?'return':'editor')).receiptReview).toBeUndefined();
+  });
+  test.each(['No editar la última venta','Ne pas modifier la dernière facture','Editar la última factura de compra','Como corrigir o último recibo'])('withholds unsupported review for %s',async text=>{
+    const plan=await clarify(text,'action',{commands:['receipt_review'],mode:'ask'},askFor('receipt_review',{operation:'editor',target:'latest'}));
+    expect(plan.receiptReview).toBeUndefined();
+  });
+});
+
+test.each([
+  'Prepare a complete return on the previous invoice',
+  'Prepara un reembolso completo de la última venta',
+  'Effectue un remboursement complet de la dernière facture',
+  'Bereite eine vollständige Rückerstattung für den letzten Verkauf vor',
+  'Prepare um reembolso integral para o último recibo',
+  'Last bill ka full refund karo',
+  'पिछली बिक्री का पूरा रिफंड करो',
+  'கடைசி பில் முழுவதையும் திருப்பி செலுத்தவும்',
+])('only unqualified whole-bill reviews select all remaining goods for %s',text=>{
+  const selection=require('../../../src/services/ai-assist-return-selection');
+  const full=selection.literalGoods('refund the last receipt in full');
+  expect(typeof full).toBe('symbol');
+  expect(selection.literalGoods(text)).toBe(full);
+  for(const suffix of [' except tea',' if approved',' 25%',' sauf café',' excepto uno',' nur Brot',' sem leite',' नहीं',' தவிர']){
+    expect(selection.literalGoods(text+suffix)).toBeUndefined();
+  }
+});

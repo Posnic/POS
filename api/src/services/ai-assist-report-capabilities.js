@@ -47,6 +47,7 @@ const reportCapabilities = {
   },
   negativeStock: {intent:'negative_stock',permission:'catalogReportAllowed',description:'List active tracked outlet SKUs with a stock balance strictly below zero. Excludes zero quantities.'},
   zeroStock: {intent:'zero_stock',permission:'catalogReportAllowed',description:'List active tracked outlet SKUs with exactly zero units on hand. Excludes negative balances.'},
+  lowStock: {intent:'low_stock',permission:'catalogReportAllowed',description:'List products at or below their reorder point or minimum stock level now, including products with positive stock. No date, product or category filters.'},
   depletedStock: {intent:'out_of_stock',permission:'catalogReportAllowed',description:'List active tracked products in the current outlet with zero or negative units on hand. Current stock only. No product or category filters.'},
   duplicateProducts: {intent:'duplicate_products',permission:'catalogReportAllowed',description:'Find active products sharing a name at this outlet, ignoring spacing and case. Read only. No filters.'},
   catalogNameReview: { intent:'catalog_name_review', permission:'catalogReportAllowed',
@@ -132,7 +133,7 @@ const reportCapabilities = {
     components:['Answer','Clarification','Metrics','Chart','Table','Dashboard'],
     userActions:['Open report section','Switch sections','Ask a follow-up'],
     intent: 'business_performance', description: 'Summarize overall outlet performance with sales trends, category contribution and payment mix.' },
-  total: {calendarActivity:true, intent: 'recorded_total', description: 'Show total sales' },
+  total: {calendarActivity:true, intent: 'recorded_total', description: 'Show the overall sales amount including all payment methods together. Use payment breakdown only when separate totals are requested.' },
   afterHours:{intent:'after_hours',permission:'employeeReportAllowed',description:'Check posted sales recorded while the shop was closed, outside opening times or after trading hours. Ask for normal hours first.'},
   accessDenials:{intent:'access_denials',permission:'employeeReportAllowed',description:'Identify blocked or unauthorised action attempts, requests refused due to missing permissions or forbidden access. No assumption of misconduct.'},
   staffCommission:{intent:'staff_commission',permission:'employeeReportAllowed',description:'Estimate commissions for the team or one exact employee username at one percentage of posted sales after returns. Ask for the rate when missing. No payment.'},
@@ -272,7 +273,7 @@ const deliveryPeriods = Object.freeze([...periods, ...futureDeliveryPeriods]);
 // Business handlers still check the original question and outlet permissions.
 const currentReports = new Set([
   'compareBranchStock','suggestTransfers','salesForecast',
-  'supplierBalances','marginReview','loyaltyPoints','negativeStock','zeroStock','depletedStock',
+  'supplierBalances','marginReview','loyaltyPoints','negativeStock','zeroStock','lowStock','depletedStock',
   'missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages',
   'incompleteCatalog','duplicateProducts','catalogNameReview',
 ]);
