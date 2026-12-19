@@ -332,6 +332,16 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       expect(result.message).not.toMatch(/ubuntu|libatk/);
     });
 
+    test('a QR timeout never reports a successful connection or exposes the browser exception', async () => {
+      mockClient.initialize.mockRejectedValueOnce(new Error('Waiting failed: 40000ms exceeded'));
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result).toMatchObject({status:false, connected:false});
+      expect(result.message).toMatch(/Refresh the status/);
+      expect(result.message).not.toMatch(/40000/);
+      expect(service.getConnectionStatus(DEVICE_ID, BRANCH_ID)).toBe('auth_failed');
+      expect(service.getQRCode(DEVICE_ID, BRANCH_ID)).toBeNull();
+    });
+
     test('registers qr event handler', async () => {
       await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(getCapturedHandler('qr')).toBeInstanceOf(Function);
