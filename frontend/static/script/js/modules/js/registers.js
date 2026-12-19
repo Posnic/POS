@@ -224,7 +224,7 @@ PosnicPro.registers = {
                 // Initialize denomination buttons
                 PosnicPro.registers.initRegisterDenominationButtons();
 
-                if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
+                if (Array.isArray(data.cashDenomDetail) && data.cashDenomDetail.length) {
                     PosnicPro.registers.viewDenomination(data.cashDenomDetail['0']);
                     $('#updateDenominationBtn').show();
                     $('#saveDenominationBtn').hide();
@@ -330,16 +330,6 @@ PosnicPro.registers = {
                 if (data.paymentTally) {
                     var currency = PosnicPro.local.get('currencySign');
                     $('#payment_tally_tbody').empty();
-
-                    // Calculate denomination total for cash
-                    var denomTotal = 0;
-                    if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
-                        $.each(data.cashDenomDetail['0'], function (index, val) {
-                            for (var i = 0; i < val.length; i++) {
-                                denomTotal += parseFloat(val[i].amount);
-                            }
-                        });
-                    }
 
                     // Store counted amounts from database
                     var register = PosnicPro.registers;
@@ -537,12 +527,15 @@ PosnicPro.registers = {
         PosnicPro.registers.addLineTable = registerNameClose
     },
     viewDenomination: function (data) {
-        $("#denomination_table tbody tr").remove();
+        // The table contains the permanent total row, even after a reload.
         $('#addCashcalculation').hide();
         $('#editCashcalculation').hide();
         var currency = PosnicPro.local.get('currencySign');
         
-        // Reset denomination counts
+        // A refreshed snapshot can omit denominations previously counted.
+        $('#register_render_amount [id^="register-count-"]').text('0').hide();
+        $('#register_render_amount [id^="register-controls-"]').hide();
+        $('#register_render_amount .has-count').removeClass('has-count');
         if (PosnicPro.registers.registerDenominationCounts) {
             for (let denom in PosnicPro.registers.registerDenominationCounts) {
                 PosnicPro.registers.registerDenominationCounts[denom] = 0;
@@ -551,6 +544,8 @@ PosnicPro.registers = {
         
         var denomTotal = 0;
         $.each(data, function (index, val) {
+            // The saved snapshot also contains remove_id, the register key.
+            if (!Array.isArray(val)) return;
             for (var i = 0; i < val.length; i++) {
                 denomTotal += parseFloat(val[i].amount);
                 
@@ -561,19 +556,15 @@ PosnicPro.registers = {
                     PosnicPro.registers.registerDenominationCounts[denomValue] = count;
                     
                     // Update UI
-                    let $countBadge = $('#register-count-' + denomValue);
-                    let $denomBtn = $('#register-denom-btn-' + denomValue);
-                    let $controls = $('#register-controls-' + denomValue);
+                    let $countBadge = $(document.getElementById('register-count-' + denomValue));
+                    let $denomBtn = $(document.getElementById('register-denom-btn-' + denomValue));
+                    let $controls = $(document.getElementById('register-controls-' + denomValue));
                     
                     $countBadge.text(count);
                     if (count > 0) {
                         $countBadge.css('display', 'inline-block');
                         $controls.css('display', 'flex');
-                        $denomBtn.css({
-                            'background': '#3498db',
-                            'color': '#fff',
-                            'border-color': '#3498db'
-                        });
+                        $denomBtn.addClass('has-count');
                     }
                 }
             }
@@ -626,11 +617,7 @@ PosnicPro.registers = {
                     $(this).text('0').css('display', 'none');
                 });
                 $('#register_render_amount').find('[id^="register-controls-"]').css('display', 'none');
-                $('#register_render_amount').find('[id^="register-denom-btn-"]').css({
-                    'background': '#fff',
-                    'color': '#3498db',
-                    'border-color': '#3498db'
-                });
+                $('#register_render_amount').find('[id^="register-denom-btn-"]').removeClass('has-count');
 
                 // After delete, user should create new denomination set
                 $('#saveDenominationBtn').show();
@@ -671,7 +658,6 @@ PosnicPro.registers = {
                 $(".cash_Outtable").empty('');
                 $("#register_open_float").val('0.00');
                 $("#register_add_payment_description").val('');
-                $("#denomination_table tbody tr").html('');
                 $("#denomTotal").html('');
                 // $('#addCashcalculation').show(); // Hidden by user request
                 $('#editCashcalculation').hide();
@@ -1180,7 +1166,7 @@ jQuery('.close_cashinOutbutton').click(function () {
 PosnicPro.registers.checkDenominationAccess = function(totalSales) {
     if (totalSales <= 0) {
         // Disable all denomination buttons
-        $('[id^="register-denom-btn-"]').prop('disabled', true).css({
+        $('#register_render_amount button').prop('disabled', true).css({
             'opacity': '0.5',
             'cursor': 'not-allowed'
         });
@@ -1191,7 +1177,7 @@ PosnicPro.registers.checkDenominationAccess = function(totalSales) {
         });
     } else {
         // Enable all denomination buttons
-        $('[id^="register-denom-btn-"]').prop('disabled', false).css({
+        $('#register_render_amount button').prop('disabled', false).css({
             'opacity': '1',
             'cursor': 'pointer'
         });
@@ -1224,15 +1210,15 @@ PosnicPro.registers.initRegisterDenominationButtons = function() {
         PosnicPro.registers.registerDenominationCounts[denom] = 0;
         
         renderAmount += 
-            '<div class="col-3 mb-2" style="padding: 3px;">' +
-                '<div class="register-denom-card-' + denom + '" style="border: 1px solid #ddd; border-radius: 6px; padding: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">' +
+            '<div class="register-denomination mb-2">' +
+                '<div class="register-note register-denom-card-' + denom + '">' +
                     '<div id="register-controls-' + denom + '" style="display: none; align-items: center; gap: 4px; margin-bottom: 4px;">' +
-                        '<button onclick="PosnicPro.registers.decreaseRegisterDenom(' + denom + '); return false;" style="flex: 1; height: 28px; padding: 0; font-size: 20px; line-height: 28px; font-weight: 600; border-radius: 4px; background: #f8b4b4; color: #fff; border: none; cursor: pointer;">−</button>' +
-                        '<button onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;" style="flex: 1; height: 28px; padding: 0; font-size: 20px; line-height: 28px; font-weight: 600; border-radius: 4px; background: #90ee90; color: #fff; border: none; cursor: pointer;">+</button>' +
+                        '<button type="button" onclick="PosnicPro.registers.decreaseRegisterDenom(' + denom + '); return false;">−</button>' +
+                        '<button type="button" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;">+</button>' +
                     '</div>' +
                     '<div style="position: relative;">' +
-                        '<span id="register-count-' + denom + '" style="position: absolute; top: -4px; left: -4px; display: none; font-size: 11px; min-width: 20px; padding: 2px 5px; background: #34495e; color: #fff; border-radius: 10px; font-weight: 700; text-align: center; z-index: 10; box-shadow: 0 1px 3px rgba(0,0,0,0.3);">0</span>' +
-                        '<button id="register-denom-btn-' + denom + '" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;" style="width: 100%; font-weight: 600; font-size: 13px; padding: 6px 4px; background: #fff; color: #3498db; border: 1.5px solid #3498db; border-radius: 4px; cursor: pointer; transition: all 0.2s;">' + 
+                        '<span id="register-count-' + denom + '" style="display: none;">0</span>' +
+                        '<button type="button" id="register-denom-btn-' + denom + '" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;">' +
                             currency + ' ' + denom.toFixed(2) +
                         '</button>' +
                     '</div>' +
@@ -1241,6 +1227,16 @@ PosnicPro.registers.initRegisterDenominationButtons = function() {
     });
     
     $('#register_render_amount').append(renderAmount);
+    const decrease = PosnicPro.i18n.t('lang_decrease', 'Decrease');
+    const increase = PosnicPro.i18n.t('lang_increase', 'Increase');
+    denominations.forEach(denom => {
+        const controls = document.getElementById('register-controls-' + denom);
+        const amount = document.getElementById('register-denom-btn-' + denom);
+        const label = amount.textContent.trim();
+        controls.firstElementChild.setAttribute('aria-label', decrease + ' ' + label);
+        controls.lastElementChild.setAttribute('aria-label', increase + ' ' + label);
+        amount.setAttribute('aria-describedby', 'register-count-' + denom);
+    });
     
     // Initialize total to 0.00
     $('#denomTotal').text('0.00');
@@ -1252,20 +1248,16 @@ PosnicPro.registers.increaseRegisterDenom = function(denom) {
     }
     PosnicPro.registers.registerDenominationCounts[denom]++;
     
-    let $countBadge = $('#register-count-' + denom);
-    let $denomBtn = $('#register-denom-btn-' + denom);
-    let $controls = $('#register-controls-' + denom);
+    let $countBadge = $(document.getElementById('register-count-' + denom));
+    let $denomBtn = $(document.getElementById('register-denom-btn-' + denom));
+    let $controls = $(document.getElementById('register-controls-' + denom));
     
     $countBadge.text(PosnicPro.registers.registerDenominationCounts[denom]);
     
     if (PosnicPro.registers.registerDenominationCounts[denom] > 0) {
         $countBadge.css('display', 'inline-block');
         $controls.css('display', 'flex');
-        $denomBtn.css({
-            'background': '#3498db',
-            'color': '#fff',
-            'border-color': '#3498db'
-        });
+        $denomBtn.addClass('has-count');
     }
     
     PosnicPro.registers.updateRegisterDenomTotal();
@@ -1278,20 +1270,17 @@ PosnicPro.registers.decreaseRegisterDenom = function(denom) {
     if (PosnicPro.registers.registerDenominationCounts[denom] > 0) {
         PosnicPro.registers.registerDenominationCounts[denom]--;
         
-        let $countBadge = $('#register-count-' + denom);
-        let $denomBtn = $('#register-denom-btn-' + denom);
-        let $controls = $('#register-controls-' + denom);
+        let $countBadge = $(document.getElementById('register-count-' + denom));
+        let $denomBtn = $(document.getElementById('register-denom-btn-' + denom));
+        let $controls = $(document.getElementById('register-controls-' + denom));
         
         $countBadge.text(PosnicPro.registers.registerDenominationCounts[denom]);
         
         if (PosnicPro.registers.registerDenominationCounts[denom] === 0) {
+            if ($controls.has(document.activeElement).length) $denomBtn.trigger('focus');
             $countBadge.css('display', 'none');
             $controls.css('display', 'none');
-            $denomBtn.css({
-                'background': '#fff',
-                'color': '#3498db',
-                'border-color': '#3498db'
-            });
+            $denomBtn.removeClass('has-count');
         }
         
         PosnicPro.registers.updateRegisterDenomTotal();

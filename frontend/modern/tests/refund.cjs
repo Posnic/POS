@@ -51,6 +51,26 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
         assert.deepEqual(bill.multi_payment,{Cash:72});
     }
     if(mode==='shift')await drawer(97,0);
+    if(mode==='shift'&&process.env.POSNIC_TEST_DENOM==='save'){
+        await page.click('#classic');
+        await page.waitForSelector('#sales_new_item_name',{visible:true});
+        await page.waitForFunction(()=>!window.jQuery.active);
+        await page.evaluate(()=>{location.hash='/registers';});
+        await page.waitForSelector('#register-denom-btn-1:enabled',{visible:true});
+        await page.click('#register-denom-btn-1');
+        const saved=page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/registerDenomsubmit',{timeout:6000});
+        await page.click('#saveDenominationBtn');
+        assert.equal((await saved).status(),200);
+        const current=await db.collection('cashregister').findOne({register_status:'Opened'});
+        assert.equal(current.cashDenomDetail[0][0][0].amount,'1');
+        await page.reload();
+        await page.waitForSelector('#register-count-1',{visible:true,timeout:8000});
+        assert.equal(await page.$eval('#denomTotal',el=>el.textContent),'1.00');
+        await page.$eval('#register_render_amount',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+        await capture('pad-saved');
+        console.log('PASS save, persisted register snapshot and reload retained count 1 and total 1.00');
+        return;
+    }
     if(mode==='previous'||mode==='shift'){
         await page.reload();
         await page.waitForSelector('#find-return',{timeout:7000});
@@ -191,6 +211,9 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
             ['#net_receipt',prior?'-36.00':'0.00']]){
             assert.equal(await page.$eval(selector,el=>el.textContent.trim()),expected);
         }
+        if(process.env.POSNIC_TEST_DENOM==='1'){
+            return require('./register-pad.cjs')({page,capture,compact});
+        }
         const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/registerClose');
         await page.click('#register_cloeButton');
         assert.equal((await response).status(),200);
@@ -200,6 +223,7 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
         assert.equal(session.closing_counted,null);
         await page.waitForFunction(()=>window.registerJobs.length===1);
         assert.match(await page.evaluate(()=>window.registerJobs[0]),prior?/89[.]00/:/25[.]00/);
+        assert.equal(await page.$$eval('#denomTotal',els=>els.length),1);
         await capture('refund-closed');
         if(prior)assert.deepEqual(await db.collection('cashregister').findOne({_id:prior._id}),prior);
         console.log('PASS Classic closed at',session.closing_expected,'with one print request');

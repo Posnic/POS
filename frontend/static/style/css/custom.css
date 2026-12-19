@@ -3133,6 +3133,52 @@ input:checked + .slider:before {
     font-size: 14px !important;
 }
 
+/* Keep currency amounts together and leave room for two count buttons. */
+#register_render_amount .register-denomination {
+    flex: 1 0 7rem;
+    min-width: max-content;
+    padding: 3px;
+}
+#register_render_amount .register-note {
+    background: var(--theme-card-bg);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 6px;
+    padding: 6px;
+}
+#register_render_amount button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 44px;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    border: 1px solid var(--theme-text-secondary);
+    border-radius: 4px;
+    font-size: 1.2rem;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+#register_render_amount [id^="register-denom-btn-"] {
+    width: 100%;
+    padding: 6px;
+    font-size: .875rem;
+}
+#register_render_amount button:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+#register_render_amount .has-count {
+    border: 2px solid var(--theme-primary-color);
+}
+#register_render_amount [id^="register-count-"] {
+    padding: 2px 8px;
+    margin-block-end: 4px;
+    color: var(--theme-card-bg);
+    background: var(--theme-text-primary);
+    border-radius: 1rem;
+    font-weight: 700;
+}
+
 /* Quotation editor
  *
  * Owner (2026-08-20): "all lloks gray color... too dull. it makes full page
