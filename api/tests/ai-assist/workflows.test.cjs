@@ -51789,6 +51789,9 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   assert.equal(operation('Bitte zeig mir die aktuellste Verkaufsquittung inklusive aller Details.'),'view');
   assert.equal((await ask('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே இருக்குற பொருட்களை எல்லாம் பட்டியல் போடுங்க')).intent,'low_stock');
   assert.equal((await ask('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே இருக்கிற பொருட்கள் என்னென்ன?')).intent,'low_stock');
+  assert.equal((await ask('இப்போது ரீ-ஆர்டர் லெவலுக்குக் கீழே உள்ள தயாரிப்புகளை பட்டியல் போடு')).intent,'low_stock');
+  assert.equal(combinedSales('What was the total cash in yesterday?'),false);
+  assert.equal(combinedSales('What was the total cash in yesterday across cash and card only?'),false);
   const restock=await ask('இப்போ ரீஆர்டர் அளவை விட குறைவாக உள்ள தயாரிப்புகளை காட்டுங்கள்');
   assert.equal(restock.intent,'low_stock',JSON.stringify(restock).slice(0,220));
   for(const q of ['Show me the total revenue from all sales yesterday, UPI and cash included.',
@@ -51829,6 +51832,8 @@ test('counter requests preserve report basis, tender scope and receipt action', 
     'I would like to know, if possible, the overall sales total for yesterday, inclusive of all payment methods used.',
     'Could you please provide the total sales amount from yesterday, combining all payment methods?',
     'What was the total take yesterday across all payment methods?',
+    'कल सभी भुगतान तरीकों से दर्ज की गई कुल बिक्री कितनी थी?',
+    'What was the total cash in yesterday across every payment method?',
     'Please fetch the overall revenue for yesterday with every tender']) {
     const result=await ask(q);
     assert.equal(result.intent,'recorded_total',q+' '+result.answer);
@@ -51851,6 +51856,13 @@ test('counter requests preserve report basis, tender scope and receipt action', 
     ['Show me the most recent sale that came in','view'],
     ['Let me see the info from the latest bill that just happened','view'],
     ['Zeigen Sie bitte den letzten Kassenbon, um eine Korrektur vorzunehmen.','editor'],
+    ['गलती सुधारने हेतु ताज़ा बिल खोलो','editor'],
+    ['पिछली बिक्री रसीद में दर्ज सभी उत्पादों के लिए पूरा रिफंड तैयार करो','refund'],
+    ['முந்தைய பில்லில் உள்ள அனைத்து பொருட்களுக்கும் முழு தொகையையும் திருப்பிக் கொடுக்க தயார் செய்யவும்','refund'],
+    ['Stellen Sie eine volle Rückzahlung für alle Artikel auf dem letzten Beleg in Aussicht.','refund'],
+    ['Abhi jo billing hui thi uski invoice khol do, galati theek karne ke liye','editor'],
+    ['Abhi ka sabse fresh receipt dikhao','view'],
+    ['Ouvrez le reçu des ventes le plus récent pour corriger une erreur.','editor'],
     ['Last bill par likhe hue sabhi products ka full refund kar do','refund']
   ]) {
     assert.equal(operation(q),action,q);
