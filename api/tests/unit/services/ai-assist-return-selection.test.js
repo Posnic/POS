@@ -154,3 +154,19 @@ describe('receipt language and matching',()=>{
     expect(result.selection).toEqual(quantity?[{key:'1',quantity}]:[]);
   });
 });
+
+describe('return scope from an empty picker',()=>{
+  const draft={selection:[],expected_version:'v1',expected_return_count:0};
+  const choose=(text,prior=draft,items=lines)=>revise(correction(text),prior,items,codes,0,'v1').selection;
+  test('all means every available line unless a receipt label conflicts',()=>{
+    expect(choose('All of them')).toEqual(lines.map(line=>({key:line.item_id,quantity:3})));
+    expect(choose('All',draft,[...lines,{item_id:'5',item_name:'All',item_quantity:1}])).toEqual([]);
+    expect(choose('Everything except missing product')).toEqual([]);
+  });
+  test.each([{expected_version:'old'},{expected_version:undefined},{expected_return_count:1},{damage:true}])(
+    'requires a fresh manual selection for %j',patch=>{
+      expect(choose('Return all remaining items',{...draft,...patch})).toEqual([]);
+    });
+  test.each(['Do not refund everything','All of them if paid','Return all items from yesterday'])(
+    'does not discard qualifiers in %s',text=>expect(correction(text)?.operation).not.toBe('scope'));
+});

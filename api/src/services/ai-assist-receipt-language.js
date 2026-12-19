@@ -129,9 +129,20 @@ register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| regis
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo no) @`,
 });
 
+// A second clause can restate the same full return. Match both clauses
+// completely. A product, condition, different bill or exception must not
+// disappear when an operator repeats the request in conversational speech.
+const fullInstruction=/(?:prepare|start|process|issue|give) (?:a |the )?(?:full |complete )?(?:return|refund) (?:for|of) (?:all (?:the )?(?:items|goods|products)|everything|(?:the|that) (?:whole|entire) (?:receipt|bill|sale|transaction))/;
+const opener=/(?:(?:this just in|quick update|just in)(?: ?[—–-] ?|, |: ))?/;
+const goods=/(?:everything|all (?:the )?(?:items|goods|products))/;
+const byBill=phrase`(?:(?:we|i) (?:gotta|need to|want to) )?(?:return|refund) ${goods} (?:on|from) (?:the )?(?:last|latest|most recent|previous) (?:receipt|bill|transaction|checkout|sale)`;
+const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?:wants|needs|would like) to return ${goods}`;
+const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[—–-] ?|, |[.] )(?:so )?${fullInstruction}$`;
+
 function operation(question) {
   const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ').replace(/[.!?।]+$/u, '').trimEnd();
   // A social greeting may introduce a lookup. Keep the full input for changes.
+  if (repeatedRefund.test(text)) return 'refund';
   const lookup = text.replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!—.–-]\s*/u, '');
   return patterns.find(([kind, pattern]) => pattern.test(kind === 'view' ? lookup : text))?.[0];
 }

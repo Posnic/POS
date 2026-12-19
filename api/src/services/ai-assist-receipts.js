@@ -793,10 +793,17 @@ async function propose(req, question, ref, prefs) {
               if(kept.length)keepSummary='Keeping '+kept.join(', ')+'. Review the other items before confirming the refund.';
             }
             if (draft.selection.length) {
-              draft.expected_version=refundVersion.version(sale);
               result.presentation = {...result.presentation,title:'Requested return',columns:['Item','Return qty'],
                 rows:draft.selection.map(s=>[labels.get(s.key),s.quantity]),note:undefined};
             }
+          }
+          // A picker with no selected lines can still be answered in chat.
+          // Bind that answer to the exact receipt shown, including price changes.
+          if (result.refund_request && !ref.damage) {
+            const version=refundVersion.version(sale);
+            result.refund_request.expected_version=version;
+            if (ref.change && (ref.prior?.expected_version!==version || ref.prior?.expected_return_count!==sale.items_return))
+              quantitySummary='This bill has changed since your last review. Choose the items and quantities again. No refund was submitted.';
           }
         }
         result.answer = returning

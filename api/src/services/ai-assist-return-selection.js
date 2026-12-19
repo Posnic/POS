@@ -216,6 +216,11 @@ function resolve(requested, lines, skus, count, translations) {
 }
 function correction(text){
   const q=text.trim().replace(/[.?!]+$/,'').replace(/\s+/g,' ').replace(/^(?:please |actually,? )+/i,'');
+  // Only the controller can attach a correction to an immediately preceding
+  // return draft. A complete reply replaces the previous selection, never adds
+  // to it. Retain the literal wording for product-label ambiguity checks.
+  const scope=/^(?:(?:select|refund|return|take back) )?(all(?: of them| (?:the )?(?:remaining )?(?:items|goods|products|lines))?|everything|it all|(?:the )?(?:whole|entire) (?:bill|receipt|sale)|(?:a )?full (?:refund|return))(?: (?:except|excluding|but) (.+?))?(?: instead)?$/i.exec(q);
+  if(scope)return {operation:'scope',goods:scope[2]?'everything except '+scope[2]:scope[1],literal:scope[1],exclude:!!scope[2]};
   const keep=/^(?:also )?keep (?:the )?(.+?)(?: too| as well)?$/i.exec(q);
   const add=/^(?:also (?:return|refund) (.+)|(?:return|refund) (.+?) (?:too|as well))$/i.exec(q);
   if(keep)return {operation:'keep',goods:keep[1]};
@@ -231,8 +236,14 @@ function correction(text){
 
 function revise(change, prior, lines, skus, count, version){
   const manual={expected_return_count:count,selection:[]};
-  if(!prior?.selection?.length || prior.expected_version!==version || prior.expected_return_count!==count)
+  if(!Array.isArray(prior?.selection) || !version || prior.expected_version!==version || prior.expected_return_count!==count)
     return manual;
+  if(change.operation==='scope'){
+    const {match}=receiptIndex(lines,skus);
+    if(match(clean(change.literal)).length || prior.damage)return manual;
+    return resolve(change.exclude?change.goods:entireReceipt,lines,skus,count);
+  }
+  if(!prior.selection.length)return manual;
   if(change.operation==='quantity'){
     // A correction may only change one already selected receipt line.
     // Match against the entire bill so a duplicate name cannot silently

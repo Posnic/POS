@@ -8866,6 +8866,9 @@ test('whole basket language previews complete sales slips without committing ret
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {reference}=require('../../src/services/ai-assist-receipts');
   for(const question of [
+    'This just in, we gotta refund everything on the latest transaction—start the return for all items',
+    'This just in—the last customer wants to return everything, so process a full refund for that entire receipt.',
+    'Refund all goods from the previous checkout. Prepare a complete return for everything',
     'अभी के आखिरी बिल का पूरा रिफंड तैयार करो',
     'Abhi ki hui poori sale ka poora refund tayar karo',
     'Sabse latest receipt ke saare saman ka full refund tayar karo',
@@ -9776,7 +9779,7 @@ test('refund line swaps and additions preserve unrelated selections across check
   }
 });
 
-test('refund corrections retain the intended bill and retire old approvals',async()=>{
+async function refundConversation(transaction){
   const prices=[30,40,50],names=['Tea','Cola','Chips'];
   const ids=await Promise.all(names.map((name,i)=>item('FIX-'+i,{name,selling_price:prices[i],tax_type:'inclusive'})));
   async function sale(transaction){
@@ -9786,7 +9789,7 @@ test('refund corrections retain the intended bill and retire old approvals',asyn
     return String((await db.collection('sales').findOne({...scope,billing_transaction_id:transaction}))._id);
   }
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
-  const first=await sale('correct-first'),route='receipts/'+first+'/refund-';
+  const first=await sale(transaction),route='receipts/'+first+'/refund-';
   const events=[];
   let conversation_id;
   async function turn(question,expected){
@@ -9802,12 +9805,7 @@ test('refund corrections retain the intended bill and retire old approvals',asyn
     events.push({question,expected,reply,preview});
     return {body,review:{review_id:preview.review_id}};
   }
-  const original=await turn('Return everything except Chips from the latest receipt',[3,1,0]);
-  const second=await sale('correct-second');
-  await post(route+'preview',original.body,{bearer:staffToken,status:409});
-  await post(route+'preview',{...original.body,refund_turn:{...original.body.refund_turn,nonce:'different'}},{status:409});
-  await post('receipts/'+second+'/refund-preview',original.body,{status:409});
-  const snapshot=async()=>({
+  const snapshot=async second=>({
     bills:await Promise.all([first,second].map(async id=>{
       const doc=await db.collection('sales').findOne({_id:new ObjectId(id)});
       return {bill:id,returned:doc.items_return_total||0,payments:(doc.return_refund_transactions||[]).map(p=>p.amount)};
@@ -9816,7 +9814,52 @@ test('refund corrections retain the intended bill and retire old approvals',asyn
     movements:await db.collection('stocklogs').countDocuments({view_item_id:{$in:ids}}),
     audit:await db.collection('audit_log').countDocuments({entity_id:{$in:[first,second]},'details.return_id':{$exists:true}})
   });
-  const before=await snapshot();
+  return {sale,first,route,events,turn,snapshot,
+    get conversation(){return conversation_id;},
+    set conversation(id){conversation_id=id;}
+  };
+}
+
+test('refund scope replies bind an empty picker to the reviewed sale',async()=>{
+  const fixture=await refundConversation('scope-first');
+  const {sale,first,route,events,turn,snapshot}=fixture;
+  const picker=await post('ask',{question:'Partial refund on the last sale'});
+  assert.equal(picker.receipt_context,first);
+  assert.deepEqual(picker.refund_request.selection,[]);
+  assert.ok(picker.refund_request.expected_version);
+  fixture.conversation=picker.conversation_id;
+  const second=await sale('scope-second');
+  const before=await snapshot(second);
+  const full=await turn('All of them',[3,1,1]);
+  const partial=await turn('Everything except Tea',[0,1,1]);
+  await post(route+'confirm',full.review,{status:409});
+  const remaining=await turn('Actually, return all remaining items',[3,1,1]);
+  await post(route+'confirm',partial.review,{status:409});
+  await db.collection('sales').updateOne({_id:new ObjectId(first)},{$set:{'items.0.item_quantity':2}});
+  const stale=await post('ask',{conversation_id:fixture.conversation,question:'All items'});
+  assert.equal(stale.receipt_context,first);
+  assert.deepEqual(stale.refund_request.selection,[]);
+  assert.match(stale.answer,/bill has changed/);
+  await post(route+'confirm',remaining.review,{status:409});
+  const after=await snapshot(second);
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_SCOPE_PROOF) require('node:fs').writeFileSync(process.env.ASSIST_SCOPE_PROOF,JSON.stringify({
+    before,after,picker:picker.answer,stale:stale.answer,
+    turns:events.map(({question,expected,reply,preview})=>({question,expected,answer:reply.answer,
+      receipt:reply.receipt_context,selection:reply.refund_request.selection,amount:preview.return_amount}))
+  },null,2));
+});
+
+test('refund corrections retain the intended bill and retire old approvals',async()=>{
+  const fixture=await refundConversation('correct-first');
+  const {sale,first,route,events,turn,snapshot}=fixture;
+  const original=await turn('Return everything except Chips from the latest receipt',[3,1,0]);
+  const second=await sale('correct-second');
+  await post(route+'preview',original.body,{bearer:staffToken,status:409});
+  await post(route+'preview',{...original.body,refund_turn:{...original.body.refund_turn,nonce:'different'}},{status:409});
+  await post('receipts/'+second+'/refund-preview',original.body,{status:409});
+  const conversation_id=fixture.conversation;
+  const before=await snapshot(second);
   const narrowed=await turn('Keep the tea too',[0,1,0]);
   const declined=await post(route+'confirm',original.review,{status:409,envelope:true});
   await post(route+'preview',original.body,{status:409});
@@ -9828,22 +9871,22 @@ test('refund corrections retain the intended bill and retire old approvals',asyn
   assert.deepEqual(history.at(-1).refund_turn,adjusted.body.refund_turn);
   assert.deepEqual(history.at(-1).refund_request.selection,adjusted.body.selection);
   await post(route+'confirm',narrowed.review,{status:409});
-  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await snapshot(second),before);
   await post(route+'confirm',adjusted.review);
-  const after=await snapshot();
+  const after=await snapshot(second);
   assert.deepEqual(after,{bills:[{bill:first,returned:100,payments:[100]},{bill:second,returned:0,payments:[]}],
     stock:[6,9,8],movements:8,audit:1});
   const stale=await post('ask',{question:'Keep the cola too',conversation_id});
   assert.deepEqual(stale.refund_request?.selection,[]);
   assert.equal((await post(route+'confirm',adjusted.review)).duplicate,true);
-  assert.deepEqual(await snapshot(),after);
+  assert.deepEqual(await snapshot(second),after);
   const prefs=db.collection('ask_posnic_preferences');
   const key={license:String(license)};
   const active=await ask('Return one tea from the latest receipt');
   const quote=await post('receipts/'+second+'/refund-preview',{...active.refund_request,refund_turn:active.refund_turn});
   await prefs.updateOne(key,{$set:{store_conversations:false}});
   await post('receipts/'+second+'/refund-confirm',{review_id:quote.review_id},{status:409});
-  assert.deepEqual(await snapshot(),after);
+  assert.deepEqual(await snapshot(second),after);
   if(process.env.CORRECTION_PROOF)fs.writeFileSync(process.env.CORRECTION_PROOF+'.json',JSON.stringify({events,before,declined,after,stale,history},(k,v)=>['review_id','refund_turn'].includes(k)?undefined:v,2));
 });
 
