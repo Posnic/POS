@@ -21,6 +21,52 @@
 
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
+// Catalog discounts apply to the pre-tax price, including when the shelf
+// price already contains tax. Keep the rate and weighed quantity as ratios
+// until the final division. Round only the stored line tax to minor units.
+function discountedCatalogLine(price, quantity, tax, type, amount, percent, factor) {
+  const unit = Math.round(price * factor);
+  const weight = Math.round(quantity * 1000);
+  const rate = Math.round(tax * 100);
+  const fixed = Math.round(amount * factor);
+  const bp = Math.round(percent * 100);
+  if (![factor, unit, weight, rate, fixed, bp].every(Number.isSafeInteger) ||
+      factor <= 0 || unit <= 0 || weight <= 0 || rate < 0 || fixed < 0 || bp < 0 || bp > 10000 ||
+      unit / factor !== price || weight / 1000 !== quantity || rate / 100 !== tax ||
+      fixed / factor !== amount || bp / 100 !== percent) return;
+
+  const full = 10000n;
+  const taxRate = BigInt(rate);
+  const grossRate = full + taxRate;
+  const basis = type === 'exclusive' ? full : grossRate;
+  const units = BigInt(weight);
+  const before = BigInt(unit) * units * full;
+  // A fixed per-unit discount takes precedence over the percentage.
+  const reduction = fixed ? BigInt(fixed) * units * basis * full : before * BigInt(bp);
+  const net = before * full - reduction;
+  if (net < 0n) return;
+  const divisor = 1000n * basis * full;
+  const taxMinor = net * taxRate;
+  const denominator = divisor * full;
+  const currency = BigInt(factor);
+  const value = (n, d) => {
+    const den = d * currency;
+    // Cancel common factors before converting large intermediates to Number.
+    let a = n, b = den;
+    while (b) [a, b] = [b, a % b];
+    return Number(n / a) / Number(den / a);
+  };
+  return {
+    subtotal: value(before, 1000n * basis),
+    discount: value(reduction, divisor),
+    tax: value(taxMinor, denominator),
+    taxForItem: Number((taxMinor + denominator / 2n) / denominator) / factor,
+    total: value(net * grossRate, denominator),
+    effectiveTax: tax,
+    effectiveTaxType: type,
+  };
+}
+
 /**
  * Compute one sale line's money, exactly as sale.service always has.
  *
@@ -63,6 +109,13 @@ function computeLineTax(line) {
   let subtotal;
   let effectiveTax = itemTax;
   let effectiveTaxType = taxType;
+
+  if ((discountAmount > 0 || discountPercentage > 0) && !line.roundGrossUnit &&
+      itemAmount === sellingPrice * itemQuantity && !(gstAmount > 0 && itemTax <= 0)) {
+    const priced = discountedCatalogLine(sellingPrice, itemQuantity, itemTax, taxType,
+      discountAmount, discountPercentage, currencyFactor);
+    if (priced) return priced;
+  }
 
   if (discountAmount > 0 && itemTax > 0) {
     const itemDiscountAmountMultiple = discountAmount * itemQuantity;

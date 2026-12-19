@@ -117,6 +117,30 @@ describe('computeLineTax - the six branches, hand-computed', () => {
     expect(computeLineTax({...input,currencyFactor:1000}).taxForItem).toBe(5.985);
   });
 
+  test.each([1, 100, 1000, 10000])('discounted weighed goods reconcile at currency factor %i', factor => {
+    // 0.75 × 54.80 less 1.00 at 20% exclusive tax.
+    const base = { currencyFactor: factor, sellingPrice: 5480 / factor,
+      itemAmount: (5480 / factor) * 0.75, itemQuantity: 0.75, itemTax: 20 };
+    const fixed = computeLineTax({...base, taxType:'exclusive', discountAmount:100 / factor, discountPercentage:25});
+    expect(fixed.total).toBe(4842 / factor);
+    expect(fixed.taxForItem).toBe(807 / factor);
+    expect(fixed.discount).toBe(75 / factor);
+    // A tax-inclusive unit of 120 contains 20 tax. Reducing the net
+    // price by 10 per unit should give the same result as 10 percent.
+    const inclusive = {...base, sellingPrice:12000 / factor, itemAmount:(12000 / factor) * 0.75, taxType:'inclusive'};
+    for (const args of [{discountPercentage:10}, {discountAmount:1000 / factor}]) {
+      const priced = computeLineTax({...inclusive,...args});
+      expect(priced.total).toBe(8100 / factor);
+      expect(priced.taxForItem).toBe(1350 / factor);
+      expect(priced.subtotal).toBe(7500 / factor);
+      expect(priced.discount).toBe(750 / factor);
+    }
+    const half = computeLineTax({...base, sellingPrice:1800 / factor, itemQuantity:0.5,
+      itemAmount:900 / factor, itemTax:5, taxType:'exclusive', discountPercentage:10});
+    expect(half.taxForItem).toBe(41 / factor);
+    expect(half.total).toBe(850.5 / factor);
+  });
+
   test('weighed prices retain precision through inclusive and exclusive line tax', () => {
     let checked = 0;
     for (const factor of [1, 100, 1000, 10000]) {

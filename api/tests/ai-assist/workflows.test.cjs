@@ -21427,7 +21427,11 @@ if(process.env.ASSIST_FINANCIAL_TRIAL)test('sealed financial trial checks posted
     await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
       currency:c.code,roundOff:c.round,register:[],stock_management:true}});
     for(const [i,p] of c.lines.entries())await db.collection('items').updateOne({_id:ids[i]},
-      {$set:{selling_price:p.price,tax:p.rate,tax_type:p.type,available_quantity:10}});
+      {$set:{selling_price:p.price,tax:p.rate,tax_type:p.type,available_quantity:10,
+        discount_amount:p.fixed||0,discount_percentage:p.percent||0}});
+    const catalog=()=>db.collection('items').find({_id:{$in:ids}},
+      {projection:{selling_price:1,discount_amount:1,discount_percentage:1}}).sort({_id:1}).toArray();
+    const prices=await catalog();
     const before=await inventory(),started=new Date();
     const preview=await submit('ask',{question:c.question});
     assert.ok(preview.cash_review);
@@ -21435,6 +21439,14 @@ if(process.env.ASSIST_FINANCIAL_TRIAL)test('sealed financial trial checks posted
     assert.deepEqual(await inventory(),before);
     const route='cash-sales/'+preview.cash_review+'/confirm';
     const body={cash_received:String(c.cash)};
+    if(c.stale){
+      const change=async value=>db.collection('items').updateOne({_id:ids[1]},{$set:{discount_amount:value}});
+      await change((c.lines[1].fixed||0)+1);
+      await post(route,body,{bearer,status:400});
+      assert.deepEqual(await inventory(),before);
+      assert.equal(await sales.countDocuments(scope),c.id-1);
+      await change(c.lines[1].fixed||0);
+    }
     const paid=await submit(route,body);
     const retry=await submit(route,body);
     const recovered=await submit('cash-sales/'+preview.cash_review+'/status',{revision:0});
@@ -21445,12 +21457,14 @@ if(process.env.ASSIST_FINANCIAL_TRIAL)test('sealed financial trial checks posted
       {projection:{view_item_id:1,opening_balance:1,closing_balance:1,count:1,process:1}}).sort({_id:-1}).limit(2).toArray();
     assert.equal(await sales.countDocuments(scope),c.id);
     assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:{$in:ids}}),2*c.id);
+    const current=await catalog();
+    assert.deepEqual(current,prices);
     fs.appendFileSync(file,JSON.stringify({seal,build,actor,started,id:c.id,ids,question:c.question,
-      before,after:await inventory(),route,body,preview:preview.receipt_summary,recovered:recovered.receipt_summary,
+      before,after:await inventory(),prices,current,staleRejected:!!c.stale,route,body,preview:preview.receipt_summary,recovered:recovered.receipt_summary,
       sale:paid.sales_id,retry:retry.sales_id,duplicate:retry.duplicate,moves,audit,
       invoice:{id:bill._id,number:bill.sales_id,code:bill.currencyCode,digits:bill.currencyDigits,tax:bill.tax,
         taxes:bill.items.map(i=>i.tax_amount),total:bill.sales_total,rounding:bill.sales_round_off,
-        cash:bill.cash_received,change:bill.change_due,status:bill.payment_status}})+'\n');
+        billDiscount:bill.sale_extra_discount,subtotal:bill.sales_sub_total,cash:bill.cash_received,change:bill.change_due,status:bill.payment_status}})+'\n');
   }
 });
 
@@ -21461,13 +21475,19 @@ test('weighed checkout reconciles half-minor tax and payable against stock, chan
   }});
   const records=[];
   // Independently calculated, exact decimal values before rounding.
-  for(const [sku,price,qty,exactTax,tax,total] of [
+  for(const [sku,price,qty,exactTax,tax,total,rate=5,type='exclusive',fixed=0,percent=0] of [
     ['BULK-A',80.60,0.5,2.015,2.02,42.32],
     ['BULK-B',54.80,0.75,2.055,2.06,43.16],
     ['BULK-C',16.24,1.25,1.015,1.02,21.32],
-    ['BULK-D',8.12,2.5,1.015,1.02,21.32]
+    ['BULK-D',8.12,2.5,1.015,1.02,21.32],
+    ['BULK-E',4.8,0.5,0.095,0.10,2.00,5,'exclusive',1],
+    ['BULK-F',18,0.5,0.405,0.41,8.51,5,'exclusive',0,10],
+    ['BULK-G',4.1,0.5,0.3075,0.31,1.85,20,'inclusive',0,10],
+    ['BULK-H',4.27,0.5,0,0,1.64,0,'exclusive',1],
+    ['BULK-I',4.05,0.75,0.4575,0.46,2.75,20,'exclusive',1,25]
   ]){
-    const id=await item(sku,{selling_price:price,tax:5,tax_type:'exclusive',negative_stock:false});
+    const id=await item(sku,{selling_price:price,tax:rate,tax_type:type,discount_amount:fixed,
+      discount_percentage:percent,negative_stock:false});
     const question='Sell '+qty+' '+sku+' for cash';
     const preview=await ask(question);
     const route='cash-sales/'+preview.cash_review+'/confirm';
@@ -21481,7 +21501,7 @@ test('weighed checkout reconciles half-minor tax and payable against stock, chan
     }}).toArray();
     const audit=await db.collection('audit_log').find({event:'assist_checkout',
       'details.checkout_review_id':preview.cash_review},{projection:{event:1,amount:1,entity_id:1,'details.payment_mode':1}}).toArray();
-    records.push({question,sku,price,qty,exactTax,tax,total,stock,moves,audit,route,body,
+    records.push({question,sku,price,qty,rate,type,fixed,percent,exactTax,tax,total,stock,moves,audit,route,body,
       preview:preview.receipt_summary,paid:paid.sales_id,retry:retry.sales_id,duplicate:retry.duplicate,
       stored:{tax:bill.tax,lineTax:bill.items[0].tax_amount,total:bill.sales_total,
         cash:bill.cash_received,change:bill.change_due,status:bill.payment_status}});
