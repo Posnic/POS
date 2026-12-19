@@ -192,3 +192,23 @@ test('own provider takes precedence over managed model settings', async () => {
     else process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK = previous;
   }
 });
+
+test.each([0, -1])('managed planner reserves the exact native message with %i bytes of headroom', async (extra) => {
+  const tools = [{ toolSpec: {
+    name: 'report',
+    inputSchema: { json: { properties: { report: { enum: ['total', 'profit'] } } } },
+  } }];
+  const contextFields = { question: 'विक्रय', lastReport: { intent: 'total' } };
+  const prompt = JSON.stringify({ ...contextFields, otherReportKeys: ['profit'] });
+  const system = 'Read only';
+  const expected = 128 + Buffer.byteLength(JSON.stringify(contextFields) + system +
+    JSON.stringify({ tools, toolChoice: { any: {} } }));
+  ledger.reserve.mockImplementationOnce(async (_, estimate) => ({
+    ok: estimate.promptChars / 3 <= expected + extra, id: 'hold',
+  }));
+  const result = await ai.ask({ feature: 'assist_report_routing', prompt, system, tools }, context);
+  expect(ledger.reserve.mock.calls[0][1].promptChars / 3).toBe(expected);
+  expect(result.status).toBe(extra === 0);
+  expect(bedrock.ask).toHaveBeenCalledTimes(extra === 0 ? 1 : 0);
+  if (!extra) expect(bedrock.ask.mock.calls[0][0].feature).toBe('assist_report_routing');
+});

@@ -6,6 +6,7 @@ const {
   InvokeModelCommand,
 } = require('@aws-sdk/client-bedrock-runtime');
 const { fromIni } = require('@aws-sdk/credential-provider-ini');
+const { nativeReportPrompt } = require('./ai-managed-input');
 const DEFAULT_MODEL = 'global.amazon.nova-2-lite-v1:0';
 const EMBEDDING_MODEL = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSIONS = 256;
@@ -80,35 +81,6 @@ function acquireRuntime() {
 
 function releaseRuntime(runtime) {
   if (runtime && --runtime.active === 0 && runtime !== current) runtime.client.destroy();
-}
-
-// Converse sends native schemas alongside the user message. Only omit
-// duplicated hints when this turn's authorized schemas supply those values.
-function nativeReportPrompt(prompt, tools) {
-  if (!tools?.length) return prompt;
-  let body;
-  try {
-    body = JSON.parse(prompt);
-  } catch {
-    return prompt;
-  }
-  if (typeof body?.question !== 'string') return prompt;
-  const specs = new Map(tools.map(({ toolSpec }) => [toolSpec?.name, toolSpec]));
-  const properties = (name) => specs.get(name)?.inputSchema?.json?.properties;
-  const covered = (values, options) =>
-    Array.isArray(values) && Array.isArray(options) &&
-    values.every((value) => typeof value === 'string' && options.includes(value));
-  const report = properties('report');
-  if (covered(body.otherReportKeys, report?.report?.enum)) delete body.otherReportKeys;
-  if (covered(body.periods, report?.period?.enum)) delete body.periods;
-  if (covered(body.availableActionTools, [...specs.keys()])) delete body.availableActionTools;
-  const expiry = body.expiryReport;
-  if (expiry && typeof expiry.description === 'string' &&
-      expiry.description === specs.get('stock_expiry')?.description) {
-    delete expiry.description;
-    if (covered(expiry.periods, properties('stock_expiry')?.period?.enum)) delete expiry.periods;
-  }
-  return JSON.stringify(body);
 }
 
 async function ask(

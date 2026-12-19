@@ -822,7 +822,7 @@ async function ask(request, context) {
         ...pricing, feature,
         model,
         promptChars: require('./ai-managed-input').managedInputAllowance({
-          prompt, system: request.system, tools,
+          prompt, system: request.system, tools, feature,
         }) * 3,
         maxOutputTokens,
       });
