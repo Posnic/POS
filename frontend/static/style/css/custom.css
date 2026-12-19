@@ -7043,6 +7043,81 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
     cursor: pointer;
 }
 .demo-data-bar-hide:hover { color: var(--theme-text-primary, #1c2430); }
+/* SweetAlert 6 renders the two actions as direct children of the dialog. */
+.swal2-modal.demo-start-fresh {
+    box-sizing: border-box;
+    width: min(480px, calc(100vw - 24px)) !important;
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 22px !important;
+    border-radius: 14px;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    font-family: var(--theme-font-family);
+    text-align: end;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, .18);
+}
+.swal2-modal.demo-start-fresh .swal2-title {
+    margin: 0 0 12px;
+    padding: 0;
+    text-align: start;
+    font-size: 21px;
+    font-weight: 650;
+    line-height: 1.3;
+    color: var(--theme-text-primary);
+}
+.swal2-modal.demo-start-fresh .swal2-content {
+    text-align: start;
+    margin: 0 0 16px;
+    border-bottom: 1px solid var(--theme-border-color);
+}
+.swal2-modal.demo-start-fresh .swal2-content p {
+    font: 400 14px/1.5 var(--theme-font-family);
+    margin: 0 0 12px;
+    color: var(--theme-text-secondary);
+    overflow-wrap: anywhere;
+}
+.swal2-modal.demo-start-fresh .swal2-content p:nth-child(2) {
+    background: var(--theme-body-bg);
+    border-inline-start: 3px solid var(--theme-warning-color);
+    border-radius: 5px;
+    padding: 10px 12px;
+    color: var(--theme-text-primary);
+    font-weight: 500;
+}
+.swal2-modal.demo-start-fresh .swal2-content p:last-child:not(:only-child) {
+    color: var(--theme-text-primary);
+    font-weight: 600;
+}
+.swal2-modal.demo-start-fresh .swal2-spacer { display: none !important; }
+/* Override the legacy global red Cancel and blue Confirm styles. */
+.swal2-modal.demo-start-fresh button {
+    min-height: 42px;
+    max-width: 100%;
+    border: 1px solid var(--theme-border-color);
+    border-radius: 7px;
+    padding: 8px 14px;
+    margin: 0;
+    background: var(--theme-card-bg) !important;
+    color: var(--theme-text-primary) !important;
+    font: 600 14px/1.4 var(--theme-font-family);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.swal2-modal.demo-start-fresh .demo-remove {
+    margin-inline-start: 10px;
+    background: #b42332 !important;
+    background: color-mix(in srgb, var(--theme-danger-color) 68%, black) !important;
+    border-color: transparent;
+    color: white !important;
+}
+.swal2-modal.demo-start-fresh .demo-cancel:hover { background: var(--theme-body-bg) !important; }
+.swal2-modal.demo-start-fresh .demo-remove:hover { filter: brightness(.9); }
+.swal2-modal.demo-start-fresh button:focus-visible { outline: 2px solid var(--theme-primary-color); outline-offset: 2px; }
+@media (max-width: 420px) {
+    .swal2-modal.demo-start-fresh { padding: 16px !important; }
+    .swal2-modal.demo-start-fresh button { padding-inline: 10px; min-height: 44px; }
+}
 #fc_demoremove .demo-safe-note {
     display: flex;
     align-items: flex-start;
