@@ -3360,6 +3360,15 @@ if(process.env.ASSIST_PAIR_TRIAL)test('pair controls from captured API reports r
     const read=()=>card.evaluate(el=>({labels:[...el.querySelectorAll('.assist-pair select')].map(s=>s.selectedOptions[0].textContent),
       amounts:[...el.querySelectorAll('.assist-pair-source')].map(b=>b.textContent),result:[...el.querySelector('.assist-pair-result').children].map(e=>e.textContent),overflow:el.scrollWidth-el.clientWidth}));
     const selected=await read();
+    const visible=await card.evaluate(el=>{
+      const bounds=el.getBoundingClientRect();
+      return [...el.querySelectorAll('.assist-pair :is(select,button,.assist-pair-name,.assist-pair-result)')].every(node=>{
+        const rect=node.getBoundingClientRect();
+        return rect.width>0 && rect.left>=Math.max(0,bounds.left)-1 && rect.right<=Math.min(innerWidth,bounds.right)+1 &&
+          (node.matches('select') || node.scrollWidth<=node.clientWidth+1);
+      });
+    });
+    assert.ok(visible,'Clipped comparison '+id);
     await card.$eval('.assist-pair',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
     const file='pair-'+id+'.png';
     await page.screenshot({path:path.join(dir,file)});
@@ -3374,7 +3383,7 @@ if(process.env.ASSIST_PAIR_TRIAL)test('pair controls from captured API reports r
     const restored=await read();
     await swap();
     const tableA=await row();
-    fs.appendFileSync(log,JSON.stringify({id,seal,file,selected,swapped,restored,tableA,tableB})+'\n');
+    fs.appendFileSync(log,JSON.stringify({id,seal,file,visible,selected,swapped,restored,tableA,tableB})+'\n');
     await page.close();
   }
 });
