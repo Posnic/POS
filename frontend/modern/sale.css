@@ -104,7 +104,14 @@
 .modern-sale .shelf b { font-size: 1.15em; }
 .modern-sale .lines { flex: 1; min-height: 110px; overflow: auto; padding: 5px; }
 .modern-sale .lines > div { padding-block: 12px; flex-wrap: wrap; border-bottom: var(--edge); }
-.modern-sale .lines b { width: 100%; }
+.modern-sale .line-heading { display: flex; width: 100%; gap: 8px; align-items: center; }
+.modern-sale .lines b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.modern-sale .edit-discount { max-width: 53%; white-space: normal; overflow-wrap: anywhere; }
+.modern-sale #line-discount form { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
+.modern-sale #line-discount :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
+.modern-sale .line-mode { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.modern-sale .line-mode label { flex: 1; min-width: 120px; }
+.modern-sale #line-result { font-weight: 600; }
 .modern-sale .lines span { margin-inline-end: auto; }
 .modern-sale .discount { align-items: end; }
 .modern-sale #discount-approval form { display: grid; gap: 16px; }

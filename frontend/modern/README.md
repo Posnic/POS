@@ -400,3 +400,41 @@ need separate verification. Use Classic for remote business approvals.
 
 Repeat with --electron. The simulated decline in these tests is a fixture
 response. The subsequent approval goes through the actual service.
+
+## Per-unit discounts
+
+Classic opens the complete line editor from the row or its pencil. Modern
+keeps sale-only discount editing on the cart line when the branch's existing
+Quick Edit setting permits it. No catalog write, price override, tax editing
+or new shortcut is introduced. The [Shopify POS line discount guide](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/discount-management/applying-discounts)
+illustrates why quantity matters. The label says per unit and the preview
+uses Posnic’s own tax and rounding engine.
+
+The service receives both existing inline values for an override. A zero
+pair clears the discount on this sale. Omitting both restores catalog
+rules, including any selling-unit factor. Quantity changes keep an explicit
+choice on that cart line. Existing sales and stock records retain branch
+scope. The branch setting and catalog are read only. No additional sync lanes
+or replicated approval credentials are needed. Cross-till recovery, other
+tax configurations and actual devices still require separate verification.
+
+For manual fixed discounts, the existing cap estimate counted the amount
+once even on a multi-unit line. Both the Classic guard and server now count
+all sold units. The legacy minimum of one for missing and fractional
+quantities is conservative. Percent limits retain the existing maximum
+percentage rule. A capped cashier may therefore see an approval prompt on
+a multi-unit sale that previously went through without one. The final
+controller check remains authoritative. Classic also initializes focus on
+the dialog's shown event to avoid a delayed price selection while typing.
+
+    node frontend/modern/tests/authenticated.cjs --line-classic
+    node frontend/modern/tests/authenticated.cjs --line-fixed
+    node frontend/modern/tests/authenticated.cjs --line-touch
+    node frontend/modern/tests/authenticated.cjs --line-tax
+    node frontend/modern/tests/authenticated.cjs --line-cap
+    node frontend/modern/tests/authenticated.cjs --line-off
+    node frontend/modern/tests/run.cjs --line
+
+Repeat with --electron for the isolated desktop host. The tax case exercises
+catalog restore, a per-unit override, an order percentage and whole currency
+rounding. The cap case cancels before payment.

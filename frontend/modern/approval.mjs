@@ -5,7 +5,7 @@ export function mountApproval(root, on, authorize) {
     dialog.setAttribute('aria-labelledby','approval-title');
     dialog.innerHTML = `
         <form autocomplete="off">
-          <h2 id="approval-title">Approve order discount</h2>
+          <h2 id="approval-title">Approve discount</h2>
           <p></p>
           <label>Approval method<select>
             <option value="pin">Manager PIN</option>

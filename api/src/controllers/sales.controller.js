@@ -149,7 +149,9 @@ const estimateManualDiscountPct = (payload) => {
   let maxPct = 0;
   auditItems(payload).forEach((item) => {
     const d = auditItemDiscount(item);
-    amount += d.amount;
+    // The price engine applies a fixed discount once per selling unit.
+    // Keep the existing one-unit floor for fractional and legacy quantities.
+    amount += d.amount * Math.max(1, auditNumber(item?.item_quantity) || 1);
     if (d.percentage > maxPct) maxPct = d.percentage;
   });
   const extra = auditNumber(payload?.extra_discount);

@@ -60,7 +60,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         clear();
         const modal = get('#customer-entry[open]') || get('dialog[open]');
         const map = keys();
-        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, button')]] :
+        const targets = modal ? [['Esc',modal.querySelector('#cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
         if (modal?.id==='customer-picker' && get('#new-customer'))
             targets.push([map.get('F3'),get('#new-customer')]);
@@ -169,7 +169,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
                 return;
             }
             const row = e.target.parentElement;
-            row.querySelector(key === 'ArrowUp' ? 'button:last-child' : 'button:first-of-type').click();
+            row.querySelector(key === 'ArrowUp' ? ':scope > button:last-child' : ':scope > button:first-of-type').click();
             if (root.contains(document.activeElement)) {
                 document.activeElement.closest('.lines > div')?.querySelector('[role=spinbutton]').focus();
             }

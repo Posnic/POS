@@ -5,6 +5,7 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
+const line = process.argv.includes('--line');
 const discount = process.argv.includes('--discount');
 const customer = process.argv.includes('--customer');
 const client = desktop ? 'electron' : 'chrome';
@@ -29,13 +30,13 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity, customer, discount) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
                     variant,axis:'Colour / Size',price:75+index*10,available:index===1 ? 0 : 5});
             window.dispose = mountSale(document.querySelector('main'), {
-                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity,
+                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity, quickEdit:line,
                 ...(customer ? {
                     customerFields:['phone','date_of_birth:required','email','address','city'],
                     findCustomers:async()=>customers,
@@ -65,7 +66,7 @@ async function test(shop, origin) {
                 pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity, customer, discount);
+        }, shop.catalog, shop.customers, quantity, customer, discount, line);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -256,6 +257,26 @@ async function test(shop, origin) {
                         getComputedStyle(el).whiteSpace==='nowrap';
                 })),preset+' header '+width);
                 if ([320,1024].includes(width)) {
+                    if (line) {
+                        await page.tap('.edit-discount');
+                        await page.waitForSelector('#line-discount[open]');
+                        assert.equal(await page.evaluate(()=>document.activeElement.matches('.line-mode input')),true);
+                        await page.keyboard.type('101%');
+                        await page.waitForSelector('.line-mode [aria-invalid=true]');
+                        assert.ok(await contrast('#line-result')>=4.5,preset+' line error contrast '+width);
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#line-discount,#line-discount button,.line-mode input')].every(el=>
+                            el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1)),preset+' line bounds '+width);
+                        await key('F1');
+                        await page.waitForSelector('.sale-keytip');
+                        assert.equal(await page.$eval('.sale-keytip',el=>el.textContent),'Esc');
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-line-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await key('Escape');
+                        await page.waitForSelector('#line-discount:not([open])');
+                        assert.ok(await page.evaluate(()=>document.activeElement.matches('.edit-discount')));
+                        await waitTotal('72.00');
+                    }
                     if (discount) {
                         const change = value=>page.$eval('.discount input',(el,value)=>{
                             el.value = value;

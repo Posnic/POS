@@ -193,6 +193,7 @@ test('discount policy uses priced subtotal, ignoring client totals and approvals
     approval_token: 'ignored',
   });
   expect(sales.manualDiscountPolicy).toHaveBeenCalledWith(undefined, {
+    items: [single],
     extra_discount: 10,
     extra_discount_type: 'price',
     sales_sub_total: 80,
@@ -202,4 +203,48 @@ test('discount policy uses priced subtotal, ignoring client totals and approvals
     subtotal: 80,
     discountPolicy: { cap: 10, needsApproval: true },
   });
+});
+
+test('allow one per-unit adjustment and price it before checking cashier limits', async () => {
+  const line = { ...box, sale_inline_discount_value: 5, sale_inline_discount_pervalue: 0 };
+  service.previewSale.mockResolvedValue({
+    status: true,
+    data: {
+      subtotal: 400,
+      header: { salesTotalForDoc: 390 },
+      items: [{ quantity: 2, discountAmount: 5, total: 390 }],
+    },
+  });
+  sales.manualDiscountPolicy.mockReturnValue({ cap: 2, needsApproval: true });
+  const res = await preview([{ ...line, item_price: 1 }]);
+  expect(service.previewSale.mock.calls[0][0].items).toEqual([line]);
+  expect(sales.manualDiscountPolicy.mock.calls[0][1]).toMatchObject({
+    items: [line],
+    sales_sub_total: 400,
+  });
+  expect(res.json.mock.calls[0][0].items[0]).toMatchObject({ unit: 'Box', discountAmount: 5 });
+});
+
+test.each([[4, 5], [-1, 0], [0, 101], ['2', 0], [0, undefined]])(
+  'reject invalid manual amount %s and percentage %s',
+  async (amount, percent) => {
+    const res = await preview([
+      { ...box, sale_inline_discount_value: amount, sale_inline_discount_pervalue: percent },
+    ]);
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(service.previewSale).not.toHaveBeenCalled();
+  }
+);
+
+test('disabled quick edit prevents previewing a line override on this branch', async () => {
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch,
+    licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false, sale_quick_edit_enable: false },
+  });
+  const res = await preview([
+    { ...single, sale_inline_discount_value: 0, sale_inline_discount_pervalue: 10 },
+  ]);
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(service.previewSale).not.toHaveBeenCalled();
 });

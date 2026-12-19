@@ -119,3 +119,12 @@ describe('cashier guidance and final sale approval', () => {
     expect(sales.discountNeedsApproval({ user }, payload, { discounts: [] })).toBe(false);
   });
 });
+
+test('count all fixed selling-unit discounts together with a fixed order discount', () => {
+  expect(estimate({
+    sales_sub_total: 80,
+    items: [{ item_quantity: '2', sale_inline_discount_value: 4 }],
+    extra_discount: 2,
+    extra_discount_type: 'price',
+  })).toBe(12.5);
+});

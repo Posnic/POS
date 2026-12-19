@@ -82,6 +82,7 @@ async function open(req, res, next) {
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),
+      quickEdit: branch.sale_quick_edit_enable !== false,
       askQuantity: branch.sales_ask_quantity === true,
       scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
     });
@@ -184,6 +185,23 @@ async function total(req, res, next) {
         )
           return res.status(422).json({ message: 'Check the quantity and decimal places.' });
         const line = { item_id, item_quantity };
+        const fixed = input.sale_inline_discount_value;
+        const percent = input.sale_inline_discount_pervalue;
+        if (fixed !== undefined || percent !== undefined) {
+          if (scope.branchSettings.sale_quick_edit_enable === false)
+            return res.status(403).json({ message: 'Line editing is disabled for this branch.' });
+          if (
+            !Number.isFinite(fixed) ||
+            !Number.isFinite(percent) ||
+            fixed < 0 ||
+            percent < 0 ||
+            percent > 100 ||
+            (fixed > 0 && percent > 0)
+          )
+            return res.status(422).json({ message: 'Choose an amount or a percentage per unit.' });
+          line.sale_inline_discount_value = fixed;
+          line.sale_inline_discount_pervalue = percent;
+        }
         if (weighed || product.selling_units?.length || item_unit !== undefined) {
           if (typeof item_unit !== 'string' || !item_unit.trim() || !orderLine.id(input))
             throw new Error('Choose a selling unit.');
@@ -214,8 +232,12 @@ async function total(req, res, next) {
     );
     if (!result.status) return res.status(422).json({ message: result.message });
     const { header, items: lines, subtotal } = result.data;
-    const discountPolicy = extra_discount > 0
+    const discounted = linesToPrice.some(
+      (line) => line.sale_inline_discount_value > 0 || line.sale_inline_discount_pervalue > 0
+    );
+    const discountPolicy = extra_discount > 0 || discounted
       ? sales.manualDiscountPolicy(req.user, {
+          items: linesToPrice,
           extra_discount,
           extra_discount_type,
           sales_sub_total: subtotal,
@@ -230,7 +252,9 @@ async function total(req, res, next) {
         salesExtraDiscount: header.salesExtraDiscount,
         roundOffForDoc: header.roundOffForDoc,
       },
-      items: lines.map(({ name, quantity, total }, index) => ({
+      items: lines.map(({ name, quantity, total, taxAmount, discountAmount, discountPercent }, index) => ({
+        ...(taxAmount > 0 ? { taxAmount } : {}),
+        ...(discountAmount > 0 ? { discountAmount } : discountPercent > 0 ? { discountPercent } : {}),
         name,
         quantity,
         total,

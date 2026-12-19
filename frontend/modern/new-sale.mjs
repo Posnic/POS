@@ -1,3 +1,4 @@
+import { lineFields, mountLineDiscount } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
 import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
@@ -8,7 +9,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -86,6 +87,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     const get = selector => root.querySelector(selector);
     const search = get('.search input'), customer = get('select'), discount = get('.discount input');
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount);
+    const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
@@ -333,15 +335,38 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 product.name + ' · The line limit is 100,000.';
             return false;
         }
-        if (qty > 0) cart.set(key, {item:product, count:qty,
+        if (qty > 0) cart.set(key, {item:product, count:qty, adjustment:previous?.adjustment,
             lineId:previous?.lineId ?? (product.selectedUnit ? 'unit_' + crypto.randomUUID() : undefined)});
         else cart.delete(key);
         lines.replaceChildren();
-        for (const {item, count} of cart.values()) {
+        for (const line of cart.values()) {
+            const {item,count}=line;
             const row = document.createElement('div');
             const name = document.createElement('b');
             const label = item.selectedUnit && (!item.weighed || item.selectedUnit !== item.baseUnit) ? item.name + ' · ' + item.selectedUnit : item.name;
             name.textContent = label;
+            const heading = document.createElement('div');
+            heading.className = 'line-heading';
+            heading.append(name);
+            if (editLine) {
+                const action = button('Discount for '+label,'Discount',()=>editLine({
+                    summary:label+' · '+new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count)+
+                        ' × '+money(item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
+                    value:line.adjustment,
+                    price:value=>preview(saleDraft(line,value)),
+                    apply:value=>{
+                        if (cart.get(lineKey(item))!==line) return;
+                        line.adjustment=value;
+                        describeDiscount(line);
+                        update();
+                    }
+                }));
+                action.className='edit-discount';
+                action.setAttribute('aria-haspopup','dialog');
+                heading.append(action);
+                line.action=action;
+                describeDiscount(line);
+            }
             const amount = document.createElement('span');
             const unit = item.selectedUnit || item.baseUnit;
             amount.textContent = money(item.price) + (promptQuantity && unit ? ' / '+unit : ' each');
@@ -354,7 +379,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 });
                 edit.className = 'edit-weight';
                 edit.setAttribute('aria-haspopup','dialog');
-                row.append(name,amount,edit,button('Remove ' + label,'Remove',()=>change(item,-count)));
+                row.append(heading,amount,edit,button('Remove ' + label,'Remove',()=>change(item,-count)));
                 lines.append(row);
                 if (!scanning && product === item) edit.focus();
                 continue;
@@ -367,7 +392,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 });
                 edit.className = 'edit-quantity';
                 edit.setAttribute('aria-haspopup','dialog');
-                row.append(name,amount,button('Decrease '+label,'−',()=>change(item,-Math.min(1,count))),
+                row.append(heading,amount,button('Decrease '+label,'−',()=>change(item,-Math.min(1,count))),
                     edit,button('Increase '+label,'+',()=>change(item,1)));
                 lines.append(row);
                 if (!scanning && product === item) edit.focus();
@@ -380,10 +405,10 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             quantity.setAttribute('aria-valuenow', count);
             quantity.setAttribute('aria-valuemin', 0);
             quantity.textContent = count;
-            row.append(name, amount, button('Decrease ' + label, '−', () => change(item, -1)),
+            row.append(heading, amount, button('Decrease ' + label, '−', () => change(item, -1)),
                 quantity, button('Increase ' + label, '+', () => change(item, 1)));
             lines.append(row);
-            if (!scanning && product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
+            if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
         refreshQuantityKey();
         if (!qty && !compact.matches) ready();
@@ -394,6 +419,46 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+    }
+    function discountText(priced) {
+        if (priced?.discountAmount) return money(priced.discountAmount)+' off per unit';
+        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(priced.discountPercent)+'% off';
+        return '';
+    }
+    function describeDiscount(line,priced) {
+        if (!line.action) return;
+        const value=line.adjustment;
+        const label=discountText(priced) || (value ? value.amount ?
+            discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : 'No discount' : 'Discount');
+        line.action.textContent=label;
+        line.action.setAttribute('aria-label',label+' · Edit discount for '+line.item.name+
+            (line.item.selectedUnit?' · '+line.item.selectedUnit:''));
+    }
+    function orderDiscount() {
+        const raw = discount.value.trim().replace(/%$/, '').replace(decimal, '.');
+        return raw && !/^\d+(?:\.\d{1,2})?$/.test(raw) ? null : Number(raw);
+    }
+    function saleDraft(target,replacement) {
+        const raw = orderDiscount();
+        if (raw===null) throw Error('Correct the order discount first.');
+        return {
+            items: Array.from(cart.values(), line => {
+                const {item,count,lineId}=line;
+                return {
+                    ...lineFields(line===target ? replacement : line.adjustment),
+                    ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
+                    item_id: item.id, item_name: item.name, item_quantity: count
+                };
+            }),
+            customer_id: customer.value,
+            customer_name: deferred?.name ?? (customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer'),
+            ...(deferred ? {
+                create_customer_on_save:true,
+                ...Object.fromEntries(['phone','email','address'].filter(key=>deferred[key]).map(key=>['customer_'+key,deferred[key]]))
+            } : {}),
+            extra_discount: Number(raw),
+            extra_discount_type: percentage ? 'percent' : 'price'
+        };
     }
     async function update() {
         const version = ++revision;
@@ -413,35 +478,24 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             note.value = '';
             return;
         }
-        const raw = discount.value.trim().replace(/%$/, '').replace(decimal, '.');
-        if (raw && !/^\d+(?:\.\d{1,2})?$/.test(raw)) {
+        const raw = orderDiscount();
+        if (raw===null) {
             amountDue('—');
             discount.setAttribute('aria-invalid','true');
             policy.textContent = 'Enter a valid discount';
             return;
         }
-        if (!Number(raw)) note.value = '';
-        get('#discount-reason').hidden = !Number(raw);
-        const draft = {
-            items: Array.from(cart.values(), ({item, count, lineId}) => ({
-                ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
-                item_id: item.id, item_name: item.name, item_quantity: count
-            })),
-            customer_id: customer.value,
-            customer_name: deferred?.name ?? (customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer'),
-            ...(deferred ? {
-                create_customer_on_save:true,
-                ...Object.fromEntries(['phone','email','address'].filter(key=>deferred[key]).map(key=>['customer_'+key,deferred[key]]))
-            } : {}),
-            extra_discount: Number(raw),
-            extra_discount_type: percentage ? 'percent' : 'price'
-        };
+        const discounted = Number(raw)>0 || [...cart.values()].some(line=>line.adjustment?.amount>0);
+        if (!discounted) note.value = '';
+        get('#discount-reason').hidden = !discounted;
+        const draft = saleDraft();
         try {
             const pricing = await preview(draft);
             if (version !== revision || life.signal.aborted) return;
             const total = pricing.header.salesTotalForDoc;
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
             amountDue(money(total));
+            [...cart.values()].forEach((line,i)=>describeDiscount(line,pricing.items[i]));
             const rule = pricing.discountPolicy;
             if (rule?.cap) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
@@ -450,7 +504,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (!requestApproval) return;
                 review.textContent = 'Request manager approval';
             }
-            if (Number(raw) && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
+            if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
             quote = { draft, pricing, total, key: crypto.randomUUID() };
             controls();
         } catch (error) {
@@ -506,18 +560,21 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         get('#cash p').textContent = customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
-            const amount = money(quote.pricing.header.salesExtraDiscount);
-            const percentText = percentage ? discount.value.replace(/%$/, '') + '% · ' : '';
-            requestApproval(percentText + amount + ' off · Total ' + money(quote.total), token=>{
+            const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
+                line.name+' × '+line.quantity+' · '+discountText(line));
+            if (quote.draft.extra_discount) summary.push('Order discount · '+
+                (percentage ? discount.value.replace(/%$/, '') + '% · ' : '')+money(quote.pricing.header.salesExtraDiscount));
+            summary.push('Total '+money(quote.total));
+            requestApproval(summary.join(' · '), token=>{
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
-                policy.textContent = 'Order discount approved';
+                policy.textContent = 'Discount approved';
                 review.textContent = 'Review cash payment';
                 review.focus();
             });
             return;
         }
-        const reason = quote.draft.extra_discount > 0 ? note.value.trim() : '';
+        const reason = get('#discount-reason').hidden ? '' : note.value.trim();
         if (reason) quote.draft.discount_description = reason;
         else delete quote.draft.discount_description;
         get('#cash-reason').textContent = reason ? 'Discount note · ' + reason : '';
@@ -533,7 +590,8 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         }
         const {items, header} = quote.pricing;
         for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
-            (line.unit ? ' · ' + line.unit : ''), line.total);
+            (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
+            (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
         row('Cash due', quote.total);

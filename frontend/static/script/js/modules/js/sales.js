@@ -4231,7 +4231,8 @@ PosnicPro.sales._manualDiscountPct = function (data) {
     var amount = 0, maxPct = 0;
     (data.items || []).forEach(function (raw) {
         var it = raw || {};
-        amount += num(it.sale_inline_discount_value) || num(it.item_discount) || num(it.discount_amount);
+        var perUnit = num(it.sale_inline_discount_value) || num(it.item_discount) || num(it.discount_amount);
+        amount += perUnit * Math.max(1, num(it.item_quantity) || 1);
         var p = num(it.sale_inline_discount_pervalue) || num(it.item_discount_percentage) || num(it.discount_percentage);
         if (p > maxPct) maxPct = p;
     });
@@ -6963,8 +6964,12 @@ PosnicPro.sales.lineEdit = {
         // the feature is off, unless this line already carries recorded tax
         var taxOff = !PosnicPro.sales.taxFeatureOn();
         $('#le_tax_group').toggle(!taxOff || curTax > 0);
-        $('#sale_line_edit').modal('show');
-        setTimeout(function () { $('#le_price').focus().select(); }, 350);
+        // A delayed focus can redirect the next discount keystroke into the price.
+        $('#sale_line_edit').one('shown.bs.modal', function () {
+            if (!$(document.activeElement).is('#sale_line_edit :input')) {
+                $('#le_price').focus().select();
+            }
+        }).modal('show');
     },
     canUpdateItem: function (id) {
         var line = PosnicPro.sales.SaleTableLineItems[id];
