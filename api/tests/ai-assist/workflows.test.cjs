@@ -42524,6 +42524,19 @@ test('named quotation binds one scoped customer and rechecks identity before sav
   await db.collection('customers').insertMany([{...scope,name,license:new ObjectId()},{...scope,name,is_deleted:true}]);
   const snapshot=async()=>db.collection('items').find({_id:{$in:[a,b]}},{projection:{available_quantity:1,itemid:1,selling_price:1}}).sort({itemid:1}).toArray();
   const before=await snapshot();
+  const quoteStart=await ask('Create a quotation for a customer.');
+  assert.equal(quoteStart.intent,'quotation_customer_prompt',quoteStart.answer);
+  assert.ok(!quoteStart.sale_review);
+  const continued=await post('ask',{conversation_id:quoteStart.conversation_id,question:'Customer Mina Rao with 2 x QT1 and 3 QT2'});
+  assert.ok(continued.sale_review,continued.answer);
+  assert.match(continued.answer,/Mina Rao.*2 × Drink QT1.*3 × Drink QT2.*175/);
+  assert.equal(await db.collection('quotes').countDocuments(scope),0);
+  const namedStart=await ask('Prepare a quote for customer Mina Rao');
+  assert.equal(namedStart.customer_id,String(customer_id),namedStart.answer);
+  const basket=await post('ask',{conversation_id:namedStart.conversation_id,question:'2 x QT1 and 3 QT2'});
+  assert.ok(basket.sale_review,basket.answer);
+  assert.match(basket.answer,/Mina Rao.*2 × Drink QT1.*3 × Drink QT2.*175/);
+  const pendingCustomer=await ask('Prepare a quote for customer Mina Rao');
   const question='Create a quotation for customer Mina Rao with 2 x QT1 and 3 QT2';
   const review=await ask(question);
   assert.ok(review.sale_review,review.answer);
@@ -42538,6 +42551,8 @@ test('named quotation binds one scoped customer and rechecks identity before sav
   const stale=await ask(question);
   await people.updateOne({_id:customer_id},{$set:{is_deleted:true}});
   const replacement=await people.insertOne({...scope,name});
+  const staleReply=await post('ask',{conversation_id:pendingCustomer.conversation_id,question:'2 x QT1'},{status:400,envelope:true});
+  assert.match(staleReply.message,/customer changed/);
   await post('actions/confirm',{token:stale.sale_review},{status:400});
   await people.deleteOne({_id:replacement.insertedId});
   await people.updateOne({_id:customer_id},{$set:{is_deleted:false}});

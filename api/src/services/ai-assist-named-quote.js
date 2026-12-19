@@ -5,9 +5,15 @@ const { customerFilter } = require('./ai-assist-largest-bill');
 function parse(text) {
   const head = /^(?:(?:please|can you|could you)\s+)?(?:(?:make|create|draft|prepare|give me)\s+)?(?:a\s+)?(?:sales\s+)?(?:quotation|quote|estimate)\s+(.+?)\s*[?.!]?$/i.exec(text);
   if (!head || /\b(?:cash|payment|paid|print|checkout|convert|invoice|send|email|discount)\b/i.test(head[1])) return;
+  // A customer placeholder supplies no sellable line. Keep it out of
+  // catalog matching even if a product happens to share the same name.
+  if (/^(?:for|to) (?:(?:a|the|this|an existing|a new|my) )?customer$/i.test(head[1]))
+    return {needsCustomer:true};
   const first = /^(?:for|to) (?:customer )?(.+?) (?:for|with|including|containing|of) (.+)$/i.exec(head[1]);
   const last = /^(?:(?:for|of) )?(.+?) (?:for|to) (?:customer )?(.+)$/i.exec(head[1]);
   if (!first && !last) {
+    const recipient=/^(?:for|to) customer (.{1,200})$/i.exec(head[1]);
+    if (recipient) return {name:recipient[1].trim(),needsItems:true};
     // A walk-in quote can contain the same basket as a named customer's.
     // Require an explicit quantity so help and history requests stay separate.
     const basket = head[1].replace(/^(?:for|of|with|including|containing)\s+/i, '');
@@ -40,4 +46,25 @@ async function resolve(req, model, name) {
   return {customer_id:String(records[0]._id),customer_name:records[0].name};
 }
 
-module.exports = {parse, resolve};
+async function fromChat(req,question) {
+  const quote=parse(question);
+  if (quote || !req.body.conversation_id || req.body.cart_review) return quote;
+  // Only an explicit customer and a counted basket can complete this prompt.
+  // Reuse normal identity, pricing, review and approval handling.
+  const counted=/^\d+(?:\.\d{1,3})?(?:\s*[x×]\s+|\s+)\S/.test(question);
+  if (!counted && (!/^(?:customer )?.{1,200}? (?:with|for|including|containing) \d+(?:\.\d{1,3})?(?:\s*[x×]\s+|\s+)/i.test(question) ||
+      /^(?:create|make|prepare|draft|sell|buy|add|record|show|find|remove|delete|refund|cancel|do not|don't|no|not)\b/i.test(question))) return;
+  const previous=await require('./ask-posnic-platform.service').previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+  if (previous?.intent!=='quotation_customer_prompt' ||
+      previous.outlet_id!==String(req.tenantContext.branchId)) return;
+  if (counted && previous.customer_id && previous.customer_name) {
+    const items=parse('Quotation for '+question);
+    if (items?.lines_text && !items.name)
+      return {...items,name:previous.customer_name,expectedCustomer:previous.customer_id};
+    return;
+  }
+  const next=parse('Quotation for '+question);
+  if (next?.name) return next;
+}
+
+module.exports = {parse, resolve, fromChat};

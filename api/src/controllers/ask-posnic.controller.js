@@ -1318,7 +1318,7 @@ class AskPosnicController {
           data: await cashSales.propose(req, question, cashLines),
         });
       if (op) return res.json({ type: 'success', data: await catalog.propose(req, question, op) });
-      const namedQuote = require('../services/ai-assist-named-quote').parse(question);
+      const namedQuote = await require('../services/ai-assist-named-quote').fromChat(req,question);
       // A sort instruction such as "descending order" is not an online order.
       const recentLookup = assistant.recentRequest(question);
       const guided = !namedQuote && !recentLookup?.count && await workflows.answer(req, question, preferences);
@@ -1627,6 +1627,16 @@ class AskPosnicController {
           const handoff = await workflows.restaurantAnswer(req, question, preferences, true);
           return res.json({ type: 'success', data: handoff });
         }
+        if (namedQuote?.needsCustomer) {
+          const data = {
+            intent:'quotation_customer_prompt',
+            conversation_id:conversationId,
+            outlet_id:String(req.tenantContext.branchId),
+            answer:'Which customer and items should I quote? Enter the full customer name, quantities and item names or codes. For example, “Customer Mina Rao with 2 x Tea and 3 x Coffee”. You can review the total before saving.',
+          };
+          await platform.saveMessage(req, conversationId, 'assistant', data);
+          return res.json({type:'success',data});
+        }
         const sale =
           actionType === 'sale_draft' &&
           (saleLines ||
@@ -1646,6 +1656,19 @@ class AskPosnicController {
           try {
             const model = await dashboardController.ensureContext(req);
             const identity = namedQuote?.name && await require('../services/ai-assist-named-quote').resolve(req, model, namedQuote.name);
+            if (namedQuote?.expectedCustomer && namedQuote.expectedCustomer !== identity?.customer_id)
+              throw new Error('The customer changed. Review a new quotation.');
+            if (namedQuote?.needsItems) {
+              const data = {
+                ...identity,
+                intent:'quotation_customer_prompt',
+                conversation_id:conversationId,
+                outlet_id:String(req.tenantContext.branchId),
+                answer:'Which items should I quote for '+identity.customer_name+'? Include quantities and item names or codes, for example “2 x Tea and 3 x Coffee”.',
+              };
+              await platform.saveMessage(req, conversationId, 'assistant', data);
+              return res.json({type:'success',data});
+            }
             payload = await require('../services/ask-posnic-sale-draft.service').prepare(
               model, namedQuote || { lines_text: (sale[1] || '1') + ' x ' + sale[2] }
             );
