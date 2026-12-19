@@ -981,12 +981,13 @@ PosnicPro.dashboard.demoKindLabel = function (kind) {
     return kind;
 };
 PosnicPro.dashboard.loadDemoCard = function () {
-    /* Kept for a month, not for ever: somebody who meant to clear them and
-       was interrupted by a customer at the counter should be asked again. */
-    var quiet = PosnicPro.local.get('demo_card_kept');
-    if (quiet && (Date.now() - Number(quiet)) < 30 * 24 * 60 * 60 * 1000) { return; }
     PosnicPro.demoSamples.load(function (status) {
         if (!status || !status.on || !(Number(status.total) > 0)) {
+            $('#demo_data_card').hide();
+            PosnicPro.demoSamples.paint();
+            return;
+        }
+        if (!PosnicPro.demoSamples.showable()) {
             $('#demo_data_card').hide();
             PosnicPro.demoSamples.paint();
             return;
@@ -1008,9 +1009,7 @@ $(document).on('click', '#demo_card_remove', function () {
     PosnicPro.demoSamples.remove();
 });
 $(document).on('click', '#demo_card_keep', function () {
-    PosnicPro.local.set('demo_card_kept', String(Date.now()));
-    $('#demo_data_card').hide();
-    PosnicPro.demoSamples.paint();
+    PosnicPro.demoSamples.keep();
 });
 
 $(document).ready(function () {
