@@ -1011,3 +1011,69 @@ test('a stalled first load gets one refresh before pairing and none on later nav
   expect(reload).toHaveBeenCalledTimes(1);
   expect(inject).toHaveBeenCalledTimes(1);
 });
+
+test('standalone login displays the current QR only for its shop and hands navigation back to the SDK', async () => {
+  const key = service._clientKey('screen', 'qa');
+  const previous = Object.getOwnPropertyDescriptor(global, 'window');
+  const canvas = {
+    width: 228,
+    height: 228,
+    offsetWidth: 228,
+    offsetHeight: 228,
+    toDataURL: jest.fn(() => 'data:image/png;base64,first'),
+  };
+  const page = {
+    location: { origin: 'https://web.whatsapp.com', pathname: '/login/' },
+    document: { querySelectorAll: () => [canvas] },
+    require: () => null,
+  };
+  Object.defineProperty(global, 'window', { configurable: true, value: page });
+  const inject = jest.fn();
+  const client = {
+    inject,
+    pupPage: {
+      url: () => page.location.origin + page.location.pathname,
+      waitForFunction: async (predicate) => {
+        expect(predicate()).toBe(true);
+      },
+      evaluate: async (fn) => fn(),
+    },
+  };
+  try {
+    service.clients.set(key, client);
+    service.connectionStatus.set(key, 'initializing');
+    service._recoverNavigationDuringInjection(client, key);
+    await client.inject();
+    expect(inject).not.toHaveBeenCalled();
+    expect(service.getConnectionStatus('screen', 'qa')).toBe('qr_ready');
+    expect(await service.getQRCode('screen', 'other')).toBeNull();
+    expect(await service.getQRCode('screen', 'qa')).toBe('data:image/png;base64,first');
+    canvas.toDataURL.mockReturnValue('data:image/png;base64,second');
+    expect(await service.getQRCode('screen', 'qa')).toBe('data:image/png;base64,second');
+    canvas.offsetWidth = 0;
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    canvas.offsetWidth = 228;
+    page.location.origin = 'https://example.org';
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    page.location.origin = 'https://web.whatsapp.com';
+    let finish;
+    client.pupPage.evaluate = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const pending = service.getQRCode('screen', 'qa');
+    page.location.pathname = '/';
+    page.require = () => ({ Socket: {} });
+    const next = client.inject();
+    await next;
+    expect(inject).toHaveBeenCalledTimes(1);
+    expect(service.getConnectionStatus('screen', 'qa')).toBe('initializing');
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    finish('data:image/png;base64,late');
+    expect(await pending).toBeNull();
+  } finally {
+    service._safeCleanupClient(key);
+    if (previous) Object.defineProperty(global, 'window', previous);
+    else delete global.window;
+  }
+});

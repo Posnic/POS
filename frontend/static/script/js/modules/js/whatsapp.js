@@ -179,7 +179,8 @@ PosnicPro.whatsapp = {
                 
                 if (connected) {
                     this.onConnected();
-                } else if (status === 'authenticated') {
+                } else if (status === 'authenticated' || status === 'initializing') {
+                    $('#whatsapp_qr_code').empty();
                     this.lastQRCode = null;
                     $('#whatsapp_qr_container').hide();
                     $('#whatsapp_connect_btn').hide();
@@ -207,7 +208,13 @@ PosnicPro.whatsapp = {
 
         PosnicPro.get(params, (response) => {
             // Ignore a QR response that arrived after authentication/ready.
-            if (this.connected || this.currentStatus === 'authenticated') return;
+            if (this.connected || this.currentStatus !== 'qr_ready') return;
+            if (!response.data?.qr_code || (response.data.status && response.data.status !== 'qr_ready')) {
+                this.lastQRCode = null;
+                $('#whatsapp_qr_code').empty();
+                $('#whatsapp_qr_container').hide();
+                return;
+            }
             if (response.type === 'success' && response.data && response.data.qr_code) {
                 // Show QR container and hide buttons
                 $('#whatsapp_qr_container').show();
@@ -269,6 +276,10 @@ PosnicPro.whatsapp = {
         $('#whatsapp_status_error').remove();
         $('#whatsapp_status_badge').show();
         this.currentStatus = status;
+        if (status !== 'qr_ready') {
+            this.lastQRCode = null;
+            $('#whatsapp_qr_code img').remove();
+        }
         const badge = $('#whatsapp_status_badge');
         
         const statusMap = {
