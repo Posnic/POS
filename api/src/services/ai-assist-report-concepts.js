@@ -37,6 +37,7 @@ function metricAlternatives(question,keys) {
     if(has.group)offer('salesByTender');
     offer('total','salesByTender');
   }
+  if(has.product && /revenue|turnover|sales value|ingresos|chiffre d['’]affaires|umsatz|faturamento|வருவாய்|राजस्व/u.test(text))offer('productRevenue');
   if(has.high && has.product && has.sold)offer('items');
   if(has.earnings && (has.costs||has.gross)){
     if(has.gross)offer('grossProfit');

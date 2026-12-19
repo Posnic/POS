@@ -2,7 +2,7 @@
 
 const {createHash} = require('node:crypto');
 const {allowed} = require('./ai-assist-operator');
-const financial = ['product_margin','product_loss','product_profit'];
+const financial = ['product_margin','product_loss','product_revenue','product_profit'];
 const intents = ['top_items','slow_items','no_sale_items',...financial];
 
 const breakdowns = ['category_performance','payment_mix'];

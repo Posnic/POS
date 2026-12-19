@@ -47466,17 +47466,18 @@ async function breakdownFixture(kind){
 
 async function rankedFixture(kind){
   if(kind==='payments' || kind==='categories')return breakdownFixture(kind);
-  const margin=kind==='margin', best=kind==='best';
-  const question=margin?'Which products have the highest profit margins?':
+  const margin=kind==='margin', best=kind==='best', revenue=kind==='revenue';
+  const question=revenue?'Rank products by revenue today':margin?'Which products have the highest profit margins?':
     best?'What are my best-selling products?':'What are my worst-selling products?';
   const products=Array.from({length:margin?503:15},(_,i)=>({...scope,_id:new ObjectId(),name:'Product '+i,
     itemid:'SKU'+i,track_inventory:true,available_quantity:10,unit:'pack'}));
   await db.collection('items').insertMany(products);
   const items=products.slice(0,margin?503:14).map((p,i)=>({item_id:String(p._id),item_name:p.name,item_sku:p.itemid,
-    item_quantity:i+1,total_amount:1000,company_price_total:i+1,tax_amount:0}));
+    item_quantity:i+1,total_amount:revenue?1000+i:1000,company_price_total:i+1,tax_amount:0}));
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items};
   const {insertedId}=await db.collection('sales').insertOne(sale);
-  const expected=margin?products.map((p,i)=>['INR',p.name,i+1,1000,i+1,(999-i)/10]):
+  const expected=revenue?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000+i]).reverse():
+    margin?products.map((p,i)=>['INR',p.name,i+1,1000,i+1,(999-i)/10]):
     best?products.slice(0,14).map((p,i)=>[p.name,i+1]).reverse():
     [['Product 14',0,10,'pack'],...products.slice(0,14).map((p,i)=>[p.name,i+1,10,'pack'])];
   const change=()=>db.collection('sales').updateOne({_id:insertedId},{$set:margin?{'items.502.company_price_total':505}:
@@ -47490,7 +47491,7 @@ async function rankedFixture(kind){
   return {question,expected,change,verify};
 }
 
-for(const kind of ['best','worst','margin','payments','categories']){
+for(const kind of ['best','worst','margin','revenue','payments','categories']){
   test('ranking permissions follow the current operator across chat, history and CSV · '+kind,async()=>{
     const {question,expected}=await rankedFixture(kind);
     const users=db.collection('users');
@@ -47510,7 +47511,7 @@ for(const kind of ['best','worst','margin','payments','categories']){
     };
     await verify();
     const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[]};
-    for(const key of ['dashboard.financials','sales.read',...(['worst','margin'].includes(kind)?['item.read']:[])]){
+    for(const key of ['dashboard.financials','sales.read',...(['worst','margin','revenue'].includes(kind)?['item.read']:[])]){
       await grant(key,false);
       const restricted=await history();
       assert.equal(restricted.intent,'restricted',key+' history');
@@ -47677,7 +47678,7 @@ if(process.env.ASSIST_REPORT_REVOCATION)for(const width of [320,390,768,1440]){
 }
 
 test('ranked CSV checks scoped totals before and after changes',async()=>{
-  for(const kind of ['best','worst','margin','payments','categories']){
+  for(const kind of ['best','worst','margin','revenue','payments','categories']){
     const {question,expected,change}=await rankedFixture(kind);
     const report=await ask(question);
     assert.equal(report.ranking_export?.count,expected.length,JSON.stringify(report).slice(0,390));
@@ -47695,7 +47696,7 @@ test('ranked CSV checks scoped totals before and after changes',async()=>{
   }
 });
 
-if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin','payments','categories'])for(const width of [320,390,667,768])
+if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin','revenue','payments','categories'])for(const width of [320,390,667,768])
 test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const shop=require('../../src/utils/mobile-shop-id')(license);
@@ -47741,7 +47742,7 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   }
 });
 
-if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin','payments','categories'])for(const width of [320,390,768,1440])
+if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin','revenue','payments','categories'])for(const width of [320,390,768,1440])
 test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const dir=process.env.ASSIST_STOCK_WEB,base=path.join(dir,kind+'Web-'+width);
@@ -49852,4 +49853,52 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   const next=await post('ask',{conversation_id:pending.conversation_id,question:pending.suggestions[0]});
   assert.equal(next.intent,'no_sale_items',next.answer);
   assert.equal(next.period,'today');
+});
+test('product revenue separates units, profit, tax and currency with scoped exports',async()=>{
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  const line=(sku,qty,total,cost,tax=0)=>({item_id:sku,item_name:sku,item_quantity:qty,total_amount:total,company_price_total:cost,tax_amount:tax});
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    {...bill,items:[line('Volume',12,120,98,12),line('Margin',2,90,25,5),line('Premium',1,150,null,15)]},
+    {...bill,items:[line('Margin',1,50,20,5),line('Premium',1,22,undefined,2)]},
+    {...bill,currencyCode:'JPY',items:[line('Paper',4,500,100)]},
+    {...bill,branch_id:otherBranch,items:[line('Other',1,500,1)]},
+    {...bill,sale_process:'FullReturn',items:[line('Returned',1,500,1)]},
+    {...bill,training:true,items:[line('Demo',1,500,1)]},
+    {...bill,sale_process:'PartialReturn',items_total:45,tax:5,total_companyprice:10,items_return_total:55,sales_total:100,
+      items_return:[{returnArray:{itemsTotalAmount:55}}],items:[line('Kept',1,45,10,5)]},
+    {...bill,sale_process:'PartialReturn',items:[line('Stale',1,500,1)]},
+    {...bill,sale_extra_discount:25,items:[line('Unallocated',1,500,1)]},
+  ]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const question='Which item generated the highest sales revenue today?';
+  const result=await ask(question);
+  assert.equal(result.intent,'product_revenue',result.answer);
+  const inr=result.presentations.find(v=>v.title.includes('INR'));
+  assert.deepEqual(inr.columns,['Product','Units','Revenue before tax']);
+  assert.equal(inr.chartColumn,2);
+  assert.match(inr.note,/4 ranked products for today/);
+  assert.deepEqual(inr.rows,[['Premium',2,155],['Margin',3,130],['Volume',12,108],['Kept',1,40]]);
+  assert.match(inr.note,/2 products have incomplete/);
+  assert.deepEqual(result.presentations.find(v=>v.title.includes('JPY')).rows,[['Paper',4,500]]);
+  const {from,to}=result.scope;
+  const body={intent:result.intent,from,to,report_branch:String(branch),check:result.ranking_export.check};
+  const data=await post('reports/product-ranking',body);
+  assert.deepEqual(data.rows,[...inr.rows.map(row=>['INR',...row]),['JPY','Paper',4,500]]);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  await post('reports/product-ranking',body,{bearer:staffToken,status:403});
+  await post('reports/product-ranking',{...body,report_branch:String(otherBranch)},{status:403});
+  const prior=await post('ask',{question:'yesterday',conversation_id:result.conversation_id});
+  assert.equal(prior.intent,result.intent);
+  assert.equal(prior.period,'yesterday');
+  assert.ok(!prior.ranking_export);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  await sales.insertOne({...bill,items:[line('Volume',10,100,62)]});
+  await post('reports/product-ranking',body,{status:409});
+  for (const q of ['Rank products by revenue today','Yesterday, show items by sales value','Revenue by SKU this month'])
+    assert.equal((await ask(q)).intent,result.intent,q);
+  const {revenueRanking}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['top products by profit','top items by revenue today vs yesterday','revenue by category','products by revenue for Ana','show items by units sold'])
+    assert.equal(revenueRanking(q),false,q);
+  if(process.env.PRODUCT_REVENUE_PROOF)fs.writeFileSync(process.env.PRODUCT_REVENUE_PROOF,JSON.stringify({question,before,result,data,prior},null,2));
 });

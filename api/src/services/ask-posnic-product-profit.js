@@ -40,12 +40,13 @@ function reconciledReturn() {
 }
 
 async function productProfit(model, range, period, intent='product_profit', exportGroups) {
+  const revenueOnly=intent==='product_revenue';
   const opportunities=intent==='profit_opportunities';
   const gap={$subtract:['$cost',{$subtract:['$amount','$tax']}]};
   const below={$gt:[gap,0]};
   const margin = intent === 'product_margin';
   const losses = intent === 'product_loss';
-  const title = margin ? 'Product gross margin' : losses ? 'Products sold at a loss' : 'Product gross profit';
+  const title = revenueOnly ? 'Product revenue before tax' : margin ? 'Product gross margin' : losses ? 'Products sold at a loss' : 'Product gross profit';
   const branches = await model.getCollection('branches');
   const branch = await branches.findOne({_id:model.branchId,license:model.licenseId},
     {projection:{currency:1,currencyCode:1,currencyDigits:1,currency_code:1,currency_digits:1}});
@@ -65,17 +66,19 @@ async function productProfit(model, range, period, intent='product_profit', expo
       units:numeric({$ifNull:['$items.item_quantity','$items.quantity']}),
       amount:numeric({$ifNull:['$items.total_amount','$items.total']}),
       tax:numeric('$items.tax_amount'),
-      cost:numeric('$items.company_price_total'),
-      unitCost:numeric({$ifNull:['$items.company_price','$items.item_company_price']}),
+      ...(revenueOnly ? {} : {
+        cost:numeric('$items.company_price_total'),
+        unitCost:numeric({$ifNull:['$items.company_price','$items.item_company_price']}),
+      }),
     }},
     // Legacy lines can omit the extended cost. A present but unreadable
     // total is a data quality issue and must invalidate the product group.
-    {$set:{cost:{$cond:[{$eq:[{$type:'$items.company_price_total'},'missing']},
-      {$multiply:['$units','$unitCost']},'$cost']}}},
+    ...(revenueOnly ? [] : [{$set:{cost:{$cond:[{$eq:[{$type:'$items.company_price_total'},'missing']},
+      {$multiply:['$units','$unitCost']},'$cost']}}}]),
     {$set:{complete:{$and:[
       {$ne:[{$ifNull:['$product','']},'']},{$gt:['$units',0]},{$gte:['$amount','$tax']},
-      ...['$units','$amount','$cost'].map(field=>({$lte:[field,Number.MAX_VALUE]})),
-      {$gte:['$tax',0]},{$gt:['$cost',0]},'$allocated',
+      ...['$units','$amount'].map(field=>({$lte:[field,Number.MAX_VALUE]})),
+      {$gte:['$tax',0]},...(revenueOnly ? [] : [{$gt:['$cost',0]},{$lte:['$cost',Number.MAX_VALUE]}]),'$allocated',
       ...['sale_extra_discount','extra_discount','coupon_discount_value','loyalty_redeem_value'].map(field=>
         ({$eq:[numeric({$ifNull:['$'+field,0]}),0]})),
     ]}}},
@@ -86,9 +89,9 @@ async function productProfit(model, range, period, intent='product_profit', expo
         firstUnit:{$min:{$ifNull:['$items.item_unit','']}},lastUnit:{$max:{$ifNull:['$items.item_unit','']}},
       }:{}),
       digits:{$max:'$currencyDigits'},complete:{$min:'$complete'},units:{$sum:'$units'},
-      revenue:{$sum:{$subtract:['$amount','$tax']}},cost:{$sum:'$cost'}}},
-    {$set:{gross:{$subtract:['$revenue','$cost']}}},
-    {$set:{metric:margin ? {$cond:[
+      revenue:{$sum:{$subtract:['$amount','$tax']}},...(revenueOnly ? {} : {cost:{$sum:'$cost'}})}},
+    ...(revenueOnly ? [] : [{$set:{gross:{$subtract:['$revenue','$cost']}}}]),
+    {$set:{metric:revenueOnly ? '$revenue' : margin ? {$cond:[
       {$gt:['$revenue',0]},{$multiply:[100,{$divide:['$gross','$revenue']}]},null,
     ]} : '$gross'}},
     {$sort:{'_id.code':1,...(opportunities?{gap:-1,metric:-1}:{metric:losses ? 1 : -1}),label:1,'_id.id':1}},
@@ -101,14 +104,14 @@ async function productProfit(model, range, period, intent='product_profit', expo
     currencies.set(code,group);
     const digits = policy({currencyCode:code,currencyDigits:row.digits ?? (code===outlet.currencyCode ? outlet.currencyDigits : undefined)}).currencyDigits;
     group.digits=Math.max(group.digits,digits);
-    if (!row.complete || ![row.units,row.revenue,row.cost,row.metric].every(value=>Number.isFinite(Number(value)))) {group.incomplete++;continue;}
+    if (!row.complete || ![row.units,row.revenue,row.metric,...(revenueOnly ? [] : [row.cost])].every(value=>Number.isFinite(Number(value)))) {group.incomplete++;continue;}
     if (margin && row.metric===null) {group.zeroRevenue++;continue;}
     if (losses && Number(row.gross)>=0) continue;
     group.count++;
     if (exportGroups || group.rows.length<500) {
       const label=row.label || row._id.id;
       const sku=row.sku===row.firstSku ? String(row.sku??'').trim() : '';
-      group.rows.push([label,Number(row.units),Number(row.revenue),Number(row.cost),Number(row.metric),sku]);
+      group.rows.push([label,Number(row.units),Number(row.revenue),revenueOnly ? null : Number(row.cost),Number(row.metric),sku]);
     }
   }
   const presentations=[], summaries=[];
@@ -116,26 +119,30 @@ async function productProfit(model, range, period, intent='product_profit', expo
     const names=new Map();
     for(const [name] of group.rows) names.set(name,(names.get(name)||0)+1);
     const ranked=group.rows.map(([name,units,revenue,cost,metric,sku])=>[
-      names.get(name)>1 && sku && sku!==name ? name+' · '+sku : name,units,Number(revenue.toFixed(group.digits)),Number(cost.toFixed(group.digits)),
-      Number(metric.toFixed(margin ? 2 : group.digits)),
+      names.get(name)>1 && sku && sku!==name ? name+' · '+sku : name,units,Number(revenue.toFixed(group.digits)),
+      ...(revenueOnly ? [] : [Number(cost.toFixed(group.digits)),Number(metric.toFixed(margin ? 2 : group.digits))]),
     ]);
     if(exportGroups)exportGroups.push({currency:currency || 'Outlet currency',ranked,incomplete:group.incomplete,zeroRevenue:group.zeroRevenue});
     const rows=ranked.slice(0,500);
     const coverage=group.incomplete ? group.incomplete+(group.incomplete===1 ? ' product has' : ' products have')+' incomplete or unallocated receipt data and cannot be ranked.' : '';
+    const coverageLabel=rows.length<group.count ? 'Top '+rows.length+' of '+group.count+' products'
+      : group.count+(group.count===1?' ranked product':' ranked products');
     presentations.push({version:1,title:title+' · '+(currency || 'Outlet currency'),
-      columns:['Product','Units','Revenue before tax','Recorded cost',margin ? 'Gross margin (%)' : 'Gross profit'],rows,currencyDigits:group.digits,
-      ...(rows.length>10 ? {paginate:true,layout:'visitHistory'} : {chartColumn:4}),
+      columns:['Product','Units','Revenue before tax',...(revenueOnly ? [] : ['Recorded cost',margin ? 'Gross margin (%)' : 'Gross profit'])],rows,currencyDigits:group.digits,
+      ...(rows.length>10 ? {paginate:true,layout:'visitHistory'} : {chartColumn:revenueOnly ? 2 : 4}),
       ...(margin ? {percentageColumn:4} : {}),
-      note:['Showing '+rows.length+' of '+group.count+' ranked products for '+period.replace(/_/g,' ')+'.',coverage,
+      note:[coverageLabel+' for '+period.replace(/_/g,' ')+'.',coverage,
         group.zeroRevenue ? group.zeroRevenue+' excluded for zero revenue.' : '',
         'Revenue excludes tax and includes line discounts.',
-        group.incomplete ? 'Check missing costs or tax, unreconciled refunds and bill-level discounts.' : ''].filter(Boolean).join(' ')});
+        group.incomplete ? 'Check missing '+(revenueOnly?'line amounts':'costs')+' or tax, unreconciled refunds and bill-level discounts.' : ''].filter(Boolean).join(' ')});
     const label=currency || 'Outlet currency';
     if (losses) {
       summaries.push(group.count ? label+' - '+group.count+(group.count===1?' product had':' products had')+' a verified gross loss.'
         : 'No verified product losses in '+label+'.');
     } else if (!rows.length) {
       summaries.push('No products had sufficient records for a '+label+' ranking.');
+    } else if (revenueOnly) {
+      summaries.push(rows[0][0]+' had the highest verified revenue before tax at '+[currency,rows[0][2].toFixed(group.digits)].filter(Boolean).join(' ')+'.');
     } else if (margin) {
       summaries.push(rows[0][0]+' had the highest verified gross margin at '+rows[0][4].toFixed(2)+'% ('+label+').');
     } else {

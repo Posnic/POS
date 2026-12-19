@@ -7,6 +7,7 @@ const vocabulary = {
   stockValuation: 'valuation worth investment value capital tied up कीमत மதிப்பு',
   bill: 'largest highest biggest maximum single ticket sale receipt checkout transaction amount bada सबसे बड़ा பெரிய உயர்ந்த தொகையில் செக் அவுட்',
   peak: 'best strongest highest biggest busiest sales date day record din दिन நாள்',
+  productRevenue: 'top products items by sales value revenue turnover highest ingresos umsatz faturamento chiffre affaires வருவாய் राजस्व',
   items: 'top products items highest most units sold quantities volume popular fastest sellers movers bestsellers बिक्री அதிகமாக பொருட்கள்',
   inboundDeliveries: 'incoming inventory stock received arrivals delivered goods inward suppliers received receipt goods माल प्राप्त வரவு பெறப்பட்ட சப்ளையர்களிடமிருந்து',
   supplierBalances: 'suppliers vendors payables outstanding owe owed balances pending unpaid bills invoices வெந்தர்களுக்கு விற்பனையாளர்களுக்கு சப்ளையர்களுக்கு செலுத்த பாக்கித்',

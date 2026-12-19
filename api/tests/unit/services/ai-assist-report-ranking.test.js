@@ -59,6 +59,9 @@ describe('contrast related business measures during discovery',()=>{
  const {reportGates}=require('../../../src/services/ai-assist-report-capabilities');
  const all=availableReports(Object.fromEntries(Object.values(reportGates).flat().map(k=>[k,true])));
  test.each([
+   ['Which SKU brought in the most revenue?', ['productRevenue']],
+   ['Quels produits génèrent le plus de chiffre d’affaires ?', ['productRevenue']],
+   ['Welcher Artikel hat den höchsten Umsatz?', ['productRevenue']],
    ['Welche Waren auf Lager haben sich diesen Monat überhaupt nicht verkauft?', ['unsold','slow','zeroStock']],
    ['कौन से आइटम स्टॉक में हैं पर नहीं बिके?', ['unsold','slow']],
    ['இன்று விற்காத பொருட்கள் எவை?', ['unsold','slow']],

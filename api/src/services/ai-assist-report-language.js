@@ -179,6 +179,18 @@ function combinedSales(question) {
 // products without sales require different data and permissions.
 // Require a product as the subject and units as the ranking measure.
 // A maximum receipt amount and a ranking by revenue use different reports.
+function revenueRanking(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[?!.]+$/,'');
+  const period=/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g;
+  if ((text.match(period)||[]).length>1) return false;
+  const subject=text.replace(/^(?:today|yesterday|(?:this|last) (?:week|month|year)),? /,'')
+    .replace(/ (?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year))$/,'');
+  const measure='(?:revenue|sales revenue|sales value|turnover|sales amount)(?: before tax)?';
+  const products='(?:items?|products?|skus?)';
+  return new RegExp('^(?:(?:which|what) '+products+' (?:generat(?:e|es|ed)|brought in|made|had|has|earned|contributed) (?:the )?(?:most|highest|largest) '+measure+
+    '|(?:show(?: me)? |list |rank |sort )?(?:the )?(?:top |leading )?'+products+' by '+measure+
+    '|(?:show(?: me)? |list )?'+measure+' by '+products+')$').test(subject);
+}
 function unitsLeader(question) {
   const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
@@ -199,4 +211,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

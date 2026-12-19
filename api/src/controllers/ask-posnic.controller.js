@@ -2199,7 +2199,7 @@ class AskPosnicController {
       }
       if (intent === 'comparison' && period === 'today') range.end_date = new Date();
       if (['tax_payable','business_performance', 'daily_discounts', 'daily_refunds', 'daily_sales', 'hourly_sales', 'busy_hours', 'weekday_sales', 'commerce_review', 'top_items', 'slow_items', 'no_sale_items',
-        'customer_segments', 'customer_average', 'category_performance', 'product_profit', 'product_loss', 'product_margin', opportunities.intent, ...earnings.intents, ...employeeReportIntents].includes(intent) && require('../services/ai-assist-largest-bill').hasExplicitWindow(question)) {
+        'customer_segments', 'customer_average', 'category_performance', 'product_revenue','product_profit', 'product_loss', 'product_margin', opportunities.intent, ...earnings.intents, ...employeeReportIntents].includes(intent) && require('../services/ai-assist-largest-bill').hasExplicitWindow(question)) {
         const outlet = question.includes('/') ? await (await model.getCollection('branches')).findOne(
           {_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{client_dateformat:1}}
         ) : null;
@@ -2429,7 +2429,7 @@ class AskPosnicController {
             parts.push(part);
             continue;
           }
-          if (['product_profit','product_margin','product_loss',opportunities.intent].includes(component)) {
+          if (['product_revenue','product_profit','product_margin','product_loss',opportunities.intent].includes(component)) {
             parts.push(await require('../services/ask-posnic-product-profit').productProfit(model, filtered, period, component));
             continue;
           }
@@ -2878,12 +2878,12 @@ class AskPosnicController {
             'sales_forecast','business_performance','commerce_review'].includes(intent)) ||
             message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&
           (intent!==opportunities.intent || (opportunities.allowed(req.user) && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
-          (!['product_profit','product_margin','product_loss'].includes(intent) ||
+          (!['product_revenue','product_profit','product_margin','product_loss'].includes(intent) ||
             message.payload.scope?.branch_id === String(req.tenantContext.branchId)) &&
           (!sessionRestricted || intent!=='sales_forecast') &&
           (!sessionRestricted || !(scopedCommerceHistory.has(intent) || ['business_performance','commerce_review',
             'sales','weekly_sales','monthly_sales','sales_forecast','daily_discounts','daily_refunds',
-            'comparison', ...earnings.intents, 'product_profit', 'product_loss', 'product_margin'].includes(intent)) ||
+            'comparison', ...earnings.intents, 'product_revenue','product_profit', 'product_loss', 'product_margin'].includes(intent)) ||
             (coversSavedPeriod(message.payload.scope, 'from', 'to') &&
               (intent !== 'comparison' || coversSavedPeriod(message.payload.scope, 'previous_from', 'previous_to')))) &&
           (req.assistAccess?.cloud !== false || help) &&

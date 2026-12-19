@@ -308,6 +308,7 @@ function receiptCountRequest(question) {
 
 function intentFrom(question) {
   if (reportLanguage.tradingWindow(question)) return 'unknown';
+  if (reportLanguage.revenueRanking(question)) return 'product_revenue';
   if (reportLanguage.unitsLeader(question)) return 'top_items';
   const inventory=reportLanguage.inventoryIntent(question);
   if (inventory) return inventory;
@@ -473,7 +474,9 @@ function intentFrom(question) {
     /\b(?:sales?|revenue|takings)\b/.test(text)
   )
     return 'peak_sales_hour';
-  // A product ranking measures units. A maximum bill measures money.
+  // A qualified product value request cannot safely fall back to a single bill.
+  if (product && /\b(?:highest|greatest|largest|biggest|most|top|maximum)\b/.test(text) &&
+      /\b(?:revenue|turnover|sales (?:amount|value))\b/.test(text)) return 'unknown';
   if (/\b(?:products?|items?|skus?)\b/.test(text) &&
       /\b(?:highest|greatest|largest|maximum|biggest) (?:number of (?:sales|unit sales|units|pieces)|sales (?:volume|quantity)|quantity sold|unit sales)\b/.test(text) &&
       !/\b(?:amount|value|price|profit|revenue|turnover|bills?|transactions?|receipts?|by|for|branch|outlet|category|employee|cashier|excluding|except|only|purchase|returns?)\b/.test(text))

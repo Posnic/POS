@@ -2061,7 +2061,7 @@ $(function () {
         const employeeTable=['employee_performance','employee_ranking'].includes(intent);
         if(!reportShape(view,report,paginate))return;
         const adjustmentReview=intent==='stock_movements' && report?.stock_direction==='outliers' && view?.layout==='visitHistory';
-        const productEarnings = ['product_profit','product_margin','product_loss'].includes(intent);
+        const productEarnings = ['product_revenue','product_profit','product_margin','product_loss'].includes(intent);
         const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
             (view.layout==='profitReconciliation' && column>0)||
             (productEarnings && column>=2 && column!==view.percentageColumn))&&

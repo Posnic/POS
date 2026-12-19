@@ -79,6 +79,7 @@ const reportCapabilities = {
   profitOpportunities:{intent:'profit_opportunities',permission:'opportunitiesAllowed',
     description:'Find ways to earn more at the same spending level. Rank historical below-cost sales and highlight profitable products without making changes.'},
   productLoss: { intent:'product_loss', description:'Which products sold at an aggregate gross loss over the sales period, by currency. Uses posted receipts, excluding incomplete allocations.' },
+  productRevenue: { intent:'product_revenue', description:'Rank products by sales value or revenue before tax, highest first per currency. Uses recorded line discounts and remaining quantities after returns. Distinct from units sold, profit and largest bill.' },
   productProfit: { intent:'product_profit', description:'Rank products by gross profit from recorded sale revenue before tax less recorded cost, within each currency. Excludes unallocated and incomplete product records.' },
   grossProfit: {calendarActivity:true, intent:'gross_profit',description:'Gross earnings, what remains after goods costs but before operating expenses or overheads. Deduct cost of goods from sales excluding tax, split by currency.'},
   businessHealth:{intent:'business_health',permission:'businessHealthAllowed',

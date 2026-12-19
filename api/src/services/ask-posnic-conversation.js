@@ -28,7 +28,7 @@ const REPORTS = new Set([
   'slow_items',
   'no_sale_items',
   'category_performance',
-  'product_profit',
+  'product_revenue','product_profit',
   'profit_opportunities',
   'product_loss',
   'product_margin',
