@@ -528,6 +528,7 @@ test('KeyTips reflect personal keys, stay scoped to tender and dismiss without t
     $('#infobar-settings-sidebar-tender-details').addClass('sidebarview');
     press('F1');
     assert.deepEqual(badges(),['Alt+1']);
+    assert.equal(d.querySelector('#posnic-keytips kbd').style.top,'136px');
     press('F1');
     assert.deepEqual(badges(),[]);
     $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');

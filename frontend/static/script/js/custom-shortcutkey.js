@@ -653,6 +653,7 @@ $(document).ready(function () {
             const middle = r.width > 135 ? r.right - w/2 - 10 : x;
             const anchor = Math.max(3,Math.min(innerWidth-w-3,middle-w/2));
             const slots = [[anchor,r.top-h+4],[anchor,r.bottom-4]];
+            if (el.matches('#payment_id .btn-payment-method, #payment_id label.btn-payment-mode')) slots.reverse();
             if (el.matches('#click_sales_description,#click_payment_description,#sale_add_discount,#sale_add_charge')) {
                 const next = document.elementFromPoint?.(r.right + w, y);
                 if (!next?.closest('button,a,input,label')) slots.unshift([r.right+5,y-h/2]);
