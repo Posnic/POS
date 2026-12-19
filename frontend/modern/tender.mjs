@@ -41,9 +41,9 @@ export function allocateTender(rows, due, amounts, scale) {
     return {cash,allocation:Object.fromEntries(entries)};
 }
 
-export function splitEditor(root,{on,amounts,scale,money,refresh}) {
-    const toggle=root.querySelector('#split-toggle');
-    const panel=root.querySelector('#split-panel');
+export function splitEditor(root,{on,amounts,scale,money,refresh,prefix='split'}) {
+    const toggle=root.querySelector('#'+prefix+'-toggle');
+    const panel=root.querySelector('#'+prefix+'-panel');
     const note=panel.querySelector('small');
     const fields=panel.querySelector('div');
     const inputs=new Map();
@@ -66,7 +66,7 @@ export function splitEditor(root,{on,amounts,scale,money,refresh}) {
                 input.inputMode='decimal';
                 input.autocomplete='off';
                 input.placeholder=amounts.format(0);
-                input.setAttribute('aria-describedby','split-note');
+                input.setAttribute('aria-describedby',note.id);
                 label.append(method,input);
                 fields.append(label);
                 inputs.set(method,input);

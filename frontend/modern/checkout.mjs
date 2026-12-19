@@ -113,8 +113,10 @@ export function checkout(client, session) {
                 verifyScope();
                 return review;
             },
-            settleBalance(review,key){
-                return commit({settle_balance:review.id,sale_number:review.number,revision:review.revision,
+            settleBalance(review,key,allocation){
+                return commit({settle_balance:review.id,sale_number:review.number,
+                    revision:allocation ? review.manualRevision : review.revision,
+                    ...(allocation ? {multi_payment:allocation} : {}),
                     sales_total:review.due,idempotencyKey:key},[]);
             }
         } : {}),

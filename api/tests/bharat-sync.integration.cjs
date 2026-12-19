@@ -450,18 +450,32 @@ test(
       assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
       assert.equal(await foreign.collection('customers').countDocuments({ _id: buyer }), 0);
       assert.equal(await b.collection('transaction').countDocuments(), 0);
+      // Original 12 cash plus a final 9.75 cash and 18.25 card. Only the
+      // combined sale crosses tills. Never re-run the collection on receipt.
+      const payments = { Cash: 21.75, Card: 18.25 };
       await a.collection('sales').updateOne({ _id: creditBill }, { $set: {
+        multi_payment: payments, payment_mode: 'Cash, Card', balance_collection_id: 'fixture-collection',
         payment_status: 'Paid', payment_pending: 0, partial_balance: 40, updated_date: new Date(Date.now()+2000),
       } });
       await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 0 } });
       await pushCollection(a, sa, cfg('a'), 'sales');
       assert.deepEqual(await balance('till_b'), [28, false, 28], 'offline snapshot');
+      assert.deepEqual((await b.collection('sales').findOne({ _id: creditBill })).multi_payment, { Cash: 12 });
       await pullCollection(b, sb, cfg('b'), 'sales');
       await sb.setPullSince('sales', null);
       await pullCollection(b, sb, cfg('b'), 'sales');
       for (const name of ['till_a','cloud','till_b'])
         assert.deepEqual(await balance(name), [0, true, 0]);
       assert.equal(await b.collection('transaction').countDocuments(), 0);
+      for (const db of [a,cloud,b]) {
+        const bills = await db.collection('sales').find({ _id: creditBill }).toArray();
+        assert.equal(bills.length, 1);
+        assert.deepEqual(bills[0].multi_payment, payments);
+        assert.equal(bills[0].balance_collection_id, 'fixture-collection');
+      }
+      await pullCollection(foreign, sf, cfg('foreign'), 'sales');
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
+      console.log('PASS split collection totals and receipt identity, one bill, foreign branch excluded');
       console.log('PASS credit visibility, limit, offline snapshot, settlement and replay');
 
       // A cloud-issued credit sale has no local debit on either receiver.

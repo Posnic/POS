@@ -122,3 +122,36 @@ test('a lost ledger write race retains the saved receipt and flags manual review
   }
   expect(save).toHaveBeenCalledTimes(1);
 });
+
+test('manual collection requires an eligible reviewed method and the exact balance', async () => {
+  const { scope, review, settle, save } = fixture();
+  expect((await review()).body.manualRevision).toBeUndefined();
+  scope.manualMethods = ['Card'];
+  const { revision, manualRevision, manualMethods } = (await review()).body;
+  expect(manualMethods).toEqual(['Card']);
+  expect(manualRevision).not.toBe(revision);
+  const payment = { revision: manualRevision, multi_payment: { Cash: 9.75, Card: 18.25 } };
+  for (const invalid of [
+    { ...payment, revision }, { revision: manualRevision },
+    ...[null, {}, [], { Cash: 28 }, { Card: 27.99 }, { Card: 28.01 }, { Card: 28.001 },
+      { Card: '28' }, { Card: 30, Cash: -2 }, { Wallet: 28 }, { Card: 8, Other: 20 }]
+      .map(multi_payment => ({ revision: manualRevision, multi_payment })),
+  ]) {
+    expect((await settle(invalid)).body.data).toMatchObject({ submission_outcome: 'not_saved', request_id: 'attempt' });
+  }
+  scope.manualMethods = [];
+  expect((await settle(payment)).status).toBe(409);
+  expect(save).not.toHaveBeenCalled();
+  scope.manualMethods = ['Card'];
+  expect((await settle(payment)).status).toBe(200);
+  expect(save.mock.calls[0][0]).toMatchObject({
+    multi_payment: payment.multi_payment, payment_mode: 'Cash, Card', collect_balance: 28, partial_balance: 28,
+  });
+  // Recover a committed request before rechecking availability. The amount alone
+  // cannot identify a receipt when another allocation would move drawer cash.
+  scope.manualMethods = [];
+  expect((await settle(payment)).status).toBe(200);
+  expect((await settle({ ...payment, multi_payment: { Card: 28 } })).status).toBe(409);
+  expect((await settle({ revision })).status).toBe(409);
+  expect(save).toHaveBeenCalledTimes(1);
+});

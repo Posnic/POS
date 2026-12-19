@@ -25,7 +25,7 @@ exports.seed=async(db,mode)=>{
         await db.collection('branches').updateOne({_id:customer.branch_id},
             {$set:{print_width:'80',thermal_body_print:template}});
     }
-    if(mode==='--wallet-split'){
+    if(mode==='--wallet-split' || mode.startsWith('--wallet-debt-balance-split')){
         await db.collection('branches').updateOne({_id:customer.branch_id},{$set:{enable_multi_payment:true}});
         await db.collection('payment_method').insertOne({
             license:customer.license,branch_id:customer.branch_id,payment_field:'Card',payment_value:'Card',enabled:true
@@ -447,7 +447,19 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await activate('#take-payment');
         const interruption=mode.endsWith('interrupt') || mode.endsWith('conflict');
         const drawer=interruption && await db.collection('cashregister').findOne({});
+        const mixed=mode.startsWith('--wallet-debt-balance-split');
+        const card=mode.endsWith('card')?28:18.25;
         const receipt=String(sale.sales_id);
+        if(mixed){
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#balance [role=alert]').textContent.includes('Lookup unavailable'));
+            assert.ok(await page.$eval('#balance footer button',el=>!el.disabled));
+            assert.equal(await page.$eval('#balance-action',el=>el.textContent),'Find receipt');
+            await capture('unavailable');
+            await key('Escape');
+            await page.waitForSelector('#balance:not([open])');
+            await activate('#take-payment');
+        }
         assert.equal(await page.$eval('#bill-number',el=>el.value),receipt);
         await page.$eval('#bill-number',el=>el.select());
         await page.keyboard.type('missing');
@@ -465,11 +477,36 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(await page.$eval('#balance dd:last-child',el=>el.textContent),'₹'+due+'.00');
         assert.ok(await page.$eval('#balance',el=>el.scrollWidth<=el.clientWidth+1));
         await capture('bill');
+        if(mixed){
+            await activate('#balance-split-toggle');
+            const field='#balance-split-panel input';
+            await page.waitForSelector(field,{visible:true});
+            assert.ok(await page.$eval('#balance-action',el=>el.disabled));
+            await page.keyboard.type('28.01');
+            assert.ok(await page.$eval('#balance-action',el=>el.disabled));
+            assert.match(await page.$eval('#balance-split-note',el=>el.textContent),/0[.]01/);
+            await capture('over');
+            await page.$eval(field,el=>el.select());
+            await page.keyboard.type(String(card));
+            assert.ok(await page.$eval('#balance-action',el=>!el.disabled));
+            assert.equal(await page.$eval('#balance-split-panel strong',el=>el.textContent),'Cash due · ₹'+(28-card).toFixed(2));
+            assert.equal((await db.collection('sales').findOne()).payment_pending,28);
+            await capture('allocation');
+            if(mode.endsWith('disabled'))await db.collection('payment_method').updateOne({payment_field:'Card'},{$set:{enabled:false}});
+        }else assert.ok(await page.$eval('#balance-split-toggle',el=>el.hidden));
         if(mode.endsWith('touch'))await checkBalanceThemes(page,capture,key);
         if(mode.endsWith('stale'))await db.collection('sales').updateOne({_id:sale._id},{$set:{remarks:'Edited elsewhere'}});
         await activate('#balance-action');
         await page.waitForFunction(()=>!document.querySelector('#balance').open || document.querySelector('#balance [role=alert]').textContent);
         console.log('Payment',await page.$eval(alert,el=>el.textContent));
+        if(mode.endsWith('disabled')){
+            assert.match(await page.$eval(alert,el=>el.textContent),/methods changed/);
+            assert.equal((await db.collection('sales').findOne()).payment_pending,28);
+            assert.equal((await db.collection('transaction').findOne({_id:entries[0]._id})).pending,28);
+            await capture('disabled');
+            console.log('PASS disabled Card refused, original bill and ledger unchanged');
+            return;
+        }
         if(mode.endsWith('stale')){
             assert.match(await page.$eval(alert,el=>el.textContent),/changed/);
             assert.equal((await db.collection('sales').findOne()).payment_pending,due);
@@ -493,6 +530,11 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.equal(await page.$eval('#balance-action',el=>el.textContent),'Check same payment');
             await key('Escape');
             assert.ok(await page.$eval('#balance',el=>el.open));
+            if(mixed){
+                assert.ok(await page.$eval('#balance-split-panel input',el=>el.disabled));
+                assert.ok(await page.$eval('#balance-split-toggle',el=>el.disabled));
+                await db.collection('payment_method').updateOne({payment_field:'Card'},{$set:{enabled:false}});
+            }
             await capture('check');
             if(mode.endsWith('reload')){
                 await page.reload();
@@ -512,7 +554,14 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(after.payment_pending,0);
         assert.equal(after.partial_balance,40);
         assert.equal(after.payment_status,'Paid');
-        assert.equal(after.multi_payment.Cash,40);
+        const expected=mixed?{Cash:40-card,Card:card}:{Cash:40};
+        assert.deepEqual(after.multi_payment,expected);
+        if(mixed){
+            const shift=await db.collection('cashregister').findOne({});
+            assert.equal(shift.register_sales.length,1);
+            assert.deepEqual(shift.register_sales[0].multi_payment,expected);
+            console.log('PASS sale and original drawer methods',JSON.stringify(expected));
+        }
         assert.ok(after.balance_collection_id);
         if(interruption){
             const alert=await page.$eval('[role=status]',el=>el.textContent);
@@ -528,7 +577,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 return;
             }
             assert.equal(ledger.pending,0);
-            assert.equal(drawerAfter.register_sales[0].multi_payment.Cash,40);
+            assert.deepEqual(drawerAfter.register_sales[0].multi_payment,expected);
             assert.doesNotMatch(alert,/Check the ledger/);
         }
         if(mode.endsWith('save')){
@@ -683,7 +732,7 @@ async function checkBalanceThemes(page,capture,key){
         for(const selector of ['#balance h3','#balance li','#balance dd:last-child','#balance-action','#balance footer button'])
             assert.ok(await contrast(page,selector)>=4.5,preset+' '+selector);
         assert.ok(await page.$eval('#balance',dialog=>dialog.scrollWidth<=dialog.clientWidth+1 &&
-            [...dialog.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1)),preset);
+            [...dialog.querySelectorAll('button:not([hidden])')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1)),preset);
         if(preset==='custom')assert.ok(await page.evaluate(()=>{
             const receipt=document.querySelector('#balance h3 bdi');
             const quantity=document.querySelector('#balance li bdi');
@@ -694,6 +743,13 @@ async function checkBalanceThemes(page,capture,key){
     }
     await key('F1');
     await page.waitForSelector('#balance .sale-keytip');
+    assert.ok(await page.$eval('#balance .sale-keytip',el=>{
+        const tip=el.getBoundingClientRect();
+        const back=document.querySelector('#cancel-balance').getBoundingClientRect();
+        return el.textContent==='Esc' && tip.left>=back.left-1 && tip.right<=back.right+1 &&
+            Math.abs((tip.top+tip.bottom)/2-back.top)<=1;
+    }),'Escape hint belongs to Back, including when the payment switch is hidden');
+    await capture('back-tip');
     await key('Escape');
     assert.ok(await page.$eval('#balance',el=>el.open));
     console.log('PASS balance 320px, contrast, touch targets and KeyTips',presets.length,'presets plus custom RTL');

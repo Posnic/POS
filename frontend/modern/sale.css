@@ -556,4 +556,14 @@
 .modern-sale #balance input { display: block; width: 100%; margin-block: 6px; }
 .modern-sale #balance ul { list-style: none; padding: 0; max-height: 25dvh; overflow: auto; }
 .modern-sale #balance li { border-block-end: var(--edge); padding-block: 8px; }
-.modern-sale #balance footer .primary { flex-basis: 12em; }
+.modern-sale #balance footer .primary { flex: 1 1 11em; }
+.modern-sale #balance-split-toggle { width: 100%; }
+.modern-sale #balance-split-panel { margin-top: 12px; }
+.modern-sale #balance-split-panel strong:not([hidden]) { display: block; margin-top: 8px; text-align: end; }
+.modern-sale #balance [role=alert]:empty { margin-block: 12px 0; }
+@media (max-width: 480px) {
+    .modern-sale #balance { padding: 16px; }
+    .modern-sale #balance :is(ul,h3,dl) { margin-block: 8px; }
+    .modern-sale #balance dl { gap: 5px; }
+    .modern-sale #balance footer { gap: 8px; }
+}

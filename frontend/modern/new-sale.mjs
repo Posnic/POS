@@ -527,8 +527,11 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         mode(false);
     }
     const recoverShift=registerRecovery(root,{on,resumeRegister,registerName,signal:life.signal});
+    const precision=digits ?? new Intl.NumberFormat(locale,{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+    const scaleMoney=10**precision;
+    const amounts=tenderAmounts(locale,precision);
     const balance=reviewBalance && mountBalance(root,{
-        on,reviewBalance,settleBalance,money,locale,
+        on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         saved:message=>{
             status.textContent=get('#receipt-status').textContent=message;
@@ -747,9 +750,6 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
     on(get('#about-design'), 'click', () => get('#design-story').showModal());
     const walletButton=get('#use-wallet');
     const later=get('#pay-later'), creditPanel=get('#credit-review'), received=get('#credit-cash');
-    const precision=digits ?? new Intl.NumberFormat(locale,{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
-    const scaleMoney=10**precision;
-    const amounts=tenderAmounts(locale,precision);
     const given=get('#cash-given'), changePanel=get('#change-panel'), feedback=get('#change-result');
     const split=splitEditor(root,{on,amounts,scale:scaleMoney,money,refresh:()=>{
         if(quote && !pending && !uncertain) showTender(!!quote.wallet);

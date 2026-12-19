@@ -23,6 +23,7 @@ function supported(sale) {
 async function reviewOrSettle(db, scope, input, settle, processSale) {
   const key = input?.idempotencyKey;
   const number = input?.sale_number;
+  const manual = settle && input?.multi_payment !== undefined;
   const fail = (status, message, definite = false) => ({ status, body: {
     type: 'error', message,
     ...(settle && definite ? { data: { submission_outcome: 'not_saved', request_id: key } } : {}),
@@ -43,7 +44,8 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const sale = matches[0];
   const id = String(sale._id);
   const receipt = settle && fingerprint({ actor: String(scope.userId), request: key, sale: id,
-    register: input.register_id || '', revision: input.revision, amount: input.sales_total });
+    register: input.register_id || '', revision: input.revision, amount: input.sales_total,
+    ...(manual ? { payments: input.multi_payment } : {}) });
   const success = (review = false) => ({ status: 200, body: {
     type: 'success', message: review ? 'Payment saved. Check the ledger and register before continuing.' : 'Balance paid.',
     data: { _id: id, ...(review ? { collection_review_required: true } : {}) },
@@ -51,7 +53,8 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // Only the original request can confirm an interrupted collection.
   const recover = async bill => {
     try {
-      return success(!await projection.recover(db, scope, bill, input));
+      const original = manual ? { ...input, revision: input.revision.slice('manual:'.length) } : input;
+      return success(!await projection.recover(db, scope, bill, original));
     } catch {
       // The bill is paid even if reconciliation is unavailable.
       return success(true);
@@ -67,20 +70,32 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     return fail(409, 'This bill is already paid. Do not collect again.', true);
   if (!supported(sale)) return fail(409, 'Review this bill in Classic before taking payment.', true);
   const due = sale.payment_pending;
+  // Check availability only after recognizing a committed retry. A method
+  // disabled since the first attempt must not prevent receipt recovery.
+  const methods = scope.manualMethods || [];
+  const payments = manual ? input.multi_payment : { Cash: due };
+  const names = Object.keys(payments || {});
+  if (manual && (!names.some(name => methods.includes(name)) ||
+      names.some(name => name !== 'Cash' && !methods.includes(name))))
+    return fail(409, 'Payment methods changed. Check the payments already received.', true);
   const payload = {
-    ...savedSaleInput(sale, scope), sales_total: sale.sales_total, payment_mode: 'Cash',
-    collect_balance: due, partial_balance: due, partial_check: 'true', multi_payment: { Cash: due },
+    ...savedSaleInput(sale, scope), sales_total: sale.sales_total, payment_mode: names.join(', '),
+    collect_balance: due, partial_balance: due, partial_check: 'true', multi_payment: payments,
   };
   if (!collection(sale, payload, sale.sales_total)) return changed();
   const rows = await projection.read(db, scope, sale);
   if (!rows || rows.ledger.pending !== due)
     return fail(409, 'Check the customer balance and register before collecting payment.', true);
   const revision = projection.revision(sale, rows, scope);
-  if (settle && input.revision !== revision) return changed();
+  // Older servers only understand cash. A manual submission must never
+  // match their cash-only review, including after a rollback and reload.
+  const manualRevision = 'manual:' + revision;
+  if (settle && input.revision !== (manual ? manualRevision : revision)) return changed();
   if (!settle) {
     return { status: 200, body: {
       id, number: sale.sales_id, revision, customer: sale.customer_name, total: sale.sales_total,
       paid: sale.partial_balance, due,
+      ...(methods.length ? { manualMethods: methods, manualRevision } : {}),
       items: sale.items.map(line => ({ name: line.item_name, quantity: line.item_quantity, unit: line.item_unit })),
     } };
   }
