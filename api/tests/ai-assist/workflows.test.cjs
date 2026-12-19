@@ -311,6 +311,89 @@ test('scoped task discovery lists only permitted matches without running a repor
   assert.equal(model.mock.callCount(),0);
 });
 
+test('action discovery applies each current module permission to full and selected catalogs',async()=>{
+  const policy={
+    'setting.read setting.write branch.write':'coupon_retire seasonal_coupon',
+    'setting.read setting.write branch.write item.read':'quantity_coupon',
+    'setting.read setting.write branch.write customer.read':'customer_coupon',
+    'setting.read setting.write customer.read customer.write':'loyalty_program',
+    'customer.read customer.write':'customer_group customer_contact',
+    'setting.read setting.write customer.read':'group_pricing',
+    'customer.write':'add_customer',
+    'item.read item.write':'discount_items assign_barcodes create_variants category_prices restore_product withdraw_product define_bundle physical_stock stock_transfer branch_share',
+    'category.read item.read item.write':'categorise_products',
+    'category.read category.write':'create_category',
+    'receiving.write':'supplier_order',
+    'expense.read expense.write':'expense_create',
+    'sales.write sales.read':'invoice_payment receipt_review',
+    'sales.write':'cash_sale',
+  };
+  const expected=Object.values(policy).join(' ').split(' ').sort();
+  assert.deepEqual(require('../../src/services/ai-assist-action-registry').manifest().map(x=>x.name).sort(),expected);
+  const users=db.collection('users');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{
+    allowed_actions:['sale_draft','sale_checkout','stock_count','purchase_order','expense_create']
+  }},{upsert:true});
+  const fields=[...new Set(Object.keys(policy).join(' ').split(' '))];
+  const grants=Object.fromEntries(fields.map(field=>['access.'+field,true]));
+  const profiles=[];
+  for(const [actor,bearer] of [[owner,token],[cashier,staffToken]]){
+    await users.updateOne({_id:actor},{$set:{...grants,'access.dashboard.financials':true}});
+    const read=async names=>{
+      const query=names?'&ids='+names.map(x=>'action.'+x).join(','):'';
+      const catalog=await call(assistant+'capabilities?version=3'+query,{bearer});
+      return catalog.actions.map(x=>x.name).sort();
+    };
+    const before=await read();
+    assert.deepEqual(before,expected);
+    const results=[];
+    for(const field of fields){
+      const removed=Object.entries(policy).filter(([keys])=>keys.split(' ').includes(field))
+        .flatMap(([,names])=>names.split(' ')).sort();
+      await users.updateOne({_id:actor},{$set:{['access.'+field]:false}});
+      const visible=await read();
+      const selected=await read(removed);
+      assert.deepEqual(visible,expected.filter(x=>!removed.includes(x)),field+' '+JSON.stringify(visible));
+      assert.deepEqual(selected,[],field);
+      await users.updateOne({_id:actor},{$set:{['access.'+field]:true}});
+      const restored=await read();
+      assert.deepEqual(restored,before,field);
+      results.push({field,removed,visible,selected,restored});
+    }
+    profiles.push({role:actor===owner?'owner':'cashier',before,results});
+  }
+  if(process.env.ACTION_CATALOG_PROOF)fs.writeFileSync(process.env.ACTION_CATALOG_PROOF,
+    JSON.stringify(profiles,null,2),{flag:'wx'});
+});
+
+test('cashier financial access refreshes report and action contracts in the current session',async()=>{
+  const auth={bearer:staffToken};
+  const access=async enabled=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':enabled,'access.sales.write':true,'access.item.write':true
+  }});
+  const snapshot=async()=>{
+    const result=await call(assistant+'capabilities?version=3',auth);
+    return {reports:result.reports.map(x=>x.name).sort(),actions:result.actions.map(x=>x.name).sort()};
+  };
+  await access(true);
+  const before=await snapshot();
+  for(const key of ['total','averageTransactionValue','grossProfit','salesByTender','netProfit'])
+    assert.ok(before.reports.includes(key),key);
+  for(const key of ['category_prices','invoice_payment','cash_sale'])assert.ok(before.actions.includes(key),key);
+  await access(false);
+  const restricted=await snapshot();
+  const {reportGates}=require('../../src/services/ai-assist-report-capabilities');
+  for(const [name,gates] of Object.entries(reportGates))
+    if(gates.includes('reportAllowed'))assert.ok(!restricted.reports.includes(name),name);
+  for(const key of ['category_prices','invoice_payment'])assert.ok(!restricted.actions.includes(key),key);
+  assert.ok(restricted.actions.includes('cash_sale'));
+  await access(true);
+  const restored=await snapshot();
+  assert.deepEqual(restored,before);
+  if(process.env.FINANCIAL_CATALOG_PROOF)fs.writeFileSync(process.env.FINANCIAL_CATALOG_PROOF,
+    JSON.stringify({before,restricted,restored},null,2),{flag:'wx'});
+});
+
 test('capability discovery follows the authenticated shop, role and approval mode',async t=>{
   const ai=require('../../src/services/ai.service');
   const inference=t.mock.method(ai,'ask',async()=>{throw Error('Discovery cannot invoke a model');});
