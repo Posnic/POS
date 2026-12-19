@@ -1,0 +1,128 @@
+// Run in a fresh Node process from the repository root.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const puppeteer = require('../../../api/node_modules/puppeteer');
+const express = require('../../../api/node_modules/express');
+const desktop = process.argv.includes('--electron');
+const client = desktop ? 'electron' : 'chrome';
+
+async function test(shop, origin) {
+    const browser = await puppeteer.launch(desktop ? {
+        executablePath: require('electron'), headless: false, ignoreDefaultArgs: true,
+        args: [path.join(__dirname, 'window.cjs'), '--remote-debugging-port=0'],
+        waitForInitialPage: false
+    } : { headless: true });
+    try {
+        console.log(client, await browser.version());
+        const target = await browser.waitForTarget(t => t.type() === 'page');
+        const page = await target.page();
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+        await page.exposeFunction('preview', shop.preview);
+        await page.exposeFunction('pay', shop.pay);
+        await page.setViewport({ width: 1024, height: 768, hasTouch: true });
+        await page.goto(origin);
+        await page.evaluate(async (catalog, customers) => {
+            const { mountSale } = await import('/modern/new-sale.mjs');
+            window.dispose = mountSale(document.querySelector('main'), {
+                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers,
+                preview, pay, shortcuts: e => ({ F2: 'search', F9: 'payment' })[e.key] ||
+                    (e.altKey && e.code === 'KeyC' ? 'customer' : null),
+                classic: () => window.dispose()
+            });
+        }, shop.catalog, shop.customers);
+        const key = k => page.keyboard.press(k);
+        const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
+        await key('F2');
+        await page.keyboard.type('croiss');
+        await key('Enter');
+        await waitTotal('40.00');
+        await page.tap('[aria-label="Increase Croissant"]');
+        await waitTotal('80.00');
+        await page.keyboard.down('Alt');
+        await key('c');
+        await page.keyboard.up('Alt');
+        await key('ArrowDown');
+        await key('Enter');
+        await page.type('.discount input', '10');
+        await waitTotal('70.00');
+        await page.keyboard.type('%');
+        await waitTotal('72.00');
+        assert.equal(await page.evaluate(() => window.dispose()), false);
+        const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
+        console.log('presets', themes);
+        for (const preset of [...themes, 'custom']) {
+            await page.evaluate(preset => {
+                PosnicPro.themeManager.applyTheme({preset, overrides: preset === 'custom'
+                    ? {primaryColor:'#006455', bodyBg:'#edf5f1', fontSize:17} : {}});
+            }, preset);
+            for (const width of [1024, 1366]) {
+                await page.setViewport({width, height:768, hasTouch:true});
+                await page.evaluate(() => document.fonts.ready.then(() => true));
+                assert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('main, aside, #review, output, .discount')).every(el =>
+                    el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= innerHeight)), preset);
+                const ratio = await page.evaluate(() => {
+                    const style = getComputedStyle(document.querySelector('#review'));
+                    function luminance(rgb) {
+                        const [r,g,b] = rgb.match(/\d+/g).map(n => n/255)
+                            .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+                        return .2126*r + .7152*g + .0722*b;
+                    }
+                    const values = [style.color, style.backgroundColor].map(luminance);
+                    return (Math.max(...values)+.05)/(Math.min(...values)+.05);
+                });
+                assert.ok(ratio >= 4.5, preset + ' payment contrast ' + ratio);
+                if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                    await page.screenshot({ path:path.join(process.env.PROOF, client + '-' + preset + '-' + width + '.png') });
+            }
+        }
+        await key('F9');
+        await key('Escape');
+        await page.waitForSelector('dialog:not([open])');
+        await page.tap('#review');
+        await page.evaluate(() => {
+            const submit = document.querySelector('#confirm');
+            submit.click();
+            submit.click();
+        });
+        await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
+        const sales = await shop.db.collection('sales').find().toArray();
+        assert.equal(sales.length, 1);
+        const [sale] = sales;
+        assert.equal(String(sale.customer_id), shop.customers[0].id);
+        assert.equal(sale.payment_status, 'Paid');
+        assert.equal(Number(sale.sales_total), 72);
+        assert.deepEqual(sale.multi_payment, {Cash:72});
+        assert.equal(await shop.db.collection('stocklogs').countDocuments(), 1);
+        assert.equal((await shop.db.collection('items').findOne({name:'Croissant'})).available_quantity, 98);
+        assert.equal(await page.evaluate(() => window.dispose()), true);
+        assert.deepEqual(errors, []);
+        console.log('PASS one paid cash sale, linked customer, 72, stock 100 -> 98, one movement');
+    } finally {
+        await browser.close();
+    }
+}
+
+async function run() {
+    const shop = await require('./shop.cjs').open();
+    const app = express();
+    app.get('/', (_, res) => res.send(`<!doctype html><html lang="en"><meta charset="utf-8">
+        <link rel="stylesheet" href="/static/style/css/theme-variables.css">
+        <link rel="stylesheet" href="/modern/sale.css">
+        <body style="margin:0"><main></main>
+        <script src="/static/script/js/jquery.min.js"></script>
+        <script>window.PosnicPro = {}; localStorage.setItem('posnic_theme_settings', JSON.stringify({preset:'github',overrides:{}}));</script>
+        <script src="/static/script/js/core/themeManager.js"></script>`));
+    app.use('/modern', express.static(path.resolve(__dirname, '..')));
+    app.use('/static', express.static(path.resolve(__dirname, '../../static')));
+    const server = app.listen(0, '127.0.0.1');
+    try {
+        await require('node:events').once(server, 'listening');
+        await test(shop, 'http://127.0.0.1:' + server.address().port);
+    } finally {
+        server.close();
+        await shop.close();
+    }
+}
+run().catch(e => { console.error(e); process.exitCode = 1; });
