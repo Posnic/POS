@@ -32,6 +32,15 @@ function parse(question) {
     .trim()
     .replace(/^(?:(?:can|could|would) you |please )+(?=(?:add|create|edit|update|change) )/i, '')
     .replace(/[?]$/, '');
+  const setupRequest=text.replace(/^(?:(?:please|can you|could you|would you)\s+)+/i,'').replace(/[.!?]$/,'').replace(/\s+/g,' ');
+  const offer=/^(?:create|set up|add|launch|start|run|configure|make|define) (?:(?:a|new|some) )*(.+)$/i.exec(setupRequest)?.[1];
+  if(offer){
+    if(/^seasonal (?:promotions?|offers?|coupons?|discounts?)$/i.test(offer))return {kind:'seasonal_coupon',setup:true};
+    if(/^(?:quantity(?:[- ]based)?|volume|bulk) (?:discounts?|offers?|coupons?|promotions?)$/i.test(offer))return {kind:'quantity_coupon',setup:true};
+    if(/^wholesale (?:prices?|pricing|price lists?|discounts?)$/i.test(offer))return {kind:'group_pricing',setup:true,wholesale:true};
+  }
+  if(/^(?:update|edit|correct|change|replace) (?:the |a )?(?:customer|client)(?:'s|’s)? contact (?:details|information|info)$/i.test(setupRequest))
+    return {kind:'customer_contact',setup:true};
   const group=coupons.parse(text)||batches.loyalty_program.parse(text)||batches.customer_group.parse(text);
   if(group)return group;
   const category=/^(?:(?:please|could you|can you)\s+)*(?:add|create|make|set up)\s+(?:(?:a|the|new)\s+)*(?:(?:item|product|catalogue?)\s+)?category(?:\s+(?:(?:called|named)\s+)?(.+?))?[.!?]?$/i.exec(text);
@@ -544,6 +553,21 @@ async function propose(req, question, op) {
     await platform.saveMessage(req,conversation_id,'assistant',data);
     const prefs=await platform.getPreferences(req);
     return {...data,branches,search:sharing && platform.capabilityAllowed(prefs,'insights',req.user)};
+  }
+  if(op.setup && !op.individual){
+    const prompts={
+      group_pricing:'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
+      seasonal_coupon:'Choose a coupon code, discount and dates. The offer follows the outlet calendar.',
+      quantity_coupon:'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.',
+      customer_contact:'Identify the customer by their current name or phone number. Review one contact change at a time.'
+    };
+    if(Object.hasOwn(prompts,op.kind)){
+      const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+      const data={intent:'catalog_setup',catalog_kind:op.kind,catalog_branch:String(req.tenantContext.branchId),
+        conversation_id,answer:prompts[op.kind]};
+      await platform.saveMessage(req,conversation_id,'assistant',data);
+      return data;
+    }
   }
   if(op.priceIntake){
     const {prompt,edit}=await priceInput(req,db,question,op);

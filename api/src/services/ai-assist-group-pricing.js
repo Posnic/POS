@@ -5,7 +5,7 @@ const platform = require('./ask-posnic-platform.service');
 
 function parse(text) {
   const input = text.replace(/^(?:(?:please|can you|could you)\s+)+/i,'').replace(/[.!?]$/, '');
-  const setup=/^(?:set up|create|add|set|configure|make)\s+(?:an?\s+)?(?:(?:individual|personalised|personalized|custom)\s+)?(?:customer|client|member)(?:[- ]specific)?\s+(?:pricing|price list|discount)(?:\s+for\s+(.+))?$/i.exec(input);
+  const setup=/^(?:set up|create|add|set|configure|make|apply)\s+(?:an?\s+)?(?:(?:individual|personalised|personalized|custom)\s+)?(?:customer|client|member)(?:[- ]specific)?\s+(?:pricing|price list|discount)(?:\s+for\s+(.+))?$/i.exec(input);
   if(setup && (!setup[1] || /^[\p{L}\p{M} .'-]{1,100}$/u.test(setup[1]))) {
     return {kind:'group_pricing',individual:true,setup:true,target:setup[1]?.trim()||''};
   }

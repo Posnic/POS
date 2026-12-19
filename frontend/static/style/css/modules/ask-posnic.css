@@ -3060,6 +3060,10 @@
     border-radius:12px;
 }
 #ai-assist-chat .assist-price-setup label { display:grid; gap:6px; min-width:0; font-weight:600; }
+#ai-assist-chat .assist-price-setup.assist-catalog-details {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));
+}
+#ai-assist-chat .assist-price-setup select,
 #ai-assist-chat .assist-price-setup input {
     width:100%; min-width:0; box-sizing:border-box; padding:8px; font:inherit; font-weight:400;
     border:1px solid color-mix(in srgb,currentColor 45%,transparent);

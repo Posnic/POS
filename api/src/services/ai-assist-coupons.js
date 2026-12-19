@@ -107,7 +107,7 @@ async function review(req,db,op) {
 }
 
 function preview(op,plan) {
-  if (!plan.changes.length) return {answer:plan.reason,...(plan.suggestions?{suggestions:plan.suggestions,coupon_review_label:plan.reviewLabel}:{}),...(plan.pendingBudgetCoupon?{pendingBudgetCoupon:plan.pendingBudgetCoupon}:{}),...(plan.pendingClearance?{pendingClearance:plan.pendingClearance}:{}),...(plan.pendingWeekend?{pendingWeekend:plan.pendingWeekend}:{})};
+  if (!plan.changes.length) return {answer:plan.reason,...(plan.suggestions?{suggestions:plan.suggestions,coupon_review_label:plan.reviewLabel}:{}),...(plan.pendingBudgetCoupon?{pendingBudgetCoupon:plan.pendingBudgetCoupon,currency:plan.currency}:{}),...(plan.pendingClearance?{pendingClearance:plan.pendingClearance}:{}),...(plan.pendingWeekend?{pendingWeekend:plan.pendingWeekend}:{})};
   if (op.kind==='budget_coupon') return require('./ai-assist-budget-coupon').preview(op,plan);
   if (op.kind==='clearance_coupon') return require('./ai-assist-clearance').preview(op,plan);
   if (op.kind==='weekend_coupon') return require('./ai-assist-weekend').preview(op,plan);

@@ -40220,6 +40220,17 @@ test('supplier purchase budget widget verifies a single scoped draft at '+width,
 
 test('purchase budget edits bind tied leaders by unit and reject stale or excessive quantities',async t=>{
   const {products,question}=await budgetFixture(t);
+  const prompt=await ask('Optimise purchasing within a specified budget.');
+  assert.equal(prompt.scope?.pendingBudget?.currency,'INR',JSON.stringify(prompt).slice(0,350));
+  const reply=await post('ask',{question:'350',conversation_id:prompt.conversation_id});
+  assert.equal(reply.intent,'purchase_budget',JSON.stringify(reply).slice(0,350));
+  assert.equal(reply.scope.budget.limit,35000);
+  assert.equal(reply.scope.budget.fast,false);
+  const restricted=await ask('Restock from Tea Supply within a budget');
+  assert.equal(restricted.scope?.pendingBudget?.supplier,'Tea Supply',JSON.stringify(restricted).slice(0,350));
+  const again=await post('ask',{question:'INR 150',conversation_id:restricted.conversation_id});
+  assert.deepEqual(again.budget_review?.products.map(p=>p.id),[String(products[0])],JSON.stringify(again).slice(0,350));
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
   const report=await ask(question);
   assert.equal(report.intent,'purchase_budget',JSON.stringify(report));
   const {budget_review:review,scope:plan}=report;
@@ -41869,6 +41880,85 @@ for(const scenario of ['expiry','replay','lost-ack'])test('contact audit survive
   if(process.env.CONTACT_AUDIT_CHECK)fs.writeFileSync(path.join(process.env.CONTACT_AUDIT_CHECK,'ContactAudit-'+scenario+'.json'),
     JSON.stringify({scenario,question,before,review,result,saved,after,writes,attempts,deadline:pending.expires,
       held:staged.reviewExpires,pendingAudit:staged.pendingAudit,retainedFields,restored:completed?.expires,audits},null,2));
+});
+
+test('pricing and customer setup requests collect missing details without issuing proposals',async t=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.customer.read':true}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{currency:'INR',time_zone:'Asia/Kolkata'}});
+  const samples=[
+    ['Apply a customer-specific discount.','group_pricing','pricingSetup'],
+    ['Update customer contact details.','customer_contact'],
+    ['Create wholesale pricing.','group_pricing'],
+    ['Create quantity-based discounts.','quantity_coupon'],
+    ['Create seasonal promotions.','seasonal_coupon'],
+    ['Create a promotion within a specified discount budget.','budget_coupon','pendingBudgetCoupon'],
+    ['Please set up a volume discount','quantity_coupon'],
+    ['Launch a seasonal offer','seasonal_coupon'],
+    ['Edit a client contact information','customer_contact']
+  ];
+  await setMode('read');
+  for(const [question] of samples)await post('ask',{question},{status:403});
+  await setMode('auto');
+  for(const [question,kind,pending] of samples){
+    const result=await ask(question);
+    assert.equal(result.catalog_kind,kind,question+' '+JSON.stringify(result).slice(0,330));
+    assert.equal(result.catalog_branch,String(branch));
+    assert.ok(!result.proposal);
+    if(pending)assert.ok(result[pending]);
+    else assert.equal(result.intent,'catalog_setup');
+  }
+});
+
+if(process.env.ASSIST_OFFER_UI)test('catalog form submits scoped previews at each layout without saving',async t=>{
+  const dir=process.env.ASSIST_OFFER_UI;
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.customer.read':true}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{currency:'INR',time_zone:'Asia/Kolkata'}});
+  const group=await db.collection('customer_category').insertOne({...scope,name:'Wholesale'});
+  t.after(()=>db.collection('customer_category').deleteOne({...scope,_id:group.insertedId}));
+  const client=await db.collection('customers').insertOne({...scope,name:'Mira Roy',phone:'2025550117'});
+  t.after(()=>db.collection('customers').deleteOne({...scope,_id:client.insertedId}));
+  const cases=[
+    ['Create wholesale pricing.','group_pricing',['','12']],
+    ['Update customer contact details.','customer_contact',['Mira Roy','2025550179']],
+    ['Create seasonal promotions.','seasonal_coupon',['SUMMER25','25','2035-06-01','2035-06-30']],
+    ['Create quantity-based discounts.','quantity_coupon',['TEA15','15','3','']],
+    ['Create a promotion within a specified discount budget.','budget_coupon',['25','10']]
+  ];
+  for(const width of [390,768,1280])for(const [prompt,kind,values] of cases){
+    const {page,panel}=await openReviewWidget(t,width,dir,prompt,false);
+    const form='.assist-catalog-details';
+    await page.waitForSelector(form,{visible:true});
+    const fields=await page.$$(form+' input');
+    assert.equal(fields.length,values.length);
+    for(const [i,value] of values.entries())if(value)await fields[i].evaluate((el,v)=>{
+      el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));
+    },value);
+    assert.ok(await page.$eval(form,el=>el.checkValidity() && el.scrollWidth<=el.clientWidth+1),kind);
+    if(kind==='budget_coupon'){
+      await fields[1].evaluate(el=>el.value='26');
+      await page.click(form+' button[type=submit]');
+      assert.match(await page.$eval(form+' [role=status]',el=>el.innerText),/cannot exceed/);
+      assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length),1);
+      await fields[1].evaluate(el=>{el.value='10';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      assert.equal(await page.$eval(form+' [role=status]',el=>el.textContent),'');
+    }
+    await panel.screenshot({path:dir+'/'+kind+'-'+width+'.png'});
+    if(width===390 && kind==='seasonal_coupon')assert.ok(await page.$eval(form,el=>{
+      const feed=el.closest('.assist-feed').getBoundingClientRect();
+      const box=el.getBoundingClientRect();
+      return box.top>=feed.top-1 && box.bottom<=feed.bottom+1;
+    }),'Show dates and actions together');
+    await page.click(form+' button[type=submit]');
+    await page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length===2);
+    const result=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1).response);
+    assert.equal(result?.catalog_kind,kind,result?.answer);
+    assert.ok(result.proposal,result.answer);
+    await panel.screenshot({path:dir+'/'+kind+'-review-'+width+'.png'});
+    await page.browser().close();
+  }
+  assert.equal(await db.collection('coupons').countDocuments(scope),0);
+  assert.equal(await db.collection('price_lists').countDocuments(scope),0);
+  assert.equal((await db.collection('customers').findOne({...scope,name:'Mira Roy'})).phone,'2025550117');
 });
 
 test('customer contact approval checks the saved record, permissions and stale previews',async t=>{

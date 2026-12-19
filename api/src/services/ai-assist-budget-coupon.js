@@ -3,7 +3,7 @@
 const platform=require('./ask-posnic-platform.service');
 const money=String.raw`(?:(INR|USD|GBP|EUR|Rs\.?|₹|\$|£|€)\s*)?(\d{1,9}(?:\.\d{1,2})?)`;
 const amount=new RegExp('^'+money+'(?: off)?(?: (?:per|each|on each) (?:bill|sale|receipt|checkout|transaction))?$','i');
-const campaign=new RegExp('^(?:create|make|set up|run|launch|start|prepare) (?:a )?(?:promotion|offer|campaign|coupon)(?: (?:called |named )?([a-z0-9_-]{2,32}))? (?:with(?:in)?|on|for) (?:a |an )?(?:total )?(?:discount )?budget(?: of)?(?: '+money+')?(?:(?:,)? (?:giving |at |with )?'+money+'(?: off)? (?:per|each|on each) (?:bill|sale|receipt|checkout|transaction))?$','i');
+const campaign=new RegExp('^(?:create|make|set up|run|launch|start|prepare) (?:a )?(?:promotion|offer|campaign|coupon)(?: (?:called |named )?([a-z0-9_-]{2,32}))? (?:with(?:in)?|on|for) (?:a |an )?(?:specified )?(?:total )?(?:discount )?budget(?: of)?(?: '+money+')?(?:(?:,)? (?:giving |at |with )?'+money+'(?: off)? (?:per|each|on each) (?:bill|sale|receipt|checkout|transaction))?$','i');
 
 function cents(value) {
   if (!value) return null;
@@ -44,7 +44,7 @@ async function review(req,db,op,branch,scope) {
   if (op.budget===null || op.each===null) {
     const reason=op.budget===null?'What is the total discount budget in '+currency+'?':
       'How much should each bill get off in '+currency+'? The total budget is '+currency+' '+(op.budget/100).toFixed(2)+'.';
-    return {changes:[],reason,pendingBudgetCoupon:op};
+    return {changes:[],reason,pendingBudgetCoupon:op,currency};
   }
   if (![op.budget,op.each].every(n=>Number.isSafeInteger(n)&&n>0) || op.each>op.budget)
     fail('Use positive amounts with the discount per bill at or below the total budget.',400);

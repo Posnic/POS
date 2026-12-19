@@ -9881,6 +9881,63 @@ $(function () {
         const cards=feed.children('.assist-local-file').toArray();
         input.val('').trigger('input');enqueue({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id,keyboardChoice});renderQueue();drain();
     });
+    function catalogDetails(report,revision){
+        const kind=report.catalog_kind;
+        const titles={seasonal_coupon:'Seasonal coupon',quantity_coupon:'Quantity discount',
+            budget_coupon:'Promotion budget',group_pricing:'Group pricing',customer_contact:'Customer contact'};
+        if(!Object.hasOwn(titles,kind))return;
+        const outlet=scopeRevision;
+        const form=$('<form class="assist-price-setup assist-catalog-details">').attr('aria-label',titles[kind]).appendTo(feed);
+        const field=(label,attrs,control=$('<input>'))=>{
+            const wrapper=$('<label>').text(label).appendTo(form);
+            return control.attr({required:true,autocomplete:'off',...attrs}).appendTo(wrapper);
+        };
+        const pct=()=>field('Discount (%)',{type:'number',min:0.01,max:99.99,step:0.01,inputmode:'decimal'});
+        const code=()=>field('Coupon code',{pattern:'[A-Za-z0-9_\\-]{2,32}',maxlength:32,title:'Use 2–32 letters, digits, underscores or hyphens'});
+        const amount=label=>field(label+' ('+report.currency+')',{type:'number',min:0.01,max:999999999.99,step:0.01,inputmode:'decimal'});
+        let command;
+        if(kind==='group_pricing'){
+            const group=field('Customer group',{maxlength:100}).val('Wholesale'),rate=pct();
+            command=()=>/^[\p{L}\p{M}\d .'-]{1,100}$/u.test(group.val().trim()) ?
+                'Give '+group.val().trim()+' customers '+Number(rate.val())+'% off':null;
+        }else if(kind==='customer_contact'){
+            const customer=field('Current name or phone',{maxlength:100});
+            const type=field('Change',{},$('<select><option value="phone">Phone</option><option value="email">Email</option></select>'));
+            const value=field('New contact',{type:'tel',maxlength:20,pattern:'[+0-9 ()\\-]{7,20}'});
+            type.on('change',()=>value.val('').attr(type.val()==='email'?
+                {type:'email',maxlength:150,pattern:null}:{type:'tel',maxlength:20,pattern:'[+0-9 ()\\-]{7,20}'}));
+            command=()=>/^(?:[\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})$/u.test(customer.val().trim()) ?
+                'Update '+type.val()+' for customer '+customer.val().trim()+' to '+value.val().trim():null;
+        }else if(kind==='budget_coupon'){
+            const limit=amount('Total budget'),each=amount('Off per bill');
+            command=()=>Number(each.val())<=Number(limit.val())?
+                'Create a promotion with a budget of '+Number(limit.val()).toFixed(2)+' giving '+Number(each.val()).toFixed(2)+' off per bill':null;
+        }else if(kind==='seasonal_coupon'){
+            const id=code(),rate=pct(),start=field('Start date',{type:'date'}),end=field('End date',{type:'date'});
+            start.on('change',()=>end.attr('min',start.val()));
+            command=()=>'Create seasonal coupon '+id.val()+' for '+Number(rate.val())+'% off from '+start.val()+' through '+end.val();
+        }else{
+            const id=code(),rate=pct(),minimum=field('Minimum units',{type:'number',min:1,max:100000,step:1,inputmode:'numeric'});
+            const sku=field('SKU (optional)',{required:false,pattern:'[A-Za-z0-9_\\-]+',maxlength:64});
+            command=()=>'Create coupon '+id.val()+' for '+Number(rate.val())+'% off '+Number(minimum.val())+' or more'+
+                (sku.val()?' of SKU '+sku.val():'');
+        }
+        const status=$('<div role="status">').appendTo(form);
+        form.on('input change',()=>status.empty());
+        const actions=$('<div class="assist-record-actions">').appendTo(form);
+        $('<button type="submit">').text('Review '+(kind==='customer_contact'?'change':kind==='group_pricing'?'pricing':'coupon')).appendTo(actions);
+        $('<button type="button">').text(i18n.t('lang_cancel_title','Cancel')).appendTo(actions).on('click',()=>{form.remove();input.trigger('focus');});
+        form.on('submit',event=>{
+            event.preventDefault();
+            if(sending||changingAccess||access.mode==='read'||outlet!==scopeRevision||revision!==turn||
+                conversation!==report.conversation_id||report.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))
+                return status.text('Check your access and start a new review in this outlet.');
+            const question=command();
+            if(!question)return status.text(kind==='budget_coupon'?'The discount per bill cannot exceed the budget.':'Check the name or phone number.');
+            form.remove();
+            send(question);
+        });
+    }
     function pricingSetup(report){
         const outlet=scopeRevision;
         const form=$('<form class="assist-price-setup" aria-label="Individual customer pricing" data-t-aria-label="lang_individual_customer_pricing">').appendTo(feed);
@@ -10097,6 +10154,9 @@ $(function () {
                 }else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
+            if(!r.proposal && (r.intent==='catalog_setup' || (r.catalog_kind==='budget_coupon' &&
+                r.pendingBudgetCoupon?.budget===null && r.pendingBudgetCoupon.each===null && !r.pendingBudgetCoupon.code)))
+                catalogDetails(r,revision);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             const split=r.split_amounts;
             if(split && !validSplitForm(split)){
@@ -11060,6 +11120,12 @@ $(function () {
             }
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
+            const details=pending.nextAll('.assist-price-setup').first()[0];
+            if(details){
+                pending.remove();
+                const gap=details.getBoundingClientRect().top-feed[0].getBoundingClientRect().top;
+                if(gap<10)feed[0].scrollTop+=gap-10;
+            }
             if(r.purchase_picker || r.basket_picker){
                 // Remove the progress row before measuring the final scroll position.
                 pending.remove();

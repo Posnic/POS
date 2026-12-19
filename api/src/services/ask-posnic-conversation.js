@@ -219,6 +219,9 @@ function resolve(question, previous) {
       /\b(?:this|last|previous)\s+(?:week|month|year)\b/i.test(question)) return {intent:previous.intent};
   if (visitWindow.test(question.trim()) && ['lapsed_customers','returning_customers'].includes(previous?.intent))
     return {intent:previous.intent};
+  if(previous?.intent==='clarification' && previous.scope?.pendingBudget &&
+     require('./ai-assist-purchase-budget').follow.test(question.trim()))
+    return {intent:'purchase_budget',planning:previous.scope};
   if(previous?.intent==='purchase_budget' && previous.scope?.budget &&
       (require('./ai-assist-purchase-budget').follow.test(question.trim()) ||
        require('./ai-assist-purchase-budget').supplierFollow.test(question.trim())))

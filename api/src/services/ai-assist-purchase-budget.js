@@ -33,7 +33,9 @@ function parse(text,currency,previous){
   if(/\b(?:only|from|for)\s+(?!a budget|the next|next|this outlet|replenishment|restocking|inventory|stock|purchasing|purchase|all items|all products|₹|\d|inr\b|rs\b)/i.test(clean) ||
      /\b(?:except|excluding|only|just)\b/i.test(clean) && !follow.test(text.trim()))
     return {error:'I can allocate a budget across the whole outlet. Remove the filter to plan for all tracked items.'};
-  if(amounts.length!==1 || /\.\d/.test(clean.replace(amounts[0],'')) || /[-−+%/()]|\b(?:million|crores?|thousand|hundred|billion|between|excluding|only for|except|specific|categories|category|suppliers?|branches|outlets|brand|discount|promotions?|send|confirm|place|create|submit|record)\b/i.test(clean))return invalid;
+  if(/[-−+%/()]|\b(?:million|crores?|thousand|hundred|billion|between|excluding|only for|except|specific|categories|category|suppliers?|branches|outlets|brand|discount|promotions?|send|confirm|place|create|submit|record)\b/i.test(clean))return invalid;
+  if(!amounts.length && matches(text))return {...invalid,missing:true};
+  if(amounts.length!==1 || /\.\d/.test(clean.replace(amounts[0],'')))return invalid;
   const amount=amounts[0];
   if(clean.slice(0,clean.indexOf(amount)).endsWith('.') && !/rs\.$/i.test(clean.slice(0,clean.indexOf(amount))))return invalid;
   if(!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d\d)*,\d{3})(?:\.\d+)?$/.test(amount))return invalid;
@@ -149,16 +151,26 @@ async function plan(req,model,settings,question,prior){
   if(!branch || (prior && prior.branch_id!==String(branchId)))
     throw Object.assign(new Error('Reopen the plan in its original outlet.'),{statusCode:403});
   const currency=policy(branch),code=currency.currencyCode;
-  const request=supplierScope(question,prior?.budget);
-  const {limit,error}=parse(request.text,currency,prior?.budget);
+  const request=supplierScope(question,prior?.budget || prior?.pendingBudget);
+  const {limit,error,missing:needsAmount}=parse(request.text,currency,prior?.budget);
   const clarify=answer=>({intent:'clarification',answer,source:'Purchase planning'});
-  if(error)return clarify(error);
+  if(error){
+    if(needsAmount){
+      const fast=velocity.test(request.text);
+      const pendingBudget={currency:code,fast,...(request.supplier?{supplier:request.supplier}:{})};
+      return {...clarify('How much can you spend in '+code+'? I’ll prepare a restocking plan for review.'),
+        scope:{...settings,branch_id:String(branchId),pendingBudget}};
+    }
+    return clarify(error);
+  }
+  if(prior?.pendingBudget && prior.pendingBudget.currency!==code)
+    return clarify('The outlet currency has changed. Start a new purchase plan.');
   const result=await require('./ask-posnic-reorder.service').read(model,settings);
   if(result.count!==result.rows.length)return clarify('More than 500 items need stock. Review the full reorder list before allocating this budget.');
   const scoped=scopedRows(result.rows,request.supplier);
   if(!scoped)return clarify('I could not identify one supplier with items to restock here. Check the supplier name and item assignments in this outlet.');
   const supplier=request.supplier===undefined?undefined:scoped[0].supplier_name;
-  const fast=velocity.test(request.text) || prior?.budget?.fast===true;
+  const fast=velocity.test(request.text) || prior?.budget?.fast===true || prior?.pendingBudget?.fast===true;
   const {lines,left}=allocate(eligible(scoped,fast),limit,currency);
   const filter=fast?'Top sellers among products that need stock, ranked separately by unit. Ties included. ':'';
   const money=n=>fromMinor(n,currency).toFixed(currency.currencyDigits);
