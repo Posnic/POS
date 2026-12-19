@@ -519,7 +519,7 @@ PosnicPro.askposnic = {
                     });
                 }
                 if(editable && !busy && row.enabled){
-                    confirmAction('Run now','run','Request a check now using the saved settings. Any resulting message will go to '+row.destination+'. Regular delivery continues at the scheduled time.');
+                    if(!row.manual_retry)confirmAction('Run now','run','Request a check now using the saved settings. Any resulting message will go to '+row.destination+'. Regular delivery continues at the scheduled time.');
                     confirmAction('Pause','pause','Stop future checks until you resume this schedule.');
                 }
                 if(editable && !busy && canResume)

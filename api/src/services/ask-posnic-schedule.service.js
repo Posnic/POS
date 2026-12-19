@@ -421,7 +421,7 @@ async function requestRun(context,id,revision) {
     _id:new ObjectId(id),license:String(context.licenseId),branch_id:String(context.branchId),
     user_id:String(context.userId),source:{$ne:'messaging'},updated_at:new Date(revision),
     next_run_at:{$gt:at},enabled:true,running_at:{$exists:false},
-    last_status:{$nin:['needs_review','queued','requested']}
+    manual_retry:{$ne:true},last_status:{$nin:['needs_review','queued','requested']}
   },{$set:{last_status:'requested',next_run_at:at,updated_at:new Date(Math.max(+at,Date.parse(revision)+1)),last_error:null},
     ...activity('requested',at)});
   return result.matchedCount===1;
@@ -447,7 +447,7 @@ async function pause(context,id,revision) {
 function scheduleEdit(doc, resume) {
   const history = activity(resume ? 'resumed' : 'edited', doc.updated_at);
   const fields = {...doc,last_status:resume?'resumed':doc.enabled?'edited':'paused',last_error:null};
-  const clear = {preparation_failures:'',retry_period_at:'',expiry_snapshot:'',
+  const clear = {manual_retry:'',preparation_failures:'',retry_period_at:'',expiry_snapshot:'',
     ...(!doc.stale_hours?{stale_hours:''}:{}),
     ...(!doc.exceptions_only?{exceptions_only:''}:{}),
     stock_digest:'',...(!doc.stock_alert?{stock_alert:''}:{}),
@@ -659,12 +659,13 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       $set:{
         preparation_failures:failures,retry_period_at:reportingInstant(row,row.running_at),
         last_run_at:at,enabled:!stop,
-        last_status:stop?'suspended':row.last_status==='requested'?'requested':'interrupted',
+        last_status:stop?'suspended':'interrupted',
+        ...(!stop && row.last_status==='requested' ? {manual_retry:true} : {}),
         last_error:stop?'Preparation was interrupted. Check the worker before resuming.':
           'Preparation was interrupted before delivery. Retrying the same reporting period.',
         ...(!stop?{next_run_at:at}:{}),
       },
-      $unset:{running_claim:'',running_at:'',run_phase:'',execution_owner:''},
+      $unset:{running_claim:'',running_at:'',run_phase:'',execution_owner:'',...(stop?{manual_retry:''}:{})},
     });
   }
   // A crash may occur after the provider accepted a message. Require a human
@@ -722,6 +723,9 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
     if (!claim) continue;
     const claimed = { ...scope, _id: schedule._id, running_claim: claim.running_claim, enabled:true };
     const meter = require('./ask-posnic-metrics.service').scheduledRun(scope.license);
+    // The last outcome must still say "failed" for history and retry controls.
+    // Keep the explicit request separate until this occurrence is settled.
+    const manual = claim.last_status==='requested' || claim.manual_retry===true;
     let delivering = false;
     try {
       const report = await meter.run(() => buildReport(claim));
@@ -735,13 +739,13 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       let quiet=monitors.get(claim.report)?.conditional && report.quiet===true;
       if(claim.exceptions_only && monitors.get(claim.report)?.exceptions){
         if(typeof report.needsAttention!=='boolean')throw new Error('The report could not verify exception counts.');
-        quiet=claim.last_status!=='requested' && !report.needsAttention;
+        quiet=!manual && !report.needsAttention;
       }
       if(claim.report==='low_stock' && claim.stock_alert===true){
         if(!Number.isSafeInteger(report.stockCount) || report.stockCount<0 || !/^[a-f0-9]{64}$/.test(report.stockDigest))
           throw new Error('Missing low-stock watchlist.');
         checkpoint.stock_digest=report.stockDigest;
-        quiet=claim.last_status!=='requested' && (!report.stockCount || claim.stock_digest===report.stockDigest);
+        quiet=!manual && (!report.stockCount || claim.stock_digest===report.stockDigest);
       }
       if(claim.report==='stock_expiry' && claim.expiry_alert===true){
         if(!Array.isArray(report.expiryRows))throw new Error('Missing expiry stock records.');
@@ -749,13 +753,13 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
         const snapshot=report.expiryRows.map(row=>JSON.stringify([row.id,row.sku,row.name,
           Number(row.quantity),row.expiryDate,row.daysRemaining===0])).sort();
         checkpoint.expiry_snapshot=crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-        quiet=claim.last_status!=='requested' && (!snapshot.length || checkpoint.expiry_snapshot===claim.expiry_snapshot);
+        quiet=!manual && (!snapshot.length || checkpoint.expiry_snapshot===claim.expiry_snapshot);
       }
       if (quiet) {
         const updated=await col.updateOne({...claimed,enabled:true},{
           ...activity('no_changes',at,meter),
           $set:{...checkpoint,last_run_at:at,last_status:'no_changes',last_error:null,next_run_at:nextRun(claim,at)},
-          $unset:{running_at:'',running_claim:'',run_phase:'',preparation_failures:'',retry_period_at:''},
+          $unset:{running_at:'',running_claim:'',run_phase:'',manual_retry:'',preparation_failures:'',retry_period_at:''},
         });
         outcomes.push({id:String(schedule._id),status:updated.matchedCount?'no_changes':'superseded'});
         continue;
@@ -814,7 +818,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
             recorded_at: new Date(),
           },
         },
-        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', preparation_failures:'',retry_period_at:'',
+        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', manual_retry:'',preparation_failures:'',retry_period_at:'',
           ...(!awaitingStock ? {pending_stock_checkpoint:''} : {}) },
       });
       outcomes.push({
@@ -837,10 +841,12 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
             ? 'Delivery was not confirmed. Check the provider before re-enabling.'
             : stop ? 'Preparation stopped. Check owner access and report settings before resuming.'
               : 'Preparation failed. Check owner access and report settings.',
+          ...(!delivering && !stop && manual ? {manual_retry:true} : {}),
           ...(!delivering ? {preparation_failures:failures,retry_period_at:reportingInstant(claim,at)} : {}),
           ...(delivering || stop ? {enabled:false} : {next_run_at:new Date(+at+15*60*1000)}),
         },
-        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '' },
+        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '',
+          ...(delivering || stop ? {manual_retry:''} : {}) },
       });
       outcomes.push({ id: String(schedule._id), status:updated.matchedCount===1?status:delivering?'needs_review':'superseded' });
     }

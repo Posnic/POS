@@ -31849,6 +31849,49 @@ test('weekday revenue and busy checkout hours distinguish recurring peaks from i
   if(process.env.TRAFFIC_PROOF)fs.writeFileSync(process.env.TRAFFIC_PROOF,JSON.stringify({receipts,requests,weekday,hours,mixed,traffic},null,2));
 });
 
+test('manual stock report survives preparation failures without changing later alert rules',async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules');
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const input={report:'low_stock',stock_alert:true,frequency:'daily',hour:8,minute:0,timezone:'UTC',
+    channel:'email',destination:'manual@example.invalid',retry_limit:2};
+  const saved=await post('schedules',input,{status:201});
+  const id=new ObjectId(saved._id),state=()=>col.findOne({_id:id});
+  const route='schedules/'+saved._id+'/run';
+  await post(route,{revision:(await state()).updated_at},{status:202});
+  const context={licenseId:String(license),branchId:String(branch)};
+  const deliveries=[],events=[];
+  const send=async(row,report)=>{
+    deliveries.push({count:report.stockCount,destination:row.destination});
+    return {status:'sent',provider:'smtp',reference:'isolated-'+deliveries.length};
+  };
+  const fail=async()=>{throw Error('Report unavailable');};
+  async function sweep(status,build){
+    const at=(await state()).next_run_at;
+    assert.deepEqual(await runner.sweep({db,context,at,build,send}),[{id:saved._id,status}]);
+    const row=await state();
+    events.push({at,status:row.last_status,next:row.next_run_at,deliveries:deliveries.length});
+    assert.equal(row.last_status,status);
+    assert.deepEqual(await runner.sweep({db,context,at,send}),[]);
+    return row;
+  }
+  for(let attempt=1;attempt<=2;attempt++){
+    const row=await sweep('failed',fail);
+    assert.equal(row.preparation_failures,attempt);
+    assert.equal(row.manual_retry,true);
+    await post(route,{revision:row.updated_at},{status:409});
+    assert.equal(+row.next_run_at- +row.last_run_at,900000);
+    assert.equal(deliveries.length,0);
+  }
+  assert.equal((await sweep('sent')).manual_retry,undefined);
+  assert.deepEqual(deliveries,[{count:0,destination:input.destination}]);
+  await sweep('failed',fail);
+  const final=await sweep('no_changes');
+  assert.equal(deliveries.length,1);
+  assert.deepEqual(final.activity.map(e=>e.status),['requested','failed','failed','sent','failed','no_changes']);
+  if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity},null,2));
+});
+
 test('low stock alerts track the full outlet watchlist beyond the dashboard preview',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
@@ -43971,10 +44014,13 @@ if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
   const retryId=new ObjectId(retry._id);
   const isolated={db,context:{licenseId:String(license),branchId:String(branch)},build:async()=>{throw Error('Unavailable');},
     send:async()=>{throw Error('Must not reach delivery');}};
-  const runAt=new Date(retry.next_run_at);
+  await post('schedules/'+retry._id+'/run',{revision:retry.updated_at},{status:202});
+  const runAt=(await col.findOne({_id:retryId})).next_run_at;
   assert.equal((await runner.sweep({...isolated,at:runAt}))[0].status,'failed');
   await page.click('.assist-refresh-schedules');
   await page.waitForFunction(()=>document.querySelector('.assist-schedule-row')?.innerText.includes('Retry 1 of 1'));
+  assert.equal(await page.$('.assist-schedule-row button[aria-label^="Run now"]'),null);
+  assert.ok(await page.$('.assist-schedule-row button[aria-label^="Pause"]'));
   await capture('retry');
   assert.equal((await runner.sweep({...isolated,at:new Date(+runAt+900000)}))[0].status,'suspended');
   await page.click('.assist-refresh-schedules');
