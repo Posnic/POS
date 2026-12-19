@@ -1,17 +1,15 @@
-const labels = {
-    name:'Name',phone:'Phone',email:'Email',date_of_birth:'Date of birth',address:'Address',city:'City'
-};
+const optionalFields = ['phone','email','date_of_birth','address','city'];
 
 export function fieldsForCheckout(fields) {
     const result = [{key:'name',required:true}];
-    for (const key of Object.keys(labels).slice(1)) {
+    for (const key of optionalFields) {
         const required = fields.includes(key+':required');
         if (required || fields.includes(key)) result.push({key,required});
     }
     return result;
 }
 
-export function mountCustomer(root,{fields,create,on,picker,select,search}) {
+export function mountCustomer(root,{fields,create,on,picker,select,search,edit,current,issue,t}) {
     const add=document.createElement('button');
     add.id='new-customer';
     add.type='button';
@@ -36,11 +34,15 @@ export function mountCustomer(root,{fields,create,on,picker,select,search}) {
     const form=get('form'),save=get('#save-customer'),cancel=get('#cancel-customer');
     const shared=get('#shared-phone'),defer=get('#defer-customer'),effect=get('#customer-effect'),error=get('#customer-error');
     const config=fieldsForCheckout(fields);
+    const names={
+        name:t('lang_name_title','Name'),phone:t('lang_phone_title','Phone'),email:t('lang_email_title','Email'),
+        date_of_birth:t('lang_date_of_birth','Date of birth'),address:t('lang_address_title','Address'),city:t('lang_city_title','City')
+    };
     const inputs=new Map();
     const canDefer=!config.some(({key,required})=>required && ['city','date_of_birth'].includes(key));
     for (const {key,required} of config) {
         const label=document.createElement('label'),input=document.createElement('input');
-        label.textContent=labels[key]+(required?' (required)':'');
+        label.textContent=names[key]+(required?' ('+t('lang_rd_required','Required')+')':'');
         input.id='new-'+key;
         input.name=key;
         input.type=({phone:'tel',email:'email',date_of_birth:'date'})[key] || 'text';
@@ -88,18 +90,23 @@ export function mountCustomer(root,{fields,create,on,picker,select,search}) {
         dialog.close();
         if (!fromPicker && !picker.open) root.querySelector('#choose-customer').focus();
     }
-    function open() {
+    function open(draft) {
         if (dialog.open || pending) return;
         fromPicker=picker.open;
         form.reset();
         uncertain=false;
         error.textContent='';
-        cancel.textContent='Cancel';
+        cancel.textContent=t('lang_cancel','Cancel');
         for (const input of inputs.values()) input.removeAttribute('aria-invalid');
+        get('#new-person').textContent=draft ? edit.textContent : add.textContent;
         const query=fromPicker ? search.value.trim() : '';
         if (/^\+?[0-9][0-9 ()-]{5,}$/.test(query)) {
             if (inputs.has('phone')) inputs.get('phone').value=query;
         } else inputs.get('name').value=query;
+        if(draft){
+            for(const [key,control] of inputs)control.value=draft[key] || '';
+            defer.checked=true;
+        }
         lock(false);
         dialog.showModal();
         // Match the native calendar indicator to the actual painted custom theme.
@@ -108,10 +115,19 @@ export function mountCustomer(root,{fields,create,on,picker,select,search}) {
             const rgb=getComputedStyle(date).backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
             if (rgb) date.style.colorScheme=rgb[1]*.2126+rgb[2]*.7152+rgb[3]*.0722<128?'dark':'light';
         }
-        inputs.get('name').focus();
-        inputs.get('name').select();
+        const problem=draft && issue();
+        const control=problem && inputs.get(problem.field);
+        if (control) {
+            invalid(control,problem.message);
+            control.select();
+        } else {
+            if (problem) error.textContent=problem.message;
+            inputs.get('name').focus();
+            inputs.get('name').select();
+        }
     }
-    on(add,'click',open);
+    on(add,'click',()=>open());
+    on(edit,'click',()=>open(current()));
     on(cancel,'click',()=>{
         if (!uncertain) return leave();
         const query=value('name');
@@ -133,7 +149,7 @@ export function mountCustomer(root,{fields,create,on,picker,select,search}) {
         const data={};
         for (const [key,input] of inputs) {
             let text=value(key);
-            if (input.required && !text) return invalid(input,labels[key]+' is required.');
+            if (input.required && !text) return invalid(input,names[key]+' · '+t('lang_rd_required','Required'));
             if (!input.validity.valid) return invalid(input,input.validationMessage);
             if (!text) continue;
             if (key==='phone') {

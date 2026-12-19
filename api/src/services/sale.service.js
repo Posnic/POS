@@ -506,28 +506,25 @@ const processSale = async (
       existingSale,
       data.outlet_revision
     );
-    const customerPlan =
-      data.create_customer_on_save === true
-        ? await require('./sale-customer').plan(
-            await BaseModel.getDb(),
-            { branchId, license: licenseId },
-            data
-          )
-        : null;
-    if (customerPlan?.pending && Array.isArray(context.branchSettings?.sales_customer_fields)) {
-      for (const field of context.branchSettings.sales_customer_fields) {
-        if (!field.endsWith(':required')) continue;
-        const name = field.split(':')[0];
-        // Birth dates and city belong to the customer record only.
-        if (
-          ['date_of_birth', 'city'].includes(name) ||
-          !String(data['customer_' + name] || '').trim()
-        )
-          return {
-            status: false,
-            data: null,
-            message: 'Complete Add customer before taking payment.',
-          };
+    let customerPlan;
+    if (data.create_customer_on_save === true) {
+      try {
+        customerPlan = await require('./sale-customer').plan(
+          await BaseModel.getDb(),
+          { branchId, license: licenseId, canCreateCustomer: context.canCreateCustomer },
+          data,
+          context.branchSettings?.sales_customer_fields
+        );
+      } catch (error) {
+        // Only a known planning refusal after the replay lookup can release
+        // this exact order. A failed database read remains indeterminate.
+        if (error.code !== 'customer_review') throw error;
+        return {
+          status: false, message: error.message,
+          data: !preview && id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey, code: 'customer_review', customer_field: error.field }
+            : null,
+        };
       }
     }
     if (customerPlan) data.customer_id = String(customerPlan.id);

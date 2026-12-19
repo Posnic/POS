@@ -662,6 +662,7 @@ class SalesController extends BaseController {
       branchSettings: {},
       branchState: '',
       salesTeamCounter: true,
+      canCreateCustomer: this.checkPermission('customer', 'write', user),
       seatingProtocol: true,
     });
   }
@@ -1010,6 +1011,7 @@ class SalesController extends BaseController {
       // Enrich the context with branch-specific settings via the service
       context = await salesService.enrichSaleContext(context);
       context.salesTeamCounter = true;
+      context.canCreateCustomer = this.checkPermission('customer', 'write', req.user);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       const result = payload.paid_bill_correction

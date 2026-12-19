@@ -542,7 +542,8 @@
     "src/repositories/settings.repository.js"
   ],
   "Choose the saved customer or enter a different name.": [
-    "src/controllers/modern-sale.controller.js"
+    "src/controllers/modern-sale.controller.js",
+    "src/services/sale-customer.js"
   ],
   "Claim failed": [
     "app.js"
@@ -563,8 +564,7 @@
     "src/routes/settings-groups.routes.js"
   ],
   "Complete Add customer before taking payment.": [
-    "src/controllers/modern-sale.controller.js",
-    "src/services/sale.service.js"
+    "src/services/sale-customer.js"
   ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
@@ -744,14 +744,21 @@
     "src/services/customer.service.js"
   ],
   "Customer creation unavailable.": [
-    "src/controllers/modern-sale.controller.js"
+    "src/controllers/modern-sale.controller.js",
+    "src/services/sale-customer.js"
   ],
   "Customer deleted successfully": [
     "src/services/customer.service.js"
   ],
+  "Customer fields changed. Review the customer before taking payment.": [
+    "src/services/sale-customer.js"
+  ],
   "Customer name is required": [
     "src/models/customer.model.js",
     "src/services/customer.service.js"
+  ],
+  "Customer name is too long.": [
+    "src/services/sale-customer.js"
   ],
   "Customer not found": [
     "src/controllers/customers.controller.js",
@@ -773,7 +780,8 @@
     "src/services/customer.service.js"
   ],
   "Customer with this phone number already exists": [
-    "src/services/customer.service.js"
+    "src/services/customer.service.js",
+    "src/services/sale-customer.js"
   ],
   "Customers exported successfully": [
     "src/services/customer.service.js"
@@ -902,6 +910,9 @@
   ],
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Enter a valid customer email.": [
+    "src/services/sale-customer.js"
   ],
   "Enter a valid email address": [
     "app.js"
@@ -1430,6 +1441,9 @@
   ],
   "Module is required": [
     "src/services/base.service.js"
+  ],
+  "More than one customer has this name. Select the correct customer.": [
+    "src/services/sale-customer.js"
   ],
   "New password and confirmation are required": [
     "src/controllers/users.controller.js"
@@ -2648,11 +2662,17 @@
   "This content is too long for a QR code. Shorten it and try again.": [
     "src/controllers/settings.controller.js"
   ],
+  "This customer was deleted. Restore the customer or use a different name.": [
+    "src/services/sale-customer.js"
+  ],
   "This database already contains a shop. Installing would replace it, ": [
     "src/services/install.service.js"
   ],
   "This details already exist in our system": [
     "src/models/setting.model.js"
+  ],
+  "This email belongs to a saved customer. Select that customer.": [
+    "src/services/sale-customer.js"
   ],
   "This endpoint is not available to API keys.": [
     "src/middleware/api-key.js"

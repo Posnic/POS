@@ -19,25 +19,28 @@ function customerId(scope, name) {
   );
 }
 
-// Planning is read-only: failed validation, previews and abandoned baskets
-// must never create contacts. The committed sale is the durable recovery record.
-async function plan(db, scope, data) {
+function correction({ message, field }) {
+  return Object.assign(new Error(message), { code: 'customer_review', field });
+}
+
+// Planning is read-only. A committed sale is the durable recovery record.
+async function plan(db, scope, data, fields) {
   if (data.create_customer_on_save !== true || data.customer_id) return null;
   const name = String(data.customer_name || '')
     .trim()
     .replace(/\s+/g, ' ');
   if (!name) return null;
-  if (name.length > 200) throw new Error('Customer name is too long.');
+  if (name.length > 200) throw correction({ field: 'name', message: 'Customer name is too long.' });
   for (const [key, limit] of [
     ['phone', 40],
     ['email', 254],
     ['address', 500],
   ]) {
     if (String(data['customer_' + key] || '').length > limit)
-      throw new Error('Customer ' + key + ' is too long.');
+      throw correction({ field: key, message: `Customer ${key} is too long.` });
   }
   const email = String(data.customer_email || '').trim();
-  if (email && !validator.isEmail(email)) throw new Error('Enter a valid customer email.');
+  if (email && !validator.isEmail(email)) throw correction({ field: 'email', message: 'Enter a valid customer email.' });
   const collection = db.collection('customers');
   const matches = await collection
     .find({
@@ -49,16 +52,41 @@ async function plan(db, scope, data) {
     .limit(2)
     .toArray();
   if (matches.length > 1)
-    throw new Error('More than one customer has this name. Select the correct customer.');
+    throw correction({ field: 'name', message: 'More than one customer has this name. Select the correct customer.' });
+  // Classic accepts an exact name typed into its inline selector. Modern
+  // reviewed a new record, so a later match requires an explicit selection.
+  if (matches.length && data.customer_new_only === true)
+    throw correction({ field: 'name', message: 'Choose the saved customer or enter a different name.' });
   if (matches.length) return { id: matches[0]._id, pending: false, customer: matches[0] };
+  if (scope.canCreateCustomer === false)
+    throw correction({ message: 'Customer creation unavailable.' });
+  if (Array.isArray(fields)) {
+    for (const field of fields) {
+      const [key, required] = field.split(':');
+      if (required && (['city', 'date_of_birth'].includes(key) || !String(data['customer_' + key] || '').trim()))
+        throw correction({ field: key, message: 'Complete Add customer before taking payment.' });
+    }
+    if (data.customer_new_only === true) {
+      for (const key of ['phone', 'email', 'address']) {
+        if (data['customer_' + key] && !fields.includes(key) && !fields.includes(key + ':required'))
+          throw correction({ field: key, message: 'Customer fields changed. Review the customer before taking payment.' });
+      }
+    }
+  }
   const id = customerId(scope, name);
   if (await collection.findOne({ _id: id, is_deleted: true }))
-    throw new Error('This customer was deleted. Restore the customer or use a different name.');
+    throw correction({ field: 'name', message: 'This customer was deleted. Restore the customer or use a different name.' });
   if (
     email &&
     (await collection.findOne({ license: scope.license, email, is_deleted: { $ne: true } }))
   )
-    throw new Error('This email belongs to a saved customer. Select that customer.');
+    throw correction({ field: 'email', message: 'This email belongs to a saved customer. Select that customer.' });
+  // Same license-wide rule as immediate creation. Shared numbers require
+  // an explicit choice in the full form, never a flag on a deferred sale.
+  const phone = String(data.customer_phone || '').trim();
+  if (phone && await collection.findOne(
+    { license: scope.license, phone, is_deleted: { $ne: true } }, { projection: { _id: 1 } }
+  )) throw correction({ field: 'phone', message: 'Customer with this phone number already exists' });
   return { id, pending: true };
 }
 

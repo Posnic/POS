@@ -405,6 +405,26 @@ test(
       console.log('PASS split 50 cash, 70 card, drawer 75, disabled method, replay and isolation');
 
       const credit = new (require('../src/services/credit.service'))();
+      // A corrected deferred draft materializes only after its original sale.
+      const contacts = require('../src/services/sale-customer');
+      const source = apiClient.db('till_a');
+      const contactScope = { branchId: new ApiId(String(branch)), license: new ApiId(String(license)) };
+      const draft = {
+        customer_name: 'Deferred buyer', create_customer_on_save: true, customer_new_only: true,
+        customer_phone: '+447700900124',
+      };
+      const planned = await contacts.plan(source, contactScope, draft, ['phone']);
+      assert.equal(planned.pending, true);
+      const deferredBill = new ApiId();
+      await source.collection('sales').insertOne({
+        _id: deferredBill, branch_id: contactScope.branchId, license: contactScope.license,
+        customer_creation_pending: true, customer_id: planned.id, customer_name: draft.customer_name,
+        customer_phone: draft.customer_phone, sales_id: 'DEFERRED-1', sale_process: 'Add',
+        sales_total: 40, payment_status: 'Paid', payment_pending: 0, updated_date: new Date(),
+      });
+      await contacts.finish(source, contactScope, deferredBill);
+      await contacts.finish(source, contactScope, deferredBill);
+      assert.equal(await b.collection('customers').countDocuments({ name: draft.customer_name }), 0);
       const buyer = new ObjectId(), creditBill = new ObjectId();
       const attribution = { id: 'seller-1', name: 'Test seller', code: 'S014', via: 'badge',
         cashier: 'Test cashier', at: new Date() };
@@ -440,6 +460,25 @@ test(
       }
       for (const name of ['till_a','cloud','till_b'])
         assert.deepEqual(await balance(name), [28, false, 28]);
+      for (const lane of ['customers','sales']) {
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+      }
+      for (const database of [a,cloud,b]) {
+        const people = await database.collection('customers').find({ name: draft.customer_name }).toArray();
+        const bills = await database.collection('sales').find({ sales_id: 'DEFERRED-1' }).toArray();
+        assert.equal(people.length, 1);
+        assert.equal(bills.length, 1);
+        assert.equal(people[0].phone, draft.customer_phone);
+        assert.equal(String(people[0]._id), String(planned.id));
+        assert.equal(String(bills[0].customer_id), String(planned.id));
+        assert.equal(bills[0].customer_creation_pending, false);
+      }
+      assert.equal(await foreign.collection('customers').countDocuments({ name: draft.customer_name }), 0);
+      assert.equal(await foreign.collection('sales').countDocuments({ sales_id: 'DEFERRED-1' }), 0);
+      await assert.rejects(contacts.plan(apiClient.db('till_b'), contactScope,
+        { ...draft, customer_name: 'Another buyer' }, ['phone']), { code: 'customer_review', message: /phone/ });
+      console.log('PASS deferred customer and receipt retained after replay, duplicate phone blocked on B, foreign branch excluded');
       const noReminder = await credit.sendReminder(String(buyer), { branchId: shift.branchId, dryRun: true });
       assert.equal(noReminder.data.sent, 0);
       assert.equal(await b.collection('reminder_sends').countDocuments(), 0);

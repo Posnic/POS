@@ -196,16 +196,14 @@ async function total(req, res, next) {
       if (!sales.checkPermission('customer', 'write', req.user))
         return res.status(403).json({ message: 'Customer creation unavailable.' });
       const fields = checkoutFields(scope.branchSettings);
-      for (const field of fields) {
-        const [key, required] = field.split(':');
-        if (required && (['city', 'date_of_birth'].includes(key) || !String(req.body['customer_' + key] || '').trim()))
-          return res.status(422).json({ message: 'Complete Add customer before taking payment.' });
-      }
       let plan;
       try {
-        plan = await require('../services/sale-customer').plan(db, { branchId: branch, license }, req.body);
+        plan = await require('../services/sale-customer').plan(db, { branchId: branch, license }, req.body, fields);
       } catch (error) {
-        return res.status(422).json({ message: error.message });
+        if (error.code !== 'customer_review') throw error;
+        return res.status(422).json({
+          message: error.message, data: { code: error.code, customer_field: error.field },
+        });
       }
       if (!plan?.pending)
         return res.status(422).json({ message: 'Choose the saved customer or enter a different name.' });

@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 exports.seed = async (db,mode)=>{
     const write=mode!=='--customer-denied';
     await db.collection('users').updateOne({},{$set:{'access.customer.write':write,usertype:write?'owner':'cashier'}});
-    if (mode==='--customer-create')
+    if (mode==='--customer-create' || mode==='--customer-defer-phone-touch')
         await db.collection('customers').updateOne({name:'Test customer'},{$set:{phone:'+447700900123'}});
-    const fields=mode==='--customer-name'?[]:mode==='--customer-defer'?['phone']:['phone','date_of_birth:required'];
+    const fields=mode==='--customer-name'?[]:mode.startsWith('--customer-defer')?['phone']:['phone','date_of_birth:required'];
     await db.collection('branches').updateOne({},{$set:{sales_customer_fields:fields}});
 };
 exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileScan:touch,capture,key,errors,writes})=>{
@@ -37,7 +37,8 @@ exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileS
     const field=classic?'#customer_name':'#new-name';
     const date=classic?'#customer_date_of_birth':'#new-date_of_birth';
     const save=classic?'#customerSubmitForm':'#save-customer';
-    const deferred=mode==='--customer-defer',nameOnly=mode==='--customer-name',lost=mode==='--customer-lost';
+    const collision=mode==='--customer-defer-phone-touch',race=mode.endsWith('-race');
+    const deferred=mode.startsWith('--customer-defer'),nameOnly=mode==='--customer-name',lost=mode==='--customer-lost';
     if (mode==='--customer-denied') {
         await key('F3');
         assert.equal(await page.$('#new-customer, #customer-entry'),null);
@@ -110,11 +111,33 @@ exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileS
         await key('Backspace');
         assert.equal(await page.$eval('#new-phone',e=>e.value),'');
     }
+    const correct=async()=>{
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        assert.ok(await page.$eval('#review',el=>el.disabled));
+        await capture('blocked');
+        await page.click('#edit-sale-customer');
+        await page.waitForSelector('#customer-entry[open]');
+        assert.deepEqual(await page.$$eval('.customer-fields input',els=>els.map(el=>el.value)),[name,'+447700900123']);
+        assert.equal(await page.$eval('#defer-customer',el=>el.checked),true);
+        const change=mode.endsWith('name-race')?field:'#new-phone';
+        assert.ok(await page.$eval(change,el=>el===document.activeElement && el.getAttribute('aria-invalid')==='true'));
+        assert.match(await page.$eval('#customer-error',el=>el.textContent),change===field?/saved customer/i:/phone/i);
+        await capture('correct');
+        await page.keyboard.type(change===field?'Ana Silva Two':'+447700900124');
+        await page.click(save);
+        await page.waitForSelector('#review:enabled');
+        await capture('corrected');
+    };
     await capture('complete');
     if (deferred) {
         await page.click(save);
         assert.equal(creates.length,0);
         assert.equal(await db.collection('customers').countDocuments({name}),0);
+        if(collision){
+            await page.waitForFunction(()=>/phone/.test(document.querySelector('#sale-cart > [role=status]').textContent));
+            await correct();
+        }
         await page.waitForFunction(()=>!document.querySelector('#review').disabled);
         assert.match(await page.$eval('#choose-customer',e=>e.textContent),/Save with sale/);
     } else {
@@ -161,17 +184,31 @@ exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileS
     },{},confirm);
     await capture('review');
     if (deferred) assert.equal(await db.collection('customers').countDocuments({name}),0);
+    if(race){
+        const other=await db.collection('customers').findOne({name:'Test customer'});
+        const patch=mode.endsWith('name-race')?{name}:{phone:'+447700900123'};
+        await db.collection('customers').updateOne({_id:other._id},{$set:patch});
+        await page.click(confirm);
+        await page.waitForFunction(()=>document.activeElement.id==='edit-sale-customer');
+        await correct();
+        await key('F9');
+        await page.waitForSelector('#cash[open] #confirm:enabled');
+    }
     await page.click(confirm);
     await page.waitForSelector(classic?'.sale-done-primary':'#classic:enabled',{visible:true});
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     const [sale]=sales;
-    assert.deepEqual(draftNames,[name]);
-    assert.equal(sale.customer_name,name);
+    const savedName=mode.endsWith('name-race')?'Ana Silva Two':name;
+    assert.deepEqual(draftNames,race?[name,savedName]:[name]);
+    assert.equal(sale.customer_name,savedName);
     assert.ok(!sale.customer_creation_pending);
-    const person=await db.collection('customers').findOne({name});
-    assert.equal(await db.collection('customers').countDocuments({name}),1);
-    if (deferred) assert.equal(person.phone,'+447700900123');
+    const person=await db.collection('customers').findOne({name:savedName});
+    assert.equal(await db.collection('customers').countDocuments({name:savedName}),1);
+    if (deferred) {
+        assert.equal(person.phone,collision||mode==='--customer-defer-race'?'+447700900124':'+447700900123');
+        assert.ok(await page.$eval('#edit-sale-customer',el=>el.hidden));
+    }
     else if (!nameOnly) assert.equal(person.date_of_birth,birth);
     assert.equal(String(sale.customer_id),String(person._id));
     assert.equal(String(person.branch_id),String(sale.branch_id));
@@ -181,7 +218,7 @@ exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileS
     assert.ok(!JSON.stringify(sale).includes(birth));
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,99);
-    assert.equal(writes(),1);
+    assert.equal(writes(),race?2:1);
     assert.deepEqual(errors,[]);
     await capture('ready');
     console.log('PASS',mode,'one linked customer, one paid 40 sale, stock 100 to 99');

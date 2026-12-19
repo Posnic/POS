@@ -342,7 +342,15 @@ Immediate creation uses the review-only adapter, which checks branch and
 permissions, filters fields and delegates to the existing customer validator
 and controller. A lost reply offers lookup. Do not automatically resend an
 uncertain customer write. The separate “Save with this sale” choice is
-explicit. The existing sale-customer planner and finalizer own that path.
+explicit. Edit the attached draft from the cart. Preview and submission
+recheck permission, field policy and matching customers. Modern marks a
+new-only request so a matching name found later cannot silently change the
+buyer. Select a saved customer or correct the highlighted field. Intentional
+phone sharing requires the explicit immediate form. A confirmed refusal
+before any sale write permits correction. An uncertain result still requires
+recovery with the original request ID. Keep the matching API until pending
+requests clear. Identity checks see records available locally and cannot
+guarantee uniqueness across simultaneously disconnected tills.
 Birth date and city require an immediate customer save. Birth date stays
 date-only on the customer record. Never put it into the sales journal.
 Full catalog customer editing, tax identities, groups and referral controls
@@ -358,6 +366,9 @@ An immediate customer save persists even when the sale is abandoned.
     node frontend/modern/tests/authenticated.cjs --customer-create
     node frontend/modern/tests/authenticated.cjs --customer-touch
     node frontend/modern/tests/authenticated.cjs --customer-defer
+    node frontend/modern/tests/authenticated.cjs --customer-defer-phone-touch
+    node frontend/modern/tests/authenticated.cjs --electron --customer-defer-race
+    node frontend/modern/tests/authenticated.cjs --customer-defer-name-race
     node frontend/modern/tests/authenticated.cjs --customer-name
     node frontend/modern/tests/authenticated.cjs --customer-lost
     node frontend/modern/tests/authenticated.cjs --customer-denied

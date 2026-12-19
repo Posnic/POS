@@ -71,6 +71,7 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
           <button id="back-products" aria-controls="products">Back to products</button>
         </div>
         <label>Customer<select><option value="">Walk-in</option></select></label>
+        <button id="edit-sale-customer" hidden aria-haspopup="dialog"></button>
         <dialog id="customer-picker" aria-labelledby="find-title">
           <h2 id="find-title">Find customer</h2>
           <label>Name or phone<input type="search" autocomplete="off"></label>
@@ -136,7 +137,7 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
-    let customerEntry, deferred;
+    let customerEntry, deferred, customerIssue;
     const cart = new Map();
     let charges=[];
     const renderCharges = chargesEnabled ? mountCharges(root,{
@@ -230,11 +231,17 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
         customer.after(trigger);
         const input = get('#customer-picker input'), results = get('#customer-picker div');
         let timer, generation = 0;
-        if (createCustomer && Array.isArray(customerFields))
-            customerEntry=mountCustomer(root,{fields:customerFields,create:createCustomer,on,picker,select,search:input});
+        const edit=get('#edit-sale-customer');
+        if (createCustomer && Array.isArray(customerFields)){
+            edit.textContent=t('lang_action_edit','Edit')+' · '+t('lang_newcustomer_title','Customer');
+            customerEntry=mountCustomer(root,{fields:customerFields,create:createCustomer,on,picker,select,search:input,
+                current:()=>deferred,issue:()=>customerIssue,edit,t});
+        }
         function select(person) {
             if (customer.value!==person.id) points=undefined;
+            customerIssue=undefined;
             deferred=person.draft;
+            edit.hidden=!deferred;
             customer.replaceChildren(new Option(person.name, person.id));
             trigger.textContent = person.name+(deferred?' · Save with sale':'');
             trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + person.name);
@@ -523,7 +530,9 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
     function resetCart() {
         seller?.reset();
         cart.clear();
+        customerIssue=undefined;
         deferred=undefined;
+        get('#edit-sale-customer').hidden=true;
         get('#stock-notice').textContent = get('#scan-notice').textContent = '';
         lines.replaceChildren();
         customer.value = discount.value = search.value = '';
@@ -615,7 +624,7 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
             customer_id: customer.value,
             customer_name: deferred?.name ?? (customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer'),
             ...(deferred ? {
-                create_customer_on_save:true,
+                create_customer_on_save:true,customer_new_only:true,
                 ...Object.fromEntries(['phone','email','address'].filter(key=>deferred[key]).map(key=>['customer_'+key,deferred[key]]))
             } : {}),
             extra_discount: Number(raw),
@@ -709,6 +718,8 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
             controls();
         } catch (error) {
             if (version === revision) {
+                if (deferred && error.response?.data?.code==='customer_review')
+                    customerIssue={field:error.response.data.customer_field,message:error.message};
                 status.textContent = error.message;
                 recoverShift(error,status,update);
                 amountDue('—');
@@ -1048,6 +1059,15 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
                 uncertain=false;
                 quote.key=crypto.randomUUID();
                 confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
+            }
+            if (declined && refusal.code==='customer_review' && deferred) {
+                dialog.close();
+                quote=null;
+                controls();
+                status.textContent=error.message;
+                customerIssue={field:refusal.customer_field,message:error.message};
+                get('#edit-sale-customer').focus();
+                return;
             }
             if (declined && quote.credit && !quote.approval &&
                 Number.isFinite(refusal.maximum_credit_due) && refusal.maximum_credit_due>=0 &&
