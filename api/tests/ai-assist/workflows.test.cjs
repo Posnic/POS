@@ -125,7 +125,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -35108,6 +35108,127 @@ if(process.env.STOCK_CARD_WEB)test('stock review keyboard controls reconcile typ
   fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(evidence,null,2));
 });
 
+test('stock, purchase and checkout pickers resolve the same catalog identifiers before partial names',async()=>{
+  const probes=[];
+  const add=async(query,code,extra)=>{
+    const id=await item(code,{name:'Zinc '+code,...extra});
+    probes.push({query,code,id:String(id)});
+  };
+  await add('bX-901','GL-1',{sku:'Bx-901'});
+  await add('009031','GL-2',{barcodes:['main','009031']});
+  await add('9031',9031,{});
+  await add('03611','GL-4',{barcode_id:'03611'});
+  await add('116','GL-5',{plu_code:116});
+  await add('Ab.cd+','GL-6',{item_code:'aB.Cd+'});
+  await add('SHORT','GL-7',{short_code:'ShOrT'});
+  await add('காப்பி','GL-8',{translations:[{name:'காப்பி'}]});
+  for(let i=0;i<23;i++)await item('Pack'+i,{name:'Amber 009031 03611 bx-901 116 Ab.cd+ SHORT '+i});
+  for(const extra of [{branch_id:otherBranch},{license:new ObjectId()},{is_deleted:true},{is_active:false}])
+    await item('OTHER',{barcode_id:'009031',...extra});
+  const items=db.collection('items');
+  const snapshot=()=>items.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const results=[];
+  for(const route of ['cash-sales/search','purchases/search','physical-stock/search']){
+    for(const {query,code,id} of probes){
+      const result=await post(route,{query});
+      results.push({route,query,code,id,result});
+    }
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  assert.equal(await db.collection('stocklogs').countDocuments(),0);
+  if(process.env.ASSIST_CATALOG_PROOF)require('node:fs').writeFileSync(process.env.ASSIST_CATALOG_PROOF,JSON.stringify({before,results,after},null,2));
+  for(const {route,query,code,id,result} of results){
+    assert.deepEqual(result.choices.map(r=>[r.id,r.code]),[[id,String(code)]],route+' '+query);
+    if(route!=='cash-sales/search')assert.ok(!('selling_price' in result.choices[0]));
+  }
+});
+test('stock count picker pages eligible items and reviews a unique code without posting an adjustment',async t=>{
+  const route='physical-stock/search';
+  const query='RICE2026';
+  for(const extra of [{branch_access:[{branch_id:otherBranch}]},{demo_pack:true},{track_inventory:false}])
+    await item('A',{name:'AAA',sku:query,...extra});
+  const ids=[];
+  for(let i=0;i<17;i++)ids.push(String(await item('S'+i,{name:'Rice',sku:query})));
+  const seen=[];
+  let after;
+  for(const length of [8,8,1]){
+    const page=await post(route,{query,after});
+    assert.equal(page.choices.length,length);
+    seen.push(...page.choices.map(r=>r.id));
+    after=page.next_after;
+  }
+  assert.deepEqual(seen,ids);
+  assert.equal(after,undefined);
+  await post(route,{query,after:'invalid'},{status:400});
+  await post(route,{query,after:ids[7]},{bearer:staffToken,status:403});
+  await db.collection('items').updateOne({_id:new ObjectId(ids[7])},{$set:{is_active:false}});
+  await post(route,{query,after:ids[7]},{status:409});
+  assert.equal((await ask('Counted 3 SKU RICE2026')).stock_form,'count');
+  const first=await item(712,{name:'Pear juice'});
+  const second=await item('712',{name:'Apple juice'});
+  const {choices}=await post(route,{query:'712'});
+  assert.deepEqual(choices.map(r=>r.id),[String(second),String(first)]);
+  const question='Counted 3 selected product';
+  const review=async stock_selection=>post('ask',{question,stock_selection});
+  await item('TEST-SENTINEL',{name:'selected product'});
+  assert.equal((await review()).stock_form,'count');
+  for(const choice of choices){
+    const draft=await review(choice);
+    assert.equal(draft.stock_snapshot.itemId,choice.id);
+    assert.equal(draft.stock_snapshot.sku,'712');
+    await post('physical-stock/'+draft.stock_review+'/cancel');
+  }
+  await db.collection('items').updateOne({_id:first},{$set:{unit:'boxes'}});
+  assert.equal((await review(choices[1])).stock_form,'count');
+  await db.collection('items').updateOne({_id:second},{$set:{is_deleted:true}});
+  assert.equal((await review(choices[0])).stock_form,'count');
+  if(process.env.ASSIST_STOCK_WEB)
+    await require('./stock-picker-pages.cjs')(t,{url,branch,token,ids});
+  await item('G7',{name:'Green rice',barcodes:['000948']});
+  await item('G8',{name:'Brown rice',sku:'948'});
+  for(const code of ['000948','G7']){
+    const draft=await ask('Counted 3 SKU '+code);
+    assert.ok(draft.stock_review,JSON.stringify(draft));
+    assert.match(JSON.stringify(draft.presentation),/Green rice/);
+    await post('physical-stock/'+draft.stock_review+'/cancel');
+  }
+  assert.equal(await db.collection('items').countDocuments({available_quantity:{$ne:10}}),0);
+  assert.equal(await db.collection('stocklogs').countDocuments(),0);
+});
+test('count selection commits only the chosen numeric SKU once across retries',async()=>{
+  const chosen=await item(418,{name:'Mango',unit:'kg',item_weight_machine_based:true});
+  await item('418',{name:'Apple',unit:'boxes'});
+  await item('0418',{name:'Lime',unit:'boxes'});
+  const items=db.collection('items'),logs=db.collection('stocklogs');
+  const read=async()=>({items:await items.find(scope).sort({name:1}).toArray(),logs:await logs.find(scope).toArray()});
+  const before=await read();
+  const {choices}=await post('physical-stock/search',{query:'418'});
+  assert.equal(choices.length,2);
+  const request={question:'Counted 3.5 selected product',stock_selection:choices.find(r=>r.id===String(chosen))};
+  assert.equal(request.stock_selection.fractional,true);
+  const boxed=choices.find(r=>r.id!==String(chosen));
+  assert.equal(boxed.fractional,false);
+  const denied=await post('ask',{...request,stock_selection:boxed});
+  assert.match(denied.answer,/whole quantity/);
+  assert.equal(denied.stock_review,undefined);
+  const draft=await post('ask',request);
+  assert.ok(draft.stock_snapshot,JSON.stringify(draft));
+  assert.equal(draft.stock_snapshot.itemId,String(chosen));
+  assert.deepEqual(await read(),before);
+  const confirm=()=>post('physical-stock/'+draft.stock_review+'/confirm',{stock_snapshot:draft.stock_snapshot});
+  const receipt=await confirm();
+  const after=await read();
+  const retry=await confirm();
+  assert.deepEqual(await read(),after);
+  assert.deepEqual(after.items.map(r=>[r.name,r.available_quantity]),[['Apple',10],['Lime',10],['Mango',3.5]]);
+  assert.deepEqual(after.logs.map(r=>[r.view_item_id,r.action,r.opening_balance,r.closing_balance]),[[chosen,'count',10,3.5]]);
+  assert.deepEqual(receipt.stock_snapshot,draft.stock_snapshot);
+  assert.equal(retry.reference,receipt.reference);
+  if(process.env.ASSIST_CATALOG_PROOF)require('node:fs').writeFileSync(process.env.ASSIST_CATALOG_PROOF+'.count',
+    JSON.stringify({before,choices,denied,request,draft,receipt,after,retry,replayed:await read()},null,2));
+});
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
   const items=db.collection('items'),logs=db.collection('stocklogs');
   const a=await item('TEA',{name:'Green tea',unit:'packs'});

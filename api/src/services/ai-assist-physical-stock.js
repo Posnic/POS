@@ -9,6 +9,15 @@ const access=require('./ai-assist-access');
 const {allowed}=require('./ai-assist-operator');
 const {activeCatalog}=require('./ask-posnic-catalog');
 
+const picker=require('./ai-assist-item-picker');
+
+function trackedItems(c) {
+  return {license:c.license,branch_id:c.branchId,...activeCatalog(),
+    demo_pack:{$exists:false},track_inventory:{$in:[true,'true']},
+    itemid:{$exists:true,$nin:[null,'']},name:{$type:'string',$ne:''},
+    branch_access:{$not:{$elemMatch:{branch_id:{$nin:[c.branchId,String(c.branchId)]}}}}};
+}
+
 const reasons={damage:'Damage',loss:'Loss',count:'Physical count'};
 function fail(message,statusCode=403){
   throw Object.assign(new Error(message),{statusCode});
@@ -154,13 +163,20 @@ async function fromChat(req,text,prefs){
   if(!Number.isSafeInteger(quantity)||quantity>999999999||(mode!=='count'&&!quantity))
     return prompt('Check the quantity. Use up to three decimal places.');
   const selector=goods.replace(/^(?:units?|items?) of /i,'').trim();
-  const sku=/^sku\s+/i.test(selector);
-  const product=selector.replace(/^sku\s+/i,'');
-  const rows=await req.db.collection('items').find({license:c.license,branch_id:c.branchId,
-    ...activeCatalog(),demo_pack:{$exists:false},track_inventory:{$in:[true,'true']},[sku?'itemid':'name']:product})
-    .collation({locale:'en',strength:2}).limit(2).toArray();
+  const code=/^(?:sku|barcode|plu)\s+(.+)$/i.exec(selector);
+  const selected=req.body?.stock_selection;
+  const changed=()=>prompt('The selected product changed. Search again before reviewing stock.');
+  if(selector==='selected product' && !selected)return changed();
+  if(selected!==undefined && (!selected || selector!=='selected product' ||
+     typeof selected.id!=='string' || !/^[a-f0-9]{24}$/i.test(selected.id)))return changed();
+  const filter=selected ? {_id:new ObjectId(selected.id)} :
+    code ? picker.exactCodes(code[1]) : {name:selector};
+  const rows=await req.db.collection('items').find({...trackedItems(c),...filter})
+    .collation({locale:'en',strength:2}).limit(2).maxTimeMS(2000).toArray();
   const p=rows[0];
-  if(rows.length!==1||!p.itemid||!p.name||p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
+  if(selected && (!p || selected.code!==String(p.itemid) || selected.name!==p.name ||
+    selected.unit!==(p.unit||'units')))return changed();
+  if(rows.length!==1||!p.name||p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
     return prompt('Choose a single tracked product at this outlet by exact name or SKU.');
   const before=Math.round(Number(p.available_quantity)*1000);
   if (p.available_quantity==null||String(p.available_quantity).trim()===''||!Number.isSafeInteger(before))
@@ -189,7 +205,7 @@ async function fromChat(req,text,prefs){
 // Quantities stay in thousandths throughout review and confirmation.
 function snapshot(c,mode,line){
   const {itemId,name,sku,unit,quantity,expected}=line;
-  return {version:1,branch:String(c.branchId),outlet:c.branch.branch_name,itemId,name,sku,
+  return {version:1,branch:String(c.branchId),outlet:c.branch.branch_name,itemId,name,sku:String(sku),
     unit:unit||'units',mode,quantity,before:expected,after:mode==='count'?quantity:expected-quantity};
 }
 
@@ -227,15 +243,12 @@ async function decide(req,res){
 async function search(req,res){
   try {
     const c=await authorize(req,await platform.getPreferences(req),true);
-    const q=String(req.body?.query||'').trim().slice(0,100);
-    if(!q)return res.json({type:'success',data:{choices:[]}});
-    const term={$regex:q.replace(/[.*+?^${()}|[\]\\]/g,'\\$&'),$options:'i'};
-    const products=await req.db.collection('items').find({license:c.license,branch_id:c.branchId,
-      ...activeCatalog(),track_inventory:{$in:[true,'true']},demo_pack:{$exists:false},
-      $or:[{name:term},{itemid:term},{barcode_id:term}]}).sort({name:1,_id:1}).limit(20).toArray();
-    const choices=products.filter(p=>p.itemid && !p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
-      .map(p=>({name:p.name,code:String(p.itemid),unit:p.unit||'units'}));
-    return res.json({type:'success',data:{choices}});
+    const find=(filter,limit=9)=>req.db.collection('items').find({...trackedItems(c),...filter},
+      {projection:{name:1,itemid:1,unit:1,item_weight_machine_based:1}}).sort({name:1,_id:1}).limit(limit).maxTimeMS(2000).toArray();
+    const data=await picker.searchPage(req.body?.query,req.body?.after,find,
+      p=>({id:String(p._id),name:p.name,code:String(p.itemid),unit:p.unit||'units',
+        fractional:[true,'true',1,'1'].includes(p.item_weight_machine_based)}));
+    return res.json({type:'success',data});
   }catch(e){
     const status=e.statusCode||e.status;
     return res.status(status||503).json({type:'error',message:status?e.message:'Could not search stock.'});

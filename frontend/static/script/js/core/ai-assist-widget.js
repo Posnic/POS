@@ -9659,7 +9659,7 @@ $(function () {
             send('Give customer '+customer+' '+Number(rate.val())+'% off');
         });
     }
-    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),{supplierSelection,purchaseSupplier,purchaseCurrency,basketSelection}={}){
+    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),{supplierSelection,purchaseSupplier,purchaseCurrency,basketSelection,stockSelection}={}){
         if(pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
@@ -9770,7 +9770,7 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
@@ -10205,12 +10205,15 @@ $(function () {
                 $('<strong>').text(title).appendTo(box);
                 const selected=$('<div role="status">').appendTo(box);
                 const editor=$('<div class="assist-record-actions">');
+                const quantityLabel=$('<label>').text(i18n.t('lang_quantity','Quantity')).appendTo(editor);
                 const qty=$('<input type="number" step="0.001" max="999999.999" required aria-label="Quantity" data-t-aria-label="lang_quantity">')
-                    .attr('min',r.stock_form==='count'?0:0.001).attr('placeholder',r.stock_form==='count'?'Counted total':'Quantity').appendTo(editor);
+                    .attr('min',r.stock_form==='count'?0:0.001).attr('placeholder',r.stock_form==='count'?'Counted total':'Quantity').appendTo(quantityLabel);
                 const review=$('<button type="button" disabled>').text(i18n.t('lang_review_change', 'Review change')).appendTo(editor);
                 let choice;
                 const find=searchItems(box,'',[],revision,item=>{
                     choice=item;
+                    const step=item.fractional?0.001:1;
+                    qty.attr({step,min:r.stock_form==='count'?0:step});
                     selected.text(item.name+' · '+item.code+' · '+item.unit);
                     box.find('.assist-item-options').empty();
                     find.val(item.name);
@@ -10223,7 +10226,9 @@ $(function () {
                     if(!choice||revision!==turn||!qty[0].reportValidity())return;
                     const command={count:'Counted ',damage:'Record damage ',loss:'Record loss '}[r.stock_form];
                     box.remove();
-                    send(command+Number(qty.val())+' SKU '+choice.code);
+                    const requestText=command+Number(qty.val())+' ';
+                    send(requestText+'selected product',null,[],undefined,requestText+choice.name+' · '+choice.code,
+                        undefined,undefined,undefined,selectedRoute(),{stockSelection:choice});
                 });
                 find.trigger('focus');
             }

@@ -93,56 +93,18 @@ async function searchChoices(model, items, text, channel) {
 }
 
 async function searchPage(model, items, text, channel, after, supplierId) {
-  if (typeof text !== 'string' || !text.trim() || text.length > 200) return {choices:[]};
-  if (after !== undefined && (typeof after !== 'string' || !/^[a-f0-9]{24}$/i.test(after)))
-    throw Object.assign(new Error('Invalid item search position.'), {statusCode:400});
-  const term = text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(term, 'i');
-  const condition = {
-    ...sellableCatalog(channel),
-    $or: [
-      ...salesSearch.conditions(null, text.trim(), regex),
-      { sku: regex },
-      { variant_parent_name: regex },
-      ...variantConditions(text),
-      ...(/^\d+$/.test(term) ? salesSearch.exactNumericCodes(term) : []),
-    ],
-  };
   // Apply supplier scope before exact-code priority, pagination and cursor checks.
   // Older item records store their supplier reference as a string.
   const scope = supplierId ? {supplier_id:{$in:[supplierId,new ObjectId(supplierId)]}} : {};
   const find = (filter, limit=9) => catalogMatches(items
-    .find(model.getContextMatch({...filter,...scope}), {
+    .find(model.getContextMatch({...sellableCatalog(channel),...filter,...scope}), {
       projection: { name: 1, ...(channel === 'pos' ? {selling_price: 1, open_price: 1, unit: 1} : {}), channel_hours: 1, variant_value: 1, itemid: 1, sku: 1, barcode_id: 1 },
     })
     .sort({ name: 1, _id: 1 })
     .maxTimeMS(2000), limit, channel, model.timeZone);
-  // Resolve complete item codes before the partial-name result limit.
-  // Keep leading zeroes significant and preserve duplicate choices for review.
-  const code = text.trim();
-  // Keep binary tenant and outlet comparisons. Search common code casing
-  // variants together so a second matching product remains a visible choice.
-  const values = [...new Set([code,code.toUpperCase(),code.toLowerCase()])];
-  if (/^\d+$/.test(code) && Number.isSafeInteger(Number(code)) && String(Number(code)) === code)
-    values.push(Number(code));
-  const byCode = {...sellableCatalog(channel),
-    $or: salesSearch.pickerCodeFields.map(field => ({[field]:{$in:values}}))};
-  const exact = await find(byCode, after ? 1 : 9);
-  let rows;
-  if (after) {
-    // The cursor is only a row reference, never a user-supplied query or
-    // sort value. Resolve it again against this operator's eligible results.
-    const filter = exact.length ? byCode : condition;
-    const [anchor] = await find({...filter,_id:new ObjectId(after)},1);
-    if (!anchor || typeof anchor.name!=='string')
-      throw Object.assign(new Error('The item list changed. Search again to refresh it.'),{statusCode:409});
-    rows = await find({$and:[filter,{$or:[
-      {name:{$gt:anchor.name}},
-      {name:anchor.name,_id:{$gt:anchor._id}},
-    ]}]});
-  } else rows = exact.length ? exact : await find(condition);
-  const choices = rows.slice(0,8).map(row => choice(row, channel));
-  return {choices,...(rows.length>8 ? {next_after:choices[7].id} : {})};
+  return require('./ai-assist-item-picker').searchPage(
+    text, after, find, row => choice(row, channel), variantConditions
+  );
 }
 // Unit aliases describe a single catalog selling unit. Never infer a pack
 // size or convert between weight, volume and pieces.
