@@ -21406,6 +21406,98 @@ test('fractional checkout through zero preserves balances for negative stock ite
     );
 });
 
+if(process.env.ASSIST_FINANCIAL_TRIAL)test('sealed financial trial checks posted baskets and replay at the authenticated API',async()=>{
+  const folder=process.env.ASSIST_FINANCIAL_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  const template=await db.collection('users').findOne({_id:owner});
+  const sales=db.collection('sales');
+  const ids=await Promise.all(['WEIGH-A','WEIGH-B'].map(code=>item(code,{negative_stock:false})));
+  const inventory=async()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await db.collection('users').insertOne({...template,_id:actor});
+    const submit=(route,body)=>post(route,body,{bearer});
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
+      currency:c.code,roundOff:c.round,register:[],stock_management:true}});
+    for(const [i,p] of c.lines.entries())await db.collection('items').updateOne({_id:ids[i]},
+      {$set:{selling_price:p.price,tax:p.rate,tax_type:p.type,available_quantity:10}});
+    const before=await inventory(),started=new Date();
+    const preview=await submit('ask',{question:c.question});
+    assert.ok(preview.cash_review);
+    assert.equal(await sales.countDocuments(scope),c.id-1);
+    assert.deepEqual(await inventory(),before);
+    const route='cash-sales/'+preview.cash_review+'/confirm';
+    const body={cash_received:String(c.cash)};
+    const paid=await submit(route,body);
+    const retry=await submit(route,body);
+    const recovered=await submit('cash-sales/'+preview.cash_review+'/status',{revision:0});
+    const bill=await sales.findOne({...scope,_id:new ObjectId(paid.sales_id)});
+    const audit=await db.collection('audit_log').find({event:'assist_checkout','details.checkout_review_id':preview.cash_review},
+      {projection:{entity_id:1,amount:1,actor_user_id:1,'details.payment_mode':1}}).toArray();
+    const moves=await db.collection('stocklogs').find({view_item_id:{$in:ids}},
+      {projection:{view_item_id:1,opening_balance:1,closing_balance:1,count:1,process:1}}).sort({_id:-1}).limit(2).toArray();
+    assert.equal(await sales.countDocuments(scope),c.id);
+    assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:{$in:ids}}),2*c.id);
+    fs.appendFileSync(file,JSON.stringify({seal,build,actor,started,id:c.id,ids,question:c.question,
+      before,after:await inventory(),route,body,preview:preview.receipt_summary,recovered:recovered.receipt_summary,
+      sale:paid.sales_id,retry:retry.sales_id,duplicate:retry.duplicate,moves,audit,
+      invoice:{id:bill._id,number:bill.sales_id,code:bill.currencyCode,digits:bill.currencyDigits,tax:bill.tax,
+        taxes:bill.items.map(i=>i.tax_amount),total:bill.sales_total,rounding:bill.sales_round_off,
+        cash:bill.cash_received,change:bill.change_due,status:bill.payment_status}})+'\n');
+  }
+});
+
+test('weighed checkout reconciles half-minor tax and payable against stock, change and replay',async()=>{
+  const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{
+    default_customer:customer.insertedId,register:[],roundOff:false,stock_management:true,currency:'INR'
+  }});
+  const records=[];
+  // Independently calculated, exact decimal values before rounding.
+  for(const [sku,price,qty,exactTax,tax,total] of [
+    ['BULK-A',80.60,0.5,2.015,2.02,42.32],
+    ['BULK-B',54.80,0.75,2.055,2.06,43.16],
+    ['BULK-C',16.24,1.25,1.015,1.02,21.32],
+    ['BULK-D',8.12,2.5,1.015,1.02,21.32]
+  ]){
+    const id=await item(sku,{selling_price:price,tax:5,tax_type:'exclusive',negative_stock:false});
+    const question='Sell '+qty+' '+sku+' for cash';
+    const preview=await ask(question);
+    const route='cash-sales/'+preview.cash_review+'/confirm';
+    const body={cash_received:'50'};
+    const paid=await post(route,body);
+    const retry=await post(route,body);
+    const bill=await db.collection('sales').findOne({...scope,_id:new ObjectId(paid.sales_id)});
+    const stock=(await db.collection('items').findOne({_id:id})).available_quantity;
+    const moves=await db.collection('stocklogs').find({view_item_id:id},{projection:{
+      opening_balance:1,closing_balance:1,count:1,process:1
+    }}).toArray();
+    const audit=await db.collection('audit_log').find({event:'assist_checkout',
+      'details.checkout_review_id':preview.cash_review},{projection:{event:1,amount:1,entity_id:1,'details.payment_mode':1}}).toArray();
+    records.push({question,sku,price,qty,exactTax,tax,total,stock,moves,audit,route,body,
+      preview:preview.receipt_summary,paid:paid.sales_id,retry:retry.sales_id,duplicate:retry.duplicate,
+      stored:{tax:bill.tax,lineTax:bill.items[0].tax_amount,total:bill.sales_total,
+        cash:bill.cash_received,change:bill.change_due,status:bill.payment_status}});
+  }
+  if(process.env.ASSIST_WEIGHED_PROOF)fs.writeFileSync(process.env.ASSIST_WEIGHED_PROOF,JSON.stringify(records,null,2));
+  assert.equal(await db.collection('sales').countDocuments(scope),records.length);
+  for(const {sku,qty,exactTax,tax,total,preview,paid,retry,duplicate,stored,stock,moves,audit} of records){
+    assert.deepEqual([preview.tax,preview.lines[0].line_tax,preview.total],[tax,tax,total],sku);
+    assert.deepEqual(stored,{tax:exactTax,lineTax:tax,total,cash:50,change:(5000-Math.round(total*100))/100,status:'Paid'},sku);
+    assert.ok(duplicate && paid===retry);
+    assert.equal(stock,10-qty);
+    assert.deepEqual(moves.map(m=>[m.opening_balance,m.closing_balance,Number(m.count)]),[[10,stock,-qty]]);
+    assert.deepEqual(audit.map(a=>[a.amount,a.entity_id,a.details.payment_mode]),[[total,paid,'Cash']]);
+  }
+});
+
 test('fractional checkout race allows only one sale of the last weighed item', async () => {
   const customer = new ObjectId();
   await db.collection('customers').insertOne({ ...scope, _id: customer, name: 'Walk-in' });

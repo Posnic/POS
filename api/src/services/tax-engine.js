@@ -10,7 +10,7 @@
  * exact behaviour, and a swapped site must keep the full suite green.
  *
  * Preserve the six tax policies while avoiding binary drift on exact
- * minor-unit prices with whole quantities and no exclusive-line discount.
+ * minor-unit prices with whole or weighed quantities and no line discount.
  * Branches: (discount-amount|discount-percent|none) x (exclusive|inclusive),
  * plus the legacy fallback where a rate-less line carries a GST amount.
  * The one deliberate asymmetry is preserved too: the per-line stored tax
@@ -105,28 +105,31 @@ function computeLineTax(line) {
       taxForItem = roundTax(tax);
     }
   } else if (itemTax > 0) {
-    if (taxType === 'exclusive') {
-      // Keep exact minor units through multiplication for whole quantities
-      // and currency-aligned prices. Preserve custom and weighed amounts.
-      const priceMinor = Math.round(sellingPrice * currencyFactor);
-      const rate = Math.round(itemTax * 100);
-      const baseMinor = priceMinor * itemQuantity;
-      const taxNumerator = baseMinor * rate;
-      const denominator = currencyFactor * 10000;
-      const gross = baseMinor * 10000 + taxNumerator;
-      if (!line.roundGrossUnit && Number.isSafeInteger(itemQuantity) && sellingPrice > 0 &&
-          priceMinor / currencyFactor === sellingPrice && rate / 100 === itemTax &&
-          itemAmount === sellingPrice * itemQuantity &&
-          [priceMinor,rate,baseMinor,taxNumerator,denominator,gross].every(Number.isSafeInteger)) {
-        tax = taxNumerator / denominator;
-        total = gross / denominator;
-        taxForItem = Math.round(taxNumerator / 10000) / currencyFactor;
-      } else {
-        tax = (itemAmount / 100) * itemTax;
-        total = itemAmount + tax;
-        taxForItem = roundTax(tax);
-      }
-      discount = 0;
+    // Retain thousandths of a unit through the tax calculation. Multiplying
+    // the price as a float first can turn 43.155 into 43.154999999999994.
+    // Preserve custom line amounts, gross-unit pricing and finer quantities.
+    const priceMinor = Math.round(sellingPrice * currencyFactor);
+    const rate = Math.round(itemTax * 100);
+    const scale = Number.isInteger(itemQuantity) ? 1 : 1000;
+    const quantity = Math.round(itemQuantity * scale);
+    const base = priceMinor * quantity;
+    const exclusive = taxType === 'exclusive';
+    const divisor = scale * (exclusive ? 10000 : 10000 + rate);
+    const taxNumerator = base * rate;
+    const gross = base * (10000 + rate);
+    const denominator = currencyFactor * divisor;
+    if (!line.roundGrossUnit && sellingPrice > 0 && quantity > 0 &&
+        priceMinor / currencyFactor === sellingPrice && rate / 100 === itemTax &&
+        quantity / scale === itemQuantity && itemAmount === sellingPrice * itemQuantity &&
+        [priceMinor, rate, quantity, base, taxNumerator, denominator, gross].every(Number.isSafeInteger)) {
+      tax = taxNumerator / denominator;
+      total = gross / denominator;
+      taxForItem = Math.round(taxNumerator / divisor) / currencyFactor;
+      subtotal = exclusive ? base / (currencyFactor * scale) : (base * 10000) / denominator;
+    } else if (exclusive) {
+      tax = (itemAmount / 100) * itemTax;
+      total = itemAmount + tax;
+      taxForItem = roundTax(tax);
       subtotal = itemAmount;
     } else {
       total = itemAmount;
@@ -134,10 +137,10 @@ function computeLineTax(line) {
       const tax_itemprice = sellingPrice - tax_price;
       const tax_quantity_multiple = tax_itemprice * itemQuantity;
       tax = (tax_quantity_multiple / 100) * itemTax;
-      discount = 0;
       subtotal = tax_quantity_multiple;
       taxForItem = roundTax(tax);
     }
+    discount = 0;
   } else if (discountAmount > 0) {
     const itemDiscountAmountMultiple = discountAmount * itemQuantity;
     total = itemAmount - itemDiscountAmountMultiple;

@@ -117,6 +117,31 @@ describe('computeLineTax - the six branches, hand-computed', () => {
     expect(computeLineTax({...input,currencyFactor:1000}).taxForItem).toBe(5.985);
   });
 
+  test('weighed prices retain precision through inclusive and exclusive line tax', () => {
+    let checked = 0;
+    for (const factor of [1, 100, 1000, 10000]) {
+      for (const price of [101, 812, 1624, 5480, 8060, 10101, 12141, 23890]) {
+        for (const grams of [1, 125, 375, 500, 750, 999, 1250, 2500]) {
+          for (const bp of [500, 750, 1000, 1200, 1800, 2000]) {
+            for (const taxType of ['inclusive', 'exclusive']) {
+              const sellingPrice = price / factor, itemQuantity = grams / 1000;
+              const result = computeLineTax({ currencyFactor: factor, sellingPrice, itemQuantity,
+                itemAmount: sellingPrice * itemQuantity, itemTax: bp / 100, taxType });
+              const base = BigInt(price * grams);
+              const rate = BigInt(bp);
+              const divisor = 1000n * (taxType === 'inclusive' ? 10000n + rate : 10000n);
+              const rounded = (base * rate + divisor / 2n) / divisor;
+              expect(result.taxForItem).toBe(Number(rounded) / factor);
+              expect(result.total).toBe(Number(base * (10000n + rate)) / Number(divisor * BigInt(factor)));
+              checked++;
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBe(3072);
+  });
+
   test('exclusive lines, payable and whole-unit rounding agree with an independent integer calculation', () => {
     const {calculateSaleHeader, sumSaleLines} = require('../../../src/services/sale-header');
     const halfUp = (value, divisor) => Math.floor((value + divisor/2)/divisor);
