@@ -2209,7 +2209,8 @@ PosnicPro.sales = {
         $('#tendered_discount').text($('#discount_sale_amount').text());
         $('#tendered_tax').text($('#tax').text());
         $('.tendered_total,#tendered_payment').text(saleNewTot.toFixed(2));
-        $('#tendered_amount').val(saleNewTot.toFixed(2));
+        $('#tendered_amount').removeAttr('aria-invalid').val(saleNewTot.toFixed(2));
+        PosnicPro.sales.showTenderStatus(0, saleNewTot);
         $('#tendered_balance').text('0.00');
         $('#render_amount').html('');
         PosnicPro.sales.renderTenderReceiptPreview();
@@ -2826,9 +2827,10 @@ PosnicPro.sales = {
             return;
         }
 
-        var diff = tendered - billAmount;
-        /* A penny either way is rounding, not a shortfall. */
-        if (Math.abs(diff) < 0.01) {
+        // Match the two-decimal tender check even when subtraction in
+        // floating point would put a whole cent just below 0.01.
+        var diff = (Math.round(tendered * 100) - Math.round(billAmount * 100)) / 100;
+        if (diff === 0) {
             $el.text(PosnicPro.i18n.t('lang_exact_amount', 'Exact amount')).removeClass('is-short is-over').addClass('is-exact').show();
         } else if (diff < 0) {
             $el.text(money(diff) + ' still to pay')
@@ -2839,8 +2841,33 @@ PosnicPro.sales = {
         }
     },
 
+    // Tender is the physical cash handed over. The payment allocation
+    // remains the amount posted to the sale and the register.
+    cashTenderReady: function () {
+        const sale = PosnicPro.sales;
+        const field = $('#tendered_amount');
+        if (sale.SaleAction === 'return' || sale.saleProcess === 'KOT' ||
+            !$('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
+            !field.is(':visible') || !$('#unpaid_payment_toggle').is(':checked')) return true;
+        const split = $('#payment_id .payment-amount-input').length > 0;
+        const cash = split ? Number(sale.getPaymentObject().Cash || 0) :
+            ($('#payment_id .payment_mode:checked').attr('id') === 'Cash'
+                ? sale.payableCap() - sale.walletDebit() : 0);
+        if (!(cash > 0)) return true;
+        const raw = field.val().trim();
+        const amount = Number(raw);
+        const valid = raw !== '' && Number.isFinite(amount) && amount >= 0;
+        if (valid && Math.round(amount * 100) >= Math.round(cash * 100)) return true;
+        $('#tendered_balance').text('0.00');
+        if (valid && amount > 0) sale.showTenderStatus(amount, cash);
+        else $('#tender_status').text(PosnicPro.i18n.t('lang_tender', 'Tender') + ' ≥ ' + cash.toFixed(2))
+            .removeClass('is-over is-exact').addClass('is-short').show();
+        field.attr('aria-invalid', 'true').trigger('focus').trigger('select');
+        return false;
+    },
+
     calculateDenominations: function (amount) {
-        if (!amount || amount <= 0 || isNaN(amount)) {
+        if (!Number.isFinite(amount) || amount < 0) {
             return;
         }
         
@@ -4304,6 +4331,7 @@ PosnicPro.sales.addSale = {
     /*Save Sales Order*/
     cartOrderSubmit: function (payment) {
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('submit')) return false;
+        if (!PosnicPro.sales.cashTenderReady()) return false;
         // // ✅ Prevent duplicate submissions
         // if (PosnicPro.sales.submissionInProgress || $("#save_btn").prop('disabled') || $("#save_submit").hasClass('disabled')) {
         //     console.log('⚠️ Submission already in progress');
@@ -13442,6 +13470,7 @@ PosnicPro.sales.walletReview = function () {
     $('#wallet-review').text(enabled ? PosnicPro.i18n.t('lang_wallet','Wallet')+' '+debit.toFixed(2) : '').prop('hidden',!enabled);
     $('#tendered_payment').text(remainder);
     $('#tendered_amount').val(remainder);
+    $('#tender_status').text('').hide();
     $('#tendered_balance').text('0.00');
     return debit;
 };
@@ -13486,24 +13515,20 @@ $('#wallet_balance').click(function () {
     $('.balanceDue').text(balanceDue);
 });
 
-$('#tendered_amount').on('keyup keydown', function () {
-    let tenderedAmountInput = $('#tendered_amount').val();
-    let tenderedAmount = Number(tenderedAmountInput);
-    let tenderTotalText = $('#tendered_payment').text().replace(/,/g, '');
-    let tenderTotal = Number(tenderTotalText);
-
-    tenderedAmount = tenderedAmount.toFixed(2);
-    tenderTotal = tenderTotal.toFixed(2);
-    let balance = PosnicPro.sales.sub(Number(tenderedAmount), Number(tenderTotal));
-    let showBalance = isNaN(balance) ? 0.00 : Number(balance).toFixed(2);
-    if (Number(tenderedAmount) < Number(tenderTotal)) {
-        $('#tendered_balance').val(0.00);
-    } else {
-        $('#tendered_balance').text(showBalance);
-    }
-    
-    // Auto-calculate denominations when user types amount
-    PosnicPro.sales.calculateDenominations(Number(tenderedAmountInput));
+$('#tendered_amount').on('input change keyup', function (event) {
+    // Input covers typing and paste. Keep synthetic keyup for callers that
+    // set a value programmatically. Releasing Enter must retain the refusal.
+    if (event.type === 'keyup' && event.originalEvent) return;
+    $('#tendered_amount').removeAttr('aria-invalid');
+    const amount = Number($('#tendered_amount').val());
+    const due = Number($('#tendered_payment').text().replace(/,/g, ''));
+    const valid = Number.isFinite(amount) && amount >= 0 && Number.isFinite(due);
+    const balance = valid ? (Math.round(amount * 100) - Math.round(due * 100)) / 100 : 0;
+    // The return balance is text. A correction must clear any earlier change,
+    // including when the operator pastes, clears or types a smaller amount.
+    $('#tendered_balance').text(Math.max(0, balance).toFixed(2));
+    PosnicPro.sales.showTenderStatus(valid ? amount : 0, due);
+    PosnicPro.sales.calculateDenominations(valid ? amount : 0);
 });
 // Denomination render_mode click handler moved to initDenominationCounter function
 $('#extraDisc').on('change', function () {

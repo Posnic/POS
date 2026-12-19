@@ -91,6 +91,44 @@ exports.exercise=async options=>{
                 !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
             await capture(step);
             assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),target*40);
+            if(options.holdCase==='--hold-register-change-classic'){
+                for(const [amount,change,status] of [
+                    ['200','80.00',/80.00 change/],['100','0.00',/20.00 still to pay/],
+                    ['120','0.00',/Exact amount/],['200','80.00',/80.00 change/]
+                ]){
+                    await page.focus('#tendered_amount');
+                    await page.keyboard.down('Control');
+                    await page.keyboard.press('a');
+                    await page.keyboard.up('Control');
+                    await page.keyboard.type(amount,{delay:65});
+                    assert.equal(await page.$eval('#tendered_amount',el=>el.value),amount);
+                    assert.equal(await page.$eval('#tendered_balance',el=>el.textContent.trim()),change);
+                    const label=await page.$eval('#tender_status',el=>el.textContent);
+                    console.log('Tender',amount,change,label);
+                    assert.match(label,status);
+                    await page.$eval('#tendered_balance',el=>el.scrollIntoView({block:'center'}));
+                    await capture('change-'+amount);
+                    if(amount==='100'){
+                        const requests=[];
+                        const record=r=>{
+                            if(['POST','PUT'].includes(r.method()) && new URL(r.url()).pathname.startsWith('/sales'))requests.push(r.method());
+                        };
+                        page.on('request',record);
+                        for(const action of [()=>key('Enter'),()=>page.click('#save_btn')]){
+                            await action();
+                            await page.waitForFunction(()=>document.activeElement.id==='tendered_amount' &&
+                                document.activeElement.getAttribute('aria-invalid')==='true' && !window.jQuery.active);
+                            assert.deepEqual(requests,[]);
+                            const unchanged=await state('Short cash refused');
+                            assert.deepEqual(unchanged.docs,first.docs);
+                            assert.equal(unchanged.stock,first.stock);
+                            assert.equal(unchanged.logs,first.logs);
+                        }
+                        page.off('request',record);
+                        await capture('short-refused');
+                    }
+                }
+            }
             // Another till takes eight units after this cashier reviewed payment.
             if(competingSale)await db.collection('items').updateOne({name:'Croissant'},{$inc:{available_quantity:-8}});
             const paid=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/sales') &&
