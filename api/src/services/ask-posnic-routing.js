@@ -875,6 +875,26 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  if (reportAllowed && Object.hasOwn(reports,'total') && /^कल /u.test(question.trim()) &&
+      !/(?:हुई|थी)/u.test(question) && require('./ai-assist-report-language').combinedSales(question)) {
+    return {...chooseWindow(question,{pending_calendar:'total'}),
+      answer:'क्या आप बीते कल की सभी भुगतान विधियों की कुल बिक्री देखना चाहते हैं?',
+      suggestions:['yesterday']};
+  }
+  // Keep the measure while asking about an open start or a partial day.
+  if (reportAllowed && Object.hasOwn(reports,'total') && /\baaj tak\b/i.test(question) &&
+      require('./ai-assist-report-language').combinedSales(question.replace(/\baaj tak\b/i,'aaj'))) {
+    return {...chooseWindow(question,{pending_calendar:'total'}),
+      answer:'When should I start adding up sales across all payment methods? Choose a period ending today.',
+      suggestions:['today','this week','this month','this year']};
+  }
+  if (reportAllowed && Object.hasOwn(reports,'averageTransactionValue') &&
+      /depuis ce matin\s*[?.!]*$/i.test(question) &&
+      require('./ai-assist-report-language').receiptAverage(question.replace(/depuis ce matin\s*[?.!]*$/i,"aujourd'hui"))) {
+    return {...chooseWindow(question,{pending_calendar:'averageTransactionValue'}),
+      answer:'Je peux calculer le ticket moyen depuis minuit, heure du magasin. Voulez-vous inclure les ventes de nuit ?',
+      suggestions:["aujourd'hui"]};
+  }
   // A morning window may exclude overnight sales. Ask before changing
   // the boundary to the outlet's full calendar day.
   if (reportAllowed && Object.hasOwn(reports,'unsold') &&

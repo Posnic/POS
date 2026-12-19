@@ -48990,6 +48990,30 @@ test('inclusive sales language preserves the measure and asks for ambiguous scop
   }
 });
 
+test('translated sales keep the measure when date boundaries need confirmation',async()=>{
+  for (const [q,period] of [
+    ['இன்று அனைத்து கட்டண முறைகளில் மொத்த விற்பனை எவ்வளவு?', 'today'],
+    ['कल की सभी भुगतान विधियों को मिलाकर कुल बिक्री कितनी हुई?', 'yesterday'],
+    ['Kitna total record kiya hai aaj sab payment modes mila kar?', 'today'],
+  ]) {
+    const result=await ask(q);
+    assert.equal(result.intent,'recorded_total',q+' '+result.answer);
+    assert.equal(result.period,period);
+  }
+  for (const [q,measure,intent,period] of [
+    ['कल की सभी तरीकों को मिलाकर कुल बिक्री दिखाएं', /बीते कल/, 'recorded_total','yesterday'],
+    ['Kitna total record kiya hai aaj tak sab payment modes mila kar?', /across all payment methods/,'recorded_total','today'],
+    ['Affiche la moyenne des tickets par transaction depuis ce matin', /ticket moyen/,'receipt_average','today'],
+  ]) {
+    const reply=await ask(q);
+    assert.equal(reply.intent,'clarification',reply.answer);
+    assert.match(reply.answer,measure);
+    const selected=await post('ask',{question:reply.suggestions[0],conversation_id:reply.conversation_id});
+    assert.equal(selected.intent,intent,selected.answer);
+    assert.equal(selected.period,period);
+  }
+});
+
 test('combined sales across tenders remain distinct from a payment breakdown',async()=>{
   const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
   assert.equal(activityPeriod('Kal ka turnover kitna raha?',null),'yesterday');

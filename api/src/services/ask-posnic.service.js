@@ -309,7 +309,7 @@ function intentFrom(question) {
   const average=reportLanguage.averageIntent(question);
   if (average) return average;
   if (receiptCountRequest(question)) return 'recorded_total';
-  if (reportLanguage.combinedSales(question) && (!/\bkal\b/i.test(question) || activityPeriod(question,null))) return 'recorded_total';
+  if (reportLanguage.combinedSales(question) && (!ambiguousDay.test(question.toLowerCase()) || activityPeriod(question,null))) return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';
   if(require('./ai-assist-refund-trend').matches(question))return 'daily_refunds';
   if(require('./ai-assist-profit-opportunities').matches(question))return 'profit_opportunities';

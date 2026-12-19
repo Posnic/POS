@@ -37,7 +37,7 @@ const transactionMean = [
   /^(?:(?:what's|what is|show me|show) )?(?:the )?(?:average|mean|avg) ticket(?: size| value| amount)?(?:,? just the sale amounts)?$/,
   /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média (?:do valor|dos valores)|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
   /^(?:cuál (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|promedio del valor de cada cuenta de cliente|ticket (?:medio|promedio))$/,
-  /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'une? )(?:factures?|tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|(?:ticket|panier) moyen)$/,
+  /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'une? )(?:factures?|tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|moyenne des (?:tickets|ventes|reçus) par transaction|(?:ticket|panier) moyen)$/,
   /^(?:wie (?:hoch|groß) (?:ist|war) |zeige (?:mir )?)?(?:der |den )?(?:durchschnittliche[nr]? (?:bonwert|kassenbon|rechnungsbetrag)|durchschnittsbon)$/,
 ];
 const customerMean = [
@@ -95,10 +95,13 @@ function recordedRegisterTotal(question) {
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (recordedRegisterTotal(text)) return true;
+  if (/^(?:இன்று|இன்றைக்கு|நேற்று) (?:பல்வேறு|அனைத்து|எல்லா) (?:பணம் செலுத்தும்|கட்டண) முறைகளில் (?:பதிவான |பதிவாகிய )?மொத்த விற்பனை(?:த் தொகை| தொகை)? (?:எவ்வளவு|என்ன|காட்டு)$/u.test(text)) return true;
+  if (/^(?:आज|कल) की (?:सभी|सारी) (?:भुगतान )?(?:विधियों|तरीकों) को मिलाकर कुल बिक्री(?: राशि)? (?:बताएं|दिखाएं|कितनी हुई|कितनी थी)।?$/u.test(text)) return true;
   // Require a sale verb, a single calendar day and all tenders together.
   const allMethods=/ (?:sab|sabhi|saare|sare) (?:payment )?(?:methods|modes)(?: (?:mein|me|ko|se))? mila (?:ke|kar)$/.exec(text);
   if (allMethods) {
     const measure=text.slice(0,allMethods.index);
+    if (/^(?:kitna |kitni )?total (?:record|register) (?:kiya|hua) hai aaj$/.test(measure)) return true;
     const days=measure.match(/\b(?:aaj|kal)\b/g);
     if (days?.length!==1) return false;
     const body=measure.replace(/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?| (?:kal|aaj)$/,'');
