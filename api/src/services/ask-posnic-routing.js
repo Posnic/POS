@@ -937,6 +937,14 @@ async function clarify(question, kind, context, ask = ai.ask) {
       answer:'क्या आप बीते कल की सभी भुगतान विधियों की कुल बिक्री देखना चाहते हैं?',
       suggestions:['yesterday']};
   }
+  if (reportAllowed && Object.hasOwn(reports,'items')) {
+    const scope=require('./ai-assist-report-language').quantityLeaderScope(question);
+    if (scope && !scope.all) return {
+      mode:'clarification',
+      answer:'இந்தப் பட்டியல் எல்லாப் பொருட்களையும் ஒப்பிடுகிறது. குறிப்பிட்ட வகைக்கு மட்டும் வடிகட்ட முடியவில்லை. எல்லாப் பொருட்களிலும் அதிகம் விற்றவற்றைக் காட்டவா?',
+      suggestions:['Show top products '+scope.period],
+    };
+  }
   // An unfamiliar leading word may be a date typo, employee or outlet.
   // Validate the remaining measure before offering explicit, unfiltered totals.
   const unknownPrefix=/^(?!kal\b|aaj\b)[a-z]+ (?=kitn[ai] (?:total|overall) )/i;

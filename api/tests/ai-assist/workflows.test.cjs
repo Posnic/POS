@@ -50537,6 +50537,20 @@ test('ranking discovery tracks grants across all API versions and aggregate sect
   if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'discovery.json'),JSON.stringify(proof,null,2));
 });
 
+test('quantity rankings preserve product scope before using an outlet leaderboard',async()=>{
+  const {intentFrom}=require('../../src/services/ask-posnic.service');
+  for(const day of ['இன்று','நேற்று']){
+    const period=day==='இன்று'?'today':'yesterday';
+    assert.equal(intentFrom(day+' எந்த பொருள் அதிக எண்ணிக்கையில் விற்றது?'),'top_items');
+    const result=await ask(day+' எந்த புக் அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
+    assert.equal(result.intent,'clarification',result.answer);
+    assert.deepEqual(result.suggestions,['Show top products '+period]);
+    const all=await post('ask',{question:result.suggestions[0],conversation_id:result.conversation_id});
+    assert.equal(all.intent,'top_items',all.answer);
+    assert.equal(all.period,period);
+  }
+});
+
 test('unclear tender dates and purchase parties require explicit scope',async()=>{
   for(const day of ['Kalin','Kaal','Aajj']){
     const result=await ask(day+' kitna total bika tha, sab methods ke saath?');
