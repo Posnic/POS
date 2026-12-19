@@ -8727,6 +8727,8 @@ for (const [intent,questions] of [
       'सबसे नए बिल का विवरण दिखाएँ', 'Mujhe sabse nayi sales ki receipt dikha do',
       'கடைசில எடுத்த சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
       'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
+      'Could you bring up the last receipt?',
+      'Can you pull up the last receipt that went through, with all the items listed?',
       'I hope you are well, would you mind showing me the latest bill along with the details?',
       'கடைசில நடந்த விற்பனையோட ரசீட்டை காண்பி',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
@@ -8744,6 +8746,7 @@ for (const [intent,questions] of [
       'கடைசியா பதிவான ரசீத்தை திருத்த முடியும்படி திறந்து வைக்கவும்',
       'Öffnen Sie mir bitte den neuesten Bon, ich muss den Fehler korrigieren',
       'Por favor, le pido que abra el último recibo con el fin de subsanar un error',
+      'सुधार करने हेतु अंतिम बिक्री रसीद खोलें',
       "Pourriez-vous, s'il vous plaît, ouvrir le reçu de caisse le plus récent pour corriger une erreur ?",
       'Por favor, abra o último comprovante para consertar um equívoco.',
       'Ouvrez le dernier ticket de caisse pour rectifier une erreur',
@@ -8872,6 +8875,11 @@ test('whole basket language keeps multilingual refund requests in review',async(
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   for(const text of [
+    'अभी तक के आखिरी बिल का पूरा रीफंड तैयार करो',
+    'கடைசி ரசீத்ல இருக்கிற எல்லா பொருளுக்கும் முழு திரும்ப பணம் தர தயார் செய்',
+    'Latest receipt ke saare samaan ka poora wapas karne ka process shuru karo.',
+    'Prepara o estorno completo de todos os itens da última venda feita.',
+    'We need to refund everything on the last transaction, so start a full return for that sale.',
     'Refund every item from the most recent bill',
     'Stellen Sie eine volle Rückzahlung für alle Produkte der neuesten Verkaufsrechnung bereit.',
     'Efectúe el reembolso total de todos los productos del último ticket.',
@@ -49968,6 +49976,7 @@ test('inclusive sales language preserves the measure and asks for ambiguous scop
     ["Quels produits disponibles en stock n'ont eu aucune vente depuis le début de la journée ?", 'no_sale_items','today'],
     ['कल की कुल बिक्री राशि, सभी तरीकों में, क्या रही?', 'recorded_total','yesterday'],
     ['आज की कुल बिक्री सारे भुगतान माध्यमों से कितनी हुई?', 'recorded_total','today'],
+    ['இன்று பல்வேறு கட்டண முறைகளில் பதிவான மொத்த விற்பனைத் தொகையை அறிவிக்கவும்.', 'recorded_total','today'],
     ['Whats our combined revenue today so far including all tenders?', 'recorded_total','today'],
     ['நேத்து எவ்வளவு விற்பனை ஆச்சு, எல்லா கட்டண முறையிலும்', 'recorded_total','yesterday'],
     ['Mostre o valor médio por recibo hoje, considerando todos os clientes que passaram na loja', 'receipt_average','today'],
