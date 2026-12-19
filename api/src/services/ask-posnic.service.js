@@ -225,6 +225,16 @@ function receiptLookup(question) {
 // or an unrelated aggregate. Offer explicit, read-only alternatives.
 function receiptListChoice(question) {
   const text = question.normalize('NFC').toLowerCase();
+  // A completed checkout and a print job have different ordering. Receipt
+  // history alone cannot establish which bill physically printed last.
+  if (/\b(?:show|find|see|view|details|which|look up)\b/.test(text) &&
+      /\b(?:last|latest|most recent) (?:printed (?:sales? )?(?:receipt|invoice|bill)|(?:sales? )?(?:receipt|invoice|bill) (?:(?:that )?(?:we|i|you) |that was |was )?printed)\b/.test(text) &&
+      !/\b(?:layout|designer|template|logo|paper|settings|why|failed|refund|void|edit|supplier|purchase|reprint)\b/.test(text)) {
+    return {
+      clarification:'I can look up a sale by receipt number. The most recent sale may differ from the last receipt printed. Which bill would you like to see?',
+      suggestions:['Show the latest recorded sale','Show my last 5 sales'],
+    };
+  }
   if (/\b(?:print\w*|paper|designer|layout|settings?|template|logo|header|footer|rolls?|copies|refund\w*|returns?|edit|delete|cancel\w*|void|send|email|export|download|highest|lowest|biggest|largest|top \d+|rank\w*|profit|average|compare|sum|total|payments?|purchase\w*|supplier\w*|expense\w*|unpaid|outstanding|overdue|how many)\b/.test(text)) return;
   const count = /(?:^|\s)([1-9]\d?|100)\s+(?:(?:most recent|latest|last|recent|newest)\s+)?(?:sales? )?(?:receipts|bills|transactions)\b/.exec(text);
   if (!count || text.match(/\d+/g)?.length !== 1) return;

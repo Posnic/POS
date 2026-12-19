@@ -980,3 +980,21 @@ test.each([
     expect(selection.literalGoods(text+suffix)).toBeUndefined();
   }
 });
+
+test('printing order cannot be inferred from checkout time',()=>{
+  const {receiptListChoice}=require('../../../src/services/ask-posnic.service');
+  expect(receiptListChoice('Show the latest printed invoice').clarification).toMatch(/receipt number/);
+  expect(receiptListChoice('View the logo on the last printed receipt')).toBeUndefined();
+});
+test('zero sales and low inventory preserve the requested measure and period',async()=>{
+  const read=text=>clarify(text,'interpret',{catalogReportAllowed:true,reportAllowed:true},jest.fn());
+  expect((await read('Which in-stock items sold zero units yesterday?')).tool).toEqual({intent:'no_sale_items',period:'yesterday'});
+  expect((await read('Which in-stock products sold zero units until today?')).period_selection).toBe(true);
+  expect((await read('குறைந்த இருப்பு உள்ள பொருட்கள் எவை?')).tool?.intent).toBe('low_stock');
+  expect((await read('நேற்று குறைந்த இருப்பு உள்ள பொருட்கள் எவை?')).tool).toBeUndefined();
+});
+test('aggregate tender requests and separate tender totals stay distinct',async()=>{
+  const read=text=>clarify(text,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'salesByTender',period:'today'}}})}}));
+  expect((await read('Overall sales across all tenders today')).tool?.intent).toBe('recorded_total');
+  expect((await read('Split total sales across all tenders today')).tool?.intent).toBe('payment_mix');
+});

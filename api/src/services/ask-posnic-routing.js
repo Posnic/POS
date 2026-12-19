@@ -808,6 +808,22 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  // Distinguish a sales measure from a stock balance before offering
+  // either report. Never override an employee, product or category filter.
+  if (kind !== 'action' && !context.lastReport && !/\d|\b(?:only|except|category|for|supplier|branch|employee|sku|named|compare|versus|forecast|order now|create|buy|update|change|send)\b/i.test(question)) {
+    if (Object.hasOwn(reports,'unsold') && /\bin[ -]stock\b/i.test(question) &&
+        /\b(?:zero units? (?:sold|bech[aei]|bike)|(?:sold|bech[aei]) zero units?)\b/i.test(question)) {
+      // "Until today" may span more than today. Don't silently narrow it.
+      if (/\b(?:aaj tak|until today|to date)\b/i.test(question)) return chooseWindow(question,{pending_calendar:'unsold'});
+      const period=reportWindow(question,null);
+      if (period) return {tool:{intent:reportCapabilities.unsold.intent,period}};
+    }
+    if (Object.hasOwn(reports,'lowStock') && /மீண்டும்\s+ஆர்டர்|மறு\s*ஆர்டர்|குறைந்த\s+இருப்பு/u.test(question) &&
+        /பொருட்க|தயாரிப்புக/u.test(question) && /பட்டியல்|என்ன|எவை/u.test(question) &&
+        !/சப்ளையர்|வாங்க|நேற்று|நாளை|கடந்த|வாரம்|மாதம்|வேண்டாம்|மட்டும்|இல்லை/u.test(question)) {
+      return {tool:{intent:reportCapabilities.lowStock.intent,period:null}};
+    }
+  }
   const canCombine = reportAllowed && combinedKeys.length >= 2;
   const offered = new Set([
     ...(Object.keys(reports).length ? ['report'] : []),
@@ -987,6 +1003,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
       return { tool: { intent: 'commerce_review', components, period } };
     }
     if (!plan || typeof plan.report!=='string' || !Object.hasOwn(reports,plan.report)) return fallback;
+    if (plan.report==='salesByTender' && Object.hasOwn(reports,'total') &&
+        /\b(?:total|overall|combined) (?:sales|revenue|turnover)\b/i.test(question) &&
+        /\b(?:all|every) (?:payment methods?|payment types?|tenders?|ways? .{0,25}paid)\b/i.test(question) &&
+        !/\b(?:each|per|by|separate\w*|breakdown|split|compare|mix|share|group\w*|individual\w*|only|except|excluding)\b/i.test(question)) {
+      plan.report='total';
+    }
     const capability=reportCapabilities[plan.report];
     // A model may default a rolling chart to a single period. The trend
     // service reads the full count and inclusion rules from the user text.
