@@ -2,10 +2,13 @@
 export function checkout(client, session) {
     const branch = String(session.branch);
     const user = String(session.user);
-    function request(method, url, data, key) {
+    function verifyScope() {
         if (client.local.get('branch_id_set') !== branch || client.local.get('userid') !== user) {
             throw Error('The cashier or branch changed. Reopen the sale.');
         }
+    }
+    function request(method, url, data, key) {
+        verifyScope();
         return new Promise((resolve, reject) => {
             client[method]({
                 url, data: method === 'post' ? JSON.stringify(data) : data,
@@ -17,6 +20,7 @@ export function checkout(client, session) {
             }, xhr => {
                 const error = Error(xhr.responseJSON?.message || 'Unable to reach the shop.');
                 error.status = xhr.status;
+                error.response = xhr.responseJSON;
                 error.uncertain = !xhr.status || xhr.status >= 500 || xhr.status === 408;
                 reject(error);
             });
@@ -38,12 +42,19 @@ export function checkout(client, session) {
             return request('post', session.previewRoute, draft);
         },
         async pay(draft, total, key) {
-            const result = await request('post', 'sales', {
+            verifyScope();
+            const entry = session.journal.save({
                 ...draft, sales_total: total, payment_mode: 'Cash', multi_payment: { Cash: total },
                 idempotencyKey: key
-            }, key);
-            if (result?.type !== 'success' || !result.data)
-                throw Object.assign(Error('Payment could not be confirmed.'), {uncertain:true});
+            });
+            if (entry.state !== 'pending') throw Error('Check the previous sale in Classic.');
+            try {
+                const result = await request('post', 'sales', entry.payload, key);
+                session.journal.confirm(entry, result);
+            } catch (error) {
+                if (!session.journal.reject(entry, error.response)) error.uncertain = true;
+                throw error;
+            }
         }
     };
 }

@@ -483,6 +483,8 @@ $(document).ready(function () {
         } catch (_) { /* Storage unavailable or invalid. Keep the built-in keys. */ }
         return result;
     }
+    // Expose the validated profile, never raw local storage, to layout adapters.
+    PosnicPro.tillBindings = () => Object.fromEntries(mapping());
     function pages() {
         return PosnicPro.palette?.shortcutPages?.() || [];
     }

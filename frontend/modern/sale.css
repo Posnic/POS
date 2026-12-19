@@ -106,15 +106,4 @@
 .modern-sale dialog footer .primary { flex: 1; }
 .modern-sale #customer-picker div { display: grid; gap: 8px; max-height: 42dvh; overflow: auto; padding: 6px; }
 .modern-sale #customer-picker label { margin-block: 16px; }
-.modern-sale .invite {
-    grid-area: 1 / 1 / -1 / -1;
-    margin: auto;
-    max-width: 430px;
-    background: var(--paper);
-    border: var(--edge);
-    border-radius: 16px;
-    padding: 32px;
-}
-.modern-sale .invite p { margin: 0; }
-.modern-sale .invite summary { padding-block: 12px; cursor: pointer; }
 .modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; }

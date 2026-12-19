@@ -7,7 +7,7 @@ const mongoose = api('mongoose');
 const {ObjectId} = api('mongodb');
 const express = api('express');
 
-exports.start = async function ({ loseReply = false, restricted = false } = {}) {
+exports.start = async function ({ loseReply = false, restricted = false, pausePayment = false } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
         process.env[key] = randomBytes(length).toString('hex');
@@ -44,28 +44,16 @@ exports.start = async function ({ loseReply = false, restricted = false } = {}) 
                 image:'/static/images/demo/bakery-' + name.toLowerCase().replaceAll(' ', '-') + '.webp' });
         }
 
+        process.env.POSNIC_MODERN_REVIEW_BRANCH = String(branch);
         const app = api('./app');
-        const sales = api('./src/routes/sales.routes');
-        const controller = api('./src/controllers/sales.controller');
-        // Test host only. These handlers run behind the application's sales router protection.
-        function allowed(req) {
-            return String(req.user?._id) === String(user) && controller.checkPermission('sales','write',req.user);
-        }
-        sales.get('/review/context', async (req,res) => {
-            if (!allowed(req)) return res.sendStatus(403);
-            const context = await controller.buildSaleContext(req);
-            res.json({user:String(user), branch:String(context.branchId), shop:context.branchName, currency:'INR'});
-        });
-        sales.post('/review/total', async (req,res,next) => {
-            try {
-                if (!allowed(req)) return res.sendStatus(403);
-                const context = await controller.buildSaleContext(req);
-                const result = await api('./src/services/sale.service').previewSale(req.body, context);
-                if (!result.status) return res.status(422).json({message:result.message});
-                res.json(result.data);
-            } catch (error) { next(error); }
-        });
         const host = express();
+        let resume;
+        const paymentStarted = new Promise(resolve => {
+            if (pausePayment) host.post('/sales', (_, __, next) => {
+                resume = next;
+                resolve();
+            });
+        });
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
             host.post('/sales', (_, res, next) => {
@@ -81,15 +69,11 @@ exports.start = async function ({ loseReply = false, restricted = false } = {}) 
                 next();
             });
         }
-        host.get('/public/review.html', (_,res) => res.sendFile('review.html',{root:__dirname}));
-        for (const file of ['layout.mjs','checkout.mjs','new-sale.mjs','sale.css','tests/review.mjs'])
-            host.get('/review/' + file, (_,res) => res.sendFile(file,{root:path.resolve(__dirname,'..')}));
-        for (const file of ['style/css/theme-variables.css','script/js/jquery.min.js','script/js/core/ajax.js','script/js/core/themeManager.js'])
-            host.get('/review/' + file, (_,res) => res.sendFile(file,{root:path.resolve(__dirname,'../../static')}));
         host.use(app);
         server = host.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');
-        return { db, close, password, customer, branch, origin:'http://127.0.0.1:' + server.address().port };
+        return { db, close, password, customer, branch, paymentStarted, resume:() => resume(),
+            origin:'http://127.0.0.1:' + server.address().port };
     } catch (error) {
         await close();
         throw error;

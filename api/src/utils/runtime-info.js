@@ -74,6 +74,14 @@ function hasAccount(env, mode) {
   return String(env.POSNIC_SYNC_PAIRED || '') === '1';
 }
 
+function modernSaleReview(env) {
+  return (
+    ['development', 'test'].includes(env.NODE_ENV) &&
+    resolveMode(env) !== 'cloud' &&
+    /^[a-f0-9]{24}$/.test(env.POSNIC_MODERN_REVIEW_BRANCH || '')
+  );
+}
+
 /**
  * Build the runtime-info payload. Pure given (env, apiRoot) so it is
  * unit-testable; contains no tenant data and requires no auth.
@@ -97,6 +105,7 @@ function buildRuntimeInfo(env = process.env, apiRoot = path.join(__dirname, '..'
       /* Show a link to posnic.com/account. See hasAccount() for why this is
          not simply `edition === 'cloud'`. */
       account: hasAccount(env, mode),
+      ...(modernSaleReview(env) ? { modernSaleReview: true } : {}),
 
       /*
        * This server returns the order that already exists rather than writing
@@ -130,6 +139,7 @@ function publicConnections(env) {
   }
 }
 module.exports = {
+  modernSaleReview,
   buildRuntimeInfo,
   resolveAppVersion,
   resolveMode,

@@ -294,4 +294,16 @@ function buildLangPacks(cb) {
 }
 exports.langPacks = buildLangPacks;
 
-exports.build = series(parallel(copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+function copyModern() {
+    // Explicit manifest keeps fixtures and tests out of the installed client.
+    return src([
+        'modern/{classic-handoff,layout,checkout,new-sale,entry}.mjs', 'modern/sale.css',
+        'static/script/js/jquery.min.js', 'static/script/js/core/{themeManager,ajax}.js',
+        'static/script/js/modules/js/order-journal.js', 'static/style/css/theme-variables.css'
+    ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
+}
+function copyModernPage() {
+    return src('modern/modern.html').pipe(dest(publicDir));
+}
+
+exports.build = series(parallel(copyModern, copyModernPage, copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

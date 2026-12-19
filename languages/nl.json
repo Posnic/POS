@@ -1,4 +1,9 @@
 {
+  "lang_modern_checkout": "Moderne kassa",
+  "lang_try_new_layout": "Probeer de nieuwe indeling",
+  "lang_layout_later": "Misschien later",
+  "lang_layout_storage": "Kan de indeling niet opslaan op dit apparaat.",
+  "lang_layout_busy": "Rond deze verkoop af of maak de winkelwagen leeg voordat je van indeling wisselt.",
   "lang_administrator_email": "E-mailadres van de beheerder",
   "lang_allow_this_branch_s_sales_summary": "Toegang tot het verkoopoverzicht van deze vestiging",
   "lang_branch_admin_access": "Toegang voor de vestigingsbeheerder",

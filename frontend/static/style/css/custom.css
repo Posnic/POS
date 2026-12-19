@@ -7792,6 +7792,9 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header .page-title { margin:0; flex:none; }
 #sales_new .sale-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #sales_new .sale-header-actions:empty { display:none; }
+#sales_new #layout-choice:not([hidden]) { display:inline-flex; gap:6px; flex-wrap:wrap; }
+#sales_new #layout-choice .btn { color:var(--theme-text-primary); background:var(--theme-card-bg); border-color:var(--theme-text-secondary); }
+#sales_new #layout-choice .btn:focus-visible { outline:3px solid var(--theme-text-primary); outline-offset:2px; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
 #sales_new #sale_keys_open {
     display:inline-flex; align-items:center; gap:6px; min-height:26px; padding:2px 8px;

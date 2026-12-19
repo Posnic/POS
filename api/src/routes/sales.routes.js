@@ -475,6 +475,12 @@ router.post(
 
 router.use(protect);
 
+if (require('../utils/runtime-info').modernSaleReview(process.env)) {
+  const review = require('../controllers/modern-sale.controller');
+  router.get('/modern/context', review.open);
+  router.post('/modern/total', review.total);
+}
+
 // Payment corrections are a separate workflow: never collect money again.
 const paymentCorrection = require('../services/payment-correction');
 const correctionRoute = (handler) => async (req, res) => {

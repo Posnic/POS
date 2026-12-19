@@ -1,0 +1,106 @@
+import { layoutPreference } from './layout.mjs';
+
+// Classic owns this boundary. Nothing from its cart or DOM is passed to Modern.
+export function emptyRegister(client, doc = document) {
+    const sale = client.sales;
+    if (!sale || sale.SaleAction !== 'add' || ![null, 'add', 'Add'].includes(sale.saleProcess) ||
+        sale.submissionInProgress || sale._loadingPaymentMethods || sale._searchScanPending ||
+        sale.paymentOnlyMode || sale.kotPaymentMode || sale.editSaleAction || sale.refundSaleAction ||
+        sale.salesExchange || sale._sourceQuoteId || sale._orderRequestId || sale.selectedTable ||
+        sale.addSalesLineTable.length || sale.returnSalesLineTable.length || sale.SaleTableLineItems.length)
+        return false;
+    if (doc.querySelector('#sales_new_items_tbody tr[id^="touch_row_"], #sale_charges_list > *, ' +
+        '#infobar-settings-sidebar-tender-details.sidebarview, .modal.show, dialog[open], ' +
+        '#posnic-lock.is-open, .editable-open, .swal2-show')) return false;
+    // Classic fills the branch's default customer even on an empty till.
+    // Compare every editable field so an unsaved change still blocks navigation.
+    let original;
+    try { original = JSON.parse(client.local.get('defaultcustomer')); }
+    catch { return false; }
+    if (!original?.customer_id || !sale.defaultCustomer) return false;
+    for (const key of ['id','name','address','phone','email','gst_number']) {
+        const field = doc.getElementById('sales_new_customer_' + key);
+        if (!field || field.value !== String(original['customer_' + key] ?? '')) return false;
+    }
+    const fields = ['sales_new_item_name','sales_coupon_code','sales_description',
+        'payment_description','discount_description'];
+    if (fields.some(id => {
+        const field = doc.getElementById(id);
+        return !field || String(field.value || '').trim();
+    })) return false;
+    const discount = doc.getElementById('extraDisc');
+    if (!discount || Number(discount.textContent.trim()) !== 0 ||
+        Number(doc.getElementById('sale_tip_input')?.value || 0) !== 0) return false;
+    try { return sale.submissionJournal().pending().length === 0; }
+    catch { return false; }
+}
+
+export async function install(client) {
+    if (client.modernLayout || !client.local?.get('userid')) return;
+    const session = await new Promise(resolve => client.get({
+        url: 'sales/modern/context', quietStatuses: [403, 404]
+    }, resolve, () => resolve(null)));
+    if (!session?.branch || !session.user) return;
+    const device = client.requestDeviceId();
+    const preference = layoutPreference(localStorage, {shop:session.branch, user:session.user, device});
+    const header = document.getElementById('sale-header-actions');
+    if (!header) return;
+    const t = (key, fallback) => client.i18n.t(key, fallback);
+    const eligible = () => location.hash === '#/sales/new' &&
+        client.userACL?.sales?.write === true && client.local.get('userid') === session.user &&
+        client.local.get('branch_id_set') === session.branch && client.requestDeviceId() === device;
+    const group = document.createElement('span');
+    group.id = 'layout-choice';
+    group.hidden = true;
+    const modern = document.createElement('button'), later = document.createElement('button');
+    for (const button of [modern,later]) {
+        button.type = 'button';
+        button.className = 'btn btn-outline-secondary btn-sm';
+        group.append(button);
+    }
+    header.append(group);
+    modern.id = 'modern-checkout';
+    modern.dataset.searchAliases = 'new look|checkout layout|modern checkout';
+    later.textContent = t('lang_layout_later', 'Maybe later');
+    function refresh() {
+        group.hidden = !eligible();
+        const state = preference.read();
+        later.hidden = !state.offer;
+        modern.textContent = state.offer ? t('lang_try_new_layout', 'Try the new look') :
+            t('lang_modern_checkout', 'Modern checkout');
+    }
+    later.onclick = () => {
+        preference.choose('later', eligible);
+        refresh();
+        modern.focus();
+    };
+    modern.onclick = () => {
+        if (!eligible()) return refresh();
+        if (!emptyRegister(client)) {
+            client.alert('warning', t('lang_layout_busy','Finish or clear this sale before switching layouts.'));
+            return;
+        }
+        const page = new URL('modern.html', location.href);
+        const scope = JSON.stringify([session.user, session.branch]);
+        const keys = client.tillBindings();
+        try {
+            sessionStorage.setItem('posnic.modern.keys.' + scope, JSON.stringify({
+                search:keys.F2, customer:keys['Alt+C'], payment:keys.F9, discount:keys['Alt+5']
+            }));
+        } catch {
+            client.alert('warning', t('lang_layout_storage', 'Unable to save the layout on this device.'));
+            return;
+        }
+        if (!preference.choose('modern', () => eligible() && emptyRegister(client))) {
+            client.alert('warning', t('lang_layout_storage', 'Unable to save the layout on this device.'));
+            return;
+        }
+        page.searchParams.set('lang', document.documentElement.lang || 'en');
+        location.replace(page.href);
+    };
+    client.modernLayout = { available:eligible, focus() { refresh(); if (eligible()) modern.focus(); } };
+    window.addEventListener('hashchange',refresh);
+    const observer = new MutationObserver(refresh);
+    observer.observe(document.getElementById('sales_new'), {attributes:true,attributeFilter:['style','class']});
+    refresh();
+}

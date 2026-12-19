@@ -79,7 +79,7 @@ async function test(shop, origin) {
         }
         await key('F9');
         await key('Escape');
-        await page.waitForSelector('dialog:not([open])');
+        await page.waitForSelector('#cash:not([open])');
         await page.tap('#review');
         await page.evaluate(() => {
             const submit = document.querySelector('#confirm');

@@ -1,12 +1,21 @@
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, products, customers, findCustomers, locale, currency, shop, preview, pay, shortcuts, classic }) {
-    const money = new Intl.NumberFormat(locale, { style: 'currency', currency }).format;
+export function mountSale(root, { catalog, products, customers, findCustomers, locale, currency, digits, shop, preview, pay, shortcuts, classic }) {
+    const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
+        minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
     const life = new AbortController();
     const on = (node, event, fn) => node.addEventListener(event, fn, { signal: life.signal });
     root.classList.add('modern-sale');
     root.innerHTML = `
-      <header><strong></strong><span>New sale</span><button id="classic">Classic</button></header>
+      <header><strong></strong><span>New sale</span><button id="about-design" aria-haspopup="dialog">About</button><button id="classic">Classic</button></header>
+      <dialog id="design-story" aria-labelledby="story-title">
+        <form method="dialog">
+          <h2 id="story-title">Posnic</h2>
+          <h3>GPT 6.3 Astra</h3>
+          <p>Our proposed design name for Posnic. Keep the next action easy to find and every amount easy to check, from the first sale of the day to the last.</p>
+          <button>Close</button>
+        </form>
+      </dialog>
       <section aria-label="Products">
         <label class="search">Search products<input type="search" autocomplete="off" placeholder="Product name or SKU"></label>
         <div class="shelf"></div>
@@ -216,6 +225,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         else if (get('.shelf').childElementCount === 1) get('.shelf button').click();
     });
     on(get('#classic'), 'click', classic);
+    on(get('#about-design'), 'click', () => get('#design-story').showModal());
     on(review, 'click', () => {
         if (!quote || pending) return;
         get('#cash p').textContent = customer.selectedOptions[0].text;
@@ -271,11 +281,12 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         }
     });
     on(root, 'keydown', e => {
-        if (dialog.open || picker.open || e.repeat || e.isComposing) return;
+        if (dialog.open || picker.open || get('#design-story').open || e.repeat || e.isComposing) return;
         const action = shortcuts(e);
         if (!action) return;
         e.preventDefault();
         if (action === 'search') search.focus();
+        if (action === 'discount') discount.focus();
         if (action === 'customer') findCustomers ? picker.showModal() : customer.focus();
         if (action === 'payment') review.click();
     });

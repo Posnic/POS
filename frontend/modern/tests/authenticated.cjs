@@ -2,18 +2,23 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const puppeteer = require('../../../api/node_modules/puppeteer');
 const desktop = process.argv.includes('--electron');
-const loseReply = process.argv.includes('--retry');
+const recovery = process.argv.includes('--recover');
+const guard = process.argv.includes('--guard');
+const profile = process.argv.includes('--profile');
+const loseReply = recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
 const keyboard = process.argv.includes('--keyboard');
 const touch = process.argv.includes('--touch');
-const mode = [loseReply,restricted,interactive,keyboard,touch].filter(Boolean);
+const mode = [profile,guard,loseReply,restricted,interactive,keyboard,touch].filter(Boolean);
+for (const argument of process.argv.slice(2))
+    assert.ok(['--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch','--electron'].includes(argument), 'Unknown test mode');
 assert.ok(mode.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
-const client = (desktop ? 'electron' : 'chrome') + (loseReply ? '-retry' : restricted ? '-restricted' :
+const client = (desktop ? 'electron' : 'chrome') + (profile ? '-profile' : guard ? '-guard' : recovery ? '-recover' : loseReply ? '-retry' : restricted ? '-restricted' :
     keyboard ? '-keyboard' : touch ? '-touch' : '');
 
 async function run() {
-    const fixture = await require('./application.cjs').start({loseReply, restricted});
+    const fixture = await require('./application.cjs').start({loseReply, restricted, pausePayment:profile});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -59,8 +64,9 @@ async function run() {
         await page.type('#password',fixture.password);
         await page.click('#login_button');
         await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
-        await page.goto(origin+'/public/review.html');
+        await page.evaluate(() => { location.hash = '/sales/new'; });
         if (restricted) {
+            await page.goto(origin+'/public/modern.html');
             await page.waitForFunction(() => document.querySelector('main').textContent === 'Unable to open this register.');
             assert.equal(await page.$('#review'),null);
             assert.equal(await db.collection('sales').countDocuments(),0);
@@ -68,16 +74,58 @@ async function run() {
             console.log('PASS signed-in read-only cashier denied the review register');
             return;
         }
-        await page.waitForSelector('main .primary');
+        await page.waitForSelector('#modern-checkout',{visible:true});
+        await page.waitForFunction(() => window.jQuery.active === 0);
+        await capture('offer');
+        if (profile) {
+            await page.click('#layout-choice button:last-child');
+            await page.reload();
+            await page.waitForSelector('#modern-checkout',{visible:true});
+            await page.waitForFunction(() => window.jQuery.active === 0);
+            assert.equal(await page.$eval('#layout-choice button:last-child', b => b.hidden),true);
+            await page.evaluate(() => {
+                const scope = JSON.stringify([PosnicPro.local.get('userid'),PosnicPro.local.get('branch_id_set')]);
+                localStorage.setItem('posnic.keys.v1.' + scope, JSON.stringify({F9:'F10'}));
+            });
+            await page.keyboard.down('Control');
+            await key('k');
+            await page.keyboard.up('Control');
+            await page.waitForSelector('#cmdk-input',{visible:true});
+            await page.type('#cmdk-input','Modern checkout');
+            await page.waitForFunction(() => document.querySelector('#cmdk-option-0')?.textContent.includes('Modern checkout'));
+            await capture('search');
+            await key('Enter');
+            await page.waitForFunction(() => document.activeElement.id === 'modern-checkout');
+            assert.equal(await page.$eval('#modern-checkout', b => b.textContent),'Modern checkout');
+        }
+        if (guard) {
+            await page.click('#sales_new_item_name');
+            await page.keyboard.type('Croiss',{delay:140});
+            await page.waitForSelector('.autocomplete-suggestion',{visible:true});
+            await page.click('.autocomplete-suggestion');
+            const row = '#sales_new_items_tbody tr[id^=touch_row_]';
+            await page.waitForSelector(row,{visible:true});
+            const cart = await page.$eval(row, el => el.innerText);
+            await page.click('#modern-checkout');
+            await capture('protected');
+            assert.match(cart,/Croissant/i);
+            assert.equal(await page.$eval(row, el => el.innerText),cart);
+            assert.equal(writes,0);
+            console.log('PASS active Classic sale retained');
+            return;
+        }
+        await page.waitForFunction(() => window.jQuery.active === 0);
+        await page.click('#modern-checkout');
+        await page.waitForSelector('.search input');
         if (interactive) {
             console.log('Disposable shop ready. Close the preview window when finished.');
             await new Promise(resolve => page.once('close',resolve));
             return;
         }
-        await page.click('summary');
+        await page.click('#about-design');
         await capture('about');
-        await page.click('main .primary');
-        await page.waitForSelector('.search input');
+        await key('Escape');
+        await page.waitForSelector('#design-story:not([open])');
         await page.reload();
         await page.waitForSelector('.search input');
         async function add() {
@@ -115,7 +163,11 @@ async function run() {
         await total('72.00');
         assert.equal(await page.$eval('#classic', b => b.disabled), true);
         await capture('cart');
-        const review = () => touch ? page.tap('#review') : key('F9');
+        if (profile) {
+            await key('F9');
+            assert.equal(await page.$eval('#cash', dialog => dialog.open),false);
+        }
+        const review = () => touch ? page.tap('#review') : key(profile ? 'F10' : 'F9');
         await review();
         if (touch) await page.tap('#cancel');
         else await key('Escape');
@@ -131,18 +183,38 @@ async function run() {
             await key('Enter');
         } else if (touch) await page.tap('#confirm');
         else await page.click('#confirm',{count:2});
+        if (profile) {
+            await Promise.race([fixture.paymentStarted, new Promise((_, reject) =>
+                setTimeout(() => reject(Error('Payment did not start')), 8000))]);
+            await key('Escape');
+            assert.equal(await page.$eval('#cash', dialog => dialog.open),true);
+            for (const id of ['#confirm','#cancel','#classic'])
+                assert.equal(await page.$eval(id, button => button.disabled),true);
+            await capture('pending');
+            fixture.resume();
+        }
         if (loseReply) {
             await page.waitForFunction(() => document.querySelector('#confirm').textContent === 'Retry same sale');
             assert.equal(await db.collection('sales').countDocuments(),1);
             await key('Escape');
             assert.equal(await page.$eval('#cash', dialog => dialog.open),true);
             await capture('interrupted');
-            await key('Enter');
+            if (recovery) {
+                await page.reload();
+                await page.waitForSelector('#desktop-pending-orders',{visible:true});
+                await page.click('#desktop-pending-orders');
+                await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
+                await capture('recovery');
+                await page.click('#desktop-order-recovery section button');
+                await page.waitForFunction(() => !PosnicPro.sales.submissionJournal().pending().length);
+            } else await key('Enter');
         }
-        await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
-        await capture('ready');
+        if (!recovery) {
+            await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
+            await capture('ready');
+            await page.click('#classic');
+        }
         assert.equal(writes,loseReply ? 2 : 1);
-        await page.click('#classic');
         await page.waitForSelector('#sales_new_item_name',{visible:true});
         await capture('classic');
         const sales = await db.collection('sales').find().toArray();

@@ -1,13 +1,18 @@
 # Modern checkout experiment
 
-This entry point is isolated from the shipped dashboard. Classic remains the only shipped layout.
+Classic stays the default. Modern loads as a separate document from a clear New Sale screen.
 The host owns permitted page data, shortcut resolution, pricing preview, commit and safe navigation.
 Use the existing service for authoritative prices. The browser never calculates tax or discounts.
 Keep sale writes behind the application's authenticated controller in any integrated host.
 The component test connects directly to the service with a new disposable database.
 The signed-in test starts the actual application against a separate disposable shop and signs in
 through the built login page. It uses the existing item and customer APIs and POST /sales.
-Only the test server adds the review assets and protected context and price preview routes.
+The frontend asset build copies the review entry and its local dependencies. Only a test or
+development server with a designated POSNIC_MODERN_REVIEW_BRANCH can expose the review routes.
+The fixture sets this to its disposable branch. Production and cloud hosts keep Classic.
+The Sales command in universal search focuses the layout button. Selecting a result cannot
+change the preference. Layout stays local to the user, branch and device. Key bindings travel
+with the current tab. Sale and stock records use the existing write and synchronization paths.
 The preview shares the controller's branch context and the sale service. It is limited to the
 fixture's standard retail items and exact cash. No live settings or customer accounts are used.
 
@@ -25,6 +30,9 @@ With the built login and dashboard in frontend/public, exercise the signed-in fl
     node frontend/modern/tests/authenticated.cjs --touch
     node frontend/modern/tests/authenticated.cjs --restricted
     node frontend/modern/tests/authenticated.cjs --retry
+    node frontend/modern/tests/authenticated.cjs --recover
+    node frontend/modern/tests/authenticated.cjs --guard
+    node frontend/modern/tests/authenticated.cjs --profile
 
 The keyboard and touch modes cover the cart through confirmation after login. Touch uses simulated taps and typed input. Append --electron to each automated mode to repeat in an offscreen Electron window.
 
@@ -32,7 +40,7 @@ For an interactive Chrome review, run the following and close the test window wh
 
     node frontend/modern/tests/authenticated.cjs --preview
 
-Try the new look, search for Croissant and press Enter. Increase the quantity to two.
+Search for Croissant and press Enter. Increase the quantity to two.
 Use Alt+C to find Test customer, apply 10%, then press F9. Back out once before confirming.
 Classic is available when the draft is clear. The retry test simulates losing a successful
 reply and checks that the same submission identity returns the original sale.
