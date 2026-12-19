@@ -14,7 +14,7 @@ function earningsRatio(text) {
 }
 // Keep the modifier bound to its cost type. A request can mention both
 // "after product costs" and "before overheads" in either order.
-const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|usual|regular|routine|day to day|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
+const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:(?:usual |regular |routine )?(?:operating|business|shop|store|running|day to day|cash book|cashbook)|usual|regular|routine)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/[-\s]+/gu,' ')
     // Only normalize exclusions of overheads. Product costs, tax and

@@ -86,7 +86,7 @@ function cashbackRequest(text) {
 function purchaseRefundScope(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
   if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
-  if (/^(?:faça|prepare|efetue|processe) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:de todos os (?:itens|produtos) (?:(?:adquiridos|comprados) )?(?:na|da)|da) (?:última|mais recente) compra$/u.test(text)) return 'pt';
+  if (/^(?:faça|prepare|efetue|processe|realize) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:de todos os (?:itens|produtos) (?:(?:adquiridos|comprados|presentes|listados) )?(?:na|da)|da) (?:última|mais recente) (?:compra|nota fiscal)$/u.test(text)) return 'pt';
   if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:indicados|incluidos|registrados) )?(?:en el|del)|del) (?:último (?:recibo|comprobante|ticket) de compra|(?:recibo|comprobante|ticket) de compra más reciente)$/u.test(text)) return 'es';
   if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
 }

@@ -27,7 +27,7 @@ register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoi
   view: /(?:please )?(?:show(?: me)?|display|open|get) @,? (?:whether )?(?:printed or not|regardless of print status)(?:,? with (?:all )?(?:the )?(?:details|items))?/,
 });
 register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|processed)|(?:just )?(?:came through|went through|was rung (?:up|through))))?/, {
-  view: /(?:please )?(?:(?:show(?: me)?|display|get) (?:the )?(?:information|details) (?:from|of|for|on) @|(?:show(?: me)?|open|pull up|bring up|display|get) @(?:,? (?:(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen)?)|i (?:want|need) to see it))?)/,
+  view: /(?:please )?(?:(?:show(?: me)?|present|display|get) (?:the )?(?:information|details) (?:from|of|for|on) @|(?:show(?: me)?|open|pull up|bring up|display|get) @(?:,? (?:(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen)?)|i (?:want|need) to see it))?)/,
   refund: /(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|every (?:item|product)) (?:from|on) @ in full|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:give|do|prepare|issue|start|initiate|process) (?:a )?(?:full|complete) (?:refund|return|reimbursement) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@/,
 });
 register(/(?:पिछली|आखिरी|सबसे हाल की) बिक्री/, {
@@ -43,7 +43,10 @@ register(/(?:(?:सबसे )?हाल (?:के|की)|(?:सबसे )?न
 });
 register(/(?:sabse )?(?:latest|last|recent|pichle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
-  refund: /(?:@ ke (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
+  refund: /(?:@ (?:mein|me) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) karne ki (?:taiyari|taiyaari|tayari) karo|@ ke (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
+});
+register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|கடைசி|முந்தைய) (?:(?:சேல்ஸ்|விற்பனை) )?(?:ரசீத்ல|ரசீதில்|ரசீத்தில்|பில்லில்)/, {
+  view: /@ (?:என்னென்ன |என்ன )?(?:விவரம்|விவரங்கள்) (?:இருக்குன்னு|இருக்கிறது என்று) (?:காட்டு|காட்டுங்க|காண்பி)/,
 });
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க) )?(?:அனைத்து(?:ப்)?|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
 const tamilRepayment = /(?:முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்))/;
@@ -66,7 +69,7 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
 register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
   refund: /(?:prepara|prepare|procesa|procese) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de todos los (?:artículos|productos) (?:del|en el) @/,
 });
-register(/(?:dernier (?:ticket(?: de caisse)?|reçu(?: de vente)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de vente)?) le plus récent)/, {
+register(/(?:dernier (?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse))?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de vente)?) le plus récent)/, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
   view: /(?:affiche|montre|présente|ouvrez|ouvre) le @(?: (?:avec|accompagné de) (?:(?:tous )?les détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
   refund: /(?:prépare|effectue|préparez) (?:un |le )?remboursement (?:complet|intégral) (?:du|(?:pour|de) tous les (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés) )?sur le)|pour tout ce qui (?:est )?sur le) @/,
