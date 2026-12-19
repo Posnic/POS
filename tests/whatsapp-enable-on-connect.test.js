@@ -35,3 +35,24 @@ test('loading or denied settings cannot enable WhatsApp',()=>{
  w.PosnicPro.messaging.settingsLoaded=true;w.PosnicPro.messaging.can=()=>false;wa.connect();assert.equal(puts.length,0);assert.equal(posts.length,0);
  }finally{dom.window.close();}
 });
+
+test('automatic receipt is independent from manual sharing, loads persisted state and reverts on failure',()=>{
+ const {dom,w,wa,$}=setup();try {
+  $('body').append('<input type="checkbox" id="whatsapp_receipt"><input type="checkbox" id="whatsapp_auto_receipt" disabled>');
+  w.PosnicPro.get=(_,ok)=>ok({type:'success',data:{whatsapp_receipt:false,whatsapp_auto_receipt:true}});
+  wa.loadWhatsAppReceipt();
+  const auto=$('#whatsapp_auto_receipt');
+  assert.equal(auto.prop('checked'),true);
+  assert.equal(auto.prop('disabled'),false);
+  auto.prop('checked',false);
+  w.PosnicPro.post=(p,ok,fail)=>{
+    assert.deepEqual({...p.data},{whatsapp_auto_receipt:0});
+    assert.equal(auto.prop('disabled'),true);
+    fail();
+  };
+  wa.toggleWhatsAppReceipt('whatsapp_auto_receipt');
+  assert.equal(auto.prop('checked'),true);
+  assert.equal(auto.prop('disabled'),false);
+  assert.equal($('#whatsapp_receipt').prop('checked'),false);
+ }finally{dom.window.close();}
+});

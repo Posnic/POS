@@ -699,3 +699,12 @@ test("opening Messaging restores the centre after a legacy subtab was selected",
     assert.equal(writes.length, 0);
   } finally { dom.window.close(); }
 });
+
+test("receipt template shortcut focuses Add New Template", () => {
+  const { dom, w, $ } = setup();
+  w.PosnicPro.messageCentre.mount();
+  $('[data-message-tab="automatic"]').trigger("click");
+  $("#manage_receipt_templates").trigger("click");
+  assert.match(w.document.activeElement.textContent, /Add New Template/);
+  dom.window.close();
+});

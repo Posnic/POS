@@ -7793,6 +7793,7 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #sales_new .sale-header-actions:empty { display:none; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
+#sales_new #sale_new_customer { min-height:30px; padding:4px 8px; font-size:13px; line-height:20px; }
 #sales_new #sale_keys_open {
     display:inline-flex; align-items:center; gap:6px; min-height:26px; padding:2px 8px;
     font-size:13px; line-height:18px; border:0; border-radius:4px; background:var(--theme-shortcut-bg, #586b84); color:white;

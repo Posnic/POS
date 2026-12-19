@@ -133,10 +133,23 @@ PosnicPro.messageCentre = {
         "Offer WhatsApp receipt after a sale",
       ),
     );
+    $("#message_receipt_option").prepend(
+      '<div class="custom-control custom-switch mb-2"><input type="checkbox" class="custom-control-input" id="whatsapp_auto_receipt" disabled aria-describedby="wa_auto_help">' +
+      '<label class="custom-control-label" for="whatsapp_auto_receipt">Automatically send WhatsApp receipts after payment</label>' +
+      '<small class="d-block text-muted" id="wa_auto_help">Select a customer with a phone number including + and country code. New paid sales only. Walk-ins and shared numbers are skipped. Linked phones send a PDF. WhatsApp API sends a bill link. Only enable for customers who agree to receive receipts.</small></div>',
+    );
     $("#message_automatic").append(
-      '<details id="message_templates"><summary>Receipt and message wording</summary></details>',
+      '<section id="message_templates" aria-label="WhatsApp Message Templates"></section>',
     );
     $("#whatsapp-template > .card").appendTo("#message_templates");
+    $("#message_templates").insertAfter("#message_automatic > .card:first");
+    $("#message_receipt_option").append(
+      '<p class="small text-muted">Automatic receipts use the receipt number. For a manual send, choose a saved template or write your own message.</p>' +
+      '<button type="button" class="btn btn-link p-0" id="manage_receipt_templates">Manage WhatsApp templates</button>',
+    );
+    $("#manage_receipt_templates").on("click", function () {
+      $("#message_templates button").first().trigger("focus");
+    });
     var connection = $("#whatsapp_status_badge").closest(".card");
     connection.addClass("message-phone-status");
     connection.children(".card-header").hide();

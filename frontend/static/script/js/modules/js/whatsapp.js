@@ -565,8 +565,8 @@ PosnicPro.whatsapp = {
     /**
      * Toggle WhatsApp receipt setting
      */
-    toggleWhatsAppReceipt: function() {
-        const checkbox = $('#whatsapp_receipt');
+    toggleWhatsAppReceipt: function(key = 'whatsapp_receipt') {
+        const checkbox = $('#' + key);
         const isEnabled = checkbox.is(':checked');
         
         // Disable checkbox during save
@@ -575,7 +575,7 @@ PosnicPro.whatsapp = {
         const params = {
             url: 'settings/saveWhatsAppReceipt',
             data: {
-                whatsapp_receipt: isEnabled ? 1 : 0
+                [key]: isEnabled ? 1 : 0
             }
         };
         
@@ -583,13 +583,16 @@ PosnicPro.whatsapp = {
             // Re-enable checkbox
             checkbox.prop('disabled', false);
             
-            if (response.type === 'success') {
+            if (response.type === 'success' && (key !== 'whatsapp_auto_receipt' || response.data?.[key] === isEnabled)) {
                 PosnicPro.alert('success', PosnicPro.i18n.t('lang_whatsapp_receipt_setting_saved', 'WhatsApp receipt setting saved'));
             } else {
                 // Revert checkbox state if save failed
                 checkbox.prop('checked', !isEnabled);
                 PosnicPro.alert('error', response.message || 'Failed to save WhatsApp receipt setting');
             }
+        }, () => {
+            checkbox.prop('checked', !isEnabled).prop('disabled', false);
+            PosnicPro.alert('error', 'Could not save WhatsApp receipt settings.');
         });
     },
 
@@ -603,6 +606,8 @@ PosnicPro.whatsapp = {
         
         PosnicPro.get(params, (response) => {
             if (response.type === 'success' && response.data) {
+                $('#whatsapp_auto_receipt').prop('checked', response.data.whatsapp_auto_receipt === true)
+                    .prop('disabled', typeof response.data.whatsapp_auto_receipt !== 'boolean');
                 const isEnabled = [true, 1, '1', 'true'].includes(response.data.whatsapp_receipt);
                 $('#whatsapp_receipt').prop('checked', isEnabled).prop('disabled', false);
             } else {
@@ -1237,7 +1242,7 @@ $(document).ready(function() {
     });
     
     // WhatsApp receipt toggle
-    $(document).on('change', '#whatsapp_receipt', function() {
-        PosnicPro.whatsapp.toggleWhatsAppReceipt();
+    $(document).on('change', '#whatsapp_receipt, #whatsapp_auto_receipt', function() {
+        PosnicPro.whatsapp.toggleWhatsAppReceipt(this.id);
     });
 });

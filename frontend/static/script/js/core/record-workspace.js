@@ -120,7 +120,7 @@
         panel.setAttribute('aria-modal', 'true');
         panel.addEventListener('keydown', function (event) {
             if (event.key !== 'Tab') return;
-            var focusable = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea')).filter(function (node) {
+            var focusable = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea,summary')).filter(function (node) {
                 return !node.disabled && node.tabIndex !== -1 && node.getClientRects().length;
             });
             var first = focusable[0], last = focusable[focusable.length - 1];
@@ -160,8 +160,9 @@
         var form = document.getElementById(formId);
         if (!form) return;
         var basics = section(form, kind === 'customer' ? 'lang_newcustomer_title' : 'lang_newsupplier_title', kind === 'customer' ? PosnicPro.i18n.t('lang_newcustomer_title', 'Customer') : PosnicPro.i18n.t('lang_newsupplier_title', 'Supplier'));
-        moveFields(form, basics, [kind + '_name', kind + '_phone', kind + '_email']);
+        moveFields(form, basics, [kind + '_name', kind + '_phone']);
         if (kind === 'customer') moveFields(form, basics, ['customer_date_of_birth']);
+        moveFields(form, basics, [kind + '_email']);
         var address = section(form, 'lang_address_title', 'Address');
         moveFields(form, address, [kind + '_address', kind + '_country', kind + '_state', kind + '_city']);
         if (kind === 'customer') details(form, 'lang_choosecategory_title', 'Category', ['customer_category', 'customer_referrer_name']);
