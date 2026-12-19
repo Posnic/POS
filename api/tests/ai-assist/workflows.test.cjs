@@ -47723,3 +47723,35 @@ if(process.env.ASSIST_PEAK_TRIAL)test('sealed performance trial reconciles sales
     await users.deleteOne({_id:actor});
   }
 });
+if(process.env.ASSIST_CHART_TRIAL)test('sealed chart trial records dated receipt series',async()=>{
+  const folder=process.env.ASSIST_CHART_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const sales=db.collection('sales');
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor,username:'manager'+c.id,access:{...template.access,user:{read:true},report:{read:true}}});
+    const start=require('moment-timezone').tz(c.start,'Asia/Kolkata');
+    const bills=c.sales.map(row=>({...scope,date:start.clone().add(row.tick,c.axis).add(15,'minutes').toDate(),
+      sale_process:'Add',currency_code:c.code,currency_digits:c.digits,payment_mode:'Cash',payment_status:'Paid',
+      items_total:row.amount/10**c.digits,sales_total:row.amount/10**c.digits}));
+    const excluded={...bills[0],sales_total:9999};
+    bills.push({...excluded,branch_id:otherBranch},{...excluded,payment_status:'Cancelled'},{...excluded,training:true},
+      {...excluded,date:start.clone().subtract(1,'day').toDate()},{...excluded,sale_process:'FullReturn'});
+    await sales.insertMany(bills);
+    const snapshot=()=>sales.find({license}).sort({_id:1}).toArray();
+    const before=await snapshot();
+    const report=await post('ask',{question:c.question},{bearer});
+    const after=await snapshot();
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,start:start.format('YYYY-MM-DD'),before,report,after})+'\n');
+    await sales.deleteMany({_id:{$in:bills.map(b=>b._id)}});
+    await users.deleteOne({_id:actor});
+  }
+});

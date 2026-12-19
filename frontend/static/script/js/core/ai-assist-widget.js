@@ -1021,7 +1021,7 @@ $(function () {
         return i=>picker.val(tied.has(i)?String(i):'');
     }
 
-    function drawTimeSeries(pane, view, index, min, max, ticks, mode) {
+    function drawTimeSeries(pane, view, index, min, max, ticks, mode, moneyDigits) {
         if (!ticks) return false;
         const {rows, timeAxis, columns} = view;
         const scatter=mode==='scatter', xColumn=view.scatterColumn;
@@ -1223,7 +1223,10 @@ $(function () {
                 return;
             }
             for (let k=1; k<columns.length; k++) {
-                if (k!==index) $('<span>').text(columns[k]+' · '+(row[k] ?? 'Unavailable')).appendTo(output);
+                if(k===index)continue;
+                const reading=moneyDigits!=null && (k===1 || k===3)
+                    ? row[k].toFixed(moneyDigits) : row[k];
+                $('<span>').text(columns[k]+' · '+(reading ?? 'Unavailable')).appendTo(output);
             }
         }
         nav.on('inspectTrend',(_,i)=>select(i));
@@ -2231,6 +2234,30 @@ $(function () {
             view.rows.every(row=>row[index]>=0 && typeof row[0]==='string') &&
             Number.isFinite(view.rows.reduce((s,row)=>s+row[index],0)) && view.rows.some(row=>row[index]>0);
         const ticks=chartable && trendTicks(view);
+        // Project only verified sales series. Tables, exports and source rows
+        // stay in their original order, even when the selected date is a gap.
+        const averages=ticks && salesTrend && !view.projection && index===1 &&
+            (['daily_sales','hourly_sales'].includes(intent) ||
+             (intent==='business_performance' && view.section==='daily_sales')) &&
+            billAverageTrend(view);
+        let measure='sales',measureMode=true,measureBox,alternateSeries;
+        if(averages){
+            const averageLabel=i18n.t('lang_average_bill','Average bill');
+            const unit=view.columns[1].match(/\s*\([^()]+\)$/)?.[0] || '';
+            const labels={sales:view.columns[1],bills:view.columns[2],average:averageLabel+unit};
+            measureBox=$('<label class="assist-chart-measure">').insertBefore(pane);
+            $('<span>').text(i18n.t('lang_chart','Chart')).appendTo(measureBox);
+            const picker=$('<select>').appendTo(measureBox);
+            for(const [key,text] of Object.entries(labels))
+                $('<option>').val(key).text(text).appendTo(picker);
+            picker.on('change',function(){
+                measure=this.value;
+                draw(measureMode);
+            });
+            // Keep all three readings available to screen readers at each point.
+            alternateSeries={...view,columns:[...view.columns,labels.average],
+                rows:view.rows.map((row,i)=>[...row,averages[i]])};
+        }
         const canShade=ticks && !view.projection && view.rows.every(row=>row[index]>=0) &&
             ticks.some((tick,i)=>i>0 && tick===ticks[i-1]+1 && (view.rows[i][index]>0 || view.rows[i-1][index]>0));
         const x=view.scatterColumn;
@@ -2264,6 +2291,11 @@ $(function () {
             selected[0]?.scrollIntoView({block:'nearest',inline:'nearest'});
         }
         function draw(chart) {
+            const seriesMode=chart===true || chart==='area';
+            if(measureBox){
+                measureBox.prop('hidden',!seriesMode);
+                if(seriesMode)measureMode=chart;
+            }
             if (pages) pages.toggle(!chart && matches.length > pageSize);
             pane.removeData('sourceRow').empty().scrollTop(0);
             pane.next('.assist-bar-detail').remove();
@@ -2285,7 +2317,13 @@ $(function () {
                     ' · Historical error range '+f.low+' to '+f.high).appendTo(pane);
             }
             if (chart) {
-                $('<strong>').text(view.projection ? 'Sales and forecast ('+view.currency+')' : view.columns[index]).appendTo(pane);
+                if(measureBox && seriesMode && measure!=='sales'){
+                    const series=measure==='bills'?{...alternateSeries,currencyDigits:0}:alternateSeries;
+                    const column=measure==='bills'?2:3;
+                    const points=series.rows.map(row=>row[column]);
+                    return drawTimeSeries(pane,series,column,Math.min(0,...points),Math.max(0,...points),ticks,chart,view.currencyDigits);
+                }
+                if(!measureBox || !seriesMode)$('<strong>').text(view.projection ? 'Sales and forecast ('+view.currency+')' : view.columns[index]).appendTo(pane);
                 if(funnel)return drawFunnel(pane,view,index);
                 if(stacked)return stackedDistribution(pane,view,index,moneyCell);
                 const values = view.rows.map(row => row[index]);

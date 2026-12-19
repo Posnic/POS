@@ -3611,3 +3611,25 @@
 #ai-assist-chat .assist-performance-summary strong { font-size:1.08em; }
 #ai-assist-chat .assist-performance-summary p { margin:0; line-height:1.5; }
 #ai-assist-chat .assist-performance-summary p:first-of-type { font-weight:600; }
+
+#ai-assist-chat .assist-chart-measure:not([hidden]) {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    margin:12px 0 6px;
+    font-size:13px;
+    font-weight:600;
+}
+#ai-assist-chat .assist-chart-measure select {
+    min-width:0;
+    flex:1;
+    min-height:42px;
+    padding:6px 10px;
+    border:1px solid color-mix(in srgb,currentColor 38%,transparent);
+    border-radius:9px;
+    color:inherit;
+    background-color:transparent;
+    font:inherit;
+    cursor:pointer;
+}
+#ai-assist-chat .assist-chart-measure select:focus-visible { outline:2px solid currentColor; outline-offset:2px; }

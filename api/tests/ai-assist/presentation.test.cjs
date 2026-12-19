@@ -3180,3 +3180,89 @@ test('average bill points use the source period and open the correct receipt agg
  }
  if(process.env.ASSIST_CAPTURE_DIR)require('node:fs').writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'averages.json'),JSON.stringify(results,null,2));
 });
+
+test('sparse sales charts preserve missing dates across measures and open the original row',async t=>{
+  const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const trends=require(path.join(root,'api/src/services/ask-posnic-trends.service'));
+  const results=[];
+  for(const [width,interval] of [[320,'day'],[390,'hour'],[768,'day'],[1440,'hour']]){
+    const {page,ask}=await presentationFixture(browser,{width,height:900});
+    const ticks=interval==='day'?['2026-04-01','2026-04-02','2026-04-05']:['09:00','10:00','13:00'];
+    const rows=ticks.map((label,i)=>({label,amount:[45.01,30,85][i],transactions:[2,1,4][i],digits:2,currency:'INR'}));
+    const report={intent:interval==='day'?'daily_sales':'hourly_sales',...trends.answer(rows,interval,'week','UTC')};
+    const question='Show sales by '+interval;
+    await ask(question,report);
+    const card=await page.waitForSelector('.assist-business-report');
+    const read=()=>card.$eval('.assist-trend-nav [role=status]',el=>el.textContent);
+    const picker=await card.$('.assist-chart-measure select');
+    const row={width,question,available:!!picker,initial:await read()};
+    results.push(row);
+    if(!picker)continue;
+    const set=async value=>{
+      await picker.focus();
+      await picker.select(value);
+      assert.ok(await picker.evaluate(el=>el===document.activeElement));
+      return read();
+    };
+    const timeline=await card.$('.assist-timeline');
+    await timeline.focus();
+    await page.keyboard.press('ArrowLeft');
+    row.gap=await read();
+    row.afterChange=await set('average');
+    assert.match(row.gap,/No recorded data/);
+    assert.equal(row.gap,row.afterChange);
+    await card.$eval('.assist-timeline',el=>el.focus());
+    await page.keyboard.press('Home');
+    row.average=await read();
+    assert.ok(row.average.includes('22.51'));
+    row.count=await set('bills');
+    assert.equal(await card.$eval('.assist-trend-nav strong',el=>el.textContent),'2');
+    await card.$eval('[data-display=table]',el=>el.click());
+    row.table=await card.$eval('tr.assist-selected-row',tr=>tr.cells[0].textContent);
+    assert.equal(row.table,ticks[0]);
+    await page.close();
+  }
+  if(process.env.ASSIST_MEASURE_CHECK)require('fs').writeFileSync(process.env.ASSIST_MEASURE_CHECK,JSON.stringify(results,null,2));
+  assert.ok(results.every(r=>r.available));
+});
+
+if(process.env.ASSIST_CHART_TRIAL)test('chart geometry from captured API series agrees with all three selected measures',async t=>{
+  const fs=require('fs'),dir=process.env.ASSIST_CHART_TRIAL;
+  const cases=JSON.parse(fs.readFileSync(path.join(dir,'inputs.json'))).cases;
+  const records=fs.readFileSync(path.join(dir,'records.jsonl'),'utf8').trim().split('\n').map(s=>JSON.parse(s));
+  const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const log=path.join(dir,'geometry.jsonl');
+  fs.writeFileSync(log,'',{flag:'wx'});
+  for(const c of cases){
+    const {page,ask}=await presentationFixture(browser,{width:c.width,height:980});
+    const {report,seal,id}=records[c.id-1];
+    assert.equal(id,c.id);
+    await ask(c.question,report);
+    const card=await page.waitForSelector('.assist-business-report');
+    const samples={};
+    for(const measure of ['sales','bills','average']){
+      await card.$eval('.assist-chart-measure select',(el,value)=>{
+        el.value=value;
+        el.dispatchEvent(new Event('change',{bubbles:true}));
+      },measure);
+      samples[measure]=await card.evaluate(el=>{
+        const svg=el.querySelector('.assist-trend svg');
+        const points=shape=>Array.from(shape.points,p=>[p.x,p.y]);
+        return {title:svg.getAttribute('aria-label'),overflow:el.scrollWidth-el.clientWidth,
+          dots:[...svg.querySelectorAll('circle')].map(d=>[d.cx.baseVal.value,d.cy.baseVal.value,d.textContent]),
+          lines:[...svg.querySelectorAll('polyline')].map(points),
+          selected:el.querySelector('.assist-trend-nav strong').innerText};
+      });
+    }
+    const box=await card.$('.assist-data-pane');
+    await box.evaluate(e=>e.scrollIntoView({block:'center'}));
+    const file='plot-'+id+'.png';
+    await card.screenshot({path:path.join(dir,file)});
+    await card.$eval('[data-display=table]',b=>b.click());
+    const table=await card.$$eval('tbody tr',rows=>rows.map(tr=>[...tr.cells].map(c=>c.innerText)));
+    fs.appendFileSync(log,JSON.stringify({id,seal,samples,table,file})+'\n');
+    await page.close();
+  }
+});
