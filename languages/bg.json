@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Използвайте ширината за печат, показана от драйвера на вашия принтер.",
   "lang_use_this_printer_even_if_the_system_defaul": "Използвайте този принтер, дори ако системата се промени по подразбиране",
   "lang_what_to_print": "Какво да отпечатате",
-  "lang_view_shortcut_keys": "Преглед на клавишните комбинации"
+  "lang_view_shortcut_keys": "Преглед на клавишните комбинации",
+  "lang_birthday_whatsapp_greetings": "WhatsAppПоздрави за рожден",
+  "lang_could_not_save_check_your_permissions_and": "Не можах да спася. Проверете разрешенията си и опитайте отново.",
+  "lang_no_birthday_attempts_yet": "Все още няма опити за рожден ден.",
+  "lang_parcel_charge": "Такса за пратки",
+  "lang_recent_birthday_attempts": "Последни опити за рожден ден",
+  "lang_save_birthday_settings": "Запишете настройките за рожден ден",
+  "lang_send_after": "Изпрати след",
+  "lang_takeaway_parcel_charge_per_unit": "Такса за пратка за вземане на единица"
 }

@@ -5652,5 +5652,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Verwenden Sie die druckbare Breite, die von Ihrem Druckertreiber angezeigt wird.",
   "lang_use_this_printer_even_if_the_system_defaul": "Verwenden Sie diesen Drucker auch dann, wenn sich die Standardeinstellung des Systems ändert",
   "lang_what_to_print": "Was soll gedruckt werden",
-  "lang_view_shortcut_keys": "Tastenkürzel anzeigen"
+  "lang_view_shortcut_keys": "Tastenkürzel anzeigen",
+  "lang_birthday_whatsapp_greetings": "WhatsAppGlückwünsche zum Geburtstag",
+  "lang_could_not_save_check_your_permissions_and": "Konnte nicht speichern. Prüfen Sie Ihre Berechtigungen und versuchen Sie es erneut.",
+  "lang_no_birthday_attempts_yet": "Noch keine Geburtstagsversuche.",
+  "lang_parcel_charge": "Gebühr für das Paket",
+  "lang_recent_birthday_attempts": "Letzte Versuche zum Geburtstag",
+  "lang_save_birthday_settings": "Speichern Sie die Geburtstagseinstellungen",
+  "lang_send_after": "Danach senden",
+  "lang_takeaway_parcel_charge_per_unit": "Paketgebühr zum Mitnehmen pro Einheit"
 }

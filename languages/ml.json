@@ -5652,5 +5652,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "നിങ്ങളുടെ പ്രിന്റർ ഡ്രൈവർ കാണിക്കുന്ന അച്ചടിക്കാവുന്ന വീതി ഉപയോഗിക്കുക.",
   "lang_use_this_printer_even_if_the_system_defaul": "സിസ്റ്റം ഡിഫോൾട്ട് മാറ്റിയാലും ഈ പ്രിന്റർ ഉപയോഗിക്കുക",
   "lang_what_to_print": "എന്താണ് അച്ചടിക്കേണ്ടത്",
-  "lang_view_shortcut_keys": "കീബോർഡ് കുറുക്കുവഴികൾ കാണുക"
+  "lang_view_shortcut_keys": "കീബോർഡ് കുറുക്കുവഴികൾ കാണുക",
+  "lang_birthday_whatsapp_greetings": "ജന്മദിന WhatsApp ആശംസകൾ",
+  "lang_could_not_save_check_your_permissions_and": "രക്ഷിക്കാൻ കഴിഞ്ഞില്ല. നിങ്ങളുടെ അനുമതികൾ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.",
+  "lang_no_birthday_attempts_yet": "ഇതുവരെ ജന്മദിനാശംസകള് നടത്തിയിട്ടില്ല.",
+  "lang_parcel_charge": "പാർസൽ ചാർജ്",
+  "lang_recent_birthday_attempts": "സമീപകാല ജന്മദിന ശ്രമങ്ങൾ",
+  "lang_save_birthday_settings": "ജന്മദിന ക്രമീകരണങ്ങൾ സംരക്ഷിക്കുക",
+  "lang_send_after": "ശേഷം അയയ്ക്കുക",
+  "lang_takeaway_parcel_charge_per_unit": "യൂണിറ്റിന് ടേക്ക്ഔട്ട് പാഴ്സൽ ചാർജ്"
 }

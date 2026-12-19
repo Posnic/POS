@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "プリンタードライバーで表示される印刷可能な幅を使用してください。",
   "lang_use_this_printer_even_if_the_system_defaul": "システムのデフォルトが変更されても、このプリンタを使用してください。",
   "lang_what_to_print": "何を印刷するか",
-  "lang_view_shortcut_keys": "キーボードショートカットを表示"
+  "lang_view_shortcut_keys": "キーボードショートカットを表示",
+  "lang_birthday_whatsapp_greetings": "WhatsApp誕生日のご挨拶",
+  "lang_could_not_save_check_your_permissions_and": "保存できませんでした。権限を確認してやり直してください。",
+  "lang_no_birthday_attempts_yet": "誕生日の試みはまだありません。",
+  "lang_parcel_charge": "小包チャージ",
+  "lang_recent_birthday_attempts": "最近受けた誕生日の試み",
+  "lang_save_birthday_settings": "誕生日設定を保存",
+  "lang_send_after": "後に送信",
+  "lang_takeaway_parcel_charge_per_unit": "1ユニットあたりの持ち帰り小包料金"
 }

@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Используйте ширину для печати, указанную в драйвере принтера.",
   "lang_use_this_printer_even_if_the_system_defaul": "Используйте этот принтер, даже если система по умолчанию изменится",
   "lang_what_to_print": "Что печатать",
-  "lang_view_shortcut_keys": "Показать сочетания клавиш"
+  "lang_view_shortcut_keys": "Показать сочетания клавиш",
+  "lang_birthday_whatsapp_greetings": "WhatsAppПоздравления с днем рождения",
+  "lang_could_not_save_check_your_permissions_and": "Не удалось сохранить. Проверьте свои разрешения и повторите попытку.",
+  "lang_no_birthday_attempts_yet": "Попыток на день рождения пока нет.",
+  "lang_parcel_charge": "Плата за посылку",
+  "lang_recent_birthday_attempts": "Недавние попытки на день рождения",
+  "lang_save_birthday_settings": "Сохраните настройки дня рождения",
+  "lang_send_after": "Отправить позже",
+  "lang_takeaway_parcel_charge_per_unit": "Стоимость посылок навынос за единицу"
 }

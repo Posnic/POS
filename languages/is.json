@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Notaðu prentanlega breiddina sem prentara bílstjóri sýnir.",
   "lang_use_this_printer_even_if_the_system_defaul": "Notaðu þennan prentara jafnvel þótt sjálfgefið kerfi breytist",
   "lang_what_to_print": "Hvað á að prenta",
-  "lang_view_shortcut_keys": "Skoða flýtilykla"
+  "lang_view_shortcut_keys": "Skoða flýtilykla",
+  "lang_birthday_whatsapp_greetings": "Afmælisk WhatsApp veðjur",
+  "lang_could_not_save_check_your_permissions_and": "Gat ekki bjargað. Athugaðu heimildir þínar og reyndu aftur.",
+  "lang_no_birthday_attempts_yet": "Engar afmælistilraunir ennþá.",
+  "lang_parcel_charge": "Böggagjald",
+  "lang_recent_birthday_attempts": "Nýlegar afmælistilraunir",
+  "lang_save_birthday_settings": "Vista afmælisstillingar",
+  "lang_send_after": "Senda eftir",
+  "lang_takeaway_parcel_charge_per_unit": "Skyndipakkjagjald fyrir hverja einingu"
 }

@@ -5652,5 +5652,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Usa la larghezza stampabile indicata dal driver della stampante.",
   "lang_use_this_printer_even_if_the_system_defaul": "Utilizzate questa stampante anche se le impostazioni predefinite del sistema vengono modificate",
   "lang_what_to_print": "Cosa stampare",
-  "lang_view_shortcut_keys": "Visualizza scorciatoie da tastiera"
+  "lang_view_shortcut_keys": "Visualizza scorciatoie da tastiera",
+  "lang_birthday_whatsapp_greetings": "WhatsAppAuguri di compleanno",
+  "lang_could_not_save_check_your_permissions_and": "Impossibile salvare. Controlla le tue autorizzazioni e riprova.",
+  "lang_no_birthday_attempts_yet": "Ancora nessun tentativo di compleanno.",
+  "lang_parcel_charge": "Addebito del pacco",
+  "lang_recent_birthday_attempts": "Tentativi di compleanno recenti",
+  "lang_save_birthday_settings": "Salva le impostazioni relative ai compleanni",
+  "lang_send_after": "Invia dopo",
+  "lang_takeaway_parcel_charge_per_unit": "Costo unitario per pacco da asporto"
 }

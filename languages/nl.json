@@ -5750,5 +5750,7 @@
   "lang_no_birthday_attempts_yet": "Er zijn nog geen verjaardagsberichten geprobeerd.",
   "lang_recent_birthday_attempts": "Recente pogingen om verjaardagsberichten te versturen",
   "lang_save_birthday_settings": "Verjaardagsinstellingen opslaan",
-  "lang_send_after": "Versturen na"
+  "lang_send_after": "Versturen na",
+  "lang_parcel_charge": "Verpakkingskosten",
+  "lang_takeaway_parcel_charge_per_unit": "Verpakkingskosten per stuk bij afhalen"
 }

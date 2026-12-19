@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Použijte šířku tisku zobrazenou ovladačem tiskárny.",
   "lang_use_this_printer_even_if_the_system_defaul": "Používejte tuto tiskárnu, i když se změní výchozí nastavení systému",
   "lang_what_to_print": "Co tisknout",
-  "lang_view_shortcut_keys": "Zobrazit klávesové zkratky"
+  "lang_view_shortcut_keys": "Zobrazit klávesové zkratky",
+  "lang_birthday_whatsapp_greetings": "Narozeninové WhatsApp pozdravy",
+  "lang_could_not_save_check_your_permissions_and": "Nelze uložit. Zkontrolujte svá oprávnění a zkuste to znovu.",
+  "lang_no_birthday_attempts_yet": "Zatím žádné pokusy o narozeniny.",
+  "lang_parcel_charge": "Poplatek za zásilku",
+  "lang_recent_birthday_attempts": "Nedávné pokusy o narozeniny",
+  "lang_save_birthday_settings": "Uložit nastavení narozenin",
+  "lang_send_after": "Odeslat po",
+  "lang_takeaway_parcel_charge_per_unit": "Poplatek za zásilku s sebou za jednotku"
 }

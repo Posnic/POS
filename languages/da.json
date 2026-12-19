@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Brug den printbare bredde, der vises af printerdriveren.",
   "lang_use_this_printer_even_if_the_system_defaul": "Brug denne printer, selvom systemets standard ændres",
   "lang_what_to_print": "Hvad skal man udskrive",
-  "lang_view_shortcut_keys": "Vis tastaturgenveje"
+  "lang_view_shortcut_keys": "Vis tastaturgenveje",
+  "lang_birthday_whatsapp_greetings": "Fød WhatsApp selsdag hilsner",
+  "lang_could_not_save_check_your_permissions_and": "Kunne ikke gemme. Kontroller dine tilladelser, og prøv igen.",
+  "lang_no_birthday_attempts_yet": "Ingen fødselsdagsforsøg endnu.",
+  "lang_parcel_charge": "Pakkeafgift",
+  "lang_recent_birthday_attempts": "Seneste fødselsdagsforsøg",
+  "lang_save_birthday_settings": "Gem fødselsdagsindstillinger",
+  "lang_send_after": "Send efter",
+  "lang_takeaway_parcel_charge_per_unit": "Takeaway-pakkeafgift pr. Enhed"
 }

@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "使用打印机驱动程序显示的可打印宽度。",
   "lang_use_this_printer_even_if_the_system_defaul": "即使系统默认值发生变化，也要使用此打印机",
   "lang_what_to_print": "要打印什么",
-  "lang_view_shortcut_keys": "查看快捷键"
+  "lang_view_shortcut_keys": "查看快捷键",
+  "lang_birthday_whatsapp_greetings": "生日WhatsApp问候",
+  "lang_could_not_save_check_your_permissions_and": "无法保存。请检查您的权限，然后重试。",
+  "lang_no_birthday_attempts_yet": "还没有人尝试过生日。",
+  "lang_parcel_charge": "包裹费",
+  "lang_recent_birthday_attempts": "最近的生日尝试",
+  "lang_save_birthday_settings": "保存生日设置",
+  "lang_send_after": "之后发送",
+  "lang_takeaway_parcel_charge_per_unit": "每件外卖包裹的费用"
 }

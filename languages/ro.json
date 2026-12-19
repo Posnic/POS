@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Utilizați lățimea de imprimare afișată de driverul imprimantei.",
   "lang_use_this_printer_even_if_the_system_defaul": "Utilizați această imprimantă chiar dacă sistemul implicit se modifică",
   "lang_what_to_print": "Ce să imprimați",
-  "lang_view_shortcut_keys": "Vezi comenzile rapide de la tastatură"
+  "lang_view_shortcut_keys": "Vezi comenzile rapide de la tastatură",
+  "lang_birthday_whatsapp_greetings": "Felicit WhatsApp ări de ziua de naștere",
+  "lang_could_not_save_check_your_permissions_and": "Nu am putut salva. Verificați permisiunile și încercați din nou.",
+  "lang_no_birthday_attempts_yet": "Încă nu există încercări de ziua de naștere.",
+  "lang_parcel_charge": "Taxa coletului",
+  "lang_recent_birthday_attempts": "Încercări recente de ziua de naștere",
+  "lang_save_birthday_settings": "Salvați setările zilei de naștere",
+  "lang_send_after": "Trimiteți după",
+  "lang_takeaway_parcel_charge_per_unit": "Taxa coletului la pachet pe unitate"
 }

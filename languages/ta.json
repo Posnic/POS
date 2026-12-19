@@ -1,4 +1,6 @@
 {
+  "lang_parcel_charge": "பார்சல் கட்டணம்",
+  "lang_takeaway_parcel_charge_per_unit": "ஒரு அலகுக்கான பார்சல் கட்டணம்",
   "lang_background_colour": "பாக்ரவுண்டு நிறம்",
   "lang_barcode_format": "பார்கோடு",
   "lang_barcode_margin": "பார் மார்ஜின்",
@@ -5656,5 +5658,11 @@
   "lang_use_the_printable_width_shown_by_your_prin": "உங்கள் அச்சுப்பொறி இயக்கி காட்டிய அச்சிடக்கூடிய அகலம் பயன்படுத்தவும்.",
   "lang_use_this_printer_even_if_the_system_defaul": "கணினி இயல்புநிலை மாற்றப்பட்டாலும் இந்த அச்சுப்பொறியைப் பயன்படுத்தவும்",
   "lang_what_to_print": "என்ன அச்சிட வேண்டும்",
-  "lang_view_shortcut_keys": "விசைப்பலகைக் குறுக்குவழிகளைக் காண்க"
+  "lang_view_shortcut_keys": "விசைப்பலகைக் குறுக்குவழிகளைக் காண்க",
+  "lang_birthday_whatsapp_greetings": "பிறந்தநாள் வாழ WhatsApp ்க்கைகள்",
+  "lang_could_not_save_check_your_permissions_and": "சேமிக்க முடியவில்லை. உங்கள் அனுமதிகளைப் பார்த்து மீண்டும் முயற்சிக்க",
+  "lang_no_birthday_attempts_yet": "பிறந்தநாள் முயற்சிகள் இன்னும் இல்லை",
+  "lang_recent_birthday_attempts": "சமீபத்திய பிறந்தநாள்",
+  "lang_save_birthday_settings": "பிறந்தநாள் அமைப்புகளை சேமி",
+  "lang_send_after": "பிறகு அனுப்பவும்"
 }

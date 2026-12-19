@@ -5652,5 +5652,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "మీ ప్రింటర్ డ్రైవర్ చూపిన ముద్రించదగిన వెడల్పును ఉపయోగించండి.",
   "lang_use_this_printer_even_if_the_system_defaul": "సిస్టమ్ డిఫాల్ట్ మారినప్పటికీ ఈ ప్రింటర్ను ఉపయోగించండి",
   "lang_what_to_print": "ఏమి ముద్రించాలి",
-  "lang_view_shortcut_keys": "కీబోర్డ్ షార్ట్‌కట్‌లను చూడండి"
+  "lang_view_shortcut_keys": "కీబోర్డ్ షార్ట్‌కట్‌లను చూడండి",
+  "lang_birthday_whatsapp_greetings": "పుట్టినరోజు WhatsApp శుభాకాంక్షలు",
+  "lang_could_not_save_check_your_permissions_and": "సేవ్ చేయలేకపోయింది. మీ అనుమతులను తనిఖీ చేసి మళ్ళీ ప్రయత్నించండి.",
+  "lang_no_birthday_attempts_yet": "ఇంకా పుట్టినరోజు ప్రయత్నాలు లేవు.",
+  "lang_parcel_charge": "పార్సెల్ ఛార్జ్",
+  "lang_recent_birthday_attempts": "ఇటీవలి పుట్టినరోజు ప్రయత్నాలు",
+  "lang_save_birthday_settings": "పుట్టినరోజు సెట్టింగ్లను సేవ్",
+  "lang_send_after": "తర్వాత పంపండి",
+  "lang_takeaway_parcel_charge_per_unit": "యూనిట్కు టేక్అవుట్ పార్సిల్ ఛార్జ్"
 }

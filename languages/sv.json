@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Använd den utskrivbara bredd som visas av skrivardrivrutinen.",
   "lang_use_this_printer_even_if_the_system_defaul": "Använd den här skrivaren även om systemets standard ändras",
   "lang_what_to_print": "Vad du ska skriva ut",
-  "lang_view_shortcut_keys": "Visa kortkommandon"
+  "lang_view_shortcut_keys": "Visa kortkommandon",
+  "lang_birthday_whatsapp_greetings": "Födelsedagsh WhatsApp älsningar",
+  "lang_could_not_save_check_your_permissions_and": "Kunde inte spara. Kontrollera dina behörigheter och försök igen.",
+  "lang_no_birthday_attempts_yet": "Inga födelsedagsförsök än.",
+  "lang_parcel_charge": "Paketavgift",
+  "lang_recent_birthday_attempts": "Senaste födelsedagsförsök",
+  "lang_save_birthday_settings": "Spara födelsedagsinställningar",
+  "lang_send_after": "Skicka efter",
+  "lang_takeaway_parcel_charge_per_unit": "Avgift för paket för avhämtning per enhet"
 }

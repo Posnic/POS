@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Uporabite tiskalno širino, ki jo prikazuje gonilnik tiskalnika.",
   "lang_use_this_printer_even_if_the_system_defaul": "Uporabite ta tiskalnik, tudi če se sistem privzeto spremeni",
   "lang_what_to_print": "Kaj tiskati",
-  "lang_view_shortcut_keys": "Prikaži bližnjice na tipkovnici"
+  "lang_view_shortcut_keys": "Prikaži bližnjice na tipkovnici",
+  "lang_birthday_whatsapp_greetings": "Česti WhatsApp tke za rojstni",
+  "lang_could_not_save_check_your_permissions_and": "Nisem mogel rešiti. Preverite svoja dovoljenja in poskusite znova.",
+  "lang_no_birthday_attempts_yet": "Poskusov rojstnega dne še ni.",
+  "lang_parcel_charge": "Stroški paketa",
+  "lang_recent_birthday_attempts": "Nedavni poskusi rojstnega dne",
+  "lang_save_birthday_settings": "Shranite nastavitve rojstnega dne",
+  "lang_send_after": "Pošlji po",
+  "lang_takeaway_parcel_charge_per_unit": "Cena paketa za prevoz na enoto"
 }

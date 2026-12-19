@@ -5255,5 +5255,7 @@
   "lang_no_birthday_attempts_yet": "जन्मदिनको सन्देश पठाउने प्रयास अहिलेसम्म भएको छैन।",
   "lang_recent_birthday_attempts": "जन्मदिनको सन्देश पठाउने हालका प्रयासहरू",
   "lang_save_birthday_settings": "जन्मदिनका सेटिङहरू सुरक्षित गर्नुहोस्",
-  "lang_send_after": "यस समयपछि पठाउनुहोस्"
+  "lang_send_after": "यस समयपछि पठाउनुहोस्",
+  "lang_parcel_charge": "पार्सल शुल्क",
+  "lang_takeaway_parcel_charge_per_unit": "प्रति एकाइ टेकअवे पार्सल शुल्क"
 }

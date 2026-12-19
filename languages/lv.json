@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Izmantojiet drukājamo platumu, ko parāda printera draiveris.",
   "lang_use_this_printer_even_if_the_system_defaul": "Izmantojiet šo printeri pat tad, ja mainās sistēmas noklusējums",
   "lang_what_to_print": "Ko drukāt",
-  "lang_view_shortcut_keys": "Skatīt īsinājumtaustiņus"
+  "lang_view_shortcut_keys": "Skatīt īsinājumtaustiņus",
+  "lang_birthday_whatsapp_greetings": "Dzimšanas dienas ap WhatsApp sveikumi",
+  "lang_could_not_save_check_your_permissions_and": "Nevarēja ietaupīt. Pārbaudiet savas atļaujas un mēģiniet vēlreiz.",
+  "lang_no_birthday_attempts_yet": "Pagaidām nav dzimšanas dienas mēģinājumu.",
+  "lang_parcel_charge": "Pakas maksa",
+  "lang_recent_birthday_attempts": "Nesenie dzimšanas dienas mēģinājumi",
+  "lang_save_birthday_settings": "Saglabāt dzimšanas dienas iestatījumus",
+  "lang_send_after": "Nosūtīt pēc",
+  "lang_takeaway_parcel_charge_per_unit": "Pakas izņemšanas maksa par vienību"
 }

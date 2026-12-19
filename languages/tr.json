@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Yazıcı sürücünüzün gösterdiği yazdırılabilir genişliği kullanın.",
   "lang_use_this_printer_even_if_the_system_defaul": "Sistem varsayılanı değişse bile bu yazıcıyı kullanın",
   "lang_what_to_print": "Ne yazdırılır",
-  "lang_view_shortcut_keys": "Klavye kısayollarını göster"
+  "lang_view_shortcut_keys": "Klavye kısayollarını göster",
+  "lang_birthday_whatsapp_greetings": "Doğum günü WhatsApp selamları",
+  "lang_could_not_save_check_your_permissions_and": "Kaydedilemedi. İzinlerinizi kontrol edin ve tekrar deneyin.",
+  "lang_no_birthday_attempts_yet": "Henüz doğum günü denemesi yok.",
+  "lang_parcel_charge": "Parsel Ücreti",
+  "lang_recent_birthday_attempts": "Son doğum günü denemeleri",
+  "lang_save_birthday_settings": "Doğum günü ayarlarını kaydet",
+  "lang_send_after": "Sonra gönder",
+  "lang_takeaway_parcel_charge_per_unit": "Birim başına paket servisi ücreti"
 }

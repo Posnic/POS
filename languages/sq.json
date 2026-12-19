@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Përdorni gjerësinë e printueshme të treguar nga shoferi juaj i printerit.",
   "lang_use_this_printer_even_if_the_system_defaul": "Përdorni këtë printer edhe nëse ndryshon parazgjedhja e sistemit",
   "lang_what_to_print": "Çfarë duhet të printoni",
-  "lang_view_shortcut_keys": "Shfaq shkurtoret e tastierës"
+  "lang_view_shortcut_keys": "Shfaq shkurtoret e tastierës",
+  "lang_birthday_whatsapp_greetings": "Përshëndetje dit WhatsApp ëlind",
+  "lang_could_not_save_check_your_permissions_and": "Nuk mund të shpëtoj. Kontrolloni lejet tuaja dhe provoni përsëri.",
+  "lang_no_birthday_attempts_yet": "Nuk ka përpjekje për ditëlindje.",
+  "lang_parcel_charge": "Tarifa e parcelës",
+  "lang_recent_birthday_attempts": "Përpjekjet e ditëlindjes",
+  "lang_save_birthday_settings": "Ruaj cilësimet e lindjes",
+  "lang_send_after": "Dërgo pas",
+  "lang_takeaway_parcel_charge_per_unit": "Tarifa e parcelave për marrje për njësi"
 }

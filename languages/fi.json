@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Käytä tulostinohjaimen osoittamaa tulostusleveyttä.",
   "lang_use_this_printer_even_if_the_system_defaul": "Käytä tätä tulostinta, vaikka järjestelmän oletusarvo muuttuisi",
   "lang_what_to_print": "Mitä tulostaa",
-  "lang_view_shortcut_keys": "Näytä pikanäppäimet"
+  "lang_view_shortcut_keys": "Näytä pikanäppäimet",
+  "lang_birthday_whatsapp_greetings": "Syntymäpäivä WhatsApp terveiset",
+  "lang_could_not_save_check_your_permissions_and": "Ei voitu tallentaa. Tarkista käyttöoikeudet ja yritä uudelleen.",
+  "lang_no_birthday_attempts_yet": "Ei vielä syntymäpäiväyrityksiä.",
+  "lang_parcel_charge": "Pakettimaksu",
+  "lang_recent_birthday_attempts": "Viimeaikaiset syntymäpäiväyritykset",
+  "lang_save_birthday_settings": "Syntymäpäiväasetusten tallentaminen",
+  "lang_send_after": "Lähetä jälkeen",
+  "lang_takeaway_parcel_charge_per_unit": "Takeaway-pakettimaksu yksikköä kohti"
 }
