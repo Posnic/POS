@@ -289,11 +289,12 @@ PosnicPro.sales.view = {
                 '<td class="pull-right">' + currency + "&nbsp;" + '-' + '<span class="number">' + data.sale_extra_discount + '</span></td>';
         }
         $('#extra_discount_view').html(extraDiscount);
+        var receiptAmounts = PosnicSalePayments.receiptAmounts(data, PosnicPro.i18n.t('lang_tip_title', 'Tip'));
         // Charges itemized on the view page too, mirroring the receipt rows
         $('.charge-view-row').remove();
-        if (Array.isArray(data.charges) && data.charges.length) {
+        if (receiptAmounts.charges.length) {
             var chargeViewRows = '';
-            data.charges.forEach(function (c) {
+            receiptAmounts.charges.forEach(function (c) {
                 var cTax = Number(c.tax_amount) || 0;
                 chargeViewRows += '<tr class="charge-view-row"><td>' + $('<i>').text((c.name || 'Charge') + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : '')).html()
                     + (cTax > 0 ? ' <small>(+' + (c.tax_name ? $('<i>').text(c.tax_name).html() : 'tax') + ' ' + cTax.toFixed(2) + ')</small>' : '')
@@ -302,7 +303,7 @@ PosnicPro.sales.view = {
             });
             $('#extra_discount_view').after(chargeViewRows);
         }
-        $('#total_amount_view').number(data.items_total, 2);
+        $('#total_amount_view').number(receiptAmounts.items_total, 2);
         $('#subtotal_amount_view').number(data.items_subtotal, 2);
 
         /* Indian gst calculation */
@@ -1053,6 +1054,9 @@ PosnicPro.sales.view = {
             };
             jQuery.extend($, jQuery);
         }
+        if (name === 'sale' && data.tip_in_total) {
+            data = jQuery.extend({}, data, PosnicSalePayments.receiptAmounts(data, PosnicPro.i18n.t('lang_tip_title', 'Tip')));
+        }
         var transferredBill = name === 'sale' ? data.transferred_bill : null;
         var moneyDigits = transferredBill && Number.isInteger(transferredBill.currencyDigits)
             && transferredBill.currencyDigits >= 0 && transferredBill.currencyDigits <= 4
@@ -1174,12 +1178,16 @@ PosnicPro.sales.view = {
                         chargesA4 += '<tr class="charge-print-row">' +
                             '<td class="print-deatils-size-family print-footer-align">' + cName + ':' + taxNote + ' &nbsp; &nbsp; </td>' +
                             '<td class="print-deatils-size-family print-footer-align">' + currency + '&nbsp;<span class="number">' + cAmt + '</span></td></tr>';
-                        chargesStd += '<div class="row charge-print-row-std">' +
+                        chargesStd += '<div class="row charge-print-row-std"' + (c.source === 'staff-tip' ? ' data-receipt-tip="true"' : '') + '>' +
                             '<div class="col-md-8 col-sm-8 col-xs-6"><div class="invoice-footer-value">' + cName + taxNote + '</div></div>' +
                             '<div class="col-md-4 col-sm-4 col-xs-6"><div class="invoice-footer-value invoice-payment text-dark">' + currency + '&nbsp;' + cAmt + '</div></div></div>';
                     });
-                    $('#extra_disc_print_view').after(chargesA4);
-                    $('#extra_disc_standard_print').after(chargesStd);
+                    // Customized receipts can omit the extra discount block.
+                    // In that case keep the breakdown beside the grand total.
+                    if ($('#extra_disc_print_view').length) $('#extra_disc_print_view').after(chargesA4);
+                    else if (isA4Layout) $printContainer.find('.print-total').first().closest('tr').before(chargesA4);
+                    if ($('#extra_disc_standard_print').length) $('#extra_disc_standard_print').after(chargesStd);
+                    else if (!isA4Layout) $printContainer.find('.print-total').first().closest('.row').before(chargesStd);
                 }
                 if (name === 'sale') {
                     var subtotal = data.items_subtotal;

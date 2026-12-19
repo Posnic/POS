@@ -204,6 +204,7 @@
         var label = function (value) {
             return PosnicPro.receiptDesignLabel ? PosnicPro.receiptDesignLabel(value, text) : value;
         };
+        if (data.tip_in_total) data = Object.assign({}, data, PosnicSalePayments.receiptAmounts(data, text('lang_tip_title', 'Tip')));
         var designs = data.receipt_designs;
         format = formatFor(data, format);
         var layout = contract.layoutFor(designs, format);
@@ -537,7 +538,7 @@
                 var chosen = formatFor(data, requested === 'standard' && paper ? paper : requested || paper);
                 diagnostic({ stage: 'sale-document-render', format: chosen });
                 // A format explicitly selected for this print takes precedence.
-                await print(render(data, chosen, kitchenBill), chosen, { target: target, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
+                await print(render(data, chosen, kitchenBill), chosen, { target: target, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.tip_in_total ? PosnicSalePayments.receiptAmounts(data).items_total : data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
             }
             if (!options.preserveWorkspace) PosnicPro.afterPrint();
             return { success: true };

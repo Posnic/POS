@@ -34,7 +34,11 @@ exports.exercise = async ({page,db,tipCase,key,capture,writes,errors})=>{
     const total=await page.$eval('#sales_new_grand_total',el=>el.innerText);
     await key('F9');
     await page.waitForFunction(()=>document.querySelector('#save_btn:enabled')?.offsetWidth && !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
+    await page.waitForFunction(()=>document.querySelector('.tender-receipt-frame')?.contentDocument?.body?.innerText.includes('Croissant'));
     await capture('payment');
+    const preview=await page.$eval('.tender-receipt-frame',frame=>frame.contentDocument.body.innerText);
+    assert.equal((preview.match(/\bTip\b/g)||[]).length,collect?1:0);
+    assert.ok(preview.includes(collect?'45.00':'40.00'));
     const cash=await page.$eval('#tendered_amount',el=>el.value);
     const tender=await page.$eval('#tendered_amount',el=>({
         labelled:el.labels.length>0,visible:el.clientWidth>0 && el.scrollWidth<=el.clientWidth,
@@ -60,6 +64,8 @@ exports.exercise = async ({page,db,tipCase,key,capture,writes,errors})=>{
     assert.equal(sale.tip_amount,5);
     assert.equal(sale.tip_in_total,collect);
     assert.equal(sale.sales_total,40);
+    await checkReceipts(page,String(sale._id),collect);
+    assert.equal(writes(),1);
     assert.equal(sale.partial_balance,40);
     assert.deepEqual(require('../../../api/src/helpers/sale-payment-summary').rows(sale),[{method:'Cash',amount:collect?45:40}]);
     assert.ok(sale.user_id);
@@ -99,3 +105,43 @@ exports.exercise = async ({page,db,tipCase,key,capture,writes,errors})=>{
     assert.deepEqual(errors,[]);
     console.log('PASS',tipCase);
 };
+
+async function checkReceipts(page,id,collect) {
+    const jobs=await page.evaluate(async id=>{
+        const app=window.PosnicPro;
+        const sale=await new Promise((resolve,reject)=>app.get('sales/'+id,response=>{
+            if (response?.type==='success') resolve(response.data);
+            else reject(new Error('Could not reload saved receipt'));
+        },reject));
+        const jobs=[];
+        const oldHost=window.electronAPI;
+        const oldSettings=app.printSettings;
+        const formats=['58','80','a4'];
+        try {
+            window.electronAPI={printer:{print:async (doc,opts)=>{
+                const body=new DOMParser().parseFromString(doc,'text/html').body;
+                const lines=Array.from(body.querySelectorAll('.rd-total-row'),row=>row.textContent);
+                jobs.push({paper:opts.pageSize,total:opts.receiptLog.total,lines});
+                return {success:true};
+            }}};
+            app.printSettings={ready:async()=>{},get:()=>formats.map(pageSize=>({name:'Test',pageSize,copies:1}))};
+            for (let i=0;i<2;i++) {
+                await app.receiptDesigner.printSale(sale,'standard',false,{preserveWorkspace:true});
+            }
+        } finally {
+            app.printSettings=oldSettings;
+            if (oldHost) window.electronAPI=oldHost;
+            else delete window.electronAPI;
+        }
+        return jobs;
+    },id);
+    console.log('Saved reprints',JSON.stringify(jobs));
+    assert.deepEqual(jobs.map(job=>job.paper),['58mm','80mm','a4','58mm','80mm','a4']);
+    for (const job of jobs) {
+        assert.equal(Number(job.total),collect?45:40);
+        assert.deepEqual(job.lines.filter(line=>line.includes('Tip')),collect?['Tip 5.00']:[]);
+        assert.deepEqual(job.lines.filter(line=>/^total\b/i.test(line.trim())).map(line=>line.toUpperCase()),
+            [collect?'TOTAL 45.00':'TOTAL 40.00']);
+        assert.deepEqual(job.lines.filter(line=>line.includes('Cash')),[collect?'Cash 45.00':'Cash 40.00']);
+    }
+}

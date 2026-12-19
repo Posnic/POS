@@ -79,6 +79,38 @@ function till() {
 }
 
 for (const layout of ['80', '58', 'a4']) {
+    test(layout + ': collected tips survive preview and reprint exactly once', () => {
+        const { dom, $, branch, data, preview } = till();
+        $('body').append('<input id="sale_tip_input" value="5"><input type="checkbox" id="sale_tip_in_total" checked>');
+        const cart = preview.cartData(branch);
+        assert.equal(cart.items_total, 1240);
+        assert.equal(cart.charges.at(-1).name, 'Tip');
+        const sale = Object.freeze({ ...data, tip_in_total: true, tip_amount: 5 });
+        for (const doc of [sale, sale, cart, { ...sale, tip_in_total: false }]) {
+            const html = preview.documentFor(branch, doc, layout);
+            const root = $('<div>').html(html);
+            const tipped = doc.tip_in_total !== false;
+            const tipRows = root.find('.charge-print-row, .charge-print-row-std').filter((_, el) => $(el).text().includes('Tip'));
+            assert.equal(tipRows.length, tipped ? 1 : 0);
+            const due = doc === cart ? 1240 : tipped ? 1525 : 1520;
+            assert.ok(root.text().replace(/,/g, '').includes(due.toFixed(2)));
+            if (layout !== 'a4') {
+                const raw = preview.rawData(html);
+                assert.equal(raw.total, due);
+                assert.equal(raw.charges?.[0].amount, tipped ? 5 : undefined);
+                assert.equal(raw.extras.some(row => row.label === 'Tip'), false);
+            }
+        }
+        const custom = { ...branch, thermal_body_print: thermal.replace('extra_disc_standard_print', 'removed'),
+            regular_body_print: a4.replace('extra_disc_print_view', 'removed') };
+        const withoutDiscountRow = $('<div>').html(preview.documentFor(custom, sale, layout));
+        const fallback = withoutDiscountRow.find('.charge-print-row, .charge-print-row-std')
+            .filter((_, el) => $(el).text().includes('Tip'));
+        assert.equal(fallback.length, 1, withoutDiscountRow.find('.print-total').parent().parent().text());
+        assert.match(fallback.text(), /5\.00/);
+        assert.equal(sale.charges.length, 1);
+        dom.window.close();
+    });
     test(layout + ': legacy receipt retains every recorded tender', () => {
         const { dom, win, $, data } = till();
         const root = $('<div>').html('<div class="print-modal-body print-modal-a4-body">' + (layout === 'a4' ? a4 : thermal) + '</div>');

@@ -397,6 +397,8 @@ PosnicPro.receiptLogo = function (paperWidth) {
         var digits = Number($root.find('[data-currency-digits]').first().attr('data-currency-digits'));
         if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
 
+        var tipRows = $root.find('[data-receipt-tip="true"]');
+        var tip = tipRows.length ? footerPairs($('<div>').append(tipRows))[0] : null;
         var pairs = footerPairs($root);
 
         // The well-known totals, in the order a receipt reads.
@@ -522,6 +524,7 @@ PosnicPro.receiptLogo = function (paperWidth) {
 
             // Anything the template carried that is not a total: payment mode,
             // balance, item count, and any row this shop added itself.
+            ...(tip ? { charges: [{ name: tip.label, amount: num(tip) }] } : {}),
             extras: pairs,
 
             footer: footerLines.join('\n')

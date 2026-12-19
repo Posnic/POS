@@ -660,4 +660,9 @@ Previously discarded amounts cannot be inferred from the merchandise total.
 Verify Gateway and agent transport, payroll, register close, refunds and
 printed receipts before rollout. Upgrade the API before the clients.
 Retain the compatible schema and resolve open payments before any fallback.
-Modern tip entry is still pending.
+Live tender previews include the tip in the payable already. For saved
+sales, the receipt projection adds a collected tip once, keeping taxable
+sales and separate staff tips unchanged. The signed tests reload the
+saved sale and send two sets of 58 mm, 80 mm and A4 documents to an
+isolated test printer. This checks the rendered output and log amount.
+Physical printer output is still unverified. Modern tip entry is pending.

@@ -101,7 +101,23 @@
       };
     });
   }
-  const api = { rows: rows, receiptRows: receiptRows };
+  // A live tender already shows the payable. Persisted sales keep staff
+  // tips outside merchandise revenue. Only the receipt gets this extra row.
+  function receiptAmounts(sale, label, tenderTotal) {
+    const base = Number(sale.items_total ?? sale.sales_total ?? sale.total);
+    const charges = Array.isArray(sale.charges) ? sale.charges : [];
+    const tip = Number(sale.tip_amount);
+    if (![true, 'true'].includes(sale.tip_in_total) || !Number.isFinite(tip) || tip <= 0 ||
+        sale.transferred_bill || /Return/.test(sale.sale_process || '')) {
+      return { items_total: sale.items_total ?? sale.sales_total ?? sale.total, charges };
+    }
+    const total = tenderTotal ? base : (Math.round(base * 100) + Math.round(tip * 100)) / 100;
+    return {
+      items_total: total,
+      charges: charges.concat({ name: label || 'Tip', amount: tip, source: 'staff-tip' }),
+    };
+  }
+  const api = { rows: rows, receiptRows: receiptRows, receiptAmounts: receiptAmounts };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PosnicSalePayments = api;
 })(typeof window !== 'undefined' ? window : globalThis);

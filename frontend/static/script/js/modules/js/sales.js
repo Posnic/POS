@@ -1053,6 +1053,10 @@ PosnicPro.sales = {
     /* The sale as its own INVOICE sheet - the same q-sheet language every
        document in the product wears. */
     buildSaleSheet: function (d) {
+        if (d.tip_in_total) {
+            var receipt = PosnicSalePayments.receiptAmounts(Object.assign({}, d, { items_total: d.sales_total }), PosnicPro.i18n.t('lang_tip_title', 'Tip'));
+            d = Object.assign({}, d, { charges: receipt.charges, sales_total: receipt.items_total });
+        }
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var money = function (v) { return PosnicPro.local.get('currencySign') + '&nbsp;' + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };

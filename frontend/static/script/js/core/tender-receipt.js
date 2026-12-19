@@ -19,7 +19,7 @@
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',
-            '#sales_new_items_table input, [id^="sales_new_customer_"], #sales_description', refreshVisible);
+            '#sales_new_items_table input, [id^="sales_new_customer_"], #sales_description, #sale_tip_input, #sale_tip_in_total', refreshVisible);
         if (cartObserver) cartObserver.disconnect();
         cartObserver = new MutationObserver(refreshVisible);
         $('#sales_new_items_table tbody, #sales_new_subtotal, #tax, #RoundOff, #discount_sale_amount, #extraDisc, .tendered_total').each(function () {
@@ -74,7 +74,7 @@
         });
         var extra = number($('#extraDisc').text());
         if (!$('#percentIcon').hasClass('d-none')) { extra = number($('#grand_total').val()) * extra / 100; }
-        return $.extend({}, branch, {
+        var cart = $.extend({}, branch, {
             items: items, items_return: [], sales_id: '',
             receipt_date_order: PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy' ? 'mdy' : 'dmy',
             created_date: moment().format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
@@ -103,6 +103,13 @@
                 });
             })
         });
+        var totals = PosnicSalePayments.receiptAmounts({
+            items_total: cart.items_total,
+            charges: cart.charges,
+            tip_amount: $('#sale_tip_input').val(),
+            tip_in_total: $('#sale_tip_in_total').is(':checked')
+        }, PosnicPro.i18n.t('lang_tip_title', 'Tip'), true);
+        return $.extend(cart, totals);
     }
 
     function documentFor(branch, data, layout) {
