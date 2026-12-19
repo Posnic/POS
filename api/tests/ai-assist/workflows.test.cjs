@@ -28320,6 +28320,8 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   await refresh.tap();
   const latest=page.getByTestId('assist-latest-turn');
   await latest.getByText(/No eligible stocked products/).first().waitFor();
+  // The expired snapshot must not regain its save button when a new turn arrives.
+  assert.equal(await page.getByTestId('report-export').count(),0);
   assert.equal(await latest.getByTestId('report-export').count(),0);
   assert.equal(await input.inputValue(),draft);
   assert.equal(calls.length,3);
@@ -49467,6 +49469,54 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_UNSOLD==='1'){
+    const users=db.collection('users');
+    await users.updateOne({_id:owner},{$set:{
+      'access.dashboard.financials':true,'access.report.read':true,'access.sales.read':true,'access.item.read':true
+    }});
+    const sold=await item('PAST'),unsold=await item('UNSOLD');
+    const bill=id=>({...scope,date:new Date(Date.now()-900*86400000),sale_process:'Add',payment_status:'Paid',
+      items:[{item_id:id,item_quantity:1}]});
+    const sales=db.collection('sales');
+    await sales.insertMany([bill(sold),{...bill(unsold),branch_id:otherBranch},{...bill(unsold),license:new ObjectId()}]);
+    const snapshot=async()=>Promise.all(['items','sales'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+    const initial=await snapshot();
+    const records=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const wait=async name=>{
+      const until=Date.now()+900000;
+      while(!fs.existsSync(path.join(dir,name)) && Date.now()<until)await new Promise(resolve=>setTimeout(resolve,250));
+      assert.ok(fs.existsSync(path.join(dir,name)),name);
+    };
+    const question='Kaunse in-stock products aaj tak zero units beche hain?';
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
+    await wait('change');
+    const expected=[['Drink UNSOLD',0,10,'']];
+    const exports=()=>records().filter(x=>x.route==='/ask-posnic/reports/product-ranking');
+    const asks=()=>records().filter(x=>x.route==='/ask-posnic/ask');
+    assert.deepEqual(asks().map(x=>x.question),[question,'Show unsold stock for all time']);
+    assert.deepEqual(asks()[1].response.presentation.rows,expected);
+    assert.equal(asks()[1].response.scope.from,null);
+    assert.deepEqual(exports().map(x=>[x.status,x.rows]),[[200,expected],[200,expected]]);
+    const csv=fs.readFileSync(path.join(dir,'original.csv'),'utf8');
+    assert.ok(csv.includes('"Drink UNSOLD","0","10"')&&!csv.includes('Drink PAST'));
+    assert.deepEqual(await snapshot(),initial);
+    await sales.insertOne(bill(unsold));
+    const after=await snapshot();
+    fs.writeFileSync(path.join(dir,'changed'),'1');
+    await wait('finish');
+    assert.deepEqual(exports().map(x=>x.status),[200,200,409]);
+    assert.equal(asks().length,3);
+    const last=asks()[2].response;
+    assert.equal(last.intent,'no_sale_items');
+    assert.equal(last.period,'all_time');
+    assert.deepEqual(last.presentation.rows,[]);
+    assert.equal(last.ranking_export,undefined);
+    assert.deepEqual(await snapshot(),after);
+    fs.writeFileSync(path.join(dir,'proof.json'),JSON.stringify({calls:asks().map(x=>({question:x.question,
+      answer:x.response.answer,rows:x.response.presentation?.rows})),exports:exports().map(x=>({status:x.status,rows:x.rows})),
+      before:initial[1].length,after:after[1].length,csv},null,2));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_PROFIT==='1'){
     await db.collection('branches').updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
     await db.collection('users').updateOne({_id:owner},{$set:{
