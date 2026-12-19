@@ -127,6 +127,7 @@ function openEndedSales(question) {
 // Keep exclusions, comparisons, dates and unsupported terms intact.
 const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )?card|upi)(?:(?:, |,? and )(?:cash|(?:credit |debit )?card|upi))*(?:,? (?:and|or) (?:anything else(?: rung up)?|all other (?:methods|tenders)))?$/;
 function combinedSales(question) {
+  if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:में|से),? (?:क्या|कितनी) (?:रही|थी|हुई)[।?!.]*$/u.test(question.trim())) return true;
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:को मिलाकर|सहित)।?$/u.test(text)) return true;

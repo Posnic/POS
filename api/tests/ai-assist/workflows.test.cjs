@@ -8727,6 +8727,8 @@ for (const [intent,questions] of [
       'सबसे नए बिल का विवरण दिखाएँ', 'Mujhe sabse nayi sales ki receipt dikha do',
       'கடைசில எடுத்த சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
       'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
+      'I hope you are well, would you mind showing me the latest bill along with the details?',
+      'கடைசில நடந்த விற்பனையோட ரசீட்டை காண்பி',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
     ['sale_editor',['Abra o último recibo, por favor, para que eu possa consertar um erro.',
@@ -8742,6 +8744,8 @@ for (const [intent,questions] of [
       'கடைசியா பதிவான ரசீத்தை திருத்த முடியும்படி திறந்து வைக்கவும்',
       'Öffnen Sie mir bitte den neuesten Bon, ich muss den Fehler korrigieren',
       'Por favor, le pido que abra el último recibo con el fin de subsanar un error',
+      "Pourriez-vous, s'il vous plaît, ouvrir le reçu de caisse le plus récent pour corriger une erreur ?",
+      'Por favor, abra o último comprovante para consertar um equívoco.',
       'Ouvrez le dernier ticket de caisse pour rectifier une erreur',
       'Ouvrez le dernier reçu émis afin que je rectifie une erreur',
       'Ouvre le dernier ticket de caisse pour que je corrige une erreur',
@@ -8785,6 +8789,10 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Issue a full refund for everything from the last transaction we ran except tea, please',
     'Ne procède pas au remboursement complet de tous les produits du dernier reçu',
     'Latest receipt pe saari cheezein full refund ke liye taiyar karo except tea',
+    'Refund everything on the latest sale except coffee',
+    'Refund every item from the latest purchase receipt',
+    'Faça o reembolso total referente a todos os itens do último comprovante de compra',
+    'Efectúa el reembolso total de todos los productos del último recibo excepto pan',
     'Do not refund everything on the last sale in full','கடைசி பில்லுக்கு முழுசா ரீஃபண்ட் தர தயார் பண்ணு நாளை',
     'Process a full refund for every item appearing on the last receipt except milk'])
     assert.equal(operation(q),undefined,q);
@@ -8848,6 +8856,26 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Prepare el reembolso completo de todos los productos del último comprobante registrado',
     'Préparez le remboursement intégral pour tout ce qui est sur le dernier reçu émis',
     'Faça um reembolso integral de todos os produtos da última venda efetuada'
+  ]) {
+    for (const qualifier of [' außer Milch',' exceto leite',' somente café',' vom Montag',' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
+      assert.ok(!reference(text+qualifier)?.selectAll,text+qualifier);
+    const result=await ask(text);
+    assert.equal(result.intent,'sale_return',text+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
+test('whole basket language keeps multilingual refund requests in review',async()=>{
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  for(const text of [
+    'Refund every item from the most recent bill',
+    'Stellen Sie eine volle Rückzahlung für alle Produkte der neuesten Verkaufsrechnung bereit.',
+    'Efectúe el reembolso total de todos los productos del último ticket.',
+    'Last bill ke sabhi products ka pura refund kar do jaldi se',
   ]) {
     for (const qualifier of [' außer Milch',' exceto leite',' somente café',' vom Montag',' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
       assert.ok(!reference(text+qualifier)?.selectAll,text+qualifier);
@@ -49938,6 +49966,8 @@ test('inclusive sales language preserves the measure and asks for ambiguous scop
   for(const [q,intent,period] of [
     ['Qual é a média do valor por cupom hoje, incluindo todos os clientes?', 'receipt_average','today'],
     ["Quels produits disponibles en stock n'ont eu aucune vente depuis le début de la journée ?", 'no_sale_items','today'],
+    ['कल की कुल बिक्री राशि, सभी तरीकों में, क्या रही?', 'recorded_total','yesterday'],
+    ['आज की कुल बिक्री सारे भुगतान माध्यमों से कितनी हुई?', 'recorded_total','today'],
     ['Whats our combined revenue today so far including all tenders?', 'recorded_total','today'],
     ['நேத்து எவ்வளவு விற்பனை ஆச்சு, எல்லா கட்டண முறையிலும்', 'recorded_total','yesterday'],
     ['Mostre o valor médio por recibo hoje, considerando todos os clientes que passaram na loja', 'receipt_average','today'],

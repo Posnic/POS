@@ -933,7 +933,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
   if (reportAllowed && Object.hasOwn(reports,'total') && /^कल /u.test(question.trim()) &&
-      !/(?:हुई|थी)/u.test(question) && require('./ai-assist-report-language').combinedSales(question)) {
+      !/(?:हुई|थी|(?:क्या|कितनी) रही[।?!.]*\s*$)/u.test(question) && require('./ai-assist-report-language').combinedSales(question)) {
     return {...chooseWindow(question,{pending_calendar:'total'}),
       answer:'क्या आप बीते कल की सभी भुगतान विधियों की कुल बिक्री देखना चाहते हैं?',
       suggestions:['yesterday']};
