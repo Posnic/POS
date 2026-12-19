@@ -499,14 +499,14 @@ test('resuming a closed or reassigned shift stops before the register command', 
   expect(findOne).toHaveBeenCalledTimes(2);
 });
 
-test.each(['read', 'write'])('balance lookup and collection both require sales %s', async denied => {
-  const { reviewBalance, settleBalance } = require('../../../src/controllers/modern-sale.controller');
+test.each(['read', 'write'])('balance and refund review and writes require sales %s', async denied => {
+  const { reviewBalance, settleBalance, reviewReturn, recordReturn } = require('../../../src/controllers/modern-sale.controller');
   sales.buildSaleContext.mockResolvedValue({
     userId: new ObjectId(), branchId: branch, licenseId: license,
     branchSettings: { _id: branch, license, cash_register_enable: false },
   });
   sales.checkPermission.mockImplementation((area, action) => area === 'sales' && action !== denied);
-  for (const handler of [reviewBalance, settleBalance]) {
+  for (const handler of [reviewBalance, settleBalance, reviewReturn, recordReturn]) {
     const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
     await handler({ body: { sale_number: 'S-4' } }, res, err => { throw err; });
     expect(res.status).toHaveBeenCalledWith(403);

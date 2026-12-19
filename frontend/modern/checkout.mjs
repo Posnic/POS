@@ -146,6 +146,30 @@ export function checkout(client, session) {
                 return result;
             }
         } : {}),
+        ...(session.canReviewReturn ? {
+            refundClient: {
+                async review(input) {
+                    const response=await request('post','sales/modern/return-review',attachShift(input));
+                    verifyScope();
+                    return response;
+                },
+                async record(input) {
+                    const response=await request('post','sales/modern/return-record',attachShift(input));
+                    verifyScope();
+                    if (response.type!=='success' || !response.data?.return_id) throw Error('Unconfirmed');
+                    return response.data;
+                },
+                async authorize(id,method,value) {
+                    const card=method==='card';
+                    const result=await request('post',card?'authorizations/verify-card':'authorizations/verify-pin',{
+                        action:'refund',sale_id:id,[card?'card_uid':'pin']:value
+                    });
+                    verifyScope();
+                    if(!result.data?.approval_token)throw Error('Approval unavailable.');
+                    return result.data.approval_token;
+                }
+            }
+        } : {}),
         ...(session.canCollect ? {
             async reviewBalance(number){
                 const review=await request('post','sales/modern/balance-review',attachShift({sale_number:number}));

@@ -31,10 +31,11 @@ exports.start = async function ({
         await db.collection('branches').insertOne({ _id:branch, license, branch_name:'Test Bakery',
             sales_prefix:'T', cash_register_enable:false, balance_view:true, register:[], first_run_decided:true,
             theme_settings:{preset:'github'}, currency:'INR', currency_symbol:'₹', stock_management:true });
+        const refundManager=['manager','card'].includes(process.env.POSNIC_TEST_RETURN);
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
-            activate:true, usertype:restricted || discountCap ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
+            activate:true, usertype:restricted || discountCap || refundManager ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:true}, pos:{discount_apply:!restricted, discount_max_percent:discountCap},
+            access:{sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:true}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
                 ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();
@@ -52,10 +53,10 @@ exports.start = async function ({
         const app = api('./app');
         const managerPin = String(require('node:crypto').randomInt(100000,1000000));
         const managerCard = randomBytes(8).toString('hex');
-        if (discountCap) {
+        if (discountCap || refundManager) {
             const id = new ObjectId();
             await db.collection('users').insertOne({_id:id,license,activate:true,username:'Manager fixture',
-                usertype:'manager',branch_access:[{branch_id:branch}],access:{pos:{discount_apply:true}}});
+                usertype:'manager',branch_access:[{branch_id:branch}],access:{pos:{discount_apply:true,refund:true}}});
             const service = api('./src/services/authorization.service');
             const pin = await service.setManagerPin({userId:id,pin:managerPin,license});
             const card = await service.setRfid({userId:id,cardUid:managerCard,license});
@@ -101,9 +102,10 @@ exports.start = async function ({
                 next();
             });
         }
+        if (process.env.POSNIC_TEST_RETURN==='lost') loseReply='refund';
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
-            host.post(loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
+            host.post(loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
                 const send = res.json.bind(res);
                 res.json = result => {
                     if (loseReply && result.type === 'success') {

@@ -308,7 +308,7 @@ function copyReceiptContracts() {
 function copyModern() {
     // Explicit manifest keeps fixtures and tests out of the installed client.
     return src([
-        'modern/{drawer,receipt,receipt-output,receipt-share,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
+        'modern/{drawer,refund,receipt,receipt-output,receipt-share,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
         'static/script/js/jquery.min.js', 'static/script/js/jquery-barcode.min.js',
         'static/script/js/core/{print-assets,print-settings,receipt-designer,receipt-design-labels,themeManager,ajax,till-keys}.js',
         'static/script/js/modules/js/{order-journal,weight-bridge,salesperson}.js', 'static/style/css/theme-variables.css'

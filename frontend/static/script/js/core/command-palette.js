@@ -406,6 +406,13 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    // Return items starts with choosing the original receipt. Never submit a
+    // return or assume the most recent sale belongs to the person searching.
+    const history = list.get('sales');
+    if (history && aclCan('sales','read') && aclCan('sales','write')) {
+      history.phrases = [...(history.phrases || []),
+        PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund'];
+    }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {

@@ -62,7 +62,7 @@ async function run() {
         await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         let dropCount=holdCase==='--hold-register-disconnect-classic';
-        let decline = approval;
+        let decline = approval || ['manager','card'].includes(process.env.POSNIC_TEST_RETURN);
         let changePrice=lineCase==='--line-zero-submit';
         let bindCoupon=couponCase==='--coupon-bound';
         let changeWallet=walletCase==='--wallet-race';
@@ -889,6 +889,12 @@ async function run() {
                     await page.click('.drawer-warning button');
                 }
                 console.log('PASS drawer claims and simulated pulses',JSON.stringify(log));
+            }
+            if (process.env.POSNIC_TEST_RETURN && process.env.POSNIC_TEST_RETURN!=='classic') {
+                await require('./refund.cjs')({page,db,recorded,capture,compact,fixture,key,
+                    mode:process.env.POSNIC_TEST_RETURN});
+                assert.deepEqual(errors,[]);
+                return;
             }
             if (compact) {
                 await page.waitForFunction(() => document.activeElement.matches('.search input'));

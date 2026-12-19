@@ -1,0 +1,162 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const fingerprint = require('../utils/order-request-fingerprint');
+const { quoteReturn } = require('./sale-return-pricing');
+const { key } = require('../utils/order-line');
+const correction = require('../utils/correction-window');
+
+function revision(sale) {
+  return fingerprint({
+    id: String(sale._id),
+    branch: String(sale.branch_id),
+    updated: String(sale.updated_date),
+    registerReview: sale.register_review_required,
+    wallet: sale.wallet_amount,
+    tip: sale.tip_amount,
+    charges: sale.charges,
+    tenderPlan: sale.captain_payment_plan,
+    review: sale.items_return?.map((entry) => entry.returnArray.review_required),
+    items: sale.items,
+    previous: sale.items_return?.length || 0,
+    process: sale.sale_process,
+    paid: sale.payment_status,
+    balance: sale.payment_pending,
+    payments: sale.multi_payment,
+    total: sale.sales_total,
+    refunded: sale.items_return_total,
+    discount: sale.sale_extra_discount,
+    rounding: sale.sales_round_off,
+    coupon: sale.coupon_discount_value,
+    loyalty: sale.loyalty_redeem_value,
+    deleted: sale.is_deleted,
+    correction: sale.payment_correction_pending,
+  });
+}
+
+async function review(db, scope, input, record) {
+  const missing = { status: 404, body: { message: 'Receipt unavailable.' } };
+  const stale = {
+    status: 409,
+    body: { message: 'Review the receipt again before returning items.' },
+  };
+  if (typeof input?.id !== 'string' || !/^[a-f0-9]{24}$/.test(input.id)) return missing;
+  const sale = await db.collection('sales').findOne({
+    _id: new ObjectId(input.id),
+    license: new ObjectId(scope.licenseId),
+    branch_id: new ObjectId(scope.branchId),
+    is_deleted: { $ne: true },
+    sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
+  });
+  if (!sale) return missing;
+  const history = (sale.items_return || []).map(({ returnArray: row }) => ({
+    reference: row.returnId,
+    amount: row.itemsTotalAmount,
+    review: !!row.review_required?.length,
+  }));
+  const receipt = { number: sale.sales_id, history };
+  // Only a cash sale can be settled at the counter without an external reversal.
+  const cash = sale.multi_payment || {};
+  if (
+    sale.sale_process === 'FullReturn' ||
+    history.some((r) => r.review) ||
+    sale.payment_status !== 'Paid' ||
+    Number(sale.payment_pending || 0) ||
+    sale.payment_correction_pending ||
+    sale.register_review_required ||
+    sale.wallet_amount > 0 ||
+    sale.loyalty_redeem_points > 0 ||
+    sale.tip_amount > 0 ||
+    sale.table_id ||
+    sale.charges?.length ||
+    sale.captain_payment_plan ||
+    Object.keys(cash).length !== 1 ||
+    !(cash.Cash > 0) ||
+    Number(cash.Cash) !== Number(sale.sales_total)
+  )
+    return record
+      ? stale
+      : {
+          status: 200,
+          body: { ...receipt, unavailable: true, complete: sale.sale_process === 'FullReturn' },
+        };
+  correction.assertAllowed({
+    branch: scope.branchSettings,
+    record: sale,
+    key: 'sales_return_days',
+  });
+  const version = revision(sale);
+  if ((record || input.lines) && input.revision !== version) return stale;
+  const lines = sale.items.map((line) => ({
+    key: key(line),
+    name: line.item_name,
+    quantity: line.item_quantity,
+    unit: line.item_unit,
+    whole: !!line.unit_conversion?.whole_units,
+    amount: line.total_amount,
+  }));
+  const body = { ...receipt, lines, revision: version };
+  if (!input.lines) return record ? stale : { status: 200, body };
+  if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > lines.length)
+    return stale;
+  const selection = [];
+  const seen = new Set();
+  for (const line of input.lines) {
+    const original = sale.items.find((item) => key(item) === line?.key);
+    if (
+      !original ||
+      seen.has(line.key) ||
+      line.quantity > original.item_quantity ||
+      !Number.isFinite(line.quantity) ||
+      line.quantity <= 0 ||
+      Math.round(line.quantity * 1000) / 1000 !== line.quantity ||
+      (original.unit_conversion?.whole_units && !Number.isInteger(line.quantity))
+    )
+      return stale;
+    seen.add(line.key);
+    selection.push({ ...original, item_quantity: line.quantity });
+  }
+  const quote = quoteReturn(sale, selection);
+  const confirm = fingerprint({
+    version,
+    lines: input.lines,
+    actor: String(scope.userId),
+    device: scope.deviceId,
+    amount: quote.amount,
+    register: scope.register?.id,
+  });
+  if (!record)
+    return {
+      status: 200,
+      body: {
+        ...body,
+        confirm,
+        amount: quote.amount,
+        discount: quote.discount,
+        roundOff: quote.roundOff,
+        selected: quote.returned.map((line) => ({
+          name: line.item_name,
+          quantity: line.item_quantity,
+          unit: line.item_unit,
+          amount: line.total_amount,
+        })),
+      },
+    };
+  if (confirm !== input.confirm) return stale;
+  return {
+    command: {
+      sales_id: input.id,
+      items: quote.kept,
+      items_return: quote.returned,
+      refund_revision: version,
+      refund_preview: quote.amount,
+      refund_discount_amount: quote.discount,
+      extra_discount: quote.discount,
+      extra_discount_type: 'price',
+      return_register_id: scope.register?.id,
+      print: false,
+      approval_token: input.approval_token,
+    },
+  };
+}
+module.exports = { review, revision };

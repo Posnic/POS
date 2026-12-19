@@ -5040,6 +5040,11 @@ class SalesRepository {
       saleDocument =
         (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
 
+      if (payload.refund_revision &&
+          payload.refund_revision !== require('../services/modern-return').revision(saleDocument)) {
+        await releaseReturnLock();
+        return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
+      }
       const digits = Money.snapshot(saleDocument.money || saleDocument).currencyDigits;
       // Older writers appended history before replacing the bill. If interrupted,
       // the old quantities alone could still appear valid for another refund.

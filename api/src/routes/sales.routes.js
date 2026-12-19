@@ -483,6 +483,8 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   router.post('/modern/register-resume', review.resumeRegister);
   router.post('/modern/total', review.total);
   router.get('/modern/parked-review', review.reviewClear);
+  router.post('/modern/return-review', review.reviewReturn);
+  router.post('/modern/return-record', review.recordReturn);
   router.post('/modern/balance-review', review.reviewBalance);
   router.post('/modern/balance-settle', review.settleBalance);
   router.post('/modern/hold-review', review.reviewHold);

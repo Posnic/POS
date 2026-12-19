@@ -115,6 +115,7 @@ async function open(req, res, next) {
       digits: money.currencyDigits,
       canHold: true,
       canPreviewReceipt: canPreviewReceipt(req.user),
+      canReviewReturn: sales.checkPermission('sales', 'read', req.user),
       canOpenDrawer: require('../utils/pos-permission.util').canPos(req.user, 'no_sale_open_drawer'),
       canCollect: sales.checkPermission('sales', 'read', req.user) && money.currencyDigits === 2,
       canResume: sales.checkPermission('sales', 'read', req.user),
@@ -449,6 +450,28 @@ async function heldSale(req, res, next, settle) {
   }
 }
 
+async function refund(req, res, next, record) {
+  try {
+    const scope = await context(req);
+    if (!scope?.userId || !sales.checkPermission('sales', 'read', req.user))
+      return res.status(403).json({ message: 'Return unavailable.' });
+    const result = await require('../services/modern-return').review(
+      await BaseModel.getDb(), scope, req.body, record
+    );
+    if (result.command) {
+      // Keep Classic's write permission, manager approval and refund audit.
+      req.body = result.command;
+      return sales.returnSales(req, res);
+    }
+    if (result.status === 200)
+      result.body.approval = !require('../utils/pos-permission.util').canPos(req.user, 'refund');
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    if ([403, 409].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    return next(error);
+  }
+}
+
 function canPreviewReceipt(user) {
   return sales.checkPermission('sales', 'read', user) &&
     require('../utils/pos-permission.util').canPos(user, 'reprint_receipt');
@@ -520,6 +543,8 @@ async function receipt(req, res, next, sharing = false) {
 }
 
 module.exports = {
+  reviewReturn: (req, res, next) => refund(req, res, next, false),
+  recordReturn: (req, res, next) => refund(req, res, next, true),
   receipt,
   share: (req, res, next) => receipt(req, res, next, true),
   open, total, prepareCustomer, reviewClear, resumeRegister,

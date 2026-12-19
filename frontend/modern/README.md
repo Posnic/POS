@@ -1291,3 +1291,30 @@ Live provider delivery and independent offline template availability remain
 unverified. Run authenticated.cjs with POSNIC_TEST_SHARE set to on, off,
 restricted, changed, queued or lost. These isolated runs use local PDFs and a
 test sender only. Do not combine this mode with POSNIC_TEST_RECEIPT.
+
+### Cash returns from the sale confirmation
+
+After a confirmed cash payment, **Return items** opens the saved receipt in
+the active branch. Choose quantities, review the amount, then record the
+refund. The server checks the receipt again under the existing return lock.
+A cashier without direct refund permission must request manager approval.
+A lost response offers a history check. Checking history never submits
+another refund. Review unresolved inventory or register markers separately.
+
+Classic Sales history retains the existing return route. All search phrases
+“return items”, “return sale” and “cash refund” take permitted users to Sales
+history to choose the original bill. The contextual Modern action has no
+standalone URL. Previous bills, electronic refunds and complex tender flows
+still need further work. Do not substitute cash for another payment method.
+
+Use the matched API and assets. The Modern action depends on the review
+capability in the session. Reverting layout keeps the same saved returns.
+No added sync lane. The original installation writes the sale, stock movement
+and register through the shared writer. Other authorized tills receive these
+facts through existing lanes. Never replicate approval credentials or replay
+the refund on reconnect. Simultaneous offline returns remain unverified.
+
+Run authenticated.cjs with POSNIC_TEST_RETURN set to modern, manager, card,
+lost or classic in isolated local fixtures. Use --keyboard for Chrome and
+--electron --compact for the touch viewport. Manager and card scenarios first
+simulate a declined response, then use a local fixture manager.

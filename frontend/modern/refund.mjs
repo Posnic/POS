@@ -1,0 +1,202 @@
+import { decimalValue } from './weight.mjs';
+import { mountApproval } from './approval.mjs';
+
+export function mountRefund(root,{on,t,money,locale,client,refresh}) {
+    const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
+    const dialog=document.createElement('dialog');
+    dialog.id='refund';
+    dialog.setAttribute('aria-labelledby','refund-title');
+    dialog.innerHTML=`
+        <form>
+            <h2 id="refund-title"></h2>
+            <p dir="auto"></p>
+            <section></section>
+            <div role="alert"></div>
+            <footer><button type="button"></button><button class="primary"></button></footer>
+        </form>`;
+    root.append(dialog);
+    const get=selector=>dialog.querySelector(selector);
+    const area=get('section'), note=get('p'), alert=get('[role=alert]');
+    const back=get('[type=button]'), submit=get('.primary');
+    const close=t('lang_close','Close');
+    const title=t('lang_modern_return_items','Return items');
+    let saved, state, review, command, busy=false;
+    const approve=mountApproval(root,on,(method,value)=>client.authorize(saved._id,method,value),
+        'refund',t('lang_modern_approve_return','Approve refund'),t);
+    function add(parent,tag,text) {
+        const node=document.createElement(tag);
+        node.textContent=text;
+        parent.append(node);
+        return node;
+    }
+    function lock(value) {
+        busy=value;
+        back.disabled=submit.disabled=value;
+        for(const input of area.querySelectorAll('input,button')) input.disabled=value;
+        dialog.setAttribute('aria-busy',String(value));
+    }
+    function show(step,message,action) {
+        state=step;
+        area.replaceChildren();
+        alert.textContent='';
+        note.textContent=message;
+        submit.hidden=!action;
+        submit.textContent=action||'';
+        back.textContent=step==='confirm'?t('lang_back','Back'):close;
+    }
+    function summary(name,amount) {
+        const row=add(area,'div','');
+        add(row,'span',name);
+        add(row,'bdi',money(amount));
+    }
+    function history(info) {
+        if (!info.history.length) return;
+        add(area,'strong',t('lang_modern_prior_returns','Previous refunds'));
+        for(const row of info.history) {
+            summary(row.reference,row.amount);
+            if(row.review) alert.textContent=t('lang_refund_review',
+                'Refund recorded. Check stock and the register. Do not refund again.');
+        }
+        if(info.history.length>1)summary(t('lang_modern_total_refunded','Total refunded'),
+            info.history.reduce((sum,row)=>sum+Number(row.amount),0));
+    }
+    function select(previous=[]) {
+        show('select',t('lang_modern_choose_return','Enter the quantity to return for each item.'),
+            t('lang_modern_review_return','Review refund'));
+        history(review);
+        for(const line of review.lines) {
+            const row=add(area,'div','');
+            row.className='refund-line';
+            const item=add(row,'span',line.name);
+            add(item,'small',line.quantity+' '+(line.unit||'')+' · '+money(line.amount));
+            const controls=add(row,'span','');
+            const minus=add(controls,'button','−');
+            const input=add(controls,'input','');
+            const plus=add(controls,'button','+');
+            minus.type=plus.type='button';
+            minus.setAttribute('aria-label',t('lang_modern_less_return','Return fewer')+' · '+line.name);
+            plus.setAttribute('aria-label',t('lang_modern_more_return','Return more')+' · '+line.name);
+            input.setAttribute('aria-label',title+' · '+line.name);
+            input.max=String(line.quantity);
+            input.inputMode='decimal';
+            input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
+        }
+    }
+    function step(input,delta){
+        const value=decimalValue(input.value,locale,3)||0;
+        input.value=number(Math.max(0,Math.min(Number(input.max),value+delta)));
+        input.focus();
+        input.select();
+    }
+    on(area,'click',event=>{
+        if(!busy && event.target.matches('button'))
+            step(event.target.parentElement.querySelector('input'),event.target.textContent==='+'?1:-1);
+    });
+    on(area,'keydown',event=>{
+        if(event.target.matches('input') && ['ArrowUp','ArrowDown'].includes(event.key)){
+            event.preventDefault();
+            step(event.target,event.key==='ArrowUp'?1:-1);
+        }
+    });
+    async function load(checkOnly=false) {
+        show('load',t('lang_loading','Loading…'));
+        lock(true);
+        try {
+            review=await client.review({id:saved._id});
+            if(checkOnly || review.unavailable) {
+                show('history',checkOnly?t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.'):
+                    review.complete?t('lang_refunded','Refunded'):
+                    t('lang_modern_cash_only_return','Cash refund unavailable. Check the original payment in Sales history.'));
+                history(review);
+                refresh();
+            } else select();
+        } catch {
+            show('error',t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
+        } finally {
+            lock(false);
+            (get('input')||back).focus();
+            get('input')?.select();
+        }
+    }
+    async function confirm(lines) {
+        lock(true);
+        try {
+            const input={id:saved._id,revision:review.revision,lines};
+            const result=await client.review(input);
+            if(!result.confirm) { await load(); return; }
+            command={...input,confirm:result.confirm};
+            show('confirm',t('lang_modern_cash_return','Check the items and cash refund before recording it.'),
+                t('lang_modern_record_return','Record refund'));
+            for(const line of result.selected) summary(line.quantity+' × '+line.name,line.amount);
+            if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
+            if(result.roundOff)summary(t('lang_round_off','Round off'),result.roundOff);
+            summary(t('lang_refundpaytotal_title','Return Total'),result.amount);
+            review=result;
+        } catch {
+            show('error',t('lang_modern_stale_return','Check the receipt and quantities again.'),t('lang_retry','Retry'));
+        } finally { lock(false); back.focus(); }
+    }
+    async function record(token) {
+        if(busy || state!=='confirm')return;
+        lock(true);
+        try {
+            const result=await client.record({...command,approval_token:token});
+            show('done',t('lang_modern_refund_recorded','Refund recorded.'));
+            summary(result.return_id,result.return_amount);
+            if(result.review_required?.length)alert.textContent=t('lang_refund_review',
+                'Refund recorded. Check stock and the register. Do not refund again.');
+            refresh();
+        } catch(error) {
+            if([403,404,409,422].includes(error.status))
+                show('error',t('lang_modern_return_refused','Refund refused. Check the bill and your permissions.'),t('lang_retry','Retry'));
+            else show('unknown',t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.'),
+                t('lang_modern_check_refund','Check refund history'));
+        } finally { lock(false); back.focus(); }
+    }
+    on(get('form'),'submit',event=>{
+        event.preventDefault();
+        if(busy||submit.hidden)return;
+        if(state==='select'){
+            const lines=[];
+            for(const [i,input] of Array.from(area.querySelectorAll('input')).entries()){
+                const line=review.lines[i];
+                const quantity=decimalValue(input.value,locale,3);
+                if(!Number.isFinite(quantity)||quantity>line.quantity||(line.whole&&!Number.isInteger(quantity))){
+                    alert.textContent=t('lang_modern_check_quantity','Check the return quantity for this item.');
+                    input.focus();
+                    input.select();
+                    return;
+                }
+                if(quantity>0)lines.push({key:line.key,quantity});
+            }
+            if(!lines.length){
+                alert.textContent=t('lang_modern_choose_return','Enter the quantity to return for each item.');
+                get('input')?.focus();
+                return;
+            }
+            confirm(lines);
+        } else if(state==='confirm'){
+            if(review.approval)approve('#'+saved.sale_number+' · '+money(review.amount),record);
+            else record();
+        } else load(state==='unknown');
+    });
+    on(dialog,'cancel',event=>{ if(busy)event.preventDefault(); });
+    on(back,'click',()=>{
+        if(state==='confirm'){select(command.lines);get('input')?.focus();}
+        else dialog.close();
+    });
+    return {dialog,get pending(){return busy;},offer(sale,...targets){
+        for(const target of targets){
+            const button=add(target,'button',title);
+            button.type='button';
+            button.className='return-items';
+            button.setAttribute('aria-haspopup','dialog');
+            button.onclick=()=>{
+                saved=sale;
+                get('h2').textContent=title+' · #'+sale.sale_number;
+                dialog.showModal();
+                load();
+            };
+        }
+    }};
+}

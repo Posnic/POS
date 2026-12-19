@@ -1,4 +1,5 @@
 import { tenderAmounts, splitEditor } from './tender.mjs';
+import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
 import { mountHolds } from './holds.mjs';
 import { mountTip, quotedDue } from './tips.mjs';
@@ -19,7 +20,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { authorizeDrawer, readReceipt, receiptShare, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, receiptShare, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -133,12 +134,13 @@ export function mountSale(root, { authorizeDrawer, readReceipt, receiptShare, se
     get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
     get('#open-guide').setAttribute('aria-label', t('lang_shortcut_title', 'Shortcuts'));
     search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
-    const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount);
+    const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
     const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
+    const refund=refundClient && mountRefund(root,{on,t,money,locale,client:refundClient,refresh:refreshPrices});
     const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt,receiptShare,onBusy:controls});
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
@@ -205,7 +207,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, receiptShare, se
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
-        if (!uncertain && (receipt?.pending || deferred || customerEntry?.open || scanning || pending || cart.size || customer.value || discount.value)) {
+        if (!uncertain && (refund?.pending || receipt?.pending || deferred || customerEntry?.open || scanning || pending || cart.size || customer.value || discount.value)) {
             event.preventDefault();
             event.returnValue = true;
         }
@@ -1063,6 +1065,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, receiptShare, se
                 status.append(' ',number);
                 mobileStatus.append(' ',number.cloneNode(true));
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
+                if (refund && saved._id && !credit && !wallet && !allocation) refund.offer(saved,status,mobileStatus);
             }
             showCart(false);
             shelf();
@@ -1149,7 +1152,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, receiptShare, se
     update();
     ready();
     return () => {
-        if (receipt?.pending || receipt?.dialog.open || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (refund?.dialog.open || receipt?.pending || receipt?.dialog.open || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         sellerMount.replaceChildren();
         clearTimeout(searchTimer);

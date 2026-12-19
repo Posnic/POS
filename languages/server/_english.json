@@ -2067,6 +2067,9 @@
   "Receipt sharing unavailable.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Receipt unavailable.": [
+    "src/services/modern-return.js"
+  ],
   "Receiving Data Exported": [
     "src/models/receiving.model.js"
   ],
@@ -2145,6 +2148,9 @@
   "Return sales value is null": [
     "src/repositories/sale.repository.js"
   ],
+  "Return unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Review the available payment methods before collecting.": [
     "src/services/sale.service.js"
   ],
@@ -2165,6 +2171,10 @@
   ],
   "Review the payment amount including the staff tip before saving.": [
     "src/services/sale.service.js"
+  ],
+  "Review the receipt again before returning items.": [
+    "src/repositories/sale.repository.js",
+    "src/services/modern-return.js"
   ],
   "Review the remaining work before confirming.": [
     "src/controllers/ask-posnic.controller.js"
