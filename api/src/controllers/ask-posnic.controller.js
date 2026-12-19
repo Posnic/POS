@@ -658,6 +658,18 @@ class AskPosnicController {
       const priceQuery = req.assistAccess.cloud && supplierPrices.query(question);
       if (priceQuery)
         return res.json({type:'success',data:await supplierPrices.fromChat(req,question,preferences,priceQuery)});
+      const routing = require('../services/ask-posnic-routing');
+      const party=req.assistAccess.cloud && req.body.conversation_id && routing.returnParty(question);
+      if (party) {
+        const previous=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+        if (previous?.intent==='clarification' && previous.pending_full_return===true) {
+          await require('../services/ai-assist-access').requireMode(req,'write');
+          const data=party==='sale'
+            ? await require('../services/ai-assist-receipts').propose(req,question,{field:'return',selectAll:true},preferences)
+            : await purchaseReturn.review(req,question,preferences,{all:true});
+          return res.json({type:'success',data});
+        }
+      }
       const returnRequest = req.assistAccess.cloud && await purchaseReturn.resolveRequest(req,question);
       if (returnRequest) {
         return res.json({type:'success',data:await purchaseReturn.review(req,question,preferences,returnRequest)});
@@ -1321,7 +1333,6 @@ class AskPosnicController {
         !contextNeeded && recent && !recent.period
           ? await platform.previousAnswer(req, req.body?.conversation_id)
           : priorAnswer;
-      const routing = require('../services/ask-posnic-routing');
       let cancelledInvoices = require('../services/ai-assist-invoice-list').parse(question) || followup.cancelledList;
       let profile=require('../services/ai-assist-customer-statement').parse(question,previous) || customerPurchases.parse(question,previous || walletPrior);
       if (!profile && previous?.customer_profile && followup.intent==='customer_revenue' && followup.period)
@@ -1399,6 +1410,7 @@ class AskPosnicController {
         }
         const grants = plannerReports(req, preferences);
         clarification = await routing.clarify(question, gap, {
+          rememberReturn:preferences.store_conversations===true,
           commands,
           ...grants,
           seller: gap !== 'action' && grants.reportAllowed && grants.employeeReportAllowed

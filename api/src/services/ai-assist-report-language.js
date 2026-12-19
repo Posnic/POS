@@ -87,6 +87,9 @@ function receiptAverage(question) {
 // open-ended register balance or individual payment method must not do so.
 function recordedRegisterTotal(question) {
   const text=question.toLowerCase().replace(/\s+/g,' ').trim().replace(/[?!.]+$/,'');
+  // "gaye" is past tense. Keep the time, till and inclusive tender
+  // qualifiers together so a cash balance never becomes a sales total.
+  if (/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?kitn[ae] total (?:paise|rupaye) (?:register|till) (?:mein|me) (?:gaye|aaye),? (?:sab|sabhi|saare) (?:tariko|tareekon|tarikon|payment methods) se$/.test(text)) return true;
   return /^(?:kal|aaj) (?:(?:pura|poora|pure|poore) din (?:me|mein) )?kitna total (?:register|till) (?:mein|me) (?:gaya|aaya|aya) (?:sab|sabhi|saare) (?:tarah ke )?payments? (?:mein|me|milakar)$/.test(text);
 }
 
@@ -97,6 +100,7 @@ function openEndedSales(question) {
 }
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
+  if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों) को मिलाकर।?$/u.test(text)) return true;
   if (recordedRegisterTotal(text)) return true;
   // Colloquial Tamil can put the inclusive tender scope after the question.
   const tamilScope=/,? (?:எல்லா|அனைத்து) (?:பேமெண்ட்|கட்டண|பணம் செலுத்தும்) (?:முறையிலும்|முறைகளிலும்|முறைகளையும் சேர்த்து)$/u.exec(text);

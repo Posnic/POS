@@ -81,6 +81,18 @@ function cashbackRequest(text) {
   return /\bcash[ -]?back\b/i.test(text) && mostRecentCheckout(text) &&
     !guide.test(text) && !/\b(?:refund|return|reward|points|promotion|earned|redeemed)\b/i.test(text);
 }
+// Carry the whole basket across a clarification only when the entire
+// instruction binds to the latest purchase. Never drop a quantity or exception.
+function purchaseRefundScope(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
+  if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
+  if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
+}
+function returnParty(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!]+$/u,'');
+  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|vente client|client)$/.test(text)) return 'sale';
+  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|achat fournisseur|fournisseur)$/.test(text)) return 'supplier';
+}
 function ambiguousPurchaseRefund(text) {
   return /\b(?:latest|last|previous|most recent) purchase\b/i.test(text) &&
     /\b(?:refund|reimburse(?:ment)?|money back)\b/i.test(text) &&
@@ -157,7 +169,7 @@ function classifyGap(question, intent) {
   if (/\b(?:discontinu(?:e|ed)|withdraw|retire|stop offering|take .+ off (?:the )?(?:menu|till|sale))\b/i.test(text))
     return 'action';
   if (cashbackRequest(text)) return 'interpret';
-  if (ambiguousPurchaseRefund(text) || ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
+  if (purchaseRefundScope(text) || ambiguousPurchaseRefund(text) || ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
   if (
     commerceReports.some((key) => reportCapabilities[key].intent === intent) &&
     /\b(?:and (?:also |which |how |what |show )|as well as)\b/i.test(text)
@@ -711,13 +723,20 @@ async function clarify(question, kind, context, ask = ai.ask) {
     answer:'Do you mean a refund for returned goods, a cashback reward or cash withdrawn at checkout? Nothing has changed.',
     suggestions:['Show the latest sale'],
   };
-  if (kind === 'action' && ambiguousPurchaseRefund(question)) return {
-    mode:'clarification',
-    answer:'Do you want to refund a customer sale or return goods to a supplier? Nothing has changed.',
-    suggestions:/^(?:please )?(?:process|prepare|issue) a (?:full|complete) refund for all (?:items|products) on the (?:latest|last) purchase[.!?]*$/i.test(question.trim())
-      ? ['Prepare a full refund for the latest sale','Return all items from the latest purchase']
-      : [],
-  };
+  const purchaseScope=kind==='action' && purchaseRefundScope(question);
+  if (purchaseScope || (kind === 'action' && ambiguousPurchaseRefund(question))) {
+    const french=purchaseScope==='fr';
+    return {
+      mode:'clarification',
+      answer:french
+        ? 'Voulez-vous rembourser la dernière vente à un client ou retourner les articles au fournisseur ? Rien n’a été modifié.'
+        : 'Do you want to refund a customer sale or return goods to a supplier? Nothing has changed.',
+      ...(purchaseScope ? {pending_full_return:true} : {}),
+      suggestions:!purchaseScope ? [] : !context.rememberReturn
+        ? ['Prepare a full refund for the latest sale','Return all items from the latest purchase']
+        : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],
+    };
+  }
   if (kind === 'action' && ambiguousReversal(question)) return {
     mode:'clarification',
     answer:'Do you mean a customer refund, a supplier return or a payment correction? Please include the receipt or reference number.',
@@ -1229,4 +1248,4 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return fallback;
   }
 }
-module.exports = { classifyGap, clarify, namedRevenue, customerInvoices, invoiceSearch };
+module.exports = { returnParty, classifyGap, clarify, namedRevenue, customerInvoices, invoiceSearch };

@@ -28714,6 +28714,71 @@ test('purchase return register preserves the credit split at the time of each re
   assert.equal(paidReturn.excess_credit,4);
   if(process.env.RETURN_SPLIT_PROOF)fs.writeFileSync(process.env.RETURN_SPLIT_PROOF,JSON.stringify({register:register.list,legacy:legacy.list[0],paid:persisted.paid_amount,balance:persisted.balance},null,2));
 });
+test('purchase refund clarification remembers the party only on the next turn and previews eligible units',async()=>{
+  const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
+  const receipts=db.collection('receivings');
+  const purchase={...scope,date:new Date(),receiving_id:'PUR-CHOICE',receiving_status:'Partial',balance:15,
+    items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:4,qty_received:2,total_amount:8}]};
+  await receipts.insertOne(purchase);
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
+  const cases=[
+    ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
+    ['Préparez le remboursement intégral de tous les produits du dernier achat',['Vente client','Achat fournisseur']],
+  ];
+  const proof=[];
+  for(const [question,choices] of cases)for(const choice of choices){
+    const first=await ask(question);
+    assert.equal(first.intent,'clarification',first.answer);
+    assert.deepEqual(first.suggestions,choices,first.answer);
+    assert.equal(first.refund_request,undefined);
+    assert.equal(first.purchase_return_token,undefined);
+    const result=await post('ask',{question:choice,conversation_id:first.conversation_id});
+    assert.equal(result.conversation_id,first.conversation_id);
+    if(choice===choices[0]){
+      assert.equal(result.intent,'sale_return',result.answer);
+      assert.equal(result.receipt_context,String(rows[1]._id));
+      assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+      assert.equal(result.purchase_return_token,undefined);
+    }else{
+      assert.ok(result.purchase_return_token,result.answer);
+      assert.deepEqual(result.presentation.rows,[['Tea',2,'4.00']]);
+      assert.equal(result.refund_request,undefined);
+    }
+    proof.push({question,choices,choice,answer:first.answer,review:result.answer,
+      intent:result.intent,selection:result.refund_request?.selection,rows:result.presentation?.rows});
+  }
+  for(const question of ['Process a full refund for the last purchase except tea','Prepare a refund for one item on the last purchase']){
+    const limited=await ask(question);
+    assert.equal(limited.pending_full_return,undefined);
+    const next=await post('ask',{question:'Customer sale',conversation_id:limited.conversation_id});
+    assert.equal(next.refund_request,undefined);
+    assert.equal(next.purchase_return_token,undefined);
+  }
+  const first=await ask(cases[0][0]);
+  await post('ask',{question:'What can you do?',conversation_id:first.conversation_id});
+  const later=await post('ask',{question:'Supplier purchase',conversation_id:first.conversation_id});
+  assert.equal(later.purchase_return_token,undefined);
+  for(const [choice,permission] of [['Customer sale','sales'],['Supplier purchase','receiving']]){
+    const pending=await ask(cases[0][0]);
+    const field='access.'+permission+'.write';
+    await db.collection('users').updateOne({_id:owner},{$set:{[field]:false}});
+    const denied=await post('ask',{question:choice,conversation_id:pending.conversation_id},{status:403,envelope:true});
+    assert.equal(denied.data,null);
+    if(permission==='sales')assert.match(denied.message,/review a return/);
+    await db.collection('users').updateOne({_id:owner},{$set:{[field]:true}});
+  }
+  const pending=await ask(cases[0][0]);
+  await setMode('read');
+  for(const question of cases[0][1]){
+    await post('ask',{question,conversation_id:pending.conversation_id},{status:403});
+  }
+  await setMode('ask');
+  assert.deepEqual(await receipts.findOne({_id:purchase._id}),purchase);
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+  if(process.env.ASSIST_RETURN_PARTY)fs.writeFileSync(process.env.ASSIST_RETURN_PARTY,JSON.stringify(proof,null,2));
+});
+
 test('full supplier return from chat requires approval and returns only delivered stock once',async()=>{
   const sku=await item('CHAT-RETURN-ALL',{available_quantity:8});
   const tea=await item('CHAT-RETURN-TEA',{available_quantity:5});
@@ -49188,6 +49253,7 @@ test('inclusive sales language preserves the measure and asks for ambiguous scop
     ['Mostre o valor médio por recibo hoje, considerando todos os clientes que passaram na loja', 'receipt_average','today'],
     ['आज एक औसत बिल में कितना खर्च आया, वॉक-इन और पंजीकृत ग्राहक सभी मिलाकर?', 'receipt_average','today'],
     ['Kitna total bika aaj sab payment modes mein mila ke?', 'recorded_total','today'],
+    ['Kal pure din mein kitne total rupaye till mein aaye, sabhi tarikon se?', 'recorded_total','yesterday'],
     ['Kal poore din mein kitna bika sabhi methods se mila kar?', 'recorded_total','yesterday']
   ]){
     const r=await ask(q);
@@ -49218,6 +49284,7 @@ test('translated sales keep the measure when date boundaries need confirmation',
     assert.equal(result.period,period);
   }
   for (const [q,measure,intent,period] of [
+    ['कल की कुल बिक्री दिखाओ, सभी भुगतान विधियों को मिलाकर', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की सभी तरीकों को मिलाकर कुल बिक्री दिखाएं', /बीते कल/, 'recorded_total','yesterday'],
     ['Kitni total register hua hai aaj tak sabhi payment methods mein mila ke?', /across all payment methods/,'recorded_total','today'],
     ['Kitna total record kiya hai aaj tak sab payment modes mila kar?', /across all payment methods/,'recorded_total','today'],

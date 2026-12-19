@@ -683,7 +683,9 @@ async function propose(req, question, ref, prefs) {
         !allowed(req.user, 'sales', 'write')
       )
         throw Object.assign(
-          new Error('Your role needs sales read and write access to open the sale editor.'),
+          new Error(returning
+            ? 'Your role needs sales read and write access to review a return.'
+            : 'Your role needs sales read and write access to open the sale editor.'),
           { statusCode: 403 }
         );
       const db = await Base.getDb();
