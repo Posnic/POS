@@ -543,6 +543,45 @@ PosnicPro.settings = {
            throws here would stop drawing everything after it. */
         if (PosnicPro.printTills) PosnicPro.printTills.render();
     },
+    // A new till may receive the branch record before the logo file.
+    showShopLogo: function (value) {
+        const fallback = 'static/images/default/store.png';
+        let source = typeof value === 'string' ? value.trim() : '';
+        // Older tills stored their own host and port with the upload.
+        if (/^https?:\/\//i.test(source)) {
+            try {
+                const url = new URL(source);
+                if (url.pathname.startsWith('/uploads/')) source = url.pathname;
+            } catch (_) { source = ''; }
+        }
+        $('#previewing,#store_image').each(function () {
+            const image = this;
+            clearTimeout(image.logoRetry);
+            image.logoRequest = null;
+            image.onerror = null;
+            image.src = fallback;
+            if (!source || source === 'store.png') return;
+            const delays = [3000, 8000, 16000, 30000, 60000];
+            const current = () => image.isConnected && image.logoRequest === load &&
+                image.getAttribute('src') === fallback;
+            // Never replace the placeholder until the browser has decoded the file.
+            function load() {
+                if (!current()) return;
+                const probe = new Image();
+                probe.onload = function () {
+                    if (current()) image.src = source;
+                };
+                probe.onerror = function () {
+                    if (current() && source.startsWith('/uploads/') && delays.length) {
+                        image.logoRetry = setTimeout(load, delays.shift());
+                    }
+                };
+                probe.src = source;
+            }
+            image.logoRequest = load;
+            load();
+        });
+    },
     settingImageFormSubmit: function () {
         if ($('#setting_image_value').val() !== '') {
             var data = new FormData(document.getElementById("setting_image_add"));
@@ -550,8 +589,7 @@ PosnicPro.settings = {
                 if (response.type === 'success') {
                     var imgdata = response.data.replace(/\s/g, '');
                     $('#setting_logo_value').val(imgdata);
-                    var image_path = (imgdata !== "store.png") ? imgdata : 'static/images/default/' + imgdata;
-                    $('#previewing,#store_image').attr('src', image_path);
+                    PosnicPro.settings.showShopLogo(imgdata);
                     PosnicPro.settings.updatedImage();
                 } else {
                     PosnicPro.alert(response.type, response.message);
@@ -1087,8 +1125,7 @@ PosnicPro.settings = {
                 PosnicPro.local.set('currencySign', data.currency_type);
                 PosnicPro.local.set('setting-discount-percentage', data.discount_percentage);
                 (data.discount_amount === '0') ? data.discount_percentage : data.discount_amount;
-                var image_path = (data.logo !== "store.png") ? data.logo : 'static/images/default/' + data.logo;
-                $('#previewing,#store_image').attr('src', image_path);
+                PosnicPro.settings.showShopLogo(data.logo);
                 $('#setting_logo_value').val(data.logo);
 /*
  * READ WHAT THE SERVER ACTUALLY STORES.
@@ -2843,8 +2880,7 @@ if ($("#sale_quick_edit").is(":checked")) {
         };
         PosnicPro.delete(params, function (response) {
             if (response.type === 'success') {
-                var image_path = 'static/images/default/store.png';
-                $('#previewing,#store_image').attr('src', image_path);
+                PosnicPro.settings.showShopLogo('store.png');
                 $('#setting_image_value').val('');
                 $('#deleteImagePopup').modal('hide');
             }
