@@ -8429,6 +8429,15 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_produc
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
 }
 
+/* Refund discounts come from the receipt. No new coupon can be applied. */
+#touchsales_page:has(#table_return_page #sales_new_items_table)
+:is(#sales_coupon_row, #sale_add_discount, #rupeeIcon, #percentIcon, .sale-chip:has(.sale-cart-quantity)) {
+    display: none !important;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #extraDisc {
+    pointer-events: none; border: none !important; font-variant-numeric: tabular-nums;
+}
+
 /* Classic moves both item tables into the return panes only for this route.
    Stack them before the sidebar leaves too little room for the totals. */
 @media (max-width: 1500px) {

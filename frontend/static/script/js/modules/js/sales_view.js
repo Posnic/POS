@@ -581,7 +581,7 @@ PosnicPro.sales.view = {
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
                 }
-                $('#extraDisc').prop('disabled', false);
+                $('#extraDisc').prop('disabled', false).removeAttr('aria-disabled tabindex');
                 $('#extraDisc').removeClass('extraDisc');
                 if (data.sale_process === 'Add' || data.sale_process === 'Edit' || data.sale_process === 'Hold' || data.sale_process === 'PartialReturn' || data.sale_process === 'KOT') {
                     $('#receiving_add_item_name,#sales_new_item_name').val('');
@@ -618,7 +618,7 @@ PosnicPro.sales.view = {
         PosnicPro.sales.defaultCustomer = false;
         $('#extraDisc').text(0);
         $('#extraDisc').editable('setValue', 0);
-        $('#extraDisc').prop('disabled', true);
+        $('#extraDisc').prop('disabled', true).attr({ 'aria-disabled': 'true', tabindex: '-1' });
         $('#extraDisc').addClass('extraDisc');
         $('#percentIcon, #rupeeIcon').css('pointer-events', 'none').css('opacity', '0.8');
         $("#paymentreturnhistory").hide();
@@ -729,6 +729,7 @@ PosnicPro.sales.view = {
                 }
 
                 PosnicPro.sales.extraDiscount = {
+                    receipt: data,
                     sales_total: baseSalesTotal,
                     sale_extra_discount: saleExtraValueForReturn,
                     extra_discount_type: extraDiscountType,

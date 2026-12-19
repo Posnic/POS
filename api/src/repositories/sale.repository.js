@@ -421,6 +421,9 @@ class SalesRepository {
           doc.extra_discount === null ||
           extraDiscNum === 0) &&
         saleExtraDiscNum > 0 &&
+        // A remaining refund discount can include coupon and loyalty shares.
+        // Do not copy those into the original discount on the next review.
+        !(doc.items_return?.length && (doc.coupon_discount_value || doc.loyalty_redeem_value)) &&
         extraDiscountTypeRaw !== 'percent'
       ) {
         doc.extra_discount = saleExtraDiscNum;
@@ -5037,12 +5040,13 @@ class SalesRepository {
       saleDocument =
         (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
 
+      const digits = Money.snapshot(saleDocument.money || saleDocument).currencyDigits;
       // Older writers appended history before replacing the bill. If interrupted,
       // the old quantities alone could still appear valid for another refund.
       const history = (saleDocument.items_return || []).map(block => block?.returnArray?.itemsTotalAmount);
       if (
         history.length && history.every(Number.isFinite) &&
-        round(history.reduce((sum, amount) => sum + amount, 0), 2) !== Number(saleDocument.items_return_total)
+        round(history.reduce((sum, amount) => sum + amount, 0), digits) !== Number(saleDocument.items_return_total)
       ) {
         await releaseReturnLock();
         return {
@@ -5123,11 +5127,15 @@ class SalesRepository {
         firstNonEmptyFromArray(items, 'discount_description') ||
         (typeof payload.discount_description === 'string' ? payload.discount_description : null);
 
+      const pricing = require('../services/sale-return-pricing');
+      const quote = pricing.quoteReturn(saleDocument, returnItems);
+      pricing.verifyReview(quote, items, returnItems, payload);
+      const { amount: returnItemsTotalAmount, discount: extraDiscount, roundOff: roundOffValue } = quote;
       const originalSaleItems = Array.isArray(saleDocument.items) ? saleDocument.items : [];
 
       const itemsSale = [];
 
-      for (const item of items) {
+      for (const item of quote.kept) {
         const rawItemId = item.item_id || item.item || item.id;
         if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
           continue;
@@ -5171,16 +5179,13 @@ class SalesRepository {
           taxRaw = cleaned;
         }
 
-        let taxValue = toNumberSafe(taxRaw, 0);
-        if (!taxValue && typeof itemDoc.tax === 'number') {
-          taxValue = toNumberSafe(itemDoc.tax, 0);
-        }
+        const taxValue = toNumberSafe(taxRaw, 0);
 
         const igst = toNumberSafe(item.igst_tax, 0);
         const cgst = toNumberSafe(item.cgst_tax, 0);
         const sgst = toNumberSafe(item.sgst_tax, 0);
 
-        const taxAmount = igst > 0 ? igst : cgst > 0 ? cgst * 2 : 0;
+        const taxAmount = toNumberSafe(item.tax_amount, igst + cgst + sgst);
 
         const discountAmount = toNumberSafe(item.item_discount, 0);
         const discountPercentage =
@@ -5237,12 +5242,11 @@ class SalesRepository {
       }
 
       const itemsReturn = [];
-      let itemsTotalAmount = 0;
 
       const returnFlag = true;
       const process = 'Return';
 
-      for (const item of returnItems) {
+      for (const item of quote.returned) {
         const rawItemId = item.item_id || item.item || item.id;
         if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
           continue;
@@ -5299,24 +5303,10 @@ class SalesRepository {
           ? (originalLine.tax ?? originalLine.tax_rate ?? originalLine.item_tax_rate)
           : undefined;
 
-        const payloadIgst = toNumberSafe(item.igst_tax, 0);
-        const payloadCgst = toNumberSafe(item.cgst_tax, 0);
-        const payloadSgst = toNumberSafe(item.sgst_tax, 0);
-
-        const baseIgst = toNumberSafe(originalLine && originalLine.igst_tax, 0);
-        const baseCgst = toNumberSafe(originalLine && originalLine.cgst_tax, 0);
-        const baseSgst = toNumberSafe(originalLine && originalLine.sgst_tax, 0);
-
-        const igst = payloadIgst > 0 ? payloadIgst : baseIgst;
-        const cgst = payloadCgst > 0 ? payloadCgst : baseCgst;
-        const sgst = payloadSgst > 0 ? payloadSgst : baseSgst;
-
-        const taxAmount =
-          igst > 0
-            ? igst
-            : cgst > 0
-              ? cgst * 2
-              : toNumberSafe(originalLine && originalLine.tax_amount, 0);
+        const igst = toNumberSafe(item.igst_tax, 0);
+        const cgst = toNumberSafe(item.cgst_tax, 0);
+        const sgst = toNumberSafe(item.sgst_tax, 0);
+        const taxAmount = toNumberSafe(item.tax_amount, igst + cgst + sgst);
         const taxValue = toNumberSafe(taxSource, 0);
 
         const returnPrefixId = `RFS${formatDate(now, {
@@ -5360,31 +5350,7 @@ class SalesRepository {
           tax_fields: itemDoc.tax_fields,
           item_unit: (originalLine && originalLine.item_unit) || item.item_unit || 'qty',
         });
-
-        itemsTotalAmount += totalAmount;
       }
-
-      const extraDiscountRaw =
-        payload.extra_discount !== undefined && payload.extra_discount !== null
-          ? Number(payload.extra_discount)
-          : 0;
-      let extraDiscount = Number.isFinite(extraDiscountRaw) ? extraDiscountRaw : 0;
-
-      let itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
-
-      if (payload.extra_discount_type === 'percent') {
-        const discAmt = (itemsTotalAmount * extraDiscount) / 100;
-        itemsTotMinusExtraDisc = itemsTotalAmount - discAmt;
-        extraDiscount = discAmt;
-      }
-
-      const roundOffCheck = payload.round_off_check === true;
-      const roundOffValue = roundOffCheck
-        ? round(itemsTotMinusExtraDisc) - itemsTotMinusExtraDisc
-        : 0;
-      const returnItemsTotalAmount = roundOffCheck
-        ? round(itemsTotMinusExtraDisc)
-        : itemsTotMinusExtraDisc;
 
       const returnObjId = new MongooseObjectId();
       const returnRegisterId =
@@ -5410,9 +5376,9 @@ class SalesRepository {
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
-          roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
-          extraDiscount: round(Math.abs(extraDiscount), 2),
+          roundOff: roundOffValue,
+          itemsTotalAmount: returnItemsTotalAmount,
+          extraDiscount: extraDiscount,
           extraDiscountType: payload.extra_discount_type,
         },
       };
@@ -5420,7 +5386,6 @@ class SalesRepository {
       // Resolve totals before committing. The refund, retained items and
       // totals must become visible together, including after a lost reply.
       verifyReturnQuantities(saleDocument.items, itemsSale, itemsReturn);
-      const extra_discount = Number(saleDocument.extra_discount || 0);
       let return_extra_discount = 0;
       let return_sale_amount = 0;
       let return_round_off = 0;
@@ -5611,17 +5576,9 @@ class SalesRepository {
         sale_company_amount = 0;
       }
 
-      const updatedRoundOffValue = roundOffCheck
-        ? round(sale_total_amount) - sale_total_amount
-        : 0;
-      const updatedItemsTotalAmount = roundOffCheck
-        ? round(sale_total_amount)
-        : sale_total_amount;
-
-      let extraDiscSubReturnExtradisc = extra_discount - return_extra_discount;
-      if (payload.extra_discount_type === 'percent') {
-        extraDiscSubReturnExtradisc = sale_total_amount * (extra_discount / 100);
-      }
+      const updatedRoundOffValue = quote.remainingRoundOff;
+      const updatedItemsTotalAmount = sale_total_amount + updatedRoundOffValue;
+      const extraDiscSubReturnExtradisc = quote.remainingDiscount;
 
       // Zero is a recorded refund too. A fully discounted return must not
       // fall back to the undiscounted line sum merely because its total is 0.
@@ -5655,14 +5612,14 @@ class SalesRepository {
         updated_by_id: BaseModel.loggedUser,
         items: finalItemsArray,
         number_of_items: finalNumberOfItems,
-        tax: round(sale_tax_amount, 2),
-        discount: round(sale_discount_amount, 2),
-        items_total: round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
+        tax: round(sale_tax_amount, digits),
+        discount: round(sale_discount_amount, digits),
+        items_total: round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, digits),
         items_subtotal: sale_subtotal_amount,
-        return_tax: round(return_sale_tax_amount, 2),
-        return_discount: round(return_sale_discount_amount, 2),
-        items_return_total: round(return_sale_amount, 2),
-        return_round_off: round(return_round_off, 2),
+        return_tax: round(return_sale_tax_amount, digits),
+        return_discount: round(return_sale_discount_amount, digits),
+        items_return_total: round(return_sale_amount, digits),
+        return_round_off: round(return_round_off, digits),
         items_return_subtotal: return_sale_subtotal_amount,
         sales_description:
           salesDescriptionFromPayload &&
@@ -5688,9 +5645,9 @@ class SalesRepository {
           salesDescriptionFromPayload.trim() !== ''
             ? salesDescriptionFromPayload
             : saleDocument.notes || saleDocument.sales_description || '',
-        round_off: round(updatedRoundOffValue, 2),
-        sale_extra_discount: round(Math.abs(extraDiscSubReturnExtradisc), 2),
-        return_extra_discount: round(Math.abs(return_extra_discount), 2),
+        round_off: round(updatedRoundOffValue, digits),
+        sale_extra_discount: round(Math.abs(extraDiscSubReturnExtradisc), digits),
+        return_extra_discount: round(Math.abs(return_extra_discount), digits),
         total_companyprice: sale_company_amount,
       };
 
@@ -5720,7 +5677,7 @@ class SalesRepository {
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
+                amount: returnItemsTotalAmount,
                 item_count: itemsReturn.length,
                 created_at: now,
                 ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
@@ -5887,7 +5844,7 @@ class SalesRepository {
           sale_id: String(returnObjId || saleObjectId),
           return_id: itemsReturnData.returnArray.returnId,
           ...(review.length ? { review_required: review } : {}),
-          return_amount: round(returnItemsTotalAmount, 2),
+          return_amount: returnItemsTotalAmount,
           returned_items: itemsReturn.map((item) => ({
             item_id: item.item_id,
             item_name: item.item_name,

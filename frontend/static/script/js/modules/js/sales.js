@@ -4996,6 +4996,11 @@ PosnicPro.sales.editSale = {
         }
 
         if (salesAction === 'return') {
+            if (PosnicPro.sales.extraDiscount.preview?.valid === false) {
+                PosnicPro.alert('warning', PosnicPro.i18n.t('lang_refund_amount_check',
+                    'Check the original receipt total and discount before refunding.'));
+                return false;
+            }
             PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(9)').text();
                 var available_qty = parseInt($('#returndecreSales_' + itemid).text()) + parseInt($('#returnavailable_' + itemid).text());
@@ -5016,7 +5021,7 @@ PosnicPro.sales.editSale = {
                     item_name: $('#addSalesLineItemName_' + itemid).data('originalName') || $('#addSalesLineItemName_' + itemid).text(),
                     ...(window.PosnicItemText ? window.PosnicItemText.snapshot($('#addSalesLineItemName_' + itemid).data('itemText')) : {}),
                     item_unit: $('#addSalesLineItemUnit_' + itemid).text(),
-                    item_price: $('#addSalesLineItemSellingPrice_' + itemid).text(),
+                    item_price: $('#addSalesLineItemSellingPrice_' + itemid).text().replace(/,/g, ''),
                     item_discount: $('#addSalesLineDiscountAmount_' + itemid).text(),
                     item_discount_percentage: $('#addSalesLineDiscountPercentage_' + itemid).text(),
                     item_quantity: total_item_quantity,
@@ -5024,7 +5029,7 @@ PosnicPro.sales.editSale = {
                     payment_mode: $('.payment_mode').val(),
                     item_id: $('#addSalesLineItemId_' + itemid).attr('data-product-id') || $('#addSalesLineItemId_' + itemid).text(),
                     line_id: $('#addSalesLineItemId_' + itemid).attr('data-line-id') || undefined,
-                    total_amount: $('#addSalesLineTotal_' + itemid).text(),
+                    total_amount: $('#addSalesLineTotal_' + itemid).text().replace(/,/g, ''),
                     barcode_id: $('#addSalesLineItemBarcodeId_' + itemid).text(),
                     company_price_total: $('#addSalesLineItemCompanyPrice_' + itemid).text(),
                     category_id: $('#saleCategoryId_' + itemid).text(),
@@ -5056,13 +5061,13 @@ PosnicPro.sales.editSale = {
                     item_status: $('#returnsalesOrderType_' + itemid).text(),
                     item_name: $('#returnSalesLineItemName_' + itemid).text(),
                     item_unit: $('#returnSalesLineItemUnit_' + itemid).text(),
-                    item_price: $('#addSalesLineItemSellingPrice_' + itemid).text(),
+                    item_price: $('#addSalesLineItemSellingPrice_' + itemid).text().replace(/,/g, ''),
                     item_discount: $('#returnSalesLineDiscountAmount_' + itemid).text(),
                     item_discount_percentage: $('#returnSalesLineItemDiscount_' + itemid).text(),
-                    item_quantity: $('#returnSalesLineItemQty_' + itemid).text(),
+                    item_quantity: $('#returnSalesLineItemQty_' + itemid).text().replace(/,/g, ''),
                     item_id: $('#returnSalesLineItemId_' + itemid).attr('data-product-id') || $('#returnSalesLineItemId_' + itemid).text(),
                     line_id: $('#returnSalesLineItemId_' + itemid).attr('data-line-id') || undefined,
-                    total_amount: $('#returnSalesLineTotal_' + itemid).text(),
+                    total_amount: $('#returnSalesLineTotal_' + itemid).text().replace(/,/g, ''),
                     barcode_id: $('#returnSalesLineItemBarcodeId_' + itemid).text(),
                     company_price_total: $('#returnSalesLineItemCompanyPrice_' + itemid).text(),
                     payment_mode: $('.payment_mode').val(),
@@ -5099,6 +5104,8 @@ PosnicPro.sales.editSale = {
                 partial_check: PosnicPro.sales.EditRecentSaleParams.partial_check,
                 extra_discount: parseFloat($('#extraDisc').text()),
                 extra_discount_type: !$('#percentIcon').hasClass('d-none') ? "percent" : "price",
+                refund_preview: PosnicPro.sales.extraDiscount.preview?.amount,
+                refund_discount_amount: PosnicPro.sales.extraDiscount.preview?.discount,
                 round_off_check: PosnicPro.sales.extraDiscount.sales_round_off !== 0 ? true : false,
                 dine_type: dineType
             };
@@ -7642,20 +7649,16 @@ PosnicPro.sales.calculation = {
         }).catch(function () {});
     },
     returnDiscoundCalculation: function (addSalesGrandTotal) {
-        let sales_total = PosnicPro.sales.extraDiscount.sales_total;
-        let sales_round_off = PosnicPro.sales.extraDiscount.sales_round_off;
-        let sale_extra_discount = PosnicPro.sales.extraDiscount.sale_extra_discount;
-        let extra_discount_type = PosnicPro.sales.extraDiscount.extra_discount_type;
-        let extraDiscount = addSalesGrandTotal / sales_total * sale_extra_discount;
-        let returnsalesgrandTotal = addSalesGrandTotal - extraDiscount;
-        if (extra_discount_type === 'percent') {
-            let discAmt = addSalesGrandTotal * (sale_extra_discount / 100);
-            returnsalesgrandTotal = addSalesGrandTotal - discAmt;
-            extraDiscount = sale_extra_discount;
-        }
-        extraDiscount = Number(extraDiscount).toFixed(2);
-        let roundOffValue = (sales_round_off !== 0) ? Math.round(returnsalesgrandTotal) - returnsalesgrandTotal : 0.00;
-        returnsalesgrandTotal = (sales_round_off !== 0) ? Math.round(returnsalesgrandTotal).toFixed(2) : Number(returnsalesgrandTotal).toFixed(2);
+        const state = PosnicPro.sales.extraDiscount;
+        const preview = window.PosnicRefund.allocate(state.receipt, addSalesGrandTotal);
+        state.preview = preview;
+        // Show the actual share in this refund, including the last cent and
+        // any coupon or loyalty reduction. The original rate stays on the sale.
+        const extraDiscount = preview.discount.toFixed(preview.policy.currencyDigits);
+        $('#percentIcon').addClass('d-none');
+        $('#rupeeIcon').removeClass('d-none');
+        $('.addDisc-hide-show').toggle(preview.discount > 0);
+        const roundOffValue = preview.roundOff;
         $('#extraDisc').text(extraDiscount);
         $('#extraDisc').editable('setValue', extraDiscount);
         let sign = roundOffValue >= 0 ? '+' : '-';
@@ -7663,12 +7666,12 @@ PosnicPro.sales.calculation = {
         if (roundOffValue !== 0) {
             $('.RoundOff-hide-show').show();
             roundOff = '<span>' + sign + '</span>' +
-                '<span class="number">' + Math.abs(roundOffValue).toFixed(2) + '</span>';
+                '<span class="number">' + Math.abs(roundOffValue).toFixed(preview.policy.currencyDigits) + '</span>';
             $('#RoundOff').html(roundOff);
         } else {
             $('.RoundOff-hide-show').hide();
         }
-        $('#refund_grand_total').number(returnsalesgrandTotal, 2);
+        $('#refund_grand_total').number(preview.amount, preview.policy.currencyDigits);
     }
 };
 

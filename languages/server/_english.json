@@ -470,6 +470,9 @@
   "Check the items and discount.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Check the original receipt total and discount before refunding.": [
+    "src/services/sale-return-pricing.js"
+  ],
   "Check the original register and sale entry before editing.": [
     "src/services/sale.service.js"
   ],
@@ -490,6 +493,9 @@
   ],
   "Check the required customer details.": [
     "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the selected return lines.": [
+    "src/services/sale-return-pricing.js"
   ],
   "Check the selling units and quantities. Refresh the product and try again.": [
     "src/controllers/modern-sale.controller.js"
@@ -1742,6 +1748,9 @@
   "Online ordering is not enabled for this branch.": [
     "src/utils/online-ordering.js"
   ],
+  "Only a completed, paid sale can be refunded.": [
+    "src/services/sale-return-pricing.js"
+  ],
   "Only a draft can be deleted - an issued invoice is reversed on its sale": [
     "src/repositories/invoice.repository.js"
   ],
@@ -2042,6 +2051,9 @@
   ],
   "Quote updated": [
     "src/repositories/quote.repository.js"
+  ],
+  "Receipt amounts changed. Review the return again.": [
+    "src/services/sale-return-pricing.js"
   ],
   "Receipt not found in this outlet.": [
     "src/controllers/modern-sale.controller.js"

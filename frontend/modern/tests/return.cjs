@@ -11,6 +11,10 @@ module.exports=async({page,db,sale,capture,compact,resize,mode})=>{
     await page.click('#return_button');
     await page.waitForFunction(()=>document.querySelector('#refund_grand_total').textContent.includes('72'),{timeout:5000});
     await page.$eval('#refund_grand_total',el=>el.scrollIntoView({block:'center'}));
+    assert.equal(await page.$eval('#extraDisc', el => Number(el.textContent)),8);
+    for(const selector of ['#sales_coupon_row','#sale_add_discount','#rupeeIcon','#percentIcon']){
+        assert.equal(await page.$eval(selector, el => el.getClientRects().length),0,selector);
+    }
     await capture('return-all');
     const cells=await page.$$eval('#paymentdisplay td',els=>els.filter(el=>el.getClientRects().length).map(el=>{
         const {left,right,top,bottom}=el.getBoundingClientRect();
@@ -31,6 +35,9 @@ module.exports=async({page,db,sale,capture,compact,resize,mode})=>{
     await page.click('#check_button');
     const response=await reply;
     assert.equal(response.status(),200);
+    const reviewed=JSON.parse(response.request().postData());
+    assert.equal(reviewed.refund_preview,72);
+    assert.equal(reviewed.refund_discount_amount,8);
     const result=await response.json();
     assert.equal(result.type,'success');
     assert.equal(result.data.return_amount,72);

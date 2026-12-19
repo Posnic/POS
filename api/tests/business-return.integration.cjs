@@ -41,6 +41,7 @@ async function returned({
   unitConversion,
   submittedReturnUnit,
   returnDays,
+  review = {},
 } = {}) {
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -123,6 +124,7 @@ async function returned({
       extra_discount: extra,
       extra_discount_type: 'percent',
       round_off_check: roundOff,
+      ...review,
       print: false,
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
@@ -426,6 +428,102 @@ test('the receipt line and its product must still match at submission', async ()
   const result = await repository.returnSalesOrder(changed);
   assert.equal(result.statusCode, 409);
   assert.deepEqual(await db.collection('sales').findOne({ _id: f.stored._id }), f.stored);
+});
+
+for (const [scenario, fields, change] of [
+  ['unpaid balance', { payment_status: 'Partialy Paid', payment_pending: 50 }, () => {}],
+  ['unpaid status', { payment_status: 'Unpaid', payment_pending: 0 }, () => {}],
+  ['stale price', {}, data => { data.items_return[0].item_price = 95; }],
+  ['stale total', {}, data => { data.items_return[0].total_amount = 120; }],
+  ['changed remainder', {}, data => { data.items[0].total_amount = 10; }],
+  ['stale reviewed amount', {}, data => { data.refund_preview = 101; }],
+  ['stale reviewed discount', {}, data => { data.refund_discount_amount = 10; }],
+  ['changed discount', {}, data => { data.extra_discount = 30; }],
+  ['refund above balance', { sales_total: 150 }, () => {}],
+]) {
+  test('rejects ' + scenario + ' before changing the receipt or stock', async () => {
+    const f = await returned({ quantity: 3,
+      unitConversion: { unit: 'box', base_unit: 'each', factor: 2, price: 100 } });
+    const sales = db.collection('sales');
+    const filter = { _id: f.stored._id };
+    if (Object.keys(fields).length) await sales.updateOne(filter, { $set: fields });
+    const before = await sales.findOne(filter);
+    const data = oneMore(f);
+    change(data);
+    const result = await repository.returnSalesOrder(data);
+    assert.equal(result.statusCode, 409, JSON.stringify(result));
+    assert.deepEqual(await sales.findOne(filter), before);
+    assert.deepEqual(await db.collection('items').findOne({ _id: f.item._id }), f.item);
+  });
+}
+
+for (const [name, data, discounts, amounts] of [
+  ['fixed discount', { extra_discount: 1, sale_extra_discount: 1, extra_discount_type: 'price' },
+    [0.33, 0.34, 0.33], [99.67, 99.66, 99.67]],
+  ['coupon and loyalty', { coupon_discount_value: 8, loyalty_redeem_value: 2 },
+    [3.33, 3.34, 3.33], [96.67, 96.66, 96.67]],
+  ['percentage and coupon', { extra_discount: 10, sale_extra_discount: 30,
+    extra_discount_type: 'percent', coupon_discount_value: 1 },
+    [10.33, 10.34, 10.33], [89.67, 89.66, 89.67]],
+  ['zero decimal currency', { money: { currencyCode: 'JPY', currencyDigits: 0 },
+    extra_discount: 1, sale_extra_discount: 1 }, [0, 1, 0], [100, 99, 100]],
+  ['three decimal currency', { money: { currencyCode: 'KWD', currencyDigits: 3 },
+    extra_discount: 1, sale_extra_discount: 1 }, [0.333, 0.334, 0.333], [99.667, 99.666, 99.667]],
+  ['rounding once', { sales_round_off: -0.3, extra_discount: 0.7, sale_extra_discount: 0.7 },
+    [0.23, 0.24, 0.23], [99.77, 99.76, 99.47]],
+]) {
+  test('successive returns reconcile to the saved bill for ' + name, async () => {
+    const original = Number(amounts.reduce((a, b) => a + b, 0).toFixed(3));
+    const review = i => ({ refund_discount_amount: discounts[i], refund_preview: amounts[i] });
+    const f = await returned({ quantity: 3, original, storedExtra: data, review: review(0) });
+    assert.equal(f.result.data.return_amount, amounts[0]);
+    let stored = f.stored;
+    for (const i of [1, 2]) {
+      const detail = await repository.getLegacyDetails(String(stored._id));
+      const preview = require('../src/helpers/refund-allocation').allocate(detail.data, 100);
+      assert.equal(preview.amount, amounts[i]);
+      assert.equal(preview.discount, discounts[i]);
+      const result = await repository.returnSalesOrder({ ...oneMore({ stored }), ...review(i) });
+      assert.equal(result.status, true, JSON.stringify(result));
+      assert.equal(result.data.return_amount, amounts[i]);
+      stored = await db.collection('sales').findOne({ _id: stored._id });
+    }
+    assert.deepEqual(stored.items_return.map(x => x.returnArray.itemsTotalAmount), amounts);
+    assert.equal(stored.items_return_total, original);
+    assert.equal(stored.items_total, 0);
+    assert.equal(stored.sale_extra_discount, 0);
+  });
+}
+
+test('a return keeps the receipt tax and ignores a later catalogue tax change', async () => {
+  const f = await returned({ quantity: 3 });
+  const sales = db.collection('sales');
+  const filter = { _id: f.stored._id };
+  await db.collection('items').updateOne({ _id: f.item._id }, { $set: { tax: 20 } });
+  const order = oneMore(f);
+  order.items_return[0].tax = 20;
+  order.items_return[0].igst_tax = 20;
+  const result = await repository.returnSalesOrder(order);
+  assert.equal(result.status, true);
+  const stored = await sales.findOne(filter);
+  assert.equal(stored.items[0].tax, 0);
+  assert.equal(stored.items_return[1].returnArray.returnValue[0].igst_tax, 0);
+});
+
+test('returning one of two units divides the saved GST between both lines', async () => {
+  const f = await returned({ quantity: 3 });
+  const sales = db.collection('sales');
+  const filter = { _id: f.stored._id };
+  await sales.updateOne(filter, { $set: {
+    'items.0.tax_amount': 30.51, 'items.0.igst_tax': 30.51, 'items.0.tax': 18,
+  } });
+  const bill = await sales.findOne(filter);
+  const result = await repository.returnSalesOrder(oneMore({ stored: bill }));
+  assert.equal(result.status, true);
+  const updated = await sales.findOne(filter);
+  assert.equal(updated.items[0].tax_amount, 15.25);
+  assert.equal(updated.items[0].igst_tax, 15.25);
+  assert.equal(updated.items_return[1].returnArray.returnValue[0].tax_amount, 15.26);
 });
 
 test('a stale remaining quantity cannot replace the current bill', async () => {
