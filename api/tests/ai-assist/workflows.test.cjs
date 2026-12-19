@@ -24795,6 +24795,36 @@ test('basket plan preserves available lines, rechecks live quantities and reject
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('basket plan rechecks staff item access for conversation, picker and history',async()=>{
+  const {prompt,b,c,d,balances}=await competingBasket();
+  const before=await balances();
+  const auth={bearer:staffToken};
+  const grant=value=>db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':value}});
+  await grant(true);
+  const initial=await post('ask',{question:prompt},auth);
+  assert.equal(initial.replacements.options.filter(o=>o.recommended).length,2);
+  const conversation_id=initial.conversation_id;
+  const request={question:'Check all replacements',conversation_id};
+  const selection={...request,basket_selection:{enquiry:'availability',lines:
+    '2 x @item:'+c+'\n5 x @item:'+b+'\n1 x @item:'+d}};
+  await grant(false);
+  for(const payload of [request,selection]){
+    const result=await post('ask',payload,{...auth,status:403,envelope:true});
+    assert.ok(result.data==null);
+  }
+  const hidden=await call(assistant+'history/'+conversation_id,auth);
+  assert.equal(hidden.messages.at(-1).payload.intent,'restricted');
+  assert.doesNotMatch(JSON.stringify(hidden),/Apple Fizz|Lime Fizz|basket_context|replacements/);
+  await grant(true);
+  const restored=await call(assistant+'history/'+conversation_id,auth);
+  assert.equal(restored.messages.at(-1).payload.intent,'item_availability');
+  assert.doesNotMatch(JSON.stringify(restored),/basket_context|replacements/);
+  const result=await post('ask',request,auth);
+  assert.deepEqual(result.presentation.rows,[['Lime Fizz',2,4,'Available'],['Apple Fizz',5,6,'Available'],['Bread',1,10,'Available']]);
+  assert.deepEqual(await balances(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('basket plan combines shared replacement stock exactly and rechecks after a change',async()=>{
   const {b,c,prompt}=await competingBasket();
   await db.collection('items').updateOne({_id:b},{$set:{available_quantity:7}});
