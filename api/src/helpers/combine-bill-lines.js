@@ -50,6 +50,21 @@ const fields = [
   'guest_id',
   'seat_id',
 ];
+const zeroDefaults = new Set([
+  'discount', 'item_discount', 'sale_inline_item_price',
+  'sale_inline_discount_value', 'sale_inline_discount_pervalue',
+]);
+const numericFields = new Set([
+  ...zeroDefaults, 'tax', 'tax_rate', 'item_price', 'item_base_price', 'unit_price',
+]);
+function term(field, value) {
+  // Older writers omit empty metadata; later kitchen additions persist [] or ''.
+  // These describe the same unmodified dish, not a different receipt line.
+  if (value == null || value === '' || (Array.isArray(value) && value.length === 0))
+    return zeroDefaults.has(field) ? 0 : null;
+  if (numericFields.has(field) && Number.isFinite(Number(value))) return Number(value);
+  return value;
+}
 module.exports = function combineBillLines(source, displayed, monetary) {
   const groups = new Map();
   const result = [];
@@ -71,7 +86,7 @@ module.exports = function combineBillLines(source, displayed, monetary) {
               // A later kitchen round explicitly marks an ordinary sale line as Add.
               status: /^add$/i.test(original.item_status) ? null : original.item_status || null,
               returned: original.return || false,
-              terms: fields.map((field) => original[field]),
+              terms: fields.map((field) => term(field, original[field])),
             })
           )
         : null;
