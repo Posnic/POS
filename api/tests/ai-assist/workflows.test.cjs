@@ -14703,6 +14703,105 @@ test('daily refunds use return dates, separate partial events and reject inconsi
   assert.equal(mixed.presentation,undefined);
   if(process.env.ASSIST_REFUND_DAILY)fs.writeFileSync(process.env.ASSIST_REFUND_DAILY,JSON.stringify({question,source,result,empty,held,mixed},null,2));
 });
+test('cashier checkout and refund recheck current permissions before posting and on retry',async t=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,register:[],currency:'INR'}});
+  const register=new ObjectId();
+  const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+  const till=(await db.collection('cashregister').insertOne({...scope,register_id:register,register_status:'Opened',
+    register_opendate:new Date(),current_user_id:cashier,lock_device_id:device,register_sales:[],opening_float:100})).insertedId;
+  t.after(async()=>{
+    await db.collection('cashregister').deleteOne({_id:till});
+    await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[]}});
+  });
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id:register}]}});
+  const sku=await item('JASMINE',{selling_price:45,tax:0,tax_type:'inclusive',available_quantity:12});
+  const auth={bearer:staffToken};
+  const permit=fields=>db.collection('users').updateOne({_id:cashier},{$set:fields});
+  await permit({'access.sales.write':true,'access.dashboard.financials':true});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{allowed_actions:['sale_draft','sale_checkout','sale_refund']}},{upsert:true});
+  const prompt='Sell three JASMINE for cash';
+  const draft=await post('ask',{question:prompt},auth);
+  assert.ok(draft.cash_review,draft.answer);
+  const capture=async()=>{
+    const snapshot={};
+    for(const name of ['sales','items','transaction','stocklogs','cashregister','expenses'])
+      snapshot[name]=await db.collection(name).find(scope).sort({_id:1}).toArray();
+    snapshot.audit=await db.collection('audit_log').find({entity:'sale',actor_user_id:cashier}).sort({_id:1}).toArray();
+    return snapshot;
+  };
+  const denials=[];
+  const denied=async(route,body,key)=>{
+    const before=await capture();
+    await permit({[key]:false});
+    const response=await post(route,body,{...auth,status:403,envelope:true});
+    assert.equal(response.data,undefined);
+    const after=await capture();
+    assert.deepEqual(after,before,route+' '+key);
+    denials.push({route,key,status:403,message:response.message,before,after});
+    await permit({[key]:true});
+  };
+  const checkout='cash-sales/'+draft.cash_review+'/confirm';
+  await denied(checkout,{},'access.sales.write');
+  const saved=await post(checkout,{},auth);
+  const paid=await capture();
+  assert.equal(paid.sales.length,1);
+  assert.equal(paid.sales[0].sales_total,135);
+  assert.equal(String(paid.sales[0].created_by_id),String(cashier));
+  assert.equal(paid.sales[0].payment_status,'Paid');
+  assert.equal(paid.sales[0].payment_pending,0);
+  assert.deepEqual(paid.cashregister[0].register_sales.map(x=>x.register_amount),[135]);
+  assert.equal(paid.items[0].available_quantity,9);
+  assert.deepEqual(paid.stocklogs.map(x=>[x.opening_balance,x.closing_balance]),[[12,9]]);
+  assert.deepEqual(paid.audit.map(x=>x.amount),[135]);
+  await denied(checkout,{},'access.sales.write');
+  const retry=await post(checkout,{},auth);
+  assert.equal(retry.sales_id,saved.sales_id);
+  const paidReplay=await capture();
+  assert.deepEqual(paidReplay,paid);
+  const receipt='receipts/'+saved.sales_id;
+  const remaining=await post(receipt+'/refund-preview',{},auth);
+  assert.equal(remaining.expected_return_count,0);
+  const preview=await post(receipt+'/refund-preview',{expected_return_count:remaining.expected_return_count,selection:[{key:String(sku),quantity:1}]},auth);
+  assert.equal(preview.return_amount,45);
+  assert.ok(preview.review_id);
+  const confirm=receipt+'/refund-confirm',body={review_id:preview.review_id};
+  for(const key of ['access.sales.read','access.sales.write','access.pos.refund'])await denied(confirm,body,key);
+  await permit({'access.pos':{refund:true}});
+  const missingRegister=await post(confirm,body,{...auth,status:409,envelope:true});
+  assert.match(missingRegister.message,/register/);
+  const declined=await capture();
+  assert.deepEqual(declined,paid);
+  body.return_register_id=String(till);
+  const refund=await post(confirm,body,auth);
+  const returned=await capture();
+  assert.equal(returned.sales.length,1);
+  const bill=returned.sales[0];
+  assert.equal(bill.items_return_total,45);
+  assert.equal(bill.items[0].item_quantity,2);
+  assert.equal(bill.items_total,2*45);
+  assert.equal(bill.items_total+bill.items_return_total,paid.sales[0].sales_total);
+  assert.equal(bill.sales_total,paid.sales[0].sales_total);
+  assert.deepEqual(returned.sales[0].return_refund_transactions.map(x=>x.amount),[45]);
+  assert.deepEqual(returned.cashregister[0].register_sales.map(x=>x.register_amount),[90]);
+  assert.equal(String(returned.sales[0].return_refund_transactions[0].cashregister_id),String(till));
+  assert.equal(returned.items[0].available_quantity,10);
+  assert.deepEqual(returned.stocklogs.map(x=>[x.opening_balance,x.closing_balance]),[[12,9],[9,10]]);
+  assert.deepEqual(returned.audit.map(x=>x.amount),[135,45]);
+  assert.equal(returned.audit[0].details.checkout_review_id,draft.cash_review);
+  assert.equal(returned.audit[1].details.assist_review_id,preview.review_id);
+  assert.equal(returned.audit[1].details.return_id,returned.sales[0].return_refund_transactions[0].return_id);
+  await denied(confirm,body,'access.pos.refund');
+  const replay=await post(confirm,body,auth);
+  assert.equal(replay.duplicate,true);
+  const final=await capture();
+  assert.deepEqual(final,returned);
+  if(process.env.CASHIER_APPROVAL_PROOF)fs.writeFileSync(process.env.CASHIER_APPROVAL_PROOF,
+    JSON.stringify({prompt,draft,denials,saved,paid,retry,paidReplay,preview,missingRegister,declined,refund,returned,replay,final},null,2),{flag:'wx'});
+});
+
 test('successive partial refunds reconcile recorded tax, remaining subtotal and restocked quantity',async()=>{
   const customer=new ObjectId(),sales=db.collection('sales');
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
