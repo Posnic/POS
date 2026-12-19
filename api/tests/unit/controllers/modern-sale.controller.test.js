@@ -82,3 +82,27 @@ test.each([
   expect(res.status).toHaveBeenCalledWith(422);
   expect(service.previewSale).not.toHaveBeenCalled();
 });
+
+test('only weighed products accept thousandths and still require a valid selling unit', async () => {
+  const measured = { ...single, item_unit: 'kg', item_quantity: 0.305 };
+  const weighable = () => ({
+    toArray: async () => [{ _id: product, unit: 'kg', item_weight_machine_based: true }],
+  });
+  find.mockImplementationOnce(weighable).mockImplementationOnce(weighable);
+  service.previewSale.mockResolvedValue({
+    status: true,
+    data: { header: {}, items: [{ quantity: 0.305, total: 122 }] },
+  });
+  const res = await preview([measured]);
+  expect(res.json.mock.calls[0][0].items[0]).toMatchObject({
+    quantity: 0.305,
+    baseQuantity: 0.305,
+    unit: 'kg',
+    total: 122,
+  });
+  expect((await preview([{ ...measured, item_quantity: 0.3051 }])).status).toHaveBeenCalledWith(
+    422
+  );
+  expect((await preview([{ ...single, item_quantity: 0.305 }])).status).toHaveBeenCalledWith(422);
+  expect(service.previewSale).toHaveBeenCalledTimes(1);
+});

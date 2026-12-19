@@ -32,10 +32,10 @@ exports.open = async function () {
         const catalog = [];
         for (const [name, price] of [['Croissant',40], ['Cinnamon Roll',60], ['Sourdough',85], ['Danish Pastry',70]]) {
             const item = { _id: new ObjectId(), name, license, branch_id, selling_price: price, company_price: 10,
-                available_quantity: 100, quantity: 100, track_inventory: true, unit: 'Pc',
+                available_quantity: 100, quantity: 100, track_inventory: true, unit: name==='Sourdough'?'kg':'Pc',item_weight_machine_based:name==='Sourdough',
                 item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive' };
             await db.collection('items').insertOne(item);
-            catalog.push({ id: String(item._id), name, price, sku: 'P' + catalog.length,
+            catalog.push({ weighed:item.item_weight_machine_based, baseUnit:item.unit, id: String(item._id), name, price, sku: 'P' + catalog.length,
                 image: '/static/images/demo/bakery-' + name.toLowerCase().replaceAll(' ', '-') + '.webp' });
         }
         const sales = api('./src/services/sale.service');

@@ -44,7 +44,7 @@ async function start() {
     function open() {
         const dispose = mountSale(root, {
             ...api, shop:session.shop, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog, customers:[],
-            bindings, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
+            bindings, scale:session.scaleEnabled ? window.WeightBridge : null, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();
             }

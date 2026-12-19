@@ -8,6 +8,13 @@ app.whenReady().then(() => {
             ...(controls ? {preload:path.resolve(__dirname,'../../../src/preload.js')} : {}) } });
     if (controls) {
         // Real preload, isolated host. Never show, move or close the user's desktop.
+        if (process.argv.includes('--scale-fixture')) {
+            ipcMain.handle('hardware:broadcast-weight',event=>{
+                const sender=event.sender;
+                sender.send('usb-data',{isValid:true,stable:false,weight:.499});
+                setTimeout(()=>{ if (!sender.isDestroyed()) sender.send('usb-data',{isValid:true,stable:true,weight:.305}); },500);
+            });
+        }
         let maximized = false;
         const preferences = new Map();
         ipcMain.handle('preferences:set',(_,key,value) => { preferences.set(key,value); });

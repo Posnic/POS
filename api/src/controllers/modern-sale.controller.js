@@ -46,6 +46,7 @@ async function open(req, res, next) {
       shop: branch.branch_name,
       currency: money.currencyCode,
       digits: money.currencyDigits,
+      scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
     });
   } catch (error) {
     return next(error);
@@ -68,8 +69,9 @@ async function total(req, res, next) {
       items.some(
         (item) =>
           !validId(item?.item_id) ||
-          !Number.isSafeInteger(item.item_quantity) ||
-          item.item_quantity < 1
+          !Number.isFinite(item.item_quantity) ||
+          item.item_quantity <= 0 ||
+          item.item_quantity > Number.MAX_SAFE_INTEGER
       ) ||
       (customer_id !== '' && !validId(customer_id)) ||
       !Number.isFinite(extra_discount) ||
@@ -93,7 +95,7 @@ async function total(req, res, next) {
           item_status: 'active',
           open_price: { $ne: true },
         },
-        { projection: { unit: 1, selling_units: 1 } }
+        { projection: { unit: 1, selling_units: 1, item_weight_machine_based: 1 } }
       )
       .toArray();
     if (products.length !== ids.length)
@@ -119,8 +121,15 @@ async function total(req, res, next) {
       for (const input of items) {
         const { item_id, item_quantity, item_unit } = input;
         const product = catalog.get(item_id);
+        const weighed = [true, 'true', 1, '1'].includes(product.item_weight_machine_based);
+        if (
+          weighed
+            ? item_quantity > 100000 || Number(item_quantity.toFixed(3)) !== item_quantity
+            : !Number.isSafeInteger(item_quantity)
+        )
+          return res.status(422).json({ message: 'Check the quantity and decimal places.' });
         const line = { item_id, item_quantity };
-        if (product.selling_units?.length || item_unit !== undefined) {
+        if (weighed || product.selling_units?.length || item_unit !== undefined) {
           if (typeof item_unit !== 'string' || !item_unit.trim() || !orderLine.id(input))
             throw new Error('Choose a selling unit.');
           line.item_unit = item_unit.trim();
@@ -135,11 +144,9 @@ async function total(req, res, next) {
       }
       orderLine.validate(linesToPrice);
     } catch {
-      return res
-        .status(422)
-        .json({
-          message: 'Check the selling units and quantities. Refresh the product and try again.',
-        });
+      return res.status(422).json({
+        message: 'Check the selling units and quantities. Refresh the product and try again.',
+      });
     }
     const result = await service.previewSale(
       {

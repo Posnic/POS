@@ -33,6 +33,7 @@ async function test(shop, origin) {
                         await new Promise(resolve=>{ window.releaseScan = resolve; });
                         return [catalog[0]];
                     }
+                    if (code==='0000004') return [{...catalog.find(item=>item.weighed),available:.5}];
                     if (code==='0000003') return [{...catalog[0],id:'unit',baseUnit:'piece',available:13,
                         units:[{unit:'Pack of six',factor:6,price:215},{unit:'Large wholesale case',factor:24}]}];
                     if (code==='0000002') return [catalog[0]];
@@ -128,6 +129,23 @@ async function test(shop, origin) {
                         assert.ok(await page.evaluate(()=>document.querySelector('main').contains(document.activeElement)));
                     }
                     await page.focus('#product-query');
+                    await page.keyboard.type('0000004');
+                    await key('Enter');
+                    await page.waitForSelector('#weigh[open]');
+                    assert.equal(await page.evaluate(()=>document.activeElement.id),'measured');
+                    await page.keyboard.type('0.51');
+                    assert.match(await page.$eval('#weight-feedback',e=>e.textContent),/stock/);
+                    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#weigh,#weigh footer,#weigh button')].every(e=>
+                        e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().bottom<=innerHeight)),preset+' weight '+width);
+                    assert.ok(await contrast('#set-weight')>=4.5,preset+' weight disabled contrast '+width);
+                    await key('F1');
+                    assert.equal(await page.$eval('#weigh .sale-keytip',e=>e.textContent),'Esc');
+                    if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-weight-'+preset+'-'+width+'.png')});
+                    await key('Escape');
+                    assert.ok(await page.$('#weigh[open]'));
+                    await key('Escape');
+                    await page.waitForFunction(()=>!document.querySelector('[data-scanning]'));
                     await page.keyboard.type('0000003');
                     await key('Enter');
                     await page.waitForSelector('#unit-picker[open]');

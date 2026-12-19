@@ -226,3 +226,35 @@ and return handling before rollout.
 Use --electron for desktop. The touch fixture intentionally loses one
 successful confirmation and retries the same journal entry. These cases
 cover whole sales counts. Fractional entry and scale input remain separate.
+
+### Measured products
+
+Use the catalog's existing item_weight_machine_based flag for both search
+and exact scans. The cashier enters measured kg or explicitly uses the
+enabled desktop scale. A requested amount gives a target estimate. Changing
+the weight or an unstable reading invalidates the quote. A different actual
+amount requires a deliberate acceptance. Edit a cart line via its weight
+button or the configured quantity shortcut. Remove is separate so a small
+portion cannot turn into one whole unit when decreasing the quantity.
+
+The [Square weighed checkout example](https://squareup.com/help/us/en/article/6694-sell-items-by-weight)
+informed the manual and connected options. Posnic keeps its current kg,
+grams and tonnes conversions and three-decimal quantity limit. Only priced
+line previews from the sale service enable acceptance. Inventory is tracked
+in base units. The existing device bridge scopes stable monitoring to the
+open dialog and the branch setting must already be enabled. No configuration
+or automatic scale entry is enabled by this change. No weighing samples
+are stored or replicated. The same branch item, sale and stock log paths
+carry the catalog flag and final decimal quantity. The order journal remains
+device-local. Verify physical scale calibration, actual transport and
+downstream receipts and returns separately.
+
+    node frontend/modern/tests/authenticated.cjs --weight-classic
+    node frontend/modern/tests/authenticated.cjs --weight
+    node frontend/modern/tests/authenticated.cjs --weight-touch
+    node frontend/modern/tests/authenticated.cjs --weight-retry
+    node frontend/modern/tests/authenticated.cjs --electron --weight-scale
+
+The first three also run with --electron. The scale case uses simulated
+events through the production preload in a disposable host. The retry case
+injects a single pricing failure before any cash is taken.

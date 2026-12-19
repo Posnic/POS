@@ -11,6 +11,7 @@ export function remainingBase(item, cart) {
     return Math.round(stock * 1e9) / 1e9;
 }
 export function canSell(item, available) {
+    if (item.weighed) return available > 0;
     return available >= 1 || !!item.units?.some(unit => unit.factor > 0 && unit.factor <= available);
 }
 export function unitChoices(item) {
@@ -18,7 +19,7 @@ export function unitChoices(item) {
         ...item,
         get available() { return item.available; },
         selectedUnit:choice.unit,
-        factor:choice.factor,
+        factor:choice.factor, whole:choice.whole_units === true,
         price:choice.price ?? item.price * choice.factor
     }));
 }
@@ -49,10 +50,10 @@ export function mountUnits(root, {money, locale, remaining, on, signal}) {
             const parts = [];
             if (choice.selectedUnit !== item.baseUnit)
                 parts.push(number.format(choice.factor) + ' × ' + item.baseUnit);
-            button.disabled = !(choice.factor > 0 && choice.factor <= balance);
+            button.disabled = !(choice.factor > 0 && (item.weighed && !choice.whole ? balance > 0 : choice.factor <= balance));
             if (button.disabled) parts.push('Not enough stock');
             else if (Number.isFinite(balance) && (!item.fields || item.fields.includes('stock')))
-                parts.push(number.format(Math.floor((balance + 1e-10) / choice.factor)) + ' available');
+                parts.push(number.format(item.weighed && !choice.whole ? balance / choice.factor : Math.floor((balance + 1e-10) / choice.factor)) + ' available');
             button.append(label,price);
             if (parts.length) {
                 detail.textContent = parts.join(' · ');

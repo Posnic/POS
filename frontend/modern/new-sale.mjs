@@ -1,9 +1,10 @@
+import { mountWeight } from './weight.mjs';
 import { lineKey, mountUnits, remainingBase } from './units.mjs';
 import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, products, lookup, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, products, lookup, scale, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -224,22 +225,36 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         return remainingBase(product,cart);
     }
     const chooseUnit = mountUnits(root,{money,locale,remaining,on,signal:life.signal});
+    const weigh = mountWeight(root,{
+        on,signal:life.signal,scale,locale,digits,money,remaining,
+        async price(item,quantity) {
+            const quote = await preview({
+                items:[{item_id:item.id,item_quantity:quantity,item_unit:item.selectedUnit,line_id:'weight_preview'}],
+                customer_id:customer.value, extra_discount:0, extra_discount_type:'price'
+            });
+            return quote.items[0].total;
+        }
+    });
     async function addProduct(product) {
-        if (!product.units?.length) return change(product,1);
-        const choice = await chooseUnit(product);
-        return !!choice && change(choice,1);
+        let item=product;
+        if (product.units?.length) item=await chooseUnit(product);
+        if (!item) return false;
+        if (!item.weighed) return change(item,1);
+        if (!item.selectedUnit) item={...item,selectedUnit:item.baseUnit,get available(){return product.available;}};
+        const quantity=await weigh(item);
+        return !!quantity && change(item,quantity);
     }
     function change(product, delta) {
         get('#stock-notice').textContent = '';
         get('#scan-notice').textContent = '';
-        if (delta > 0 && remaining(product) < delta * (product.factor ?? 1)) {
+        if (delta > 0 && remaining(product) + 1e-9 < delta * (product.factor ?? 1)) {
             const message = product.name + ' · Not enough stock';
             get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent = message;
             return false;
         }
         const key = lineKey(product);
         const previous = cart.get(key);
-        const qty = (previous?.count || 0) + delta;
+        const qty = Number(((previous?.count || 0) + delta).toFixed(3));
         if (qty > 0) cart.set(key, {item:product, count:qty,
             lineId:previous?.lineId ?? (product.selectedUnit ? 'unit_' + crypto.randomUUID() : undefined)});
         else cart.delete(key);
@@ -247,10 +262,24 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         for (const {item, count} of cart.values()) {
             const row = document.createElement('div');
             const name = document.createElement('b');
-            const label = item.selectedUnit ? item.name + ' · ' + item.selectedUnit : item.name;
+            const label = item.selectedUnit && (!item.weighed || item.selectedUnit !== item.baseUnit) ? item.name + ' · ' + item.selectedUnit : item.name;
             name.textContent = label;
             const amount = document.createElement('span');
             amount.textContent = money(item.price) + ' each';
+            if (item.weighed) {
+                amount.textContent = money(item.price) + ' / ' + item.selectedUnit;
+                const countText = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
+                const edit = button('Edit weight for ' + label, countText + ' ' + item.selectedUnit, async () => {
+                    const value = await weigh(item,count);
+                    if (value) change(item,value-count);
+                });
+                edit.className = 'edit-weight';
+                edit.setAttribute('aria-haspopup','dialog');
+                row.append(name,amount,edit,button('Remove ' + label,'Remove',()=>change(item,-count)));
+                lines.append(row);
+                if (!scanning && product === item) edit.focus();
+                continue;
+            }
             const quantity = document.createElement('span');
             quantity.tabIndex = -1;
             quantity.setAttribute('role','spinbutton');
@@ -278,7 +307,8 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         quote = null;
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
-        openCart.querySelector('span').textContent = count ? 'View cart (' + count + ')' : 'View cart';
+        openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)
+            ? 'View cart' : count ? 'View cart (' + count + ')' : 'View cart';
         amountDue(cart.size ? '…' : money(0));
         get('#receipt-status').textContent = '';
         status.textContent = '';
@@ -368,7 +398,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
             details.append(term, amount);
         }
         const {items, header} = quote.pricing;
-        for (const line of items) row(line.quantity + ' × ' + line.name +
+        for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
             (line.unit ? ' · ' + line.unit : ''), line.total);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
@@ -419,7 +449,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     update();
     ready();
     return () => {
-        if (scanning || pending || picker.open || get('#unit-picker').open || cart.size || customer.value || discount.value) return false;
+        if (scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();

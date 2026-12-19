@@ -44,7 +44,7 @@ export function checkout(client, session) {
             }
             return {
                 id, name:item.item_name, price:Number(item.selling_price), image:session.image(item.image),
-                baseUnit:item.unit || 'qty', units:item.selling_units || [],
+                weighed:item.item_weight_machine_based === true, baseUnit:item.unit || 'qty', units:item.selling_units || [],
                 sku:String(item.itemid || item.item_code || ''), barcode:item.barcode_id,
                 supplier:item.supplier_name, category:item.category_name, locations:item.stock_locations,
                 fields:item.sales_search_display_fields,

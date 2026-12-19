@@ -3,7 +3,7 @@
 const standardActions = [
     ['F2', 'Search products', '.search input'],
     ['Alt+C', 'Find customer', '#choose-customer, #sale-cart select:not([hidden])'],
-    ['Alt+Y', 'Edit quantity', '.lines [role=spinbutton]'],
+    ['Alt+Y', 'Edit quantity', '.lines :is([role=spinbutton],.edit-weight)'],
     ['Alt+5', 'Order discount', '.discount input'],
     ['F9', 'Review cash payment', '#review']
 ];
@@ -59,7 +59,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         clear();
         const modal = get('dialog[open]');
         const map = keys();
-        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan, #cancel-unit') || modal.querySelector('#cancel, #cancel-find, button')]] :
+        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan, #cancel-unit, #cancel-weight') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
         for (const [key, target] of targets) {
             if (!key || !target || target.disabled || !target.offsetWidth) continue;
@@ -183,7 +183,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
             showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F9' || id === 'Alt+C') get('#back-products').focus();
         }
-        if (id === 'F9' || id === 'Alt+B' || target.id === 'choose-customer') target.click();
+        if (id === 'F9' || id === 'Alt+B' || target.matches('.edit-weight') || target.id === 'choose-customer') target.click();
         else target.focus();
     });
     refresh();
@@ -191,6 +191,6 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     // on the first line without rebuilding the entire guide on every scan.
     return () => {
         const key = keys().get('Alt+Y');
-        if (key) get('.lines [role=spinbutton]')?.setAttribute('aria-keyshortcuts', key.replace('Ctrl+', 'Control+'));
+        if (key) get('.lines :is([role=spinbutton],.edit-weight)')?.setAttribute('aria-keyshortcuts', key.replace('Ctrl+', 'Control+'));
     };
 }
