@@ -1145,7 +1145,7 @@ class AskPosnicController {
         /\b(pdf|invoice document)\b/i.test(question) &&
         /\b(sales?|purchases?|quotations?|purchase orders?)\b/i.test(question);
       const catalog = require('../services/ai-assist-catalog');
-      let op = catalog.parse(question) || await require('../services/ai-assist-budget-coupon').follow(req,question) || await require('../services/ai-assist-clearance').follow(req,question) || await require('../services/ai-assist-weekend').follow(req,question) || await require('../services/ai-assist-customer-group').follow(req,question) || await require('../services/ai-assist-margin-prices').follow(req,question);
+      let op = catalog.parse(question) || await catalog.resumePrice(req,question) || await require('../services/ai-assist-budget-coupon').follow(req,question) || await require('../services/ai-assist-clearance').follow(req,question) || await require('../services/ai-assist-weekend').follow(req,question) || await require('../services/ai-assist-customer-group').follow(req,question) || await require('../services/ai-assist-margin-prices').follow(req,question);
       if(!op && req.body.conversation_id && /(?:%|percent)\s*(?:discount|off)?[.!?]?$/i.test(question)){
         const last=priorAnswer || await platform.previousAnswer(req,req.body.conversation_id);
         if(last?.pricingSetup && last.catalog_kind==='group_pricing' && last.catalog_branch===String(req.tenantContext.branchId)){

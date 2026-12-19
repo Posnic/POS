@@ -3616,6 +3616,66 @@ test('single-item price edits use the exact active SKU and check price limits ag
   assert.equal((await items.findOne({_id:id})).selling_price,75);
   assert.equal((await history()).length,1);
 });
+test('single product pricing collects missing SKU and amount without swapping cost and selling price',async t=>{
+  const id=await item('007-A',{name:'Tea'});
+  const read=async()=>{const row=await db.collection('items').findOne({_id:id});return [row.selling_price,row.company_price,row.available_quantity];};
+  const price=await ask('Update the selling price of a particular product.');
+  assert.equal(price.intent,'catalog_price_input',price.answer);
+  assert.equal(price.catalog_kind,'price');
+  assert.ok(price.search);
+  if(process.env.PRICE_INPUT_PROOF){
+    const dir=process.env.PRICE_INPUT_PROOF;
+    for(const width of [390,768,1440]){
+      const cost=width===768;
+      const ui=await openReviewWidget(t,width,dir,cost?'Change the purchase cost of a product.':'Update the selling price of a particular product.',false);
+      const field='.assist-price-input input[type=search]';
+      await ui.page.waitForSelector(field,{visible:true});
+      await ui.page.type(field,'Tea');
+      const option='.assist-price-input .assist-item-options button';
+      await ui.page.waitForSelector(option,{visible:true});
+      await ui.page.click(option);
+      await ui.page.waitForSelector('.assist-new-price input',{visible:true});
+      await ui.page.type('.assist-new-price input',cost?'32':'65.75');
+      assert.ok(await ui.page.$eval('.assist-new-price',form=>{
+        const field=form.querySelector('input').getBoundingClientRect();
+        const button=form.querySelector('button').getBoundingClientRect();
+        return field.right+6<=button.left || field.bottom+6<=button.top;
+      }),'Amount and review button must have separate hit areas');
+      await ui.panel.screenshot({path:dir+'/input-'+width+'.png'});
+      await ui.page.click('.assist-new-price button');
+      await ui.page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length===2);
+      const r=await ui.page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1).response);
+      assert.equal(r.catalog_kind,cost?'cost':'price',r.answer);
+      assert.ok(r.proposal);
+      await ui.panel.screenshot({path:dir+'/review-'+width+'.png'});
+      await ui.page.browser().close();
+    }
+  }
+  const next=question=>post('ask',{question,conversation_id:price.conversation_id});
+  const amount=await next('SKU 007-A');
+  assert.equal(amount.sku,'007-A',amount.answer);
+  const review=await next('65.75');
+  assert.equal(review.catalog_kind,'price',review.answer);
+  assert.deepEqual(await read(),[50,25,10]);
+  const confirm=r=>post('reviews/'+r.proposal+'/confirm');
+  await confirm(review);await confirm(review);
+  assert.deepEqual(await read(),[65.75,25,10]);
+  const cost=await ask('Change the purchase cost of a product.');
+  assert.equal(cost.catalog_kind,'cost');
+  const proposal=await post('ask',{question:'SKU 007-A to 32',conversation_id:cost.conversation_id});
+  assert.equal(proposal.catalog_kind,'cost',proposal.answer);
+  assert.deepEqual(await read(),[65.75,25,10]);
+  await confirm(proposal);await confirm(proposal);
+  assert.deepEqual(await read(),[65.75,32,10]);
+  const history=await call('/api/items/priceHistory/'+id);
+  assert.deepEqual(history.map(row=>row.field).sort(),['company_price','selling_price']);
+  const start=await ask('Change the unit cost to 33');
+  const last=await post('ask',{question:'SKU 007-A',conversation_id:start.conversation_id});
+  assert.equal(last.catalog_kind,'cost',last.answer);
+  assert.ok(last.proposal);
+  await post('ask',{question:'Update the selling price of a product.'},{bearer:staffToken,status:403});
+});
+
 for(const scenario of ['after-write','after-history','later-version','cost-write','driver-timeout'])test('reviewed price recovery '+scenario,async t=>{
   const Service=require('../../src/services/item.service');
   const Repository=require('../../src/repositories/item.repository');

@@ -99,6 +99,14 @@ function parse(question) {
     /\s+(?:including|inclusive of|inclusive|with)\s+(?:(\d+(?:\.\d+)?)\s*%\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*%)?[.!]?$/i
   );
   let itemText = inclusive ? text.slice(0, inclusive.index) : text;
+  // Treat an unspecified product as a missing target, never as a literal catalog name.
+  const fieldRequest=/^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?))?[.!]?$/i.exec(text);
+  if(fieldRequest){
+    const kind=/cost|purchase|buying/i.test(fieldRequest[1])?'cost':'price';
+    const [,,sku,value]=fieldRequest;
+    if(sku && value && !/^\d/.test(value))return pricedSku(kind,sku,value);
+    return {kind,priceIntake:true,sku,value};
+  }
   // Extract the field before resolving the product. Never fall through to a sale price edit.
   const costRequest = /^(?:set|change|update|edit)\s+(?:the\s+)?(?:(?:purchase cost|purchase price|buying price|unit cost|cost price|cost)\s+(?:of |for )?(.+?)|(.+?)\s+(?:purchase cost|purchase price|buying price|unit cost|cost price|cost))\s+(?:to|at)\s+(.+)$/i.exec(itemText);
   if (costRequest) {
@@ -464,11 +472,63 @@ async function clarifyAvailability(req, question, op, matches) {
   return data;
 }
 
+// Use the catalog's amount and currency parser for both fields. The requested
+// field remains fixed even if the next message contains only a number.
+function pricedSku(kind,sku,value) {
+  const match=/^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,2})?)$/i.exec(value);
+  if(!match || !/^[\w-]{1,64}$/.test(sku))return null;
+  const token=match[1].toUpperCase();
+  const currency=aliases.get(token)||token;
+  if(currency!=='$' && !knownCurrencies.has(currency))return null;
+  return {kind,sku,name:'SKU '+sku,currency,amount:Number(match[2])};
+}
+
+async function resumePrice(req,question) {
+  if(!req.body.conversation_id)return;
+  const product=/^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
+  const amount=/^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?)[.!]?$/i;
+  if(!product && !amount.test(question))return;
+  const last=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+  if(last?.intent!=='catalog_price_input' || last.catalog_branch!==String(req.tenantContext.branchId) ||
+      !['price','cost'].includes(last.catalog_kind))return;
+  const value=product ? (product[2] ? amount.exec(product[2])?.[1] : last.value) : amount.exec(question)[1];
+  if(product?.[2] && !value)return;
+  return {kind:last.catalog_kind,priceIntake:true,sku:product?.[1] || last.sku,value,expectedCurrency:last.currency};
+}
+
+async function priceInput(req,db,question,op) {
+  const scope=outlet(req);
+  const branch=await db.collection('branches').findOne({_id:scope.branch_id,license:scope.license},{projection:{currency:1}});
+  const currency=currencyCode(branch?.currency) || aliases.get(String(branch?.currency).toUpperCase());
+  if(!knownCurrencies.has(currency))fail('Set the outlet currency before entering a price.');
+  if(op.expectedCurrency && op.expectedCurrency!==currency)fail('The outlet currency changed. Start the price change again.',409);
+  const field=op.kind==='cost'?'purchase cost':'selling price';
+  const value=op.value && (/^\d/.test(op.value)?currency+' '+op.value:op.value);
+  if(op.sku && value){
+    const edit=pricedSku(op.kind,op.sku,value);
+    if(!edit)fail('Check the SKU, amount and currency.');
+    return {edit};
+  }
+  const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+  const data={intent:'catalog_price_input',catalog_kind:op.kind,catalog_branch:String(scope.branch_id),
+    currency,conversation_id,sku:op.sku,value,
+    answer:op.sku?'What should the new '+field+' be for SKU '+op.sku+' in '+currency+'?':
+      'Which product needs a new '+field+'? Enter SKU followed by its code'+(value?' to review '+value:' and the amount in '+currency)+'.'};
+  await platform.saveMessage(req,conversation_id,'assistant',data);
+  const prefs=await platform.getPreferences(req);
+  return {prompt:{...data,search:!op.sku && platform.capabilityAllowed(prefs,'insights',req.user)}};
+}
+
 async function propose(req, question, op) {
   await authorize(req, op.kind);
+  const db = await Base.getDb();
+  if(op.priceIntake){
+    const {prompt,edit}=await priceInput(req,db,question,op);
+    if(prompt)return prompt;
+    op=edit;
+  }
   if (op.kind === 'tax' && (op.amount > 100 || String(op.amount).length > 5))
     fail('Enter a valid tax percentage between 0 and 100.');
-  const db = await Base.getDb();
   if(op.kind==='variants'){
     const previous=req.body.conversation_id && await platform.previousAnswer(req,req.body.conversation_id);
     if(!op.target && previous?.itemId && /^[a-f0-9]{24}$/i.test(previous.itemId) &&
@@ -1341,6 +1401,7 @@ function canReadHistory(req, payload, preferences, destinations) {
 }
 
 module.exports = {
+  resumePrice,
   parse,
   propose,
   confirm,

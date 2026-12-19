@@ -10292,6 +10292,55 @@ $(function () {
                             {basketSelection:{enquiry:'availability',lines}});
                     });
                 }
+            }else if(r.intent==='catalog_price_input' && ['price','cost'].includes(r.catalog_kind) &&
+                /^[A-Z]{3}$/.test(r.currency) && (r.search || r.sku)){
+                const host=$('<div class="assist-item-choice assist-price-input">').appendTo(feed);
+                const cost=r.catalog_kind==='cost';
+                const selected=$('<div role="status">');
+                const form=$('<div class="assist-new-price">');
+                const label=$('<label>').text((cost?'Purchase cost':'Selling price')+' ('+r.currency+')').appendTo(form);
+                const amount=$('<input type="text" inputmode="decimal" autocomplete="off">').appendTo(label);
+                const review=$('<button type="button" class="assist-inline-action">').text('Review change').appendTo(form);
+                let sku=r.sku;
+                const valid=()=>/^[\w-]{1,64}$/.test(sku||'') && /^\d{1,8}(?:\.\d{1,2})?$/.test(amount.val().trim());
+                const update=()=>review.prop('disabled',!valid());
+                const submit=()=>{
+                    if(!valid() || sending || revision!==turn || conversation!==r.conversation_id ||
+                       r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
+                    const command=(cost?'Set purchase cost for ':'Set selling price for ')+'SKU '+sku+' to '+r.currency+' '+amount.val().trim();
+                    input.val(command).trigger('input');
+                    composer.trigger('submit');
+                };
+                review.on('click',submit);
+                amount.on('input',update).on('keydown',event=>{
+                    if(event.key==='Enter'){event.preventDefault();submit();}
+                });
+                let search;
+                if(!sku){
+                    const lookup=$('<div>').appendTo(host);
+                    search=searchItems(lookup,'',[],revision,item=>{
+                        sku=item.code;
+                        if(!/^[\w-]{1,64}$/.test(sku||'')){
+                            selected.text('Choose a product with a valid SKU, or edit it in Items.');
+                            form.hide();return;
+                        }
+                        selected.text(item.name+' · SKU '+sku);
+                        search.val('').trigger('input');
+                        form.show();update();amount.trigger('focus');
+                    },'reports/item-options');
+                    search.on('input',()=>{
+                        if(search.val()){sku=null;selected.empty();form.hide();update();}
+                    });
+                }else selected.text('SKU '+sku);
+                selected.appendTo(host);
+                form.appendTo(host).toggle(Boolean(sku));
+                if(typeof r.value==='string'){
+                    const preset=/^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,2})?)$/i.exec(r.value);
+                    if(preset && (preset[1].toUpperCase()===r.currency ||
+                       (r.currency==='INR' && /^(?:rs\.?|₹)$/i.test(preset[1]))))amount.val(preset[2]);
+                }
+                update();
+                (search||amount).trigger('focus');
             }else if(r.intent==='price_estimate_help' && r.basket_picker){
                 const picker=r.basket_picker;
                 const host=$('<div class="assist-item-choice assist-basket-choices">').appendTo(feed);
