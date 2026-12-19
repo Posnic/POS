@@ -49052,6 +49052,9 @@ test('stock quantity and sales activity remain separate across Tamil and Hinglis
   const low=await ask('தற்போது ரீஆர்டர் லெவலை விட குறைவா இருக்கிற பொருட்கள் எவை?');
   assert.equal(low.intent,'low_stock',low.answer);
   assert.deepEqual(low.metrics.map(x=>x.label),['Drink LOW']);
+  const none=await ask('Quais produtos estão em estoque mas não venderam nada hoje?');
+  assert.equal(none.intent,'no_sale_items',none.answer);
+  assert.equal(none.period,'today');
   const choice=await ask('Aaj tak konsi cheezein stock me hai par ek bhi nahi bechi?');
   assert.equal(choice.pending_calendar,'unsold',choice.answer);
   const chosen=await post('ask',{question:'this month',conversation_id:choice.conversation_id});
@@ -49086,6 +49089,10 @@ test('distinct customer spending separates receipt value, guest sales and calend
     ['E ontem?','customer_average','INR 45.00'],
     ['Average spend per distinct customer today','customer_average','INR 50.51'],
     ['¿Cuál es el promedio del valor de cada cuenta de cliente hoy?','receipt_average','INR 140.20'],
+    ["What's the average bill size per customer today?",'receipt_average','INR 140.20'],
+    ['आज का एक ग्राहक के बिल का औसत कितना है?','receipt_average','INR 140.20'],
+    ['Aaj ka average bill kitna hai har customer ka?','receipt_average','INR 140.20'],
+    ["Quelle est la valeur moyenne d'une facture aujourd'hui ?",'receipt_average','INR 140.20'],
   ]){
     const r=await post('ask',{question,conversation_id});
     conversation_id=r.conversation_id;

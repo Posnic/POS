@@ -25,10 +25,15 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  // An explicit receipt is the unit of measure, even when described as a
+  // customer's bill. Distinct-customer spend has no receipt denominator.
+  /^(?:(?:what's|what is|what was|show me|show) )?(?:the )?(?:average|mean|avg) (?:customer )?(?:bill|receipt|ticket|invoice)(?: size| value| amount)?(?: per (?:customer|buyer|shopper))?$/,
+  /^(?:का |की )?(?:एक |हर )?(?:ग्राहक के )?(?:बिल|रसीद) (?:का|की) औसत(?: कितना (?:है|था))?$/u,
+  /^(?:ka |ki )?(?:average|avg) (?:bill|receipt)(?: kitna (?:hai|tha))?(?: har customer ka)?$/u,
   /^(?:(?:what's|what is|show me|show) )?(?:the )?(?:average|mean|avg) ticket(?: size| value| amount)?(?:,? just the sale amounts)?$/,
   /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média (?:do valor|dos valores)|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
   /^(?:cuál (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|promedio del valor de cada cuenta de cliente|ticket (?:medio|promedio))$/,
-  /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'un )(?:tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|(?:ticket|panier) moyen)$/,
+  /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'une? )(?:factures?|tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|(?:ticket|panier) moyen)$/,
   /^(?:wie (?:hoch|groß) (?:ist|war) |zeige (?:mir )?)?(?:der |den )?(?:durchschnittliche[nr]? (?:bonwert|kassenbon|rechnungsbetrag)|durchschnittsbon)$/,
 ];
 const customerMean = [
@@ -44,7 +49,7 @@ function averageIntent(question) {
   // A trailing measure qualifier can follow the date in spoken requests.
   if (/^.+ ticket(?: size| value| amount)? (?:today|yesterday),? just the sale amounts$/.test(text))
     return averageIntent(text.replace(/,? just the sale amounts$/,''));
-  const dates=[...text.matchAll(calendarWords),...text.matchAll(/\b(?:hoje|ontem|hoy|ayer|hier|aujourd'hui|heute|gestern|today|yesterday|(?:this|last) (?:week|month|year))\b/g)];
+  const dates=[...text.matchAll(calendarWords),...text.matchAll(/\b(?:hoje|ontem|hoy|ayer|hier|aujourd'hui|heute|gestern|today|yesterday|aaj|(?:this|last) (?:week|month|year))\b|(?<![\p{L}\p{M}])आज(?![\p{L}\p{M}])/gu)];
   if (dates.length>1) return false;
   let body=text;
   if (dates.length===1) {
@@ -64,6 +69,7 @@ function receiptAverage(question) {
 // products without sales require different data and permissions.
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
+  if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'no_sale_items';
 }

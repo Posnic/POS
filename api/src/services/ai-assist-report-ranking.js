@@ -106,7 +106,7 @@ function focusReports(input) {
     ['teamSales','A comparison of sales across employees or cashiers means teamSales. A single employee lookup needs an explicit person name.'],
     ['items','Rank products by total units sold with items. Use stock velocity only for rates per day or movement speed.'],
     ['bill','Receipt and checkout spending is customer spend. A largest checkout is a single bill, not a shop expense.'],
-    ['averageCustomerSpend','Mean spend per customer counts identified buyers once, across all their receipts.'],
+    ['averageCustomerSpend','Use distinct buyers only for spend per customer across purchases. Average bill size, even a customer’s bill, uses averageTransactionValue.'],
     ['averageTransactionValue','Mean spend per receipt is a sales average.'],
     ['grossMargin','Profit as a share of revenue is a margin. Use gross margin before overheads, net margin after overheads.'],
     ['grossProfit','Deducting product costs before shop expenses (expenses se pehle) gives gross profit.'],
