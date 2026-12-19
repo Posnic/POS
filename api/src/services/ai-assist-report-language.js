@@ -183,10 +183,10 @@ function combinedSales(question) {
     .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|get|show)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
-  const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'')
+  const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
     .replace(/ recorded$/,'')
     .replace(/\btotal (?:amount|value|sum) of (?:the )?(sales|revenue|turnover)$/,'total $1');
-  return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total| total)?$/.test(measure) ||
+  return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total| total| overall| altogether)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }
 

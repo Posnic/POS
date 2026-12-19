@@ -11633,6 +11633,9 @@ test('combined tender subtotal counts split portions once and excludes other pay
   }
   for(const suffix of ['excluding card','including cash only','including UPI yesterday','including cash or card but not UPI'])
     assert.equal(language.combinedSales('Total sales today across all payment types, '+suffix),false);
+  const allMethods=await ask('How much did we ring up yesterday overall, across all payment methods?');
+  assert.equal(allMethods.intent,'recorded_total');
+  assert.equal(allMethods.period,'yesterday');
   const allPrior=await ask('How much did we take in total yesterday, all payment methods included?');
   assert.equal(allPrior.intent,'recorded_total');
   assert.equal(allPrior.sales_export.totals[0].amount,'50.00');
@@ -11642,6 +11645,15 @@ test('combined tender subtotal counts split portions once and excludes other pay
   assert.equal(prior.intent,'payment_mix',prior.answer);
   assert.equal(prior.period,'yesterday');
   assert.match(prior.answer,/Cash \+ Card combined · INR 25\.00\. All methods · INR 50\.00/);
+  for (const [question,amount] of [
+    ['Kitna total hua aaj ki saari cash aur card sales ka mila ke?',42],
+    ['Total aaj ke UPI aur cash payments milakar?',42.25],
+  ]) {
+    const result=await ask(question);
+    assert.equal(result.intent,'payment_mix',result.answer);
+    assert.equal(result.period,'today');
+    assert.ok(result.answer.includes('combined · INR '+amount.toFixed(2)+'.'),result.answer);
+  }
   const both=await ask('What’s the total money we’ve taken in today, cash and card both?');
   assert.equal(both.intent,'payment_mix',both.answer);
   assert.match(both.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
@@ -50747,6 +50759,9 @@ test('counter requests preserve report basis, tender scope and receipt action', 
     assert.equal(combinedSales(q),false,q);
   for(const [q,action] of [
     ['अभी के आखिरी बिल के सभी सामान के लिए पूरा रिफंड तैयार करो','refund'],
+    ['கடைசியாக பதிவான விற்பனை ரசீதை விவரமா காட்டு','view'],
+    ['கடைசி ரசீத்ல இருக்கிற எல்லா பொருளையும் முழுமையா ரிஃபண்ட் பண்ண தயார் செய்','refund'],
+    ['Öffne den letzten Verkauf, damit ich eine Änderung vornehmen kann.','editor'],
     ['Naye bill wale saare samaan ka full refund taiyar karo','refund'],
     ['கடைசி பில்லுக்கு உள்ள எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணு','refund'],
     ['Haz una devolución completa de todos los artículos del último ticket','refund'],

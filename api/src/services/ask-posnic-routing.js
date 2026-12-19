@@ -989,6 +989,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // anchored so a named cashier, exclusions or another day cannot be dropped.
     const trailing=/^(?:total|overall|combined|sum of) (?:take|takings|sales|payments|revenue|money (?:we(?:['’]ve| have) )?(?:taken in|collected)) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
     const spoken=/^how much did we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
+    // The day precedes the pair in Hindi. Keep the complete request anchored
+    // and avoid "kal", which can mean either yesterday or tomorrow.
+    const hindi=/^(?:kitn[ai] )?total (?:hua |hui )?(aaj|today|yesterday) (?:ki |ka |ke )?(?:saari |saare |sabhi )?(?:cash|cards?|upi) (?:aur|and) (?:cash|cards?|upi) (?:sales|payments|bikri)(?: ka| ki| ke)?(?: mila ?ke| mila ?kar)?$/.exec(request);
+    if (hindi) return {tool:{intent:reportCapabilities.salesByTender.intent,period:hindi[1]==='aaj'?'today':hindi[1]}};
     const scoped=trailing || spoken || /^(?:total|overall|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request.replace(/ so far today$/,' today so far'));
     if (scoped && (!scoped[2] || /^(?:today|this )/.test(scoped[1]))) {
       const period=reportWindow(scoped[1],null);
