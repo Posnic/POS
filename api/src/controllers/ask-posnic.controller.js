@@ -164,6 +164,15 @@ function scheduleContext(req) {
   };
 }
 
+async function scheduleDisplayContext(req) {
+  const context = scheduleContext(req);
+  if (!req.user?.settings?.time_zone) {
+    const { branch } = await require('../utils/branch-access').context(req);
+    context.timezone = require('../services/item-expiry-reminders').windowFor(branch, 0).timezone;
+  }
+  return context;
+}
+
 function ownerEmailOnly(report) {
   const monitor = schedules.monitors.get(report);
   return Boolean(monitor?.privateReversals || monitor?.privateStaff || monitor?.privateFinancial ||
@@ -529,7 +538,7 @@ class AskPosnicController {
       if(req.assistAccess.cloud && !requestedViews && schedules.managementRequest(question)){
         if(!isOwner(req))return res.status(403).json({type:'error',message:'Ask a shop owner to manage saved reports.'});
         await require('../services/ai-assist-access').requireMode(req,'settings');
-        return res.json({type:'success',data:await schedules.managementSummary(scheduleContext(req),question)});
+        return res.json({type:'success',data:await schedules.managementSummary(await scheduleDisplayContext(req),question)});
       }
       const scheduleDraft = req.assistAccess.cloud && !requestedViews && schedules.setupFromQuestion(question);
       if (scheduleDraft) {
@@ -582,11 +591,7 @@ class AskPosnicController {
         const data = { intent: 'schedule_setup', answer: denied || review };
         if (!denied) {
           data.link = '#/settings/ai';
-          let timezone = scheduleContext(req).timezone;
-          if (!req.user?.settings?.time_zone) {
-            const { branch } = await require('../utils/branch-access').context(req);
-            timezone = require('../services/item-expiry-reminders').windowFor(branch, 0).timezone;
-          }
+          const { timezone } = await scheduleDisplayContext(req);
           data.schedule_request_id = require("node:crypto").randomUUID();
           data.schedule_setup = { ...scheduleDraft, ...platform.scope(req), timezone,
             ...(ownerEmailOnly(scheduleDraft.report) ? {account_email_only:true} : {}) };

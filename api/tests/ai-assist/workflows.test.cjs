@@ -31039,6 +31039,49 @@ if(process.env.ASSIST_ACTIVITY_BENCH)test('schedule activity orders retained eve
    JSON.stringify({question,samples,percentiles,last,schedules:before.length,events:before.reduce((n,r)=>n+r.activity.length,0)}));
 });
 
+test('current schedule problems exclude recovered events and keep historical failures available',async t=>{
+ const branches=db.collection('branches');
+ const old=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+ t.after(()=>branches.updateOne({_id:branch},old.time_zone?{$set:{time_zone:old.time_zone}}:{$unset:{time_zone:''}}));
+ const col=db.collection('ask_posnic_schedules');
+ const at=new Date('2031-01-15T10:00Z');
+ const common={license:String(license),branch_id:String(branch),user_id:String(owner),frequency:'daily',
+   enabled:true,next_run_at:at,destination:'private@example.invalid',last_error:'private',activity:[{at,status:'failed'}]};
+ const retry={...common,report:'low_stock',last_status:'failed'};
+ await col.insertMany([{...retry},{...common,report:'profit',frequency:'weekly',last_status:'suspended',enabled:false},
+   {...common,report:'sales',last_status:'needs_review',enabled:false},
+   {...common,report:'sales',last_status:'sent',activity:[...common.activity,{at,status:'sent'}]},
+   {...common,report:'sales',last_status:'queued'},
+   {...retry,user_id:String(cashier)},{...retry,branch_id:String(otherBranch)},
+   {...retry,source:'messaging'},{...retry,license:String(new ObjectId())}]);
+ const before=await col.find().sort({_id:1}).toArray();
+ const question='Which scheduled reports still need attention?';
+ const results=[];
+ for(const [text,expected] of [[question,['Delivery unconfirmed','Retries stopped','Preparation failed']],
+   ['Which scheduled reports have unconfirmed delivery?',['Delivery unconfirmed']],
+   ['Which schedules are still queued?',['Queued']],
+   ['Which schedules are still pending?',['Delivery unconfirmed','Retries stopped','Preparation failed','Queued']],
+   ['Which schedules are out of retries?',['Retries stopped']],
+   ['Which schedules are retrying?',['Preparation failed']],
+   ['Which weekly reports need my attention?',['Retries stopped']],
+   ['When is the next retry for my scheduled sales report?',[]],
+   ['Which scheduled reports failed?',Array(5).fill('Preparation failed')]]){
+   const response=await ask(text);
+   assert.equal(response.intent,'schedule_management',text);
+   assert.deepEqual(response.presentation?.rows.map(row=>row[text.includes('failed?')?2:1])||[],expected,text);
+   assert.doesNotMatch(JSON.stringify(response),/private|@|last_error/);
+   if(!expected.length)assert.match(response.answer,/No matching schedules.*pending retries/);
+   results.push({text,answer:response.answer,view:response.presentation});
+ }
+ const rows=results[0].view.rows;
+ assert.match(rows[0][2],/before resending/);
+ assert.match(rows[1][2],/before resuming/);
+ assert.match(rows[2][2],/2031-01-15 15:30 \+05:30/);
+ await post('ask',{question},{bearer:staffToken,status:403});
+ assert.deepEqual(await col.find().sort({_id:1}).toArray(),before);
+ if(process.env.ASSIST_MANAGER_WEB)fs.writeFileSync(path.join(process.env.ASSIST_MANAGER_WEB,'triage.json'),JSON.stringify(results,null,2));
+});
+
 test('schedule activity shows only personal recorded outcomes and distinguishes pending delivery',async()=>{
  const col=db.collection('ask_posnic_schedules');
  const question='Show my schedule history';
@@ -31905,7 +31948,14 @@ test('manual stock report survives preparation failures without changing later a
   const route='schedules/'+saved._id+'/run';
   await post(route,{revision:(await state()).updated_at},{status:202});
   const context={licenseId:String(license),branchId:String(branch)};
-  const deliveries=[],events=[];
+  const deliveries=[],events=[],snapshots=[];
+  const inspect=async(expected)=>{
+    const {presentation,answer}=await ask('Which scheduled reports still need attention?');
+    assert.equal(presentation?.rows.length||0,expected);
+    if(expected)assert.equal(presentation.rows[0][1],'Preparation failed');
+    else assert.match(answer,/No matching schedules/);
+    snapshots.push({answer,presentation});
+  };
   const send=async(row,report)=>{
     deliveries.push({count:report.stockCount,destination:row.destination});
     return {status:'sent',provider:'smtp',reference:'isolated-'+deliveries.length};
@@ -31924,17 +31974,21 @@ test('manual stock report survives preparation failures without changing later a
     const row=await sweep('failed',fail);
     assert.equal(row.preparation_failures,attempt);
     assert.equal(row.manual_retry,true);
+    await inspect(1);
     await post(route,{revision:row.updated_at},{status:409});
     assert.equal(+row.next_run_at- +row.last_run_at,900000);
     assert.equal(deliveries.length,0);
   }
   assert.equal((await sweep('sent')).manual_retry,undefined);
   assert.deepEqual(deliveries,[{count:0,destination:input.destination}]);
+  await inspect(0);
   await sweep('failed',fail);
+  await inspect(1);
   const final=await sweep('no_changes');
+  await inspect(0);
   assert.equal(deliveries.length,1);
   assert.deepEqual(final.activity.map(e=>e.status),['requested','failed','failed','sent','failed','no_changes']);
-  if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity},null,2));
+  if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF,JSON.stringify({input,events,deliveries,activity:final.activity,snapshots},null,2));
 });
 
 test('low stock alerts track the full outlet watchlist beyond the dashboard preview',async t=>{
@@ -43845,9 +43899,23 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
    document.body.insertAdjacentHTML('beforeend','<div id="v-pills-ai" hidden class="p-3"><button class="btn btn-outline-primary" id="ask-tab-schedules" data-ask-tab="schedules">Schedules</button>'+section+'</div>');
  },section);
  await page.addScriptTag({path:path.join(root,'static/script/js/modules/js/ask_posnic.js')});
+ if(process.env.ASSIST_TRIAGE_WEB){
+   const col=db.collection('ask_posnic_schedules');
+   await col.insertMany(['needs_review','suspended','failed'].map((last_status,index)=>({
+     license:String(license),branch_id:String(branch),user_id:String(owner),frequency:'daily',
+     report:['sales','profit','low_stock'][index],last_status,enabled:index===2,next_run_at:new Date('2031-01-15T10:00Z'),
+     destination:'owner@example.invalid',timezone:'UTC',channel:'email',hour:8,minute:0
+   })));
+   await page.type('#ai-assist-chat form textarea','Which scheduled reports still need attention?');
+   await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Retry due'));
+   await page.screenshot({path:base+'-attention.png'});
+ }
  const question='Pause my daily sales email';
  await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
- const link=await page.waitForSelector('.assist-record-actions a[href="#/settings/ai"]',{visible:true});
+ const selector='.assist-record-actions a[href="#/settings/ai"]';
+ await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,process.env.ASSIST_TRIAGE_WEB?2:1);
+ const link=(await page.$$(selector)).at(-1);
  assert.equal(await link.evaluate(e=>e.innerText),'Manage schedules');
  await page.screenshot({path:base+'-chat.png'});
  await link.click();

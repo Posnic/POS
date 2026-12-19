@@ -166,8 +166,23 @@ function deliveryClock(question, frequency, weekdays) {
 
 // Management is always read-only until the operator chooses a saved schedule
 // and confirms an action against its current revision in the schedule manager.
+// Historical failures stay visible in the timeline. Triage only uses the
+// latest persisted state, so a successful retry clears the outstanding issue.
+function attentionQuery(text){
+  if(!/\b(?:schedules?|scheduled|recurring|report delivery|(?:daily|weekly|monthly) (?:sales |profit |low stock |expiry )?(?:reports?|emails?|alerts?))\b/i.test(text) ||
+     /\b(?:create|new|setup|set up|subscribe|send me|start|add|history|timeline|yesterday|last (?:week|month|year))\b/i.test(text))return null;
+  if(/\b(?:retries (?:stopped|exhausted)|out of retries)\b/i.test(text))return 'suspended';
+  if(/\b(?:unconfirmed|needs? (?:my |our )?review)\b/i.test(text))return 'needs_review';
+  if(/\bstill queued\b/i.test(text))return 'queued';
+  if(/\bstill (?:unsent|not sent|not delivered|pending)\b/i.test(text))return 'pending';
+  if(/\b(?:retrying|being retried|waiting (?:for|on) (?:a )?retry|next retry|retry pending|will retry|will be retried)\b/i.test(text))return 'retry';
+  if(/\b(?:needs? (?:my |our )?(?:attention|action)|still (?:failing|failed|broken)|unresolved|(?:outstanding|current) (?:issues?|failures?))\b/i.test(text))return 'attention';
+  return null;
+}
+
 function managementRequest(question) {
   const text=question.toLowerCase().replace(/\s+/g,' ').trim();
+  if(attentionQuery(text))return true;
   if(activityQuestion(text) && !/\b(?:create|new|setup|set up|subscribe|send me|start|add)\b/.test(text))return true;
   const saved=/\b(?:schedules|scheduled (?:reports?|emails?|alerts?)|recurring (?:reports?|emails?|alerts?)|report subscriptions?)\b/.test(text);
   const changes=/\b(?:stop|pause|suspend|disable|unsubscribe|cancel|remove|delete|resume|restart|edit|change|turn off|turn on|no longer send)\b/.test(text);
@@ -208,7 +223,7 @@ function scheduleView(rows,question,context){
   const period=question.toLowerCase().match(/\b(?:today|yesterday|(?:last|this) (?:week|month|year))\b/)?.[0];
   const range=timeline && period && require('./ask-posnic.service').dateRange(period.replace('this ','').replace(' ','_'),zone);
   const cadenceFilter=timeline && question.toLowerCase().match(/\b(?:daily|weekly|monthly)\b/)?.[0];
-  const topics=[...reportLabels].filter(([,label])=>question.toLowerCase().includes(label.toLowerCase()));
+  const topics=[...reportLabels].filter(([,label])=>question.toLowerCase().replace(/low-stock/g,'low stock').includes(label.toLowerCase()));
   const entries=[];
   let omitted=0;
   for(const [index,row] of rows.entries()){
@@ -254,9 +269,57 @@ function scheduleView(rows,question,context){
     rows:entries.slice(0,100).map(entry=>timeline?entry.values:entry),note};
 }
 
+function attentionSummary(rows,question,context,mode){
+  const zone=typeof context.timezone==='string' && moment.tz.zone(context.timezone)?context.timezone:'UTC';
+  const cadence=question.toLowerCase().match(/\b(?:daily|weekly|monthly)\b/)?.[0];
+  const topics=[...reportLabels].filter(([,label])=>question.toLowerCase().replace(/low-stock/g,'low stock').includes(label.toLowerCase()));
+  const matches=[];
+  for(const [index,row] of rows.entries()){
+    if(cadence && row.frequency!==cadence)continue;
+    if(topics.length && !topics.some(([key])=>key===row.report))continue;
+    const status=row.last_status;
+    const retry=['failed','interrupted'].includes(status) && row.enabled===true;
+    if(mode==='retry' && !retry)continue;
+    if(['suspended','needs_review','queued'].includes(mode) && status!==mode)continue;
+    let action,priority;
+    if(status==='needs_review'){
+      priority=0;
+      action='Check delivery with support before resending.';
+    }else if(status==='suspended'){
+      priority=1;
+      action='Check access and settings before resuming.';
+    }else if((mode==='pending' || mode==='queued') && ['queued','requested'].includes(status)){
+      priority=3;
+      action='Wait for the current request before trying again.';
+    }else if(retry){
+      priority=2;
+      const date=row.next_run_at;
+      action=row.run_phase==='delivering'?'Sending now':row.run_phase==='preparing'?'Preparing now':
+        date instanceof Date && Number.isFinite(+date)?'Retry due '+moment(date).tz(zone).format('YYYY-MM-DD HH:mm Z'):
+        'Check the retry time in Settings.';
+    }else continue;
+    const label=monitors.get(row.report)?.label || reportLabels.get(row.report) || 'Other report';
+    const frequency=FREQUENCIES.has(row.frequency)||row.frequency==='watch'?row.frequency:'unknown';
+    matches.push({priority,values:[label+' · '+frequency+' #'+(index+1),activityLabels.get(status),action]});
+  }
+  const title=({retry:'Pending retries',needs_review:'Unconfirmed deliveries',suspended:'Retries stopped',
+    queued:'Queued reports',pending:'Pending or unresolved reports'})[mode] || 'Reports needing attention';
+  const answer=matches.length?title+' at this outlet · '+matches.length+'.':
+    'No matching schedules for “'+title.toLowerCase()+'” at this outlet.';
+  return {answer:answer+' No schedules were changed.',...(matches.length?{presentation:{
+    version:1,layout:'visitHistory',paginate:true,title,columns:['Report','Latest issue','Next step'],
+    rows:matches.sort((a,b)=>a.priority-b.priority).slice(0,100).map(m=>m.values),
+    note:'Times in '+zone+'. Numbers identify schedules in this snapshot. '+(matches.length>100?'Showing the first 100. ':'')+
+      'Recovered failures stay in schedule history. Queued messages are still pending.'
+  }}:{})};
+}
+
 async function managementSummary(context,question=''){
   const rows=await list(context,true,{_id:0,report:1,frequency:1,enabled:1,last_status:1,
     next_run_at:1,run_phase:1,'activity.at':1,'activity.status':1,'activity.usage.duration_ms':1,'activity.usage.model_calls':1});
+  const mode=attentionQuery(question);
+  if(mode)return {intent:'schedule_management',...attentionSummary(rows,question,context,mode),
+    link:'#/settings/ai',schedule_owner:{branch_id:context.branchId,user_id:context.userId}};
   const enabled=rows.filter(row=>row.enabled===true).length;
   const paused=rows.filter(row=>row.enabled===false).length;
   const attention=rows.filter(row=>row.last_status==='needs_review').length;
