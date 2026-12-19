@@ -74,15 +74,60 @@ async function run() {
             await page.keyboard.type('cro',{delay:140});
             const entered = now();
             await page.waitForFunction(s => document.querySelector(s).value==='cro',{},search);
-            await visible(modern ? '[aria-label^="Croissant "]' : '.autocomplete-suggestion');
+            // A partial-query result can still be visible while Classic is
+            // replacing the list. Only the selected suggestion accepts Enter.
+            await visible(modern ? '[aria-label^="Croissant "]' : '.autocomplete-suggestion.autocomplete-selected');
             await key('Enter');
             await visible(row);
             const added = now();
             assert.match(await page.$eval(row, el => el.innerText),/Croissant/i);
             if (modern) await visible('#review:enabled');
             if (phase === 'warmup') await shot('cart');
+            if (!modern && mode === 'smoke' && phase === 'warmup') {
+                const failures = [];
+                for (const width of [992,1024,1152,1280,1299,1300,1366,1499,1500]) {
+                    await page.setViewport({width,height:768});
+                    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+                    const bounds = await page.evaluate(require('./checkout-bounds.cjs'));
+                    fs.writeFileSync(proof('-'+width+'-bounds.json'),JSON.stringify(bounds,null,2));
+                    for (const b of bounds) {
+                        if (b.clipped>1 || b.overflow>1) failures.push([width,b.id||b.selector,b.clipped,b.overflow]);
+                    }
+                    for (const selector of ['#sales_new_item_name','#sales_new_customer_name','#pay_total_hide',
+                        '#sales_new .change-pay-text','#sales_new_items_table .cart-qty']) {
+                        if (!bounds.some(b=>b.selector===selector && b.bottom<=768)) failures.push([width,selector]);
+                    }
+                    const actions = bounds.filter(b=>b.selector.endsWith('.sale-line-act'));
+                    if (actions.length!==2 || actions.some(b=>b.width<44 || b.height<44 || b.bottom>768)) {
+                        failures.push([width,'edit and delete targets']);
+                    }
+                    await shot('width-'+width);
+                }
+                await page.setViewport({width:Number(size),height:768});
+                assert.deepEqual(failures, [], 'Classic cart geometry '+JSON.stringify(failures));
+            }
             await key('F9');
             await visible(modern ? '#cash[open] #confirm' : '#infobar-settings-sidebar-tender-details.sidebarview #save_btn');
+            if (!modern) {
+                // The sidebar can be visible while still sliding into place.
+                await page.waitForFunction(() => {
+                    const panel = document.querySelector('#infobar-settings-sidebar-tender-details');
+                    const save = panel.querySelector('#save_btn');
+                    const rect = save.getBoundingClientRect();
+                    return !save.disabled && !panel.getAnimations().some(a=>a.playState==='running') &&
+                        save.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+                });
+                if (mode === 'smoke') {
+                    const tender = await page.evaluate(require('./checkout-bounds.cjs'),true);
+                    fs.writeFileSync(proof('-'+phase+'-tender.json'),JSON.stringify(tender,null,2));
+                    for (const selector of ['#Partial_amount','#payment_id .btn-payment-mode','#save_btn']) {
+                        assert.ok(tender.some(b=>b.selector===selector && b.bottom<=768),selector);
+                    }
+                    assert.ok(tender.some(b=>b.id.startsWith('denom-btn-')));
+                    assert.deepEqual(tender.filter(b=>b.overflow>1 || b.clipped>1 || b.verticalOverflow>1 ||
+                        b.top<0 || b.bottom>768),[]);
+                }
+            }
             if (phase === 'warmup') await shot('payment');
             const pay = now();
             const [response] = await Promise.all([

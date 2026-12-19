@@ -8131,3 +8131,56 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 #sale_keys .keytips-note { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:9px 12px; margin:10px 0; border-radius:6px; background:var(--theme-light-bg, #eef2fb); font-size:14px; }
 #keys_show_tips { flex:none; white-space:nowrap; }
 @media(max-width:480px){ #sale_keys .keytips-note { flex-wrap:wrap; } }
+
+/* Keep the line total, edit controls and tender in view on small desktop tills.
+   Use the existing tile grid and keep the quantity stepper at its natural width. */
+@media (min-width: 992px) and (max-width: 1499px) {
+    /* Give amounts and method names room inside the three tender panels. */
+    #infobar-settings-sidebar-tender-details #render_amount .col-lg-3 {
+        flex: 1 0 106px;
+        max-width: 50%;
+        margin-bottom: 0 !important; /* Override Bootstrap mb-2. Card padding separates rows. */
+    }
+    #infobar-settings-sidebar-tender-details .card-body:has(#render_amount),
+    #infobar-settings-sidebar-tender-details .card-body:has(#tendered_amount) {
+        padding-block: 8px;
+    }
+    #infobar-settings-sidebar-tender-details .offset-md-2:has(#Partial_amount) {
+        margin-inline: 0;
+        flex-basis: 100%;
+        max-width: 100%;
+    }
+    #infobar-settings-sidebar-tender-details #Partial_amount { min-width: 10ch; }
+    #infobar-settings-sidebar-tender-details #payment_id .col-lg-4:has(.btn-payment-mode) {
+        flex: 1 0 138px;
+        max-width: 100%;
+    }
+    #infobar-settings-sidebar-tender-details #payment_id .btn-payment-mode {
+        height: auto;
+        min-height: 44px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    #sales_new #sales_new_items_table :is(th,td) { padding-inline: 4px; }
+    #sales_new #sales_new_items_table td[id^="addSalesRemoveLineItem_"] { min-width: auto; }
+    #sales_new #sales_new_items_table td[id^="addSalesLineItemName_"] { overflow-wrap: anywhere; }
+    #sales_new #sales_new_items_table .sale-line-act { margin-inline: 0; }
+}
+@media (min-width: 992px) and (max-width: 1299px) {
+    #sales_new:has(#sales_new_items_table) #items_view_hide {
+        flex-basis: clamp(320px, 100% - 592px, 50%);
+    }
+    #sales_new #instance-view:has(#sales_new_items_table) {
+        flex: 1 1 0;
+        max-width: none;
+        min-width: 0;
+    }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sales-search-toolbar { flex-wrap: wrap; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sales-search-toolbar #sales_new_item_name { flex: 1 1 100%; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sales-search-toolbar .sales-customer-entry { flex: 1 1 165px; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide #defaultTabJustified .nav-item { flex: 1 1 50%; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide #defaultTabJustified .nav-link { padding: 9px 4px; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sale-tile-grid {
+        grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+    }
+}
