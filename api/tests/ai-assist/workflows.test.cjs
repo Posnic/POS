@@ -14922,6 +14922,126 @@ test('daily refunds use return dates, separate partial events and reject inconsi
   assert.equal(mixed.presentation,undefined);
   if(process.env.ASSIST_REFUND_DAILY)fs.writeFileSync(process.env.ASSIST_REFUND_DAILY,JSON.stringify({question,source,result,empty,held,mixed},null,2));
 });
+test('parallel outlet checkouts and partial refunds keep independent ledgers and current cashier permissions',async t=>{
+  const company=new ObjectId();
+  const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+  const stores=[];
+  for(const [index,tenant] of [license,license,company].entries()){
+    const outlet=new ObjectId(),customer=new ObjectId(),user=new ObjectId(),register=new ObjectId();
+    const local={license:tenant,branch_id:outlet};
+    const price=[13,29,41][index],opening=20+index,qty=3+index;
+    const sku=await item('JASMINE',{...local,selling_price:price,tax:0,tax_type:'inclusive',available_quantity:opening});
+    await db.collection('customers').insertOne({...local,_id:customer,name:'Walk-in'});
+    await db.collection('branches').insertOne({_id:outlet,license:tenant,branch_name:'Counter '+index,
+      currency:'INR',default_customer:customer,roundOff:false,cash_register_enable:true,register:[{register_id:register}]});
+    await db.collection('users').insertOne({_id:user,license:tenant,role:'cashier',usertype:'cashier',
+      username:'test-cashier-'+index,isActive:true,status:'active',branch_access:[{branch_id:outlet}],
+      access:{item:{read:true},sales:{read:true,write:true},dashboard:{financials:true},pos:{refund:true}}});
+    const till=(await db.collection('cashregister').insertOne({...local,register_id:register,register_status:'Opened',
+      register_opendate:new Date(),current_user_id:user,lock_device_id:device,register_sales:[],opening_float:100})).insertedId;
+    await db.collection('ask_posnic_preferences').updateOne({license:String(tenant)},
+      {$set:{allowed_actions:['sale_draft','sale_checkout','sale_refund']}},{upsert:true});
+    t.after(async()=>{
+      for(const [name,id] of [['customers',customer],['users',user],['branches',outlet]])
+        await db.collection(name).deleteOne({_id:id});
+    });
+    const auth={outlet,bearer:jwt.sign({id:String(user)},secret,{expiresIn:'1h'})};
+    const send=(route,body={},status=200)=>post(route,body,{...auth,status});
+    const permit=(key,value)=>db.collection('users').updateOne({_id:user},{$set:{['access.'+key]:value}});
+    const read=async()=>{
+      const records={};
+      for(const name of ['sales','items','cashregister','stocklogs','transaction'])
+        records[name]=await db.collection(name).find(local).sort({_id:1}).toArray();
+      records.audit=await db.collection('audit_log').find({entity:'sale',actor_user_id:user}).sort({_id:1}).toArray();
+      return records;
+    };
+    stores.push({user,sku,till,send,read,permit,price,opening,qty,index});
+  }
+  const all=fn=>Promise.all(stores.map(fn));
+  const capture=()=>all(s=>s.read());
+  const proof=[];
+  async function verify(stage){
+    const states=await capture();
+    assert.equal(await db.collection('sales').countDocuments(),stage==='opening'?0:stores.length);
+    assert.equal(await db.collection('stocklogs').countDocuments(),stage==='opening'?0:stage==='paid'?3:6);
+    for(const {index,price,opening,qty,sku,till,user} of stores){
+      const {sales,items,cashregister,stocklogs,audit}=states[index];
+      const sold=stage==='opening' ? 0 : qty, returned=stage==='partial refund' ? 1 : 0;
+      const movements=sold ? [[opening,opening-qty]] : [];
+      if(returned)movements.push([opening-qty,opening-qty+1]);
+      assert.deepEqual(items.map(x=>[x._id,x.available_quantity]),[[sku,opening-sold+returned]]);
+      assert.deepEqual(stocklogs.map(x=>[x.opening_balance,x.closing_balance]),movements);
+      assert.deepEqual(cashregister.map(x=>x._id),[till]);
+      assert.deepEqual(cashregister[0].register_sales.map(x=>x.register_amount),sold?[(sold-returned)*price]:[]);
+      assert.deepEqual(audit.map(x=>x.amount),returned?[qty*price,price]:sold?[qty*price]:[]);
+      assert.equal(sales.length,sold?1:0);
+      if(sold){
+        const bill=sales[0];
+        assert.equal(String(bill.created_by_id),String(user));
+        assert.equal(bill.sales_total,qty*price);
+        assert.equal(bill.items_return_total||0,returned*price);
+        assert.equal(bill.items_total,(qty-returned)*price);
+        assert.equal(String(bill._id),String(stores[index].sale.sales_id));
+        assert.equal(bill.payment_status,'Paid');
+        assert.equal(bill.payment_pending,0);
+        assert.deepEqual(bill.items.map(x=>[String(x.item_id),x.item_quantity]),[[String(sku),qty-returned]]);
+        assert.deepEqual((bill.return_refund_transactions||[]).map(x=>[String(x.cashregister_id),x.amount]),
+          returned?[[String(till),price]]:[]);
+      }
+      proof.push({stage,company:index===2?'B':'A',outlet:index,price,opening,qty,
+        bills:sales.length,amount:sales[0]?.sales_total,remaining:items[0].available_quantity,
+        till:cashregister[0].register_sales.map(x=>x.register_amount),audit:audit.map(x=>x.amount),
+        stock:stocklogs.map(x=>[x.opening_balance,x.closing_balance])});
+    }
+    return states;
+  }
+  async function reconcileReports(stage,returned){
+    await all(async s=>{
+      const answer=await s.send('ask',{question:'Show total sales today'});
+      assert.equal(answer.intent,'sales',answer.answer);
+      const amount=answer.metrics[0].value;
+      assert.equal(amount,'INR '+((s.qty-returned)*s.price).toFixed(2),answer.answer);
+      assert.ok(answer.answer.includes(amount),answer.answer);
+      const latest=await s.send('ask',{question:'Latest sale details'});
+      assert.equal(latest.receipt_context,String(s.sale.sales_id));
+      const row=proof.find(r=>r.stage===stage && r.outlet===s.index);
+      row.report=amount;
+      row.receiptMatches=true;
+    });
+  }
+  const before=await verify('opening');
+  await all(async s=>{
+    const draft=await s.send('ask',{question:'Sell '+s.qty+' JASMINE for cash'});
+    assert.ok(draft.cash_review,draft.answer);
+    s.checkout='cash-sales/'+draft.cash_review+'/confirm';
+  });
+  async function deny(key,action,state){
+    await all(s=>s.permit(key,false));
+    await all(s=>action(s,403));
+    assert.deepEqual(await capture(),state);
+    await all(s=>s.permit(key,true));
+  }
+  await deny('sales.write',(s,status)=>s.send(s.checkout,{},status),before);
+  await all(async s=>{ s.sale=await s.send(s.checkout); });
+  const paid=await verify('paid');
+  await reconcileReports('paid',0);
+  await all(async s=>{
+    assert.equal((await s.send(s.checkout)).sales_id,s.sale.sales_id);
+    const path='receipts/'+s.sale.sales_id;
+    const preview=await s.send(path+'/refund-preview',{expected_return_count:0,selection:[{key:String(s.sku),quantity:1}]});
+    assert.equal(preview.return_amount,s.price);
+    s.refund=status=>s.send(path+'/refund-confirm',{review_id:preview.review_id,return_register_id:String(s.till)},status);
+  });
+  assert.deepEqual(await capture(),paid);
+  await deny('pos.refund',(s,status)=>s.refund(status),paid);
+  await all(s=>s.refund());
+  const final=await verify('partial refund');
+  await reconcileReports('partial refund',1);
+  await all(async s=>assert.equal((await s.refund()).duplicate,true));
+  assert.deepEqual(await capture(),final);
+  if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof,null,2));
+});
+
 test('cashier checkout and refund recheck current permissions before posting and on retry',async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
