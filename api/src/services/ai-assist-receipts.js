@@ -33,6 +33,7 @@ function wholeReceipt(question) {
 
 const receiptRequest = require('./ai-assist-receipt-request');
 function reference(question) {
+  if (require('./ai-assist-receipt-language').operation(question) === 'editor') return {field:'editor'};
   const operation = receiptRequest.parse(question);
   if (operation) return operation;
   if (returnSelection.localizedWholeReturn(question)) return {field:'return',selectAll:true};

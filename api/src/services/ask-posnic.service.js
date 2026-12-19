@@ -39,7 +39,7 @@ function normalizeCalendarPhrases(question) {
 // Resolve explicit relative calendar phrases before falling back to a shop
 // default. Bare "kal" can refer to either yesterday or tomorrow.
 const ambiguousDay = /(?<![\p{L}\p{M}])(?:kal|कल)(?![\p{L}\p{M}])/u;
-const pastDay = /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue)(?![\p{L}\p{M}])/u;
+const pastDay = /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue|(?:kitna|kitni|kitne) (?:raha|rahi|rahe)|(?:कितना|कितनी|कितने) (?:रहा|रही|रहे))(?![\p{L}\p{M}])/u;
 const translatedDay = /(?<![\p{L}\p{M}\p{N}_-])(?:ayer|gestern|hier|ontem|hoy|heute|aujourd['’]hui|hoje)(?![\p{L}\p{M}\p{N}_-])/gu;
 
 function localPeriod(question, standalone = false, units = new Set()) {
@@ -176,6 +176,7 @@ const receiptMethod = '(?:cash|upi|(?:(?:credit|debit)[ -])?card)';
 const qualifiedReceipt = new RegExp('\\b' + receiptMethod + '[ -](?:only[ -])?(?=(?:sales?|transactions?|receipts?|bills?)\\b)' +
     '|\\b(sales?|transactions?|receipts?|bills?)\\s+(?:paid\\s+)?(?:by|in|via|with|using)\\s+' + receiptMethod + '(?: only)?\\b','i');
 function recentRequest(question) {
+  if (require('./ai-assist-receipt-language').operation(question) === 'view') return {count:'1',single:true};
   // The short possessive asks for a figure. Keep explicit lists and reports.
   if (/^(?:today|yesterday)['’]s\s+sales[?!.]*$/i.test(question.trim())) return null;
   const plain = question.replace(qualifiedReceipt,(_,noun)=>noun||'');
@@ -505,6 +506,10 @@ function intentFrom(question) {
     !/\b(?:by|top|profit|tax|customer|item|product|category|payment|compare)\b/.test(text)
   )
     return 'recorded_total';
+  if (/^(?:(?:what(?: is|['’]s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)(?: (?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))? (?:from|across|including) all (?:payment methods|payment types|tenders)(?: combined)?[?!.]*$/.test(text))
+    return 'recorded_total';
+  if (/^(?:தற்போது )?(?:ரீ-?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட குறைவாக உள்ள பொருட்களை (?:பட்டியலிடுங்க|பட்டியலிடவும்|காட்டு)[?!.]*$/u.test(text))
+    return 'low_stock';
   // Only an unfiltered aggregate can skip the planner. Named employees,
   // tender filters, comparisons and product qualifiers need their own reports.
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:add\s+up|sum(?:\s+up)?|total\s+up)\s+(?:all\s+)?(?:(?:our|the)\s+)?(?:sales|receipts|takings|revenue)(?:\s+(?:for\s+)?(?:today|yesterday|(?:the\s+)?(?:this|last|previous)\s+(?:week|month|year)))?[?.!]*$/.test(text))

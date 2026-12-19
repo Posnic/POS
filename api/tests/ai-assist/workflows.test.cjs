@@ -8551,8 +8551,37 @@ test('whole merchandise money-back requests preview only eligible units and pres
     'Get full cash back for one product on my last invoice','Withdraw cash back for all items from the latest sale']){
     assert.ok(!reference(question)?.selectAll,question);
   }
+  for(const question of [
+    'Process a complete refund on the most recent bill except Tea',
+    'Prépare le remboursement complet de tous les produits du dernier reçu sauf le lait',
+    'Estorno parcial do último recibo', 'Bitte keine Rückbuchung für alle Artikel des letzten Verkaufs',
+    'सभी आइटम वापस मत करो', 'Prepare a full refund on the latest invoice for the supplier',
+    'Do a full return on this receipt', 'Prepare a full refund of the latest sale if it was cash',
+    'Prepare a full return of the last bill from yesterday', 'Prepara la devolución completa del último recibo solo de té'
+  ]) assert.ok(!reference(question)?.selectAll,question);
+  for (const [intent,questions] of [
+    ['recent_sales',['Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
+      'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
+      'Sabse recent bill dikha do']],
+    ['sale_editor',['Öffne den letzten Kassenbon um den Fehler zu korrigieren',
+      'Abra o último recibo para corrigir o erro','पिछली रसीद को सुधारने के लिए खोलें']]
+  ]) for (const question of questions) {
+    const result=await ask(question);
+    assert.equal(result.intent,intent,question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id),question);
+    assert.equal(result.refund_request,undefined);
+  }
   const records=[];
   for(const [question,index] of [
+    ['Process a complete refund for all products listed on the last bill',1],
+    ['Do a full return on the previous invoice',1],
+    ['Gestiona la devolución total de todos los productos del último recibo emitido',1],
+    ['Prépare le remboursement intégral pour tous les articles du dernier reçu',1],
+    ['Erstelle eine vollständige Rückerstattung für alle Artikel des letzten Kassenbons',1],
+    ['Prepare o reembolso completo de todos os produtos do último recibo',1],
+    ['Sabhi items last bill ki full wapas karne ke liye tayyar karo',1],
+    ['पिछली रसीद पर सभी आइटम के लिए पूर्ण रिफंड करो',1],
+    ['கடைசி பில்லில் உள்ள அனைத்து பொருட்களுக்கும் முழு ரீஃபண்ட் தயார் செய்யவும்',1],
     ['Give me full cash back for all items on my latest receipt',0],
     ['¿Podrías gestionar la devolución íntegra por la transacción más reciente?',1],
     ['Procesa el reembolso completo de la última factura',1],
@@ -48160,6 +48189,9 @@ if(process.env.ASSIST_CONTACT_TRIAL)test('sealed customer trial verifies same-na
 });
 
 test('cashier clarification retains tender and period and verifies the selected account',async()=>{
+  // This fixture uses yesterday in Kolkata and a two-decimal rupee bill.
+  // Previous workflows exercise other outlet time zones and currency scales.
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
   const staff=['sam@north.example','sam@south.example','sam@other.example'].map((username,i)=>({
@@ -48182,7 +48214,7 @@ test('cashier clarification retains tender and period and verifies the selected 
   if(process.env.ASSIST_STAFF_WORDS)fs.writeFileSync(process.env.ASSIST_STAFF_WORDS,JSON.stringify(rows,null,2));
   for(const r of rows){
     assert.equal(r.id,String(staff[1]._id),r.answer);
-    assert.match(r.reply,/cash-only receipts.*42\.00 across 1 bill/i);
+    assert.match(r.reply,/cash-only receipts.*INR 42\.00 across 1 bill/i);
   }
   const first=await ask(question);
   await users.updateOne({_id:staff[1]._id},{$set:{username:'reassigned'}});
@@ -48742,4 +48774,21 @@ test('barcode coverage is discovered as read-only and never assigns identifiers'
   await db.collection('users').updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier','access.item.read':false}});
   assert.equal(await catalog(),undefined);
   await post('ask',{question},{status:403});
+});
+
+test('combined sales across tenders remain distinct from a payment breakdown',async()=>{
+  const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
+  assert.equal(activityPeriod('Kal ka turnover kitna raha?',null),'yesterday');
+  assert.equal(activityPeriod('कल की बिक्री कितनी रही?',null),'yesterday');
+  assert.equal(activityPeriod('Kal kitna rahega?',null),undefined);
+  assert.equal(activityPeriod('कल की बिक्री?',null),undefined);
+  for(const q of ['Show total sales by payment method','Compare payment methods today',
+    'Give me the payment mix','Show the total sales today across all payment methods except cash'])
+    assert.notEqual(intentFrom(q),'recorded_total',q);
+  for(const q of ['Show our overall revenue for today including all tenders',
+    'What is the total sales amount today across all payment methods?']) {
+    const result=await ask(q);
+    assert.equal(result.intent,'recorded_total',q+' '+result.answer);
+    assert.equal(result.period,'today');
+  }
 });
