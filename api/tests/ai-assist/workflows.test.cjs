@@ -24768,13 +24768,53 @@ test('basket substitution preserves original recommendation order and verifies c
   await setMode('ask');
 });
 
-if(process.env.ASSIST_REPLACEMENT_DIR)for(const width of [320,390,768,1440])
-test('basket substitution widget carries an alternative to payment at '+width,async t=>{
-  const dir=process.env.ASSIST_REPLACEMENT_DIR;
+async function competingBasket(){
+  const base=await replacementBasket();
+  const family={variant_parent_name:'Fizz'};
+  const plum=await item('PLUM',{...family,name:'Plum Fizz',available_quantity:0,selling_price:24});
+  await item('KEG',{...family,name:'Keg Fizz',unit:'litre',available_quantity:20,selling_price:25});
+  return {...base,plum,prompt:'Check availability for 2 Pear Fizz and 5 Plum Fizz and 1 Bread'};
+}
+
+test('basket plan preserves available lines, rechecks live quantities and rejects conflicting replacements',async()=>{
+  const {b,c,prompt,balances}=await competingBasket();
+  const result=await ask(prompt);
+  assert.deepEqual(result.replacements.options.map(o=>[o.from,o.to,!!o.recommended]),[
+    ['Pear Fizz','Apple Fizz',false],['Pear Fizz','Lime Fizz',true],['Plum Fizz','Apple Fizz',true]]);
+  await db.collection('items').updateOne({_id:b},{$set:{available_quantity:3}});
+  const check=await post('ask',{question:'Try all suggested alternatives',conversation_id:result.conversation_id});
+  assert.deepEqual(check.presentation.rows,[['Lime Fizz',2,4,'Available'],['Apple Fizz',5,3,'Short by 2'],['Bread',1,10,'Available']]);
+  await db.collection('items').updateOne({_id:b},{$set:{available_quantity:6}});
+  await db.collection('items').updateOne({_id:c},{$set:{available_quantity:0}});
+  const conflict=await ask(prompt);
+  assert.deepEqual(conflict.replacements.options.map(o=>o.id),[String(b),String(b)]);
+  assert.ok(!conflict.replacements.options.some(o=>o.recommended));
+  const clarify=await post('ask',{question:'Check all replacements',conversation_id:conflict.conversation_id});
+  assert.match(clarify.answer,/enough replacement stock/);
+  assert.deepEqual(await balances(),[1,6,0,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('basket plan combines shared replacement stock exactly and rechecks after a change',async()=>{
+  const {b,c,prompt}=await competingBasket();
+  await db.collection('items').updateOne({_id:b},{$set:{available_quantity:7}});
+  await db.collection('items').updateOne({_id:c},{$set:{available_quantity:0}});
+  const result=await ask(prompt);
+  assert.deepEqual(result.replacements.options.filter(o=>o.recommended).map(o=>o.id),[String(b),String(b)]);
+  await db.collection('items').updateOne({_id:b},{$set:{available_quantity:6}});
+  const check=await post('ask',{question:'Check both replacements',conversation_id:result.conversation_id});
+  assert.deepEqual(check.presentation.rows,[['Apple Fizz',7,6,'Short by 1'],['Bread',1,10,'Available']]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+for(const [plan,output] of [[false,process.env.ASSIST_REPLACEMENT_DIR],[true,process.env.ASSIST_PLAN_DIR]])
+if(output)for(const width of [320,390,768,1440])
+test('basket substitution widget carries '+(plan?'a complete plan':'an alternative')+' to payment at '+width,async t=>{
+  const dir=output;
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
-  const {a,b,c,d,balances,prompt}=await replacementBasket();
+  const {a,b,c,d,balances,prompt}=await (plan?competingBasket():replacementBasket());
   const before=await balances();
   const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,prompt,false,width<500?680:890);
   page.setDefaultTimeout(6000);
@@ -24783,9 +24823,9 @@ test('basket substitution widget carries an alternative to payment at '+width,as
     assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
     await panel.screenshot({path:path.join(dir,width+'-'+name+'.png')});
   };
-  const options='.assist-replacements button';
+  const options=plan?'.assist-basket-plan':'.assist-replacements button';
   await page.waitForSelector(options,{visible:true});
-  assert.equal((await page.$$(options)).length,2);
+  assert.equal((await page.$$(options)).length,plan?1:2);
   await page.waitForFunction(selector=>{
     const bounds=document.querySelector('.assist-feed').getBoundingClientRect();
     return Array.from(document.querySelectorAll(selector)).every(el=>{
@@ -24794,15 +24834,15 @@ test('basket substitution widget carries an alternative to payment at '+width,as
     });
   },{},options);
   await capture('options');
-  await page.click(options+':last-child');
+  await page.click(plan?options:options+':last-child');
   await waitText('.assist-feed','The requested quantities are in stock');
   await capture('availability');
   await page.waitForSelector('#ai-assist-chat textarea:enabled');
   await page.type('#ai-assist-chat textarea','Sell them for cash');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.assist-cash-tender input',{visible:true});
-  await page.type('.assist-cash-tender input','100');
-  await waitText('.assist-cash-tender','28.00');
+  await page.type('.assist-cash-tender input',plan?'200':'100');
+  await waitText('.assist-cash-tender',plan?'13.00':'28.00');
   await capture('payment');
   const reviewId=await page.$eval('.assist-sale-review',el=>window.jQuery(el).data('review'));
   assert.deepEqual(await balances(),before);
@@ -24817,8 +24857,9 @@ test('basket substitution widget carries an alternative to payment at '+width,as
   assert.equal(calls.length,4);
   assert.ok(calls.every(e=>e.status===200));
   const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
-  const total=2*30+12;
-  const replay=await post('cash-sales/'+reviewId+'/confirm',{revision:0,cash_received:'100'});
+  const total=2*30+12+(plan?5*23:0);
+  const tender=plan?200:100;
+  const replay=await post('cash-sales/'+reviewId+'/confirm',{revision:0,cash_received:String(tender)});
   assert.equal(replay.sales_id,String(bills[0]._id));
   assert.equal(replay.sale_number,bills[0].sales_id);
   assert.equal(replay.duplicate,true);
@@ -24829,11 +24870,11 @@ test('basket substitution widget carries an alternative to payment at '+width,as
   const recorded=await db.collection('sales').findOne({_id:bills[0]._id},
     {projection:{_id:0,payment_mode:1,payment_status:1,sales_total:1,cash_received:1,change_due:1}});
   assert.equal(recorded.payment_mode,'Cash');
-  assert.deepEqual(bills.map(b=>[b.sales_total,b.payment_status,b.cash_received,b.change_due]),[[total,'Paid',100,100-total]]);
+  assert.deepEqual(bills.map(b=>[b.sales_total,b.payment_status,b.cash_received,b.change_due]),[[total,'Paid',tender,tender-total]]);
   const after=await balances();
-  assert.deepEqual(after,[1,6,2,9]);
+  assert.deepEqual(after,[1,plan?1:6,2,9]);
   const movements=await db.collection('stocklogs').find({view_item_id:{$in:[a,b,c,d]}},{projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray();
-  assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[[String(c),4,2],[String(d),10,9]].sort());
+  assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[[String(c),4,2],[String(d),10,9],...(plan?[[String(b),6,1]]:[])].sort());
   fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,recorded,review,replay:replay.sales_id,products:{pear:a,apple:b,lime:c,bread:d}}));
 });
 

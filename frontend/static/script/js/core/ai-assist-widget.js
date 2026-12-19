@@ -10383,20 +10383,30 @@ $(function () {
                 const host=$('<div class="assist-basket-choices assist-replacements" role="group" aria-label="Check a replacement" data-t-aria-label="lang_check_a_replacement">').insertAfter(feed.children('.assist-answer').last());
                 $('<strong>').text(i18n.t('lang_check_a_replacement', 'Check a replacement')).appendTo(host);
                 const {basket,options}=r.replacements;
+                const recheck=(event,choices,question)=>{
+                    if(sending || editing || revision!==turn || !host[0].isConnected || conversation!==r.conversation_id ||
+                        r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                    const swaps=new Map(choices.map(o=>[o.original,o.id]));
+                    const lines=basket.map(row=>row.qty+' x @item:'+(swaps.get(row.id)||row.id)).join('\n');
+                    send(question,null,[],null,question,null,!event.originalEvent?.detail,null,route,
+                        {basketSelection:{enquiry:'availability',lines}});
+                };
+                const plan=options.filter(o=>o.recommended);
+                if(plan.length>1){
+                    const button=$('<button type="button" class="assist-inline-action assist-picker-item assist-basket-plan">').appendTo(host);
+                    const title=i18n.t('lang_check_all_replacements','Check all replacements');
+                    $('<strong>').text(title).appendTo(button);
+                    const changes=plan.map(o=>o.qty+' × '+o.from+' → '+o.to);
+                    for(const change of changes)$('<small>').text(change).appendTo(button);
+                    button.on('click',event=>recheck(event,plan,title+' · '+changes.join(', ')));
+                }
                 for(const [i,option] of options.entries()){
                     const label=option.qty+' × '+option.to;
                     const button=$('<button type="button" class="assist-inline-action assist-picker-item">').appendTo(host);
                     $('<strong>').text((i+1)+'. '+label).appendTo(button);
                     const price=r.presentations?.[1]?.rows?.[i]?.[3];
                     $('<small>').text(['Instead of '+option.from,price && price+' each'].filter(Boolean).join(' · ')).appendTo(button);
-                    button.on('click',event=>{
-                        if(sending || editing || revision!==turn || !host[0].isConnected || conversation!==r.conversation_id ||
-                            r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
-                        const lines=basket.map(row=>row.qty+' x @item:'+(row.id===option.original?option.id:row.id)).join('\n');
-                        const question='Check '+label+' instead of '+option.from;
-                        send(question,null,[],null,question,null,!event.originalEvent?.detail,null,route,
-                            {basketSelection:{enquiry:'availability',lines}});
-                    });
+                    button.on('click',event=>recheck(event,[option],'Check '+label+' instead of '+option.from));
                 }
             }else if(r.intent==='catalog_setup' && (r.catalog_kind==='bundle' ||
                 (r.catalog_kind==='branch_share' && r.branches?.length))){

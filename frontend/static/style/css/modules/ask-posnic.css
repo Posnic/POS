@@ -557,6 +557,7 @@
 .assist-return-cart { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:12px; margin-block:12px; border:1px solid var(--bs-border-color,#cbd5e1); border-radius:12px; }
 .assist-return-cart :is(strong,small) { display:block; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 #ai-assist-chat .assist-return-cart button.assist-inline-action { min-height:44px; font-weight:600; }
+#ai-assist-chat .assist-replacements button.assist-picker-item.assist-basket-plan{display:grid;grid-template-columns:minmax(0,1fr);border-color:currentColor;background:color-mix(in srgb,currentColor 6%,transparent)}
 #ai-assist-chat .assist-replacements{display:grid;gap:8px;margin:10px 0;max-height:240px;overflow:auto;padding:4px}
 #ai-assist-chat .assist-replacements button.assist-picker-item{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;text-align:start;padding:10px 12px;min-height:44px;overflow-wrap:anywhere;white-space:normal}
 .assist-record-actions,.assist-cash-choices{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}

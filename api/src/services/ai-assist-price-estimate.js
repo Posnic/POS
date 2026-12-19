@@ -18,13 +18,66 @@ function basket(question) {
   return query;
 }
 
-async function stockAlternatives(model, items, explicitlyRequested, today) {
+// Find distinct SKUs for the entire shortage. An earlier choice may have
+// to move to its next best match so a more constrained line can be filled.
+function planReplacements(groups) {
+  const owners=new Map();
+  function assign(group,seen) {
+    for (const option of group) {
+      if (seen.has(option.id)) continue;
+      seen.add(option.id);
+      const owner=owners.get(option.id);
+      if (!owner || assign(owner,seen)) {
+        owners.set(option.id,group);
+        return true;
+      }
+    }
+    return false;
+  }
+  groups.sort((a,b)=>a.length-b.length);
+  if (groups.length<2 || !groups[0].length) return;
+  const choices=new Map();
+  if (groups.every(group=>assign(group,new Set()))) {
+    for (const [id,group] of owners) choices.set(group,group.find(option=>option.id===id));
+  } else {
+    // Shared variants can cover several lines only up to the combined stock
+    // and POS quantity limit. Bound the search even for dense catalogues.
+    const used=new Map();
+    let budget=5000;
+    function allocate(index) {
+      if (index===groups.length) return true;
+      const group=groups[index];
+      for (const option of group) {
+        if (--budget<0) return false;
+        const previous=used.get(option.id)||0;
+        const next=previous+Math.round(option.qty*1000);
+        if (next/1000>Math.min(100000,option.stock)) continue;
+        used.set(option.id,next);
+        if (allocate(index+1)) {
+          choices.set(group,option);
+          return true;
+        }
+        used.set(option.id,previous);
+      }
+      return false;
+    }
+    if (!allocate(0)) return;
+  }
+  for (const [group,choice] of choices) {
+    choice.recommended=true;
+    if (group.indexOf(choice)>=3) group[2]=choice;
+  }
+}
+
+async function stockAlternatives(model, items, explicitlyRequested, today, shortages) {
   const {sellableCatalog,catalogMatches}=require('./ask-posnic-catalog');
   const catalog=await model.getCollection('items');
-  const rows=[];
+  const groups=[],required=[];
   for (const {item,qty} of items) {
     const available=catalogNumber(item.available_quantity);
-    if (!explicitlyRequested && !expiryIssue(item.items_expiry_date,today) && (String(item.track_inventory)!=='true' || !Number.isFinite(available) || available>=qty)) continue;
+    const needed=expiryIssue(item.items_expiry_date,today) ||
+      (String(item.track_inventory)==='true' && Number.isFinite(available) && available<qty);
+    if (!explicitlyRequested && !needed) continue;
     const family=item.variant_group_id ? {variant_group_id:item.variant_group_id} :
       item.variant_parent_name ? {variant_parent_name:item.variant_parent_name} : null;
     if (!family) continue;
@@ -40,12 +93,21 @@ async function stockAlternatives(model, items, explicitlyRequested, today) {
       {$set:{priceDifference:{$abs:{$subtract:['$price',catalogNumber(item.selling_price)||0]}}}},
       {$sort:{priceDifference:1,name:1,_id:1}}
     ]);
-    for (const choice of await catalogMatches(cursor,3,'pos',model.timeZone,
-      candidate=>drafts.eligibleAlternative(candidate,qty,today)))
-      rows.push({original:String(item._id),id:String(choice._id),from:item.name,to:choice.name,
+    const group=[];
+    groups.push(group);
+    if (needed) required.push(group);
+    const unit=String(item.unit||'').trim().toLowerCase();
+    const aliases=drafts.sellingUnit(unit);
+    for (const choice of await catalogMatches(cursor,needed ? Math.max(3,shortages) : 3,'pos',model.timeZone,
+      candidate=>{
+        const other=String(candidate.unit||'').trim().toLowerCase();
+        return (other===unit || aliases?.includes(other)) && drafts.eligibleAlternative(candidate,qty,today);
+      }))
+      group.push({original:String(item._id),id:String(choice._id),from:item.name,to:choice.name,
         stock:choice.stock,price:choice.price,qty});
   }
-  return rows;
+  if (required.length===shortages) planReplacements(required);
+  return groups.flatMap(group=>group.slice(0,3));
 }
 
 // Resolve a count without assuming a minimum selling quantity. Preserve
@@ -93,6 +155,14 @@ async function replacement(req,match) {
   const rows=prior?.basket_context;
   if (prior?.intent!=='item_availability' || prior.scope?.branch_id!==String(req.tenantContext.branchId) ||
       !Array.isArray(rows) || !rows.some(row=>row.alternatives?.length)) return null;
+  if (match==='all') {
+    const planned=rows.filter(row=>row.recommended);
+    const ids=rows.map(row=>row.recommended || row.id);
+    if (planned.length<2 ||
+        planned.some(row=>!row.alternatives?.includes(row.recommended)))
+      return {kind:'availability',clarify:'I could not match enough replacement stock for every shortage. Choose one alternative by number.'};
+    return {kind:'availability',lines:rows.map((row,i)=>row.qty+' x @item:'+ids[i]).join('\n')};
+  }
   const options=rows.flatMap(row=>(row.alternatives || []).map(id=>({row,id})));
   const index=({first:1,second:2,third:3,last:options.length})[match[1]] ||
     Number(match[2]) || (options.length===1 ? 1 : 0);
@@ -116,6 +186,8 @@ function basketSubject(text) {
 async function followUp(req,text,subject) {
   if (!req.body.conversation_id || req.body.cart_review) return null;
   const input=text.toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/\s+/g,' ');
+  if (/^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(input))
+    return replacement(req,'all');
   const swap=/^(?:use|take|try|choose|check|pick|go with) (?:the )?(?:(first|second|third|last) )?(?:alternative|substitute|replacement)(?: (?:number |#)?([1-9]\d?))?(?: instead)?$/.exec(input);
   if (swap && !(swap[1] && swap[2])) return replacement(req,swap);
   const sale=/^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
@@ -270,14 +342,16 @@ async function fromChat(req,question,prefs,selected) {
           : 'The requested quantities are in stock.';
       response={intent:'item_availability',answer,summary:answer,scope:{outlet:branch.branch_name,branch_id:String(branch._id)},
         presentation:{version:1,title:'Stock availability',layout:'basketCheck',columns:['Item','Requested','On hand','Availability'],rows}};
-      const options=await stockAlternatives(model,items,wantsAlternatives,today);
+      const options=await stockAlternatives(model,items,wantsAlternatives,today,unknown ? 0 : held+short);
       if (options.length) {
         for(const row of context){
           const alternatives=options.filter(option=>option.original===row.id).map(option=>option.id);
           if(alternatives.length)row.alternatives=alternatives;
+          const planned=options.find(o=>o.original===row.id && o.recommended);
+          if(planned)row.recommended=planned.id;
         }
         replacements={basket:context.map(({id,qty})=>({id,qty})),
-          options:options.map(({original,id,from,to,qty})=>({original,id,from,to,qty}))};
+          options:options.map(({original,id,from,to,qty,recommended})=>({original,id,from,to,qty,recommended}))};
         response.presentations=[response.presentation,{version:1,title:'In-stock alternatives',layout:'basketCheck',
           columns:['Requested item','Alternative','On hand','Unit price'],rows:options.map(({from,to,stock,price})=>
             [from,to,stock,require('../utils/currency').format(price,branch)]),note:'Catalog prices exclude any checkout adjustments. Each option covers one requested line. Stock is shared across lines and is not reserved.'}];
