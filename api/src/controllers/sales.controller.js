@@ -31,7 +31,7 @@ async function shopTransportOf(req) {
 const ItemService = require('../services/item.service');
 const LoyaltyService = require('../services/loyalty.service');
 const loyaltyService = new LoyaltyService();
-const { beginCouponCheckout } = require('../services/coupon-checkout');
+const { beginCouponCheckout, reserveCoupon } = require('../services/coupon-checkout');
 const CouponService = require('../services/coupon.service');
 const couponService = new CouponService();
 const CreditService = require('../services/credit.service');
@@ -628,36 +628,6 @@ class SalesController extends BaseController {
   }
 
   /*
-   * Record a coupon redemption once the sale is committed - separate from
-   * loyalty because a coupon needs no customer (walk-in sales can use one). The
-   * discount was already applied to the bill in processSale; this just books the
-   * usage. Idempotent per sale and wrapped so it can never fail a sale.
-   */
-  async applyCoupon(req, saleData) {
-    try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
-      if (!sale || sale.status === SALE_STATUS.CANCELLED) return;
-      const code = (sale.coupon_code || '').toString().trim();
-      const discount = Number(sale.coupon_discount_value) || 0;
-      if (!code || !(discount > 0)) return;
-      await couponService.apply(code, {
-        saleId: sale._id || saleId,
-        customerId: sale.customer_id || null,
-        customerName: sale.customer_name || '',
-        billTotal: Number(sale.sales_total || sale.total || 0),
-        discount,
-        reference: sale.sales_id || '',
-        ctx: this.buildLoyaltyCtx(req),
-      });
-    } catch (e) {
-      console.error('[coupon] apply skipped:', e && e.message);
-    }
-  }
-
-  /*
    * Mint a cashback coupon for a completed sale - a discount the customer can
    * spend on their next visit. Idempotent per sale, and wrapped so it can never
    * fail a sale. Works for walk-in sales too; delivery just needs a phone.
@@ -781,7 +751,7 @@ class SalesController extends BaseController {
     next,
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
-    let releaseOffer;
+    let releaseOffer, reservation;
     try {
       let payload = req.createSalePayload || req.body;
       if (typeof payload === 'string') {
@@ -860,9 +830,14 @@ class SalesController extends BaseController {
       }
       if (processValue !== 'Hold' && payload.coupon_code) {
         releaseOffer = await beginCouponCheckout(context.licenseId, payload.coupon_code);
+        reservation = await reserveCoupon(
+          await BaseModel.getDb(), couponService, payload.coupon_code, context.branchId
+        );
         decisionOptions = {
           ...decisionOptions,
+          couponReservation: reservation,
           priceCoupon: (sale, basis) => {
+            if (!reservation) return 'Coupon no longer available. Remove it or apply another code and review the total.';
             if (sale.coupon_expected_discount !== undefined &&
                 context.branchSettings?.module_marketing_enable !== true)
               return 'Coupons are disabled for this branch.';
@@ -937,7 +912,11 @@ class SalesController extends BaseController {
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
         await this.applyLoyaltyEarn(req, result.data);
-        await this.applyCoupon(req, result.data);
+        try {
+          await reservation?.finish();
+        } catch (error) {
+          console.error('[coupon] redemption pending reconciliation:', error.message);
+        }
         await this.applyCashback(req, result.data);
       }
 
@@ -947,7 +926,13 @@ class SalesController extends BaseController {
         return res.status(error.status).json({ error: { code: error.code } });
       next(error);
     } finally {
-      releaseOffer?.();
+      try {
+        await reservation?.release();
+      } catch (error) {
+        console.error('[coupon] reservation cleanup pending:', error.message);
+      } finally {
+        releaseOffer?.();
+      }
     }
   }
 

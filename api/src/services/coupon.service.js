@@ -2,6 +2,7 @@
 
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
+const { claimable } = require('./coupon-checkout');
 const { COUPON_TYPE, DEFAULT_COUPON, MESSAGES } = require('../constants/coupon.constants');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
@@ -109,7 +110,11 @@ class CouponService {
         { branch_id: null },
         { branch_id: { $exists: false } },
       ];
-    const rows = await db.collection('coupons').find(q).sort({ created_date: -1 }).toArray();
+    const rows = await db
+      .collection('coupons')
+      .find(q, { projection: { checkout: 0 } })
+      .sort({ created_date: -1 })
+      .toArray();
     return { status: true, data: rows, message: 'Coupons' };
   }
 
@@ -151,8 +156,19 @@ class CouponService {
     if (set.type === COUPON_TYPE.PERCENT) set.value = Math.min(100, set.value);
 
     if (id) {
-      await col.updateOne({ _id: oid(id), license: BaseModel.license }, { $set: set });
-      const row = await col.findOne({ _id: oid(id), license: BaseModel.license });
+      const saved = await col.updateOne(
+        { _id: oid(id), license: BaseModel.license, ...claimable() },
+        { $set: set, $unset: { checkout: '' } }
+      );
+      if (!saved.matchedCount)
+        return {
+          status: false,
+          message: 'Offer unavailable or checkout pending. Refresh and try again.',
+        };
+      const row = await col.findOne(
+        { _id: oid(id), license: BaseModel.license },
+        { projection: { checkout: 0 } }
+      );
       return { status: true, data: row, message: MESSAGES.SAVED };
     }
     const doc = {
@@ -169,7 +185,7 @@ class CouponService {
     const db = await BaseModel.getDb();
     const r = await db
       .collection('coupons')
-      .deleteOne({ _id: oid(id), license: BaseModel.license });
+      .deleteOne({ _id: oid(id), license: BaseModel.license, ...claimable() });
     if (!r.deletedCount) return { status: false, message: MESSAGES.NOT_FOUND };
     return { status: true, data: { deleted: 1 }, message: MESSAGES.DELETED };
   }
@@ -228,13 +244,14 @@ class CouponService {
    */
   async apply(
     code,
-    { saleId, customerId, customerName, billTotal, discount, reference, ctx = {} } = {}
+    { saleId, customerId, customerName, billTotal, discount, reference, ctx = {} } = {},
+    reserved
   ) {
     const disc = round2(discount);
     if (!(disc > 0)) return { status: true, data: { discount: 0 }, message: 'Nothing to apply' };
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
-    if (saleId) {
+    if (saleId && !reserved) {
       const existing = await redemptions.findOne({
         sale_id: oid(saleId),
         license: BaseModel.license,
@@ -244,11 +261,11 @@ class CouponService {
         return { status: true, data: { discount: 0, duplicate: true }, message: 'Already applied' };
       }
     }
-    const coupon = await this.getByCode(code);
+    const coupon = reserved || (await this.getByCode(code));
     if (!availableAt(coupon, ctx.branchId))
       return { status: false, message: MESSAGES.INVALID_CODE };
     const now = new Date();
-    await redemptions.insertOne({
+    const entry = {
       coupon_id: coupon._id,
       code: coupon.code,
       customer_id: customerId ? oid(customerId) : null,
@@ -265,10 +282,32 @@ class CouponService {
       changed_by: ctx.userName || '',
       changed_by_id: ctx.userId ? oid(ctx.userId) : null,
       license: BaseModel.license,
-    });
-    await db
-      .collection('coupons')
-      .updateOne({ _id: coupon._id }, { $inc: { times_used: 1 }, $set: { updated_date: now } });
+    };
+    if (reserved) {
+      const token = reserved.checkout.token;
+      if (
+        String(reserved.license) !== String(BaseModel.license) ||
+        String(reserved.checkout.sale_id) !== String(saleId)
+      )
+        throw new Error('Coupon reservation does not match the sale.');
+      // The token is unique per use. Repeating either write after a lost
+      // acknowledgement cannot create another row or increment twice.
+      await redemptions.updateOne({ _id: token }, { $setOnInsert: entry }, { upsert: true });
+      await db
+        .collection('coupons')
+        .updateOne(
+          { _id: coupon._id, license: BaseModel.license, 'checkout.token': token },
+          { $inc: { times_used: 1 }, $set: { updated_date: now }, $unset: { checkout: '' } }
+        );
+    } else {
+      await redemptions.insertOne(entry);
+      await db
+        .collection('coupons')
+        .updateOne(
+          { _id: coupon._id, license: BaseModel.license },
+          { $inc: { times_used: 1 }, $set: { updated_date: now } }
+        );
+    }
     return { status: true, data: { discount: disc, code: coupon.code }, message: MESSAGES.APPLIED };
   }
 
@@ -276,18 +315,55 @@ class CouponService {
   async reverse(saleId) {
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
+    const offers = db.collection('coupons');
+    const license = BaseModel.license;
+    const pending = await offers.findOne({ license, 'checkout.sale_id': oid(saleId) });
+    // A cancellation may arrive after the sale but before ledger completion.
+    // Preserve a voided row so a delayed worker cannot resurrect this use.
+    if (pending?.checkout) {
+      const token = pending.checkout.token;
+      await redemptions.updateOne(
+        { _id: token },
+        {
+          $setOnInsert: {
+            license,
+            sale_id: oid(saleId),
+            coupon_id: pending._id,
+            code: pending.code,
+            branch_id: pending.checkout.branch_id,
+            discount: pending.checkout.discount,
+            voided: false,
+            created_date: new Date(),
+          },
+        },
+        { upsert: true }
+      );
+      // Finalization and cancellation can observe the same pending use.
+      // Complete its conditional count first so the winner of the void
+      // always reverses exactly one counted use, regardless of write order.
+      await offers.updateOne(
+        { _id: pending._id, license, 'checkout.token': token },
+        { $inc: { times_used: 1 }, $unset: { checkout: '' } }
+      );
+    }
     const rows = await redemptions
-      .find({ sale_id: oid(saleId), license: BaseModel.license, voided: { $ne: true } })
+      .find({ sale_id: oid(saleId), license, voided: { $ne: true } })
       .toArray();
-    if (!rows.length) return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
+    if (!rows.length)
+      return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
     const now = new Date();
     let reversed = 0;
     for (const row of rows) {
-      await redemptions.updateOne({ _id: row._id }, { $set: { voided: true, voided_date: now } });
+      const voided = await redemptions.updateOne(
+        { _id: row._id, license, voided: { $ne: true } },
+        { $set: { voided: true, voided_date: now } }
+      );
+      if (!voided.matchedCount) continue;
       if (row.coupon_id) {
-        await db
-          .collection('coupons')
-          .updateOne({ _id: row.coupon_id }, { $inc: { times_used: -1 } });
+        await offers.updateOne(
+          { _id: row.coupon_id, license, times_used: { $gt: 0 } },
+          { $inc: { times_used: -1 } }
+        );
       }
       reversed += 1;
     }

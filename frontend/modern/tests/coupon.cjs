@@ -179,6 +179,20 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     await review();
     assert.match(await page.$eval('#cash dl',el=>el.textContent),/Coupon BAKE10/);
     await capture('payment');
+    if (mode==='--coupon-offline') {
+        await page.setOfflineMode(true);
+        try {
+            await activate('#confirm');
+            await page.waitForFunction(()=>document.querySelector('#cash [role=alert]')?.textContent.includes('No payment submitted'));
+            assert.equal(writes(),0);
+            for (const collection of ['sales','stocklogs','coupon_redemptions']) {
+                assert.equal(await db.collection(collection).countDocuments(),0);
+            }
+            await capture('offline');
+        } finally {
+            await page.setOfflineMode(false);
+        }
+    }
     if (changed || disabled) {
         if (!race) await db.collection('coupons').updateOne({code:'BAKE10'},{$set:changed?{value:20}:{active:false}});
         await activate('#confirm');

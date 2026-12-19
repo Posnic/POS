@@ -200,6 +200,7 @@ const processSale = async (
   {
     preview = false,
     priceCoupon,
+    couponReservation,
     quoteChargeTax = false,
     quotedRate,
     beforeCommit,
@@ -1741,6 +1742,12 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
+        await couponReservation?.bind(finalSaleData, {
+          customerId: data.customer_id,
+          userId,
+          billTotal: finalSaleData.sales_total,
+          discount: finalSaleData.coupon_discount_value,
+        });
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
@@ -1749,6 +1756,7 @@ const processSale = async (
         for (const reservation of stockReservations.values()) {
           await itemRepository.updateStock(reservation.itemId, reservation.quantity);
         }
+        await couponReservation?.insertFailed(error);
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(
             submissionDb,

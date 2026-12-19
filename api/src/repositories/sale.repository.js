@@ -58,7 +58,7 @@ async function withDayparts(shop) {
 const { notifyOrderAttention, notifyOrderResolved } = require('../helpers/order-attention');
 /* The one definition of what a code is worth. The till, the handset and the
    customer's page all price a coupon through this. */
-const { beginCouponCheckout } = require('../services/coupon-checkout');
+const { beginCouponCheckout, reserveCoupon } = require('../services/coupon-checkout');
 const CouponService = require('../services/coupon.service');
 const coupons = new CouponService();
 const orderApproval = require('../utils/order-approval');
@@ -8534,7 +8534,7 @@ class SalesRepository {
       trustedCheckout = false,
     } = {}
   ) {
-    let releaseOffer;
+    let releaseOffer, couponReservation;
     try {
       const db = await BaseModel.getDb();
 
@@ -9007,6 +9007,9 @@ class SalesRepository {
       const wantedCoupon = String(coupon_code || '').trim();
       if (wantedCoupon) {
         releaseOffer = await beginCouponCheckout(branchDoc.license, wantedCoupon);
+        couponReservation = await reserveCoupon(db, coupons, wantedCoupon, branchObjectId);
+        if (!couponReservation)
+          return { status: false, data: { state: 'coupon_refused', code: wantedCoupon }, message: 'Coupon unavailable.' };
         const said = await coupons.validate(wantedCoupon, {
           billTotal: foodTotal,
           branchId: branchObjectId,
@@ -9437,12 +9440,14 @@ class SalesRepository {
         if (previous) return this._duplicateOrderAnswer(previous);
       }
       try {
+        await couponReservation?.bind(saleDocument, { billTotal: foodTotal, discount: couponDiscount });
         insertResult = await this.insertSaleWithFreshNumber(
           salesCollection,
           saleDocument,
           branchObjectId
         );
       } catch (error) {
+        await couponReservation?.insertFailed(error);
         if (seatingClaim && error.code === 11000) {
           const previous = await salesCollection.findOne({
             _id: saleDocument._id,
@@ -9500,7 +9505,7 @@ class SalesRepository {
             billTotal: foodTotal,
             discount: couponDiscount,
             reference: salesId,
-          });
+          }, couponReservation.boundOffer);
         } catch (e) {
           console.warn('[online order] the coupon was given but not recorded:', e.message);
         }
@@ -9587,7 +9592,13 @@ class SalesRepository {
       console.error('Error in createOnlineOrder:', error);
       return { status: false, message: error.message, data: null };
     } finally {
-      releaseOffer?.();
+      try {
+        await couponReservation?.release();
+      } catch (error) {
+        console.error('[coupon] reservation cleanup pending:', error.message);
+      } finally {
+        releaseOffer?.();
+      }
     }
   }
 

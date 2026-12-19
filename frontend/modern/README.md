@@ -522,20 +522,40 @@ is a comparison value in the local request journal, never pricing authority.
     node frontend/modern/tests/authenticated.cjs --coupon-retry
     node frontend/modern/tests/authenticated.cjs --coupon-changed
     node frontend/modern/tests/authenticated.cjs --coupon-disabled
+    node frontend/modern/tests/authenticated.cjs --coupon-offline
     node frontend/modern/tests/authenticated.cjs --coupon-race
     node frontend/modern/tests/run.cjs --coupon
 
-Repeat with --electron. For two browser contexts sharing one API run
+Repeat with --electron. For isolated issuer tests run
 
     node frontend/modern/tests/coupon-tills.cjs
+    node frontend/modern/tests/coupon-tills.cjs --workers
+    node frontend/modern/tests/coupon-tills.cjs --interrupt
+    node frontend/modern/tests/coupon-reservations.cjs
 
-Checkout serializes the same license and normalized code in one API
-process from final validation through recording a redemption. This also
-covers online ordering in the same process. Quote requests remain read-only.
-Browser contexts submit together in the last test. One pays and one
-must return to review without another stock movement.
+The workers test sends two reviewed payments to separate API processes
+sharing an isolated issuing database. The interruption test stops one
+worker after the sale and before redemption, then retries the same sale
+after restart. The offline test disconnects before the last price check.
+No payment should be submitted until the cashier reconnects and confirms.
 
-This queue cannot coordinate separate workers, or recover a crash after
-saving a sale and before writing the ledger. Keep broad rollout gated on
-durable issuer reservations, cross-worker tests, interrupted writes, sale
-edits, refunds and disconnected use. Zero cash due still requires Classic.
+Classic, Modern and online checkout queue by license and code locally.
+Across workers the issuing API conditionally reserves the coupon before
+final validation. Quotes stay read-only. An unbound reservation expires
+after two minutes. Binding the sale ID removes the expiry. The next checkout
+can finish a matching sale using its license, branch, ID, code and discount.
+The reservation token identifies one ledger row and guards one counter
+increment. Recovery never resubmits payment, inventory changes or printing.
+A conflicting or uncertain insert without matching proof keeps the code
+blocked for investigation. Check the original sale before retrying.
+
+Reservation state stays on the issuing installation with its local coupon
+ledger. Sales and inventory retain their existing branch sync paths. No
+Gateway or agent changes are needed for this local coordination. It cannot
+enforce a shared limit between independently disconnected issuers.
+
+For rollout or source rollback, drain checkout, reconcile bound reservations
+and update all issuer workers together. Switching to Classic leaves the
+shared API behavior in place. Keep broader rollout gated on mixed online
+and till traffic, sale edits, interrupted reversals, refunds and independent
+offline use. Zero cash due still requires Classic.
