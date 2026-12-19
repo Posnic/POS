@@ -25,6 +25,7 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  /^(?:(?:what's|what is|what was|show me|show) )?(?:the )?(?:average|mean|avg) (?:amount spent|spend|amount|value|sales|revenue) (?:per|for each) (?:sale|checkout|transaction|invoice|ticket|bill|receipt)$/,
   /^(?:एक |हर )?औसत (?:बिल|रसीद) (?:में|पर) कितन[ाी] (?:खर्च|राशि|पैसा) (?:आया|था|हुआ|है|थी)$/u,
   // An explicit receipt is the unit of measure, even when described as a
   // customer's bill. Distinct-customer spend has no receipt denominator.
@@ -44,13 +45,23 @@ const customerMean = [
   /^(?:cuál (?:es|fue) |muestra )?(?:el |la )?(?:promedio (?:del valor|de ventas)|gasto medio|valor promedio) por cliente$/,
   /^(?:quel (?:est|était) )?(?:le )?(?:montant moyen|chiffre d'affaires moyen) par client$/,
 ];
-function averageIntent(question, allowInclusive=true) {
+// Include guests only when the question already identifies a receipt
+// denominator. Never remove a name, payment restriction or date here.
+const allBuyers = [
+  /,? वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर$/u,
+  /,? (?:incluindo|contando) (?:todos os clientes(?: que passaram no caixa)?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
+  /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|customers who (?:just )?walked in)$/u,
+];
+function averageIntent(question) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
-  // Inclusion of every buyer does not change an explicit bill denominator.
-  // Do not discard a named segment or reinterpret a per-customer request.
-  const inclusive=text.replace(/,? (?:वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर|(?:incluindo|contando) todos os clientes(?: que passaram no caixa)?|including all customers(?: and walk-ins)?)$/u,'');
-  if (allowInclusive && inclusive!==text && averageIntent(inclusive,false)==='receipt_average') return 'receipt_average';
+  for (const suffix of allBuyers) {
+    const match=suffix.exec(text);
+    if (match) return averageMeasure(text.slice(0,match.index))==='receipt_average' ? 'receipt_average' : undefined;
+  }
+  return averageMeasure(text);
+}
+function averageMeasure(text) {
   // A trailing measure qualifier can follow the date in spoken requests.
   if (/^.+ ticket(?: size| value| amount)? (?:today|yesterday),? just the sale amounts$/.test(text))
     return averageIntent(text.replace(/,? just the sale amounts$/,''));
@@ -88,9 +99,14 @@ function combinedSales(question) {
     const subject=text.slice(0,inclusive.index);
     return /^(?:(?:c'était combien|quel (?:est|était)|montre(?:-moi)?) )?(?:le )?(?:total des ventes|chiffre d'affaires|montant total des ventes) (?:hier|aujourd'hui)$/.test(subject);
   }
-  const scope=/,? (?:(?:from|across|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
+  const pagamentos=/,? (?:com|incluindo|somando) (?:todos os (?:tipos|meios|métodos)|todas as formas) de pagamento$/.exec(text);
+  if (pagamentos) {
+    const subject=text.slice(0,pagamentos.index);
+    return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
+  }
+  const scope=/,? (?:(?:from|for|across|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
   if (!scope) return false;
-  const measure=text.slice(0,scope.index).replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total)?$/,'');
+  const measure=text.slice(0,scope.index).replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'');
   return /^how much (?:did )?we (?:sell|take in|ring up)(?: in total)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)$/.test(measure);
 }

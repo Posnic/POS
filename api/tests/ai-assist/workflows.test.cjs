@@ -48874,6 +48874,30 @@ test('barcode coverage is discovered as read-only and never assigns identifiers'
   await post('ask',{question},{status:403});
 });
 
+test('explicit transaction units and tender totals retain their scope across word orders',async()=>{
+  const {combinedSales,averageIntent}=require('../../src/services/ai-assist-report-language');
+  for(const question of ['Average amount spent per shopper today including walk-ins',
+    'Average amount per sale today including customers who walked in last week',
+    'Average amount per bill today for Ada','Average spend per sale with a card today'])
+    assert.notEqual(averageIntent(question),'receipt_average',question);
+  for(const question of ['Total sales yesterday for all payment methods except cash',
+    'Quanto foi o total de vendas de ontem com todos os meios de pagamento menos dinheiro?',
+    'Sales today by payment type','Total sales yesterday for Asha for all payment methods'])
+    assert.equal(combinedSales(question),false,question);
+  for (const [question,intent,period] of [
+    ['Show me the mean amount spent per receipt today, including walk-ins','receipt_average','today'],
+    ['What’s the average spend per sale yesterday including customers who walked in?', 'receipt_average','yesterday'],
+    ['Qual foi o valor médio por recibo ontem, incluindo clientes que passaram na loja?', 'receipt_average','yesterday'],
+    ['Total sales today so far for all payment modes','recorded_total','today'],
+    ['What was our overall revenue yesterday for every payment type?', 'recorded_total','yesterday'],
+    ['Qual foi o total das vendas de ontem, com todas as formas de pagamento?', 'recorded_total','yesterday']
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,intent,question+' '+result.answer);
+    assert.equal(result.period,period,question);
+  }
+});
+
 test('inclusive sales language preserves the measure and asks for ambiguous scope',async()=>{
   const {averageIntent,combinedSales}=require('../../src/services/ai-assist-report-language');
   assert.notEqual(averageIntent('Average receipt today including all customers except guests'),'receipt_average');
