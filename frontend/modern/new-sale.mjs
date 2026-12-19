@@ -95,7 +95,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         <button id="pay-later" aria-expanded="false" aria-controls="credit-review" hidden>Pay later</button>
         <div id="credit-review" hidden>
           <label>Cash received today<input id="credit-cash" inputmode="decimal" autocomplete="off" aria-describedby="credit-help"></label>
-          <small id="credit-help"></small>
+          <small id="credit-help" role="status" aria-atomic="true"></small>
         </div>
         </div><dl aria-live="polite"></dl></div>
         <div id="split-due" role="status" hidden><span>Cash due</span><bdi></bdi></div>
@@ -780,12 +780,22 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         if (partial) {
             const raw=received.value.trim();
             const minor=amounts.parse(raw);
-            const valid=minor!==null && minor<Math.round(due*scaleMoney);
+            const cashDue=Math.round(due*scaleMoney);
+            const minimum=Math.max(0,cashDue-(quote.creditCap ?? cashDue));
+            const below=minor!==null && minor<minimum;
+            const valid=minor!==null && !below && minor<cashDue;
             get('#cash-title').textContent='Customer credit';
             received.setAttribute('aria-invalid',String(!valid && raw.length>0));
-            get('#credit-help').textContent=!valid && raw.length
-                ? 'Enter an amount below '+money(due)+' with up to '+precision+' decimal places.'
-                : selected?'Enter 0 to use only the wallet.':'Enter 0 to leave the full amount unpaid.';
+            const hint=get('#credit-help');
+            const amount=money(minimum/scaleMoney);
+            hint.dir='auto';
+            hint.textContent=minimum===cashDue
+                ? 'No credit available. Choose Pay in full for '+amount+'.'
+                : !valid && raw.length && !below
+                    ? 'Enter an amount below '+money(due)+' with up to '+precision+' decimal places.'
+                    : minimum>0
+                        ? (below?'Credit limit exceeded. ':'')+'Minimum cash today · '+amount
+                        : selected?'Enter 0 to use only the wallet.':'Enter 0 to leave the full amount unpaid.';
             confirm.disabled=!valid;
             confirm.textContent='Record balance due';
             if(valid){
@@ -881,6 +891,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         separate.hidden=!staffTip || staffTip.collect;
         separate.textContent=separate.hidden?'':'Staff already received '+money(staffTip.amount)+' separately.';
         creditPanel.hidden=true;
+        quote.creditCap=undefined;
         received.value='';
         split.reset(quote.pricing.manualMethods);
         split.lock(false);
@@ -900,6 +911,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             return;
         }
         const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
+        let correctCredit=false;
         pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
         try {
             const {draft,total,key,wallet,credit,allocation} = quote;
@@ -990,6 +1002,17 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             // total visible, with a new request only after a definite refusal.
             if (registerName && !error.uncertain && error.response?.data?.submission_outcome==='not_saved')
                 quote.key=crypto.randomUUID();
+            const refusal=error.response?.data;
+            if (!error.uncertain && quote.credit && !quote.approval && refusal?.submission_outcome==='not_saved' &&
+                Number.isFinite(refusal.maximum_credit_due) && refusal.maximum_credit_due>=0 &&
+                refusal.maximum_credit_due<quote.credit.due) {
+                uncertain=false;
+                quote.key=crypto.randomUUID();
+                quote.creditCap=Math.round(refusal.maximum_credit_due*scaleMoney);
+                get('#cash [role=alert]').textContent='';
+                correctCredit=true;
+                return;
+            }
             if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
                 confirm.textContent='Confirm cash';
@@ -1024,7 +1047,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             split.lock(uncertain);
             given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;
             get('#cancel').disabled = uncertain;
-            if (dialog.open) (get('#cash [role=alert] button') || confirm).focus();
+            if (correctCredit) {
+                showTender(!!quote.wallet);
+                received.focus();
+                received.select();
+            } else if (dialog.open) (get('#cash [role=alert] button') || confirm).focus();
         }
     });
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact);

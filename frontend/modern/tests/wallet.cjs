@@ -5,7 +5,7 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
-    if(mode==='--wallet-debt-replica'){
+    if(mode.startsWith('--wallet-debt-replica')){
         // This is the post-sync state verified in bharat-sync.integration.cjs.
         await db.collection('sales').insertOne({
             license:customer.license,branch_id:customer.branch_id,customer_id:customer._id,
@@ -26,7 +26,7 @@ exports.seed=async(db,mode)=>{
             license:customer.license,branch_id:customer.branch_id,payment_field:'Card',payment_value:'Card',enabled:true
         });
     }
-    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-replica'||mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-replica-full'?28:mode.startsWith('--wallet-debt-replica')||mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
@@ -252,25 +252,94 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     await key('Backspace');
     await page.keyboard.type(String(limit?19:cash));
     await capture('review');
-    if(mode==='--wallet-debt-replica'){
+    const checkMinimum=async amount=>{
+        await page.waitForFunction(()=>document.activeElement.id==='credit-cash' &&
+            document.querySelector('#credit-help').textContent.includes('₹'),{timeout:8000});
+        const hint=await page.$eval('#credit-help',el=>el.textContent);
+        assert.ok(hint.includes('₹'+amount+'.00'),hint);
+        assert.ok(await page.$eval('#credit-cash',el=>el.getAttribute('aria-invalid')==='true' &&
+            el.selectionStart===0 && el.selectionEnd===el.value.length));
+        assert.ok(await page.$eval('#confirm',el=>el.disabled));
+        assert.ok(await page.$eval('#cash',el=>el.open && el.scrollWidth<=el.clientWidth+1));
+        console.log('PASS focused refusal',hint);
+    };
+    if(mode.startsWith('--wallet-debt-replica')){
+        if(mode.endsWith('touch'))await page.setViewport({width:320,height:700,hasTouch:true});
         await activate('#confirm');
-        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Credit limit exceeded'));
+        const full=mode.endsWith('full');
+        await checkMinimum(full?40:28);
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('transaction').countDocuments({type:'out'}),0);
         assert.equal(await db.collection('stocklogs').countDocuments(),0);
         await capture('blocked');
-        await activate('#review');
-        await activate('#pay-later');
+        if(full){
+            await activate('#pay-later');
+            assert.ok(await page.$eval('#credit-review',el=>el.hidden));
+            assert.equal(await page.$eval('#cash-given',el=>el.value),'40.00');
+            await capture('full');
+            await activate('#confirm');
+            await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Cash sale recorded'));
+            assert.equal(await db.collection('transaction').countDocuments({type:'out'}),0);
+            assert.equal(await db.collection('stocklogs').countDocuments(),1);
+            await capture('saved');
+            return;
+        }
+        if(mode.endsWith('touch')){
+            const contrast=require('./contrast.cjs');
+            const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+            for(const preset of [...presets,'custom']){
+                await page.evaluate(async preset=>{
+                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                        ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                    await document.fonts.ready;
+                },preset);
+                for(const selector of ['#credit-cash','#credit-help','#pay-later']){
+                    assert.ok(await contrast(page,selector)>=4.5,preset+' '+selector);
+                }
+                assert.ok(await page.$eval('#cash',el=>{
+                    const hint=el.querySelector('#credit-help').getBoundingClientRect();
+                    const input=el.querySelector('#credit-cash');
+                    return el.scrollWidth<=el.clientWidth+1 && document.activeElement===input &&
+                        input.offsetHeight>=44 && hint.bottom<=el.querySelector('footer').getBoundingClientRect().top &&
+                        getComputedStyle(input).outlineStyle!=='none' && el.querySelector('#confirm').disabled;
+                }),preset);
+                if(['dark','custom'].includes(preset))await capture('blocked-'+preset);
+            }
+            console.log('PASS credit guidance 320px, focus, contrast and disabled confirm',presets.length,'plus RTL custom');
+            await activate('#use-wallet');
+            assert.match(await page.$eval('#credit-help',el=>el.textContent),/₹13.00/);
+            await capture('wallet');
+            await activate('#use-wallet');
+            assert.match(await page.$eval('#credit-help',el=>el.textContent),/₹28.00/);
+            await page.$eval('#credit-cash',el=>{el.focus();el.select();});
+        }
+        await page.keyboard.type('27.99');
+        assert.ok(await page.$eval('#confirm',el=>el.disabled));
+        await page.$eval('#credit-cash',el=>el.select());
         await page.keyboard.type('28');
+        assert.ok(await page.$eval('#confirm',el=>!el.disabled));
         await capture('corrected');
+        const race=mode.endsWith('race');
+        if(race){
+            await db.collection('customers').updateOne({name:'Test customer'},{$set:{creditLimit:38}});
+            await activate('#confirm');
+            await checkMinimum(30);
+            await capture('revised');
+            assert.equal(await db.collection('stocklogs').countDocuments(),0);
+            assert.equal(await db.collection('sales').countDocuments(),1);
+            await page.keyboard.type('30');
+        }
         await activate('#confirm');
         await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Balance due'));
         assert.equal(await db.collection('sales').countDocuments(),2);
         assert.equal(await db.collection('transaction').countDocuments({type:'out'}),1);
-        assert.equal((await db.collection('transaction').findOne({type:'out'})).pending,12);
+        assert.equal((await db.collection('transaction').findOne({type:'out'})).pending,race?10:12);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
-        console.log('PASS receipt 28 plus 20 blocked, plus 12 allowed, one new sale, debit and movement');
+        console.log(race?'PASS limit changed before confirm, revised minimum 30, one sale and 10 due':
+            'PASS receipt 28 plus 20 blocked, plus 12 allowed, one new sale, debit and movement');
         await capture('saved');
+        if(race || mode.endsWith('touch'))return;
         await page.click('#classic');
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
         await page.evaluate(()=>{location.hash='#/settings/credit';});
@@ -287,12 +356,10 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     }
     if(limit){
         await activate('#confirm');
-        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Credit limit exceeded'));
+        await checkMinimum(20);
         assert.equal(await db.collection('sales').countDocuments(),0);
         assert.equal(await db.collection('stocklogs').countDocuments(),0);
         await capture('blocked');
-        await activate('#review');
-        await activate('#pay-later');
         await page.keyboard.type('20');
     }
     assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹'+due+'.00');

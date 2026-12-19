@@ -1868,8 +1868,20 @@ const processSale = async (
         try {
           const result = await creditService.checkCreditLimit(data.customer_id, paymentPending, branchId,
             { ...context, reviewCredit });
-          if (!result.allowed)
-            return reject('Credit limit exceeded. Increase the payment or review the customer account.');
+          if (!result.allowed) {
+            const refusal = reject('Credit limit exceeded. Increase the payment or review the customer account.');
+            // Only disclose how much of this reviewed sale can remain unpaid.
+            // The next submission still checks the current account and price.
+            if (reviewCredit && refusal.data && Number.isFinite(result.limit) && Number.isFinite(result.outstanding)) {
+              const money = require('../utils/currency');
+              const settings = context.branchSettings;
+              const available = Math.max(0, money.toMinor(result.limit, settings) -
+                money.toMinor(result.outstanding, settings));
+              if (available < money.toMinor(paymentPending, settings))
+                refusal.data.maximum_credit_due = money.fromMinor(available, settings);
+            }
+            return refusal;
+          }
         } catch {
           return reject('Unable to verify customer credit. Check the account and try again.');
         }

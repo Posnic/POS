@@ -717,6 +717,21 @@ describe('SalesService', () => {
       if (!present) expect(result.message).toMatch(/missing credit entry/);
       expect(salesRepository.create).not.toHaveBeenCalled();
     });
+    test.each([[200, 80.15, 119.85], [200, 200, 0], [200, 240, 0]])(
+      'reviewed credit refusal gives only the permitted balance for limit %s and debt %s',
+      async (limit, outstanding, maximum) => {
+        const checkCreditLimit = jest.fn().mockResolvedValue({ allowed: false, limit, outstanding });
+        const result = await salesService.processSale(taxableSale({ Cash: 100 }, {
+          payment_mode: 'Cash', partial_check: true, partial_balance: 100,
+          sales_total: 262.5, credit_due: 162.5, idempotencyKey: 'review',
+        }), '', 'Add', makeContext(), { creditService: { checkCreditLimit } });
+        expect(result.data).toEqual({
+          submission_outcome: 'not_saved', request_id: 'review', maximum_credit_due: maximum,
+        });
+        expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+        expect(salesRepository.create).not.toHaveBeenCalled();
+      }
+    );
     test.each([162, 162.51])('rejects changed reviewed debt %s before writing', async credit_due => {
       const checkCreditLimit = jest.fn();
       const result = await salesService.processSale(taxableSale({ Cash: 100 }, {
