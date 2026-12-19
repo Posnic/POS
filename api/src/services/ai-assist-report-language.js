@@ -52,7 +52,7 @@ const customerMean = [
 const allBuyers = [
   /,? वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर$/u,
   /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que (?:passaram(?: no caixa| na loja| aqui)?|entraram na loja))?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
-  /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|customers who (?:just )?walked in)$/u,
+  /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|every walk[- ]in and (?:sale|transaction|receipt|bill)(?: so far)?|customers who (?:just )?walked in)$/u,
 ];
 function averageIntent(question) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
@@ -102,7 +102,7 @@ function recordedRegisterTotal(question) {
 // measure before offering a full-day alternative, never discard other filters.
 function tradingWindow(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
-  const hours=/,? (?:from (?:open(?:ing)?|when we opened)(?: this morning)? (?:until|to|till) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
+  const hours=/,? (?:from (?:start|open(?:ing)?|when we opened)(?: this morning)? (?:until|to|till) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
   if (hours) {
     const subject=text.slice(0,hours.index);
     const dates=subject.match(/\b(?:today|yesterday)\b/g);
@@ -159,7 +159,7 @@ function combinedSales(question) {
     const subject=text.slice(0,pagamentos.index);
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
   }
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.

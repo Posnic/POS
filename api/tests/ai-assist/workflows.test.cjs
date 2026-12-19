@@ -49356,6 +49356,7 @@ test('trading hours preserve day and metric until the operator confirms calendar
     "Quels produits en stock de Paris n'ont eu aucune vente depuis l'ouverture hier ?"])
     assert.equal(tradingWindow(q),undefined,q);
   for(const [question,period,intent,copy] of [
+    ['What was the total sales amount yesterday, counting every payment method from start to close?', 'yesterday','recorded_total',/trading hours/],
     ['What was the total sales amount yesterday using all payment methods, from open to close?', 'yesterday','recorded_total',/trading hours/],
     ['Show total revenue yesterday across all tenders from opening to closing','yesterday','recorded_total',/trading hours/],
     ["What's the total sales for today, all payment types included, from when we opened this morning until now?",'today','recorded_total',/trading hours/],
@@ -49820,6 +49821,7 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   for(const [q,intent,period] of [
     ['What is the total sales figure for today, combining all payment methods?','recorded_total','today'],
     ['I would kindly like to inquire, which item achieved the highest number of unit sales today?','top_items','today'],
+    ["What's the average bill amount per customer today, counting every walk-in and sale so far?",'receipt_average','today'],
     ['Kitna total becha hai aaj, sab payment methods include karke?', 'recorded_total','today'],
     ['Kal pura din mein kitna total bech diya sab method se?','recorded_total','yesterday'],
     ['Which items we’ve got in stock didn’t move at all today?','no_sale_items','today'],
