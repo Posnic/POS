@@ -64,7 +64,7 @@ async function read(req,model,prefs,intent,question) {
     band.suppliers++;
     band.dueOut+=BigInt(entry.amount);
   }
-  const rows=[],totals=[],stats=[];
+  const rows=[],totals=[],stats=[],alerts=[];
   for (const code of [...groups.keys()].sort()) {
     const {digits,bands}=groups.get(code);
     let dueIn=0n,dueOut=0n;
@@ -74,6 +74,14 @@ async function read(req,model,prefs,intent,question) {
       dueOut+=b.dueOut;
       rows.push([customers.bands[i],code,...(both?[b.customers,format(b.dueIn,digits)]:[]),b.suppliers,format(b.dueOut,digits)]);
     });
+    // Only dated bills strictly before the outlet's current day are overdue.
+    const late=bands.filter((_,i)=>customers.isOverdueBand(i));
+    const pastIn=late.reduce((sum,b)=>sum+b.dueIn,0n);
+    const pastOut=late.reduce((sum,b)=>sum+b.dueOut,0n);
+    const pending=[];
+    if (pastIn) pending.push(format(pastIn,digits)+' to collect');
+    if (pastOut) pending.push(format(pastOut,digits)+' to pay');
+    if (pending.length) alerts.push(code+' overdue · '+pending.join(' · '));
     if (both) stats.push(['Receivable · '+code,format(dueIn,digits)]);
     stats.push(['Payable · '+code,format(dueOut,digits)]);
     totals.push(code+' · '+(both?'Receivable '+format(dueIn,digits)+' · ':'')+'Payable '+format(dueOut,digits));
@@ -81,10 +89,10 @@ async function read(req,model,prefs,intent,question) {
   const exclusions=[];
   if (incoming?.uncertain) exclusions.push(incoming.uncertain+' customer record'+(incoming.uncertain===1?'':'s'));
   if (outgoing.uncertain) exclusions.push(outgoing.uncertain+' purchase record'+(outgoing.uncertain===1?'':'s'));
-  const answer=(totals.join('\n')||'No verified open balances.')+
-    (exclusions.length?'\nExcluded pending verification · '+exclusions.join(', ')+'.':'');
+  if (exclusions.length) alerts.push('Excluded pending verification · '+exclusions.join(', ')+'.');
+  const answer=[totals.join('\n')||'No verified open balances.',...alerts].join('\n');
   const summary=stats.length && stats.length<=8 ?
-    (exclusions.length?'Excluded pending verification · '+exclusions.join(', ')+'.':'Verified outstanding amounts by currency.') : answer;
+    (alerts.join('\n') || 'Verified outstanding amounts by currency.') : answer;
   return {...base,answer,summary,presentation:{version:1,layout:'visitHistory',paginate:true,stats:stats.length<=8?stats:undefined,
     title:(both?'Receivables and payables':'Accounts payable ageing')+' · '+today.format('DD MMM YYYY'),
     columns:['Age','Currency',...(both?['Sales bills','Receivable']:[]),'Purchases','Payable'],rows,

@@ -26,6 +26,7 @@ function canRead(req) {
 }
 
 const bands=['Not due','Due today','1-30 days','31-60 days','61-90 days','91+ days','No due date'];
+const isOverdueBand=age=>age>=2 && age<=5;
 function bucket(value,now) {
   if (!value) return 6;
   const due=typeof value==='string'?moment.tz(value,moment.ISO_8601,true,now.tz()):moment.tz(value,now.tz());
@@ -130,7 +131,7 @@ async function read(req,model,intent,question,ageSummary=false,asOf=new Date(),b
     if (due===null) {uncertain++;unverified.add(id);continue;}
     if (!due) continue;
     const age=bucket(invoice?.due_date ?? sale.due_date,now);
-    if (overdueOnly && (age<2 || age>5)) continue;
+    if (overdueOnly && !isOverdueBand(age)) continue;
     ids.add(id);
     const key=JSON.stringify([currency,setting.currencyDigits]);
     if (!groups.has(key)) groups.set(key,{currency,setting,accounts:new Map(),bands:bands.map(()=>({sum:0,count:0}))});
@@ -145,7 +146,7 @@ async function read(req,model,intent,question,ageSummary=false,asOf=new Date(),b
     if (!Number.isSafeInteger(account.total+due) || !Number.isSafeInteger(group.bands[age].sum+due))
       return prompt('The outstanding balance exceeds the report precision limit. Review the original invoices.');
     account.total+=due;account.count++;
-    if (age>=2 && age<=5) account.overdue+=due;
+    if (isOverdueBand(age)) account.overdue+=due;
     group.bands[age].sum+=due;group.bands[age].count++;
     bills++;
     if (ids.size>500) return prompt('More than 500 customers have open balances. Review the full report in Invoices.');
@@ -212,4 +213,4 @@ async function verifyDraft(req,res){
   if(i<0)throw Object.assign(new Error('The reminder has changed. Refresh overdue balances before copying.'),{statusCode:409});
   return res.json({type:'success',data:{signature,customerId:view.customerIds[i],row:view.rows[i]}});
 }
-module.exports={accountPolicy,exactMinor,reconciling,bands,intentFrom,canRead,read,balance,bucket,verifyDraft};
+module.exports={accountPolicy,exactMinor,reconciling,bands,isOverdueBand,intentFrom,canRead,read,balance,bucket,verifyDraft};

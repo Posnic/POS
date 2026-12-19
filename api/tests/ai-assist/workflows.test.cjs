@@ -33387,7 +33387,7 @@ test('parallel financial statements reconcile outlet cash, profit and spending t
 });
 
 test('parallel supplier credits reconcile payments, stock and balances at each outlet',async t=>{
-  const stores=[],proof=[];
+  const stores=[],proof=[],statements=[];
   const companyB=new ObjectId();
   for (const [i,tenant] of [license,license,companyB].entries()) {
     const outlet=new ObjectId(),user=new ObjectId();
@@ -33398,14 +33398,23 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
     await db.collection('branches').insertOne({_id:outlet,license:tenant,branch_name:'Store '+i,currency:'INR',stock_management:true,stock_management_log:true});
     await db.collection('users').insertOne({_id:user,license:tenant,role:'cashier',usertype:'cashier',
       username:'buyer-'+i,isActive:true,status:'active',branch_access:[{branch_id:outlet}],
-      access:{item:{read:true,write:true},receiving:{read:true,write:true},dashboard:{financials:true}}});
+      access:{sales:{read:true},customer:{read:true},report:{read:true},item:{read:true,write:true},receiving:{read:true,write:true},dashboard:{financials:true}}});
     t.after(async()=>{
       await db.collection('users').deleteOne({_id:user});
       await db.collection('branches').deleteOne({_id:outlet});
     });
     await db.collection('ask_posnic_preferences').updateOne({license:String(tenant)},
       {$set:{allowed_actions:['supplier_payment','purchase_return']}},{upsert:true});
-    const {insertedId}=await db.collection('receivings').insertOne({...local,receiving_id:'BILL-TEA',
+    const past=days=>new Date(Date.now()-days*86400000);
+    const customer_id=new ObjectId(),debt=25.25+i;
+    await db.collection('customers').insertOne({...local,_id:customer_id,name:'Anu'});
+    await db.collection('sales').insertOne({...local,customer_id,date:past(50),due_date:past(40),
+      sale_process:'Add',sales_total:debt,payment_status:'Unpaid',currencyCode:'INR'});
+    t.after(async()=>{
+      await db.collection('sales').deleteMany(local);
+      await db.collection('customers').deleteOne({_id:customer_id});
+    });
+    const {insertedId}=await db.collection('receivings').insertOne({...local,receiving_id:'BILL-TEA',payment_due_date:past(12),
       supplier_name:'Garden Supply',currencyCode:'INR',date:new Date(),receiving_status:'Received',
       total_amount:total,items_total:total,paid_amount:deposit,balance:total-deposit,payment_status:'partial',
       items:[{item_id:sku,item_name:'Tea',item_quantity:qty,item_price:cost,total_amount:total,tax:0}]});
@@ -33419,7 +33428,39 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
       assert.deepEqual(result.presentation.orderIds,[id]);
       return result;
     };
-    stores.push({i,id,send,permit,balances,cost,total,qty,deposit,increment,opening,local,sku});
+    const checkStatements=async(stage,report,due)=>{
+      const accounts='reports/accounts',supplier='reports/supplier-balances';
+      if(previous){
+        await send(accounts,previous.combined,409);
+        await send(supplier,previous.detail,409);
+      }
+      const question='Show my outstanding receivables and payables';
+      const reply=await send('ask',{question});
+      const rows=[...(due?[['1-30 days','INR',0,'0.00',1,due.toFixed(2)]]:[]),
+        ['31-60 days','INR',1,debt.toFixed(2),0,'0.00']];
+      assert.deepEqual(reply.presentation?.rows,rows,reply.answer);
+      assert.ok(reply.answer.includes('INR overdue · '+debt.toFixed(2)+' to collect'+(due?' · '+due.toFixed(2)+' to pay':'')),reply.answer);
+      const report_branch=String(outlet);
+      const combined={report_branch,intent:reply.intent,check:reply.accounts_export};
+      assert.deepEqual((await send(accounts,combined)).view,reply.presentation);
+      if(report){
+        const detail={report_branch,signature:report.scope.signature};
+        assert.deepEqual((await send(supplier,detail)).rows,report.presentation.rows);
+        if(stage==='opening'){
+          const allow=flag=>db.collection('users').updateOne({_id:user},{$set:{'access.customer.read':flag}});
+          await allow(false);
+          await send(accounts,combined,403);
+          assert.deepEqual((await send(supplier,detail)).rows,report.presentation.rows);
+          await allow(true);
+          assert.deepEqual((await send(accounts,combined)).view,reply.presentation);
+        }
+        previous={combined,detail};
+      }
+      statements.push({stage,shop:i,company:i===2?'B':'A',question,answer:reply.answer,rows:reply.presentation.rows,
+        debt,total,cost,deposit,increment,detail:report?.presentation.rows[0].slice(3,7)});
+    };
+    let previous;
+    stores.push({i,id,send,checkStatements,permit,balances,cost,total,qty,deposit,increment,opening,local,sku});
   }
   const all=fn=>Promise.all(stores.map(fn));
   const capture=()=>all(async s=>{
@@ -33449,6 +33490,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
       assert.deepEqual(items.map(x=>[x._id,x.available_quantity]),[[s.sku,opening-returned]]);
       assert.deepEqual(stocklogs.map(x=>[x.opening_balance,x.closing_balance]),returned?[[opening,opening-returned]]:[]);
       const report=await s.balances();
+      await s.checkStatements(stage,report,due);
       const amounts=report.presentation.rows[0].slice(3,7);
       assert.deepEqual(amounts,[total,paid,credit,due].map(n=>n.toFixed(2)));
       proof.push({stage,company:i===2?'B':'A',outlet:i,cost,qty,opening,deposit,increment,
@@ -33549,6 +33591,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   for(const s of stores){
     const {i,total,cost,deposit,increment}=s;
     const [bill]=settled[i].receivings;
+    await s.checkStatements('settled',null,0);
     const original=returned[i].receivings[0];
     assert.equal(bill.receiving_status,'PartialReturn');
     assert.equal(bill.total_amount,total);
@@ -33564,6 +33607,8 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
       paid:last.paid,due:last.due,reference:last.reference,history:bill.payment_history.length,stock:settled[i].items[0].available_quantity});
   }
   if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof.sort((a,b)=>a.outlet-b.outlet),null,2));
+  assert.equal(statements.length,12);
+  if(process.env.AGEING_PROOF)fs.writeFileSync(process.env.AGEING_PROOF,JSON.stringify(statements,null,2));
 });
 
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
@@ -36083,6 +36128,8 @@ test('open accounts align vendor credits and customer debt by local due day with
     runs.push({question,reply});
   }
   assert.deepEqual(runs[0].reply.presentation.rows.map(r=>r[0]),['Due today','1-30 days','31-60 days','61-90 days','91+ days','No due date','Not due']);
+  assert.ok(runs[1].reply.answer.includes('INR overdue · 80.00 to collect · 352.25 to pay'),runs[1].reply.answer);
+  assert.ok(!runs[1].reply.answer.includes('KWD overdue'));
   assert.match(runs[1].reply.answer,/Receivable 80\.00/);
   assert.match(runs[1].reply.answer,/1 customer/);
   assert.deepEqual(runs[1].reply.presentation.rows[1],['1-30 days','INR',1,'20.00',1,'52.25']);
