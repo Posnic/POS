@@ -170,6 +170,97 @@
         return cssRequests[layout];
     }
 
+    // Enlarge the same scriptless receipt. Keep the tender and its inputs
+    // mounted and never route a preview interaction to a payment action.
+    var openSheet = null;
+    function reviewSheet(trigger, source, width) {
+        if (openSheet || !trigger.isConnected || document.querySelector('#posnic-lock.is-open')) return;
+        var title = PosnicPro.i18n.t('lang_sale_print_preview', 'Sale print preview');
+        var zoom = PosnicPro.i18n.t('lang_rd_preview_zoom', 'Preview zoom');
+        var dialog = document.createElement('dialog');
+        dialog.className = 'tender-sheet';
+        dialog.setAttribute('aria-label', title);
+        var toolbar = $('<header>').appendTo(dialog);
+        $('<h2>').text(title).appendTo(toolbar);
+        var tools = $('<div class="sheet-tools">').appendTo(toolbar);
+        function button(action, label, name) {
+            return $('<button type="button">').attr({'data-sheet':action, 'aria-label':name || label})
+                .text(label).appendTo(tools);
+        }
+        var fit = button('fit', PosnicPro.i18n.t('lang_rd_fit_width', 'Fit width'));
+        var minus = button('out', '−', zoom + ' · ' + PosnicPro.i18n.t('lang_decrease', 'Decrease'));
+        var amount = $('<output aria-live="polite">').attr('aria-label', zoom).appendTo(tools);
+        var plus = button('in', '+', zoom + ' · ' + PosnicPro.i18n.t('lang_increase', 'Increase'));
+        var close = button('close', PosnicPro.i18n.t('lang_close_title', 'Close')).attr('autofocus', '').appendTo(toolbar);
+        var view = $('<div class="sheet-viewport" tabindex="0" role="region">').attr('aria-label',title).appendTo(dialog);
+        var paper = $('<div class="tender-receipt-paper">').appendTo(view);
+        var frame = $('<iframe class="tender-receipt-frame" sandbox="allow-same-origin" scrolling="no" tabindex="-1">')
+            .attr('title',title).css('width',width);
+        var scale = 1;
+        var fitting = false;
+        function resize() {
+            var body = frame[0].contentDocument?.body;
+            if (!dialog.open || !body) return;
+            if (fitting) scale = Math.max(0.1, Math.min(2, (view[0].clientWidth - 24) / width));
+            var height = Math.ceil(body.getBoundingClientRect().height);
+            frame.css({height:height, transform:'scale(' + scale + ')'});
+            paper.css({width:width * scale, height:height * scale});
+            amount.text(Math.round(scale * 100) + '%');
+            minus.prop('disabled', scale <= 0.25);
+            plus.prop('disabled', scale >= 2);
+            fit.attr('aria-pressed', String(fitting));
+        }
+        function adjust(step) {
+            // Keep the topmost visible line in view while zooming a long bill.
+            var top = view[0].scrollTop / scale;
+            fitting = step === 0;
+            if (!fitting) scale = Math.min(2, Math.max(0.25, scale + step));
+            resize();
+            view[0].scrollTop = top * scale;
+        }
+        fit.on('click', function () { adjust(0); });
+        minus.on('click', function () { adjust(-0.25); });
+        plus.on('click', function () { adjust(0.25); });
+        close.on('click', function () { dialog.close(); });
+        dialog.addEventListener('keydown', function (event) {
+            event.stopPropagation();
+            if (event.ctrlKey || event.altKey || event.metaKey) return;
+            if (event.key === '+' || event.key === '-' || event.key === '=') {
+                event.preventDefault();
+                adjust(event.key === '-' ? -0.25 : 0.25);
+            }
+        });
+        var size = new ResizeObserver(resize);
+        function dismiss() { dialog.close(); }
+        var guard = new MutationObserver(function () {
+            var lock = document.getElementById('posnic-lock');
+            if (!trigger.isConnected || !tenderOpen() || lock?.classList.contains('is-open')) dismiss();
+            else if (lock) guard.observe(lock, {attributes:true,attributeFilter:['class']});
+        });
+        dialog.addEventListener('close', function () {
+            size.disconnect();
+            guard.disconnect();
+            window.removeEventListener('hashchange', dismiss);
+            dialog.remove();
+            openSheet = null;
+        }, {once:true});
+        document.body.appendChild(dialog);
+        openSheet = dialog;
+        trigger.focus({preventScroll:true});
+        dialog.showModal();
+        window.addEventListener('hashchange', dismiss);
+        guard.observe(trigger.parentElement, {childList:true});
+        guard.observe(document.body, {childList:true});
+        [document.getElementById('posnic-lock'), document.getElementById('infobar-settings-sidebar-tender-details')]
+            .forEach(function (el) { if (el) guard.observe(el, {attributes:true,attributeFilter:['class']}); });
+        size.observe(view[0]);
+        frame.on('load', function () {
+            if (!dialog.open || !this.contentDocument?.body) return;
+            size.observe(this.contentDocument.body);
+            resize();
+        }).attr('srcdoc', source).appendTo(paper);
+    }
+
     function mount(box, html, css, layout) {
         var sheet = layout === 'a4' || layout === 'a5' || layout === 'letter';
         var designed = html.indexOf('data-receipt-design=') !== -1;
@@ -200,6 +291,13 @@
             (sheet ? 'body{box-sizing:border-box;width:' + width + 'px;padding:12mm!important;}' : '') +
             '</style></head><body>' + html + '</body></html>');
         box.empty().append(paper);
+        if (sheet && window.HTMLDialogElement?.prototype.showModal && window.ResizeObserver) {
+            var expand = $('<button type="button" class="tender-expand" aria-haspopup="dialog">')
+                .text(PosnicPro.i18n.t('lang_sale_print_preview', 'Sale print preview'))
+                .prepend('<span class="feather icon-maximize-2" aria-hidden="true"></span>')
+                .on('click', function () { reviewSheet(this, frame.attr('srcdoc'), width); });
+            box.prepend(expand);
+        }
     }
 
     function rawData(html) {
@@ -271,6 +369,7 @@
         rawData: rawData,
         mountRaw: mountRaw,
         show: function () {
+            if (openSheet) openSheet.close();
             clearTimeout(refreshTimer);
             watchCart();
             var current = ++revision;

@@ -331,6 +331,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 assert.match(summary.total,/40[.]00/);
                 assert.equal(summary.restaurant,false);
                 await capture('paper-'+layout);
+                if(layout==='a4') await require('./receipt-sheet.cjs')({page,key,capture});
             }
         }
         const controls=await page.evaluate(()=>{

@@ -525,3 +525,42 @@ test('offscreen payment sidebar ignores pending and subsequent cart changes', as
         assert.equal(reads, 1);
     } finally { dom.window.close(); }
 });
+
+test('sheet viewer closes on lock, navigation or replacement without starting a print job', async () => {
+    const {dom, win, $, preview} = till();
+    const box = $('#tender_receipt_preview');
+    const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+    win.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    win.HTMLDialogElement.prototype.close = function () {
+        this.open = false;
+        this.dispatchEvent(new win.Event('close'));
+    };
+    win.ResizeObserver = class { observe() {} disconnect() {} };
+    const sheet = '<section data-receipt-design="a4">Original bill</section>';
+    for (const layout of ['a4','a5','letter']) {
+        preview.mount(box,sheet,'',layout);
+        const trigger = box.find('.tender-expand');
+        trigger.trigger('click').trigger('click');
+        const modal = $('dialog.tender-sheet[open]');
+        assert.equal(modal.length,1);
+        assert.equal(modal.find('iframe').attr('srcdoc'),box.find('iframe').attr('srcdoc'));
+        assert.equal(modal.find('iframe').attr('sandbox'),'allow-same-origin');
+        if (layout === 'a4') {
+            const lock = $('<div id="posnic-lock">').appendTo(win.document.body);
+            await pause();
+            lock.addClass('is-open');
+            await pause();
+            trigger.trigger('click');
+            lock.remove();
+        } else if (layout === 'a5') {
+            win.dispatchEvent(new win.Event('hashchange'));
+        } else {
+            box.empty();
+        }
+        await pause();
+        assert.equal($('dialog.tender-sheet').length,0);
+    }
+    preview.mount(box,'<section data-receipt-design="80">Thermal</section>','','80');
+    assert.equal(box.find('.tender-expand').length,0);
+    dom.window.close();
+});

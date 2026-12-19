@@ -4868,6 +4868,83 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
 /* The saved print design lives in its own document so till styles cannot
    change its columns, fonts, logo or footer. A4 scales to the card width. */
 #tender_receipt_preview { width: 100%; min-width: 0; }
+dialog.tender-sheet {
+    width: min(98vw, 1280px);
+    max-width: 100vw;
+    height: 96vh;
+    height: 96dvh;
+    max-height: 100vh;
+    margin: auto;
+    padding: 0;
+    background: var(--theme-body-bg);
+    color: var(--theme-text-primary);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 12px;
+    overflow: hidden;
+}
+dialog.tender-sheet[open] { display: flex; flex-direction: column; }
+dialog.tender-sheet::backdrop { background: rgb(0 0 0 / 55%); }
+.tender-sheet header, .tender-sheet .sheet-tools, #tender_receipt_preview .tender-expand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.tender-sheet header {
+    justify-content: space-between;
+    background: var(--theme-card-bg);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--theme-border-color);
+    max-height: 45%;
+    overflow: auto;
+    flex-shrink: 0;
+}
+.tender-sheet h2 { margin: 0; font-size: 1.1rem; color: inherit; overflow-wrap: anywhere; }
+.tender-sheet .sheet-tools { margin-inline-start: auto; }
+.tender-sheet output { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
+.tender-sheet button, #tender_receipt_preview .tender-expand {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    font: inherit;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+#tender_receipt_preview .tender-expand { width: 100%; justify-content: center; margin-bottom: 12px; }
+.tender-sheet button:is(:hover,[aria-pressed=true]), #tender_receipt_preview .tender-expand:hover {
+    border-color: var(--theme-primary-color);
+    background: var(--theme-body-bg);
+}
+.tender-sheet button:disabled { color: var(--theme-text-muted); cursor: default; }
+.tender-sheet :focus-visible, #tender_receipt_preview .tender-expand:focus-visible {
+    outline: 3px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+.tender-sheet .sheet-viewport {
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+    outline-offset: -4px;
+    direction: ltr;
+}
+.tender-sheet .tender-receipt-paper { overflow: hidden; }
+.tender-sheet .tender-receipt-frame { pointer-events: none; }
+@media (max-width: 600px) {
+    dialog.tender-sheet { width: 100vw; height: 100dvh; border-radius: 0; }
+    .tender-sheet header {
+        padding: 6px 8px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    }
+    .tender-sheet .sheet-tools { grid-column: 1 / -1; grid-row: 2; width: 100%; gap: 5px; justify-content: space-between; }
+    .tender-sheet [data-sheet="close"] { grid-column: 2; grid-row: 1; }
+    .tender-sheet button { padding-inline: 6px; }
+}
 .tender-receipt-paper { margin: 0 auto; background: #fff; }
 .tender-receipt-frame { display: block; border: 0; transform-origin: top left; background: #fff; }
 .tender-receipt-thermal { display: block; max-width: 100%; height: auto; margin: 0 auto; }
