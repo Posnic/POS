@@ -64,3 +64,28 @@ test('slow barcode input needs explicit Enter and resolves once even across a pa
  assert.equal(input.val(),'');
  dom.window.close();
 });
+test('tender Enter checks only candidate dialogs and never bypasses a modal or a pending payment', () => {
+  const { $, pos } = setup([]);
+  $('body').append('<div id="infobar-settings-sidebar-tender-details" class="sidebarview"><input id="tendered_amount"><button id="save_btn"></button></div><div class="modal show"></div><div class="swal2-modal" hidden></div>');
+  const tender = $('#tendered_amount')[0];
+  const win = tender.ownerDocument.defaultView;
+  let saves = 0;
+  const inspected = [];
+  $.expr.pseudos.visible = el => { inspected.push(el); return !el.hidden; };
+  $('#save_btn').on('click', () => saves++);
+  const enter = (repeat = false) => tender.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat }));
+  enter();
+  $('.modal').prop('hidden', true);
+  $('.swal2-modal').prop('hidden', false);
+  enter();
+  $('.swal2-modal').prop('hidden', true);
+  enter(true);
+  pos.sales.submissionInProgress = true;
+  enter();
+  assert.equal(saves, 0);
+  pos.sales.submissionInProgress = false;
+  enter();
+  assert.equal(saves, 1);
+  assert.ok(inspected.every(el => el.matches('#tendered_amount,#save_btn,.modal.show,.swal2-modal')));
+  win.close();
+});

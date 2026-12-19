@@ -474,6 +474,10 @@ test('creation keys focus only, follow the visible page, and keep dialogs isolat
     d.getElementById('kot_v2').hidden = false;
     press('F7'); assert.equal(d.activeElement.textContent,'A');
     press('ArrowRight'); assert.equal(d.activeElement.textContent,'B');
+    d.getElementById('kot_v2').hidden = true;
+    d.body.insertAdjacentHTML('beforeend', '<div id="items_v2" class="page_loader"><div class="iv2-tab-panel" hidden><input id="iv2-barcode"></div></div>');
+    w.PosnicPro.itemsV2Workspace = {reveal(input) { input.parentElement.hidden = false; }};
+    press('F6'); assert.equal(d.activeElement.id,'iv2-barcode');
     const payment = d.getElementById('captain-payments');
     payment.open = true; d.activeElement.blur();
     press('F9'); assert.equal(d.activeElement.dataset.action,'record');

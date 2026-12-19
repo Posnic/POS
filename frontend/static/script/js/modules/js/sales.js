@@ -11353,6 +11353,8 @@ PosnicPro.sales.addByBarcode = function (barcode) {
         }
     }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_look_up_the_barcode_please_try_a', 'Could not look up the barcode. Please try again.')); });
 };
+// Filter visibility only after native selection. A comma selector containing
+// :visible makes jQuery inspect layout across the entire dashboard on each Enter.
 // Enter on a typed/pasted retail barcode uses the same explicit resolution path.
 // Capture before autocomplete can select its first matching suggestion.
 if (!PosnicPro.sales._sharedBarcodeEnterBound) {
@@ -11375,7 +11377,7 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
                 PosnicPro.sales.submissionInProgress || !save || save.disabled ||
                 !$('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
                 !$('#tendered_amount').is(':visible') || !$(save).is(':visible') ||
-                $('.modal.show:visible, .swal2-modal:visible').length) { return; }
+                $('.modal.show, .swal2-modal').filter(':visible').length) { return; }
             save.click();
             return;
         }
@@ -11396,7 +11398,7 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
                 $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
                 !$('.salesBalanceAmount .custom_balance').is(':visible') ||
                 !$('#sales_new_items_tbody tr[id^="touch_row_"]').length ||
-                $('.modal.show:visible, .swal2-modal:visible').length) { return; }
+                $('.modal.show, .swal2-modal').filter(':visible').length) { return; }
             PosnicPro.sales.openTenderModel(false, true);
             return;
         }
@@ -12171,7 +12173,7 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
             $('#sales_new_item_name').focus(); return;
         }
         PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }));
-        if (!$('.modal.show:visible, .swal2-modal:visible').length) $('#sales_new_item_name').focus();
+        if (!$('.modal.show, .swal2-modal').filter(':visible').length) $('#sales_new_item_name').focus();
     }
     if (!weighed && PosnicPro.sales.SaleAction !== 'return' && settings.sales_ask_quantity !== true) {
         add(item, 1);
@@ -14039,7 +14041,7 @@ PosnicPro.sales.saleDoneTimer = {
         // The tender input is now hidden. A fresh Enter can start the next sale.
         var nextSale = $('#newsalespage .sale-done-primary:visible').get(0);
         if (nextSale && $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
-            !$('.modal.show:visible, .swal2-modal:visible').length &&
+            !$('.modal.show, .swal2-modal').filter(':visible').length &&
             (document.activeElement === document.body || document.activeElement.id === 'tendered_amount' ||
                 $(document.activeElement).closest('#tenderpage').length)) {
             nextSale.focus({ preventScroll: true });
@@ -14153,7 +14155,7 @@ $(document).on('click', '#newsalespage .sale-done-primary', function () {
     window.setTimeout(function () {
         var input = document.getElementById('sales_new_item_name');
         if (!input || !$(input).is(':visible') || input.disabled ||
-            $('.modal.show:visible, .swal2-modal:visible').length ||
+            $('.modal.show, .swal2-modal').filter(':visible').length ||
             $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
         if (document.activeElement && document.activeElement !== document.body &&
             /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) &&
