@@ -747,6 +747,20 @@ describe('saleSchema pre-save hook', () => {
 // ══════════════════════════════════════════════════════════════════════════════
 // 15. LegacySaleModel
 // ══════════════════════════════════════════════════════════════════════════════
+test('saved sale retains the validated points and currency discount for ledger posting', async () => {
+  const redemption = { loyalty_redeem_points: 5, loyalty_redeem_value: 2.5 };
+  const stored = new Sale(redemption).toObject();
+  expect(stored).toMatchObject(redemption);
+  expect(Sale.hydrate(stored).toObject()).toMatchObject(redemption);
+  for (const field of Object.keys(redemption)) {
+    expect(LegacySaleModel.fields[field]).toMatchObject({ type: 'Number', select: true });
+    expect(new Sale().toObject()[field]).toBeUndefined();
+  }
+  await expect(new Sale({ loyalty_redeem_points: 0.5 }).validate()).rejects.toHaveProperty(
+    'errors.loyalty_redeem_points'
+  );
+});
+
 describe('LegacySaleModel', () => {
   test('typeof LegacySaleModel is function (class)', () => {
     expect(typeof LegacySaleModel).toBe('function');

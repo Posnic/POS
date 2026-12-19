@@ -752,6 +752,17 @@ describe('SalesService', () => {
       expect(result.message).toMatch(/tip/i);
       expect(salesRepository.create).not.toHaveBeenCalled();
     });
+    test.each([0, 300])('rejects a points debit when the full value %s cannot apply', async (value) => {
+      const result = await salesService.processSale(
+        taxableSale({}, { loyalty_redeem_points: 300, loyalty_redeem_value: value }),
+        '', 'Add', makeContext()
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/points/);
+      expect(salesRepository.generateSalesIdForBranch).not.toHaveBeenCalled();
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.updateStock).not.toHaveBeenCalled();
+    });
     test('a collected tip requires the actual tender even on a single-method till', async () => {
       const result = await salesService.processSale(
         taxableSale({}, { tip_amount: 5, tip_in_total: true }), '', 'Add',

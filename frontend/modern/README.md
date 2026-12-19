@@ -693,3 +693,28 @@ After building assets, use an isolated test database and run
 `--tip-retry`, `--tip-offline`, `--tip-off`, `--tip-parent-off` or
 `--tip-disabled`. Run `node frontend/modern/tests/run.cjs --tips --coupon`
 for themes. Add `--electron` for desktop.
+
+### Classic loyalty baseline for New Sale
+
+Before changing the editor, verify the actual saved sale, customer and
+ledger together. In the isolated checkout fixture, run
+`node frontend/modern/tests/authenticated.cjs --loyalty-redeem-classic`.
+Repeat with `--loyalty-earn-classic` and `--loyalty-off-classic`, then
+with `--electron` for each. Each starts at 20 points. The test shop earns
+one point per 10 paid and redeems one point per currency unit. Spending
+five on a 40 item leaves 35 due and 18 points after earning three.
+Earning alone leaves 24 points. An unset programme leaves 20.
+
+The sale schema must retain both validated redemption fields. The
+existing post-sale hook reloads them to post the debit. Reject a debit
+if the priced bill cannot apply its full value. Historical records
+without these fields cannot establish how many points were requested.
+Do not infer a debit from the difference between subtotal and cash.
+
+This baseline covers one branch on a single API. The existing sales
+and customer collections are branch scoped. The ledger and programme
+configuration remain unresolved for independent installations. Replicating
+a sale must never run its spend or earn hooks again. Concurrent requests,
+interrupted ledger updates, reversals and cross-till authority need separate
+verification before enabling Modern redemption. If rolling back the API,
+stop redemption first and retain both fields and all ledger entries.

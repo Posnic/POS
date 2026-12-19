@@ -495,6 +495,10 @@ const saleSchema = new mongoose.Schema(
     tip_amount: { type: Number, min: 0 },
     tip_in_total: { type: Boolean },
 
+    // The points ledger reads the validated redemption from the saved sale.
+    loyalty_redeem_points: { type: Number, min: 0, validate: Number.isSafeInteger },
+    loyalty_redeem_value: { type: Number, min: 0 },
+
     // The redemption step reads the validated discount back from the saved sale.
     coupon_code: { type: String, trim: true },
     coupon_discount_value: { type: Number, min: 0 },
@@ -1222,6 +1226,8 @@ class LegacySaleModel {
     source_quote_id: { type: 'ObjectId', select: true },
     quote_price_honoured: { type: 'Boolean', select: true },
     source_invoice_id: { type: 'ObjectId', select: true },
+    loyalty_redeem_points: { type: 'Number', select: true },
+    loyalty_redeem_value: { type: 'Number', select: true },
     coupon_code: { type: 'String', select: true },
     coupon_discount_value: { type: 'Number', select: true },
     charges: { type: 'Mixed', select: true },

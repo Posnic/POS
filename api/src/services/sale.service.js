@@ -1075,6 +1075,20 @@ const processSale = async (
           };
       }
     }
+    // A coupon or order discount can leave less room than the requested
+    // redemption. Never post the full points debit for a partial discount.
+    if (Number(data.loyalty_redeem_points) > 0) {
+      const applied = calculateSaleHeader(data, sale_tot_amount, context).loyaltyRedeemValue;
+      if (applied <= 0 || applied !== Number(data.loyalty_redeem_value)) {
+        return {
+          status: false,
+          message: 'The bill cannot use all these points. Reduce the points and review the total.',
+          data: id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+    }
     const reviewingZero = !preview && id === '' && data.zero_due_review !== undefined;
     const decisionPricing =
       preview || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
