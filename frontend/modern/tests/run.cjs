@@ -9,7 +9,8 @@ const resume = process.argv.includes('--resume');
 const clearList = process.argv.includes('--clear-list');
 const hold = clearList || resume || process.argv.includes('--hold');
 const debt = process.argv.includes('--debt');
-const wallet = debt || process.argv.includes('--wallet');
+const split = process.argv.includes('--split');
+const wallet = split || debt || process.argv.includes('--wallet');
 const points = process.argv.includes('--points');
 const tips = process.argv.includes('--tips');
 const zeroDue = process.argv.includes('--zero-due');
@@ -40,7 +41,7 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon, tips, points, wallet, hold) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon, tips, points, wallet, hold, split) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
@@ -74,6 +75,7 @@ async function test(shop, origin) {
                         });
                     }
                     const result = await preview(draft);
+                    if(split)result.manualMethods=['Card','Gift voucher from another store'];
                     if (wallet && draft.customer_id) Object.assign(result,{customerCredit:true,wallet:{available:15,amount:15,remaining:57}});
                     if (points && draft.customer_id) result.loyalty={balance:20};
                     if (charges && draft.charges) {
@@ -97,7 +99,7 @@ async function test(shop, origin) {
                 pay, bindings: window.createTillKeys(['F4','F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points, wallet, hold);
+        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points, wallet, hold, split);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
@@ -299,11 +301,17 @@ async function test(shop, origin) {
         assert.equal(await page.$eval('#review',b=>b.disabled),false);
         if(hold)return await checkHold();
         if (points || wallet) {
-            const kind=debt?'debt':wallet?'wallet':'points';
+            const kind=split?'split':debt?'debt':wallet?'wallet':'points';
             if (wallet) {
                 await page.click('#review');
                 await page.click('#use-wallet');
                 assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹57.00');
+                if(split){
+                    await page.click('#split-toggle');
+                    await page.keyboard.type('5');
+                    assert.equal(await page.$eval('#split-due bdi',el=>el.textContent),'₹52.00');
+                    await page.focus('#use-wallet');
+                }
                 if(debt){
                     await page.click('#pay-later');
                     await page.keyboard.type('5');
@@ -323,6 +331,11 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
+                    if(split){
+                        for(const selector of ['#split-toggle','#split-panel input','#split-note','#split-due'])
+                            assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                        assert.ok(await page.$$eval('#split-panel label',els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)));
+                    }
                     for(const selector of debt ? ['#pay-later','#credit-cash','#credit-help','#confirm','#cash dd:last-child'] : wallet ? ['#use-wallet','#confirm','#cash dd:last-child','#cash-given','#change-result'] : ['#points-result','#sale-points input','#sale-points .primary']){
                         assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
                     }
@@ -351,6 +364,16 @@ async function test(shop, origin) {
                             assert.ok(await contrast('#change-result')>=4.5);
                         }
                         await page.focus('#use-wallet');
+                        if(split)assert.ok(await page.evaluate(()=>{
+                            const due=document.querySelector('#split-due').getBoundingClientRect();
+                            const body=document.querySelector('.tender-body').getBoundingClientRect();
+                            const last=document.querySelector('#cash dd:last-child').getBoundingClientRect();
+                            return due.top>=body.bottom && due.bottom<=innerHeight && due.height>0 && last.bottom<=body.bottom+1;
+                        }),preset+' visible cash due '+width);
+                        if(split)assert.ok(await page.evaluate(()=>['#cash-title','#change-result','#confirm','#cancel'].every(selector=>{
+                            const box=document.querySelector(selector).getBoundingClientRect();
+                            return box.top>=0 && box.bottom<=innerHeight && box.width>0;
+                        })),preset+' visible actions '+width);
                     }
                     if(process.env.PROOF && ['default','dark','custom'].includes(preset))
                         await page.screenshot({path:path.join(process.env.PROOF,client+'-'+kind+'-'+preset+'-'+width+'.png')});

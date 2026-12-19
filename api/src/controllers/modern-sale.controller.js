@@ -8,7 +8,7 @@ const { walletOffer } = require('../services/wallet-checkout');
 const { quotePoints } = require('../services/loyalty-checkout');
 const service = require('../services/sale.service');
 const { defaultChargeTax } = require('../services/sale-charges');
-const paymentMethods = require('../services/payment-methods');
+const tenders = require('../services/modern-tenders');
 const orderLine = require('../utils/order-line');
 const sellingUnits = require('../helpers/selling-units');
 const { policy } = require('../utils/currency');
@@ -50,9 +50,9 @@ async function context(req, allowUnavailableShift = false) {
     scope.register = { id, name: String(shift?.register_name || 'Cash register') };
     if (!shift) scope.registerUnavailable = true;
   }
-  // Exact cash is the only tender supported by this review page.
-  const methods = await paymentMethods.read(await BaseModel.getDb(), branch);
-  return methods.includes('Cash') ? scope : null;
+  const methods = await tenders.available(await BaseModel.getDb(), branch);
+  scope.manualMethods = methods.manual;
+  return methods.cash ? scope : null;
 }
 
 function checkoutFields(branch) {
@@ -335,6 +335,7 @@ async function total(req, res, next) {
     const wallet = canRead && !result.data.tip?.collect &&
       walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
     return res.json({
+      ...(scope.manualMethods.length ? { manualMethods: scope.manualMethods } : {}),
       subtotal,
       ...(canRead && [true, 'true'].includes(buyer?.partial_balance) && !result.data.tip?.collect &&
         header.salesTotalForDoc > 0 ? { customerCredit: true } : {}),

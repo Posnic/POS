@@ -68,6 +68,7 @@ test(
           { _id: branch },
           {
             $set: {
+              enable_multi_payment: true,
               receipt_designs: {
                 quoteFooter: {
                   source: 'thirukkural',
@@ -259,11 +260,12 @@ test(
         register_discount: 0, register_paymentmode: '', multi_payment: {},
       };
       assert.equal((await repository.addSaleRegisterEntry({ ...shift, registerData: row })).status, true);
-      for (const amount of [0, 120]) {
+      for (const methods of [{}, { Cash: 50, Card: 70 }, { Cash: 120 }]) {
+        const amount = Object.values(methods).reduce((total, value) => total + value, 0);
         if (amount) {
           const edit = await repository.updateSaleRegisterEntry({
             ...shift, saleId: linked,
-            registerData: { ...row, register_amount: amount, register_paymentmode: 'Cash', multi_payment: { Cash: amount } },
+            registerData: { ...row, register_amount: amount, register_paymentmode: Object.keys(methods).join(', '), multi_payment: methods },
           });
           assert.equal(edit.status, true);
         }
@@ -275,7 +277,8 @@ test(
           assert.equal(session.register_sales.length, 1);
           assert.equal(String(session.register_sales[0].sales_id), String(linked));
           assert.equal(session.register_sales[0].register_amount, amount);
-          assert.equal(repository._expectedCashAtClose(session), 25 + amount);
+          assert.deepEqual(session.register_sales[0].multi_payment, methods);
+          assert.equal(repository._expectedCashAtClose(session), 25 + (methods.Cash || 0));
         }
       }
       await sb.setPullSince('cashregister', null);
@@ -361,6 +364,43 @@ test(
         )[0].method,
         'ROOM PENDING · 234'
       );
+      // A configured tender travels as state. Replaying a sale never
+      // collects again, and a later disable cannot rewrite its receipt.
+      const card = new ObjectId();
+      const splitSale = new ObjectId();
+      await cloud.collection('payment_method').insertOne({
+        _id: card, license, branch_id: branch, payment_field: 'Card', enabled: true, updated_date: new Date(),
+      });
+      await pullCollection(a, sa, cfg('a'), 'payment_method');
+      assert.equal((await a.collection('payment_method').findOne({ _id: card })).enabled, true);
+      assert.equal((await b.collection('branches').findOne({ _id: branch })).enable_multi_payment, true);
+      await a.collection('sales').insertOne({
+        _id: splitSale, license, branch_id: branch, sales_total: 120, payment_status: 'Paid',
+        payment_mode: 'Cash, Card', multi_payment: { Cash: 50, Card: 70 }, updated_date: new Date(),
+      });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await a.collection('payment_method').updateOne({ _id: card }, {
+        $set: { enabled: false, updated_date: new Date(Date.now() + 1000) },
+      });
+      await pushCollection(a, sa, cfg('a'), 'payment_method');
+      await pullCollection(b, sb, cfg('b'), 'payment_method');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      for (const database of [a, cloud, b]) {
+        assert.equal((await database.collection('payment_method').findOne({ _id: card })).enabled, false);
+        const sales = await database.collection('sales').find({ _id: splitSale }).toArray();
+        assert.equal(sales.length, 1);
+        assert.deepEqual(require('../src/helpers/sale-payment-summary').rows(sales[0]), [
+          { method: 'Cash', amount: 50 }, { method: 'Card', amount: 70 },
+        ]);
+        assert.equal((await database.collection('items').findOne({ _id: itemId })).available_quantity, 6.952);
+      }
+      for (const name of ['sales', 'payment_method']) {
+        await pullCollection(foreign, sf, cfg('foreign'), name);
+        assert.equal(await foreign.collection(name).countDocuments(), 0);
+      }
+      console.log('PASS split 50 cash, 70 card, drawer 75, disabled method, replay and isolation');
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));
       await apiClient.close();

@@ -408,7 +408,67 @@
 .modern-sale #points-result:empty { display:none; }
 .modern-sale #points-result { font-weight:600; }
 
-.modern-sale #cash :is(#pay-later,#use-wallet) { margin-block-end: 8px; width: 100%; }
+.modern-sale #cash :is(#pay-later,#use-wallet,#split-toggle) { margin-block-end: 8px; width: 100%; }
+.modern-sale #cash[open]:has(#split-panel:not([hidden])) {
+    display:flex;
+    flex-direction:column;
+    max-height:calc(100dvh - 28px);
+    width:min(720px,95vw);
+}
+.modern-sale #cash:has(#split-panel:not([hidden])) .tender-body {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:20px;
+    align-items:start;
+    overflow:auto;
+    padding:6px;
+    margin:0 -6px 8px;
+    flex:0 1 auto;
+    min-height:96px;
+}
+.modern-sale #cash:has(#split-panel:not([hidden])) dl { margin:0; gap:6px 0; max-height:none; overflow:visible; }
+.modern-sale #cash:has(#split-panel:not([hidden])) dl :is(dt,dd):nth-last-child(-n+2) {
+    padding-block:0;
+    border:0;
+    font:inherit;
+}
+.modern-sale #split-due:not([hidden]) {
+    display:flex;
+    justify-content:space-between;
+    gap:12px;
+    font-size:1.2em;
+    font-weight:700;
+    padding-block:6px;
+    border-top:var(--edge);
+}
+.modern-sale #cash:has(#split-panel:not([hidden])) #change-panel {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:16px;
+    align-items:center;
+    margin-bottom:8px;
+}
+.modern-sale #cash:has(#split-panel:not([hidden])) #change-panel[hidden] { display:none; }
+@media (max-width:680px) {
+    .modern-sale #cash:has(#split-panel:not([hidden])) :is(.tender-body,#change-panel) {
+        grid-template-columns:minmax(0,1fr);
+        gap:4px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) > p { margin-bottom:6px; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) dl { row-gap:2px; }
+    .modern-sale #cash #split-note { margin-block:2px; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #split-toggle { margin-bottom:2px; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #change-panel label {
+        display:grid;
+        grid-template-columns:1fr minmax(0,1fr);
+        align-items:center;
+        gap:6px;
+    }
+}
+.modern-sale #split-panel > div { display:grid; gap:8px; max-height:24dvh; overflow:auto; padding:5px; }
+.modern-sale #split-panel label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; overflow-wrap:anywhere; gap:8px; }
+.modern-sale #split-panel input { min-width:0; width:100%; font-variant-numeric:tabular-nums; }
+.modern-sale #split-note { display:block; margin-block:6px 10px; overflow-wrap:anywhere; }
 .modern-sale #credit-review { margin-block: 8px 16px; }
 .modern-sale :is(#credit-cash,#cash-given) { display: block; width: 100%; margin-block: 6px; font-variant-numeric: tabular-nums; }
 .modern-sale :is(#credit-cash,#cash-given)[aria-invalid=true] { border-color: var(--ink); border-style: dashed; }

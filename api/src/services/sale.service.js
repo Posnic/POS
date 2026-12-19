@@ -343,6 +343,17 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Recover an already committed request above even if a tender was
+    // subsequently disabled. New allocations must still be available.
+    if (!preview && id === '' && data.modern_split === true &&
+        !(await require('./modern-tenders').accepts(await BaseModel.getDb(), context.branchSettings, data))) {
+      return {
+        status: false,
+        message: 'Payment methods changed. Review the sale again.',
+        data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+      };
+    }
+
     // 2. Check Plan / Max Sales (Skipped for now, assuming valid plan)
     // In strict PHP parity, we would check collection count.
 

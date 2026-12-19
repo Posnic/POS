@@ -22,3 +22,77 @@ export function tenderAmounts(locale, precision) {
     }
     return {format,parse,change};
 }
+
+export function allocateTender(rows, due, amounts, scale) {
+    const entries=[];
+    let remaining=Math.round(due*scale);
+    for(const [method,value] of rows) {
+        if(!value.trim()) continue;
+        const minor=amounts.parse(value);
+        if(minor===null) return {invalid:method};
+        if(!minor) continue;
+        remaining-=minor;
+        entries.push([method,minor/scale]);
+    }
+    if(remaining<0) return {excess:-remaining/scale};
+    if(!entries.length) return {empty:true};
+    const cash=remaining/scale;
+    if(cash) entries.unshift(['Cash',cash]);
+    return {cash,allocation:Object.fromEntries(entries)};
+}
+
+export function splitEditor(root,{on,amounts,scale,money,refresh}) {
+    const toggle=root.querySelector('#split-toggle');
+    const panel=root.querySelector('#split-panel');
+    const note=panel.querySelector('small');
+    const fields=panel.querySelector('div');
+    const inputs=new Map();
+    on(toggle,'click',()=>{
+        panel.hidden=!panel.hidden;
+        toggle.setAttribute('aria-expanded',String(!panel.hidden));
+        refresh();
+        if(!panel.hidden) fields.querySelector('input')?.focus();
+    });
+    on(fields,'input',refresh);
+    return {
+        reset(methods) {
+            inputs.clear();
+            fields.replaceChildren();
+            panel.hidden=true;
+            toggle.setAttribute('aria-expanded','false');
+            for(const method of methods || []) {
+                const label=document.createElement('label');
+                const input=document.createElement('input');
+                input.inputMode='decimal';
+                input.autocomplete='off';
+                input.placeholder=amounts.format(0);
+                input.setAttribute('aria-describedby','split-note');
+                label.append(method,input);
+                fields.append(label);
+                inputs.set(method,input);
+            }
+        },
+        review(due,partial) {
+            // A full wallet must not silently discard an entered payment.
+            toggle.hidden=!inputs.size || partial || (due<=0 && panel.hidden);
+            if(toggle.hidden) {
+                panel.hidden=true;
+                toggle.setAttribute('aria-expanded','false');
+            }
+            toggle.textContent=panel.hidden?'Other payment methods':due<=0?'Use wallet only':'Use cash instead';
+            if(panel.hidden) return null;
+            const rows=Array.from(inputs,([method,input])=>[method,input.value]);
+            const result=allocateTender(rows,due,amounts,scale);
+            for(const [method,input] of inputs)
+                input.setAttribute('aria-invalid',String(method===result.invalid));
+            note.textContent=result.invalid ? 'Check the amount for '+result.invalid+'.' :
+                result.excess ? 'Reduce payments by '+money(result.excess)+'.' :
+                'Enter payments already taken. This screen won’t charge a card.';
+            return result;
+        },
+        lock(value) {
+            toggle.disabled=value;
+            for(const input of inputs.values()) input.disabled=value;
+        }
+    };
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tenderAmounts } from '../tender.mjs';
+import { allocateTender, tenderAmounts } from '../tender.mjs';
 
 test('cash change uses integer minor units, including the one-cent short boundary',()=>{
     const amounts=tenderAmounts('en-IN',2);
@@ -24,4 +24,15 @@ test('exact cash round trips in local digits without grouping',()=>{
     }
     assert.equal(tenderAmounts('ja-JP',0).parse('120.0'),null);
     assert.equal(tenderAmounts('de-DE',2).parse('1,2.3'),null);
+});
+
+test('manual amounts leave only the unallocated amount for cash',()=>{
+    const amounts=tenderAmounts('de-DE',2);
+    const allocate=(card,voucher='')=>allocateTender([['Card',card],['Shop voucher',voucher]],120,amounts,100);
+    assert.deepEqual(allocate('70'),{cash:50,allocation:{Cash:50,Card:70}});
+    assert.deepEqual(allocate('70,01','49,99'),{cash:0,allocation:{Card:70.01,'Shop voucher':49.99}});
+    assert.deepEqual(allocate('70','50,01'),{excess:.01});
+    assert.deepEqual(allocate('0'),{empty:true});
+    assert.deepEqual(allocate('-1'),{invalid:'Card'});
+    assert.deepEqual(allocate('120,001'),{invalid:'Card'});
 });

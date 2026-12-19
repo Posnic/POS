@@ -5,6 +5,12 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
+    if(mode==='--wallet-split'){
+        await db.collection('branches').updateOne({_id:customer.branch_id},{$set:{enable_multi_payment:true}});
+        await db.collection('payment_method').insertOne({
+            license:customer.license,branch_id:customer.branch_id,payment_field:'Card',payment_value:'Card',enabled:true
+        });
+    }
     await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'?40:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
@@ -90,7 +96,8 @@ exports.exercise=async options=>{
         assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
         assert.equal(sale.payment_status,debt?'Partialy Paid':'Paid');
         assert.equal(sale.payment_pending,debt);
-        assert.equal(sale.multi_payment?.Cash||0,40-wallet-debt);
+        if(walletCase==='--wallet-split')assert.deepEqual(sale.multi_payment,{Cash:5,Card:20,Wallet:15});
+        else assert.equal(sale.multi_payment?.Cash||0,40-wallet-debt);
         assert.equal(buyer.balance,start-wallet);
         assert.equal(entries.length,1);
         assert.equal(String(entries[0].sale_id),String(sale._id));
@@ -164,6 +171,15 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
     }));
     assert.deepEqual(details,{amounts:[40,wallet,40-wallet].map(v=>'₹'+v+'.00'),fits:true});
     assert.equal(writes(),0);
+    if(mode==='--wallet-split'){
+        await activate('#split-toggle');
+        await page.keyboard.type('20');
+        assert.equal(await page.$eval('#cash-given',el=>el.value),'5.00');
+        await page.focus('#cash-given');
+        await page.keyboard.type('10');
+        assert.match(await page.$eval('#change-result',el=>el.textContent),/₹5[.]00/);
+        await capture('three-methods');
+    }
     if(mode==='--wallet-stale'){
         await db.collection('customers').updateOne({name:'Test customer'},{$set:{balance:10}});
         await activate('#confirm');

@@ -263,7 +263,10 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     await page.keyboard.type('5011397027414');
     await key('Enter');
     await page.waitForSelector('#hold-sale:enabled');
-    const change=mode.startsWith('--hold-shift-change');
+    const split=mode.startsWith('--hold-shift-split');
+    const cardOnly=split && mode.endsWith('-card');
+    const retrySplit=split && mode.endsWith('-retry');
+    const change=split || mode.startsWith('--hold-shift-change');
     if(mode.endsWith('-wide'))await page.setViewport({width:1366,height:768});
     if(change && touch){
         await page.setViewport({width:390,height:768,hasTouch:true});
@@ -325,7 +328,24 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await capture('tender');
         if(change){
             assert.equal(await page.$eval('#cash-given',el=>el.value),'120.00');
-            for(const [value,msg,invalid] of [['200','80.00',false],['100','20.00 still to pay',true],
+            if(split){
+                if(touch)await page.tap('#split-toggle');
+                else await key('Enter');
+                await page.waitForSelector('#split-panel input',{visible:true});
+                assert.equal(await page.$eval('#split-panel label',el=>el.textContent),'Card');
+                await page.keyboard.type('120.01');
+                assert.ok(await page.$eval('#confirm',el=>el.disabled));
+                await capture('over');
+                await page.keyboard.down('Control');
+                await key('a');
+                await page.keyboard.up('Control');
+                await page.keyboard.type(cardOnly?'120':'70');
+                if(cardOnly)assert.ok(await page.$eval('#change-panel',el=>el.hidden));
+                else assert.equal(await page.$eval('#cash-given',el=>el.value),'50.00');
+                await key('Tab');
+            }else assert.ok(await page.$eval('#split-toggle',el=>el.hidden));
+            for(const [value,msg,invalid] of cardOnly?[]:split?[['40','10.00 still to pay',true],['100','50.00',false]]:
+                [['200','80.00',false],['100','20.00 still to pay',true],
                 ['120','Exact amount',false],['200','80.00',false]]){
                 if(touch)await page.tap('#cash-given');
                 await page.keyboard.down('Control');
@@ -347,7 +367,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             }
             await capture('change');
             if(!touch){
-                await key('Tab');
+                if(!cardOnly)await key('Tab');
                 await key('Tab');
                 assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
             }
@@ -364,13 +384,31 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal((await shifts.findOne({})).lock_device_id,original.lock_device_id);
             assert.equal(posted.length,1);
         }
+        if(split && mode.endsWith('-stale'))
+            await db.collection('payment_method').updateOne({payment_field:'Card'},{$set:{enabled:false}});
         const submitted=performance.now();
         if(change && !touch)await key('Enter');
         else if(touch)await page.tap('#confirm');
         else await page.click('#confirm');
-        await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Cash sale recorded'));
+        if(split && (mode.endsWith('-stale') || mode.endsWith('-race'))){
+            await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Payment methods changed'));
+            assert.equal(posted.length,mode.endsWith('-race')?1:0);
+            assert.deepEqual(await state('Disabled'),{docs:[],stock:10,logs:0,ledger:0});
+            await capture('disabled');
+            console.log('PASS',mode);
+            return;
+        }
+        if(retrySplit){
+            await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+            for(const id of ['#cash-given','#split-panel input','#split-toggle','#cancel'])
+                assert.ok(await page.$eval(id,el=>el.disabled));
+            await capture('retry');
+            await db.collection('payment_method').updateOne({payment_field:'Card'},{$set:{enabled:false}});
+            await page.click('#confirm');
+        }
+        await page.waitForFunction(split=>document.querySelector('#receipt-status').textContent.includes(split?'Sale recorded':'Cash sale recorded'),{},split);
         if(change){
-            assert.match(await page.$eval('#receipt-status',e=>e.textContent),/Change to give back .*80[.]00 · Sale total .*120[.]00/);
+            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to give back .*50[.]00 · Sale total .*120[.]00/:/Change to give back .*80[.]00 · Sale total .*120[.]00/);
             assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
             console.log('Confirm to next scan ms',Math.round(performance.now()-submitted),'sale POSTs',posted.length);
         }
@@ -379,11 +417,19 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         assert.equal(result.stock,change?7:9);
         assert.equal(result.logs,1);
         assert.equal(result.docs[0].cashregister_id,String(original._id));
-        assert.equal(posted.length,mode.endsWith('-transfer')?2:1);
-        assert.equal(new Set(posted.map(p=>p.idempotencyKey)).size,posted.length);
+        assert.equal(posted.length,mode.endsWith('-transfer')||retrySplit?2:1);
+        assert.equal(new Set(posted.map(p=>p.idempotencyKey)).size,retrySplit?1:posted.length);
         const paid=await shifts.findOne({});
         assert.equal(paid.register_sales.length,1);
-        await verifyFloat(db,paid,change?145:65);
+        if(split){
+            const expected=cardOnly?{Card:120}:{Cash:50,Card:70};
+            assert.deepEqual(result.docs[0].multi_payment,expected);
+            assert.deepEqual(paid.register_sales[0].multi_payment,expected);
+            const receipt=require('../../../api/src/helpers/sale-payment-summary').rows(result.docs[0]);
+            assert.deepEqual(receipt,Object.entries(expected).map(([method,amount])=>({method,amount})));
+            console.log('Split recorded',result.docs[0].multi_payment);
+        }
+        await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
         await capture('paid');
         console.log('PASS',mode);
         return;
