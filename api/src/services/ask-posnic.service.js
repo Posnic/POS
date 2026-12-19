@@ -1,5 +1,6 @@
 'use strict';
 const {expenseBasis,earningsRatio}=require('./ai-assist-income-language');
+const reportLanguage = require('./ai-assist-report-language');
 const { salesRatio } = require('./ai-assist-sales-ratio');
 
 const moment = require('moment-timezone');
@@ -44,6 +45,12 @@ const translatedDay = /(?<![\p{L}\p{M}\p{N}_-])(?:ayer|gestern|hier|ontem|hoy|he
 
 function localPeriod(question, standalone = false, units = new Set()) {
   const phrase = String(question || '').normalize('NFC').toLowerCase();
+  if (standalone) {
+    const selected = reportLanguage.standalone(phrase);
+    if (selected) return selected;
+  } else {
+    for (const unit of reportLanguage.periods(phrase)) units.add(unit);
+  }
   for (const [day] of phrase.matchAll(translatedDay)) {
     const period = /^(ayer|gestern|hier|ontem)$/.test(day) ? 'yesterday' : 'today';
     if (standalone && phrase === day) return period;
@@ -294,6 +301,7 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  if (reportLanguage.receiptAverage(question)) return 'receipt_average';
   if (receiptCountRequest(question)) return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';
   if(require('./ai-assist-refund-trend').matches(question))return 'daily_refunds';

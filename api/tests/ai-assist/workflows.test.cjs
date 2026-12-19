@@ -48900,3 +48900,59 @@ test('last confirmed queue bill uses print order, current receipt data and outle
   if(process.env.PRINT_LOOKUP_PROOF)fs.writeFileSync(process.env.PRINT_LOOKUP_PROOF,
     JSON.stringify({before,after,empty:empty.answer,results,today:today.answer,previous:previous.answer,filtered:filtered.answer,limited:limited.answer,latest:latest.answer,denied:denied.message},null,2));
 });
+
+test('localized receipt averages and calendar follow-ups use the signed-in outlet and actual transaction count',async t=>{
+  const assistant=require('../../src/services/ask-posnic.service');
+  const {receiptAverage}=require('../../src/services/ai-assist-report-language');
+  const ai=require('../../src/services/ai.service');
+  const requests=[];
+  t.mock.method(ai,'ask',async r=>{
+    requests.push(r.feature);
+    return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'dailyDiscounts',period:'today'}}})}};
+  });
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
+  const sales=db.collection('sales');
+  const row=(key,date,amount,extra={})=>({...scope,sales_id:key,sale_process:'Add',payment_status:'Paid',
+    payment_mode:'Cash',date:date.toDate(),items_total:amount,sales_total:amount,...extra});
+  const last=day.clone().subtract(1,'month').startOf('month');
+  await sales.insertMany([row('A',day,30),row('B',day,55),row('C',day.clone().subtract(1,'day'),60),
+    row('D',last,127),row('E',day,800,{branch_id:otherBranch}),row('F',day,909,{training:true}),
+    row('G',day,666,{license:new ObjectId()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot(),events=[];
+  let conversation_id;
+  const check=async (question,period)=>{
+    const result=await post('ask',{question,conversation_id});
+    conversation_id=result.conversation_id;
+    const start=period==='last_month'?last:period==='today'?day:day.clone().subtract(1,'day');
+    const end=start.clone().add(1,period==='last_month'?'month':'day');
+    const expected=before.filter(b=>b.license.equals(license) && b.branch_id.equals(branch) &&
+      !b.training && b.date>=start.toDate() && b.date<end.toDate());
+    const amount=expected.reduce((sum,b)=>sum+b.items_total,0)/expected.length;
+    assert.equal(result.intent,'receipt_average',question+' '+result.answer);
+    assert.equal(result.period,period,question);
+    assert.ok(result.answer.includes('INR '+amount.toFixed(2)),result.answer);
+    assert.equal(result.scope.branch_id,String(branch));
+    events.push({question,period,answer:result.answer,intent:result.intent,scope:result.scope,receipts:expected.map(b=>b.sales_id)});
+  };
+  await check('Qual é a média do valor dos cupons de hoje?','today');
+  for(const q of ['E o mês passado?','¿Y el mes pasado?','Et le mois dernier ?','Und letzten Monat?']) {
+    await check(q,'last_month');
+    await check('E ontem?','yesterday');
+  }
+  for(const q of ['Ticket médio hoje','Qual foi o valor médio por cupom fiscal hoje?',
+    '¿Cuál es el importe medio por ticket hoy?', 'Quel est le panier moyen aujourd’hui ?',
+    'Zeige mir den Durchschnittsbon heute'])await check(q,'today');
+  assert.deepEqual(requests,[]);
+  for(const q of ['Valor médio dos cupons de desconto hoje','Ticket médio por vendedor',
+    'Ticket médio mês passado e hoje','Montant moyen par ticket pour Ana','Durchschnittsbon in Berlin',
+    'Ticket medio de ayer en efectivo','Ticket médio para a semana passada do João'])
+    assert.equal(receiptAverage(q),false,q);
+  for(const q of ['mês passado today','mois dernier et cette semaine','letzten Monat gestern',
+    'mes pasado y hoy','semana pasada e ontem'])assert.equal(assistant.activityPeriod(q,null),undefined,q);
+  assert.equal(assistant.activityPeriod('SKU-mois dernier',null),null);
+  const after=await snapshot();
+  assert.deepEqual(before,after);
+  if(process.env.AVERAGE_PROOF)fs.writeFileSync(process.env.AVERAGE_PROOF,JSON.stringify({before,events,requests,after},null,2));
+});

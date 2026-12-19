@@ -1,0 +1,48 @@
+'use strict';
+
+// Reuse the POS calendar units for both live requests and short follow-ups.
+// Match complete words only. In particular, do not treat a product code
+// containing a date word as the operator's selection.
+const calendar = {
+  week: ['esta semana','essa semana','cette semaine','diese woche','dieser woche'],
+  last_week: ['semana passada','semana pasada','semana anterior','semaine dernière','semaine passée','letzte woche','letzter woche','vergangene woche'],
+  month: ['este mês','esse mês','este mes','ce mois','diesen monat','diesem monat'],
+  last_month: ['mês passado','mes pasado','mês anterior','mes anterior','mois dernier','mois passé','letzten monat','letztem monat','vergangenen monat'],
+  year: ['este ano','esse ano','este año','cette année','dieses jahr','diesem jahr'],
+  last_year: ['ano passado','año pasado','ano anterior','año anterior','année dernière','année passée','letztes jahr','letztem jahr','vergangenes jahr'],
+};
+const aliases = new Map(Object.entries(calendar).flatMap(([unit,names])=>names.map(name=>[name,unit])));
+const calendarWords = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_-])(?:'+[...aliases.keys()].join('|').replaceAll(' ','\\s+')+')(?![\\p{L}\\p{M}\\p{N}_-])','gu');
+function periods(phrase) {
+  return Array.from(phrase.matchAll(calendarWords), match=>aliases.get(match[0].replace(/\s+/g,' ')));
+}
+function standalone(phrase) {
+  return aliases.get(phrase.replace(/\s+/g,' ').replace(/^(?:el|la|o|a|le|no|na|im) /,''));
+}
+
+// A receipt amount and a coupon saving are different measures. Consume the
+// complete request before selecting an unfiltered transaction average. A
+// named cashier, tender, category, second period or discount stays with the
+// planner. Never translate the original question or a person's name.
+const transactionMean = [
+  /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média (?:do valor|dos valores)|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
+  /^(?:cuál (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|ticket (?:medio|promedio))$/,
+  /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'un )(?:tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|(?:ticket|panier) moyen)$/,
+  /^(?:wie (?:hoch|groß) (?:ist|war) |zeige (?:mir )?)?(?:der |den )?(?:durchschnittliche[nr]? (?:bonwert|kassenbon|rechnungsbetrag)|durchschnittsbon)$/,
+];
+function receiptAverage(question) {
+  const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
+    .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
+  const dates=[...text.matchAll(calendarWords),...text.matchAll(/\b(?:hoje|ontem|hoy|ayer|hier|aujourd'hui|heute|gestern|today|yesterday)\b/g)];
+  if (dates.length>1) return false;
+  let body=text;
+  if (dates.length===1) {
+    const {index,0:token}=dates[0];
+    if(index===0)body=text.slice(token.length).replace(/^,? /,'');
+    else if(index+token.length===text.length)body=text.slice(0,index)
+      .replace(/ (?:de|no|na|do|da|el|la|a|o|le|im|para|pour|en|del|du|des) $/,'').trim();
+    else return false;
+  }
+  return transactionMean.some(pattern=>pattern.test(body));
+}
+module.exports={periods,standalone,receiptAverage};

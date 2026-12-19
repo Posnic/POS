@@ -74,8 +74,8 @@ const planningWindow = /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*
 const regroup = /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
 const groupingChoices = /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
 function relativeFollowup(question) {
-  const phrase = question.trim().replace(/[?.!।]+$/u,'').trim()
-    .replace(/^(?:what about|how about|and|aur|और|அப்போ)\s+/iu,'');
+  const phrase = question.trim().replace(/^¿/,'').replace(/[?.!।]+$/u,'').trim()
+    .replace(/^(?:what about|how about|and|aur|और|அப்போ|e|y|et|und)\s+/iu,'');
   const period = assistant.localPeriod(phrase,true);
   if (!period) return question;
   return ['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
