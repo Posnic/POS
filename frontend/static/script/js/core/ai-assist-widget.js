@@ -8679,7 +8679,24 @@ $(function () {
             choices.attr('aria-label',enabled?'Hold sale':prompt.text());
             paymentStatus.text(enabled?'Reserve stock for this cart without taking payment? Resume it from New Sale → Parked.':'').prop('hidden',!enabled);
             refreshApprovalButtons();
-            choices.find('button:visible').first().trigger('focus');
+            // The hold preview is informational. Enter must not activate the
+            // reservation or post a payment when returning to checkout.
+            choices.toggleClass('assist-hold-preview',enabled);
+            paymentStatus.toggleClass('assist-hold-note',enabled);
+            if(enabled){
+                paymentStatus.attr('tabindex','-1')[0].focus({preventScroll:true});
+                const end=choices[0].getBoundingClientRect().bottom;
+                const start=paymentStatus[0].getBoundingClientRect().top;
+                const area=feed[0].getBoundingClientRect();
+                if(end-start+16<=area.height)feed[0].scrollTop+=Math.ceil(end-area.bottom+8);
+                else paymentStatus[0].scrollIntoView({block:'start',inline:'nearest'});
+            }else if(received.is(':visible:enabled')){
+                received[0].focus({preventScroll:true});
+                revealPayment();
+            }else{
+                prompt.attr('tabindex','-1')[0].focus({preventScroll:true});
+                prompt[0].scrollIntoView({block:'center',inline:'nearest'});
+            }
         }
         function followCheckoutInstruction(){
             // The active review is one live card. Keep it after the instruction
@@ -8825,7 +8842,19 @@ $(function () {
                 }
                 return;
             }
-            if(answer==='no'){line(method?'Confirm only after the '+method+' payment succeeds.':bill?.credit?'Review the credit sale before confirming.':bill?.allocation?'Confirm after all payments have been received, or cancel.':'Waiting for cash. Choose Yes when you receive it, or Cancel.');return;}
+            if(answer==='no' && received.is(':visible:enabled')){
+                // Keep the typed amount and feedback with this draft. A second
+                // wait request must not append a duplicate chat message.
+                const label=tender.children('label');
+                if(!label.find('.assist-cash-waiting').length){
+                    const waiting=$('<span class="assist-cash-waiting">').text(i18n.t('lang_waiting','Waiting')).prependTo(label);
+                    received.one('input',()=>waiting.remove());
+                }
+                received[0].focus({preventScroll:true});
+                revealPayment();
+                return;
+            }
+            if(answer==='no'){line(method?'Confirm only after the '+method+' payment succeeds.':bill?.credit?'Review the credit sale before confirming.':bill?.allocation?'Confirm after all payments have been received, or cancel.':i18n.t('lang_have_you_received_the_cash','Have you received the cash?'));return;}
             if(!parking && tender[0].isConnected && !received[0].reportValidity())return;
             if(!checking && (changingAccess||!access.cloud||access.mode==='read')){line('Choose write access to record this sale.');return;}
             const fromControls=choices[0].contains(document.activeElement);

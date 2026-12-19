@@ -3699,3 +3699,36 @@
     #ai-assist-chat .assist-taking-cash { margin-bottom:0; padding-bottom:4px; }
     #ai-assist-chat .assist-cash-decision { margin-top:4px; }
 }
+
+#ai-assist-chat .assist-cash-waiting {
+    display:block;
+    width:fit-content;
+    padding:1px 7px;
+    border-radius:5px;
+    background:color-mix(in srgb,currentColor 9%,transparent);
+    font-size:12px;
+    font-weight:700;
+}
+#ai-assist-chat .assist-hold-note {
+    margin:8px 0;
+    padding:8px 12px;
+    border-inline-start:3px solid var(--cash-accent,currentColor);
+    background:color-mix(in srgb,currentColor 5%,transparent);
+    border-radius:6px;
+    line-height:1.4;
+}
+#ai-assist-chat .assist-hold-note:focus-visible {
+    outline:2px solid currentColor;
+    outline-offset:2px;
+}
+#ai-assist-chat .assist-cash-choices.assist-hold-preview:has([data-park-action]) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+}
+#ai-assist-chat .assist-cash-choices.assist-hold-preview button[data-park-action] {
+    grid-column:auto;
+    min-height:44px;
+    justify-content:center;
+    overflow-wrap:anywhere;
+}

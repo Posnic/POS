@@ -25370,7 +25370,7 @@ test('cash task keeps decisions visible during keyboard underpayment recovery at
   assert.deepEqual(after,[8,9,10]);
   assert.equal(calls.length,2);
   assert.ok(calls.every(c=>c.status===200));
-  assert.equal(page.url(),url+'/fixture');
+  assert.equal(page.url(),url+'/review-widget');
   for(const state of states){
     assert.ok(!state.overflow && state.controls.length>0,state.stage);
     for(const control of state.controls)assert.ok(control.visible && control.height>=24,JSON.stringify(control));
@@ -25443,7 +25443,7 @@ test('cash task cancels by keyboard and restores the composer without posting a 
     cancelled:record.cancelled,refused,url:new URL(page.url()).pathname}));
   assert.deepEqual(errors,[]);
   assert.deepEqual(before,after);
-  assert.equal(page.url(),url+'/fixture');
+  assert.equal(page.url(),url+'/review-widget');
   assert.equal(result.message,'Checkout cancelled.');
   assert.ok(result.focused && result.visible);
   assert.deepEqual(result.calls.map(c=>c.status),interrupted?[200,200,200]:[200,200]);
@@ -47798,7 +47798,14 @@ test('category revenue with an explicit date range is not a cashier name',async(
 });
 
 if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without losing the tender',async t=>{
-  const dir=process.env.ASSIST_REFLOW;
+  await checkoutTrial(t,process.env.ASSIST_REFLOW,false);
+});
+
+if(process.env.ASSIST_DECISIONS)test('keyboard checkout decisions preserve the tender until cancellation',async t=>{
+  await checkoutTrial(t,process.env.ASSIST_DECISIONS,true);
+});
+
+async function checkoutTrial(t,dir,decisions){
   const source=fs.readFileSync(path.join(dir,'inputs.json'));
   const {build,cases}=JSON.parse(source);
   const seal=crypto.createHash('sha256').update(source).digest('hex');
@@ -47832,6 +47839,11 @@ if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without 
       const statuses=await page.evaluate(()=>window.events.map(e=>e.status));
       throw Error('Case '+c.id+' HTTP '+statuses.join(', ')+' '+error.message);
     });
+    if(decisions){
+      await keyboardDecision({page,field,pay,snapshot,log,dir,c,actor,build,seal,before});
+      await context.close();
+      continue;
+    }
     await page.click(field);
     await page.type(field,String(c.method==='cash'?c.cash:1));
     await page.setViewport({width:c.width,height:c.height});
@@ -47873,4 +47885,83 @@ if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without 
     fs.appendFileSync(log,JSON.stringify({id:c.id,actor,build,seal,file,initial,state,events,before,pending,after})+'\n');
     await context.close();
   }
-});
+}
+
+async function keyboardDecision({page,field,pay,snapshot,log,dir,c,actor,build,seal,before}){
+    const trace=[];
+    const frame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const active=()=>page.evaluate(()=>{
+      const el=document.activeElement,r=el.getBoundingClientRect();
+      const hit=y=>el.contains(document.elementFromPoint(r.left+r.width/2,y));
+      return {name:el.matches('input')?'Cash received':el.textContent.trim().slice(0,140),height:r.height,
+        visible:hit(r.top+3)&&hit(r.bottom-3),tag:el.tagName,tender:document.querySelector('.assist-cash-tender input')?.value};
+    });
+    async function press(label){
+      for(let i=0;i<15;i++){
+        const state=await active();
+        trace.push(state);
+        if(state.tag==='BUTTON' && state.name===label){
+          await page.keyboard.press('Enter');
+          await frame();
+          return;
+        }
+        await page.keyboard.press('Tab');
+        await frame();
+      }
+      throw Error('Unreachable '+label+' '+JSON.stringify(trace.map(e=>e.name)));
+    }
+    await page.waitForFunction(sel=>document.activeElement.matches(sel),{},field);
+    await page.keyboard.type(String(c.cash));
+    await page.setViewport({width:c.width,height:c.height});
+    await frame();
+    const scan=()=>page.evaluate(async()=>{
+      const scan=await window.axe.run(document.querySelector('#ai-assist-chat'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+      return {version:scan.testEngine.version,passed:scan.passes.map(p=>p.id),incomplete:scan.incomplete.map(p=>p.id),
+        violations:scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))};
+    });
+    let decision,returned,review,previewAudit,waiting;
+    const file='decision-'+c.id+'.png';
+    const capture=()=>page.screenshot({path:path.join(dir,file)});
+    if(c.method.startsWith('hold')){
+      await press('Hold sale');
+      decision=await active();
+      await capture();
+      previewAudit=await scan();
+      await press('Back to checkout');
+      returned=await active();
+    }else if(c.method.startsWith('wait')){
+      await press('Not yet');
+      decision=await active();
+      await capture();
+      previewAudit=await scan();
+      waiting=await page.$eval('.assist-cash-waiting',el=>el.innerText);
+      returned=decision;
+    }
+    if(c.method.includes('review')){
+      await press('Review items');
+      review=await active();
+      if(!decision){await capture();previewAudit=await scan();}
+      await press('Back to payment');
+    }
+    const focus=await active();
+    const pending=await snapshot();
+    const feedback=await page.$eval('.assist-cash-tender output',el=>el.textContent);
+    const disabled=await page.$eval(pay,b=>b.disabled);
+    const audit=await scan();
+    await press('Cancel');
+    await page.waitForSelector('.assist-checkout-cancelled',{visible:true});
+    const restored=await page.evaluate(()=>document.activeElement.matches('#ai-assist-chat textarea'));
+    const after=await snapshot();
+    const events=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.startsWith('ask-posnic/cash-sales/')).map(e=>({
+      route:e.route,status:e.status,question:e.question,answer:e.response?.answer,summary:e.response?.receipt_summary,cancelled:e.response?.cancelled
+    })));
+    const reviewId=events.at(-1).route.split('/')[2];
+    const cancelled=(await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(reviewId)}))?.cancelled;
+    const record={waiting,previewAudit,cancelled,id:c.id,actor,build,seal,file,events,before,pending,after,decision,returned,review,focus,trace,feedback,disabled,audit,restored};
+    fs.appendFileSync(log,JSON.stringify(record)+'\n');
+    assert.equal(cancelled,true);
+    assert.deepEqual(before,pending);
+    assert.deepEqual(before,after);
+    assert.equal(focus.name,'Cash received');
+    assert.ok(restored);
+}
