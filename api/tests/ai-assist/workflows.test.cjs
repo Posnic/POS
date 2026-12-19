@@ -439,7 +439,7 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.ok(!acceptsReceipt({...partialReturn,operation:'editor'}));
   const select='?version=3&ids=action.cash_sale,report.total,report.unknown';
   const selected=await get({},select);
-  assert.deepEqual(selected,{...extendedCatalog,
+  assert.deepEqual(selected,{...extendedCatalog,enquiries:[],
     actions:extendedCatalog.actions.filter(a=>a.id==='action.cash_sale'),
     reports:extendedCatalog.reports.filter(r=>r.id==='report.total')});
   const size=value=>Buffer.byteLength(JSON.stringify(value));
@@ -519,7 +519,9 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.deepEqual(read.actions,[]);
   assert.deepEqual(read.reports,ownerView.reports);
   const readDetailed=await get({},'?version=2');
-  await contracts({},readDetailed);
+  const readContracts=await contracts({},readDetailed);
+  assert.deepEqual(readContracts.enquiries,extendedCatalog.enquiries);
+  assert.deepEqual(readContracts.enquiries.map(x=>x.id),['basket.price','basket.availability','basket.alternatives']);
   assert.deepEqual(await get({},select),{...selected,mode:'read',actions:[]});
   assert.deepEqual(readDetailed.actions,[]);
   assert.deepEqual(readDetailed.reports,detailed.reports);
@@ -528,11 +530,12 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.deepEqual(await snapshot(),before);
   const directory=await ask('What can you do?');
   assert.equal(directory.intent,'features_help',directory.answer);
-  assert.equal(directory.presentation.rows.length,ownerView.reports.length+ownerView.actions.length);
+  assert.equal(directory.presentation.rows.length,ownerView.reports.length+ownerView.actions.length+extendedCatalog.enquiries.length);
   await mode('read');
   const readonly=await ask('What can you do?');
-  assert.equal(readonly.presentation.rows.length,ownerView.reports.length);
-  assert.ok(readonly.presentation.rows.every(row=>row[0]==='Report'));
+  assert.equal(readonly.presentation.rows.length,ownerView.reports.length+readContracts.enquiries.length);
+  assert.equal(readonly.presentation.rows.filter(row=>row[0]==='Report').length,ownerView.reports.length);
+  assert.deepEqual(readonly.presentation.rows.filter(row=>row[0]==='Basket').map(r=>r[1]),readContracts.enquiries.map(x=>x.description));
   await mode('ask');
   if(process.env.CAPABILITY_PROOF)fs.writeFileSync(process.env.CAPABILITY_PROOF,JSON.stringify({
     profiles,detailed,staffDetailed,readDetailed,granted,ownerView,staff,read,directory:{intent:directory.intent,answer:directory.answer,presentation:directory.presentation},
@@ -542,8 +545,8 @@ test('capability discovery follows the authenticated shop, role and approval mod
   try{
     const community=await get();
     assert.deepEqual(community,{version:1,mode:'read',actions:[],reports:[]});
-    await contracts({},community);
-    assert.deepEqual(await get({},select),{...community,version:3});
+    assert.deepEqual((await contracts({},community)).enquiries,[]);
+    assert.deepEqual(await get({},select),{...community,version:3,enquiries:[]});
     assert.deepEqual(await get({},'?version=2'),{...community,version:2});
   }finally{cloud=true;}
   assert.equal(inference.mock.callCount(),0);
@@ -24793,6 +24796,40 @@ test('basket plan preserves available lines, rechecks live quantities and reject
   assert.match(clarify.answer,/enough replacement stock/);
   assert.deepEqual(await balances(),[1,6,0,10]);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('basket discovery mirrors stock and checkout grants across operator changes',async()=>{
+  const validate=require('./discovery-contract.cjs')(require('../../../docs/openapi.json'));
+  const auth={bearer:staffToken};
+  const {prompt}=await competingBasket();
+  const ids='basket.price,basket.availability,basket.alternatives,basket.unknown';
+  const price={question:'Estimate 2 Pear Fizz',basket_selection:{enquiry:'price',lines:'2 x Pear Fizz'}};
+  const log=[];
+  for(const [item,sales] of [[true,true],[true,false],[false,true],[false,false],[true,true]]){
+    await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':item,'access.sales.read':sales}});
+    const response=await call(assistant+'capabilities?version=3&ids='+ids,{...auth,envelope:true});
+    const {enquiries,reports,actions}=validate(response);
+    assert.deepEqual([reports,actions],[[],[]]);
+    assert.deepEqual(enquiries.map(x=>x.id),item?[...(sales?['basket.price']:[]),'basket.availability','basket.alternatives']:[]);
+    for(const entry of enquiries){
+      const accepts=new (require('ajv'))().compile(entry.parameters);
+      const input={enquiry:entry.name,items:'2 Pear Fizz'};
+      assert.ok(accepts(input));
+      assert.ok(!accepts({...input,items:'   '}));
+      assert.ok(!accepts({...input,branch_id:String(otherBranch)}));
+      assert.ok(!accepts({...input,enquiry:'sale'}));
+    }
+    const stock=await post('ask',{question:prompt},{...auth,status:item?200:403,envelope:true});
+    const estimate=await post('ask',price,{...auth,status:item&&sales?200:403,envelope:true});
+    assert.equal(stock.data?.intent,item?'item_availability':undefined);
+    assert.equal(estimate.data?.intent,item&&sales?'price_estimate':undefined);
+    const directory=await post('ask',{question:'What can you do with my basket?'},auth);
+    assert.equal(directory.intent,'features_help');
+    assert.deepEqual(directory.presentation?.rows??[],enquiries.map(e=>['Basket',e.description]));
+    log.push({item,sales,enquiries,directory:directory.answer,stock:stock.data?.intent||stock.message,estimate:estimate.data?.intent||estimate.message});
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  if(process.env.ASSIST_BASKET_ACCESS)fs.writeFileSync(process.env.ASSIST_BASKET_ACCESS,JSON.stringify(log));
 });
 
 test('basket plan rechecks staff item access for conversation, picker and history',async()=>{

@@ -5,6 +5,7 @@
 const areas = {
   Sales: ['sales','sale','checkout','billing','receipts'],
   Inventory: ['inventory','stock','stock control'],
+  Basket: ['basket','baskets','cart','carts','shopping cart','my basket','my cart'],
   Products: ['products','product','items','item','catalog','catalogue'],
   Customers: ['customers','customer','clients','client'],
   Purchasing: ['purchasing','purchases','purchase','suppliers','supplier','procurement'],
@@ -53,7 +54,10 @@ function request(question){
 
 function filter(catalog,query,registry){
   const {area,kind}=query;
+  const checks=area==='Pricing'?['price']:area==='Inventory'?['availability','alternatives']:null;
   return {...catalog,
+    ...(catalog.enquiries ? {enquiries:['actions','reports'].includes(kind)?[]:catalog.enquiries.filter(e=>
+      !area || ['Basket','Sales','Products'].includes(area) || checks?.includes(e.name))} : {}),
     actions:kind==='reports'?[]:catalog.actions.filter(a=>!area || a.category===area),
     reports:kind==='actions'?[]:catalog.reports.filter(r=>!area ||
       registry[r.name]?.category===area || registry[r.name]?.topics?.includes(area) || index.get(r.name)?.has(area)),
@@ -63,10 +67,13 @@ function filter(catalog,query,registry){
 function summary(catalog,query){
   const count=(n,label)=>n+' '+label+(n===1?'':'s');
   const parts=[];
-  if(query.kind!=='actions')parts.push(count(catalog.reports.length,'report'));
-  if(query.kind!=='reports')parts.push(count(catalog.actions.length,'action'));
-  const scope=query.area?' in '+query.area:'';
-  const message=catalog.reports.length || catalog.actions.length
+  const checks=catalog.enquiries?.length;
+  if(query.kind!=='actions' && (!checks || catalog.reports.length))parts.push(count(catalog.reports.length,'report'));
+  if(query.kind!=='reports' && (!checks || catalog.actions.length))parts.push(count(catalog.actions.length,'action'));
+  if(checks)parts.push(count(checks,'basket check'));
+  const scope=query.area && !(checks && query.area==='Basket')?' in '+query.area:'';
+  if(parts.length===3)parts.splice(0,2,parts.slice(0,2).join(', '));
+  const message=catalog.reports.length || catalog.actions.length || catalog.enquiries?.length
     ? 'You have '+parts.join(' and ')+scope+'.'
     : 'No '+query.kind+' are available'+scope+' with your current access.';
   return message+(catalog.mode==='read'?' Your session is read-only.':

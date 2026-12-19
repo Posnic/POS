@@ -2901,7 +2901,7 @@
               "uniqueItems": true,
               "items": {
                 "type": "string",
-                "pattern": "^(report|action)\\.[A-Za-z][A-Za-z0-9_]{0,63}$"
+                "pattern": "^(report|action|basket)\\.[A-Za-z][A-Za-z0-9_]{0,63}$"
               }
             },
             "description": "Version 3 only. Request specific contracts by ID, separated by commas. Unknown or unavailable IDs are omitted."
@@ -3126,6 +3126,7 @@
                             "version",
                             "mode",
                             "reports",
+                            "enquiries",
                             "actions"
                           ],
                           "properties": {
@@ -3276,6 +3277,59 @@
                                   },
                                   "status": {
                                     "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                }
+                              }
+                            },
+                            "enquiries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "access",
+                                  "outletScope",
+                                  "permissions",
+                                  "parameters"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "access": {
+                                    "type": "string",
+                                    "enum": [
+                                      "read"
+                                    ]
+                                  },
+                                  "outletScope": {
+                                    "type": "string",
+                                    "enum": [
+                                      "current"
+                                    ]
+                                  },
+                                  "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
                                   },
                                   "parameters": {
                                     "type": "object",

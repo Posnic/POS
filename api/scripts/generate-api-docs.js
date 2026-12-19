@@ -250,7 +250,7 @@ function buildSpec(groups, validators) {
           description:'Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified.'},
           {in:'query',name:'ids',required:false,style:'form',explode:false,
             schema:{type:'array',minItems:1,maxItems:12,uniqueItems:true,
-              items:{type:'string',pattern:'^(report|action)\\.[A-Za-z][A-Za-z0-9_]{0,63}$'}},
+              items:{type:'string',pattern:'^(report|action|basket)\\.[A-Za-z][A-Za-z0-9_]{0,63}$'}},
             description:'Version 3 only. Request specific contracts by ID, separated by commas. Unknown or unavailable IDs are omitted.'}];
         const text = { type: 'string' };
         const record = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
@@ -269,6 +269,8 @@ function buildSpec(groups, validators) {
             data:{oneOf:[1,2,3].map(version=>record({
               version:{type:'integer',enum:[version]},mode:{type:'string',enum:['read','ask','auto']},
               reports:list({name:text,intent:text,description:text,...(version===3?contract:{}),...(version>=2?{parameters:{type:'object',additionalProperties:true}}:{})}),
+              ...(version===3?{enquiries:list({id:text,name:text,category:text,description:text,access:{type:'string',enum:['read']},
+                outletScope:{type:'string',enum:['current']},permissions:strings,parameters:{type:'object',additionalProperties:true}})}:{}),
               actions:list({name:text,category:text,description:text,parameters:{type:'object',additionalProperties:true},
                 risk:text,approval:text,outletScope:text,review:text,...(version===3?contract:{})}),
             }))},

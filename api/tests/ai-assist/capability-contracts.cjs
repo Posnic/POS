@@ -14,7 +14,9 @@ const ajv = new Ajv();
 const reports = Object.keys(reportCapabilities).map(contract.report);
 const entries = registry.manifest();
 const actions = entries.map(contract.action);
-const envelope = {type:'success',data:{version:3,mode:'ask',reports,actions}};
+const basket = require('../../src/services/ai-assist-basket-catalog');
+const enquiries = basket.available({basketAllowed:true,basketPriceAllowed:true}).map(basket.entry);
+const envelope = {type:'success',data:{version:3,mode:'ask',reports,actions,enquiries}};
 validate(envelope);
 for (const extra of [{executionUrl:'invalid'}, {permissions:null}, {outputSchema:undefined}]) {
   const invalid = structuredClone(envelope);
@@ -204,4 +206,4 @@ for (const width of [9,11]) {
   reply.presentation.rows[0].push(1);
   assert.throws(()=>contract.checkReportViews(reply),{code:'ASSIST_INVALID_REPORT'});
 }
-process.stdout.write(JSON.stringify({reports,actions,cases,boundaries},null,2));
+process.stdout.write(JSON.stringify({reports,actions,enquiries,cases,boundaries},null,2));

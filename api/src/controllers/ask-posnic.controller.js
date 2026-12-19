@@ -219,7 +219,8 @@ function plannerReports(req, preferences) {
     rankingSalesAllowed: req.assistAccess.cloud && allowed(req.user,'sales','read'),
     catalogReportAllowed: req.assistAccess.cloud && allowed(req.user,'item','read') && platform.capabilityAllowed(preferences,'insights',req.user),
     catalogCostReportAllowed: req.assistAccess.cloud && allowed(req.user,'item','read') && dashboardController.canSeeFinancials(req.user) && platform.capabilityAllowed(preferences,'insights',req.user),
-    basketAllowed: inventoryChat.canReadExpiry(req,preferences),
+    basketAllowed: req.assistAccess.cloud && inventoryChat.canReadExpiry(req,preferences),
+    basketPriceAllowed: req.assistAccess.cloud && allowed(req.user,'sales','read'),
     expiryAllowed: inventoryChat.canReadExpiry(req,preferences),
     expiryPricingAllowed: canReadReorderReport(req,preferences),
     invoiceReportAllowed: require('../services/ai-assist-invoice-list').canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
@@ -257,7 +258,7 @@ function featureCatalog(req,preferences,mode) {
 
 async function directoryResponse(req,res,preferences,conversationId,query){
   const directory = require('../services/ai-assist-directory-query');
-  const catalog = directory.filter(await discovery(req,preferences),query,reportCapabilities);
+  const catalog = directory.filter(await discovery(req,preferences,'directory'),query,reportCapabilities);
   const intent='features_help';
   const names = {coupon_retire:'Retire expired coupons',physical_stock:'Count inventory',
     branch_share:'Share products across outlets',invoice_payment:'Collect an invoice payment',
@@ -277,6 +278,7 @@ async function directoryResponse(req,res,preferences,conversationId,query){
   catalog.reports.sort((a,b)=>reportLabel(a).localeCompare(reportLabel(b)));
   const rows = [
     ...catalog.actions.map(a=>[a.category,label(a.name)+'\n'+a.review]),
+    ...catalog.enquiries.map(e=>[e.category,e.description]),
     ...catalog.reports.map(r=>['Report',reportLabel(r)]),
   ];
   const answer = req.assistAccess.cloud ? directory.summary(catalog,query)
@@ -296,10 +298,12 @@ async function discovery(req, preferences, version=1, ids) {
     const insights = cloud && platform.capabilityAllowed(preferences,'insights',req.user);
     const offered = cloud && mode !== 'read' ? plannerCommands(req,preferences) : [];
     const {availableReports,reportParameters} = require('../services/ai-assist-report-capabilities');
-    const reports = insights ? availableReports(plannerReports(req,preferences)) : {};
+    const grants = insights ? plannerReports(req,preferences) : {};
+    const reports = insights ? availableReports(grants) : {};
     const registry = require('../services/ai-assist-action-registry');
     // Describe the planner's vocabulary only. A manifest is never an execution grant.
     const allowedActions = registry.manifest().filter(entry=>offered.includes(entry.name));
+    const basket = require('../services/ai-assist-basket-catalog');
     if (version===3) {
       const contract = require('../services/ai-assist-capability-contract');
       // Intersect with the current operator's catalog before materialising schemas.
@@ -308,6 +312,7 @@ async function discovery(req, preferences, version=1, ids) {
       return {
         version, mode,
         reports:Object.keys(reports).filter(name=>visible('report',name)).map(contract.report),
+        enquiries:basket.available(grants).filter(name=>visible('basket',name)).map(basket.entry),
         actions:allowedActions.filter(entry=>visible('action',entry.name)).map(contract.action),
       };
     }
@@ -317,6 +322,7 @@ async function discovery(req, preferences, version=1, ids) {
       }));
     return {
       version, mode,
+      ...(version==='directory' ? {enquiries:basket.available(grants).map(basket.entry)} : {}),
       reports:Object.entries(reports).map(([name,description])=>({
         name,description,intent:reportCapabilities[name].intent,
         ...(version===2 ? {parameters:reportParameters(name)} : {}),
@@ -337,8 +343,8 @@ class AskPosnicController {
       const keys = typeof raw === 'string' && raw.length <= 864 ? raw.split(',') : [];
       ids = new Set(keys);
       if (version !== '3' || !keys.length || keys.length > 12 || ids.size !== keys.length ||
-          keys.some(key=>!/^(report|action)\.[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)))
-        return res.status(400).json({type:'error',message:'Use version 3 with 1 to 12 distinct, comma-separated report or action IDs.'});
+          keys.some(key=>!/^(report|action|basket)\.[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)))
+        return res.status(400).json({type:'error',message:'Use version 3 with 1 to 12 distinct, comma-separated report, action or basket IDs.'});
     }
     return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req),Number(version),ids)});
   }

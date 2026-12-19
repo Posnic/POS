@@ -526,12 +526,45 @@ test('employee report discovery requires permission and a name from the request'
 });
 
 test.each([
+  [false,true,[]],
+  [true,false,['availability','alternatives']],
+  [true,true,['price','availability','alternatives']],
+])('basket schemas and JSON routing follow item and sales grants %s %s',async(basketAllowed,basketPriceAllowed,expected)=>{
+  for(const enquiry of ['availability','price','alternatives']){
+    for(const native of [true,false]){
+      let request;
+      const basket={enquiry,items:'2 Spark Soda'};
+      const result=await clarify('What about 2 Spark Soda?', 'interpret',{basketAllowed,basketPriceAllowed},async input=>{
+        request=input;
+        const reply=native?{toolUse:{name:'basket_enquiry',input:basket}}:{basket};
+        return {status:true,data:{text:JSON.stringify(reply)}};
+      });
+      const tool=request.tools.find(x=>x.toolSpec.name==='basket_enquiry')?.toolSpec;
+      expect(tool?.inputSchema.json.properties.enquiry.enum??[]).toEqual(expected);
+      expect(JSON.parse(request.prompt).basketEnquiry?.enquiries??[]).toEqual(expected);
+      expect(result.basket).toEqual(expected.includes(enquiry)?basket:undefined);
+    }
+  }
+});
+
+test.each([
+  {enquiry:'price'}, {items:'2 Spark Soda'},
+  {enquiry:'price',items:'2 Spark Soda',outlet:'elsewhere'},
+])('incomplete or over-specified basket arguments stay out of execution %j',async basket=>{
+  for(const plan of [{basket},{toolUse:{name:'basket_enquiry',input:basket}}]){
+    const result=await clarify('What would 2 Spark Soda cost?','interpret',
+      {basketAllowed:true,basketPriceAllowed:true},async()=>({status:true,data:{text:JSON.stringify(plan)}}));
+    expect(result.basket).toBeUndefined();
+  }
+});
+
+test.each([
   ['What would 2 Spark Soda cost?', '2 Spark Soda', true, true],
   ['What would 2 Spark Soda cost?', '3 Spark Soda', true, false],
   ['What would two Tea and five Soda cost?', 'five Soda', true, false],
   ['What would 2 Spark Soda cost?', '2 Spark Soda', false, false],
 ])('basket tools keep source quantities and access for %s', async (question, items, allowed, expected) => {
-  const result=await clarify(question,'interpret',{basketAllowed:allowed},async()=>({
+  const result=await clarify(question,'interpret',{basketAllowed:allowed,basketPriceAllowed:allowed},async()=>({
     status:true,data:{text:JSON.stringify({toolUse:{name:'basket_enquiry',input:{enquiry:'price',items}}})}
   }));
   expect(Boolean(result.basket)).toBe(expected);

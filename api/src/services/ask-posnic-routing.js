@@ -523,7 +523,8 @@ function plainCheckoutLookup(question) {
 }
 const checkoutWords = new Set(('please show me us pull up bring find fetch open view read see details items lines contents of what whatever was were went into on in the a our my that we i can could you just rang rung through sold billed recorded charged last latest newest previous most recent sale transaction receipt checkout ticket bill invoice').split(' '));
 
-function providerTools(reports, operation, targets, customerView) {
+const basketCatalog = require('./ai-assist-basket-catalog');
+function providerTools(reports, operation, targets, customerView, enquiries) {
   const actions = registry.tools(operation, targets);
   const people = new Set(Object.keys(reports).map(key=>reportCapabilities[key]?.person).filter(Boolean));
   return [
@@ -563,8 +564,8 @@ function providerTools(reports, operation, targets, customerView) {
       ['report']
     ),
     ...actions.commercial,
-    toolSpec('basket_enquiry', 'Look up current outlet catalog prices including tax, check quantities on hand, or find in-stock variants. Copy the complete item list and all quantities verbatim. Use for a prospective basket. Historical sales, price changes, discounts requested by the operator and purchase costs require other operations.',
-      { enquiry:{type:'string',enum:['price','availability','alternatives']}, items:literal }, ['enquiry','items']),
+    ...(enquiries.length ? [toolSpec('basket_enquiry', basketCatalog.description(enquiries),
+      basketCatalog.fields(enquiries), ['enquiry','items'])] : []),
     ...actions.operations,
     toolSpec(
       'outside_scope',
@@ -1045,11 +1046,13 @@ async function clarify(question, kind, context, ask = ai.ask) {
     }
   }
   const canCombine = reportAllowed && combinedKeys.length >= 2;
+  const enquiries = reconcile || shopper || outlook || advisor || allocation || valuationTopic || availability
+    ? [] : basketCatalog.available(context);
   const offered = new Set([
     ...(Object.keys(reports).length ? ['report'] : []),
     ...(canCombine ? ['commerce_review'] : []),
     ...(reports.outstandingOrders ? ['expected_supplier_deliveries'] : []),
-    ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.basketAllowed ? ['basket_enquiry'] : []),
+    ...(enquiries.length ? ['basket_enquiry'] : []),
     ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.expiryAllowed ? [stockExpiry.name] : []),
     ...(context.expiryPricingAllowed && kind!=='action' ? [expiryPricing.name] : []),
     ...(cashierTopic || customerTopic ? [lastReport.tool] : []),
@@ -1077,7 +1080,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const tools = simpleLookup ? [
     toolSpec('report','Read the last completed checkout and its line items.',{report:{type:'string',enum:['latest']}},['report']),
     toolSpec('clarify','Ask for details when the request is ambiguous or needs a filter.',{},[]),
-  ] : providerTools(reports, requestedOperation, receiptTargets, profile && customerTopic).filter((entry) =>
+  ] : providerTools(reports, requestedOperation, receiptTargets, profile && customerTopic, enquiries).filter((entry) =>
     (!availability || [availability.tool,'clarify'].includes(entry.toolSpec.name)) &&
     (!receiptOnly || ['receipt_review','clarify'].includes(entry.toolSpec.name)) && offered.has(entry.toolSpec.name) && (!valuationTopic || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)));
   try {
@@ -1101,7 +1104,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
           accessMode: context.mode,
           hasCurrentReceipt: Boolean(context.currentReceipt),
           availableActionTools: commands,
-          ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.basketAllowed ? {basketEnquiry:{enquiries:['price','availability','alternatives'],items:'Exact basket from the operator including quantities'}} : {}),
+          ...(enquiries.length ? {basketEnquiry:{enquiries,items:'Exact basket from the operator including quantities'}} : {}),
           ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.expiryAllowed ? {expiryReport:{description:stockExpiry.description,periods:stockExpiry.periods,
             jsonFormat:{expiry:{period:'next_days',days:30}}}} : {}),
           reports,
@@ -1132,7 +1135,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     if (outlook && plan?.report!=='salesForecast') return fallback;
     if (plan?.basket) {
       const {enquiry,items} = plan.basket;
-      if (!context.basketAllowed || !['price','availability','alternatives'].includes(enquiry) ||
+      if (!tools.some(t=>t.toolSpec.name==='basket_enquiry') || !enquiries.includes(enquiry) ||
+          Object.keys(plan.basket).some(key=>!['enquiry','items'].includes(key)) ||
           typeof items !== 'string' || !items.trim() || items.length > 500 ||
           !question.toLowerCase().includes(items.toLowerCase()) ||
           /\b(?:discount|except|without|yesterday|refund|profit|revenue|sell|record|make a sale|purchase order)\b|%/i.test(question))

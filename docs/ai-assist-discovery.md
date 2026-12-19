@@ -127,9 +127,17 @@ names, dates, permissions and the report's business rules again.
 ## Operating contracts for client developers
 
 Request `GET /api/ask-posnic/capabilities?version=3` to build a tool picker. The response
-contains the same operator-specific names as version 2. Match by the stable `id` such
+contains the same report and action names as version 2 and an additional `enquiries` array. Match by the stable `id` such
 as `report.total` or `action.cash_sale`. Use the category and description for display.
 A new session must discover its own list. Do not share cached results by customer.
+
+The read-only basket contracts are available in version 3. Request
+`basket.price,basket.availability,basket.alternatives` to discover which
+checks this operator can use. Stock checks and replacements require item
+read access and AI Assist insights. Checkout estimates also require sales
+read access. Pass the original question to the ask endpoint. The planner
+copies the complete item list with quantities. A check never reserves stock
+or creates a sale.
 
 For a smaller tool context, fetch the version 1 list first. Prefix report names with
 `report.` and action names with `action.`, then request the relevant schemas together.
@@ -139,7 +147,7 @@ GET /api/ask-posnic/capabilities?version=3&ids=report.total,action.cash_sale
 ```
 
 Send one comma-separated list of up to 12 unique, case-sensitive IDs. Results follow
-catalog order. Match by ID and check both arrays. A missing or unavailable capability
+catalog order. Match by ID across all three arrays. A missing or unavailable capability
 is omitted even if it appeared earlier. If the operator switches to read-only mode,
 this example can still return the sales total contract with an empty actions array.
 An empty selection, duplicates, repeated query parameters or an earlier version with

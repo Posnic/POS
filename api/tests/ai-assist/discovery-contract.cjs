@@ -19,6 +19,19 @@ module.exports = function discoveryContract(spec) {
       assert.equal(new Set(names).size, names.length, 'Duplicate capability name');
     }
     if(response.data.version===3){
+      const {enquiries}=response.data;
+      assert.equal(new Set([...reports,...actions,...enquiries].map(e=>e.id)).size,reports.length+actions.length+enquiries.length);
+      for(const entry of enquiries){
+        assert.equal(entry.id,'basket.'+entry.name);
+        assert.equal(entry.access,'read');
+        assert.equal(entry.outletScope,'current');
+        const check=ajv.compile(entry.parameters);
+        const input={enquiry:entry.name,items:'2 Tea'};
+        assert.ok(check(input));
+        for(const items of ['',null,'  ','a'.repeat(501)])assert.ok(!check({...input,items}));
+        assert.ok(!check({...input,outlet:'other'}));
+        assert.ok(!check({...input,enquiry:'different'}));
+      }
       const entries=[...reports,...actions];
       assert.equal(new Set(entries.map(e=>e.id)).size,entries.length);
       for(const entry of entries){
