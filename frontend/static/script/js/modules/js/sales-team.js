@@ -146,7 +146,7 @@ PosnicPro.salesTeam = (function () {
               : button("toggle", "Activate", p.id)) +
             "</div></div>",
         )
-        .join("") || '<p class="team-empty">Add a salesperson to issue your first badge.</p>') +
+        .join("") || '<p class="team-empty"><lang class="lang_add_a_salesperson_to_issue_your_first_badg">Add a salesperson to issue your first badge.</lang></p>') +
       "</div></div>"
     );
   }
@@ -242,7 +242,7 @@ PosnicPro.salesTeam = (function () {
   ];
   function plans(p = {}) {
     const active = state.people.filter((x) => x.active);
-    const templates = '<h5>Starter plans</h5><p>Choose an example to edit. Staff earn incentives only after you assign and save a plan.</p>' +
+    const templates = '<h5><lang class="lang_starter_plans">Starter plans</lang></h5><p><lang class="lang_choose_an_example_to_edit_staff_earn_incen">Choose an example to edit. Staff earn incentives only after you assign and save a plan.</lang></p>' +
       '<div class="team-starters">' + starters.map((s, index) =>
         '<button type="button" data-do="starter" ' + (active.length ? "" : "disabled ") + 'data-id="' + index + '"><strong>' + s.name + '</strong><small>' + s.hint() + '</small></button>'
       ).join("") + "</div>";
@@ -370,13 +370,13 @@ PosnicPro.salesTeam = (function () {
        ["Net sales", amount(sum("net"))], ["Estimated incentive", amount(sum("incentive"))]]
         .map(([label, value]) => '<div><small>' + label + '</small><strong>' + value + '</strong></div>').join("") +
       '</div>' +
-      (rows.length ? '<div class="team-columns" aria-hidden="true"><span>Salesperson</span><span>Bills</span><span>Net sales</span><span>Incentive</span></div>' : "") +
+      (rows.length ? '<div class="team-columns" aria-hidden="true"><span><lang class="lang_salesperson">Salesperson</lang></span><span><lang class="lang_bills">Bills</lang></span><span><lang class="lang_net_sales_2">Net sales</lang></span><span><lang class="lang_incentive">Incentive</lang></span></div>' : "") +
       (rows.map((r) =>
         '<details class="team-row"><summary>' +
         '<span><strong>' + esc(r.name) + '</strong><small>' + esc(r.code) + '</small></span>' +
-        '<span><small>Bills</small>' + r.bills + '</span>' +
-        '<span><small>Net sales</small>' + amount(r.net) + '</span>' +
-        '<strong><small>Incentive</small>' + amount(r.incentive) + '</strong></summary>' +
+        '<span><small><lang class="lang_bills">Bills</lang></small>' + r.bills + '</span>' +
+        '<span><small><lang class="lang_net_sales_2">Net sales</lang></small>' + amount(r.net) + '</span>' +
+        '<strong><small><lang class="lang_incentive">Incentive</lang></small>' + amount(r.incentive) + '</strong></summary>' +
         '<div class="team-breakdown"><p>Sales ' + amount(r.sales) + ' · Returns ' + amount(r.returns) + '</p>' +
         r.groups.map((g) =>
           '<section><strong>' + esc(g.origin) + ' · ' + describe(g) + '</strong>' +
@@ -386,7 +386,7 @@ PosnicPro.salesTeam = (function () {
             '</span><span>' + esc(d.cashier) + '</span><strong>' + amount(d.amount) + '</strong></div>'
           ).join("") + '</section>'
         ).join("") + '</div></details>'
-      ).join("") || '<p class="team-empty">No credited sales in this month.</p>')
+      ).join("") || '<p class="team-empty"><lang class="lang_no_credited_sales_in_this_month">No credited sales in this month.</lang></p>')
     );
   }
   function reports() {

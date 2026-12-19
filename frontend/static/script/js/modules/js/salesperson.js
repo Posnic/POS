@@ -22,12 +22,12 @@
     trigger.type = "button";
     trigger.className = "seller-trigger";
     trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M9 3h6v4H9zM8 18c0-4 8-4 8 0"/><circle cx="12" cy="12" r="2"/></svg><span aria-live="polite">Seller</span>';
+    trigger.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M9 3h6v4H9zM8 18c0-4 8-4 8 0"/><circle cx="12" cy="12" r="2"/></svg><span aria-live="polite"><lang class="lang_seller">Seller</lang></span>';
     const caption = trigger.querySelector("span");
     const picker = document.createElement("dialog");
     picker.className = "seller-picker";
     picker.setAttribute("aria-label", "Salesperson");
-    picker.innerHTML = '<header><strong>Salesperson</strong><button type="button" aria-label="Close salesperson selector">×</button></header><p>Scan a badge in item search or enter a code below.</p>';
+    picker.innerHTML = '<header><strong><lang class="lang_salesperson">Salesperson</lang></strong><button type="button" aria-label="Close salesperson selector" data-t-aria-label="lang_close_salesperson_selector">×</button></header><p><lang class="lang_scan_a_badge_in_item_search_or_enter_a_cod">Scan a badge in item search or enter a code below.</lang></p>';
     const entry = document.createElement("div");
     const applyCode = document.createElement("button");
     applyCode.type = "button";
@@ -67,7 +67,8 @@
     select.add(new Option("Loading salespeople…", ""));
     function apply(p) {
       selected = p;
-      caption.textContent = p?.name || (mode === "required" ? "Seller *" : "Seller");
+      const label = host.PosnicPro?.i18n?.t?.("lang_seller", "Seller") || "Seller";
+      caption.textContent = p?.name || label + (mode === "required" ? " *" : "");
       if (p) {
         const badge = document.createElement("small");
         badge.textContent = p.code;
