@@ -35067,6 +35067,8 @@ test('earnings statement separates gross net tax and expenses by currency across
   for (const run of runs.slice(1)) assert.deepEqual(run.reply.metrics.map(m=>m.value),['48.25','0.900']);
   const basisCases=[
     ['What did we earn before operating expenses last month?','gross_profit'],
+    ["How much did we make in profit from last month's sales before paying other costs?",'gross_profit'],
+    ["How much did we make in profit from last month's sales after paying other costs?",'profit'],
     ['What was our profit last month before we take any expenses into account?','gross_profit'],
     ['How much did we earn after accounting for all operating expenses last month?','profit'],
     ['Profit before deducting any shop expenses last month','gross_profit'],
