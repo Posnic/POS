@@ -43399,6 +43399,41 @@ test('invoice products require review, preserve existing stock and reject stale 
  if(process.env.INVOICE_PROOF)fs.writeFileSync(process.env.INVOICE_PROOF,JSON.stringify({payload,review,done,created,after},null,2));
 });
 
+async function resolveContrast(page,result,{render=false,measureAll=false}={}){
+    // A clipped transcript contains earlier answers outside the visible feed.
+    // Preserve axe's original findings and check those targets again in view.
+    if(result.incomplete.includes('color-contrast')){
+      result.inView=await page.evaluate(async targets=>{
+        const positions=[...document.querySelectorAll('html,body,#ai-assist-chat, #ai-assist-chat *')]
+          .filter(el=>el.scrollHeight>el.clientHeight || el.scrollWidth>el.clientWidth)
+          .map(el=>[el,el.scrollTop,el.scrollLeft]);
+        const checks=[],focused=document.activeElement;
+        try{
+          for(const selector of new Set(targets)){
+            const matches=document.querySelectorAll(selector);
+            if(matches.length!==1)throw Error('Expected one contrast target '+selector);
+            const element=matches[0];
+            element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const scan=await axe.run(element,{runOnly:['color-contrast']});
+            checks.push({selector,passed:scan.passes.some(rule=>rule.id==='color-contrast'),
+              unresolved:scan.incomplete.flatMap(rule=>rule.nodes.map(n=>n.failureSummary)),
+              violations:scan.violations.flatMap(rule=>rule.nodes.map(n=>n.failureSummary))});
+          }
+        }finally{
+          for(const [el,top,left] of positions)el.scrollTo({top,left,behavior:'instant'});
+        }
+        if(focused!==document.activeElement || positions.some(([el,top,left])=>
+          Math.abs(el.scrollTop-top)>1 || Math.abs(el.scrollLeft-left)>1))throw Error('Contrast check displaced checkout');
+        return checks;
+      },result.review.filter(entry=>entry.rule==='color-contrast').map(entry=>entry.target[0]));
+    }
+    if(render && result.inView){
+      const unresolved=result.inView.filter(check=>measureAll || !check.passed || check.unresolved.length);
+      result.rendered=await require('./handset-contrast.cjs').measureInView(page,unresolved.map(check=>check.selector));
+    }
+}
+
 // Optional local axe-core browser bundle. No CDN or customer data is used.
 async function assistAccessibility(page,dir,width) {
   if(!process.env.ASSIST_AXE_PATH)return async()=>{};
@@ -43413,35 +43448,8 @@ async function assistAccessibility(page,dir,width) {
         review:scan.incomplete.flatMap(x=>x.nodes.map(n=>({rule:x.id,target:n.target,reason:n.failureSummary}))),
         violations:scan.violations.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))};
     });
-    // A clipped transcript contains earlier answers outside the visible feed.
-    // Preserve axe's original findings and check those targets again in view.
-    if((process.env.ASSIST_CHECK_SCROLLED_CONTRAST || process.env.ASSIST_SECTION_PROOF) && result.incomplete.includes('color-contrast')){
-      result.inView=await page.evaluate(async targets=>{
-        const positions=[...document.querySelectorAll('#ai-assist-chat, #ai-assist-chat *')]
-          .filter(el=>el.scrollHeight>el.clientHeight || el.scrollWidth>el.clientWidth)
-          .map(el=>[el,el.scrollTop,el.scrollLeft]);
-        const checks=[];
-        try{
-          for(const selector of new Set(targets)){
-            const element=document.querySelector(selector);
-            if(!element)throw Error('Missing contrast target '+selector);
-            element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
-            await new Promise(resolve=>requestAnimationFrame(resolve));
-            const scan=await axe.run(element,{runOnly:['color-contrast']});
-            checks.push({selector,passed:scan.passes.some(rule=>rule.id==='color-contrast'),
-              unresolved:scan.incomplete.flatMap(rule=>rule.nodes.map(n=>n.failureSummary)),
-              violations:scan.violations.flatMap(rule=>rule.nodes.map(n=>n.failureSummary))});
-          }
-        }finally{
-          for(const [el,top,left] of positions)el.scrollTo({top,left,behavior:'instant'});
-        }
-        return checks;
-      },result.review.filter(entry=>entry.rule==='color-contrast').map(entry=>entry.target[0]));
-    }
-    if(process.env.ASSIST_SECTION_PROOF && result.inView){
-      const unresolved=result.inView.filter(check=>!check.passed || check.unresolved.length);
-      result.rendered=await require('./handset-contrast.cjs').measureInView(page,unresolved.map(check=>check.selector));
-    }
+    if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST || process.env.ASSIST_SECTION_PROOF)
+      await resolveContrast(page,result,{render:Boolean(process.env.ASSIST_SECTION_PROOF)});
     fs.writeFileSync(path.join(dir,'Audit-'+width+'-'+name+'.json'),JSON.stringify(result,null,2));
     if(process.env.ASSIST_SECTION_PROOF){
       assert.deepEqual(result.incomplete.filter(rule=>rule!=='color-contrast'),[]);
@@ -47914,11 +47922,16 @@ async function keyboardDecision({page,field,pay,snapshot,log,dir,c,actor,build,s
     await page.keyboard.type(String(c.cash));
     await page.setViewport({width:c.width,height:c.height});
     await frame();
-    const scan=()=>page.evaluate(async()=>{
-      const scan=await window.axe.run(document.querySelector('#ai-assist-chat'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
-      return {version:scan.testEngine.version,passed:scan.passes.map(p=>p.id),incomplete:scan.incomplete.map(p=>p.id),
-        violations:scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))};
-    });
+    const scan=async()=>{
+      const result=await page.evaluate(async()=>{
+        const scan=await window.axe.run(document.querySelector('#ai-assist-chat'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+        return {version:scan.testEngine.version,passed:scan.passes.map(p=>p.id),incomplete:scan.incomplete.map(p=>p.id),
+          review:scan.incomplete.flatMap(x=>x.nodes.map(n=>({rule:x.id,target:n.target,reason:n.failureSummary}))),
+          violations:scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))};
+      });
+      await resolveContrast(page,result,{render:true,measureAll:true});
+      return result;
+    };
     let decision,returned,review,previewAudit,waiting;
     const file='decision-'+c.id+'.png';
     const capture=()=>page.screenshot({path:path.join(dir,file)});
@@ -47962,6 +47975,18 @@ async function keyboardDecision({page,field,pay,snapshot,log,dir,c,actor,build,s
     assert.equal(cancelled,true);
     assert.deepEqual(before,pending);
     assert.deepEqual(before,after);
+    for(const stage of [audit,previewAudit]){
+      assert.deepEqual(stage.violations,[]);
+      for(const finding of stage.review){
+        assert.equal(finding.rule,'color-contrast');
+        assert.equal(finding.target.length,1);
+        const [target]=finding.target;
+        const check=stage.inView.find(e=>e.selector===target);
+        assert.deepEqual(check.violations,[]);
+        const pixels=stage.rendered.find(e=>e.selector===target);
+        assert.equal(pixels?.state,'pass',JSON.stringify({id:c.id,target,pixels}));
+      }
+    }
     assert.equal(focus.name,'Cash received');
     assert.ok(restored);
 }
