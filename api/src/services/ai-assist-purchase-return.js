@@ -13,17 +13,55 @@ const { ObjectId } = require('mongodb');
 const { chatLines } = require('./ai-assist-order-lines');
 const { parse } = require('./ask-posnic-sale-draft.service');
 
+// Parse the purchase target independently of the item list. Keep product
+// names intact for matching against delivered lines, including local labels.
+function purchasePhrase(question) {
+  const text=question.trim().replace(/\s+/gu,' ').replace(/[.?!।]+$/u,'');
+  const first=/^(?:from|on) ((?:(?:the|my|our) )?(?:last|latest|most recent) (?:purchase(?: receipt)?|supplier delivery)),? (?:please )?(?:send back|return) (.+)$/i.exec(text);
+  if (first) return 'Return '+first[2]+' from '+first[1];
+  const spanish=/^(?:devolver|devuelve|devuélvele al proveedor) (.+) de (?:la )?(?:última|ultima|anterior) compra$/iu.exec(text);
+  if (spanish) {
+    const counts={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10};
+    const goods=spanish[1].replace(/^(un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez) /i,
+      (_,value)=>counts[value.toLowerCase()]+' ');
+    return 'Return '+goods+' from the latest purchase';
+  }
+  const local=[
+    /^(?:पिछली|आखिरी|अंतिम) खरीद से (.+) वापस (?:करें|करो|भेजें|भेजो)$/u,
+    /^(?:கடைசி|முந்தைய) கொள்முதலில் இருந்து (.+) (?:திருப்பி|திரும்ப) (?:அனுப்பவும்|அனுப்பு|கொடுக்கவும்)$/u,
+  ];
+  for(const pattern of local) {
+    const match=pattern.exec(text);
+    if (match) return 'Return '+match[1]+' from the latest purchase';
+  }
+  return text;
+}
+
 function requestDetails(question) {
-  const match = /^(?:please\s+)?(?:(?:i (?:want|need) to|can you|could you)\s+)?(?:return|send back)\s+(?:(.+?)\s+(?:from|on)\s+)?(?:(all)\s+)?(?:(?:the|my|our)\s+)?(?:(?:last|latest|most recent)\s+(?:purchase(?: receipt)?|supplier delivery)|(?:purchase(?: receipt)?|supplier delivery)\s+(?:(?:no\.?|number|id)\s+)?#?([\w][\w./-]{0,78}[\w-]|[\w]))(?:\s+to (?:the |my )?supplier)?[?.!]*$/i.exec(question.trim());
+  const match = /^(?:please\s+)?(?:(?:i (?:want|need) to|can you|could you)\s+)?(?:return|send back)\s+(?:(.+?)\s+(?:from|on)\s+)?(?:(all)\s+)?(?:(?:the|my|our)\s+)?(?:(?:last|latest|most recent)\s+(?:purchase(?: receipt)?|supplier delivery)|(?:purchase(?: receipt)?|supplier delivery)\s+(?:(?:no\.?|number|id)\s+)?#?([\w][\w./-]{0,78}[\w-]|[\w]))(?:\s+to (?:the |my )?supplier)?[?.!]*$/i.exec(purchasePhrase(question));
   if (!match) return null;
   const description = match[1];
   return { reference:match[3], all: (!description && Boolean(match[2])) || /^all(?: items| goods)?$/i.test(description || ''), description };
 }
 
-function candidates(items, query, exactOnly=false) {
+async function receiptTranslations(req,items) {
+  const {branchId,licenseId}=req.tenantContext;
+  const ids=items.map(item=>String(item.item_id)).filter(id=>ObjectId.isValid(id));
+  if(!ids.length)return new Map();
+  const db=await BaseModel.getDb();
+  const rows=await db.collection('items').find({
+    license:licenseId,branch_id:branchId,_id:{$in:ids.map(id=>new ObjectId(id))}
+  },{projection:{'translations.name':1}}).toArray();
+  return new Map(rows.map(row=>[String(row._id),Array.isArray(row.translations)
+    ?row.translations.map(value=>value?.name).filter(name=>typeof name==='string' && name.trim()):[]]));
+}
+
+function candidates(items, query, translations, exactOnly=false) {
   const norm = text => String(text ?? '').trim().toLowerCase();
   const key = norm(query);
-  const exact = items.filter(item => [item.item_id,item.item_name,item.item_sku,item.barcode_id].some(value=>norm(value)===key));
+  if (!key) return [];
+  const exact = items.filter(item => [item.item_id,item.item_name,item.item_sku,item.barcode_id,
+    ...(translations.get(String(item.item_id)) || [])].some(value=>norm(value)===key));
   if (exact.length || exactOnly) return exact;
   return items.filter(item=>norm(item.item_name).includes(key));
 }
@@ -34,19 +72,40 @@ async function prepareReturn(req,request,receipt,preferences,data) {
   const currency = money.snapshot(receipt);
   const lines = [], rows = [], credits = [];
   let totalMinor = 0;
+  // Confirmation requires a unique original row per product. Never offer
+  // an unpostable credit or apply the requested quantity to multiple lines.
+  const ids=receipt.items.map(item=>String(item.item_id));
+  if (new Set(ids).size!==ids.length) {
+    data.answer='A product appears more than once on purchase '+name+'. Review the individual lines in Purchases.';
+    return;
+  }
+  const translations=request.all ? new Map() : await receiptTranslations(req,receipt.items);
+  const revision=returns.reviewRevision(receipt);
+  if(request.parts && request.revision!==revision) {
+    data.answer='Purchase '+name+' changed while you were choosing items. Review the current quantities and prices before starting again.';
+    return;
+  }
   let parts = request.parts;
   if (!request.all && !parts) {
     try {
       const lookupItem = text => {
-        const matches = candidates(receipt.items,text,true);
+        const matches = candidates(receipt.items,text,translations,true);
         return matches.length ? {_id:matches.length === 1 ? matches[0].item_id : text} : null;
       };
       parts = parse(await chatLines(req,request.description,{lookupItem}));
     } catch (error) { data.answer=error.message; return; }
   }
+  // Preserve every candidate set across turns. A renamed translation must
+  // never redirect another line of an already reviewed basket.
+  const matches=(parts||[]).map(part=>candidates(receipt.items,part.query,translations));
+  const choices=matches.map(group=>group.map(item=>String(item.item_id)));
+  if (request.parts && JSON.stringify(choices)!==JSON.stringify(request.choices)) {
+    data.answer='Item matches changed on purchase '+name+'. Start the return again to check the products.';
+    return;
+  }
   const selected = new Map();
   for (const [index,part] of (parts || []).entries()) {
-    const found = candidates(receipt.items,part.query);
+    const found = part.selectedId ? matches[index].filter(row=>String(row.item_id)===part.selectedId) : matches[index];
     if (found.length !== 1) {
       if (!found.length) data.answer='No item matches “'+part.query+'” on purchase '+name+'. Open the receipt to check its lines.';
       else if (!preferences.store_conversations) {
@@ -55,10 +114,10 @@ async function prepareReturn(req,request,receipt,preferences,data) {
         data.answer='Which '+part.query+' on purchase '+name+' should be returned?';
         const options=found.map(item=>({id:String(item.item_id),label:'Choose '+item.item_name}));
         for(const option of options){
-          if(found.filter(item=>'Choose '+item.item_name===option.label).length>1)option.label+=' ('+option.id+')';
+          if(found.filter(item=>('Choose '+item.item_name).toLowerCase()===option.label.toLowerCase()).length>1)option.label+=' ('+option.id+')';
         }
         data.suggestions=options.map(option=>option.label);
-        data.purchase_return_choice={receipt:String(receipt._id),parts,index,options};
+        data.purchase_return_choice={receipt:String(receipt._id),revision,choices,parts,index,options};
       }
       return;
     }
@@ -101,7 +160,7 @@ async function prepareReturn(req,request,receipt,preferences,data) {
     data.answer = 'Confirm the goods going back to '+(receipt.supplier_name || 'the supplier')+' for purchase '+name+reference+'.';
     const review={answer:data.answer,presentation:data.presentation};
     const draft = await platform.createDraft(req,'purchase_return',{
-      id:String(receipt._id),revision:returns.reviewRevision(receipt),lines,expected,review
+      id:String(receipt._id),revision,lines,expected,review
     });
     data.purchase_action_id = draft.id;
     data.purchase_return_token = draft.token;
@@ -157,7 +216,8 @@ async function resolveRequest(req,question) {
   const choice = previous?.purchase_return_choice;
   const option = choice?.options.find(row=>row.label.toLowerCase()===question.toLowerCase());
   if (!option) return null;
-  return {receipt:choice.receipt,parts:choice.parts.map((part,i)=>i===choice.index?{...part,query:option.id}:part)};
+  return {receipt:choice.receipt,revision:choice.revision,choices:choice.choices,
+    parts:choice.parts.map((part,i)=>i===choice.index?{...part,selectedId:option.id}:part)};
 }
 
 module.exports = {resolveRequest,review};

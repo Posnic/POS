@@ -28965,6 +28965,81 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
   fs.writeFileSync(require('path').join(dir,'supplier.json'),JSON.stringify(rows,null,2));
 });
 
+test('supplier returns use outlet translations and preserve the reviewed receipt across choices',async t=>{
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return'],store_conversations:true}});
+  const branches=db.collection('branches');
+  const previous=await branches.findOne({_id:branch},{projection:{stock_management:1}});
+  await branches.updateOne({_id:branch},{$set:{stock_management:true}});
+  t.after(()=>branches.updateOne({_id:branch},previous?.stock_management===undefined
+    ?{$unset:{stock_management:1}}:{$set:{stock_management:previous.stock_management}}));
+  const products=db.collection('items'),receipts=db.collection('receivings');
+  const aliases=(es,ta,hi)=>[{locale:'es',name:es},{locale:'ta',name:ta},{locale:'hi',name:hi}];
+  const tea=await item('TC-B',{name:'Black tea',available_quantity:8,translations:aliases('Té negro','தேநீர்','चाय')});
+  const green=await item('TC-G',{name:'Green tea',available_quantity:9,translations:aliases('Té verde','பச்சை தேநீர்','चाय')});
+  const other=await item('TC-X',{branch_id:otherBranch,name:'Foreign tea',available_quantity:17,translations:aliases('Té negro','தேநீர்','चाय')});
+  const doc={...scope,receiving_id:'TR-921',balance:10,date:new Date('2110-01-01'),receiving_status:'Received',
+    items:[[tea,'Black tea',4,6],[green,'Green tea',3,9]].map(([id,name,count,price])=>({item_id:String(id),item_name:name,item_quantity:count,item_price:price,total_amount:price*count}))};
+  const {insertedId}=await receipts.insertOne(doc);
+  await receipts.insertOne({...doc,_id:new ObjectId(),branch_id:otherBranch,date:new Date('2110-02-01'),
+    items:[{...doc.items[0],item_id:String(other),item_name:'Foreign tea'}]});
+  const snap=async()=>{
+    const receipt=await receipts.findOne({_id:insertedId});
+    const logs=await db.collection('stocklogs').find({reference:String(insertedId),process:'Return Receiving'}).sort({_id:1}).toArray();
+    return {balance:receipt.balance,credits:(receipt.items_return||[]).map(e=>[e.returnArray.applied_to_balance,e.returnArray.excess_credit]),
+      movements:logs.map(row=>[row.opening_balance,row.closing_balance]),remaining:receipt.items.map(l=>l.item_quantity),credit:receipt.items_return_total||0,
+      stock:await Promise.all([tea,green,other].map(async _id=>(await products.findOne({_id})).available_quantity))};
+  };
+  const before=await snap(),checks=[];
+  const review=async(question,conversation_id)=>{
+    const r=await post('ask',{question,conversation_id});
+    checks.push({question,intent:r.intent,answer:r.answer,rows:r.presentation?.rows,choices:r.suggestions,link:r.link,review:Boolean(r.purchase_return_token)});
+    return r;
+  };
+  for(const q of ['Return two té negro from purchase TR-921','Devolver dos té negro de la última compra',
+    'கடைசி கொள்முதலில் இருந்து இரண்டு தேநீர் திருப்பி அனுப்பவும்','From our last supplier delivery, send back two black tea']){
+    const r=await review(q);
+    assert.deepEqual(r.presentation?.rows,[['Black tea',2,'12.00']],q);
+    assert.equal(r.link,'#/receivings/'+insertedId+'/return');
+  }
+  await post('ask',{question:'Return two té negro from purchase TR-921'},{bearer:staffToken,status:403});
+  assert.deepEqual(await snap(),before);
+  const pick=await review('पिछली खरीद से दो चाय वापस करें');
+  assert.deepEqual(pick.suggestions,['Choose Black tea','Choose Green tea']);
+  assert.equal(pick.purchase_return_token,undefined);
+  await receipts.updateOne({_id:insertedId},{$set:{'items.0.item_price':7}});
+  const stale=await review(pick.suggestions[0],pick.conversation_id);
+  assert.equal(stale.purchase_return_token,undefined);
+  assert.match(stale.answer,/changed/i);
+  await receipts.updateOne({_id:insertedId},{$set:{'items.0.item_price':6}});
+  const renamed=await review('Return one चाय and one té negro from purchase TR-921');
+  await products.updateOne({_id:tea},{$set:{'translations.0.name':'Té rojo'}});
+  await products.updateOne({_id:green},{$set:{'translations.0.name':'Té negro'}});
+  const changed=await review(renamed.suggestions[1],renamed.conversation_id);
+  assert.equal(changed.purchase_return_token,undefined);
+  assert.match(changed.answer,/matches changed/i);
+  await products.updateOne({_id:tea},{$set:{'translations.0.name':'Té negro'}});
+  await products.updateOne({_id:green},{$set:{'translations.0.name':'Té verde'}});
+  const choice=await review('Return one चाय and one té negro from purchase TR-921');
+  assert.deepEqual(choice.suggestions,pick.suggestions);
+  await receipts.insertOne({...doc,_id:new ObjectId(),date:new Date('2110-01-03'),receiving_id:'DUP-LINES',items:[doc.items[0],doc.items[0]]});
+  const duplicate=await review('Return all from the last purchase');
+  assert.equal(duplicate.purchase_return_token,undefined);
+  assert.match(duplicate.answer,/more than once/i);
+  const selected=await review(choice.suggestions[1],choice.conversation_id);
+  assert.equal(selected.link,'#/receivings/'+insertedId+'/return');
+  assert.deepEqual(selected.presentation.rows,[['Black tea',1,'6.00'],['Green tea',1,'9.00']]);
+  const pending=await snap();
+  assert.deepEqual(pending,before);
+  const saved=await post('actions/confirm',{token:selected.purchase_return_token});
+  assert.equal(saved.status,'completed');
+  const after=await snap();
+  await post('actions/confirm',{token:selected.purchase_return_token},{status:400});
+  const replay=await snap();
+  assert.deepEqual(replay,after);
+  assert.deepEqual(after,{balance:0,credits:[[10,5]],movements:[[8,7],[9,8]],remaining:[3,2],stock:[7,8,17],credit:15});
+  if(process.env.SUPPLIER_LANGUAGE_FILE)fs.writeFileSync(process.env.SUPPLIER_LANGUAGE_FILE,JSON.stringify({before,checks,pending,after,replay,receipt:String(insertedId),status:saved.status},null,2));
+});
+
 test('partial purchase returns resolve spoken quantities and keep the original receipt during item selection',async()=>{
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return'],store_conversations:true}});
   const tea=await item('TEA-BLACK',{available_quantity:8}),green=await item('TEA-GREEN',{available_quantity:9}),rice=await item('RICE-BULK',{available_quantity:6});
