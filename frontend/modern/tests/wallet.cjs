@@ -43,6 +43,49 @@ exports.seed=async(db,mode)=>{
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
 
+async function checkRefundSummary(page,db,sale,capture){
+    const writes=[];
+    page.on('request',request=>{
+        if(new URL(request.url()).pathname==='/sales/modern/return-record')writes.push(request.method());
+    });
+    const openCart=!await page.$eval('#find-return',el=>!!el.offsetWidth);
+    if(openCart)await page.click('#open-cart');
+    await page.click('#find-return');
+    await page.type('#refund-number',sale.sales_id);
+    await page.keyboard.press('Enter');
+    const arabic=await page.evaluate(()=>document.documentElement.dir==='rtl');
+    const pack=arabic?require('../../../languages/ar.json'):null;
+    await page.waitForFunction(message=>document.querySelector('#refund p').innerText.includes(message),
+        {},pack?.lang_modern_return_due||'Sales history');
+    await capture('return-summary');
+    assert.ok(await page.$eval('#refund h2 bdi',el=>{
+        const range=document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length===1 && getComputedStyle(el).direction==='ltr';
+    }),'The receipt reference stays together');
+    const text=await page.$eval('#refund section',el=>el.innerText);
+    const due=pack?.lang_balance_due_2||'Balance due';
+    assert.ok(text.includes(pack?.lang_sale_total||'Sale total')&&text.includes('40.00'),text);
+    if(sale.payment_pending){
+        assert.ok(text.includes(due)&&text.includes(sale.payment_pending.toFixed(2)),text);
+    }else assert.ok(!text.includes(due));
+    for(const [method,value] of Object.entries(sale.multi_payment||{})){
+        const label=pack?.['lang_'+method.toLowerCase()]||method;
+        if(value>0)assert.ok(text.includes(label)&&text.includes(value.toFixed(2)),text);
+    }
+    assert.ok(await page.$eval('#refund section',el=>el.scrollWidth<=el.clientWidth+1&&
+        el.scrollHeight<=el.clientHeight+1),'Payment amounts visible together');
+    assert.equal(await page.$('#refund input'),null);
+    assert.equal(await page.$eval('#refund .primary',el=>el.hidden),true);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#refund',{hidden:true,timeout:3000});
+    if(openCart)await page.click('#back-products');
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(await db.collection('sales').findOne({_id:sale._id}),sale);
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    console.log('PASS read-only return payment summary',text.replace(/\s+/g,' '));
+}
+
 exports.exercise=async options=>{
     const {page,db,walletCase,capture,writes,errors,classicScan}=options;
     const debt=['--wallet-credit-classic','--wallet-limit-classic'].includes(walletCase)?20:0;
@@ -134,6 +177,10 @@ exports.exercise=async options=>{
         assert.equal(String(entries[0].sale_id),String(sale._id));
         assert.equal(entries[0].amount,wallet);
         assert.equal(entries[0].pending,debt);
+        if(walletCase==='--wallet-split'){
+            await page.setViewport({width:390,height:768});
+            await checkRefundSummary(page,db,sale,capture);
+        }
         assert.deepEqual(errors,[]);
         console.log('PASS',walletCase);
     }catch(error){
@@ -512,6 +559,12 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
+    if(mode==='--wallet-debt-balance-split-touch-ar'){
+        await page.setViewport({width:320,height:768,hasTouch:true});
+        await checkRefundSummary(page,db,sale,capture);
+    }
+    if(['--wallet-debt','--wallet-debt-unpaid'].includes(mode))
+        await checkRefundSummary(page,db,sale,capture);
     if(mode.startsWith('--wallet-debt-balance')){
         if(mode.includes('-seller-')){
             assert.equal(sale.salesperson_credit.name,'Meena');

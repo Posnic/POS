@@ -134,7 +134,19 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             if(checkOnly || review.unavailable) {
                 show('history',checkOnly?t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.'):
                     review.complete?t('lang_refunded','Refunded'):
+                    review.payment?.due?t('lang_modern_return_due','This receipt has an unpaid balance. Check the payment in Sales history before returning items.'):
                     t('lang_modern_cash_only_return','Cash refund unavailable. Check the original payment in Sales history.'));
+                if(!checkOnly && review.payment){
+                    const {total,due,methods}=review.payment;
+                    const labels={Cash:t('lang_cash','Cash'),Card:t('lang_card','Card'),UPI:t('lang_upi','UPI'),
+                        Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,''),Other:t('lang_modern_other_methods','Other payment methods')};
+                    if(methods.length)add(area,'strong',t('lang_payment_details','Payment Details'));
+                    if(due)summary(t('lang_sale_total','Sale total'),total);
+                    if(!methods.length)summary(t('lang_paid','Paid'),0);
+                    for(const {method,amount} of methods)summary(labels[method],amount);
+                    if(due)summary(t('lang_balance_due_2','Balance due'),due);
+                    else summary(t('lang_sale_total','Sale total'),total);
+                }
                 history(review);
                 refresh();
             } else select();

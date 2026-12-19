@@ -670,11 +670,13 @@
 .modern-sale .return-items { margin-block-start: 6px; margin-inline-start: 6px; }
 .modern-sale #refund { width: min(480px,95vw); overflow-wrap: anywhere; }
 .modern-sale #refund h2 { font-size: 1.15rem; }
-.modern-sale #refund section { max-height: 45dvh; overflow: auto; margin-block: 12px; }
+.modern-sale #refund h2 bdi { display: inline-block; max-width: 100%; }
+.modern-sale #refund section { max-height: 45dvh; overflow: auto; margin-block: 12px; padding: 4px; gap: 0; }
 .modern-sale #refund section > * {
     display: flex; justify-content: space-between; align-items: center;
     gap: 12px; padding-block: 12px; border-block-start: var(--edge);
 }
+.modern-sale #refund section > * { flex-shrink: 0; }
 .modern-sale #refund small { display: block; margin-block-start: 4px; }
 .modern-sale #refund .refund-line { flex-wrap: wrap; }
 .modern-sale #refund .refund-line span:last-child { display: flex; gap: 5px; }

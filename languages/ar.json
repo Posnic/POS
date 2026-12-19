@@ -5783,6 +5783,7 @@
   "lang_modern_returns": "المرتجعات",
   "lang_modern_find_return": "البحث عن الإيصال",
   "lang_modern_return_number": "رقم الإيصال",
+  "lang_modern_return_due": "يوجد رصيد غير مدفوع على هذا الإيصال. راجع الدفعة في سجل المبيعات قبل إرجاع الأصناف.",
   "lang_modern_return_missing": "تحقق من رقم الإيصال والفرع.",
   "lang_modern_total_refunded": "إجمالي المبالغ المستردة"
 }

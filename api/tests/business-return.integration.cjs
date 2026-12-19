@@ -43,6 +43,7 @@ async function returned({
   submittedReturnUnit,
   returnDays,
   review = {},
+  unpaid = false,
 } = {}) {
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -135,8 +136,20 @@ async function returned({
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
   );
-  assert.equal(result.status, returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
+  assert.equal(result.status, !unpaid && returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
   const stored = await db.collection('sales').findOne({ _id: saleId });
+  if (unpaid) {
+    assert.equal(result.statusCode, 409);
+    assert.equal(stored.return_refund_lock, undefined);
+    assert.equal(stored.return_refund_transactions, undefined);
+    assert.deepEqual(stored.items_return, []);
+    assert.equal(stored.items[0].item_quantity, quantity);
+    assert.equal(stored.payment_pending, storedExtra.payment_pending);
+    assert.equal((await db.collection('items').findOne({ _id: itemId })).available_quantity, 10);
+    const drawer = await db.collection('cashregister').findOne({ _id: registerId });
+    assert.equal(drawer.register_sales[0].register_amount, original);
+    assert.equal(drawer.register_sales[0].registerItems_return_total, 0);
+  }
   return {
     result,
     stored,
@@ -151,6 +164,19 @@ async function returned({
     },
   };
 }
+
+test('stale client payment fields cannot refund an outstanding sale', async () => {
+  for (const [payment_status, payment_pending] of [
+    ['Partialy Paid', 180], ['Unpaid', 200], ['Pending', 0], ['Paid', 1],
+  ]) {
+    await returned({
+      unpaid: true, linked: true, registerMode: 'valid',
+      storedExtra: { payment_status, payment_pending, partial_check: 'true',
+        partial_balance: 200 - payment_pending, multi_payment: { Cash: 200 - payment_pending } },
+      review: { payment_pending: 0, partial_check: 'false' },
+    });
+  }
+});
 
 test('returning the only sold unit records one return and one matching register refund', async () => {
   const { stored, registerId } = await returned({ amount: 125, quantity: 1, registerMode: 'valid' });

@@ -6,6 +6,44 @@ const { quoteReturn } = require('./sale-return-pricing');
 const { key } = require('../utils/order-line');
 const correction = require('../utils/correction-window');
 
+const Money = require('../utils/currency');
+const payments = require('../helpers/sale-payment-summary');
+
+// Only display an original payment split when the saved tenders reconcile.
+// Never send payment references, provider details or customer data to lookup.
+function paymentSummary(sale, policy) {
+  if (sale.items_return?.length || sale.payment_correction_pending || sale.register_review_required)
+    return;
+  const due = sale.payment_pending ?? 0;
+  const total = sale.sales_total;
+  if (!Number.isFinite(total) || !Number.isFinite(due) || due < 0 || total <= 0 || due > total)
+    return;
+  if (due && (!/^(unpaid|partial{1,2}y? paid)$/i.test(sale.payment_status) ||
+      !Number.isFinite(sale.partial_balance))) return;
+  if (!due && sale.payment_status !== 'Paid') return;
+  const amounts = new Map();
+  try {
+    const minor = value => Money.toMinor(value, policy);
+    const paid = minor(total) - minor(due);
+    if (due && minor(sale.partial_balance) !== paid) return;
+    for (const row of payments.rows(sale)) {
+      const name = ['Cash', 'Card', 'UPI', 'Wallet'].includes(row.method) ? row.method : 'Other';
+      amounts.set(name, (amounts.get(name) || 0) + minor(row.amount));
+    }
+    if ([...amounts.values()].reduce((a, b) => a + b, 0) !== paid) return;
+    return {
+      total,
+      due,
+      methods: Array.from(amounts, ([method, value]) => ({
+        method,
+        amount: Money.fromMinor(value, policy),
+      })),
+    };
+  } catch {
+    return;
+  }
+}
+
 function revision(sale) {
   return fingerprint({
     id: String(sale._id),
@@ -24,6 +62,7 @@ function revision(sale) {
     balance: sale.payment_pending,
     payments: sale.multi_payment,
     total: sale.sales_total,
+    currency: Money.snapshot(sale.money || sale),
     refunded: sale.items_return_total,
     discount: sale.sale_extra_discount,
     rounding: sale.sales_round_off,
@@ -59,6 +98,12 @@ async function review(db, scope, input, record) {
     sale = await sales.findOne({ ...where, _id: new ObjectId(input.id) });
   }
   if (!sale) return missing;
+  // The counter formats amounts in the current branch currency. Never
+  // relabel a historical amount or issue it from a different currency.
+  const policy = Money.snapshot(sale.money || sale);
+  const current = Money.policy(scope.branchSettings);
+  if ((policy.currencyCode && current.currencyCode && policy.currencyCode !== current.currencyCode) ||
+      policy.currencyDigits !== current.currencyDigits) return stale;
   const history = (sale.items_return || []).map(({ returnArray: row }) => ({
     reference: row.returnId,
     amount: row.itemsTotalAmount,
@@ -89,7 +134,12 @@ async function review(db, scope, input, record) {
       ? stale
       : {
           status: 200,
-          body: { ...receipt, unavailable: true, complete: sale.sale_process === 'FullReturn' },
+          body: {
+            ...receipt,
+            unavailable: true,
+            complete: sale.sale_process === 'FullReturn',
+            payment: sale.sale_process === 'FullReturn' ? undefined : paymentSummary(sale, policy),
+          },
         };
   correction.assertAllowed({
     branch: scope.branchSettings,

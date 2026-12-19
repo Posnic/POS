@@ -1307,7 +1307,13 @@ history to choose the original bill. The contextual Modern action has no
 standalone URL. From an empty Modern cart choose **Returns** and enter the
 full receipt number, with or without #. A missing or ambiguous match stays
 in lookup. Only a unique receipt in the active branch can open review.
-Electronic refunds and complex tenders still need further work.
+For a split or unpaid receipt the dialog can show recorded payment amounts
+and the balance due. It reconciles them with the sale total before display.
+Unknown methods are grouped under Other payment methods. References and
+account details stay out of this view. A receipt with a different currency
+or precision must be checked in Sales history. Review never collects money,
+updates a ledger or initiates a provider reversal. Electronic refunds and
+complex tender settlement still need further work.
 
 Cash refunds reduce both net sales and cash in the verified open drawer.
 A refund from a different shift adds a negative movement linked to its

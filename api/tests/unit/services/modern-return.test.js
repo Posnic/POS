@@ -170,3 +170,42 @@ test('the original drawer only pays its portion after a return on another till',
   expect(await applyCashReturn(db, input)).toBe(false);
   expect(updateOne).toHaveBeenCalledTimes(1);
 });
+
+test('a split payment summary omits references and cannot be submitted as cash', async () => {
+  const { call } = fixture({
+    multi_payment: { Cash: 12, 'Credit Card': 30, 'Private method': 30 },
+    payment_description: 'private reference',
+  });
+  const { body } = await call();
+  expect(body.payment).toEqual({
+    total: 72,
+    due: 0,
+    methods: [{ method: 'Cash', amount: 12 }, { method: 'Card', amount: 30 }, { method: 'Other', amount: 30 }],
+  });
+  expect(JSON.stringify(body)).not.toMatch(/private/i);
+  expect(body.lines).toBeUndefined();
+  expect((await call({}, true)).status).toBe(409);
+});
+
+test('show the debt only when recorded amounts reconcile', async () => {
+  const { call, sale } = fixture({
+    payment_status: 'Partialy Paid', partial_balance: 12, payment_pending: 60, multi_payment: { Cash: 12 },
+  });
+  expect((await call()).body.payment.due).toBe(60);
+  sale.multi_payment.Cash = 13;
+  expect((await call()).body.payment).toBeUndefined();
+  sale.payment_status = 'Unpaid';
+  sale.multi_payment = {};
+  sale.partial_balance = 0;
+  sale.payment_pending = 72;
+  expect((await call()).body.payment).toEqual({ total: 72, due: 72, methods: [] });
+});
+
+test.each([
+  { currencyCode: 'USD', currencyDigits: 2 },
+  { currencyCode: 'INR', currencyDigits: 3 },
+])('a different historical currency or precision cannot be quoted in the current currency', async money => {
+  const { call } = fixture({ money });
+  expect((await call()).status).toBe(409);
+  expect((await call({}, true)).status).toBe(409);
+});
