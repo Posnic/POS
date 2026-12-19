@@ -111,16 +111,40 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
-                    for(const selector of resume?['#collect-held','#resume-help','#leave-hold','#resume-hold dd','#resume-hold li']:['#park-confirm','#hold-help','#stay','#park-cart dd'])
+                    for(const selector of resume?['#collect-held','#adjust-held','#resume-help','#leave-hold','#resume-hold dd','#resume-hold li']:['#park-confirm','#hold-help','#stay','#park-cart dd'])
                         assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
                     assert.ok(await page.evaluate(({dialogId,resume})=>{
                         const dialog=document.querySelector(dialogId);
                         return dialog.scrollWidth<=dialog.clientWidth+1 && document.activeElement.id===(resume?'leave-hold':'park-confirm')
                             && dialog.getBoundingClientRect().right<=innerWidth &&
-                            [...dialog.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
+                            [...dialog.querySelectorAll('button')].filter(el=>!el.closest('[hidden]')).every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
                     },{dialogId,resume}),preset+' '+width);
                     if(process.env.PROOF && ['default','dark','custom'].includes(preset))
                         await page.screenshot({path:path.join(process.env.PROOF,client+(resume?'-resume-':'-hold-')+preset+'-'+width+'.png')});
+                    if(resume){
+                        await page.tap('#adjust-held');
+                        await page.waitForSelector('#held-quantities input',{visible:true});
+                        await key('F1');
+                        await page.waitForSelector('#resume-hold .sale-keytip');
+                        await key('Escape');
+                        assert.ok(await page.$eval('#held-quantities',el=>!el.hidden));
+                        await page.keyboard.type('0');
+                        await key('Enter');
+                        await page.waitForSelector('#held-quantities [aria-invalid=true]');
+                        for(const selector of ['#held-quantities label','#held-quantities input','#held-quantities .primary','#resume-hold [role=alert]'])
+                            assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                        assert.ok(await page.evaluate(()=>{
+                            const panel=document.querySelector('#resume-hold');
+                            return document.activeElement.matches('#held-quantities input') &&
+                                panel.scrollWidth<=panel.clientWidth+1 &&
+                                [...panel.querySelectorAll('form button,form input')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
+                        }),preset+' editor '+width);
+                        if(process.env.PROOF && ['default','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-adjust-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await page.waitForFunction(()=>document.activeElement.id==='adjust-held');
+                        await page.focus('#leave-hold');
+                    }
                 }
             }
             await key('Escape');

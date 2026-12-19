@@ -486,15 +486,16 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         mode(false);
     }
     const holdControls=hold && mountHolds(root,{
-        on,hold,parked,reviewHold,settleHold,money,locale,customerLabel,
+        on,hold,parked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         refresh:update,
-        saved:message=>{
+        saved:(message,edited)=>{
             resetCart();
             status.textContent=get('#receipt-status').textContent=message;
             showCart(false);
             shelf();
+            if(edited)refreshPrices();
             ready();
         }
     });

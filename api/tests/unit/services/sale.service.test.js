@@ -2116,6 +2116,29 @@ describe('SalesService', () => {
       mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
     });
 
+    test('only a scoped held preview can price an edit and a mismatched quote never writes', async () => {
+      const doc = {
+        sale_process: 'Hold', payment_status: 'Unpaid', license: LICENSE_ID, branch_id: BRANCH_ID,
+        items: [{ item_id: ITEM_ID, item_quantity: 1, item_price: 100 }],
+        changes: [], set: jest.fn(), sales_id: 'INV-HELD',
+      };
+      salesRepository.getById.mockResolvedValue(doc);
+      const calculate = options => salesService.processSale(
+        makeSaleData(), SALE_ID, 'Edit', makeContext(), options
+      );
+      expect((await calculate({ preview: true })).status).toBe(false);
+      const review = await calculate({ preview: true, heldCash: {} });
+      expect(review.status).toBe(true);
+      expect(review.data.items[0].quantity).toBe(2);
+      expect(doc.set).not.toHaveBeenCalled();
+      const changed = await calculate({ heldCash: { total: 200, snapshot: doc, pricing: '0'.repeat(64) } });
+      expect(changed.status).toBe(false);
+      expect(changed.message).toMatch(/pricing changed/);
+      expect(salesRepository.save).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.updateStock).not.toHaveBeenCalled();
+    });
+
     test('returns status false when sale not found for edit', async () => {
       salesRepository.getById.mockResolvedValue(null);
 

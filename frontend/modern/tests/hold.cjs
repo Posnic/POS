@@ -144,6 +144,11 @@ exports.exercise=async options=>{
 };
 
 async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture,errors},state){
+    const editing=mode.startsWith('--hold-settle-edit');
+    const shortage=mode==='--hold-settle-edit-short';
+    const down=mode==='--hold-settle-edit-down';
+    const initial=down?3:1;
+    let target=editing?(down?1:3):1;
     const requests=[];
     page.on('request',r=>{
         if(new URL(r.url()).pathname==='/sales/hold' && r.method()==='POST')requests.push(JSON.parse(r.postData()));
@@ -152,6 +157,12 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     await page.keyboard.type('5011397027414');
     await key('Enter');
     await page.waitForSelector('#hold-sale:enabled');
+    if(down){
+        for(let i=2;i<=3;i++){
+            await page.click('[aria-label="Increase Croissant"]');
+            await page.waitForFunction(n=>document.querySelector('output').textContent.endsWith(n+'.00'),{},i*40);
+        }
+    }
     if(touch){
         await page.setViewport({width:390,height:768,hasTouch:true});
         await page.tap('#open-cart');
@@ -197,8 +208,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.equal(sale.sale_process,'Hold');
     assert.equal(sale.payment_status,'Unpaid');
     assert.equal(sale.partial_balance,0);
-    assert.equal(sale.payment_pending,40);
-    assert.equal(first.stock,9);
+    assert.equal(sale.payment_pending,initial*40);
+    assert.equal(first.stock,10-initial);
     assert.equal(first.logs,1);
     assert.equal(first.ledger,0);
     assert.equal(writes(),0);
@@ -224,7 +235,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             await page.waitForSelector('#resume-hold[open]');
             console.log('Review',await page.$eval('#resume-hold',el=>el.innerText));
             await capture('review');
-            assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹40.00');
+            assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹'+initial*40+'.00');
             assert.ok(await page.$eval('#collect-held',el=>!el.hidden));
         };
         await review();
@@ -233,6 +244,51 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await press('#parked');
         await page.waitForSelector('#parked-list div button',{visible:true});
         await review();
+        async function revise(number){
+            const input='#held-quantities input';
+            await page.waitForSelector(input,{visible:true});
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#held-quantities input')),true);
+            await page.keyboard.type(String(number));
+            const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-review');
+            if(touch)await page.tap('#held-quantities [type=submit]');
+            else await key('Enter');
+            const result=await reply;
+            if(!result.ok())console.log('Review failed',(await result.json()).message);
+            assert.equal(result.status(),200);
+            await page.waitForFunction(()=>document.querySelector('#resume-title').textContent==='Review changes');
+            await capture('revised-'+number);
+            assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹'+number*40+'.00');
+            assert.deepEqual((await state('Preview')).docs,first.docs);
+        }
+        if(editing){
+            await press('#adjust-held');
+            await page.keyboard.type('0');
+            await key('Enter');
+            await page.waitForSelector('#held-quantities [aria-invalid=true]');
+            await capture('invalid');
+            await key('Escape');
+            await page.waitForSelector('#adjust-held',{visible:true});
+            await press('#adjust-held');
+            await capture('quantities');
+            if(mode==='--hold-settle-edit'){
+                await page.keyboard.type('11');
+                const blocked=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-review');
+                await key('Enter');
+                assert.equal((await blocked).status(),409);
+                await page.waitForFunction(()=>document.querySelector('#held-alert').textContent.includes('Stock changed'));
+                await capture('unavailable');
+                await revise(2);
+                await press('#leave-hold');
+                assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹40.00');
+                await press('#adjust-held');
+            }
+            await revise(target);
+            assert.equal(posted.length,0);
+            const untouched=await state('Reviewed');
+            assert.equal(untouched.logs,1);
+            assert.equal(untouched.stock,first.stock);
+            if(shortage)await db.collection('items').updateOne({name:'Croissant'},{$inc:{available_quantity:-8}});
+        }
         if(mode==='--hold-change')
             await db.collection('sales').updateOne({_id:sale._id},{$set:{sales_description:'Changed on another till'}});
         if(mode==='--hold-change-write'){
@@ -253,7 +309,19 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             console.log('Settlement HTTP',response.status(),(await response.json()).message);
             return response.status();
         };
-        const http=await confirm();
+        let http=await confirm();
+        if(shortage){
+            assert.equal(http,409);
+            await page.waitForSelector('#held-quantities input',{visible:true});
+            await capture('short');
+            const unchanged=await state('Short');
+            assert.deepEqual(unchanged.docs,first.docs);
+            assert.equal(unchanged.stock,1);
+            target=2;
+            await revise(target);
+            http=await confirm();
+            assert.notEqual(posted[0].idempotencyKey,posted[1].idempotencyKey);
+        }
         if(mode.startsWith('--hold-change')){
             assert.equal(http,409);
             await page.waitForFunction(()=>document.querySelector('#collect-held').hidden);
@@ -263,12 +331,12 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(changed.stock,9);
             await capture('conflict');
         }else{
-            if(mode==='--hold-settle-retry'||mode==='--hold-settle-reload'){
+            if(mode.endsWith('-retry')||mode.endsWith('-reload')){
                 assert.equal(http,503);
                 await page.waitForFunction(()=>document.querySelector('#collect-held').textContent==='Retry same payment');
                 await key('Escape');
                 await capture('retry-payment');
-                if(mode==='--hold-settle-reload'){
+                if(mode.endsWith('-reload')){
                     await page.reload();
                     await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
                     await page.click('#desktop-pending-orders');
@@ -279,19 +347,22 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 }else assert.equal(await confirm(),200);
                 assert.deepEqual(posted[1],posted[0]);
             }else assert.equal(http,200);
-            if(mode!=='--hold-settle-reload')await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Sale paid'));
+            if(!mode.endsWith('-reload'))await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Sale paid'));
             const final=await state('Paid');
             assert.equal(final.docs.length,1);
             assert.equal(String(final.docs[0]._id),String(sale._id));
             assert.equal(final.docs[0].payment_status,'Paid');
             assert.equal(final.docs[0].payment_pending,0);
-            assert.equal(final.docs[0].partial_balance,40);
-            assert.equal(final.docs[0].multi_payment.Cash,40);
+            assert.equal(final.docs[0].partial_balance,target*40);
+            assert.equal(final.docs[0].multi_payment.Cash,target*40);
             assert.ok(final.docs[0].hold_settlement_id);
             assert.equal(final.docs[0].idempotency_key,sale.idempotency_key);
-            assert.deepEqual(final.docs[0].items,sale.items);
-            assert.equal(final.logs,1);
-            assert.equal(final.stock,9);
+            if(!editing)assert.deepEqual(final.docs[0].items,sale.items);
+            assert.equal(final.docs[0].items[0].item_quantity,target);
+            assert.equal(final.docs[0].sales_total,target*40);
+            assert.equal(final.docs[0].items[0].total_amount,target*40);
+            assert.equal(final.logs,editing?2:1);
+            assert.equal(final.stock,(shortage?2:10)-target);
             assert.equal(final.ledger,0);
             await capture('paid');
         }

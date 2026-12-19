@@ -26,6 +26,12 @@ function transferable(sale, branch) {
 async function reviewOrSettle(db, scope, input, settle, processSale) {
   const id = input?.settle_hold;
   const key = input?.idempotencyKey;
+  const quantities = input?.quantities;
+  const editing = quantities !== undefined;
+  if (editing && (!Array.isArray(quantities) || !quantities.length || quantities.length > 100 ||
+      quantities.some(q => !Number.isFinite(q) || q <= 0 || q > 100000 || Number(q.toFixed(3)) !== q) ||
+      (settle && (typeof input.pricing !== 'string' || !/^[0-9a-f]{64}$/.test(input.pricing)))))
+    return { status: 422, body: { message: 'Check the quantities and review this sale again.' } };
   const fail = (status, message, release = false) => ({
     status, body: { type: 'error', message, ...(release ? {
       data: { submission_outcome: 'not_saved', request_id: key },
@@ -41,6 +47,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const sales = db.collection('sales');
   const receipt = settle && fingerprint({
     actor: String(scope.userId), request: key, sale: id, revision: input.revision, total: input.sales_total,
+    ...(editing ? { quantities, pricing: input.pricing } : {}),
   });
   const success = () => ({ status: 200, body: { type: 'success', data: { _id: id }, message: 'Sale paid.' } });
   const sale = await sales.findOne(where);
@@ -56,21 +63,24 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const revision = fingerprint({ snapshot: JSON.stringify(sale) });
   const eligible = transferable(sale, scope.branchSettings) &&
     !await db.collection('transaction').findOne({ license: where.license, sale_id: sale._id }, { projection: { _id: 1 } });
-  if (!settle) {
+  if (!settle && !editing) {
     return { status: 200, body: {
       id, revision, eligible, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
       items: (sale.items || []).map(item => ({
         item_name: item.item_name, item_quantity: item.item_quantity, item_unit: item.item_unit,
-        total_amount: item.total_amount,
+        total_amount: item.total_amount, whole: item.unit_conversion?.whole_units === true,
       })),
     } };
   }
-  if (!eligible || input.revision !== revision || input.sales_total !== sale.sales_total) return changed();
+  if (!eligible || input.revision !== revision || (!editing && input.sales_total !== sale.sales_total)) return changed();
+  if (editing && (quantities.length !== sale.items.length || sale.items.some((line, i) =>
+    line.unit_conversion?.whole_units === true && !Number.isInteger(quantities[i]))))
+    return fail(422, 'Check the quantities for each unit.', settle);
 
   // Only the saved sale supplies the customer, lines, discounts and prices.
   const payload = {
-    items: sale.items.map(item => ({
-      item_id: String(item.item_id), item_quantity: item.item_quantity,
+    items: sale.items.map((item, i) => ({
+      item_id: String(item.item_id), item_quantity: editing ? quantities[i] : item.item_quantity,
       line_id: item.line_id, item_unit: item.item_unit, item_name: item.item_name,
       sale_inline_item_price: item.sale_inline_item_price,
       sale_inline_discount_value: item.sale_inline_discount_value,
@@ -79,10 +89,27 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     customer_id: sale.customer_id ? String(sale.customer_id) : '',
     customer_name: sale.customer_name,
     extra_discount: sale.extra_discount || 0, extra_discount_type: sale.extra_discount_type || 'price',
-    sales_total: sale.sales_total, payment_mode: 'Cash', multi_payment: { Cash: sale.sales_total },
   };
+  if (!settle) {
+    const quote = await processSale(payload, id, 'Edit', scope, { preview: true, heldCash: {} });
+    if (quote.data?.code === 'held_stock_shortage') return fail(409, quote.message);
+    const amount = quote.data?.header?.salesTotalForDoc;
+    if (!quote.status || !Number.isFinite(amount) || amount <= 0 ||
+        quote.data.items?.length !== quantities.length)
+      return fail(422, 'Unable to price these quantities. Check the sale in Classic.');
+    return { status: 200, body: {
+      id, revision, eligible, number: sale.sales_id, customer: sale.customer_name, total: amount,
+      pricing: fingerprint(quote.data), quantities,
+      items: quote.data.items.map((item, i) => ({
+        item_name: item.name, item_quantity: item.quantity, item_unit: sale.items[i].item_unit,
+        whole: sale.items[i].unit_conversion?.whole_units === true, total_amount: item.total,
+      })),
+    } };
+  }
+  const total = input.sales_total;
+  Object.assign(payload, { sales_total: total, payment_mode: 'Cash', multi_payment: { Cash: total } });
   const result = await processSale(payload, id, 'Edit', scope, {
-    heldCash: { total: sale.sales_total, receipt, snapshot: sale },
+    heldCash: { total, receipt, snapshot: sale, pricing: editing ? input.pricing : undefined },
   });
   if (result.status) return success();
   // A competing confirmation can win after the first read. Resolve by the
@@ -91,6 +118,9 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   if (after?.hold_settlement_id === receipt) return success();
   if (!after) return fail(409, 'Payment status unknown. Check this sale.');
   if (after.sale_process !== 'Hold' || after.payment_status !== 'Unpaid') return changed();
+  if (result.data?.code === 'held_stock_shortage')
+    return { status: 409, body: { type: 'error', message: result.message,
+      data: { submission_outcome: 'not_saved', request_id: key, code: result.data.code } } };
   return fail(409, 'Unable to settle this hold. Review the items and price in Classic.', true);
 }
 

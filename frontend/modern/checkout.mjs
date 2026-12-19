@@ -90,13 +90,14 @@ export function checkout(client, session) {
     }
     return {
         ...(session.canResume ? {
-            async reviewHold(id){
-                const value=await request('post','sales/modern/hold-review',{settle_hold:id});
+            async reviewHold(id,revision,quantities){
+                const value=await request('post','sales/modern/hold-review',{settle_hold:id,revision,quantities});
                 verifyScope();
                 return value;
             },
             settleHold(review,key){
                 return commit({settle_hold:review.id,revision:review.revision,items:review.items,
+                    ...(review.pricing?{pricing:review.pricing,quantities:review.quantities}:{}),
                     sales_total:review.total,idempotencyKey:key},[]);
             }
         } : {}),

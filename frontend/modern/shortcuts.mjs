@@ -62,7 +62,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         clear();
         const modal = get('#customer-entry[open]') || get('dialog[open]');
         const map = keys();
-        const targets = modal ? [['Esc',modal.querySelector('#cancel-tip, #cancel-coupon, #cancel-charges, #cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, button')]] :
+        const targets = modal ? [['Esc',modal.querySelector('#held-quantities:not([hidden]) #cancel-held-edit, #leave-hold') || modal.querySelector('#cancel-tip, #cancel-coupon, #cancel-charges, #cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
         if (modal?.id==='customer-picker' && get('#new-customer'))
             targets.push([map.get('F3'),get('#new-customer')]);

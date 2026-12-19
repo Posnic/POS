@@ -907,7 +907,7 @@ The button is disabled while the cart or customer is active. Users with
 sales read and write access can review the saved lines and collect exact
 cash on eligible unpaid retail holds. Edit in Classic opens the existing
 hold route. The layout preference remains unchanged. Native cancellation,
-re-holding, changed quantities and full list search remain open. Apply coupons, points, staff tips and approval-required discounts
+re-holding and full list search remain open. Apply coupons, points, staff tips and approval-required discounts
 at settlement. Customers staged for creation must be saved separately
 before holding. The request
 identity stays on the existing sale and pending retries stay device-local.
@@ -921,7 +921,7 @@ Use `node frontend/modern/tests/run.cjs --hold` for theme checks.
 
 Both preview endpoints enforce the isolated shop and branch context.
 The server reconstructs the edit from the stored sale. The sale service
-checks pricing and rejects quantity or total changes. Its conditional save
+checks pricing and rejects unreviewed quantity or total changes. Its conditional save
 requires the entire reviewed sale plus the exact edit lease when acquired.
 The existing sales record gains an optional hold_settlement_id identifying
 the actor, request, reviewed revision, sale and amount. It allows recovery
@@ -958,3 +958,29 @@ recovery during stock movement remain open.
 Run the authenticated harness with --hold-increase-classic,
 --hold-decrease-classic and --hold-short-classic. The last case simulates
 another counter taking stock while the payment dialog is open.
+
+### Change quantities in Modern
+
+Parked → Resume sale → Change quantities opens the saved lines for editing.
+Use the locale's decimal separator. The existing quantity rules allow up
+to three decimal places and require whole numbers for whole units.
+Cancel returns to the previous review. Discard changes restores the original
+hold. Other changes still use Edit in Classic on the original review.
+
+The held review accepts a quantity per existing line and the original
+revision. The trusted sale service prices an Edit without acquiring a lease
+or writing stock. The review checks available stock plus the quantity already
+reserved. Confirmation rechecks the revision, priced lines, header and amount,
+then uses the shared stock guard. If stock runs short, the editor reopens.
+Check any cash already received before confirming a corrected total.
+
+The request journal is device-local and stores reviewed quantities and
+pricing identity alongside the sale revision. The existing receipt field
+binds all of them to the original request. No new sync fields. Keep the
+current review API and recovery routes available until all payments have
+been reconciled. Unchanged settlements remain compatible with earlier
+requests. A Classic rollback requires resolving pending edited bills first.
+
+Authenticated cases include --hold-settle-edit, --hold-settle-edit-down,
+--hold-settle-edit-touch, --hold-settle-edit-short, --hold-settle-edit-retry
+and --hold-settle-edit-reload. Theme and keyboard checks use --resume.

@@ -258,8 +258,7 @@ const processSale = async (
       return { status: false, message: 'Unsupported decision commit' };
     if (
       preview &&
-      (id !== '' ||
-        process !== 'Add' ||
+      ((heldCash ? !id || process !== 'Edit' : id !== '' || process !== 'Add') ||
         !Array.isArray(data?.items) ||
         data.items.length < 1 ||
         data.items.length > 100)
@@ -427,7 +426,7 @@ const processSale = async (
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
         const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
         if (
-          !preparePaidEdit &&
+          !preview && !preparePaidEdit &&
           (require('../utils/captain-payment-enabled')(paymentBranch) ||
             [true, 'true'].includes(paymentBranch?.allow_payment_correction))
         )
@@ -534,6 +533,7 @@ const processSale = async (
       });
     }
     const itemsale = [];
+    const heldInventory = preview && heldCash ? new Map() : null;
     const total_available_qty_map = {}; // To track simulated deductions within this batch
 
     // Iterate Items (Validation + Calc)
@@ -560,6 +560,8 @@ const processSale = async (
           message: ERROR_MESSAGES.INVALID_ITEM_ID,
         };
       }
+
+      if (heldInventory) heldInventory.set(itemId, document);
 
       // Determine Values (Logic from PHP)
       // Prefer numeric overrides from payload, then per-item discount fields,
@@ -1131,7 +1133,7 @@ const processSale = async (
     }
     const reviewingZero = !preview && id === '' && data.zero_due_review !== undefined;
     const decisionPricing =
-      preview || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || heldCash?.pricing || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1152,6 +1154,9 @@ const processSale = async (
             })),
           }
         : null;
+    if (heldCash?.pricing &&
+        require('../utils/order-request-fingerprint')(decisionPricing) !== heldCash.pricing)
+      return { status: false, message: 'Held sale pricing changed.' };
     // A 100% discount can hide a changed item price behind the same zero
     // tender. Compare the priced lines and adjustments before allocating a
     // bill number. Saved retries have already returned above.
@@ -1171,6 +1176,16 @@ const processSale = async (
     }
     const payableWithTip = (base) => tipInTotal ? round2(base + tipAmount, 2) : base;
     if (preview) {
+      if (heldInventory) {
+        // Advisory only. The conditional deduction still runs at confirmation.
+        for (const change of heldStock.changes(existingSale.items || [], itemsale)) {
+          if (change.process !== 'add') continue;
+          const item = heldInventory.get(String(change.item_id));
+          if (!item || ([true, 'true'].includes(item.track_inventory) && item.negative_stock !== true &&
+              !(Number(item.available_quantity) >= change.stock_quantity)))
+            throw new heldStock.HeldStockShortage();
+        }
+      }
       if (tipAmount > 0) {
         decisionPricing.tip = {
           amount: tipAmount,
@@ -2032,14 +2047,13 @@ const processSale = async (
         }
       }
       if (heldCash) {
-        // Settle the reserved lines only. Do not replace the saved bill or
-        // apply inventory changes when collecting an unchanged cash total.
-        if (changes_items.length || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
+        // Only a separately reviewed quantity edit may change the saved lines.
+        if ((!heldCash.pricing && changes_items.length) || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
             effectiveDue !== heldCash.total || updateData.sales_total !== heldCash.total)
           return { status: false, message: 'Review the changed price or items in Classic.' };
         // Live-Order storage omits the Node aliases after validation. Restore
         // them from the original snapshot for validation on this save only.
-        if (doc.sale_method === 'Live-Order') {
+        if (!heldCash.pricing && doc.sale_method === 'Live-Order') {
           for (const line of doc.items) {
             line.item = line.item_id;
             line.quantity = line.item_quantity;
@@ -2052,6 +2066,14 @@ const processSale = async (
         const expected = { ...heldCash.snapshot, ...finishCaptainEdit?.lease };
         doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
         doc.$where.hold_settlement_id = { $exists: false };
+        if (heldCash.pricing) {
+          heldMovements = heldStock.changes(heldCash.snapshot.items, itemsale);
+          // Keep the original customer, notes, receipt and other bill metadata.
+          const fields = ['items', 'changes', 'total', 'sales_total', 'sales_round_off', 'round_off',
+            'subtotal', 'sales_sub_total', 'items_total', 'items_subtotal', 'total_companyprice',
+            'tax', 'gst', 'discount', 'sale_extra_discount', 'extra_discount', 'number_of_items'];
+          doc.set(Object.fromEntries(fields.map(field => [field, updateData[field]])));
+        }
         doc.set({
           ...Object.fromEntries(['date', 'updated_date', 'updated_by', 'updated_by_id', 'user_id',
             'user_name', 'sale_process', 'payment_status', 'payment_pending', 'partial_balance',

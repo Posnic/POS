@@ -18,7 +18,7 @@ function fixture(fields = {}, visible = true, transaction = null) {
   };
   const db = { collection: name => name === 'sales' ? sales : { findOne: async () => transaction } };
   const process = jest.fn(async () => ({ status: false }));
-  const review = () => reviewOrSettle(db, scope, { settle_hold: String(bill._id) }, false, process);
+  const review = input => reviewOrSettle(db, scope, { settle_hold: String(bill._id), ...input }, false, process);
   const settle = input => reviewOrSettle(db, scope, {
     settle_hold: String(bill._id), idempotencyKey: 'request', sales_total: 40, ...input,
   }, true, process);
@@ -75,4 +75,48 @@ test('server lines and exact cash win, only the same actor and request can repla
   f.scope.userId = new ObjectId();
   expect((await f.settle({ revision })).status).toBe(409);
   expect(f.process).toHaveBeenCalledTimes(1);
+});
+
+test.each([[], [0], [-1], [100001], [1.0001], [true], ['2'], [1, 1], [1.5]])(
+  'rejects invalid or mismatched quantities %j before pricing', async (...values) => {
+    const f = fixture();
+    f.bill.items[0].unit_conversion = { whole_units: true };
+    const { revision } = (await f.review()).body;
+    expect((await f.review({ revision, quantities: values })).status).toBe(422);
+    expect(f.process).not.toHaveBeenCalled();
+  }
+);
+
+test('quantity pricing uses the saved line, rejects stale revisions and binds the confirmation to the quote', async () => {
+  const f = fixture();
+  const { revision } = (await f.review()).body;
+  const quantities = [2.5];
+  const priced = { header: { salesTotalForDoc: 100 }, items: [{ name: 'Bread', quantity: 2.5, total: 100 }] };
+  f.process.mockResolvedValueOnce({ status: true, data: priced });
+  expect((await f.review({ revision: 'old', quantities })).status).toBe(409);
+  expect(f.process).not.toHaveBeenCalled();
+  const { body } = await f.review({ revision, quantities, items: [], customer_id: 'other' });
+  expect(body.total).toBe(100);
+  expect(body.items[0].item_quantity).toBe(2.5);
+  const [payload, id, mode, scope, options] = f.process.mock.calls[0];
+  expect(options.preview).toBe(true);
+  expect(scope).toBe(f.scope);
+  expect(id).toBe(String(f.bill._id));
+  expect(mode).toBe('Edit');
+  expect(payload.customer_id).toBe('');
+  expect(payload.items[0].item_id).toBe(String(f.bill.items[0].item_id));
+  expect(payload.items[0].item_quantity).toBe(2.5);
+  const input = { revision, quantities, sales_total: 100 };
+  expect((await f.settle(input)).status).toBe(422);
+  f.process.mockImplementationOnce(async (data, saleId, operation, context, { heldCash }) => {
+    expect(heldCash.pricing).toBe(body.pricing);
+    expect(data.multi_payment).toEqual({ Cash: 100 });
+    Object.assign(f.bill, { payment_status: 'Paid', hold_settlement_id: heldCash.receipt });
+    return { status: true };
+  });
+  input.pricing = body.pricing;
+  expect((await f.settle(input)).status).toBe(200);
+  expect((await f.settle(input)).status).toBe(200);
+  expect((await f.settle({ ...input, quantities: [2] })).status).toBe(409);
+  expect(f.process).toHaveBeenCalledTimes(2);
 });

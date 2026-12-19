@@ -409,3 +409,16 @@
 .modern-sale #resume-hold :is(li,p,dd) { overflow-wrap: anywhere; }
 .modern-sale #resume-hold ul { padding-inline-start: 1.4em; }
 .modern-sale #resume-hold footer .primary { flex-basis: 100%; }
+
+.modern-sale #resume-hold [hidden] { display: none; }
+.modern-sale #held-quantities { margin-block-end: 1rem; }
+.modern-sale #held-quantities label {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(6em,32%);
+    align-items: center;
+    gap: .75rem;
+    overflow-wrap: anywhere;
+    margin-block: 1rem;
+}
+.modern-sale #held-quantities input { width: 100%; min-width: 0; text-align: end; }
+.modern-sale #resume-hold #adjust-held { margin-block-end: .75rem; }
