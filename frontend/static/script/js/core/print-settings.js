@@ -839,7 +839,7 @@
                     }
                     panel.text([info.jobs>0?'Review pending jobs before printing another copy.':'',name,info.driver,info.port,info.status,Number.isInteger(info.jobs) ? info.jobs + ' queued' : '',
                         info.form,info.orientation,info.printableMm ? info.printableMm + ' mm printable' : '',
-                        info.forms?.length ? 'Available forms — ' + info.forms.join(', ') : 'Forms unavailable'].filter(Boolean).join(' · '));
+                        info.forms?.length ? 'Available forms · ' + info.forms.join(', ') : 'Forms unavailable'].filter(Boolean).join(' · '));
                 } catch (error) { if (select.val() === chosen) panel.text(error.message); }
                 finally { this.disabled = false; }
             })
