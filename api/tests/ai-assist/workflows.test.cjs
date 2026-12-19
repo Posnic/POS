@@ -8526,7 +8526,7 @@ if(process.env.ASSIST_CONTEXT_TRIAL)test('sealed context trial checks receipt ch
   }
 });
 
-test('whole merchandise money-back requests preview only eligible units and preserve receipt scope',async()=>{
+async function seedReceiptReview() {
   const sales=db.collection('sales'),now=Date.now();
   const tea=await item('CUP',{name:'Tea',selling_price:10,available_quantity:10});
   const milk=await item('MILK',{name:'Milk',selling_price:20,available_quantity:9});
@@ -8544,6 +8544,51 @@ test('whole merchandise money-back requests preview only eligible units and pres
     movements:await db.collection('stocklogs').find({}).sort({_id:1}).toArray(),
   });
   const originalEffects=await effects();
+  return {rows,tea,milk,sales,effects,originalEffects};
+}
+
+test('localized receipt lookups and editors stay scoped to the selected outlet',async()=>{
+  const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
+  for (const [intent,questions] of [
+    ['recent_sales',['Display the information from the most recent transaction.',
+      'Show me the last receipt that was rung up, with all the items',
+      'Mostra o último comprovante que saiu, com todos os detalhes',
+      'Preséntame el recibo de venta más reciente junto con toda la información detallada.',
+      'கடைசியா பதிவான சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
+      'Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
+      'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
+      'Sabse recent bill dikha do',
+      'Open the latest invoice regardless of print status',
+      'Show me the last receipt, printed or not, with all details',
+      'सबसे नए बिल का विवरण दिखाएँ', 'Mujhe sabse nayi sales ki receipt dikha do',
+      'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
+      'Abre el comprobante de venta más reciente incluyendo los detalles',
+      'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
+    ['sale_editor',['Mach den letzten Bon zum Ändern auf.',
+      'Ouvrez le dernier ticket de caisse pour rectifier une erreur',
+      'Mach den letzten Verkaufsbeleg zum Bearbeiten auf',
+      'Abrir el ticket de venta más reciente para rectificar el error', 'Abre o último comprovante pra eu corrigir um erro',
+      'गलती सुधारने के लिए हाल के बिक्री रसीद को खोलें',
+      'Por favor, abre el comprobante de venta más reciente para corregir un error.',
+      'Öffne den letzten Kassenbon um den Fehler zu korrigieren',
+      'Abra o último recibo para corrigir o erro','पिछली रसीद को सुधारने के लिए खोलें']]
+  ]) for (const question of questions) {
+    const result=await ask(question);
+    assert.equal(result.intent,intent,question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id),question);
+    assert.equal(result.refund_request,undefined);
+  }
+  const after=await sales.find({}).sort({date:1}).toArray();
+  assert.deepEqual(after,rows);
+  const stock=await db.collection('items').find({_id:{$in:[tea,milk]}},{projection:{available_quantity:1}}).toArray();
+  assert.equal(stock.find(x=>x._id.equals(tea)).available_quantity,10);
+  assert.equal(stock.find(x=>x._id.equals(milk)).available_quantity,9);
+  const finalEffects=await effects();
+  assert.deepEqual(finalEffects,originalEffects);
+});
+
+test('whole merchandise money-back requests preview only eligible units and preserve receipt scope',async()=>{
+  const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   const {reference}=require('../../src/services/ai-assist-receipts');
   assert.equal(reference('Issue a complete reimbursement for invoice #RECIEPT-702').number,'RECIEPT-702');
   for(const question of ['Procesa el reembolso completo de la última factura excepto té',
@@ -8559,34 +8604,23 @@ test('whole merchandise money-back requests preview only eligible units and pres
   for(const question of [
     'Process a complete refund on the most recent bill except Tea',
     'Prépare le remboursement complet de tous les produits du dernier reçu sauf le lait',
-    'Estorno parcial do último recibo', 'Bitte keine Rückbuchung für alle Artikel des letzten Verkaufs',
+    'Estorno parcial do último recibo',
+    'Faça o estorno integral de todos os produtos da venda mais recente exceto leite',
+    'Stell eine volle Rückerstattung für sämtliche Artikel des letzten Kassenbons bereit wenn bezahlt',
+    'Procese la devolución total de todos los productos en el último ticket de venta excepto pan',
+    'सबसे नई रसीद पर सभी सामान के लिए पूर्ण रीफंड मत करें', 'Bitte keine Rückbuchung für alle Artikel des letzten Verkaufs',
     'सभी आइटम वापस मत करो', 'Prepare a full refund on the latest invoice for the supplier',
     'Do a full return on this receipt', 'Prepare a full refund of the latest sale if it was cash',
     'Prepare a full return of the last bill from yesterday', 'Prepara la devolución completa del último recibo solo de té'
   ]) assert.ok(!reference(question)?.selectAll,question);
-  for (const [intent,questions] of [
-    ['recent_sales',['Display the information from the most recent transaction.',
-      'Show me the last receipt that was rung up, with all the items',
-      'Mostra o último comprovante que saiu, com todos os detalhes',
-      'Preséntame el recibo de venta más reciente junto con toda la información detallada.',
-      'கடைசியா பதிவான சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
-      'Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
-      'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
-      'Sabse recent bill dikha do']],
-    ['sale_editor',['Mach den letzten Bon zum Ändern auf.', 'Abre o último comprovante pra eu corrigir um erro',
-      'गलती सुधारने के लिए हाल के बिक्री रसीद को खोलें',
-      'Por favor, abre el comprobante de venta más reciente para corregir un error.',
-      'Öffne den letzten Kassenbon um den Fehler zu korrigieren',
-      'Abra o último recibo para corrigir o erro','पिछली रसीद को सुधारने के लिए खोलें']]
-  ]) for (const question of questions) {
-    const result=await ask(question);
-    assert.equal(result.intent,intent,question+' '+result.answer);
-    assert.equal(result.receipt_context,String(rows[1]._id),question);
-    assert.equal(result.refund_request,undefined);
-  }
   const records=[];
   for(const [question,index] of [
     ['Process a full refund for the last transaction',1],
+    ['सबसे नई रसीद पर सभी सामान के लिए पूर्ण रीफंड करें',1],
+    ['கடைசி ரசீத்ல இருக்க எல்லா பொருட்களுக்கும் முழு ரீஃபண்ட் தயார் செய்யவும்',1],
+    ['Procese la devolución total de todos los productos en el último ticket de venta',1],
+    ['Stell eine volle Rückerstattung für sämtliche Artikel des letzten Kassenbons bereit',1],
+    ['Faça o estorno integral de todos os produtos da venda mais recente',1],
     ['सबसे आखिरी बिक्री के रसीद के सभी आइटम्स के लिए पूरा रिफंड तैयार करो',1],
     ['கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணு',1],
     ['Latest receipt ke saare item ka full refund taiyaar karo',1],
