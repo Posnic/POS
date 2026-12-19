@@ -27,6 +27,7 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  /^how much (?:are (?:people|customers|shoppers) spending|do (?:people|customers|shoppers) spend) on average (?:per|for each) (?:bill|sale|receipt|transaction|checkout)$/,
   /^(?:(?:what's|what is|what was|show me|show) )?(?:the )?(?:average|mean|avg) (?:amount spent|spend|amount|value|sales|revenue) (?:per|for each) (?:sale|checkout|transaction|invoice|ticket|bill|receipt)$/,
   /^(?:एक |हर )?औसत (?:बिल|रसीद) (?:में|पर) कितन[ाी] (?:खर्च|राशि|पैसा) (?:आया|था|हुआ|है|थी)$/u,
   // An explicit receipt is the unit of measure, even when described as a
@@ -184,7 +185,7 @@ function unitsLeader(question) {
 }
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
-  if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any| at all)?|move at all)|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
+  if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any(?: units?)?| at all)?|(?:move|shift) (?:at all|any units?|a single unit))|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';
@@ -195,7 +196,7 @@ function inventoryIntent(question) {
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு) (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்)(?: லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை)$/u.test(text)) return 'low_stock';
-  if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
+  if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
 module.exports={tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

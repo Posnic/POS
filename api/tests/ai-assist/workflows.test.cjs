@@ -8654,6 +8654,7 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Open the latest invoice regardless of print status',
       'கடைசியா பதிவான விற்பனை ரசீட்டை காட்டுங்கள்',
       'முந்தைய சேல்ஸ் ரசீத்டை காட்டு',
+      'கடைசியா நடந்த விற்பனையோட ரசீதை காண்பி',
       'Zeige mir die letzte Verkaufsrechnung mit allen Angaben',
       'Mostre o comprovante mais recente da venda incluindo os detalhes',
       'கடைசியா ரெக்கார்ட் ஆன விற்பனை ரசீதை காட்டுங்கள், விவரங்களும் சேர்த்து',
@@ -8664,6 +8665,9 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
     ['sale_editor',['Mach den letzten Bon zum Ändern auf.',
+      'Zeige mir den aktuellsten Verkauf, um eine Berichtigung vorzunehmen.',
+      'கடைசி ரசீதை திறந்து தவறை சரி செய்ய வசதி செய்',
+      'सबसे हाल में बने बिल को गलती सुधारने के लिए खोलो',
       'Bitte öffne den aktuellsten Verkaufsbeleg, ich muss einen Fehler berichtigen',
       'Con su permiso, ¿podría abrir el último comprobante para subsanar un error?',
       'கடைசியா பதிவான ரசீத்தை திருத்த முடியும்படி திறந்து வைக்கவும்',
@@ -8705,6 +8709,8 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Process a full refund for every item appearing on the last receipt except milk'])
     assert.equal(operation(q),undefined,q);
   for (const text of [
+    'सबसे ताज़ा बिल पर मौजूद सभी सामान का पूरा रीफंड तैयार करो',
+    'கடைசி ரசீத்ல இருக்கிற எல்லா பொருளுக்கும் முழு தொகையையும் திரும்ப கொடுக்க தயார் செய்',
     'Run a full refund for the most recent sale',
     'Arrange a complete return of everything on the newest bill',
     'Procédez au remboursement total de tous les articles du dernier reçu',
@@ -49822,6 +49828,8 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
     ['What is the total sales figure for today, combining all payment methods?','recorded_total','today'],
     ['I would kindly like to inquire, which item achieved the highest number of unit sales today?','top_items','today'],
     ["What's the average bill amount per customer today, counting every walk-in and sale so far?",'receipt_average','today'],
+    ["Which items we've got in stock didn't shift any units today?",'no_sale_items','today'],
+    ['How much are people spending on average per transaction today?','receipt_average','today'],
     ['Kitna total becha hai aaj, sab payment methods include karke?', 'recorded_total','today'],
     ['Kal pura din mein kitna total bech diya sab method se?','recorded_total','yesterday'],
     ['Which items we’ve got in stock didn’t move at all today?','no_sale_items','today'],
@@ -49830,6 +49838,7 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
     assert.equal(r.intent,intent,q+' '+r.answer);
     assert.equal(r.period,period);
   }
+  assert.equal((await ask('தற்போது ரீ-ஆர்டர் லெவலுக்கு கீழ இருக்கிற பொருட்கள் எவை?')).intent,'low_stock');
   assert.equal(activityPeriod('நேத்து ஒருநாளைக்கு எல்லா பேமெண்ட் முறைகளிலும் சேர்த்து மொத்தமாக எவ்வளவு சேல்ஸ் ஆச்சு?',null),'yesterday');
   assert.equal(activityPeriod('நாளைக்கு எவ்வளவு சேல்ஸ்?',null),undefined);
   const {operation}=require('../../src/services/ai-assist-receipt-language');
