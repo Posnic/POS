@@ -1,5 +1,5 @@
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{on,hold,parked,money,locale,customerLabel,current,busy,refresh,saved}){
+export function mountHolds(root,{on,hold,parked,reviewHold,settleHold,money,locale,customerLabel,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -85,6 +85,79 @@ export function mountHolds(root,{on,hold,parked,money,locale,customerLabel,curre
             if(panel.open)(confirm.hidden?back:confirm).focus();
         }
     });
+    const detail=document.createElement('dialog');
+    detail.id='resume-hold';
+    detail.setAttribute('aria-labelledby','resume-title');
+    detail.innerHTML=`
+        <h2 id="resume-title">Resume sale</h2><p id="held-customer"></p>
+        <ul></ul><dl><dt>Cash due</dt><dd></dd></dl>
+        <p id="resume-help"></p><p role="alert"></p>
+        <footer><button id="leave-hold">Back</button><button id="edit-held">Edit in Classic</button>
+        <button id="collect-held" class="primary">Confirm cash</button></footer>`;
+    root.append(detail);
+    if(reviewHold)list.querySelector('p').textContent='Choose a sale to review its items and amount due.';
+    const leave=get('#leave-hold'), edit=get('#edit-held'), collect=get('#collect-held');
+    let chosen;
+    function classic(id){location.assign('dashboard.html#/sales/'+id+'/hold');}
+    async function resume(id){
+        if(open.disabled || !list.open)return;
+        if(!reviewHold)return classic(id);
+        const request=++sequence;
+        message.textContent='Opening held sale…';
+        try{
+            const info=await reviewHold(id);
+            if(request!==sequence || !list.open || open.disabled)return;
+            if(info.id!==id || !Array.isArray(info.items))throw Error('Invalid hold');
+            chosen={info,key:crypto.randomUUID()};
+            get('#held-customer').textContent=[info.number,info.customer].filter(Boolean).join(' · ');
+            detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
+                const row=document.createElement('li');
+                row.textContent=[new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.item_quantity),
+                    line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
+                if(Number.isFinite(line.total_amount))row.append(' · '+money(line.total_amount));
+                return row;
+            }));
+            detail.querySelector('dd').textContent=money(info.total);
+            edit.hidden=false;
+            collect.hidden=!info.eligible;
+            get('#resume-help').textContent=info.eligible?'Stock is reserved. Confirm only after receiving cash.':
+                'Open this sale in Classic to check the payment details.';
+            collect.textContent='Confirm cash';
+            detail.querySelector('[role=alert]').textContent='';
+            list.close();
+            detail.showModal();
+            leave.focus();
+        }catch{
+            if(request===sequence)message.textContent='Hold unavailable. Refresh Parked and try again.';
+        }
+    }
+    on(detail,'cancel',e=>{if(saving || unknown)e.preventDefault();});
+    on(leave,'click',()=>{detail.close();open.focus();});
+    on(edit,'click',()=>classic(chosen.info.id));
+    on(collect,'click',async()=>{
+        if(!chosen || saving || collect.hidden || !detail.open)return;
+        const {info,key}=chosen;
+        saving=leave.disabled=edit.disabled=collect.disabled=true;
+        busy(true,unknown);
+        try{
+            await settleHold(info,key);
+            unknown=false;
+            chosen=null;
+            detail.close();
+            saved('Sale paid · '+info.number+' · '+money(info.total));
+        }catch(cause){
+            unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
+            detail.querySelector('[role=alert]').textContent=unknown?
+                'Payment status unknown. Retry without taking cash again.':cause.message;
+            if(unknown)collect.textContent='Retry same payment';
+            else edit.hidden=collect.hidden=true;
+        }finally{
+            saving=collect.disabled=false;
+            leave.disabled=edit.disabled=unknown;
+            busy(false,unknown);
+            if(detail.open)(collect.hidden?leave:collect).focus();
+        }
+    });
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
     const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
     let sequence=0;
@@ -104,10 +177,7 @@ export function mountHolds(root,{on,hold,parked,money,locale,customerLabel,curre
                 const detail=document.createElement('small');
                 detail.textContent=[entry.sales_id,entry.parked_at && Number.isFinite(+time)?date.format(time):''].filter(Boolean).join(' · ');
                 button.append(entry.customer_name+' · '+money(entry.total_amount),detail);
-                button.onclick=()=>{
-                    if(!open.disabled && list.open)
-                        location.assign('dashboard.html#/sales/'+entry.sales_document_id+'/hold');
-                };
+                button.onclick=()=>resume(entry.sales_document_id);
                 rows.append(button);
             }
         }catch{

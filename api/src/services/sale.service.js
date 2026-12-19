@@ -203,6 +203,7 @@ const processSale = async (
     couponReservation,
     redemption,
     creditService,
+    heldCash,
     quoteChargeTax = false,
     quotedRate,
     beforeCommit,
@@ -409,6 +410,10 @@ const processSale = async (
     let existingSale = null;
     if (id !== '') {
       existingSale = await salesRepository.getById(id);
+      if (heldCash && (!existingSale || existingSale.captain_payment_plan || existingSale.sale_process !== 'Hold' ||
+          existingSale.payment_status !== 'Unpaid' || String(existingSale.branch_id) !== String(branchId) ||
+          String(existingSale.license) !== String(licenseId)))
+        return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
         if (existingSale.payment_correction_pending)
           return { status: false, message: 'Finish the pending payment correction first.' };
@@ -2024,7 +2029,34 @@ const processSale = async (
           finishCapacityEdit = () => seating.reconcileEditCapacity(db, scope, permit.id);
         }
       }
-      doc.set(updateData);
+      if (heldCash) {
+        // Settle the reserved lines only. Do not replace the saved bill or
+        // apply inventory changes when collecting an unchanged cash total.
+        if (changes_items.length || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
+            effectiveDue !== heldCash.total || updateData.sales_total !== heldCash.total)
+          return { status: false, message: 'Review the changed price or items in Classic.' };
+        // Live-Order storage omits the Node aliases after validation. Restore
+        // them from the original snapshot for validation on this save only.
+        if (doc.sale_method === 'Live-Order') {
+          for (const line of doc.items) {
+            line.item = line.item_id;
+            line.quantity = line.item_quantity;
+            line.name = line.item_name;
+          }
+        }
+        // The edit lease is the only change allowed since review. Include
+        // our exact token and expiry so a replacement lease fails the save.
+        if (doc.captain_payment_plan) return { status: false, message: 'The held sale changed.' };
+        const expected = { ...heldCash.snapshot, ...finishCaptainEdit?.lease };
+        doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
+        doc.$where.hold_settlement_id = { $exists: false };
+        doc.set({
+          ...Object.fromEntries(['date', 'updated_date', 'updated_by', 'updated_by_id', 'user_id',
+            'user_name', 'sale_process', 'payment_status', 'payment_pending', 'partial_balance',
+            'partial_check', 'payment_mode', 'multi_payment'].map(field => [field, updateData[field]])),
+          hold_settlement_id: heldCash.receipt,
+        });
+      } else doc.set(updateData);
       result = await salesRepository.save(doc);
     }
 
@@ -2361,7 +2393,8 @@ const processSale = async (
     }
     return await savedAnswer(saleId, salePrefixedId);
   } catch (error) {
-    console.error('processSale Error:', error);
+    // Conditional settlement filters contain the complete reviewed bill.
+    console.error('processSale Error:', heldCash ? error.name : error);
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,

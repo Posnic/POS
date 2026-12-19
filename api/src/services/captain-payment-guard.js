@@ -53,6 +53,7 @@ async function beginEdit(db, sale) {
   )
     return null;
   const token = new ObjectId().toHexString();
+  const lease = { captain_edit_token: token, captain_edit_until: new Date(Date.now() + 5 * 60000) };
   const result = await db.collection('sales').updateOne(
     {
       _id: sale._id,
@@ -65,14 +66,14 @@ async function beginEdit(db, sale) {
         { captain_edit_until: { $lt: new Date() } },
       ],
     },
-    { $set: { captain_edit_token: token, captain_edit_until: new Date(Date.now() + 5 * 60000) } }
+    { $set: lease }
   );
   if (!result.matchedCount)
     throw Object.assign(new Error('This order is being updated. Please retry.'), {
       status: 409,
       statusCode: 409,
     });
-  return async () => {
+  const release = async () => {
     await db
       .collection('sales')
       .updateOne(
@@ -80,5 +81,7 @@ async function beginEdit(db, sale) {
         { $unset: { captain_edit_token: '', captain_edit_until: '' } }
       );
   };
+  release.lease = lease;
+  return release;
 }
 module.exports = { mutable, beginEdit, message };

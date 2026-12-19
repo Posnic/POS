@@ -31,6 +31,7 @@ const find = jest.fn(() => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sales.checkPermission.mockReset().mockReturnValue(true);
   process.env.POSNIC_MODERN_REVIEW_BRANCH = String(branch);
   sales.buildSaleContext.mockResolvedValue({
     branchId: branch,
@@ -151,10 +152,9 @@ test('customer access is checked both on entry and on immediate save', async () 
   const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
   const next = jest.fn();
   const denied = (module) => module === 'sales';
-  sales.checkPermission.mockImplementationOnce(denied).mockImplementationOnce(denied);
+  sales.checkPermission.mockImplementation(denied);
   await open({}, res, next);
   expect(res.json.mock.calls[0][0]).not.toHaveProperty('customerFields');
-  sales.checkPermission.mockImplementationOnce(denied).mockImplementationOnce(denied);
   await prepareCustomer({ body: { name: 'Shopper' } }, res, next);
   expect(res.status).toHaveBeenCalledWith(403);
   expect(next).not.toHaveBeenCalled();
@@ -421,4 +421,22 @@ test.each([
   expect(result.customerCredit).toBe(visible ? true : undefined);
   expect(result.wallet).toBeUndefined();
   if (!reader) expect(buyer.mock.calls[0][1].projection).toEqual({ _id: 1 });
+});
+
+test.each(['read', 'write'])('held review and confirmation require sales %s', async denied => {
+  const controller = require('../../../src/controllers/modern-sale.controller');
+  sales.checkPermission.mockImplementation((module, action) => action !== denied);
+  sales.buildSaleContext.mockResolvedValue({
+    userId: new ObjectId(), branchId: branch, licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false },
+  });
+  try {
+    for (const handler of [controller.reviewHold, controller.settleHold]) {
+      const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+      await handler({ user: {} }, res, error => { throw error; });
+      expect(res.status).toHaveBeenCalledWith(403);
+    }
+  } finally {
+    sales.checkPermission.mockReturnValue(true);
+  }
 });

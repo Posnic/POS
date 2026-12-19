@@ -5,7 +5,8 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
-const hold = process.argv.includes('--hold');
+const resume = process.argv.includes('--resume');
+const hold = resume || process.argv.includes('--hold');
 const debt = process.argv.includes('--debt');
 const wallet = debt || process.argv.includes('--wallet');
 const points = process.argv.includes('--points');
@@ -82,13 +83,55 @@ async function test(shop, origin) {
                     return result;
                 },
                 authorizeDiscount:async()=>{throw Error('Unexpected approval in theme check');},
-                ...(hold?{hold:async()=>{throw Error('Unexpected hold submit');},parked:async()=>[]}:{}),
+                ...(hold?{hold:async()=>{throw Error('Unexpected hold submit');},parked:async()=>[{sales_document_id:'sample',customer_name:'Walk-in',total_amount:40}],
+                    reviewHold:async id=>({id,number:'S-77',customer:'Walk-in',total:40,eligible:true,
+                        items:[{item_name:'Croissant · Butter and almonds',item_quantity:1,total_amount:40}]}),
+                    settleHold:async()=>{throw Error('Unexpected payment');}}:{}),
                 pay, bindings: window.createTillKeys(['F4','F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
         }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points, wallet, hold);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
+        const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
+        console.log('presets', themes);
+        async function checkHold(){
+            const dialogId=resume?'#resume-hold':'#park-cart';
+            if(resume){
+                await page.click('#parked');
+                await page.waitForSelector('#parked-list div button');
+                await page.click('#parked-list div button');
+            }else await key('F4');
+            await page.waitForSelector(dialogId+'[open]');
+            for(const preset of [...themes,'custom']){
+                await page.evaluate(preset=>{
+                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                        ? {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                },preset);
+                for(const width of [320,1024]){
+                    await page.setViewport({width,height:768,hasTouch:true});
+                    for(const selector of resume?['#collect-held','#resume-help','#leave-hold','#resume-hold dd','#resume-hold li']:['#park-confirm','#hold-help','#stay','#park-cart dd'])
+                        assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                    assert.ok(await page.evaluate(({dialogId,resume})=>{
+                        const dialog=document.querySelector(dialogId);
+                        return dialog.scrollWidth<=dialog.clientWidth+1 && document.activeElement.id===(resume?'leave-hold':'park-confirm')
+                            && dialog.getBoundingClientRect().right<=innerWidth &&
+                            [...dialog.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
+                    },{dialogId,resume}),preset+' '+width);
+                    if(process.env.PROOF && ['default','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+(resume?'-resume-':'-hold-')+preset+'-'+width+'.png')});
+                }
+            }
+            await key('Escape');
+            assert.equal(await page.$eval(dialogId,el=>el.open),false);
+            // The fixture intentionally leaves an unpaid cart. Close its
+            // offscreen page without an interactive beforeunload prompt.
+            await page.close({runBeforeUnload:false});
+            console.log(resume?'PASS resume dialog':'PASS hold dialog',themes.length,'presets and custom RTL, 320 and 1024');
+            return;
+        }
+        if(resume)return await checkHold();
         await key('F2');
         await page.waitForFunction(()=>document.activeElement.matches('#product-query'));
         await page.keyboard.type('0000001');
@@ -160,39 +203,7 @@ async function test(shop, origin) {
         await key('Enter');
         await page.waitForFunction(()=>document.querySelector('#scan-notice').textContent.includes('Lookup unavailable'));
         assert.equal(await page.$eval('#review',b=>b.disabled),false);
-        const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
-        console.log('presets', themes);
-        if(hold){
-            await key('F4');
-            await page.waitForSelector('#park-cart[open]');
-            for(const preset of [...themes,'custom']){
-                await page.evaluate(preset=>{
-                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
-                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
-                        ? {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
-                },preset);
-                for(const width of [320,1024]){
-                    await page.setViewport({width,height:768,hasTouch:true});
-                    for(const selector of ['#park-confirm','#hold-help','#stay','#park-cart dd'])
-                        assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
-                    assert.ok(await page.evaluate(()=>{
-                        const dialog=document.querySelector('#park-cart');
-                        return dialog.scrollWidth<=dialog.clientWidth+1 && document.activeElement.id==='park-confirm'
-                            && dialog.getBoundingClientRect().right<=innerWidth &&
-                            [...dialog.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
-                    }),preset+' '+width);
-                    if(process.env.PROOF && ['default','dark','custom'].includes(preset))
-                        await page.screenshot({path:path.join(process.env.PROOF,client+'-hold-'+preset+'-'+width+'.png')});
-                }
-            }
-            await key('Escape');
-            assert.equal(await page.$eval('#park-cart',el=>el.open),false);
-            // The fixture intentionally leaves an unpaid cart. Close its
-            // offscreen page without an interactive beforeunload prompt.
-            await page.close({runBeforeUnload:false});
-            console.log('PASS hold dialog',themes.length,'presets and custom RTL, 320 and 1024');
-            return;
-        }
+        if(hold)return await checkHold();
         if (points || wallet) {
             const kind=debt?'debt':wallet?'wallet':'points';
             if (wallet) {

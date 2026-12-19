@@ -479,6 +479,8 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   const review = require('../controllers/modern-sale.controller');
   router.get('/modern/context', review.open);
   router.post('/modern/total', review.total);
+  router.post('/modern/hold-review', review.reviewHold);
+  router.post('/modern/hold-settle', review.settleHold);
   router.post(
     '/modern/customer',
     review.prepareCustomer,

@@ -95,6 +95,7 @@ async function open(req, res, next) {
       currency: money.currencyCode,
       digits: money.currencyDigits,
       canHold: true,
+      canResume: sales.checkPermission('sales', 'read', req.user),
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),
@@ -347,4 +348,23 @@ async function total(req, res, next) {
   }
 }
 
-module.exports = { open, total, prepareCustomer };
+async function heldSale(req, res, next, settle) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !scope.userId || !sales.checkPermission('sales', 'read', req.user))
+      return res.status(403).json({ message: 'Sale access required.' });
+    const result = await require('../services/held-sale').reviewOrSettle(
+      await BaseModel.getDb(), scope, req.body, settle, service.processSale
+    );
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = {
+  open, total, prepareCustomer,
+  reviewHold: (req, res, next) => heldSale(req, res, next, false),
+  settleHold: (req, res, next) => heldSale(req, res, next, true),
+};

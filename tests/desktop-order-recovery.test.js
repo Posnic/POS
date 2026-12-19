@@ -76,3 +76,15 @@ test('parked cart recovery keeps its original route and request identity',()=>{
  assert.equal(a.calls[1][0].url,'sales');
  a.dom.window.close();
 });
+
+test('settlement recovery never creates a new sale or parks another cart',()=>{
+ const a=app();
+ const payment=a.journal.save({settle_hold:'64f8f2f4c2b9c0a1e4b55555',revision:'review',
+  idempotencyKey:'payment-1',items:[],sales_total:40});
+ a.recovery.show();
+ assert.match(a.w.document.querySelector('dialog').textContent,/Payment/);
+ a.recovery.retry(payment);
+ assert.equal(a.calls[0][0].url,'sales/modern/hold-settle');
+ assert.deepEqual(JSON.parse(a.calls[0][0].data),payment.payload);
+ a.dom.window.close();
+});

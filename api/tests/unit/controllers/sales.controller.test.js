@@ -1519,6 +1519,15 @@ describe('SalesController', () => {
   describe('holdSale', () => {
     const body = { customer_name: 'Walk-in', items: [{ item_id: VALID_ID, item_quantity: 1 }] };
 
+    test('a resumed payment cannot be recovered as a new sale or another hold', async () => {
+      for (const action of ['create', 'holdSale']) {
+        const res = mockRes();
+        await ctrl[action](mockReq({ body: { ...body, settle_hold: VALID_ID } }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(salesService.processSale).not.toHaveBeenCalled();
+      }
+    });
+
     test('a hold cannot be recovered as an ordinary sale', async () => {
       const res = mockRes();
       await ctrl.create(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());

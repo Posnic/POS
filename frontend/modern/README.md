@@ -903,16 +903,37 @@ or explicitly rejected as not saved. Do not retry an unresolved hold
 through older clients. Reconcile pending holds before API rollback.
 
 Parked uses the existing branch-scoped list of up to 20 recent holds.
-The button is disabled while the cart or customer is active. Selecting
-a result opens its existing Classic hold route for editing and settlement.
-The layout preference remains unchanged. Native Modern settlement,
-cancellation, re-holding, changed quantities and full list search remain
-open. Apply coupons, points, staff tips and approval-required discounts
+The button is disabled while the cart or customer is active. Users with
+sales read and write access can review the saved lines and collect exact
+cash on eligible unpaid retail holds. Edit in Classic opens the existing
+hold route. The layout preference remains unchanged. Native cancellation,
+re-holding, changed quantities and full list search remain open. Apply coupons, points, staff tips and approval-required discounts
 at settlement. Customers staged for creation must be saved separately
-before holding. No new sync lanes or stored business fields. The request
+before holding. The request
 identity stays on the existing sale and pending retries stay device-local.
 
 Test using `--hold-modern`, `--hold-retry`, `--hold-reload` or
 `--hold-touch` with the authenticated harness. The reload case deliberately
 loses a successful reply, reopens the till and retries through Classic.
 Use `node frontend/modern/tests/run.cjs --hold` for theme checks.
+
+### Collect cash on a parked sale
+
+Both preview endpoints enforce the isolated shop and branch context.
+The server reconstructs the edit from the stored sale. The sale service
+checks pricing and rejects quantity or total changes. Its conditional save
+requires the entire reviewed sale plus the exact edit lease when acquired.
+The existing sales record gains an optional hold_settlement_id identifying
+the actor, request, reviewed revision, sale and amount. It allows recovery
+without changing the original hold key or deducting stock again. Keep this
+field on the existing sales sync lane. No new collection or replay worker.
+Independent offline tills can still conflict. Delivery and reconciliation
+on those installations need verification before rollout.
+
+Classic recovery posts unresolved settlements to the same preview endpoint.
+Keep it available until pending requests are reconciled. Switching back to
+Classic leaves existing bills and their receipts intact.
+
+Run the authenticated harness with --hold-settle, --hold-change,
+--hold-change-write, --hold-settle-touch, --hold-settle-retry and
+--hold-settle-reload. Use run.cjs --resume for theme checks.

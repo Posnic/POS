@@ -69,8 +69,11 @@ export function checkout(client, session) {
         try {
             // Keep manager authorization in memory, outside the persistent journal.
             const body = approval ? {...entry.payload, approval_token:approval} : entry.payload;
-            const result = await request('post', body.hold_request===true?'sales/hold':'sales', body, body.idempotencyKey);
+            const route=body.settle_hold?'sales/modern/hold-settle':body.hold_request===true?'sales/hold':'sales';
+            const result = await request('post', route, body, body.idempotencyKey);
             session.journal.confirm(entry, result);
+            // Held quantities were reserved when the cart was parked.
+            if(body.settle_hold)return result.data;
             for (const [index,line] of entry.payload.items.entries()) {
                 const stock = balances.get(line.item_id);
                 if (stock) {
@@ -86,6 +89,17 @@ export function checkout(client, session) {
         }
     }
     return {
+        ...(session.canResume ? {
+            async reviewHold(id){
+                const value=await request('post','sales/modern/hold-review',{settle_hold:id});
+                verifyScope();
+                return value;
+            },
+            settleHold(review,key){
+                return commit({settle_hold:review.id,revision:review.revision,items:review.items,
+                    sales_total:review.total,idempotencyKey:key},[]);
+            }
+        } : {}),
         ...(session.canHold ? {
             async parked(){
                 const reply=await request('get','sales/getLatestSales',{type:'hold'});

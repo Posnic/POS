@@ -1,0 +1,78 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const { reviewOrSettle } = require('../../../src/services/held-sale');
+
+function fixture(fields = {}, visible = true, transaction = null) {
+  const scope = { userId: new ObjectId(), licenseId: new ObjectId(), branchId: new ObjectId(), branchSettings: {} };
+  const bill = {
+    _id: new ObjectId(), license: scope.licenseId, branch_id: scope.branchId,
+    sale_process: 'Hold', payment_status: 'Unpaid', sales_total: 40, payment_pending: 40,
+    items: [{ item_id: new ObjectId(), item_name: 'Bread', item_quantity: 1, total_amount: 40 }],
+    ...fields,
+  };
+  const sales = {
+    findOne: jest.fn(async where => String(where.branch_id) === String(bill.branch_id) &&
+      String(where.license) === String(bill.license) && String(where._id) === String(bill._id) ? bill : null),
+    aggregate: jest.fn(() => ({ toArray: async () => visible ? [bill] : [] })),
+  };
+  const db = { collection: name => name === 'sales' ? sales : { findOne: async () => transaction } };
+  const process = jest.fn(async () => ({ status: false }));
+  const review = () => reviewOrSettle(db, scope, { settle_hold: String(bill._id) }, false, process);
+  const settle = input => reviewOrSettle(db, scope, {
+    settle_hold: String(bill._id), idempotencyKey: 'request', sales_total: 40, ...input,
+  }, true, process);
+  return { scope, bill, review, settle, process };
+}
+
+test.each([
+  { table_id: 'T1' }, { captain_payment_plan: 'P' }, { partial_balance: 10 },
+  { payment_pending: 30 }, { multi_payment: { Card: 1 } }, { wallet_amount: 1 },
+  { coupon_code: 'code' }, { items: [] }, { tip_amount: 1 }, { cashregister_id: 'R' },
+])('requires Classic for %j', async fields => {
+  const f = fixture(fields);
+  const { body } = await f.review();
+  expect(body.eligible).toBe(false);
+  expect((await f.settle({ revision: body.revision })).status).toBe(409);
+  expect(f.process).not.toHaveBeenCalled();
+});
+
+test('excludes hidden, foreign and ledger-backed sales', async () => {
+  expect((await fixture({}, false).review()).status).toBe(409);
+  expect((await fixture({}, true, {}).review()).body.eligible).toBe(false);
+  for (const field of ['branchId', 'licenseId']) {
+    const f = fixture();
+    f.scope[field] = new ObjectId();
+    expect((await f.review()).status).toBe(404);
+  }
+});
+
+test('changed price or note invalidates the review', async () => {
+  const f = fixture();
+  const { revision } = (await f.review()).body;
+  expect((await f.settle({ revision, sales_total: 39 })).status).toBe(409);
+  f.bill.sales_description = 'Changed';
+  expect((await f.settle({ revision })).status).toBe(409);
+  expect(f.process).not.toHaveBeenCalled();
+});
+
+test('server lines and exact cash win, only the same actor and request can replay a receipt', async () => {
+  const f = fixture();
+  const { revision, items, eligible } = (await f.review()).body;
+  expect(eligible).toBe(true);
+  expect(items[0]).not.toHaveProperty('item_id');
+  f.process.mockImplementationOnce(async (payload, id, mode, scope, { heldCash }) => {
+    expect(payload.payment_mode).toBe('Cash');
+    expect(payload.items[0].item_quantity).toBe(1);
+    expect(mode).toBe('Edit');
+    expect(id).toBe(String(f.bill._id));
+    Object.assign(f.bill, { payment_status: 'Paid', hold_settlement_id: heldCash.receipt });
+    return { status: false };
+  });
+  expect((await f.settle({ revision, items: [], payment_mode: 'Card' })).status).toBe(200);
+  expect((await f.settle({ revision })).status).toBe(200);
+  expect((await f.settle({ revision, idempotencyKey: 'other' })).status).toBe(409);
+  f.scope.userId = new ObjectId();
+  expect((await f.settle({ revision })).status).toBe(409);
+  expect(f.process).toHaveBeenCalledTimes(1);
+});

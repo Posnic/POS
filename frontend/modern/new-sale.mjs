@@ -14,7 +14,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, hold, parked, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, hold, parked, reviewHold, settleHold, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -486,7 +486,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         mode(false);
     }
     const holdControls=hold && mountHolds(root,{
-        on,hold,parked,money,locale,customerLabel,
+        on,hold,parked,reviewHold,settleHold,money,locale,customerLabel,
         current:()=>quote,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         refresh:update,
