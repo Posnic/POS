@@ -28063,8 +28063,17 @@ test('unsold stock uses outlet calendar days and keeps the report for a shorter 
   assert.equal(chosen.intent,'no_sale_items');
   assert.equal(chosen.scope.from,moment.tz('Asia/Kolkata').startOf('day').toISOString());
   assert.deepEqual(chosen.presentation.rows.map(r=>r[0]),['Drink BOUNDARY',...expected,'Drink RECENT']);
+  const replies=[];
+  for (const answer of ['Sirf aaj ka','बस आज का','Solo hoy, por favor','Just today please','இன்று மட்டும்']) {
+    const prompt=await ask('Aaj tak ek bhi unit na bechi gayi koi bhi product kaun si hai jo abhi bhi stock mein hai?');
+    const response=await post('ask',{conversation_id:prompt.conversation_id,question:answer});
+    assert.equal(response.intent,'no_sale_items',answer+' '+response.answer);
+    assert.equal(response.scope.from,chosen.scope.from);
+    assert.deepEqual(response.presentation.rows,chosen.presentation.rows);
+    replies.push({answer,period:response.period,rows:response.presentation.rows});
+  }
   if(process.env.UNTIL_PROOF)fs.writeFileSync(process.env.UNTIL_PROOF,JSON.stringify({
-    answer:until.answer,choices:until.suggestions,chosen:chosen.period,scope:chosen.scope,rows:chosen.presentation.rows
+    replies,answer:until.answer,choices:until.suggestions,chosen:chosen.period,scope:chosen.scope,rows:chosen.presentation.rows
   },null,2));
   const question='Which products have not sold in the last 90 days?';
   const reply=await ask(question);
@@ -29140,6 +29149,59 @@ test('purchase return register preserves the credit split at the time of each re
   assert.equal(paidReturn.excess_credit,4);
   if(process.env.RETURN_SPLIT_PROOF)fs.writeFileSync(process.env.RETURN_SPLIT_PROOF,JSON.stringify({register:register.list,legacy:legacy.list[0],paid:persisted.paid_amount,balance:persisted.balance},null,2));
 });
+test('conversational return replies select only the requested party for review',async()=>{
+  const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
+  const receipts=db.collection('receivings');
+  const purchase={...scope,date:new Date(),receiving_id:'PUR-CHOICE',receiving_status:'Partial',balance:15,
+    items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:4,qty_received:2,total_amount:8}]};
+  await receipts.insertOne(purchase);
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
+  const replies=[
+    ['process a full refund for the latest purchase',['I meant the customer sale, please.','The supplier, please.']],
+    ['Realiza la devolución total de todos los productos registrados en el último recibo de compra.', ['Al cliente, por favor','Al proveedor']],
+    ['Prépare un remboursement complet pour tous les articles du dernier achat.', ['Le client','Le fournisseur, merci']],
+    ['Start a full refund on our latest purchase',['Customer wali sale','Supplier wali purchase']],
+    ['Realize o reembolso completo de todos os itens presentes na última nota fiscal.', ['O cliente','O fornecedor, por favor']],
+  ];
+  const {returnParty}=require('../../src/services/ask-posnic-routing');
+  for (const reply of ['not the supplier','customer except tea','the supplier or customer',
+    'cliente excepto café','le client sauf le thé','customer wali sale nahi','supplier?','no, the supplier'])
+    assert.equal(returnParty(reply),undefined,reply);
+  const proof=[];
+  for (const [question,choices] of replies) {
+    for (const [index,reply] of choices.entries()) {
+      const first=await ask(question);
+      assert.equal(first.intent,'clarification',first.answer);
+      const result=await post('ask',{conversation_id:first.conversation_id,question:reply});
+      if (index===0) {
+        assert.equal(result.intent,'sale_return',reply+' '+result.answer);
+        assert.equal(result.receipt_context,String(rows[1]._id));
+        assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+        assert.equal(result.purchase_return_token,undefined);
+      } else {
+        assert.ok(result.purchase_return_token,reply+' '+result.answer);
+        assert.deepEqual(result.presentation.rows,[['Tea',2,'4.00']]);
+        assert.equal(result.refund_request,undefined);
+      }
+      proof.push({question,reply,answer:first.answer,review:result.answer,intent:result.intent,
+        quantities:result.refund_request?.selection.map(x=>x.quantity),rows:result.presentation?.rows});
+    }
+  }
+  const stale=await ask(replies[0][0]);
+  await post('ask',{question:'What can you do?',conversation_id:stale.conversation_id});
+  const later=await post('ask',{question:replies[0][1][0],conversation_id:stale.conversation_id});
+  assert.equal(later.refund_request,undefined);
+  assert.equal(later.purchase_return_token,undefined);
+  const pending=await ask(replies[0][0]);
+  await setMode('read');
+  await post('ask',{question:replies[0][1][0],conversation_id:pending.conversation_id},{status:403});
+  await setMode('ask');
+  assert.deepEqual(await receipts.findOne({_id:purchase._id}),purchase);
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+  if(process.env.REPLY_PROOF)fs.writeFileSync(process.env.REPLY_PROOF,JSON.stringify(proof,null,2));
+});
+
 test('purchase refund clarification remembers the party only on the next turn and previews eligible units',async()=>{
   const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
   const receipts=db.collection('receivings');

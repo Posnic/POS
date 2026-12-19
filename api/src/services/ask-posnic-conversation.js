@@ -77,7 +77,18 @@ const groupingChoices = /^(?:show |give me |list )?(?:sales|revenue) by ((?:cust
 function relativeFollowup(question) {
   const phrase = question.trim().replace(/^¿/,'').replace(/[?.!।]+$/u,'').trim()
     .replace(/^(?:what about|how about|and|aur|और|அப்போ|e|y|et|und)\s+/iu,'');
-  const period = assistant.localPeriod(phrase,true);
+  // Only unwrap short conversational replies when what remains is a
+  // complete date. Never strip product names or filters from a new request.
+  const date = phrase.normalize('NFC').replace(/\s+/gu,' ')
+    .replace(/^(?:just|only|sirf|bas|सिर्फ़?|बस|solo|só|seulement|nur) /iu,'')
+    .replace(/,? (?:please|por favor|merci|bitte|s’il vous plaît|s'il vous plaît)$/iu,'')
+    .replace(/ (?:only|ही|மட்டும்)$/iu,'')
+    .replace(/^(aaj|beete kal) (?:ka|ki|ke)$/iu,'$1')
+    .replace(/^(आज|बीते कल) (?:का|की|के)$/u,'$1');
+  if (/^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i.test(date))
+    return date.toLowerCase();
+  if (/^beete kal$/i.test(date)) return 'yesterday';
+  const period = assistant.localPeriod(date,true);
   if (!period) return question;
   return ['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
 }

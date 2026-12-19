@@ -91,9 +91,13 @@ function purchaseRefundScope(question) {
   if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
 }
 function returnParty(question) {
-  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!]+$/u,'');
-  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|vente client|client|venta al cliente|venda ao cliente)$/.test(text)) return 'sale';
-  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|achat fournisseur|fournisseur|compra al proveedor|compra do fornecedor)$/.test(text)) return 'supplier';
+  // Match only an unqualified party. The controller checks that the
+  // immediately preceding message offered a full return and rechecks access.
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
+    .replace(/[.!]+$/u,'').replace(/,? (?:please|thanks|por favor|merci|s’il vous plaît|s'il vous plaît)$/u,'')
+    .replace(/^(?:i mean|i meant|me refiero a|je veux dire) /u,'');
+  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|customer (?:wali|ki) sale|vente client|(?:le )?client|(?:al |el |o |ao )?cliente|venta al cliente|venda ao cliente)$/.test(text)) return 'sale';
+  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|supplier (?:wali|ki) purchase|achat fournisseur|(?:le )?fournisseur|(?:al |el )?proveedor|(?:o |ao )?fornecedor|compra al proveedor|compra do fornecedor)$/.test(text)) return 'supplier';
 }
 function ambiguousPurchaseRefund(text) {
   return /\b(?:latest|last|previous|most recent) purchase\b/i.test(text) &&

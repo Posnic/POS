@@ -73,3 +73,21 @@ test.each([
 ])('routes %s to %s', (question, intent) => {
   expect(assistant.intentFrom(question)).toBe(intent);
 });
+
+test.each(['Sirf aaj ka cash', 'आज का और कल का', 'Solo hoy para Ana', 'Just today and yesterday',
+  'இன்று மட்டும் டீ', 'Only today except Tea', 'Just today at the other outlet', 'Sirf kal ka'])(
+  'date clarification keeps additional qualifiers and ambiguous dates unresolved in %s', question => {
+    const pending = {intent:'clarification', pending_calendar:'unsold'};
+    expect(conversation.resolve(question, pending).intent).not.toBe('no_sale_items');
+  }
+);
+
+test.each([
+  ['sirf beete kal ka','yesterday'], ['बस बीते कल का','yesterday'],
+  ['Solo ayer','yesterday'], ['Nur gestern','yesterday'], ['நேற்று மட்டும்','yesterday'],
+  ['கடந்த வாரம் மட்டும்','last_week'], ['Just last week, please','last_week'],
+])('conversation retains the unsold report for %s', (question, period) => {
+  expect(conversation.needsContext(question)).toBe(true);
+  expect(conversation.resolve(question, {intent:'clarification', pending_calendar:'unsold'}))
+    .toMatchObject({intent:'no_sale_items', period});
+});
