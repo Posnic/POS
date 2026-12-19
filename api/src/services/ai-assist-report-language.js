@@ -5,7 +5,7 @@
 // containing a date word as the operator's selection.
 const calendar = {
   yesterday: ['día anterior','día de ayer','dia anterior','dia de ontem','jour précédent','journée précédente','gestrigen tag','vortag'],
-  today: ['día de hoy','dia de hoje','journée en cours','heutigen tag'],
+  today: ['día de hoy','dia de hoje','journée en cours','depuis le début de la journée','heutigen tag'],
   week: ['esta semana','essa semana','cette semaine','diese woche','dieser woche'],
   last_week: ['semana passada','semana pasada','semana anterior','semaine dernière','semaine passée','letzte woche','letzter woche','vergangene woche'],
   month: ['este mês','esse mês','este mes','ce mois','diesen monat','diesem monat'],
@@ -51,7 +51,7 @@ const customerMean = [
 // denominator. Never remove a name, payment restriction or date here.
 const allBuyers = [
   /,? वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर$/u,
-  /,? (?:incluindo|contando) (?:todos os clientes(?: que passaram no caixa)?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
+  /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que passaram(?: no caixa| na loja)?)?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
   /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|customers who (?:just )?walked in)$/u,
 ];
 function averageIntent(question) {
@@ -98,6 +98,12 @@ function openEndedSales(question) {
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (recordedRegisterTotal(text)) return true;
+  // Colloquial Tamil can put the inclusive tender scope after the question.
+  const tamilScope=/,? (?:எல்லா|அனைத்து) (?:பேமெண்ட்|கட்டண|பணம் செலுத்தும்) (?:முறையிலும்|முறைகளிலும்|முறைகளையும் சேர்த்து)$/u.exec(text);
+  if (tamilScope) {
+    const measure=text.slice(0,tamilScope.index);
+    return /^(?:நேத்து|நேற்று|இன்று|இன்னைக்கு|இன்றைக்கு)(?: முழுக்க)? (?:எந்த அளவுக்கு|எவ்வளவு|எவ்வளவு மொத்த) விற்பனை (?:நடந்திருக்கு|ஆச்சு|நடந்தது|ஆகியிருக்கு)$/u.test(measure);
+  }
   if (/^(?:இன்று|இன்றைக்கு|நேற்று) (?:பல்வேறு|அனைத்து|எல்லா) (?:பணம் செலுத்தும்|கட்டண) முறைகளில் (?:பதிவான |பதிவாகிய )?மொத்த விற்பனை(?:த் தொகை| தொகை)? (?:எவ்வளவு|என்ன|காட்டு)$/u.test(text)) return true;
   if (/^(?:आज|कल) की (?:सभी|सारी) (?:भुगतान )?(?:विधियों|तरीकों) को मिलाकर कुल बिक्री(?: राशि)? (?:बताएं|दिखाएं|कितनी हुई|कितनी थी)।?$/u.test(text)) return true;
   // Require a sale verb, a single calendar day and all tenders together.
@@ -124,7 +130,7 @@ function combinedSales(question) {
   if (!scope) return false;
   const measure=text.slice(0,scope.index).replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'');
   return /^how much (?:did )?we (?:sell|take in|ring up)(?: in total)?$/.test(measure) ||
-    /^(?:(?:what(?: is| was| were|['’]s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)$/.test(measure);
+    /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)$/.test(measure);
 }
 
 // Match the complete subject and measure. Stock below reorder and stocked
@@ -132,7 +138,7 @@ function combinedSales(question) {
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:didn['’]?t sell(?: any| at all)?|did not sell(?: any)?|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
-  if (/^(?:quels|liste les|affiche les) (?:articles|produits) en stock (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois)$/u.test(text)) return 'no_sale_items';
+  if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';

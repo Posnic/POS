@@ -8642,6 +8642,8 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Mostra o último comprovante que saiu, com todos os detalhes',
       'Preséntame el recibo de venta más reciente junto con toda la información detallada.',
       'கடைசியா பதிவான சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
+      "Affiche le reçu de vente le plus récent avec l'ensemble des détails",
+      'Zeige den letzten Kassenbeleg inklusive aller Angaben',
       'Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
       'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
       'Sabse recent bill dikha do',
@@ -8660,6 +8662,8 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Ouvrez le dernier ticket de caisse pour rectifier une erreur',
       'Ouvrez le dernier reçu émis afin que je rectifie une erreur',
       'Ouvre le dernier ticket de caisse pour que je corrige une erreur',
+      'Öffne den neuesten Kassenbeleg, damit ich den Fehler berichtigen kann',
+      'கடைசி பில்லை திறந்து, பிழை இருந்தால் சரி செய்யலாம்',
       'Mach den letzten Verkaufsbeleg zum Bearbeiten auf',
       'Abrir el ticket de venta más reciente para rectificar el error', 'Abre o último comprovante pra eu corrigir um erro',
       'गलती सुधारने के लिए हाल के बिक्री रसीद को खोलें',
@@ -8685,6 +8689,10 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   for (const text of [
+    'Prepare el reembolso íntegro de todos los productos de la última transacción registrada',
+    'Pichle sale ke sab saamaan ka full refund kar do',
+    'पिछली बिक्री के पूरे बिल के लिए रिफंड तैयार करें',
+    'முந்தைய பில்லுக்கு முழுமையாக ரீஃபண்ட் செய்ய தயார் பண்ணுங்க',
     'Initiate a full return for every product from the previous checkout we processed',
     'Prepare a complete refund of everything on the newest bill we recorded',
     'Prépare un remboursement complet pour tous les produits listés sur le dernier reçu',
@@ -21044,10 +21052,12 @@ if(process.env.ASSIST_REFUND_STEPS)test('refund print totals use saved receipt p
 });
 
 async function prepareRefundTask(width){
+  // Keyboard and pointer runs can share a viewport and the same fixture database.
+  const coupon='RETURN'+new ObjectId().toHexString().slice(-8).toUpperCase();
   const name='Assam breakfast tea';
   const sku=await item('TEA-'+width,{name,selling_price:20,tax_type:'inclusive',available_quantity:8});
-  await call('/api/coupons',{method:'POST',body:{code:'RETURN'+width,type:'fixed',value:10}});
-  await call('/api/sales',{method:'POST',body:{coupon_code:'RETURN'+width,sales_total:60,payment_mode:'Cash',multi_payment:{Cash:50},
+  await call('/api/coupons',{method:'POST',body:{code:coupon,type:'fixed',value:10}});
+  await call('/api/sales',{method:'POST',body:{coupon_code:coupon,sales_total:60,payment_mode:'Cash',multi_payment:{Cash:50},
     billing_transaction_id:'review-steps-'+width,items:[{item_id:String(sku),item_name:name,item_quantity:3,
       item_price_total:60,sale_inline_item_price:20,tax:0,tax_type:'inclusive'}]}});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
@@ -21195,6 +21205,18 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test('r
   for(const code of codes)assert.ok(labels.some(label=>label.includes(code)),code);
   const lines=await page.$$eval('.assist-refund-line',els=>els.map(e=>e.innerText));
   for(const code of codes)assert.ok(lines.some(text=>text.includes(code)));
+  const bulk=root+' .assist-refund-bulk';
+  const quantities=()=>page.$$eval(root+' .assist-refund-line input',inputs=>inputs.map(input=>input.valueAsNumber));
+  await page.click(bulk+' [data-refund-quantity=clear]');
+  assert.deepEqual(await quantities(),[0,0]);
+  assert.equal(await page.$(approve),null);
+  await page.focus(bulk+' [data-refund-quantity=all]');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await quantities(),[1,1]);
+  assert.equal(await page.$(approve),null);
+  assert.deepEqual(await snapshot(),before);
+  await audit('refund-select-all');
+  await panel.screenshot({path:path.join(dir,'RefundSelectAll-'+width+'.png')});
   const skip=labels.findIndex(label=>label.includes(codes[0]));
   await (await page.$$('.assist-refund-line [data-refund-step="-1"]'))[skip].click();
   assert.equal(await page.$(approve),null);
@@ -21210,6 +21232,12 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test('r
   });
   assert.deepEqual(visibility,{fullyVisible:true,clickable:true});
   await panel.screenshot({path:path.join(dir,'RefundIdentify-'+width+'.png')});
+  await page.click(root+' .assist-refund-selection button');
+  assert.equal(await page.$(approve),null);
+  assert.equal((await quantities())[skip],0);
+  await page.click(root+' button[type=submit]');
+  await waitText(approve,'125.00');
+  assert.deepEqual(await snapshot(),before);
   await page.click(approve);
   await waitText(root,'Refund recorded');
   const after=await snapshot();
@@ -49147,10 +49175,17 @@ test('inclusive sales language preserves the measure and asks for ambiguous scop
   const {averageIntent,combinedSales}=require('../../src/services/ai-assist-report-language');
   assert.notEqual(averageIntent('Average receipt today including all customers except guests'),'receipt_average');
   assert.notEqual(averageIntent('Average spend per customer today including all customers'),'receipt_average');
+  assert.equal(averageIntent('Qual é o valor médio por cliente hoje, considerando todos os clientes que passaram?'),undefined);
+  assert.notEqual(averageIntent('Média do valor por cupom hoje, considerando todos os clientes exceto visitantes'),'receipt_average');
+  assert.equal(combinedSales('நேத்து எவ்வளவு விற்பனை ஆச்சு, எல்லா கட்டண முறையிலும் பணம் தவிர'),false);
   for(const question of ['Kal kitna bika aaj sab methods se mila ke','Kal kitna cash bika sab methods se mila ke','Aaj sab payment methods mila ke','Kal kitna bikega sab methods se mila ke'])
     assert.equal(combinedSales(question),false,question);
   for(const [q,intent,period] of [
     ['Qual é a média do valor por cupom hoje, incluindo todos os clientes?', 'receipt_average','today'],
+    ["Quels produits disponibles en stock n'ont eu aucune vente depuis le début de la journée ?", 'no_sale_items','today'],
+    ['Whats our combined revenue today so far including all tenders?', 'recorded_total','today'],
+    ['நேத்து எவ்வளவு விற்பனை ஆச்சு, எல்லா கட்டண முறையிலும்', 'recorded_total','yesterday'],
+    ['Mostre o valor médio por recibo hoje, considerando todos os clientes que passaram na loja', 'receipt_average','today'],
     ['आज एक औसत बिल में कितना खर्च आया, वॉक-इन और पंजीकृत ग्राहक सभी मिलाकर?', 'receipt_average','today'],
     ['Kitna total bika aaj sab payment modes mein mila ke?', 'recorded_total','today'],
     ['Kal poore din mein kitna bika sabhi methods se mila kar?', 'recorded_total','yesterday']

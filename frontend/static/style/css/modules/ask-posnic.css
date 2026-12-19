@@ -1689,6 +1689,9 @@
 #ai-assist-chat .assist-refund-review { margin-block: 12px; padding: 12px; border: 1px solid #d5d9de; border-radius: 10px; }
 #ai-assist-chat .assist-refund-review form { display:grid; gap:10px; border:0; box-shadow:none; margin:0; padding:0; background:none; }
 #ai-assist-chat .assist-refund-review [role=status] { margin:0 0 10px; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-refund-bulk:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; }
+#ai-assist-chat .assist-refund-bulk button { min-height:40px; padding:6px 14px; border:1px solid #858e99; border-radius:8px; font-weight:600; color:inherit; background:transparent; }
+#ai-assist-chat .assist-refund-bulk button:enabled:hover { background:#8882; }
 #ai-assist-chat .assist-refund-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 0; border-block:1px solid #8884; }
 #ai-assist-chat .assist-refund-line > div:first-child { min-width:0; overflow-wrap:anywhere; }
 #ai-assist-chat .assist-refund-review form:has(.assist-refund-line + .assist-refund-line) { gap:6px; }

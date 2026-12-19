@@ -5791,10 +5791,26 @@ $(function () {
                             refresh();
                             return {key:line.key,input,condition,lock:disabled=>{input.prop('disabled',disabled);refresh();}};
                         });
+                        // Bulk edits use the same inputs and invalidate the previous quote.
+                        // Only the remaining quantity is eligible after a partial return.
+                        const bulk=$('<div class="assist-refund-bulk">');
+                        if(fields.length>1 || draft)bulk.prependTo(form);
+                        function quantityAction(name,label,all){
+                            $('<button type="button">').attr('data-refund-quantity',name).text(label)
+                                .appendTo(bulk).on('click',()=>{
+                                    if(fields.some(field=>field.input.prop('disabled')))return;
+                                    for(const {input} of fields){
+                                        const quantity=all ? Number(input.attr('max')) : 0;
+                                        if(input[0].valueAsNumber!==quantity)input.val(quantity).trigger('input');
+                                    }
+                                });
+                        }
+                        quantityAction('all',i18n.t('lang_select_all', 'Select all'),true);
+                        quantityAction('clear',i18n.t('lang_clear_title', 'Clear'),false);
                         const update=$('<button type="submit">').text(i18n.t('lang_preview_selected_items', 'Preview selected items')).appendTo(form);
                         function unlock(){
                             update.prop('disabled',false);
-                            form.find('.assist-refund-selection button').prop('disabled',false);
+                            form.find('.assist-refund-selection button, .assist-refund-bulk button').prop('disabled',false);
                             preview.prop('disabled',false);
                             fields.forEach(field=>field.lock(false));
                         }
@@ -5804,7 +5820,7 @@ $(function () {
                                 const change=changes.get(field.key);
                                 field.condition?.find('option:first').text(change?.tracked && !change.damaged?'Restock +'+change.restock:'Good');
                             }
-                            if(!draft)return;
+                            if(!draft && (current===quote || fields.length===1))return;
                             preview.prop('hidden',true);
                             form.children().prop('hidden',true);
                             const summary=$('<div class="assist-refund-selection">').appendTo(form);
@@ -5861,6 +5877,7 @@ $(function () {
                             }
                             const keyboard=document.activeElement?.matches(':focus-visible');
                             confirm?.remove();update.prop('disabled',true);preview.prop('disabled',true);
+                            bulk.find('button').prop('disabled',true);
                             fields.forEach(field=>field.lock(true));
                             try{
                                 const partial=await request(endpoint,{selection,refund_turn:payload.refund_turn,expected_return_count:quote.expected_return_count,expected_version:quote.expected_version ?? draft?.expected_version});
