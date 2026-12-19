@@ -82,11 +82,8 @@ export async function install(client) {
         }
         const page = new URL('modern.html', location.href);
         const scope = JSON.stringify([session.user, session.branch]);
-        const keys = client.tillBindings();
         try {
-            sessionStorage.setItem('posnic.modern.keys.' + scope, JSON.stringify({
-                search:keys.F2, customer:keys['Alt+C'], payment:keys.F9, discount:keys['Alt+5']
-            }));
+            sessionStorage.setItem('posnic.modern.defaults.' + scope, JSON.stringify(client.tillDefaults()));
         } catch {
             client.alert('warning', t('lang_layout_storage', 'Unable to save the layout on this device.'));
             return;

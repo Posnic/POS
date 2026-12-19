@@ -14,7 +14,7 @@ const path = require('path');
  */
 const SOURCE = path.join(__dirname, '..', 'frontend', 'static', 'script', 'js',
   'custom-shortcutkey.js');
-const source = fs.readFileSync(SOURCE, 'utf8');
+const source = fs.readFileSync(path.join(path.dirname(SOURCE), 'core/till-keys.js'), 'utf8') + '\n' + fs.readFileSync(SOURCE, 'utf8');
 
 test('navigation ignores dialogs and focused editors, but works on the page', () => {
   const vm = require('node:vm');

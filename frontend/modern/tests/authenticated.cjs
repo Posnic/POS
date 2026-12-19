@@ -57,6 +57,11 @@ async function run() {
             if (url.pathname === '/sales' && response.request().method() === 'POST') writes++;
         });
         const key = k => page.keyboard.press(k);
+        async function alt(k) {
+            await page.keyboard.down('Alt');
+            await key(k);
+            await page.keyboard.up('Alt');
+        }
         async function tabTo(selector) {
             for (let n = 0; n < 40; n++) {
                 if (await page.evaluate(s => document.activeElement.matches(s), selector)) return;
@@ -153,6 +158,38 @@ async function run() {
         await page.waitForSelector('#design-story:not([open])');
         await page.reload();
         await page.waitForSelector('.search input');
+        if (profile) {
+            await alt('/');
+            await page.waitForSelector('#sale-guide[open]');
+            assert.match(await page.$eval('.guide-list',el=>el.innerText),/F10/);
+            await capture('guide');
+            await page.click('#edit-keys');
+            await page.select('#key-action','Alt+Y');
+            await page.focus('#key-choice');
+            for (const reserved of ['F1','F2','F10']) {
+                await key(reserved);
+                assert.ok(await page.$eval('#key-save',b=>b.disabled),reserved);
+            }
+            await alt('j');
+            assert.equal(await page.$eval('#key-save',b=>b.disabled),false);
+            await page.click('#key-save');
+            assert.match(await page.$eval('#key-message',el=>el.innerText),/saved/);
+            await capture('saved');
+            await page.click('#key-reset');
+            assert.match(await page.$eval('#key-message',el=>el.innerText),/restored/);
+            await alt('j');
+            await page.click('#key-save');
+            await key('Escape');
+            await page.reload();
+            await page.waitForSelector('.search input');
+            await page.keyboard.type('cro');
+            await key('F1');
+            assert.ok(!await page.evaluate(()=>[...document.querySelectorAll('.sale-keytip')].some(t=>t.innerText==='F10')));
+            await key('Escape');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('.search input') && document.activeElement.value==='cro'));
+            await key('Escape');
+            assert.equal(await page.$eval('.search input',e=>e.value),'');
+        }
         const resize = (width,height) => page.setViewport({width,height,hasTouch:true});
         if (compact) {
             if (desktop) {
@@ -220,7 +257,18 @@ async function run() {
             await page.waitForFunction(() => document.activeElement.matches('.search input'));
             await page.tap('#open-cart');
         }
-        if (keyboard) await add();
+        if (profile) {
+            assert.equal(await page.$eval('[role=spinbutton]',el=>el.getAttribute('aria-keyshortcuts')),'Alt+J');
+            await alt('j');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('[role=spinbutton]')));
+            await key('ArrowUp');
+            await total('80.00');
+            await key('ArrowDown');
+            await total('40.00');
+            await key('ArrowUp');
+            await key('Enter');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('.search input')));
+        } else if (keyboard) await add();
         else await page.tap('[aria-label="Increase Croissant"]');
         await total('80.00');
         assert.equal(await page.$$eval('.lines > div', rows => rows.length),1);
@@ -282,11 +330,22 @@ async function run() {
             await page.waitForSelector('#cash:not([open])');
         }
         if (profile) {
+            await key('F1');
+            assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(e=>e.textContent)),['F2','Alt+C','Alt+J','Alt+5','F10']);
+            await capture('tips');
+            await key('Escape');
             await key('F9');
             assert.equal(await page.$eval('#cash', dialog => dialog.open),false);
         }
         const review = () => touch ? page.tap('#review') : key(profile ? 'F10' : 'F9');
         await review();
+        if (profile) {
+            await key('F1');
+            assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(e=>e.textContent)),['Esc']);
+            await capture('cash-tips');
+            await key('Escape');
+            assert.ok(await page.$('#cash[open]'));
+        }
         if (touch) await page.tap('#cancel');
         else await key('Escape');
         await page.waitForSelector('#cash:not([open])');
@@ -341,6 +400,11 @@ async function run() {
         }
         assert.equal(writes,loseReply ? 2 : 1);
         await page.waitForSelector('#sales_new_item_name',{visible:true});
+        if (profile) {
+            const keys = await page.evaluate(()=>PosnicPro.tillBindings());
+            assert.equal(keys.F9,'F10');
+            assert.equal(keys['Alt+Y'],'Alt+J');
+        }
         await capture('classic');
         const sales = await db.collection('sales').find().toArray();
         assert.equal(sales.length,1);

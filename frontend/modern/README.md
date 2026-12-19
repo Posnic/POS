@@ -11,8 +11,8 @@ The frontend asset build copies the review entry and its local dependencies. Onl
 development server with a designated POSNIC_MODERN_REVIEW_BRANCH can expose the review routes.
 The fixture sets this to its disposable branch. Production and cloud hosts keep Classic.
 The Sales command in universal search focuses the layout button. Selecting a result cannot
-change the preference. Layout stays local to the user, branch and device. Key bindings travel
-with the current tab. Sale and stock records use the existing write and synchronization paths.
+change the preference. Layout stays local to the user, branch and device. Both layouts use the same local shortcut profile.
+Only the built-in key identifiers travel with the tab. Sale and stock records use the existing write and synchronization paths.
 The preview shares the controller's branch context and the sale service. It is limited to the
 fixture's standard retail items and exact cash. No live settings or customer accounts are used.
 
@@ -121,3 +121,25 @@ Extensions as the installation and update surface, and Settings as the owning co
 The registry is a candidate adapter for existing command and extension sources. It stores no settings values.
 Only authorized descriptors may enter menus and search. Re-evaluate eligibility at activation and enforce access on the server.
 Test scope changes, unregistration, alias conflicts, deep links, return focus and translated labels before integration.
+
+
+## New Sale shortcuts
+
+Open Keys or use Alt+/ to view the five actions available on the review till. F1 hints
+follow visible controls. Escape dismisses hints before it closes a dialog. During payment
+only the available Back shortcut is shown. No help or editing gesture submits a sale.
+Alt+Y targets the first quantity. Up and Down use the existing line controls and Enter
+returns to product search. The guide lets a cashier remap or reset a supported shortcut.
+The Classic universal search result Keyboard shortcuts still opens the full editor.
+
+The shared till-keys module reads the existing user and branch profile on this device.
+It checks reserved keys and assignments beyond the current page without showing
+restricted page names. These choices do not create business records or new sync lanes.
+The desktop and web asset build includes the same local scripts. Refresh Classic before
+opening Modern after upgrading an earlier review tab. Roll back by disabling the review
+entry after resolving open payments. The stored key assignments remain usable in Classic.
+
+The guide follows [modal focus guidance](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+and [remappable character keys](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html).
+[Store Commerce](https://learn.microsoft.com/en-us/dynamics365/commerce/get-started/whats-new-commerce-10-0-49)
+also exposes configurable transaction keys. Posnic retains its own shortcut assignments.

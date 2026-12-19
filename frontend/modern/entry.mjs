@@ -18,7 +18,10 @@ async function start() {
         shop:session.branch, user:session.user, device:client.requestDeviceId()
     });
     const scope = JSON.stringify([session.user, session.branch]);
-    const keys = JSON.parse(sessionStorage.getItem('posnic.modern.keys.' + scope) || '{}');
+    const defaults = JSON.parse(sessionStorage.getItem('posnic.modern.defaults.' + scope) || 'null');
+    if (!Array.isArray(defaults) || !defaults.includes('F2')) return goClassic();
+    const bindings = window.createTillKeys(defaults, client.local);
+    if (bindings.profile() !== 'posnic.keys.v1.' + scope) return goClassic();
     const language = new URL(location.href).searchParams.get('lang');
     if (language && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(language)) {
         document.documentElement.lang = language;
@@ -41,14 +44,7 @@ async function start() {
     function open() {
         const dispose = mountSale(root, {
             ...api, shop:session.shop, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog, customers:[],
-            shortcuts(e) {
-                if (e.getModifierState('AltGraph') || e.defaultPrevented ||
-                    (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
-                const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-                const chord = (e.ctrlKey ? 'Ctrl+' : '') + (e.metaKey ? 'Meta+' : '') +
-                    (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + key;
-                return Object.keys(keys).find(action => keys[action] === chord);
-            },
+            bindings,
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();
             }

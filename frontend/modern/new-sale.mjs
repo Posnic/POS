@@ -1,5 +1,6 @@
+import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, products, customers, findCustomers, locale, currency, digits, shop, preview, pay, shortcuts, classic }) {
+export function mountSale(root, { catalog, products, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -7,7 +8,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
     const on = (node, event, fn) => node.addEventListener(event, fn, { signal: life.signal });
     root.classList.add('modern-sale');
     root.innerHTML = `
-      <header><strong></strong><span>New sale</span><button id="about-design" aria-haspopup="dialog">About</button><button id="classic">Classic</button></header>
+      <header><strong></strong><span>New sale</span><button id="open-guide" aria-label="Shortcuts" aria-haspopup="dialog">Keys</button><button id="about-design" aria-haspopup="dialog">About</button><button id="classic">Classic</button></header>
       <dialog id="design-story" aria-labelledby="story-title">
         <form method="dialog">
           <h2 id="story-title">Posnic</h2>
@@ -194,11 +195,19 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             name.textContent = item.name;
             const amount = document.createElement('span');
             amount.textContent = money(item.price) + ' each';
+            const quantity = document.createElement('span');
+            quantity.tabIndex = -1;
+            quantity.setAttribute('role','spinbutton');
+            quantity.setAttribute('aria-label', 'Quantity for ' + item.name);
+            quantity.setAttribute('aria-valuenow', count);
+            quantity.setAttribute('aria-valuemin', 0);
+            quantity.textContent = count;
             row.append(name, amount, button('Decrease ' + item.name, '−', () => change(item, -1)),
-                String(count), button('Increase ' + item.name, '+', () => change(item, 1)));
+                quantity, button('Increase ' + item.name, '+', () => change(item, 1)));
             lines.append(row);
             if (product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
         }
+        refreshQuantityKey();
         if (!qty && !compact.matches) search.focus();
         else if (!qty) backProducts.focus();
         update();
@@ -323,21 +332,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             if (dialog.open) confirm.focus();
         }
     });
-    on(root, 'keydown', e => {
-        if (dialog.open || picker.open || get('#design-story').open || e.repeat || e.isComposing) return;
-        const action = shortcuts(e);
-        if (!action) return;
-        e.preventDefault();
-        if (compact.matches) {
-            if (action === 'payment' && review.disabled) return;
-            showCart(action !== 'search');
-            if (action === 'payment' || action === 'customer') backProducts.focus();
-        }
-        if (action === 'search') search.focus();
-        if (action === 'discount') discount.focus();
-        if (action === 'customer') findCustomers ? picker.showModal() : customer.focus();
-        if (action === 'payment') review.click();
-    });
+    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact);
     shelf();
     update();
     search.focus();

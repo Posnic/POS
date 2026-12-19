@@ -70,6 +70,7 @@
     border-bottom: var(--edge);
 }
 .modern-sale strong { font-size: 1.25em; }
+.modern-sale header button { flex: none; white-space: nowrap; }
 .modern-sale header strong { padding-inline-end: 22px; border-inline-end: var(--edge); min-width: 0; }
 .modern-sale header span { margin-inline-end: auto; margin-inline-start: 12px; }
 .modern-sale :is(section, aside) { padding: 22px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
@@ -175,3 +176,38 @@
 .modern-sale #customer-picker div { display: grid; gap: 8px; max-height: 42dvh; overflow: auto; padding: 6px; }
 .modern-sale #customer-picker label { margin-block: 16px; }
 .modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; }
+.modern-sale .lines [role=spinbutton] { margin: 0; border-radius: 4px; padding: 4px; }
+.modern-sale .guide-heading, .modern-sale .guide-list > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.modern-sale .guide-list > div { padding-block: 8px; border-top: var(--edge); }
+.modern-sale .guide-list { margin-block-end: 12px; }
+.modern-sale #sale-guide { max-height: 94dvh; overflow: auto; }
+.modern-sale #key-editor { margin-block-start: 16px; }
+.modern-sale #key-editor label { margin-block-end: 10px; }
+.modern-sale #key-back { margin-block-start: 14px; }
+.modern-sale #sale-guide .guide-heading { margin-block-end: 12px; }
+.modern-sale kbd {
+    background: var(--theme-body-bg);
+    color: var(--ink);
+    border: var(--edge);
+    padding: 3px 8px;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+.modern-sale .sale-keytip {
+    position: fixed;
+    pointer-events: none;
+    background: var(--ink);
+    color: var(--paper);
+    z-index: 3;
+}
+@media (max-width: 380px) {
+    .modern-sale header button { padding-inline: 6px; }
+    .modern-sale #sale-guide { padding: 12px; }
+}

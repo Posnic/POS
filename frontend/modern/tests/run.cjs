@@ -27,8 +27,7 @@ async function test(shop, origin) {
             const { mountSale } = await import('/modern/new-sale.mjs');
             window.dispose = mountSale(document.querySelector('main'), {
                 shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers,
-                preview, pay, shortcuts: e => ({ F2: 'search', F9: 'payment' })[e.key] ||
-                    (e.altKey && e.code === 'KeyC' ? 'customer' : null),
+                preview, pay, bindings: window.createTillKeys(['F2','Alt+C','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
         }, shop.catalog, shop.customers);
@@ -50,6 +49,18 @@ async function test(shop, origin) {
         await page.keyboard.type('%');
         await waitTotal('72.00');
         assert.equal(await page.evaluate(() => window.dispose()), false);
+        async function contrast(selector) {
+            return page.evaluate(selector => {
+                const style = getComputedStyle(document.querySelector(selector));
+                function luminance(rgb) {
+                    const [r,g,b] = rgb.match(/\d+/g).map(n => n/255)
+                        .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+                    return .2126*r + .7152*g + .0722*b;
+                }
+                const values = [style.color, style.backgroundColor].map(luminance);
+                return (Math.max(...values)+.05)/(Math.min(...values)+.05);
+            },selector);
+        }
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
         console.log('presets', themes);
         for (const preset of [...themes, 'custom']) {
@@ -73,16 +84,36 @@ async function test(shop, origin) {
                 await page.evaluate(() => document.fonts.ready.then(() => true));
                 assert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('main, aside, #review, output, .discount')).every(el =>
                     el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= innerHeight)), preset+' cart '+width);
-                const ratio = await page.evaluate(() => {
-                    const style = getComputedStyle(document.querySelector('#review'));
-                    function luminance(rgb) {
-                        const [r,g,b] = rgb.match(/\d+/g).map(n => n/255)
-                            .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
-                        return .2126*r + .7152*g + .0722*b;
-                    }
-                    const values = [style.color, style.backgroundColor].map(luminance);
-                    return (Math.max(...values)+.05)/(Math.min(...values)+.05);
-                });
+                assert.ok(await page.evaluate(()=>[...document.querySelectorAll('main header button')].every(el=>{
+                    const box = el.getBoundingClientRect();
+                    return box.left>=0 && box.right<=innerWidth && el.scrollWidth<=el.clientWidth+1 &&
+                        getComputedStyle(el).whiteSpace==='nowrap';
+                })),preset+' header '+width);
+                if ([320,1024].includes(width)) {
+                    await page.tap('#open-guide');
+                    await page.waitForSelector('#sale-guide[open]');
+                    assert.ok(await page.$eval('#sale-guide', d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().bottom<=innerHeight),preset+' guide '+width);
+                    if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-guide-'+preset+'-'+width+'.png')});
+                    await page.tap('#edit-keys');
+                    assert.ok(await page.$eval('#sale-guide', d=>d.scrollWidth<=d.clientWidth+1 &&
+                        d.querySelector('#close-guide').getBoundingClientRect().top>=d.getBoundingClientRect().top),preset+' editor '+width);
+                    if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-editor-'+preset+'-'+width+'.png')});
+                    await page.tap('#key-back');
+                    await page.tap('#show-tips');
+                    assert.ok(await page.evaluate(() => {
+                        const tips = [...document.querySelectorAll('.sale-keytip')];
+                        return tips.length >= 3 && tips.every(t=>{
+                            const box = t.getBoundingClientRect();
+                            return box.left>=0 && box.right<=innerWidth && box.top>=0 && box.bottom<=innerHeight;
+                        });
+                    }),preset+' visible tips '+width);
+                    assert.ok(await contrast('.sale-keytip')>=4.5,preset+' KeyTip contrast '+width);
+                    await key('Escape');
+                    assert.equal(await page.$('.sale-keytip'),null);
+                }
+                const ratio = await contrast('#review');
                 assert.ok(ratio >= 4.5, preset + ' payment contrast ' + ratio);
                 if (process.env.PROOF && ['github','dark','custom'].includes(preset))
                     await page.screenshot({ path:path.join(process.env.PROOF, client + '-' + preset + '-' + width + '.png') });
@@ -133,7 +164,7 @@ async function run() {
         <body style="margin:0"><main></main>
         <script src="/static/script/js/jquery.min.js"></script>
         <script>window.PosnicPro = {}; localStorage.setItem('posnic_theme_settings', JSON.stringify({preset:'github',overrides:{}}));</script>
-        <script src="/static/script/js/core/themeManager.js"></script>`));
+        <script src="/static/script/js/core/till-keys.js"></script><script src="/static/script/js/core/themeManager.js"></script>`));
     app.use('/modern', express.static(path.resolve(__dirname, '..')));
     app.use('/static', express.static(path.resolve(__dirname, '../../static')));
     const server = app.listen(0, '127.0.0.1');

@@ -448,41 +448,9 @@ $(document).ready(function () {
         "dashboard": "HOME / D"
 };
     const defaults = Object.keys(TILL_KEYS);
-    // Use the key the keyboard layout produced, including non-Latin letters.
-    function chord(event) {
-        const native = event.originalEvent || event;
-        let key = event.key || native.key;
-        if (!key || native.isComposing || native.getModifierState?.('AltGraph') ||
-            /^(Control|Shift|Alt|Meta|AltGraph|Dead|Process|Unidentified|CapsLock|NumLock|ScrollLock)$/.test(key)) return '';
-        if (key === ' ') key = 'Space';
-        if (key.length === 1 && key.toUpperCase().length === 1) key = key.toUpperCase();
-        return (event.ctrlKey ? 'Ctrl+' : '') + (event.metaKey ? 'Meta+' : '') +
-            (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + key;
-    }
-    function validKey(key) {
-        return typeof key === 'string' && /^(Ctrl\+)?(Meta\+)?(Alt\+)?(Shift\+)?(\S|F(?:[1-9]|1\d|2[0-4])|Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Space|Enter)$/u.test(key) &&
-            !/^(Space|Enter|Backspace|Delete|Alt\+\/|Alt\+M|Alt\+F4|(?:Ctrl|Meta)\+(?:Enter|K|L|W|T|N|R|C|X|V|A|Z|Y|F|P)|Ctrl\+Shift\+T)$/.test(key);
-    }
-    function profile() {
-        try {
-            const user = PosnicPro.local.get('userid'), branch = PosnicPro.local.get('branch_id_set');
-            if (user && branch) return 'posnic.keys.v1.' + JSON.stringify([user, branch]);
-        } catch (_) { /* No personal shortcuts before sign-in. */ }
-        return '';
-    }
-    function mapping() {
-        const scope = profile();
-        const result = new Map(defaults.map(key => [key, key]));
-        if (!scope) return result;
-        try {
-            for (const [id, key] of Object.entries(JSON.parse(localStorage.getItem(scope) || '{}'))) {
-                if ((!defaults.includes(id) && !id.startsWith('page:') && !/^focus:(?:[a-z_-]+:[a-z_-]+|items_v2:iv2-[a-z_-]+)$/i.test(id)) || !validKey(key) ||
-                    (defaults.includes(key) && id !== key) || [...result.values()].includes(key)) continue;
-                result.set(id, key);
-            }
-        } catch (_) { /* Storage unavailable or invalid. Keep the built-in keys. */ }
-        return result;
-    }
+    const bindings = window.createTillKeys(defaults, { get: key => PosnicPro.local.get(key) });
+    const { chord, validKey, profile, mapping } = bindings;
+    PosnicPro.tillDefaults = () => defaults.slice();
     // Expose the validated profile, never raw local storage, to layout adapters.
     PosnicPro.tillBindings = () => Object.fromEntries(mapping());
     function pages() {
@@ -781,10 +749,8 @@ $(document).ready(function () {
             list.find('button').each(function () {
                 $(this).toggleClass('border-primary', !!editing && !!id && $(this).data('shortcutId') === id);
             });
-            const conflict = [...mapping()].find(([other, value]) => other !== id && value === key);
-            const reserved = defaults.includes(key) && key !== id;
-            const owner = reserved ? key : conflict?.[0];
-            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : key && (!validKey(key) || key === 'F1') ? 'This key is reserved. Try another combination.' : owner ?
+            const { owner, reserved } = bindings.check(id, key);
+            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : key && reserved ? 'This key is reserved. Try another combination.' : owner ?
                 key + ' belongs to ' + (TILL_KEYS[owner]?.label || currentControls.find(item => item.id === owner)?.label || pages().find(p => 'page:' + p.hash === owner)?.name || 'another page') + '.' : '';
             message.text(error).toggleClass('text-danger', !!error);
             $('#keys_save').prop('disabled', !!error || !key);
@@ -793,12 +759,10 @@ $(document).ready(function () {
         }
         function save(reset) {
             if (!scope || scope !== profile() || !action.val() || (!reset && !validate())) return;
-            const keys = mapping(), id = action.val();
-            if (reset) keys.delete(id);
-            else keys.set(id, choice.val());
-            try {
-                localStorage.setItem(scope, JSON.stringify(Object.fromEntries([...keys].filter(([a,b]) => a !== b))));
-            } catch (_) { message.text('Could not save shortcuts on this device.'); return; }
+            if (!bindings.save(scope, action.val(), reset ? null : choice.val())) {
+                message.text('Could not save shortcuts on this device.');
+                return;
+            }
             search.val('');
             render();
             labelTillButtons();
