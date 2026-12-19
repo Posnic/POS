@@ -729,6 +729,12 @@ class SalesController extends BaseController {
 
       await this.ensureContext(req); // Ensure BaseModel globals are set
       const user = req.user || {};
+      // A pending hold must never be replayed as a sale by an older recovery panel.
+      if (payload.hold_request !== undefined && (payload.hold_request !== true ||
+          processOverride !== 'Hold' || typeof payload.idempotencyKey !== 'string' ||
+          !payload.idempotencyKey.trim() || payload.billing_transaction_id)) {
+        return this.error(res, 'Use the original Hold request to recover this cart.', 409);
+      }
       const billingTransactionId = String(payload.billing_transaction_id || '').trim();
       if (billingTransactionId) {
         payload.billing_transaction_id = billingTransactionId.slice(0, 128);

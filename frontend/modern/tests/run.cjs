@@ -5,6 +5,7 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
+const hold = process.argv.includes('--hold');
 const debt = process.argv.includes('--debt');
 const wallet = debt || process.argv.includes('--wallet');
 const points = process.argv.includes('--points');
@@ -37,7 +38,7 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon, tips, points, wallet) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon, tips, points, wallet, hold) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
@@ -81,10 +82,11 @@ async function test(shop, origin) {
                     return result;
                 },
                 authorizeDiscount:async()=>{throw Error('Unexpected approval in theme check');},
-                pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
+                ...(hold?{hold:async()=>{throw Error('Unexpected hold submit');},parked:async()=>[]}:{}),
+                pay, bindings: window.createTillKeys(['F4','F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points, wallet);
+        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon, tips, points, wallet, hold);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -160,6 +162,37 @@ async function test(shop, origin) {
         assert.equal(await page.$eval('#review',b=>b.disabled),false);
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
         console.log('presets', themes);
+        if(hold){
+            await key('F4');
+            await page.waitForSelector('#park-cart[open]');
+            for(const preset of [...themes,'custom']){
+                await page.evaluate(preset=>{
+                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                        ? {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                },preset);
+                for(const width of [320,1024]){
+                    await page.setViewport({width,height:768,hasTouch:true});
+                    for(const selector of ['#park-confirm','#hold-help','#stay','#park-cart dd'])
+                        assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                    assert.ok(await page.evaluate(()=>{
+                        const dialog=document.querySelector('#park-cart');
+                        return dialog.scrollWidth<=dialog.clientWidth+1 && document.activeElement.id==='park-confirm'
+                            && dialog.getBoundingClientRect().right<=innerWidth &&
+                            [...dialog.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
+                    }),preset+' '+width);
+                    if(process.env.PROOF && ['default','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-hold-'+preset+'-'+width+'.png')});
+                }
+            }
+            await key('Escape');
+            assert.equal(await page.$eval('#park-cart',el=>el.open),false);
+            // The fixture intentionally leaves an unpaid cart. Close its
+            // offscreen page without an interactive beforeunload prompt.
+            await page.close({runBeforeUnload:false});
+            console.log('PASS hold dialog',themes.length,'presets and custom RTL, 320 and 1024');
+            return;
+        }
         if (points || wallet) {
             const kind=debt?'debt':wallet?'wallet':'points';
             if (wallet) {

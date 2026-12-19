@@ -85,7 +85,7 @@ exports.start = async function ({
         }
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
-            host.post('/sales', (_, res, next) => {
+            host.post(['/sales','/sales/hold'], (_, res, next) => {
                 const send = res.json.bind(res);
                 res.json = result => {
                     if (loseReply && result.type === 'success') {

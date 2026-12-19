@@ -23,6 +23,7 @@ exports.exercise=async options=>{
         await page.waitForFunction(()=>!window.jQuery.active);
     }
     try{
+        if(!options.classicScan)return await modern(options,state);
         if(options.holdCase==='--hold-credit-classic')
             await db.collection('customers').updateOne({name:'Test customer'},{$set:{partial_balance:true}});
         await require('./loyalty.cjs').selectBuyer(options);
@@ -74,3 +75,88 @@ exports.exercise=async options=>{
         throw error;
     }
 };
+
+async function modern({page,key,holdCase:mode,mobileScan:touch,writes,capture,errors},state){
+    const requests=[];
+    page.on('request',r=>{
+        if(new URL(r.url()).pathname==='/sales/hold' && r.method()==='POST')requests.push(JSON.parse(r.postData()));
+    });
+    await page.focus('#product-query');
+    await page.keyboard.type('5011397027414');
+    await key('Enter');
+    await page.waitForSelector('#hold-sale:enabled');
+    if(touch){
+        await page.setViewport({width:390,height:768,hasTouch:true});
+        await page.tap('#open-cart');
+    }
+    assert.ok(await page.$eval('#parked',b=>b.disabled));
+    await capture('cart');
+    const park=()=>touch?page.tap('#hold-sale'):key('F4');
+    await park();
+    await page.waitForSelector('#park-cart[open]');
+    await key('Escape');
+    assert.equal(requests.length,0);
+    await park();
+    await page.waitForSelector('#park-confirm:enabled',{visible:true});
+    await capture('hold');
+    if(touch)await page.tap('#park-confirm');
+    else await key('Enter');
+    if(['--hold-retry','--hold-reload'].includes(mode)){
+        await page.waitForFunction(()=>document.querySelector('#park-confirm').textContent==='Retry same hold');
+        await key('Escape');
+        assert.ok(await page.$eval('#park-cart',el=>el.open));
+        await capture('retry');
+        if(mode==='--hold-reload'){
+            await page.reload();
+            await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
+            await page.click('#desktop-pending-orders');
+            await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
+            await capture('recover');
+            await page.click('#desktop-order-recovery section button');
+            await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
+        }else await key('Enter');
+    }
+    if(mode!=='--hold-reload'){
+        await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Sale held'));
+        if(touch)await page.tap('#open-cart');
+        await capture('held');
+        await page.click('#parked');
+        await page.waitForSelector('#parked-list div button',{visible:true});
+        await capture('list');
+    }
+    const first=await state('Held');
+    assert.equal(first.docs.length,1);
+    const sale=first.docs[0];
+    assert.equal(sale.sale_process,'Hold');
+    assert.equal(sale.payment_status,'Unpaid');
+    assert.equal(sale.partial_balance,0);
+    assert.equal(sale.payment_pending,40);
+    assert.equal(first.stock,9);
+    assert.equal(first.logs,1);
+    assert.equal(first.ledger,0);
+    assert.equal(writes(),0);
+    assert.equal(requests.length,['--hold-retry','--hold-reload'].includes(mode)?2:1);
+    assert.ok(requests[0].idempotencyKey);
+    assert.equal(requests[0].hold_request,true);
+    assert.deepEqual(requests[0],requests.at(-1));
+    if(mode==='--hold-modern'){
+        await page.click('#parked-list div button');
+        await page.waitForFunction(()=>Number(document.querySelector('#sales_new_items_table .cart-qty')?.value)===1 && !window.jQuery.active,{timeout:60000});
+        await capture('resumed');
+        await key('F9');
+        await page.waitForFunction(()=>document.querySelector('#save_btn:enabled')?.offsetWidth && !window.jQuery(':animated').length);
+        await capture('payment');
+        const done=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/sales') && r.request().method()==='PUT');
+        await page.click('#save_btn');
+        assert.equal((await done).status(),200);
+        const second=await state('Settled');
+        assert.equal(second.docs.length,1);
+        assert.equal(String(second.docs[0]._id),String(sale._id));
+        assert.equal(second.docs[0].payment_status,'Paid');
+        assert.equal(second.stock,9);
+        assert.equal(second.logs,1);
+        await capture('paid');
+    }
+    assert.deepEqual(errors,[]);
+    console.log('PASS',mode);
+}

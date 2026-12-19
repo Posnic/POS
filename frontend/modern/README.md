@@ -889,3 +889,30 @@ recovery. Existing holds are not rewritten. Sales and inventory keep
 their existing scopes and lanes. No new setting or collection. Verify
 the originating till, another authorized till and reconnection before
 rollout. An unresolved hold must never retry through a normal sale POST.
+
+### Modern hold and interrupted response
+
+In the designated review branch, F4 or Hold opens the stock reservation
+review. Back and Escape keep the cart. Confirmation uses a fresh journal
+identity, separate from the sale's cash request. The issuing API checks
+the reviewed amount before reservation. Expired reviews require another
+confirmation. The existing journal and Classic recovery panel resend
+`hold_request: true` to `sales/hold`. The sale endpoint rejects this
+marker. An unknown outcome keeps the original request until confirmed
+or explicitly rejected as not saved. Do not retry an unresolved hold
+through older clients. Reconcile pending holds before API rollback.
+
+Parked uses the existing branch-scoped list of up to 20 recent holds.
+The button is disabled while the cart or customer is active. Selecting
+a result opens its existing Classic hold route for editing and settlement.
+The layout preference remains unchanged. Native Modern settlement,
+cancellation, re-holding, changed quantities and full list search remain
+open. Apply coupons, points, staff tips and approval-required discounts
+at settlement. Customers staged for creation must be saved separately
+before holding. No new sync lanes or stored business fields. The request
+identity stays on the existing sale and pending retries stay device-local.
+
+Test using `--hold-modern`, `--hold-retry`, `--hold-reload` or
+`--hold-touch` with the authenticated harness. The reload case deliberately
+loses a successful reply, reopens the till and retries through Classic.
+Use `node frontend/modern/tests/run.cjs --hold` for theme checks.

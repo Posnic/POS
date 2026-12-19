@@ -34,7 +34,7 @@
         if (busy.has(key) || PosnicPro.sales.submissionInProgress) return;
         try {
             if (!current(entry)) throw new Error(t('lang_submission_original_account','Sign in to the original account and branch to retry this order.'));
-            var params = {url:'sales', data:JSON.stringify(entry.payload)};
+            var params = {url:entry.payload.hold_request === true ? 'sales/hold' : 'sales', data:JSON.stringify(entry.payload)};
             PosnicPro.sales.guardDiscountApproval(params, function () {
                 try {
                     // The account may have changed while approval was open.
@@ -72,7 +72,7 @@
             if (!saved.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
-                section.appendChild(node('h5',entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
+                section.appendChild(node('h5',entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
                 section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
                 var list=node('ul');
                 (entry.payload.items||[]).forEach(function(item){

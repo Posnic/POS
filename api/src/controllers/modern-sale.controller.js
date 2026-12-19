@@ -94,6 +94,7 @@ async function open(req, res, next) {
       shop: branch.branch_name,
       currency: money.currencyCode,
       digits: money.currencyDigits,
+      canHold: true,
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),

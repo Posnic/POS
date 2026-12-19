@@ -1,3 +1,4 @@
+import { mountHolds } from './holds.mjs';
 import { mountTip, quotedDue } from './tips.mjs';
 import { mountLoyalty, outcome } from './loyalty.mjs';
 import { mountCoupon } from './coupon.mjs';
@@ -13,7 +14,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, hold, parked, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -471,9 +472,36 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         update();
         return true;
     }
+    function resetCart() {
+        cart.clear();
+        deferred=undefined;
+        get('#stock-notice').textContent = get('#scan-notice').textContent = '';
+        lines.replaceChildren();
+        customer.value = discount.value = search.value = '';
+        if (findCustomers) {
+            customer.replaceChildren(new Option('Walk-in', ''));
+            get('#choose-customer').textContent = 'Walk-in';
+            get('#choose-customer').setAttribute('aria-label', 'Choose customer');
+        }
+        mode(false);
+    }
+    const holdControls=hold && mountHolds(root,{
+        on,hold,parked,money,locale,customerLabel,
+        current:()=>quote,
+        busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
+        refresh:update,
+        saved:message=>{
+            resetCart();
+            status.textContent=get('#receipt-status').textContent=message;
+            showCart(false);
+            shelf();
+            ready();
+        }
+    });
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+        holdControls?.(review.disabled,get('#classic').disabled);
     }
     function discountText(priced) {
         if (priced?.discountAmount) return money(priced.discountAmount)+' off per unit';
@@ -845,17 +873,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
-            cart.clear();
-            deferred=undefined;
-            get('#stock-notice').textContent = get('#scan-notice').textContent = '';
-            lines.replaceChildren();
-            customer.value = discount.value = search.value = '';
-            if (findCustomers) {
-                customer.replaceChildren(new Option('Walk-in', ''));
-                get('#choose-customer').textContent = 'Walk-in';
-                get('#choose-customer').setAttribute('aria-label', 'Choose customer');
-            }
-            mode(false);
+            resetCart();
             status.textContent = total===0 ? 'Sale recorded · No payment due' : 'Cash sale recorded';
             if (wallet) status.textContent='Sale recorded · Wallet '+money(wallet.amount)+' · Cash '+money(wallet.remaining);
             if (credit) status.textContent='Sale recorded · Paid '+money(credit.paid)+' · Balance due '+money(credit.due);

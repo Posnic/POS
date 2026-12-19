@@ -62,7 +62,44 @@ export function checkout(client, session) {
         const next = response.data.next_offset;
         return {products,offset,next:Number.isInteger(next) && next>offset ? next : null};
     }
+    async function commit(payload,pricedLines,approval) {
+        verifyScope();
+        const entry=session.journal.save(payload);
+        if (entry.state !== 'pending') throw Error('Check the previous sale in Classic.');
+        try {
+            // Keep manager authorization in memory, outside the persistent journal.
+            const body = approval ? {...entry.payload, approval_token:approval} : entry.payload;
+            const result = await request('post', body.hold_request===true?'sales/hold':'sales', body, body.idempotencyKey);
+            session.journal.confirm(entry, result);
+            for (const [index,line] of entry.payload.items.entries()) {
+                const stock = balances.get(line.item_id);
+                if (stock) {
+                    stock.version = ++generation;
+                    const sold = pricedLines[index]?.baseQuantity ?? line.item_quantity;
+                    stock.available = Math.round((stock.available - sold) * 1e9) / 1e9;
+                }
+            }
+            return result.data;
+        } catch (error) {
+            if (!session.journal.reject(entry, error.response)) error.uncertain = true;
+            throw error;
+        }
+    }
     return {
+        ...(session.canHold ? {
+            async parked(){
+                const reply=await request('get','sales/getLatestSales',{type:'hold'});
+                verifyScope();
+                if(reply.data===0) return [];
+                const rows=JSON.parse(reply.data);
+                if(!Array.isArray(rows)) throw Error('Unable to read parked sales.');
+                return rows.filter(row=>row.sale_process==='Hold' && /^[a-f0-9]{24}$/i.test(row.sales_document_id));
+            },
+            hold(draft,total,key,pricedLines){
+                return commit({...draft,items:draft.items.map(line=>({...line,item_status:'Hold'})),
+                    sales_total:total,payment_mode:'',hold_request:true,idempotencyKey:key},pricedLines);
+            }
+        } : {}),
         loadTiles:offset=>items('', 'tiles', offset),
         products: query => items(query, 'normal'),
         lookup: code => items(code, 'barcode'),
@@ -95,8 +132,7 @@ export function checkout(client, session) {
             return result.data.approval_token;
         },
         async pay(draft, total, key, pricedLines = [], approval, merchandiseTotal = total, wallet, credit) {
-            verifyScope();
-            const entry = session.journal.save({
+            return commit({
                 ...draft, sales_total: merchandiseTotal, payment_mode: 'Cash', multi_payment: { Cash: total },
                 ...(wallet ? {
                     wallet_check:true, partial_check:true, partial_balance:total,
@@ -110,26 +146,7 @@ export function checkout(client, session) {
                     multi_payment:credit.cash ? {Cash:credit.cash} : {}
                 } : {}),
                 idempotencyKey: key
-            });
-            if (entry.state !== 'pending') throw Error('Check the previous sale in Classic.');
-            try {
-                // Keep manager authorization in memory, outside the persistent journal.
-                const payload = approval ? {...entry.payload, approval_token:approval} : entry.payload;
-                const result = await request('post', 'sales', payload, key);
-                session.journal.confirm(entry, result);
-                for (const [index,line] of draft.items.entries()) {
-                    const stock = balances.get(line.item_id);
-                    if (stock) {
-                        stock.version = ++generation;
-                        const sold = pricedLines[index]?.baseQuantity ?? line.item_quantity;
-                        stock.available = Math.round((stock.available - sold) * 1e9) / 1e9;
-                    }
-                }
-                return result.data;
-            } catch (error) {
-                if (!session.journal.reject(entry, error.response)) error.uncertain = true;
-                throw error;
-            }
+            },pricedLines,approval);
         }
     };
 }

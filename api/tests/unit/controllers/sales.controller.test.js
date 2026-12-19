@@ -1519,6 +1519,20 @@ describe('SalesController', () => {
   describe('holdSale', () => {
     const body = { customer_name: 'Walk-in', items: [{ item_id: VALID_ID, item_quantity: 1 }] };
 
+    test('a hold cannot be recovered as an ordinary sale', async () => {
+      const res = mockRes();
+      await ctrl.create(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.processSale).not.toHaveBeenCalled();
+    });
+
+    test('hold recovery requires a request identity', async () => {
+      const res = mockRes();
+      await ctrl.holdSale(mockReq({ body: { ...body, hold_request: true } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.processSale).not.toHaveBeenCalled();
+    });
+
     test('200 success with hold message', async () => {
       const res = mockRes();
       const next = mockNext();

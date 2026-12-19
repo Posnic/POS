@@ -1789,6 +1789,16 @@ const processSale = async (
       }
     }
 
+    if (process === 'Hold' && data.hold_request === true &&
+        (saleProcess !== 'Hold' || data.sales_total !== finalSaleData.sales_total ||
+         data.create_customer_on_save || data.redeem_points || data.coupon_code || data.tip_amount ||
+         data.wallet_check || data.credit_due !== undefined)) {
+      return {
+        status: false, message: 'The cart changed. Review it before holding.',
+        data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+      };
+    }
+
     // Lock the reviewed customer funds before acquiring stock.
     if (id === '' && [true, 'true'].includes(data.wallet_check)) {
       if (extensionStock || process !== 'Add')

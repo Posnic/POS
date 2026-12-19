@@ -1260,6 +1260,17 @@ describe('SalesService', () => {
       expect(kotNotifications).toEqual([]);
     });
 
+    test('a changed hold total stops before reserving stock', async () => {
+      const result = await salesService.processSale(makeSaleData({
+        sales_total: 1, payment_mode: '', hold_request: true, idempotencyKey: 'hold-review',
+      }), '', 'Hold', makeContext());
+      expect(result).toMatchObject({
+        status: false, data: { submission_outcome: 'not_saved', request_id: 'hold-review' },
+      });
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
+
     test.each([true, false])('parked sales do not collect tender or post debt, partial flag %s', async partial => {
       const insertOne = jest.fn();
       BaseModel.getDb.mockResolvedValue({ collection: () => ({ insertOne }) });

@@ -63,3 +63,16 @@ test('pending recovery sits before Billing outlets outside the sale heading',()=
  assert.equal(a.w.document.querySelector('.page-title button'),null);
  a.dom.window.close();
 });
+
+test('parked cart recovery keeps its original route and request identity',()=>{
+ const a=app();
+ const held=a.journal.save({hold_request:true,idempotencyKey:'park-1',items:[],sales_total:40});
+ a.recovery.show();
+ assert.match(a.w.document.querySelector('dialog').textContent,/Hold sale/);
+ a.recovery.retry(held);
+ assert.equal(a.calls[0][0].url,'sales/hold');
+ assert.deepEqual(JSON.parse(a.calls[0][0].data),held.payload);
+ a.recovery.retry(a.entry);
+ assert.equal(a.calls[1][0].url,'sales');
+ a.dom.window.close();
+});
