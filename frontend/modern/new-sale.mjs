@@ -906,7 +906,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
             (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
-        if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
+        if (header.salesExtraDiscount) row(t('lang_modern_order_discount', 'Order discount'), -header.salesExtraDiscount);
         if (quote.draft.redeem_points) row(quote.draft.redeem_points+' points',-quote.draft.loyalty_expected_value);
         if (quote.pricing.coupon) row('Coupon '+quote.pricing.coupon.code,-quote.pricing.coupon.discount);
         for (const charge of quote.draft.charges || []) {
@@ -940,7 +940,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
             return;
         }
         const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
-        let correctCredit=false;
+        let correctCredit=false, declined=false;
         pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
         try {
             const {draft,total,key,wallet,credit,allocation} = quote;
@@ -1029,22 +1029,23 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         } catch (error) {
             // A rejected journal entry cannot be reused. Keep this cart and
             // total visible, with a new request only after a definite refusal.
-            if (registerName && !error.uncertain && error.response?.data?.submission_outcome==='not_saved')
-                quote.key=crypto.randomUUID();
             const refusal=error.response?.data;
-            if (!error.uncertain && quote.credit && !quote.approval && refusal?.submission_outcome==='not_saved' &&
-                Number.isFinite(refusal.maximum_credit_due) && refusal.maximum_credit_due>=0 &&
-                refusal.maximum_credit_due<quote.credit.due) {
+            declined=!error.uncertain && refusal?.submission_outcome==='not_saved' &&
+                refusal.request_id===quote.key;
+            if (declined) {
                 uncertain=false;
                 quote.key=crypto.randomUUID();
+                confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
+            }
+            if (declined && quote.credit && !quote.approval &&
+                Number.isFinite(refusal.maximum_credit_due) && refusal.maximum_credit_due>=0 &&
+                refusal.maximum_credit_due<quote.credit.due) {
                 quote.creditCap=Math.round(refusal.maximum_credit_due*scaleMoney);
                 get('#cash [role=alert]').textContent='';
                 correctCredit=true;
                 return;
             }
-            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
-                uncertain=false;
-                confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
+            if (declined && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 dialog.close();
                 await update();
                 refreshPrices();
@@ -1061,11 +1062,11 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
                 return;
             }
             uncertain ||= !!error.uncertain;
-            if (uncertain) confirm.textContent = 'Retry same sale';
+            if (uncertain) confirm.textContent = t('lang_modern_retry_sale', 'Retry same sale');
             get('#cash [role=alert]').textContent = uncertain
-                ? quote.total===0 ? 'Sale status unknown. Retry the same sale. No payment due.'
-                    : quote.allocation ? 'Payment status unknown. Retry the same sale without collecting payment again.'
-                    : 'Payment status unknown. Retry this sale without taking cash again.'
+                ? quote.total===0 || quote.credit?.paid===0
+                    ? t('lang_modern_no_collection', 'Sale status unknown. Do not collect any payment.')
+                    : t('lang_modern_sale_unknown', 'Sale status unknown. Do not collect payment again. Retry the same sale.')
                 : error.message;
             if(!uncertain)recoverShift(error,get('#cash [role=alert]'),()=>{
                 get('#cash [role=alert]').textContent='Shift resumed. Check the cash received before confirming.';
@@ -1076,11 +1077,21 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
             split.lock(uncertain);
             given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;
             get('#cancel').disabled = uncertain;
+            dialog.toggleAttribute('data-retrying',uncertain);
+            if (uncertain && dialog.open) {
+                // Keep the original tender breakdown in view even for a long basket.
+                const details=get('#cash dl'), body=get('#cash .tender-body');
+                details.scrollTop=details.scrollHeight;
+                body.scrollTop=body.scrollHeight;
+            }
             if (correctCredit) {
                 showTender(!!quote.wallet);
                 received.focus();
                 received.select();
-            } else if (dialog.open) (get('#cash [role=alert] button') || confirm).focus();
+            } else if (dialog.open) {
+                const next=get('#cash [role=alert] button') || (declined ? get('#cancel') : confirm);
+                next.focus();
+            }
         }
     });
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact);

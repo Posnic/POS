@@ -88,7 +88,14 @@ export function checkout(client, session) {
             }
             return result.data;
         } catch (error) {
-            if (!session.journal.reject(entry, error.response)) error.uncertain = true;
+            // A transport failure must leave the same ID pending. Release the
+            // controls only after the journal has persisted a matching refusal.
+            let refused = false;
+            if (!error.uncertain) {
+                try { refused = session.journal.reject(entry, error.response); }
+                catch { /* Storage or scope changed. Keep the original attempt locked. */ }
+            }
+            error.uncertain = !refused;
             throw error;
         }
     }

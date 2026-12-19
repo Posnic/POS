@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 
 function languagePack(mode) {
-    const language=/^--wallet-debt-replica-(?:touch-)?(ta|ar)$/.exec(mode)?.[1];
+    const language=/^--wallet-debt-(?:replica|retry)-(?:touch-)?(ta|ar)$/.exec(mode)?.[1];
     return language && require('../../../languages/'+language+'.json');
 }
 
@@ -233,7 +233,7 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
 }
 
 async function credit({page,db,mode,capture,activate,key,writes}){
-    const unpaid=mode.endsWith('unpaid'), split=mode==='--wallet-debt-touch', retry=mode==='--wallet-debt-retry';
+    const unpaid=mode.endsWith('unpaid'), split=mode==='--wallet-debt-touch', retry=mode.startsWith('--wallet-debt-retry');
     const limit=mode.endsWith('limit');
     const cash=unpaid?0:split?5:mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?12:20, wallet=split?15:0, due=40-cash-wallet;
     if(mode==='--wallet-debt'){
@@ -392,17 +392,37 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await capture('blocked');
         await page.keyboard.type('20');
     }
-    assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹'+due+'.00');
+    const expectedDue=await page.evaluate(value=>new Intl.NumberFormat(document.documentElement.lang,
+        {style:'currency',currency:'INR'}).format(value),due);
+    assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),expectedDue);
+    if(retry && mode.includes('touch'))await page.setViewport({width:320,height:700,hasTouch:true});
     assert.equal(await page.$eval('#cash',el=>el.scrollWidth<=el.clientWidth+1),true);
     await activate('#confirm');
     if(retry){
-        await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+        await page.waitForFunction(label=>document.querySelector('#confirm').textContent===label,{},
+            pack?.lang_modern_retry_sale || 'Retry same sale');
+        await key('Escape');
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await page.$eval('#cash [role=alert]',el=>el.textContent),pack?.lang_modern_sale_unknown ||
+            'Sale status unknown. Do not collect payment again. Retry the same sale.');
+        assert.ok(await page.$eval('#cash',el=>{
+            const box=el.getBoundingClientRect();
+            const body=el.querySelector('.tender-body').getBoundingClientRect();
+            const due=el.querySelector('dd:last-child').getBoundingClientRect();
+            return !el.querySelector('#credit-help').getClientRects().length &&
+                due.top>=body.top && due.bottom<=body.bottom+1 && document.activeElement.id==='confirm' &&
+                el.open && el.scrollWidth<=el.clientWidth+1 && ['[role=alert]','#confirm'].every(selector=>{
+                const item=el.querySelector(selector).getBoundingClientRect();
+                return item.top>=box.top && item.bottom<=box.bottom;
+            });
+        }));
         for(const selector of ['#pay-later','#credit-cash','#use-wallet','#cancel'])
             assert.ok(await page.$eval(selector,el=>el.disabled));
         await capture('retry');
         await activate('#confirm');
     }
-    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Balance due'));
+    await page.waitForFunction(label=>document.querySelector('[role=status]').textContent.includes(label),{},
+        pack?.lang_balance_due_2 || 'Balance due');
     await capture('result');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);

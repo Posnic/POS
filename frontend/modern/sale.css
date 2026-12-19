@@ -229,7 +229,10 @@
 .modern-sale dialog footer .primary { flex: 1; }
 .modern-sale #customer-picker div { display: grid; gap: 8px; max-height: 42dvh; overflow: auto; padding: 6px; }
 .modern-sale #customer-picker label { margin-block: 16px; }
-.modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; }
+.modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; overflow-wrap: anywhere; }
+.modern-sale #cash[data-retrying] .tender-methods { display: none; }
+.modern-sale #cash[data-retrying] dl { grid-column: 1 / -1; }
+.modern-sale #cash[data-retrying] #confirm { overflow-wrap: anywhere; }
 .modern-sale .lines [role=spinbutton] { margin: 0; border-radius: 4px; padding: 4px; }
 .modern-sale .guide-heading, .modern-sale .guide-list > div {
     display: flex;

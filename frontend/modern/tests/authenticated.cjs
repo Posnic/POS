@@ -19,7 +19,7 @@ const lineCase = process.argv.find(flag=>flag.startsWith('--line-'));
 const quantity = process.argv.some(flag=>['--quantity','--quantity-classic','--quantity-touch'].includes(flag));
 const variants = process.argv.some(flag=>['--variant','--variant-classic','--variant-touch'].includes(flag));
 const unitTouch = process.argv.includes('--units-touch');
-const mobileScan = walletCase==='--wallet-debt-replica-touch-ta' || walletCase==='--wallet-debt-replica-touch' || walletCase==='--wallet-debt-balance-touch' || holdCase==='--hold-shift-split-touch' || holdCase==='--hold-shift-change-touch' || holdCase==='--hold-register-disconnect-classic' || holdCase==='--hold-settle-edit-shift-touch' || holdCase==='--hold-clear-touch' || holdCase==='--hold-settle-edit-touch' || holdCase==='--hold-settle-touch' || holdCase==='--hold-touch' || walletCase==='--wallet-debt-touch' || walletCase==='--wallet-touch' || loyaltyCase==='--loyalty-touch' || tipCase==='--tip-touch' || ['--coupon-zero-touch','--coupon-touch','--coupon-buyer-touch'].includes(couponCase) || chargeCase==='--charge-touch' || lineCase==='--line-touch' || customerCase==='--customer-touch' || process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
+const mobileScan = walletCase==='--wallet-debt-retry-touch-ta' || walletCase==='--wallet-debt-replica-touch-ta' || walletCase==='--wallet-debt-replica-touch' || walletCase==='--wallet-debt-balance-touch' || holdCase==='--hold-shift-split-touch' || holdCase==='--hold-shift-change-touch' || holdCase==='--hold-register-disconnect-classic' || holdCase==='--hold-settle-edit-shift-touch' || holdCase==='--hold-clear-touch' || holdCase==='--hold-settle-edit-touch' || holdCase==='--hold-settle-touch' || holdCase==='--hold-touch' || walletCase==='--wallet-debt-touch' || walletCase==='--wallet-touch' || loyaltyCase==='--loyalty-touch' || tipCase==='--tip-touch' || ['--coupon-zero-touch','--coupon-touch','--coupon-buyer-touch'].includes(couponCase) || chargeCase==='--charge-touch' || lineCase==='--line-touch' || customerCase==='--customer-touch' || process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
 const units = unitTouch || process.argv.includes('--units') || process.argv.includes('--units-classic');
 const classicScan = holdCase?.endsWith('-classic') || walletCase?.endsWith('-classic') || loyaltyCase?.endsWith('-classic') || tipCase?.endsWith('-classic') || ['--coupon-zero-charge-classic','--coupon-zero-classic','--coupon-buyer-classic','--coupon-classic','--coupon-stale','--coupon-lost'].includes(couponCase) || chargeCase==='--charge-classic' || lineCase==='--line-classic' || customerCase==='--customer-classic' || process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
 const scan = !!holdCase || !!walletCase || !!loyaltyCase || !!tipCase || !!couponCase || !!chargeCase || !!lineCase || !!customerCase || quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
@@ -32,14 +32,15 @@ const fixed = capped || process.argv.includes('--fixed');
 const noCash = process.argv.includes('--no-cash');
 const repeat = process.argv.includes('--repeat');
 const manageEmail = process.argv.includes('--email-settings');
-const loseReply = ['--wallet-debt-balance-retry','--wallet-debt-balance-reload','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict'].includes(walletCase)?'balance':holdCase==='--hold-register-lost-classic'?'count':holdCase==='--hold-clear-lost'?'clear':['--hold-settle-edit-shift-retry','--hold-settle-edit-retry','--hold-settle-edit-reload','--hold-settle-retry','--hold-settle-reload'].includes(holdCase)?'settle':['--hold-shift-split-retry','--hold-retry','--hold-reload'].includes(holdCase) || walletCase==='--wallet-debt-retry' || walletCase==='--wallet-retry' || loyaltyCase==='--loyalty-retry' || tipCase==='--tip-retry' || ['--coupon-zero-retry','--coupon-retry'].includes(couponCase) || couponCase==='--coupon-lost' || chargeCase==='--charge-lost' || unitTouch || recovery || process.argv.includes('--retry');
+const loseReply = ['--wallet-debt-balance-retry','--wallet-debt-balance-reload','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict'].includes(walletCase)?'balance':holdCase==='--hold-register-lost-classic'?'count':holdCase==='--hold-clear-lost'?'clear':['--hold-settle-edit-shift-retry','--hold-settle-edit-retry','--hold-settle-edit-reload','--hold-settle-retry','--hold-settle-reload'].includes(holdCase)?'settle':['--hold-shift-split-retry','--hold-retry','--hold-reload'].includes(holdCase) || walletCase?.startsWith('--wallet-debt-retry') || walletCase==='--wallet-retry' || loyaltyCase==='--loyalty-retry' || tipCase==='--tip-retry' || ['--coupon-zero-retry','--coupon-retry'].includes(couponCase) || couponCase==='--coupon-lost' || chargeCase==='--charge-lost' || unitTouch || recovery || process.argv.includes('--retry');
 const restricted = chargeCase==='--charge-restricted' || process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
-const keyboard = (approval && !cardApproval) || capped || focusOff || process.argv.includes('--keyboard');
+const cashRefusal=process.argv.includes('--cash-refusal');
+const keyboard = cashRefusal || (approval && !cardApproval) || capped || focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--wallet-debt-replica-touch-ta','--wallet-debt-replica-ta','--wallet-debt-replica-ar','--branch-reference','--wallet-debt-replica','--wallet-debt-replica-touch','--wallet-debt-replica-race','--wallet-debt-replica-full','--wallet-debt-balance','--wallet-debt-balance-save','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict','--wallet-debt-balance-shift','--wallet-debt-balance-reload','--wallet-debt-balance-unpaid','--wallet-debt-balance-retry','--wallet-debt-balance-touch','--wallet-debt-balance-stale','--wallet-debt-collect','--wallet-debt-collect-unpaid','--wallet-debt-collect-stale','--wallet-debt-collect-disabled','--hold-shift-split-card','--hold-shift-split-race','--hold-shift-split','--hold-shift-split-touch','--hold-shift-split-retry','--hold-shift-split-stale','--hold-shift-split-wide','--hold-register-split-classic','--hold-shift-change','--hold-shift-change-touch','--hold-shift-change-wide','--hold-register-change-classic','--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic','--hold-settle-edit-shift-retry','--hold-shift-cash','--hold-shift-transfer','--hold-settle-edit-shift','--hold-settle-edit-shift-resume','--hold-settle-edit-shift-stale','--hold-settle-edit-shift-touch','--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-split','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--wallet-debt-retry-touch-ta','--wallet-debt-retry-ar','--cash-refusal','--wallet-debt-replica-touch-ta','--wallet-debt-replica-ta','--wallet-debt-replica-ar','--branch-reference','--wallet-debt-replica','--wallet-debt-replica-touch','--wallet-debt-replica-race','--wallet-debt-replica-full','--wallet-debt-balance','--wallet-debt-balance-save','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict','--wallet-debt-balance-shift','--wallet-debt-balance-reload','--wallet-debt-balance-unpaid','--wallet-debt-balance-retry','--wallet-debt-balance-touch','--wallet-debt-balance-stale','--wallet-debt-collect','--wallet-debt-collect-unpaid','--wallet-debt-collect-stale','--wallet-debt-collect-disabled','--hold-shift-split-card','--hold-shift-split-race','--hold-shift-split','--hold-shift-split-touch','--hold-shift-split-retry','--hold-shift-split-stale','--hold-shift-split-wide','--hold-register-split-classic','--hold-shift-change','--hold-shift-change-touch','--hold-shift-change-wide','--hold-register-change-classic','--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic','--hold-settle-edit-shift-retry','--hold-shift-cash','--hold-shift-transfer','--hold-settle-edit-shift','--hold-settle-edit-shift-resume','--hold-settle-edit-shift-stale','--hold-settle-edit-shift-touch','--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-split','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -68,8 +69,18 @@ async function run() {
         let failCharge = chargeCase==='--charge-fixed';
         let failPrice = retryPrice;
         let failPage = variants && !classicScan && !mobileScan;
+        const cashAttempts=[];
         page.on('request', request => {
             const url = new URL(request.url());
+            if(cashRefusal && url.pathname==='/sales' && request.method()==='POST'){
+                const payload=JSON.parse(request.postData());
+                cashAttempts.push(payload);
+                // An unrelated refusal must never release an unconfirmed sale.
+                if(cashAttempts.length<=2) return request.respond({status:422,contentType:'application/json',
+                    body:JSON.stringify({type:'error',message:'Sale declined. Review the cart.',
+                        data:{submission_outcome:'not_saved',
+                            request_id:cashAttempts.length===1?'different-request':payload.idempotencyKey}})});
+            }
             if(holdCase==='--hold-shift-split-race' && url.pathname==='/sales' && request.method()==='POST')
                 return db.collection('payment_method').updateOne({payment_field:'Card'},{$set:{enabled:false}})
                     .then(()=>request.continue());
@@ -356,7 +367,7 @@ async function run() {
             return;
         }
         await page.waitForFunction(() => window.jQuery.active === 0);
-        const language = /^--wallet-debt-replica-(?:touch-)?(ta|ar)$/.exec(walletCase)?.[1];
+        const language = /^--wallet-debt-(?:replica|retry)-(?:touch-)?(ta|ar)$/.exec(walletCase)?.[1];
         if (language) {
             if (mobileScan) assert.ok(await page.evaluate(()=>window.__mobileSafeMode),
                 'Touch checkout uses the default scan target without desktop focus storage');
@@ -675,6 +686,29 @@ async function run() {
             await capture('pending');
             fixture.resume();
         }
+        if(cashRefusal){
+            await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+            assert.ok(await page.$eval('#cancel',el=>el.disabled));
+            await key('Escape');
+            assert.ok(await page.$eval('#cash',el=>el.open));
+            await capture('unknown');
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#cash [role=alert]').textContent.includes('Sale declined') ||
+                document.querySelector('[role=status]').textContent.includes('Sale declined'),{timeout:5000});
+            assert.deepEqual(cashAttempts[1],cashAttempts[0]);
+            assert.ok(cashAttempts[0].idempotencyKey);
+            assert.equal(await db.collection('sales').countDocuments(),0);
+            assert.equal(await db.collection('stocklogs').countDocuments(),0);
+            await capture('declined');
+            assert.ok(await page.$eval('#cancel',el=>!el.disabled));
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'cancel');
+            await key('Enter');
+            await page.waitForSelector('#cash:not([open])');
+            assert.equal(cashAttempts.length,2);
+            await review();
+            await tabTo('#confirm');
+            await key('Enter');
+        }
         if (loseReply) {
             await page.waitForFunction(() => document.querySelector('#confirm').textContent === 'Retry same sale');
             assert.equal(await db.collection('sales').countDocuments(),1);
@@ -703,7 +737,12 @@ async function run() {
             }
             await page.click('#classic');
         }
-        assert.equal(writes,loseReply ? 2 : 1);
+        assert.equal(writes,cashRefusal ? 3 : loseReply ? 2 : 1);
+        if(cashRefusal){
+            assert.ok(cashAttempts[2].idempotencyKey);
+            assert.notEqual(cashAttempts[2].idempotencyKey,cashAttempts[0].idempotencyKey);
+            console.log('PASS mismatched refusal locked, exact repeat, matched refusal released, fresh review and new ID');
+        }
         await page.waitForSelector('#sales_new_item_name',{visible:true});
         if (profile) {
             const keys = await page.evaluate(()=>PosnicPro.tillBindings());
