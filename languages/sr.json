@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Koristite širinu za štampanje koju prikazuje upravljački program štampača.",
   "lang_use_this_printer_even_if_the_system_defaul": "Koristite ovaj štampač čak i ako se sistem podrazumevano promeni",
   "lang_what_to_print": "Šta štampati",
-  "lang_view_shortcut_keys": "Прикажи пречице на тастатури"
+  "lang_view_shortcut_keys": "Прикажи пречице на тастатури",
+  "lang_birthday_whatsapp_greetings": "Rođendanske č WhatsApp estitke",
+  "lang_could_not_save_check_your_permissions_and": "Nisam mogao da sačuvam. Proverite dozvole i pokušajte ponovo.",
+  "lang_no_birthday_attempts_yet": "Još nema pokušaja rođendana.",
+  "lang_parcel_charge": "Naknada za paket",
+  "lang_recent_birthday_attempts": "Nedavni pokušaji rođendana",
+  "lang_save_birthday_settings": "Sačuvajte postavke rođendana",
+  "lang_send_after": "Pošalji posle",
+  "lang_takeaway_parcel_charge_per_unit": "Naknada paketa za poneti po jedinici"
 }

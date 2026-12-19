@@ -5652,5 +5652,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "ใช้ความกว้างที่พิมพ์ได้ที่แสดงโดยไดรเวอร์เครื่องพิมพ์ของคุณ",
   "lang_use_this_printer_even_if_the_system_defaul": "ใช้เครื่องพิมพ์นี้แม้ว่าค่าเริ่มต้นของระบบจะเปลี่ยนไป",
   "lang_what_to_print": "สิ่งที่จะพิมพ์",
-  "lang_view_shortcut_keys": "ดูแป้นพิมพ์ลัด"
+  "lang_view_shortcut_keys": "ดูแป้นพิมพ์ลัด",
+  "lang_birthday_whatsapp_greetings": "ทักทายวัน WhatsApp เกิด",
+  "lang_could_not_save_check_your_permissions_and": "ไม่สามารถบันทึกได้ตรวจสอบสิทธิ์ของคุณและลองอีกครั้ง",
+  "lang_no_birthday_attempts_yet": "ยังไม่มีความพยายามวันเกิด",
+  "lang_parcel_charge": "ค่าพัสดุ",
+  "lang_recent_birthday_attempts": "ความพยายามวันเกิดล่าสุด",
+  "lang_save_birthday_settings": "บันทึกการตั้งค่าวันเกิด",
+  "lang_send_after": "ส่งหลังจาก",
+  "lang_takeaway_parcel_charge_per_unit": "ค่าพัสดุแบบนำกลับต่อหน่วย"
 }

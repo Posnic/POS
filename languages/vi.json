@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Sử dụng chiều rộng có thể in được hiển thị bởi trình điều khiển máy in của bạn.",
   "lang_use_this_printer_even_if_the_system_defaul": "Sử dụng máy in này ngay cả khi hệ thống mặc định thay đổi",
   "lang_what_to_print": "Những gì để in",
-  "lang_view_shortcut_keys": "Xem phím tắt"
+  "lang_view_shortcut_keys": "Xem phím tắt",
+  "lang_birthday_whatsapp_greetings": "Lời WhatsApp chúc mừng sinh nhật",
+  "lang_could_not_save_check_your_permissions_and": "Không thể lưu. Kiểm tra quyền của bạn và thử lại.",
+  "lang_no_birthday_attempts_yet": "Chưa có nỗ lực sinh nhật.",
+  "lang_parcel_charge": "Phí bưu kiện",
+  "lang_recent_birthday_attempts": "Những nỗ lực sinh nhật gần đây",
+  "lang_save_birthday_settings": "Lưu cài đặt sinh nhật",
+  "lang_send_after": "Gửi sau",
+  "lang_takeaway_parcel_charge_per_unit": "Phí bưu kiện mang đi mỗi đơn vị"
 }

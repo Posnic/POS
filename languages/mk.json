@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Користете ја ширината за печатење прикажана од возачот на вашиот печатач.",
   "lang_use_this_printer_even_if_the_system_defaul": "Користете го овој печатач дури и ако системот стандардно се менува",
   "lang_what_to_print": "Што да се печати",
-  "lang_view_shortcut_keys": "Прикажи кратенки на тастатурата"
+  "lang_view_shortcut_keys": "Прикажи кратенки на тастатурата",
+  "lang_birthday_whatsapp_greetings": "Роденденски WhatsApp честитки",
+  "lang_could_not_save_check_your_permissions_and": "Не можев да спаси. Проверете ги вашите дозволи и обидете се повторно.",
+  "lang_no_birthday_attempts_yet": "Сè уште нема обиди за роденден.",
+  "lang_parcel_charge": "Надоместок за пратки",
+  "lang_recent_birthday_attempts": "Последни обиди за роденден",
+  "lang_save_birthday_settings": "Зачувајте поставки за роденден",
+  "lang_send_after": "Испрати после",
+  "lang_takeaway_parcel_charge_per_unit": "Надоместок за пратка за понесување по единица"
 }

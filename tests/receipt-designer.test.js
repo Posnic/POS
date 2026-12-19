@@ -1757,3 +1757,14 @@ test('one print save keeps paper edits local and only submits changed shop optio
     await click('[data-print-save]');
     assert.deepEqual(sent,[{printall:'true',bill_print_copies:'1'}]);
 });
+
+test('saved bill-level discount prints as Discount in thermal and sheet layouts', () => {
+    const { dom, engine, sale, $ } = setup();
+    for (const format of ['80','a4']) {
+        const text = $('<div>').html(engine.render({...sale, discount:0, sale_extra_discount:1314, round_off:0}, format, false)).text();
+        assert.match(text, /Discount/);
+        assert.match(text, /1,?314/);
+        assert.doesNotMatch(text, /Extra discount|Adjustments|Round Off/i);
+    }
+    dom.window.close();
+});

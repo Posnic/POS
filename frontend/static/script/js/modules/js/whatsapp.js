@@ -31,6 +31,7 @@ PosnicPro.whatsapp = {
      * Initialize WhatsApp connection
      */
     connect: function() {
+        if (this.connectPending) return;
         const deviceId = this.resolveDeviceId();
         $('#whatsapp_device_id').val(deviceId);
         $('#messaging_wa_device').val(deviceId);
@@ -45,37 +46,49 @@ PosnicPro.whatsapp = {
         // Show loading state
         $('#whatsapp_connect_btn').prop('disabled', true).html('<i class="feather icon-loader"></i> Connecting...');
         
-        // Offline desktop sessions can have a selected server branch without a
-        // browser-stored selection. The API resolves and authorizes that branch.
-        const branchId = PosnicPro.local.get('branch_id_set');
+        this.connectPending = true;
+        const initialize = () => {
+            this.connectPending = false;
+            // Offline desktop sessions can have a selected server branch without a
+            // browser-stored selection. The API resolves and authorizes that branch.
+            const branchId = PosnicPro.local.get('branch_id_set');
 
-        // Poll while initialization is pending; WhatsApp may wait for phone authentication.
-        this.startStatusPolling();
+            // Poll while initialization is pending; WhatsApp may wait for phone authentication.
+            this.startStatusPolling();
 
-        // Initialize connection
-        const params = {
-            url: 'whatsapp/initialize',
-            data: { device_id: deviceId, ...(branchId ? { branch_id: branchId } : {}) }
-        };
+            // Initialize connection
+            const params = {
+                url: 'whatsapp/initialize',
+                data: { device_id: deviceId, ...(branchId ? { branch_id: branchId } : {}) }
+            };
 
-        PosnicPro.post(params, (response) => {
-            if (response.type === 'success') {
-                // Status owns the display; initialization may finish after ready.
-                // Never restore a QR spinner over an already connected session.
+            PosnicPro.post(params, (response) => {
+                if (response.type === 'success') {
+                    // Status owns the display; initialization may finish after ready.
+                    // Never restore a QR spinner over an already connected session.
                 
-                // Start polling for QR code
+                    // Start polling for QR code
+                    this.checkStatus(true);
+                
+                    PosnicPro.alert('success', PosnicPro.i18n.t('lang_connecting_to_whatsapp', 'Connecting to WhatsApp...'));
+                } else {
+                    $('#whatsapp_connect_btn').prop('disabled', false).html('<i class="feather icon-link"></i> Connect WhatsApp');
+                    PosnicPro.alert('error', response.message || 'Failed to initialize connection');
+                }
+            }, () => {
+                this.showConnectButton();
                 this.checkStatus(true);
-                
-                PosnicPro.alert('success', PosnicPro.i18n.t('lang_connecting_to_whatsapp', 'Connecting to WhatsApp...'));
-            } else {
-                $('#whatsapp_connect_btn').prop('disabled', false).html('<i class="feather icon-link"></i> Connect WhatsApp');
-                PosnicPro.alert('error', response.message || 'Failed to initialize connection');
-            }
-        }, () => {
-            this.showConnectButton();
-            this.checkStatus(true);
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_confirm_the_connection_refresh_t', 'Could not confirm the connection. Refresh the status before trying again.'));
-        });
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_confirm_the_connection_refresh_t', 'Could not confirm the connection. Refresh the status before trying again.'));
+            });
+        };
+        if (PosnicPro.messaging && PosnicPro.messaging.enableForPhoneConnection) {
+            PosnicPro.messaging.enableForPhoneConnection(deviceId, initialize, () => {
+                this.connectPending = false;
+                this.showConnectButton();
+            });
+        } else {
+            initialize();
+        }
     },
 
     /**

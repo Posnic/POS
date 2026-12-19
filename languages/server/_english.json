@@ -247,6 +247,9 @@
   "Bill correction saved.": [
     "src/services/paid-bill-edit.js"
   ],
+  "Birthday sending permission required": [
+    "src/services/customer-messaging-options.js"
+  ],
   "Branch Data Exported": [
     "src/models/branch.model.js"
   ],
@@ -327,7 +330,8 @@
     "src/models/branch.model.js",
     "src/models/sale.model.js",
     "src/models/setting.model.js",
-    "src/repositories/sale.repository.js"
+    "src/repositories/sale.repository.js",
+    "src/services/customer-messaging-options.js"
   ],
   "Branch not found for the given branch/store ID.": [
     "src/repositories/sale.repository.js"
@@ -823,6 +827,9 @@
   "Enter a valid email address": [
     "app.js"
   ],
+  "Enter a valid non-negative parcel charge.": [
+    "src/repositories/item.repository.js"
+  ],
   "Enter a valid non-negative purchase rate.": [
     "src/models/receiving.model.js"
   ],
@@ -1022,6 +1029,9 @@
     "src/routes/items.routes.js",
     "src/routes/receivings.routes.js",
     "src/routes/sales.routes.js"
+  ],
+  "Happy birthday, {name}! Best wishes from our team.": [
+    "src/services/customer-messaging-options.js"
   ],
   "Help is not enabled for your role.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2130,6 +2140,9 @@
   ],
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
+  ],
+  "Settings permission required": [
+    "src/services/customer-messaging-options.js"
   ],
   "Share recorded": [
     "src/repositories/invoice.repository.js",

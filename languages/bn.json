@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "আপনার প্রিন্টার ড্রাইভার দ্বারা প্রদর্শিত মুদ্রণযোগ্য প্রস্থ ব্যবহার করুন।",
   "lang_use_this_printer_even_if_the_system_defaul": "সিস্টেম ডিফল্ট পরিবর্তন হলেও এই প্রিন্টারটি ব্যবহার করুন",
   "lang_what_to_print": "কি মুদ্রণ করবেন",
-  "lang_view_shortcut_keys": "কীবোর্ড শর্টকাট দেখুন"
+  "lang_view_shortcut_keys": "কীবোর্ড শর্টকাট দেখুন",
+  "lang_birthday_whatsapp_greetings": "জন্মের শুভে WhatsApp চ্ছা",
+  "lang_could_not_save_check_your_permissions_and": "সংরক্ষণ করা যায়নি। আপনার অনুমতিগুলি পরীক্ষা করুন এবং আবার চেষ্টা করুন।",
+  "lang_no_birthday_attempts_yet": "এখনো জন্মদিনের কোনো চেষ্টা",
+  "lang_parcel_charge": "পার্সেল চার্জ",
+  "lang_recent_birthday_attempts": "সাম্প্রতিক জন্মদিনের",
+  "lang_save_birthday_settings": "জন্মদিন সেটিং সংরক্ষণ",
+  "lang_send_after": "পরে পাঠান",
+  "lang_takeaway_parcel_charge_per_unit": "ইউনিট প্রতি টেকআউট পার্সেল"
 }

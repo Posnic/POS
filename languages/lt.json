@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Naudokite spausdintuvo tvarkyklės rodomą spausdinimo plotį.",
   "lang_use_this_printer_even_if_the_system_defaul": "Naudokite šį spausdintuvą, net jei pasikeičia sistemos numatytasis nustatymas",
   "lang_what_to_print": "Ką spausdinti",
-  "lang_view_shortcut_keys": "Rodyti sparčiuosius klavišus"
+  "lang_view_shortcut_keys": "Rodyti sparčiuosius klavišus",
+  "lang_birthday_whatsapp_greetings": "Gimtadienio WhatsApp sveikinimai",
+  "lang_could_not_save_check_your_permissions_and": "Nepavyko išgelbėti. Patikrinkite savo teises ir bandykite dar kartą.",
+  "lang_no_birthday_attempts_yet": "Kol kas nėra bandymų gimtadieniui.",
+  "lang_parcel_charge": "Siuntų mokestis",
+  "lang_recent_birthday_attempts": "Naujausi gimtadienio bandymai",
+  "lang_save_birthday_settings": "Išsaugoti gimtadienio nustatymus",
+  "lang_send_after": "Siųsti po",
+  "lang_takeaway_parcel_charge_per_unit": "Išsineštos siuntos mokestis už vienetą"
 }

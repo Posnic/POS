@@ -5652,5 +5652,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "استخدم العرض القابل للطباعة الذي يظهره برنامج تشغيل الطابعة.",
   "lang_use_this_printer_even_if_the_system_defaul": "استخدم هذه الطابعة حتى في حالة تغيير الإعداد الافتراضي للنظام",
   "lang_what_to_print": "ما يجب طباعته",
-  "lang_view_shortcut_keys": "عرض اختصارات لوحة المفاتيح"
+  "lang_view_shortcut_keys": "عرض اختصارات لوحة المفاتيح",
+  "lang_birthday_whatsapp_greetings": "WhatsAppتحيات عيد ميلاد",
+  "lang_could_not_save_check_your_permissions_and": "تعذّر الحفظ. تحقق من الأذونات الخاصة بك وحاول مرة أخرى.",
+  "lang_no_birthday_attempts_yet": "لا توجد محاولات عيد ميلاد حتى الآن.",
+  "lang_parcel_charge": "رسوم الطرود",
+  "lang_recent_birthday_attempts": "محاولات عيد ميلاد حديثة",
+  "lang_save_birthday_settings": "حفظ إعدادات عيد الميلاد",
+  "lang_send_after": "أرسل بعد",
+  "lang_takeaway_parcel_charge_per_unit": "رسوم طرد الوجبات الجاهزة لكل وحدة"
 }

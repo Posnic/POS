@@ -5574,5 +5574,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "프린터 드라이버에 표시된 인쇄 가능한 너비를 사용하십시오.",
   "lang_use_this_printer_even_if_the_system_defaul": "시스템 기본값이 변경되더라도 이 프린터를 사용하십시오.",
   "lang_what_to_print": "인쇄할 내용",
-  "lang_view_shortcut_keys": "단축키 보기"
+  "lang_view_shortcut_keys": "단축키 보기",
+  "lang_birthday_whatsapp_greetings": "생일 WhatsApp 인사말",
+  "lang_could_not_save_check_your_permissions_and": "저장할 수 없습니다.권한을 확인하고 다시 시도하세요.",
+  "lang_no_birthday_attempts_yet": "아직 생일에 도전하지 않았어요.",
+  "lang_parcel_charge": "소포 요금",
+  "lang_recent_birthday_attempts": "최근 생일에 도전한 횟수",
+  "lang_save_birthday_settings": "생일 설정 저장",
+  "lang_send_after": "이후 전송",
+  "lang_takeaway_parcel_charge_per_unit": "단위당 테이크아웃 소포 요금"
 }

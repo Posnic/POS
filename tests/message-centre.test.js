@@ -609,3 +609,19 @@ test("bulk SMS staff cannot select WhatsApp or read campaign history", () => {
   assert.ok(!requests.some((r) => r.url === "campaigns"));
   dom.window.close();
 });
+
+
+test("birthday settings and quick sale fields save separately without enabling messages on load", () => {
+ const {dom,w,$,requests,writes}=setup();
+ try {
+  w.PosnicPro.messageCentre.mount();w.PosnicPro.messageCentre.show('automatic');
+  const request=requests.find(r=>r.url==='messaging/customer-options');assert.ok(request);
+  request.cb({type:'success',data:{sale_customer_fields:['phone','date_of_birth'],timezone:'Asia/Calcutta',birthday:{enabled:false,time:'09:00',message:'Happy birthday, {name}!'}}});
+  assert.equal($('#birthday_enabled').prop('checked'),false);assert.equal(writes.length,0);
+  assert.equal($('#sale_customer_field_choices').length,0);
+  $('#birthday_enabled').prop('checked',true);w.PosnicPro.messageCentre.saveCustomerOptions();
+  assert.deepEqual(JSON.parse(writes[0].payload.data),{birthday:{enabled:true,time:'09:00',message:'Happy birthday, {name}!'}});
+  writes[0].failure();assert.equal($('#save_birthday_options').prop('disabled'),false);assert.match($('#birthday_save_status').text(),/Could not save/);
+  w.PosnicPro.messageCentre.show('connection');w.PosnicPro.messageCentre.show('automatic');assert.equal($('#birthday_enabled').prop('checked'),true);
+ } finally {dom.window.close();}
+});

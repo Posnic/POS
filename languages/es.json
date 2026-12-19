@@ -5648,5 +5648,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Utilice el ancho imprimible que muestra el controlador de la impresora.",
   "lang_use_this_printer_even_if_the_system_defaul": "Utilice esta impresora aunque cambie el valor predeterminado del sistema",
   "lang_what_to_print": "¿Qué imprimir",
-  "lang_view_shortcut_keys": "Ver atajos de teclado"
+  "lang_view_shortcut_keys": "Ver atajos de teclado",
+  "lang_birthday_whatsapp_greetings": "WhatsAppSaludos de cumpleaños",
+  "lang_could_not_save_check_your_permissions_and": "No se pudo guardar. Comprueba tus permisos e inténtalo de nuevo.",
+  "lang_no_birthday_attempts_yet": "Aún no hay intentos de cumplir años.",
+  "lang_parcel_charge": "Cargo por paquete",
+  "lang_recent_birthday_attempts": "Intentos recientes de cumpleaños",
+  "lang_save_birthday_settings": "Guarda la configuración de cumpleaños",
+  "lang_send_after": "Enviar después",
+  "lang_takeaway_parcel_charge_per_unit": "Cargo por paquete para llevar por unidad"
 }

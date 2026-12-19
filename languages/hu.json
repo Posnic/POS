@@ -5571,5 +5571,13 @@
   "lang_use_the_printable_width_shown_by_your_prin": "Használja a nyomtatóillesztő által megjelenített nyomtatható szélességet.",
   "lang_use_this_printer_even_if_the_system_defaul": "Használja ezt a nyomtatót akkor is, ha a rendszer alapértelmezett változata megváltozik",
   "lang_what_to_print": "Mit kell nyomtatni",
-  "lang_view_shortcut_keys": "Billentyűparancsok megtekintése"
+  "lang_view_shortcut_keys": "Billentyűparancsok megtekintése",
+  "lang_birthday_whatsapp_greetings": "Születésnapi WhatsApp köszöntés",
+  "lang_could_not_save_check_your_permissions_and": "Nem sikerült megmenteni. Ellenőrizze az engedélyeket, és próbálja újra.",
+  "lang_no_birthday_attempts_yet": "Még nincs születésnapi kísérlet.",
+  "lang_parcel_charge": "Csomagdíj",
+  "lang_recent_birthday_attempts": "Legutóbbi születésnapi kísérletek",
+  "lang_save_birthday_settings": "Születésnapi beállítások mentése",
+  "lang_send_after": "Küldje utána",
+  "lang_takeaway_parcel_charge_per_unit": "Elvitelre szállítható csomagdíj egységenként"
 }
