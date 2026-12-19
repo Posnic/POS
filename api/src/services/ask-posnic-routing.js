@@ -86,13 +86,14 @@ function cashbackRequest(text) {
 function purchaseRefundScope(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
   if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
+  if (/^(?:faça|prepare|efetue|processe) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:de todos os (?:itens|produtos) (?:(?:adquiridos|comprados) )?(?:na|da)|da) (?:última|mais recente) compra$/u.test(text)) return 'pt';
   if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:indicados|incluidos|registrados) )?(?:en el|del)|del) último (?:recibo|comprobante|ticket) de compra$/u.test(text)) return 'es';
   if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
 }
 function returnParty(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!]+$/u,'');
-  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|vente client|client|venta al cliente)$/.test(text)) return 'sale';
-  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|achat fournisseur|fournisseur|compra al proveedor)$/.test(text)) return 'supplier';
+  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|vente client|client|venta al cliente|venda ao cliente)$/.test(text)) return 'sale';
+  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|achat fournisseur|fournisseur|compra al proveedor|compra do fornecedor)$/.test(text)) return 'supplier';
 }
 function ambiguousPurchaseRefund(text) {
   return /\b(?:latest|last|previous|most recent) purchase\b/i.test(text) &&
@@ -729,9 +730,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
   if (purchaseScope || (kind === 'action' && ambiguousPurchaseRefund(question))) {
     const french=purchaseScope==='fr';
     const spanish=purchaseScope==='es';
+    const portuguese=purchaseScope==='pt';
     return {
       mode:'clarification',
-      answer:spanish
+      answer:portuguese
+        ? 'Deseja reembolsar a última venda ao cliente ou devolver os itens ao fornecedor? Nada foi alterado.'
+        : spanish
         ? '¿Quieres reembolsar la última venta a un cliente o devolver los artículos al proveedor? No se ha hecho ningún cambio.'
         : french
         ? 'Voulez-vous rembourser la dernière vente à un client ou retourner les articles au fournisseur ? Rien n’a été modifié.'
@@ -739,6 +743,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       ...(purchaseScope ? {pending_full_return:true} : {}),
       suggestions:!purchaseScope ? [] : !context.rememberReturn
         ? ['Prepare a full refund for the latest sale','Return all items from the latest purchase']
+        : portuguese ? ['Venda ao cliente','Compra do fornecedor']
         : spanish ? ['Venta al cliente','Compra al proveedor']
         : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],
     };
@@ -754,6 +759,17 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return {mode:'clarification',answer:'Changing product availability needs item read and write access and a mode that allows changes. Nothing changed.',suggestions:[]};
   const composite=require('./ai-assist-business-health').composite(question);
   const available = availableReports({...context,businessHealthAllowed:composite && context.businessHealthAllowed});
+  // A resale value is a price, not a reorder threshold or a purchase cost.
+  // Do not let the planner choose either report for this ambiguous comparison.
+  if (kind !== 'action' && /(?:\b(?:under|below|less than) (?:their |its |the )?(?:resale|retail) value\b|(?:unterhalb|unter) (?:ihres |dem |dem jeweiligen )?wiederverkaufswert(?:es|s)?\b)/iu.test(question)) {
+    const german=/wiederverkaufswert/i.test(question);
+    const suggestions=[];
+    if (Object.hasOwn(available,'lowStock')) suggestions.push('Show low stock items');
+    if (Object.hasOwn(available,'belowPurchaseCost')) suggestions.push('Show products priced below purchase cost');
+    return {mode:'clarification',answer:german
+      ? 'Der Wiederverkaufswert ist ein Preis. Mit welchem Wert möchten Sie ihn vergleichen?'
+      : 'Resale value is a price. What should I compare it with?',suggestions};
+  }
   // Match complete trading-day requests before narrowing to the drawer or after-hours reports.
   const windowRequest=kind==='report' && context.reportAllowed===true && require('./ai-assist-report-language').tradingWindow(question);
   if (windowRequest && Object.hasOwn(available,windowRequest.key)) {

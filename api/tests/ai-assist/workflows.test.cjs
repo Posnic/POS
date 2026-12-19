@@ -8634,6 +8634,9 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
   const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   for (const [intent,questions] of [
     ['recent_sales',['Display the information from the most recent transaction.',
+      'Show the details of the last sales invoice',
+      'आखिरी सेल का बिल दिखाओ, सारी डिटेल्स के साथ',
+      'கடைசியா நடந்த விற்பனை ரசீத் அதோட விவரம் காட்டுங்க',
       'Pull up the very last bill that was rung up, show me the details on it',
       'Bring up the newest invoice we rang up with the details on screen',
       'Apresente o recibo mais atual com as informações detalhadas',
@@ -8660,6 +8663,9 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
     ['sale_editor',['Mach den letzten Bon zum Ändern auf.',
+      'Bitte öffne den aktuellsten Verkaufsbeleg, ich muss einen Fehler berichtigen',
+      'Con su permiso, ¿podría abrir el último comprobante para subsanar un error?',
+      'கடைசியா பதிவான ரசீத்தை திருத்த முடியும்படி திறந்து வைக்கவும்',
       'Öffnen Sie mir bitte den neuesten Bon, ich muss den Fehler korrigieren',
       'Por favor, le pido que abra el último recibo con el fin de subsanar un error',
       'Ouvrez le dernier ticket de caisse pour rectifier une erreur',
@@ -8695,6 +8701,8 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Prepare el reembolso íntegro de todos los productos de la última transacción registrada',
     'Pichle sale ke sab saamaan ka full refund kar do',
     'पिछली बिक्री के पूरे बिल के लिए रिफंड तैयार करें',
+    'आखिरी रसीद पर लगे सभी सामान का पूरा रीफंड तैयार करें',
+    'கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணுங்க',
     'नवीनतम बिल के सारे उत्पादों के लिए पूरा रिफंड तैयार करें अभी',
     'முந்தைய சேல்ஸ் பில்லில் உள்ள எல்லா பொருட்களுக்கும் முழு ரீஃபண்ட் தயார் செய்து வைங்க',
     'முந்தைய பில்லுக்கு முழுமையாக ரீஃபண்ட் செய்ய தயார் பண்ணுங்க',
@@ -28732,6 +28740,7 @@ test('purchase refund clarification remembers the party only on the next turn an
   await receipts.insertOne(purchase);
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
   const cases=[
+    ['Efetue a devolução integral de todos os itens adquiridos na mais recente compra',['Venda ao cliente','Compra do fornecedor']],
     ['Prepare el reembolso completo de todos los artículos incluidos en el último comprobante de compra',['Venta al cliente','Compra al proveedor']],
     ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
     ['Préparez le remboursement intégral de tous les produits du dernier achat',['Vente client','Achat fournisseur']],
@@ -49317,6 +49326,7 @@ test('trading hours preserve day and metric until the operator confirms calendar
     "Quels produits en stock de Paris n'ont eu aucune vente depuis l'ouverture hier ?"])
     assert.equal(tradingWindow(q),undefined,q);
   for(const [question,period,intent,copy] of [
+    ['What was the total sales amount yesterday using all payment methods, from open to close?', 'yesterday','recorded_total',/trading hours/],
     ['Show total revenue yesterday across all tenders from opening to closing','yesterday','recorded_total',/trading hours/],
     ["What's the total sales for today, all payment types included, from when we opened this morning until now?",'today','recorded_total',/trading hours/],
     ["Quels produits en stock n'ont eu aucune vente depuis l’ouverture aujourd'hui ?",'today','no_sale_items',/journée entière/],
@@ -49344,6 +49354,11 @@ test('gross profit basis survives a trailing request for the margin',async()=>{
 test('report measures distinguish units, money, costs and tender scope',async()=>{
   const language=require('../../src/services/ai-assist-report-language');
   for(const [question,intent] of [
+    ['Wie hoch war der Gesamtumsatz gestern bei allen Zahlungsarten?','recorded_total'],
+    ['நேத்து கடையில் எல்லா பேமெண்ட் முறையிலும் வந்த மொத்த சேல்ஸ் தொகை எவ்வளவு?','recorded_total'],
+    ['whats the total sales so far today across all payment methods combined','recorded_total'],
+    ['Qual é a média do valor por cupom hoje, incluindo todos os clientes que passaram aqui?','receipt_average'],
+    ['आज अब तक जीरो यूनिट बिके वाले स्टॉक में मौजूद प्रोडक्ट्स कौन से हैं?','no_sale_items'],
     ["What is today's total sales amount across all payment methods?",'recorded_total'],
     ["Show yesterday's combined revenue including all tenders",'recorded_total'],
     ['Which product recorded the highest number of units sold yesterday?','top_items'],
@@ -49354,8 +49369,12 @@ test('report measures distinguish units, money, costs and tender scope',async()=
   ]){
     const data=await ask(question);
     assert.equal(data.intent,intent,question+' '+data.answer);
-    if(intent!=='low_stock')assert.equal(data.period,question.includes('yesterday')?'yesterday':'today');
+    if(intent!=='low_stock')assert.equal(data.period,/yesterday|gestern|நேத்து/.test(question)?'yesterday':'today');
   }
+  const resale=await ask('Welche Artikel befinden sich derzeit unterhalb ihres Wiederverkaufswertes?');
+  assert.equal(resale.intent,'clarification',resale.answer);
+  assert.match(resale.answer,/Wiederverkaufswert/);
+  assert.equal(resale.metrics,undefined);
   assert.equal(language.combinedSales("Today's total sales yesterday across all tenders"),false);
   assert.equal(language.unitsLeader('Which item had the highest unit sales by cashier?'),false);
   assert.equal(language.unitsLeader('Which item had the highest revenue today?'),false);

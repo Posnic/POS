@@ -51,7 +51,7 @@ const customerMean = [
 // denominator. Never remove a name, payment restriction or date here.
 const allBuyers = [
   /,? वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर$/u,
-  /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que passaram(?: no caixa| na loja)?)?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
+  /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que passaram(?: no caixa| na loja| aqui)?)?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
   /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|customers who (?:just )?walked in)$/u,
 ];
 function averageIntent(question) {
@@ -99,7 +99,7 @@ function recordedRegisterTotal(question) {
 // measure before offering a full-day alternative, never discard other filters.
 function tradingWindow(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
-  const hours=/,? (?:from (?:opening|when we opened)(?: this morning)? (?:until|to) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
+  const hours=/,? (?:from (?:open(?:ing)?|when we opened)(?: this morning)? (?:until|to|till) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
   if (hours) {
     const subject=text.slice(0,hours.index);
     const dates=subject.match(/\b(?:today|yesterday)\b/g);
@@ -121,6 +121,8 @@ function combinedSales(question) {
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों) को मिलाकर।?$/u.test(text)) return true;
   if (recordedRegisterTotal(text)) return true;
   // Colloquial Tamil can put the inclusive tender scope after the question.
+  if (/^(?:wie hoch (?:ist|war) (?:der |unser )?|zeige (?:mir )?den )?(?:gesamtumsatz|gesamten umsatz|gesamte umsatz) (?:heute|gestern) (?:bei|mit|über) (?:allen|alle) (?:zahlungsarten|zahlungsmethoden|zahlungsweisen)(?: hinweg)?$/.test(text)) return true;
+  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) (?:கடையில் )?(?:அனைத்து|எல்லா) (?:பேமெண்ட்|கட்டண) (?:முறையிலும்|முறைகளிலும்) (?:வந்த |பதிவான )?மொத்த (?:சேல்ஸ்|விற்பனை)(?: தொகை)? (?:எவ்வளவு|என்ன|காட்டு)$/u.test(text)) return true;
   const tamilScope=/,? (?:எல்லா|அனைத்து) (?:பேமெண்ட்|கட்டண|பணம் செலுத்தும்) (?:முறையிலும்|முறைகளிலும்|முறைகளையும் சேர்த்து)$/u.exec(text);
   if (tamilScope) {
     const measure=text.slice(0,tamilScope.index);
@@ -148,11 +150,11 @@ function combinedSales(question) {
     const subject=text.slice(0,pagamentos.index);
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
   }
-  const scope=/,? (?:(?:from|for|across|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
+  const scope=/,? (?:(?:from|for|using|across|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
-  const subject=text.slice(0,scope.index);
+  const subject=text.slice(0,scope.index).replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'');
   return /^how much (?:did )?we (?:sell|take in|ring up)(?: in total)?$/.test(measure) ||
@@ -172,6 +174,8 @@ function inventoryIntent(question) {
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:didn['’]?t sell(?: any| at all)?|did not sell(?: any)?|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
+  // Zero units sold describes movement. The products are still in stock.
+  if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு) (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்)(?: லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
