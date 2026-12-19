@@ -856,6 +856,18 @@
     width:100%; box-sizing:border-box; min-height:40px; padding:8px 12px 8px 36px;
     border:1px solid #8593a6; border-radius:9px; font:inherit; background:transparent; color:inherit;
 }
+#ai-assist-chat .assist-item-choice button.assist-picker-return {
+    min-height:44px; min-width:44px; padding:8px 16px;
+}
+#ai-assist-chat .assist-item-options .assist-picker-recovery {
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+    border:1px solid #8796a46b; border-radius:12px; padding:12px; width:100%;
+    min-width:0; box-sizing:border-box; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-picker-recovery span { flex-basis:100%; }
+#ai-assist-chat .assist-picker-recovery button.assist-inline-action {
+    margin-inline-start:auto; min-height:44px; min-width:44px; padding:8px 16px;
+}
 #ai-assist-chat .assist-item-choice { display:grid; gap:12px; margin:12px 0; min-width:0; }
 #ai-assist-chat .assist-item-choice .assist-item-options { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; width:100%; min-width:0; }
 #ai-assist-chat .assist-item-choice .assist-item-options > button.assist-inline-action {

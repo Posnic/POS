@@ -421,7 +421,8 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='access?check=revision'?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='access?check=revision'?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -9573,6 +9574,9 @@ $(function () {
             const active=()=>current===serial&&revision===turn&&host[0].isConnected&&search.val().trim()===query;
             const after=history[history.length-1];
             list.attr('aria-busy','true').text(t('lang_searching','Searching…'));
+            // Removing the focused pager leaves focus on the document.
+            // Do not steal it back if the operator moved on during the request.
+            const restore=()=>focus && document.activeElement===document.body;
             try{
                 const result=await request(endpoint,{query,...(after?{after}:{}),purchase_supplier:purchaseSupplier});
                 if(!active())return;
@@ -9583,15 +9587,21 @@ $(function () {
                     $('<span>').text(t('lang_page','Page')+' '+(history.length+1)).appendTo(bar);
                     if(result.next_after)pageButton(bar,'lang_next','Next',()=>loadPage(query,[...history,result.next_after],true));
                 }
-                if(focus){
+                if(restore()){
                     const first=options()[0]||list.find('button')[0]||search[0];
                     first.focus();first.scrollIntoView({block:'nearest',inline:'nearest'});
                 }
             }catch(error){
                 if(!active())return;
-                list.text(error.message);
-                const retry=pageButton(list,'lang_search_again','Search again',()=>loadPage(query,[],true));
-                if(focus)retry.trigger('focus');
+                const resume=history.length && (!error.status || error.status>=500 ||
+                    error.status===408 || error.status===429);
+                const recovery=$('<div class="assist-picker-recovery">').appendTo(list.empty());
+                $('<span>').text(error.message).appendTo(recovery);
+                if(resume)$('<strong>').text(t('lang_page','Page')+' '+(history.length+1)).appendTo(recovery);
+                const retry=resume
+                    ?pageButton(recovery,'lang_retry','Retry',()=>loadPage(query,history,true))
+                    :pageButton(recovery,'lang_search_again','Search again',()=>loadPage(query,[],true));
+                if(restore())retry.trigger('focus');
                 requestAnimationFrame(revealFirstChoice);
             }finally{
                 if(active())list.removeAttr('aria-busy');

@@ -13,6 +13,8 @@ module.exports=async function pickerPages(t,{url,db,scope,branch,token}){
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:insertedId,cash_register_enable:false}});
   const runs=[];
   for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    // All simulated tills share the same operator's minute quota.
+    if(width===768) await new Promise(resolve=>setTimeout(resolve,61000));
     const page=await browser.newPage();
     const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
@@ -62,6 +64,44 @@ module.exports=async function pickerPages(t,{url,db,scope,branch,token}){
       await go('Previous',1);
       assert.deepEqual((await capture('back')).items,first.items);
       await go('Next',2);
+      // Fail one request after navigation. The next action must retry the
+      // same cursor for an outage, or start over if the cursor went stale.
+      const failures=[];
+      let fault=503;
+      await page.setRequestInterception(true);
+      page.on('request',request=>{
+        if (!request.url().endsWith('/cash-sales/search')) return request.continue();
+        const {after}=JSON.parse(request.postData());
+        failures.push(after||null);
+        if (!fault) return request.continue();
+        const status=fault;
+        fault=0;
+        return request.respond({status,contentType:'application/json',body:JSON.stringify({
+          message:status===503?'Service temporarily unavailable.':'Catalog changed. Search again.'
+        })});
+      });
+      const recover=async (label,expectedPage)=>{
+        await page.focus(pager+' button:last-child');
+        await page.keyboard.press('Enter');
+        const button=await page.waitForSelector('.assist-picker-recovery button',{visible:true});
+        const recovery=await button.evaluate(el=>[el.innerText,document.activeElement===el,el.offsetHeight]);
+        assert.deepEqual(recovery.slice(0,2),[label,true]);
+        assert.ok(recovery[2]>=44);
+        await capture('recover-'+expectedPage);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction((pager,n)=>document.querySelector(pager+' span')?.innerText==='Page '+n,{},pager,expectedPage);
+      };
+      await recover('Retry',3);
+      assert.ok(failures[0]);
+      assert.equal(failures[0],failures[1]);
+      assert.deepEqual((await capture('retried')).items,['ZA-17','ZA-18']);
+      await go('Previous',2);
+      fault=409;
+      await recover('Search again',1);
+      assert.equal(failures[3],failures[0]);
+      assert.equal(failures[4],null);
+      assert.deepEqual((await capture('restarted')).items,first.items);
+      await go('Next',2);
       await go('Next',3);
       const last=await capture('last');
       assert.ok(last.focused);
@@ -81,7 +121,7 @@ module.exports=async function pickerPages(t,{url,db,scope,branch,token}){
       assert.equal(total,100);
       assert.equal(await db.collection('sales').countDocuments(scope),0);
       assert.deepEqual(errors,[]);
-      runs.push({width,height,query,steps,sku:selected.itemid,qty:lines[0].qty,total,answer:answer.answer});
+      runs.push({width,height,query,steps,failures,sku:selected.itemid,qty:lines[0].qty,total,answer:answer.answer});
     } catch(error) {
       await page.screenshot({path:path.join(out,'error-'+width+'.png')});
       throw error;
