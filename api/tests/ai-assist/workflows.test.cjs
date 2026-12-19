@@ -51689,6 +51689,62 @@ test('product revenue separates units, profit, tax and currency with scoped expo
     assert.equal(revenueRanking(q),false,q);
   if(process.env.PRODUCT_REVENUE_PROOF)fs.writeFileSync(process.env.PRODUCT_REVENUE_PROOF,JSON.stringify({question,before,result,data,prior},null,2));
 });
+test('receipt trends follow live staff grants in discovery, execution and saved conversations',async()=>{
+  const auth={bearer:staffToken};
+  const users=db.collection('users'),sales=db.collection('sales');
+  const grants=async(financial,salesRead)=>users.updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':financial,'access.sales.read':salesRead,'access.report.read':true,
+    'access.sales.session_filter':false
+  }});
+  const reports=[
+    ['dailyDiscounts','Chart discounts today','daily_discounts',14],
+    ['dailyRefunds','Show daily refunds today','daily_refunds',23]
+  ];
+  const date=new Date();
+  const records=[{}, {branch_id:otherBranch}, {license:new ObjectId()}].map((extra,i)=>{
+    const amount=23+i;
+    return {...scope,...extra,date,sale_process:'PartialReturn',payment_status:'Paid',currencyCode:'INR',
+      currencyDigits:2,sale_extra_discount:14+i,items_return:[{returnArray:{returnId:'R'+i,returnDate:date,itemsTotalAmount:amount}}],
+      return_refund_transactions:[{created_at:date,return_id:'R'+i,amount}]};
+  });
+  await sales.insertMany(records);
+  const snapshot=()=>sales.find({_id:{$in:records.map(r=>r._id)}}).sort({_id:1}).toArray();
+  const before=await snapshot(),proof=[],saved=new Map();
+  assert.equal(before.length,3);
+  const names=reports.map(([name])=>name);
+  for(const [financial,salesRead] of [[true,true],[true,false],[false,true],[true,true]]){
+    await grants(financial,salesRead);
+    const allowed=financial&&salesRead;
+    const entry={financial,salesRead,catalog:[],results:[]};
+    for(const query of ['version=1','version=2','version=3','version=3&ids='+names.map(n=>'report.'+n).join(',')]){
+      const result=await call(assistant+'capabilities?'+query,auth);
+      const visible=result.reports.map(r=>r.name).filter(n=>names.includes(n)).sort();
+      assert.deepEqual(visible,allowed?names:[],JSON.stringify({query,financial,salesRead,visible}));
+      entry.catalog.push({query,visible});
+    }
+    for(const [name,question,intent,expected] of reports){
+      const result=await post('ask',{question},{...auth,status:allowed?200:403,envelope:true});
+      if(allowed){
+        assert.equal(result.data.intent,intent);
+        assert.equal(result.data.presentation?.rows[0][1],expected,JSON.stringify(result.data));
+        if(!saved.has(name))saved.set(name,result.data.conversation_id);
+      }else assert.equal(result.data,undefined);
+      const history=await call(assistant+'history/'+saved.get(name),auth);
+      const prior=history.messages.at(-1).payload;
+      assert.equal(prior.intent,allowed?intent:'restricted');
+      if(allowed)assert.equal(prior.presentation.rows[0][1],expected);
+      else {
+        assert.equal(prior.presentation,undefined);
+        assert.ok(!JSON.stringify(history).includes('INR '+expected+'.00'));
+      }
+      entry.results.push({name,question,result:result.data?.presentation?.rows??result.message,history:prior.intent});
+    }
+    proof.push(entry);
+  }
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_TREND_PROOF)fs.writeFileSync(process.env.ASSIST_TREND_PROOF,JSON.stringify({proof,before,after:await snapshot()}),{flag:'wx'});
+});
+
 test('ranking discovery tracks grants across all API versions and aggregate sections',async()=>{
   const auth={bearer:staffToken};
   const summaries=['items','categories','salesByTender','performance'];
