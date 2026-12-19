@@ -54,3 +54,39 @@ test('ambiguous requests, narrow scopes and followups leave discovery untouched'
   expect(focusReports(source)).toBe(source);
  }
 });
+
+describe('contrast related business measures during discovery',()=>{
+ const {reportGates}=require('../../../src/services/ai-assist-report-capabilities');
+ const all=availableReports(Object.fromEntries(Object.values(reportGates).flat().map(k=>[k,true])));
+ test.each([
+   ['Welche Waren auf Lager haben sich diesen Monat überhaupt nicht verkauft?', ['unsold','slow','zeroStock']],
+   ['कौन से आइटम स्टॉक में हैं पर नहीं बिके?', ['unsold','slow']],
+   ['இன்று விற்காத பொருட்கள் எவை?', ['unsold','slow']],
+   ['Artículos por debajo del nivel de reorden', ['lowStock','zeroStock']],
+   ['Qual o valor médio de cada transação?', ['averageTransactionValue','averageCustomerSpend']],
+   ['Montant moyen des tickets de caisse', ['averageTransactionValue','averageRevenuePerCalendarDay']],
+   ['Todas las formas de pago, ventas totales', ['total','salesByTender']],
+   ['Lucro antes das despesas gerais', ['grossProfit','netProfit']],
+   ['Welche Artikel haben wir am häufigsten verkauft?', ['items']],
+ ])('%s',(question,expected)=>{
+   const ranked=rankReports(all,question);
+   expect(ranked).toEqual(expect.arrayContaining(expected));
+   expect(ranked.length).toBeLessThanOrEqual(8);
+   const limited=Object.fromEntries(Object.entries(all).filter(([k])=>k!==expected[0]));
+   expect(rankReports(limited,question)).not.toContain(expected[0]);
+ });
+ test('new reports remain discoverable alongside overlapping concepts',()=>{
+   const expanded={...all,seasonal:'Solstice festival vouchers'};
+   const question='Average ticket by customer, total all payment methods, unsold stock products, solstice festival vouchers';
+   expect(rankReports(expanded,question)).toContain('seasonal');
+ });
+ test('no vocabulary match can insert an unavailable tool or change followup context',()=>{
+   const question='Welche Waren wurden nicht verkauft?';
+   const source=payload(question,{reports:all,lastReport:{intent:'no_sale_items',period:'month'}});
+   expect(focusReports(source)).toBe(source);
+   const next=focusReports(payload(question,{reports:all}));
+   const {reports:short,otherReportKeys}=JSON.parse(next.prompt);
+   expect(Object.keys(short)).toContain('unsold');
+   expect([...Object.keys(short),...otherReportKeys].sort()).toEqual(Object.keys(all).sort());
+ });
+});

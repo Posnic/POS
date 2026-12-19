@@ -64,8 +64,11 @@ function rankReports(reports,question) {
     return {key,score};
   }).sort((a,b)=>b.score-a.score);
   const related=earningsCandidates(question,keys);
+  const metrics=require('./ai-assist-report-concepts').metricAlternatives(question,keys);
   const ranked=scores[0].score<5?[]:scores.filter(r=>r.score>=scores[0].score*0.28).map(r=>r.key);
-  return [...new Set([...related,...ranked])].slice(0,8);
+  // Reserve space for literal matches, including new extension reports.
+  const preferred=[...new Set([...related,...metrics])].slice(0,5);
+  return [...new Set([...preferred,...ranked,...metrics])].slice(0,8);
 }
 
 // Keep every permitted tool and key accessible. A compact shortlist gives the
@@ -103,6 +106,12 @@ function focusReports(input) {
   const remaining=Object.keys(reports).filter(key=>!candidates.includes(key));
   // Include metric definitions only when they apply to an offered candidate.
   const distinctions = [
+    ['unsold','Zero sales means no units sold during the period, even if stock remains. A low but positive sales count differs from zero.'],
+    ['slow','Rank the fewest units sold only when the user asks about slow sales, not a strict absence of sales.'],
+    ['zeroStock','A zero inventory balance is a current quantity, not a measure of sales.'],
+    ['lowStock','A reorder point is a threshold for available quantity, not a price.'],
+    ['total','A single sales amount across all forms of payment is one total.'],
+    ['salesByTender','Group by payment method only for a split, individual amounts or shares.'],
     ['teamSales','A comparison of sales across employees or cashiers means teamSales. A single employee lookup needs an explicit person name.'],
     ['items','Rank products by total units sold with items. Use stock velocity only for rates per day or movement speed.'],
     ['bill','Receipt and checkout spending is customer spend. A largest checkout is a single bill, not a shop expense.'],
