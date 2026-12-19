@@ -26,8 +26,8 @@ function register(target, operations) {
 register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoice)/, {
   view: /(?:please )?(?:show(?: me)?|display|open|get) @,? (?:whether )?(?:printed or not|regardless of print status)(?:,? with (?:all )?(?:the )?(?:details|items))?/,
 });
-register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|processed)|(?:just )?(?:came through|went through|was rung (?:up|through))))?/, {
-  view: /(?:please )?(?:(?:show(?: me)?|present|display|get) (?:the )?(?:information|details) (?:from|of|for|on) @|(?:show(?: me)?|open|pull up|bring up|display|get) @(?:,? (?:(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| displayed)?)|i (?:want|need) to see it))?)/,
+register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|processed)|(?:just )?(?:came (?:through|in)|went through|happened|was rung (?:up|through))))?/, {
+  view: /(?:please )?(?:(?:show(?: me)?|let me see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|open|pull up|bring up|display|get) @(?:,? (?:(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| displayed)?)|i (?:want|need) to see it))?)/,
   refund: /(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|every (?:item|product)) (?:from|on) @ in full|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:give|do|prepare|issue|start|initiate|process|run|arrange) (?:a )?(?:full|complete) (?:refund|return|reimbursement) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@/,
 });
 register(/(?:सबसे हाल में बने|सबसे हाल में बनाए गए|आखिरी बने) (?:बिल|इनवॉइस)/, {
@@ -46,7 +46,7 @@ register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की)|(?:सब
 });
 register(/(?:sabse )?(?:latest|last|recent|pichle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
-  refund: /(?:@ (?:mein|me) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) karne ki (?:taiyari|taiyaari|tayari) karo|@ ke (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do|karne ke liye (?:taiyaar|tayyar|taiyar) karo)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
+  refund: /(?:@ (?:mein|me|pe|par) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) (?:karne ki (?:taiyari|taiyaari|tayari) karo|karo|kar do)|@ ke (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do|karne ke liye (?:taiyaar|tayyar|taiyar) karo)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
 });
 register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|கடைசி|முந்தைய) (?:(?:சேல்ஸ்|விற்பனை) )?(?:ரசீத்ல|ரசீதில்|ரசீத்தில்|பில்லில்)/, {
   view: /@ (?:என்னென்ன |என்ன )?(?:விவரம்|விவரங்கள்) (?:இருக்குன்னு|இருக்கிறது என்று) (?:காட்டு|காட்டுங்க|காண்பி)/,
@@ -86,7 +86,7 @@ register(germanReceipt, {
 });
 for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) {
   register(new RegExp(article + ' ' + noun.source), {
-    editor: /(?:zeig|zeige|öffne) (?:mir )?@,? um eine (?:berichtigung|korrektur) vorzunehmen/,
+    editor: /(?:bitte )?(?:zeig|zeige|öffne|zeigen sie|öffnen sie) (?:mir )?(?:bitte )?@,? um eine (?:berichtigung|korrektur) vorzunehmen/,
     view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?@(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
   });
 }

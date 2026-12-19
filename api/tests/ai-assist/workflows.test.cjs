@@ -49942,3 +49942,35 @@ test('ranking discovery tracks grants across all API versions and aggregate sect
   }
   if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'discovery.json'),JSON.stringify(proof,null,2));
 });
+
+test('counter requests preserve report basis, tender scope and receipt action', async()=>{
+  const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
+  const {combinedSales}=require('../../src/services/ai-assist-report-language');
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  assert.equal(intentFrom("How much did we make in profit from today's sales before paying other costs?"),'gross_profit');
+  assert.equal(intentFrom("Show profit after paying other costs today"),'profit');
+  assert.equal(activityPeriod('बीते कल की बिक्री दिखाओ',null),'yesterday');
+  assert.equal(activityPeriod('बीते कल और आज की बिक्री',null),undefined);
+  assert.equal(activityPeriod('कल की बिक्री राशि बताओ',null),undefined);
+  assert.equal(combinedSales('कल की कुल बिक्री राशि बताओ, सभी भुगतान तरीकों सहित'),true);
+  for(const q of ["Can you pull up yesterday's total sales from all payment methods?",
+    'Please fetch the overall revenue for yesterday with every tender']) {
+    const result=await ask(q);
+    assert.equal(result.intent,'recorded_total',q+' '+result.answer);
+    assert.equal(result.period,'yesterday');
+  }
+  for(const q of ['Fetch revenue by payment method today across all tenders',
+    'Pull up total sales today and yesterday with all tenders',
+    'Get total sales yesterday excluding UPI across all payment methods'])
+    assert.equal(combinedSales(q),false,q);
+  for(const [q,action] of [
+    ['Show me the most recent sale that came in','view'],
+    ['Let me see the info from the latest bill that just happened','view'],
+    ['Zeigen Sie bitte den letzten Kassenbon, um eine Korrektur vorzunehmen.','editor'],
+    ['Last bill par likhe hue sabhi products ka full refund kar do','refund']
+  ]) {
+    assert.equal(operation(q),action,q);
+    for(const tail of [' for Arun',' yesterday',' except tea',' nahi',' außer Milch'])
+      assert.equal(operation(q.replace(/\.$/,'')+tail),undefined,q+tail);
+  }
+});

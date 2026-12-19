@@ -123,7 +123,7 @@ function openEndedSales(question) {
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
-  if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों) को मिलाकर।?$/u.test(text)) return true;
+  if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:को मिलाकर|सहित)।?$/u.test(text)) return true;
   // The universal quantifier scopes the tenders. A breakdown, exclusion,
   // comparison or named subset must not be silently reduced to a scalar.
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
@@ -166,6 +166,7 @@ function combinedSales(question) {
   // Reject two periods rather than erasing a comparison.
   const subject=text.slice(0,scope.index)
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|get|show)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'')
