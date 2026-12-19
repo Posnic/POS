@@ -351,7 +351,8 @@ async function reviewFields(items, match, intent, {gaps,combined,cost,images,fin
     fields('sku','SKU',['itemid','sku']);
   }
   if (combined || intent === 'missing_selling_prices') fields('price','Selling price',['selling_price'],true);
-  if (cost || (combined && financials)) fields('cost','Purchase cost',['company_price','cost_price','purchase_price']);
+  const checksPurchaseCost = (cost || (combined && financials)) && selected('cost');
+  if (checksPurchaseCost) fields('cost','Purchase cost',['company_price','cost_price','purchase_price']);
   if ((images || combined) && selected('image')) checks.push({label:'Product image',
     match:{$nor:['image','image.name','multi_image','multi_image.name'].map(field=>({[field]:/\S/}))},
     missing:item=>photoList(item).length===0});
@@ -378,7 +379,9 @@ async function reviewFields(items, match, intent, {gaps,combined,cost,images,fin
   const suggestions=gaps && labels.length>1 && !exportPage
     ? ['Show products missing '+labels.map(label=>label.toLowerCase()).join(gaps.match==='all'?' or ':' and ')]
     : undefined;
-  return { intent, ...(gaps?{gaps}:{}), ...(suggestions?{suggestions}:{}), answer, checked_at: checkedAt.toISOString(), source: 'Outlet item catalog', link: '#/items',
+  // A missing-cost finding is financial data even if no price is displayed.
+  // Persist this on the snapshot so later role changes cannot broaden its scope.
+  return { intent, ...(combined ? {checks_purchase_cost:checksPurchaseCost} : {}), ...(gaps?{gaps}:{}), ...(suggestions?{suggestions}:{}), answer, checked_at: checkedAt.toISOString(), source: 'Outlet item catalog', link: '#/items',
     presentation: { version: 1, title: combined ? 'Incomplete catalog details' : images ? 'Missing product images' : cost ? 'Missing purchase costs' : 'Missing selling prices', columns: combined ? ['Product','SKU','Missing details'] : ['Product','SKU'],
       itemIds: result.preview.map(item => String(item._id)),
       rows: result.preview.map(item => {

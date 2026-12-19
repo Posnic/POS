@@ -2830,6 +2830,10 @@ class AskPosnicController {
           (intent === 'guided_help' && !message.payload.page && !message.payload.refresh);
         const outletReport=outletReports.find(intent);
         const action = intent.endsWith('_action');
+        // Legacy combined reviews did not record whether costs were checked.
+        // Keep the financial requirement for them and for cost-bearing results.
+        const itemOnlyReport = ['missing_product_images','missing_selling_prices','out_of_stock','negative_stock','zero_stock'].includes(intent) ||
+          (intent==='incomplete_catalog' && message.payload.checks_purchase_cost===false);
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
@@ -2991,7 +2995,7 @@ class AskPosnicController {
                       : intent === 'employee_list'
                         ? currentDirectory &&
                           message.payload.scope?.branch_id === platform.scope(req).branch_id
-                        : Boolean(outletReport) || intent === 'item_availability' || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || ['out_of_stock','negative_stock','zero_stock'].includes(intent) || financials));
+                        : Boolean(outletReport) || intent === 'item_availability' || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || itemOnlyReport || financials));
         if (!allowed)
           return {
             role: message.role,

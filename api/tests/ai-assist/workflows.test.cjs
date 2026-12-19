@@ -4894,6 +4894,76 @@ test('calendar sales summaries retain the exact outlet dates and never drop a qu
     require('node:path').join(process.env.RECEIPT_ACCESS_DIR,'dates.json'),
     JSON.stringify({results,invalid,filters},null,2));
 });
+// Each batch uses a fresh operator and stays within the normal API request budget.
+for(const batch of ['stock','details'])test('catalog history preserves item-only reports through financial role changes: '+batch,async()=>{
+  const auth={bearer:staffToken};
+  const grant=(read,financials)=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.item.read':read,'access.dashboard.financials':financials,'access.sales.session_filter':false,
+  }});
+  await grant(true,false);
+  await item('CHECK-ONE',{name:'Sample unit',available_quantity:0,image:null,selling_price:null,company_price:null});
+  await item('CHECK-TWO',{name:'Sample unit',available_quantity:-2,selling_price:12,company_price:19});
+  await item('REMOTE-ONLY',{name:'Remote unit',available_quantity:0,image:null,branch_id:otherBranch});
+  const cases=[
+    ['Show products missing selling prices','missing_selling_prices'],
+    ['Which items are missing a product image?','missing_product_images'],
+    ['Which products are incomplete?','incomplete_catalog'],
+    ['Show products with exactly zero stock','zero_stock'],
+    ['Show items with negative stock','negative_stock'],
+    ['Show out of stock products','out_of_stock'],
+  ];
+  const saved=[];
+  const read=async id=>(await call(assistant+'history/'+id,auth)).messages.find(m=>m.role==='assistant').payload;
+  const collect=async ([question,intent],cost)=>{
+    const result=await post('ask',{question},auth);
+    assert.equal(result.intent,intent,question);
+    const original=await read(result.conversation_id);
+    assert.equal(original.intent,intent,question);
+    assert.ok(original.presentation.rows.length,question);
+    assert.deepEqual(original.presentation.rows,result.presentation.rows);
+    assert.doesNotMatch(JSON.stringify(original),/REMOTE-ONLY|Remote unit/);
+    if(!cost)assert.doesNotMatch(JSON.stringify(original),/purchase cost/i);
+    saved.push({id:result.conversation_id,original,cost,question});
+  };
+  for(const entry of cases.slice(batch==='stock'?3:0,batch==='stock'?6:3))await collect(entry,false);
+  await grant(true,true);
+  for(const entry of (batch==='details'?[['Which products are incomplete?','incomplete_catalog']]:[
+    ['Show items selling below cost','below_purchase_cost'],
+    ['Show products missing purchase costs','missing_purchase_costs']]))await collect(entry,true);
+  const evidence=[];
+  for(const [items,finance] of [[true,true],[true,false],[false,true],[false,false],[true,true]]){
+    await grant(items,finance);
+    const page=(await call(assistant+'history?page=1',auth)).chats;
+    for(const {id,original,cost,question} of saved){
+      const detail=await read(id);
+      const summary=page.find(c=>c._id===id).messages.find(m=>m.role==='assistant').payload;
+      for(const view of [detail,summary]){
+        if(items && (!cost||finance)){
+          const {feedback_state,...listed}=original;
+          assert.deepEqual(view,view===detail?original:listed,question);
+        }
+        else{
+          assert.equal(view.intent,'restricted',question);
+          assert.deepEqual(view.metrics,[]);
+          assert.doesNotMatch(JSON.stringify(view),/CHECK-|Sample unit|purchase cost|presentation|itemIds|catalog_branch/i);
+        }
+      }
+      evidence.push({id,question,items,finance,cost,detail,summary});
+    }
+  }
+  if(batch==='details'){
+    const mixed=saved.find(s=>s.original.intent==='incomplete_catalog'&&s.cost);
+    const result=await db.collection('ask_posnic_conversations').updateOne(
+      {_id:new ObjectId(mixed.id)},{$unset:{'messages.$[].payload.checks_purchase_cost':''}});
+    assert.equal(result.modifiedCount,1);
+    await grant(true,false);
+    assert.equal((await read(mixed.id)).intent,'restricted');
+    await grant(true,true);
+    assert.equal((await read(mixed.id)).intent,'incomplete_catalog');
+  }
+  if(process.env.CATALOG_HISTORY_EVIDENCE)fs.writeFileSync(process.env.CATALOG_HISTORY_EVIDENCE+'.'+batch,JSON.stringify(evidence,null,2));
+});
+
 test('saved inventory reports follow role changes and restore only authorized views',async()=>{
   const auth={bearer:staffToken};
   const grant=read=>db.collection('users').updateOne({_id:cashier},{$set:{
