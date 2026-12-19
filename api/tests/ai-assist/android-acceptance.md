@@ -17,6 +17,14 @@ In another shell, use adb reverse on the test emulator to map tcp:5517 to the po
 
 Ask “Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.” Create `review` and wait for reviewed.json before touching payment. Compare with before.json. Confirm cash twice in quick succession, wait for the receipt and create `finish`. Inspect after.json and trace.jsonl. The expected net payment is 301.50 and change is 198.50. Check the stock, register and operator audit assertions.
 
+## Category export during a sale correction
+
+Set `ASSIST_ANDROID_CATEGORY=1` and `ASSIST_ANDROID_CHECKOUT=0` before launching the fixture. Use an empty Android folder. Ask the question in ready.json and save the full CSV. Copy it back to the evidence directory as `original.csv`.
+
+Start a second export. While the picker is open, create `change` and wait for `changed`. Confirm the same folder. Check that the app reports changed figures. Retry the old export once. Ask the question again and save to the same folder. Copy the new file back as `updated.csv` and verify the first file is unchanged.
+
+Record the observed file counts in `counts.json` as an array covering the empty folder and each of the four attempts. Create `finish` and check the test result. Both successful exports must check the seven books twice, before and after picking a folder. Clear the category flag after testing.
+
 ## Payment report
 
 Ask the question from ready.json. After the access refusal, create `grant`, wait for `granted`, repeat and save the CSV through Android. Read it back from storage. Create `change`, wait for `changed`, and retry the original export. Verify the 409 leaves the original file unchanged. Repeat the question and save again. Compare both files with the response rows and verify the only change is KWD 1.235 to 1.236. Create `finish`.

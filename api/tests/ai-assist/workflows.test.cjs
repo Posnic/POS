@@ -92,7 +92,10 @@ before(async()=>{
           log.question=req.body.question;
           log.response=body.data;
         }
-        if(route==='/ask-posnic/reports/product-ranking')log.rows=body.data?.rows;
+        if(route==='/ask-posnic/reports/product-ranking'){
+          log.category=req.body.category;
+          log.rows=body.data?.rows;
+        }
         fs.appendFileSync(path.join(process.env.ASSIST_ANDROID_PROOF,'trace.jsonl'),JSON.stringify(log)+'\n');
         return json(body);
       };
@@ -48726,7 +48729,14 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     return;
   }
   if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
-  const {question,expected,change}=await breakdownFixture('payments');
+  const categoryUnits=process.env.ASSIST_ANDROID_CATEGORY==='1';
+  const {question,expected,change,verify}=categoryUnits
+    ? await rankedFixture('categoryUnits') : await breakdownFixture('payments');
+  if(categoryUnits){
+    await db.collection('users').updateOne({_id:owner},{$set:{
+      'access.dashboard.financials':true,'access.report.read':true,'access.sales.read':true
+    }});
+  }
   if(process.env.ASSIST_ANDROID_IDLE==='1'){
     const grant=async read=>{
       const result=await db.collection('users').updateOne({_id:owner},{$set:{
@@ -48782,10 +48792,26 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
   for(const route of ['/users/kioskMobileLogin','/mobile/v1/bootstrap','/ask-posnic/access'])
     assert.ok(trace.some(row=>row.route===route && row.status===200),route);
   const downloads=trace.filter(row=>row.route==='/ask-posnic/reports/product-ranking');
-  assert.deepEqual(downloads.map(row=>row.status),[200,409,200]);
-  assert.deepEqual(downloads[0].rows,expected);
+  if(categoryUnits){
+    assert.ok(fs.existsSync(path.join(dir,'finish')));
+    assert.ok(downloads.every(row=>row.category==='books'));
+    // First save, change while picking a folder, stale retry, then fresh save.
+    assert.deepEqual(downloads.map(row=>row.status),[200,200,200,409,409,200,200]);
+    for(const row of downloads.slice(3,5))assert.equal(row.rows,undefined);
+    for(const row of downloads.slice(0,3))assert.deepEqual(row.rows,expected);
+    verify(fs.readFileSync(path.join(dir,'original.csv'),'utf8'));
+    const saved=JSON.parse(fs.readFileSync(path.join(dir,'counts.json'),'utf8'));
+    assert.deepEqual(saved,[0,1,1,1,2]);
+    expected.at(-1)[2]=0.5;
+    for(const row of downloads.slice(5))assert.deepEqual(row.rows,expected);
+    verify(fs.readFileSync(path.join(dir,'updated.csv'),'utf8'));
+    return;
+  }
+  assert.deepEqual(downloads.map(row=>row.status),[200,200,409,200,200]);
+  for(const row of downloads.slice(0,2))assert.deepEqual(row.rows,expected);
+  assert.equal(downloads[2].rows,undefined);
   expected.at(-1)[2]='1.236';
-  assert.deepEqual(downloads[2].rows,expected);
+  for(const row of downloads.slice(3))assert.deepEqual(row.rows,expected);
 });
 
 async function androidCheckout(dir){
