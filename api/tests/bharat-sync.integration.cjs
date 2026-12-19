@@ -428,6 +428,58 @@ test(
       const buyer = new ObjectId(), creditBill = new ObjectId();
       const attribution = { id: 'seller-1', name: 'Test seller', code: 'S014', via: 'badge',
         cashier: 'Test cashier', at: new Date() };
+      // Run before the credit fixture advances the sales checkpoint into the future.
+      // A partially returned bill is shared as a snapshot. A missing original
+      // register entry leaves a review flag, never an instruction to pay again.
+      BaseModel.database = source;
+      BaseModel.currentBranch = shift.branchId;
+      BaseModel.license = shift.licenseId;
+      BaseModel.loggedUser = shift.userId;
+      BaseModel.loggedUserName = 'Return fixture';
+      await source.collection('branches').updateOne({ _id: shift.branchId },
+        { $set: { license: shift.licenseId, time_zone: 'Asia/Kolkata' } });
+      const returnedSale = new ApiId(), product = new ApiId();
+      const scopeFields = { branch_id: shift.branchId, license: shift.licenseId };
+      await source.collection('items').insertOne({
+        ...scopeFields, _id: product, item_name: 'Return fixture', available_quantity: 6,
+        track_inventory: true, company_price: 10, updated_date: new Date(),
+      });
+      const unit = { item_id: String(product), item_name: 'Return fixture', item_quantity: 1,
+        item_price: 20, total_amount: 20, tax: 0, tax_type: 'inclusive' };
+      await source.collection('sales').insertOne({
+        ...scopeFields, _id: returnedSale, sales_id: 'RETURN-TEST', cashregister_id: String(shift.registerId),
+        sale_process: 'Add', payment_status: 'Paid', sales_total: 40, items_return: [],
+        items: [{ ...unit, item_quantity: 2, total_amount: 40 }], date: new Date(), updated_date: new Date(),
+      });
+      const refunds = require('../src/repositories/sale.repository');
+      const command = { sales_id: String(returnedSale), items: [unit], items_return: [unit], print: false };
+      const refund = await refunds.returnSalesOrder(command);
+      assert.equal(refund.status, true, JSON.stringify(refund));
+      assert.deepEqual(refund.data.review_required, ['register']);
+      assert.equal((await refunds.returnSalesOrder(command)).statusCode, 409);
+      for (const lane of ['sales', 'items', 'stocklogs']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      const itemKey = new ObjectId(String(product)), saleKey = new ObjectId(String(returnedSale));
+      for (const database of [a, cloud, b]) {
+        const bill = await database.collection('sales').findOne({ _id: saleKey });
+        assert.ok(bill, 'Missing return on ' + database.databaseName);
+        assert.equal(bill.items_return_total, 20);
+        assert.equal(bill.items[0].item_quantity, 1);
+        assert.equal(bill.return_refund_transactions.length, 1);
+        assert.deepEqual(bill.items_return[0].returnArray.review_required, ['register']);
+        assert.equal(bill.return_refund_lock, undefined);
+        assert.equal((await database.collection('items').findOne({ _id: itemKey })).available_quantity, 7);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id: itemKey}), 1);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: saleKey }), 0);
+      assert.equal(await foreign.collection('stocklogs').countDocuments({view_item_id: itemKey}), 0);
+      console.log('PASS partial return, shared review, single stock movement, replay and branch isolation');
+
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);
@@ -571,6 +623,7 @@ test(
         assert.deepEqual(await balance(database.databaseName), [0, true, 0]);
       }
       console.log('PASS cloud-issued unpaid 17 on both tills, soft deletion clears both, no debit copies');
+
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));
       await apiClient.close();

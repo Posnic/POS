@@ -18,12 +18,16 @@ test('Return all submits the receipt line once and excludes the empty cart messa
   const w = dom.window;
   w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
   w.$.fn.number = w.$.fn.modal = function () { return this; };
-  let request;
+  let request, success, failure;
+  const alerts = [];
+  let backs = 0;
+  w.history.back = () => { backs++; };
   w.PosnicPro = {
     local: { get: () => null }, escapeHtml: String,
-    request: params => { request = params; },
+    request: (params, ok, fail) => { request = params; success = ok; failure = fail; },
+    i18n: { t: key => key }, alert: (...args) => alerts.push(args),
     sales: {
-      refundSaleAction: true, refundSaleId: 'receipt',
+      itemCache: new Map(), refundSaleAction: true, refundSaleId: 'receipt',
       EditRecentSaleParams: { payment_pending: 0 }, extraDiscount: { sales_round_off: 0 },
       saleRegisterId: () => 'register', calculation: { returnDiscoundCalculation() {} }
     }
@@ -45,4 +49,23 @@ test('Return all submits the receipt line once and excludes the empty cart messa
   assert.equal(line.line_id, 'line1');
   assert.equal(Number(line.item_quantity), 1);
   assert.equal(Number(line.total_amount), 125);
+  failure({ status: 0 });
+  failure({ status: 503 });
+  failure({ status: 409, responseJSON: { message: 'Review receipt' } });
+  assert.equal(backs, 0);
+  success({ type: 'success', data: { review_required: ['register'] } });
+  assert.equal(backs, 1);
+  assert.deepEqual(alerts, [
+    ['warning', 'lang_refund_unknown'], ['warning', 'lang_refund_unknown'],
+    ['error', 'Review receipt'], ['warning', 'lang_refund_review']
+  ]);
+  const view = fs.readFileSync('frontend/static/script/js/modules/js/sales_view.js', 'utf8');
+  w.eval(view.slice(0, view.indexOf('    renderOrderEvidence:')) + '};');
+  const review = w.PosnicPro.sales.view.refundReviewRow;
+  assert.equal(review({ returnArray: {} }, 7), '');
+  for (const columns of [7, 9]) {
+    const row = review({ returnArray: { review_required: ['stock'] } }, columns);
+    assert.ok(row.includes('colspan="' + columns + '"'));
+    assert.match(row, /role="status".*lang_refund_review/);
+  }
 });

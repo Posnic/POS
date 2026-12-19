@@ -8428,3 +8428,41 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_produc
     color: var(--theme-primary-color); border-color: currentColor;
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
 }
+
+/* Classic moves both item tables into the return panes only for this route.
+   Stack them before the sidebar leaves too little room for the totals. */
+@media (max-width: 1500px) {
+    #touchsales_page:has(#table_return_page #sales_new_items_table) :is(#table_return_page_parent, #instance-view) {
+        flex: 0 0 100%; max-width: 100%; min-width: 0;
+    }
+    #touchsales_page :is(#table_return_page, #table_sale_page) .table-responsive {
+        height: auto !important; min-height: 0; max-height: 32dvh; overflow: auto;
+    }
+    #touchsales_page :is(#table_return_page, #table_sale_page) .sales_new_tablerow_content_area td {
+        height: auto !important; min-height: 0; background-image: none;
+    }
+    #touchsales_page :is(#table_return_page, #table_sale_page) .table_cart_content {
+        margin: 0; padding: 10px; height: auto; min-height: 0;
+    }
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay {
+    display: block; width: 100%; max-width: 100%;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay tbody { display: block; }
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center;
+    height: auto !important;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay td {
+    min-width: 0; width: auto; white-space: normal; overflow-wrap: anywhere;
+    height: auto !important; min-height: 40px; line-height: 1.4 !important;
+    padding-block: 8px !important; align-content: center;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay #return_tax { display: none !important; }
+#touchsales_page:has(#table_return_page #sales_new_items_table) :is(#button_return,#payment_note,#edit_style_button) {
+    grid-column: 1 / -1;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #edit_style_button { order: 1; flex-wrap: wrap; }
+#touchsales_page:has(#table_return_page #sales_new_items_table) :is(#refund_sub_total,#refund_pay_total) {
+    text-align: end; font-variant-numeric: tabular-nums;
+}

@@ -2085,6 +2085,9 @@
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
   ],
+  "Refund history does not match the sale. Review the bill before returning more items.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
   ],

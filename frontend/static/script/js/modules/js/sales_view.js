@@ -1,4 +1,11 @@
 PosnicPro.sales.view = {
+    refundReviewRow: function (block, columns) {
+        if (!block?.returnArray?.review_required?.length) return '';
+        const warning = PosnicPro.i18n.t('lang_refund_review',
+            'Refund recorded. Check stock and the register. Do not refund again.');
+        return '<tr class="d-print-none"><td colspan="' + columns +
+            '"><div role="status" class="alert alert-warning">' + PosnicPro.escapeHtml(warning) + '</div></td></tr>';
+    },
     renderOrderEvidence: function (data) {
         $('#sale-origin-details').remove();
         var origin = data.origin || data.client;
@@ -348,7 +355,7 @@ PosnicPro.sales.view = {
             var DateFormat = moment(timeStamp_value).tz(timeZone).format('YYYY/MM/DD LT');
             var updateDate = PosnicPro.convertDate(DateFormat);
 
-            var head = '<thead><tr><td>' + (j + 1) + '</td><td><span class="text-danger">' + data.items_return[j].returnArray['returnId'] + '</span></td><td colspan="4"><span class="text-danger">' + updateDate + '</span></td><td colspan="3">' +
+            var head = '<thead>' + PosnicPro.sales.view.refundReviewRow(data.items_return[j], 9) + '<tr><td>' + (j + 1) + '</td><td><span class="text-danger">' + data.items_return[j].returnArray['returnId'] + '</span></td><td colspan="4"><span class="text-danger">' + updateDate + '</span></td><td colspan="3">' +
                 '<a href="#/sales/' + data.items_return[j].returnArray['returnObjId'].$oid + '/returnprint" data-module="sales" data-access = "read" data-id="sales/' + data.items_return[j].returnArray['returnObjId'].$oid + '/returnprint" data-toggle="tooltip" title="print" class="point-cursor btn btn-success-rgba"><i class="feather icon-printer"></i></a></td></tr><tr class="row100 head">' +
                 '<th></th>' +
                 '<th><lang class="lang_name_title">Name </lang></th>' +
@@ -804,7 +811,7 @@ PosnicPro.sales.view = {
                         var timeZone = PosnicPro.timeZone();
                         var DateFormat = moment(timeStamp_value).tz(timeZone).format('YYYY/MM/DD LT');
                         var updateDate = PosnicPro.convertDate(DateFormat);
-                        var head = '<thead><tr><td colspan="7"></td></tr><tr style="background:#e1e6f5;">' +
+                        var head = '<thead>' + PosnicPro.sales.view.refundReviewRow(response.data.items_return[i], 7) + '<tr><td colspan="7"></td></tr><tr style="background:#e1e6f5;">' +
                             '<td>' + (i + 1) + '</td><td colspan="3"><span class="text-danger">' + response.data.items_return[i].returnArray['returnId'] + '</span></td><td colspan="3"><span class="text-danger">' + updateDate + '</span></td></tr>' +
                             '<tr><th class="text-left"><lang class="lang_name_title">Name </lang></th>' +
                             '<th class="text-right"><lang class="lang_price_title">Price </lang></th>' +

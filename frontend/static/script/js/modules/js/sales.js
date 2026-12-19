@@ -5114,16 +5114,25 @@ PosnicPro.sales.editSale = {
             };
             PosnicPro.request(paramsReturn, function (response) {
                 if (response.type === 'success') {
-                    // A return puts stock back; cached items are stale.
+                    // A recorded refund must never be submitted again to repair stock.
                     PosnicPro.sales.itemCache.clear();
-                    PosnicPro.alert(response.type, response.message);
+                    if (response.data?.review_required?.length) {
+                        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_refund_review',
+                            'Refund recorded. Check stock and the register. Do not refund again.'));
+                    } else PosnicPro.alert(response.type, response.message);
                     history.back();
                 } else {
                     PosnicPro.alert(response.type, response.message);
                 }
             }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
+                if (!xhr.status || xhr.status >= 500 || xhr.status === 408) {
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_refund_unknown',
+                        'Refund unconfirmed. Check the sale and register before trying again.'));
+                    return;
+                }
+                const response = xhr.responseJSON;
+                PosnicPro.alert('error', response?.message || PosnicPro.i18n.t('lang_refund_unknown',
+                    'Refund unconfirmed. Check the sale and register before trying again.'));
             });
         } else {
             var loader = $(".loader-sales-balance");

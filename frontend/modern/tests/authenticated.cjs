@@ -938,6 +938,8 @@ async function run() {
         assert.equal(Number(logs[0].closing_balance),98);
         assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,98);
         assert.deepEqual(errors,[]);
+        if(process.env.POSNIC_TEST_RETURN)
+            await require('./return.cjs')({page,db,sale,capture,compact,resize,mode:process.env.POSNIC_TEST_RETURN});
         console.log('PASS signed-in cash checkout, POST attempts',writes,'one sale, customer, paid',due,'one stock movement to 98 and Classic return');
     } catch (error) {
         const page = (await browser?.pages())?.at(-1);

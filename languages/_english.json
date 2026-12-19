@@ -4102,6 +4102,8 @@
   "lang_refreshing": "Refreshing…",
   "lang_refund": "Refunds",
   "lang_refund_return": "Refund / return",
+  "lang_refund_review": "Refund recorded. Check stock and the register. Do not refund again.",
+  "lang_refund_unknown": "Refund unconfirmed. Check the sale and register before trying again.",
   "lang_refunded": "Refunded",
   "lang_refundpaytotal_title": "Return Total",
   "lang_refuse": "Refuse",
