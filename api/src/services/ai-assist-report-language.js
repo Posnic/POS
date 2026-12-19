@@ -120,6 +120,7 @@ function openEndedSales(question) {
 }
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
+  if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों) को मिलाकर।?$/u.test(text)) return true;
   // The universal quantifier scopes the tenders. A breakdown, exclusion,
   // comparison or named subset must not be silently reduced to a scalar.
@@ -186,6 +187,9 @@ function inventoryIntent(question) {
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:ப்ரொடக்ட்ல|பொருள்|பொருளில்|ஐட்டம்) (?:ஒரு|ஒன்று) (?:யூனிட்|பீஸ்) கூட (?:விற்கப்படல|விற்கப்படவில்லை|விக்கல|விற்கவில்லை)$/u.test(text)) return 'no_sale_items';
+  // German negation modifies the sale, while the relative clause
+  // qualifies available stock. Slow sales and zero sales are distinct.
+  if (/^(?:welche|welche der) (?:produkte|artikel|waren),? (?:die (?:vorrätig|auf lager|verfügbar) sind|die wir auf lager haben),? wurden (?:heute|gestern|diese woche|diesen monat) (?:gar nicht|überhaupt nicht|kein einziges mal|nicht einmal) verkauft$/u.test(text)) return 'no_sale_items';
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு) (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்)(?: லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை)$/u.test(text)) return 'low_stock';

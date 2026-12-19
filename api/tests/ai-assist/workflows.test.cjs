@@ -49317,6 +49317,8 @@ test('translated sales keep the measure when date boundaries need confirmation',
     assert.equal(result.period,period);
   }
   for (const [q,measure,intent,period] of [
+    ['कल की कुल बिक्री राशि सभी तरीकों से जोड़कर दिखाओ', /बीते कल/, 'recorded_total','yesterday'],
+    ['कल की कुल बिक्री सारे पेमेंट माध्यमों को जोड़कर बताएं', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की कुल बिक्री दिखाओ, सभी भुगतान विधियों को मिलाकर', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की सभी तरीकों को मिलाकर कुल बिक्री दिखाएं', /बीते कल/, 'recorded_total','yesterday'],
     ['Kitni total register hua hai aaj tak sabhi payment methods mein mila ke?', /across all payment methods/,'recorded_total','today'],
@@ -49781,6 +49783,16 @@ test('report dimensions preserve transaction units, total tender scope and expen
   assert.equal(intentFrom('हर लेनदेन के अनुसार आज का औसत रसीद कुल क्या है?'),'receipt_average');
   assert.equal(intentFrom('Qual é a média do valor por cupom hoje, incluindo todos os clientes que entraram na loja?'),'receipt_average');
   assert.equal(lang.inventoryIntent('இன்றைக்கு எந்த ப்ரொடக்ட்ல ஒரு யூனிட் கூட விற்கப்படல?'),'no_sale_items');
+  for (const [q,period] of [
+    ['Welche Produkte, die vorrätig sind, wurden heute gar nicht verkauft?', 'today'],
+    ['Welche Artikel, die wir auf Lager haben, wurden gestern kein einziges Mal verkauft?', 'yesterday']]) {
+    const reply=await ask(q);
+    assert.equal(reply.intent,'no_sale_items',reply.answer);
+    assert.equal(reply.period,period);
+  }
+  for(const q of ['Welche Produkte, die vorrätig sind, wurden heute wenig verkauft?',
+    'Welche Produkte, die vorrätig sind, wurden heute gar nicht verkauft außer Milch?'])
+    assert.equal(lang.inventoryIntent(q),undefined);
   assert.equal(lang.tradingWindow("Quels produits en stock n'ont eu aucune vente depuis l'ouverture ce matin ?")?.key,'unsold');
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['Present the details from the latest sales receipt.',
