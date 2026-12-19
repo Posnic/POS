@@ -51,6 +51,17 @@ async function run() {
         { ...blocked, status: 'draft' },
       ]);
     }
+    // Partial wording matches should not crowd out a complete topic.
+    const distractions = [
+      'Count the till in silent mode.',
+      'What merchandise is running out of warranty?',
+      'See vendor contact information.',
+      'Check client phone numbers.',
+      'Move between stores to change your till.',
+    ];
+    await docs.insertMany(distractions.map((content, i) => ({
+      ...common, title: 'Other guide ' + i, content,
+    })));
     await docs.insertMany(guides.map(([title, content]) => ({ ...common, title, content })));
     const eligible = await docs.find(common).toArray();
     const count = await docs.countDocuments();

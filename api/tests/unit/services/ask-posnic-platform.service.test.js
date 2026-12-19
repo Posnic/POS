@@ -82,6 +82,63 @@ describe('Search across published cloud and shop sources', () => {
     expect(result.manual).toBeFalsy();
   });
 
+  test.each([0, 500, 1001])('complete topic survives partial matches after %i documents', async count => {
+    async function* find() {
+      yield { _id: 'partial', title: 'Register', content: 'Count the till in silent mode.' };
+      for (let i = 0; i < count; i++)
+        yield { _id: i, title: 'Billing', content: 'Accept cash at checkout.' };
+      yield { _id: 'guide', title: 'Hardware', content: 'Print a test page on the receipt printer.' };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    const question = 'Why is the till printer silent?';
+    expect((await platform.retrieve(req, question, 1)).map(m => m.document_id)).toEqual(['guide']);
+    expect((await platform.retrieve(req, question)).map(m => m.document_id)).toEqual(['guide','partial']);
+  });
+
+  test.each(['own_key', 'managed'])('a partial vector match cannot displace a complete topic in %s', async mode => {
+    const engine = require(mode === 'own_key'
+      ? '../../../src/services/ask-posnic-own-key-semantic.service'
+      : '../../../src/services/ask-posnic-semantic.service');
+    const ai = require('../../../src/services/ai.service');
+    const partial = 'Check client phone numbers.';
+    async function* find() {
+      for (let i = 0; i < 10; i++)
+        yield { _id: i, title: 'Pricing', content: 'Apply discounts before payment.' };
+      yield { _id: 'a', title: 'Contacts', content: partial };
+      yield { _id: 'b', title: 'Benefits', content: 'Review customer loyalty points.' };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    BaseModel.getDb = jest.fn().mockResolvedValue({});
+    try {
+      jest.spyOn(ai, 'settingsFor').mockResolvedValue({});
+      jest.spyOn(ai, 'modeFor').mockReturnValue(mode);
+      const retrieve = jest.spyOn(engine, 'retrieve').mockResolvedValue([
+        { document_id: 'a', chunk: 0, text: partial },
+      ]);
+      const hits = await platform.retrieve(req, 'How do I check client rewards?');
+      expect(retrieve).toHaveBeenCalledTimes(1);
+      expect(hits.map(m => m.document_id)).toEqual(['b', 'a']);
+      expect(hits[0].hybrid_score).toBeLessThan(hits[1].hybrid_score);
+    } finally {
+      delete BaseModel.getDb;
+      jest.restoreAllMocks();
+    }
+  });
+
+  test('ranks action-specific instructions across chunks and full batches', async () => {
+    const generic = 'Customers earn loyalty points on paid sales.';
+    const instructions = 'Check customer loyalty points under Benefits.';
+    async function* find() {
+      for (let i = 0; i < 502; i++)
+        yield { _id: i, title: 'Points', content: generic };
+      yield { _id: 'late', title: 'Guide', chunks: [generic, instructions] };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'How do I check client rewards?', 1)).toEqual([
+      expect.objectContaining({ document_id: 'late', chunk: 1, text: instructions }),
+    ]);
+  });
+
   test('unrelated paragraphs and separate documents cannot form one match', () => {
     const search = require('../../../src/services/ai-assist-help-concepts').conceptSearch('cashier privileges');
     expect(search([

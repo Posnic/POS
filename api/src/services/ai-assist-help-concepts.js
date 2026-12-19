@@ -59,30 +59,49 @@ function conceptSearch(question) {
   const allowed = keys.flatMap((key) => qualifiers[key] || []);
   if (rest.split(/\s+/).some((word) => word && !queryWords.has(word) && !allowed.includes(word)))
     return null;
-  return (documents, limit) => {
+  // Rank a passage as one topic only when its concepts occur together.
+  const terms = new Set(query.split(/\s+/).filter(word =>
+    !queryWords.has(word) || /^(?:change|manage|configure|view|check|add|update|edit|assign|enable|find|show|list)$/.test(word)
+  ));
+  const score = (text) => {
+    let best = 0;
+    for (const part of String(text).normalize('NFKC').toLowerCase().split(/\n\s*\n/)) {
+      if (!keys.every(key => concepts[key].test(part))) continue;
+      const words = new Set(normalizeQuestion(part).split(/\s+/));
+      best = Math.max(best, 1 + [...terms].filter(word => words.has(word)).length);
+    }
+    return best;
+  };
+  const search = (documents, limit) => {
     const candidates = [];
+    const cap = Math.max(1, Math.min(10, limit));
     for (const doc of documents) {
       const parts = doc.chunks || chunks(doc.content);
-      for (const [chunk, text] of parts.entries()) {
-        const passage = String(text).normalize('NFKC').toLowerCase();
-        // Do not join terms from unrelated sections of a manual.
-        if (!passage.split(/\n\s*\n/).some((part) => keys.every((key) => concepts[key].test(part))))
-          continue;
-        candidates.push({
-          document_id: String(doc._id),
-          revision: String(doc.revision || doc.version || 1),
-          title: doc.title,
-          chunk,
-          text,
-          context: contextForChunk(doc, chunk),
-          pages: pages.forChunk(doc, chunk),
-        });
-        break;
+      let best = 0, chunk;
+      for (const [index, text] of parts.entries()) {
+        const value = score(text);
+        if (value > best) {
+          best = value;
+          chunk = index;
+        }
       }
-      if (candidates.length >= Math.max(1, Math.min(10, limit))) break;
+      if (!best || (candidates.length === cap && candidates[cap - 1].best >= best)) continue;
+      candidates.push({ best, doc, chunk, text: parts[chunk] });
+      candidates.sort((a,b) => b.best - a.best);
+      if (candidates.length > cap) candidates.pop();
     }
-    return candidates;
+    return candidates.map(({ doc, chunk, text }) => ({
+      document_id: String(doc._id),
+      revision: String(doc.revision || doc.version || 1),
+      title: doc.title,
+      chunk,
+      text,
+      context: contextForChunk(doc, chunk),
+      pages: pages.forChunk(doc, chunk),
+    }));
   };
+  search.score = score;
+  return search;
 }
 
 // Supply only term pairs actually present on both sides of a topic match.

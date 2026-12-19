@@ -36,6 +36,18 @@ const cases = [
     'The transfer report lists inventory movements between outlets.',
     null,
   ],
+  [
+    'How do I check client rewards?',
+    'Benefits',
+    'Open the Benefits tab to check customer loyalty points.',
+    /benefits/i,
+  ],
+  [
+    'Where do I see vendor dues?',
+    'Supplier balances',
+    'Open Supplier Balances to review outstanding supplier payments.',
+    /supplier balances/i,
+  ],
 ];
 async function run() {
   const server = await MongoMemoryServer.create();
@@ -79,7 +91,10 @@ async function run() {
       visibility: 'customer',
       kind: 'markdown',
     };
-    await docs.insertMany(cases.map(([, title, content]) => ({ ...common, title, content })));
+    const unique = new Map(cases.map(([, title, content]) => [title, content]));
+    unique.set('Vendor contacts', 'See vendor contact information on the Address tab.');
+    unique.set('Client contacts', 'Check client phone numbers in the Directory.');
+    await docs.insertMany([...unique].map(([title, content]) => ({ ...common, title, content })));
     for (const [question, title, content, condition] of cases) {
       const start = calls.length;
       const retrieved = await platform.retrieve(req, question);

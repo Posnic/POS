@@ -347,13 +347,13 @@ async function retrieve(req, question, limit = 3) {
   const cursor = docs.find({ license: s.license, status: 'published', visibility: 'customer' });
   const concepts = require('./ai-assist-help-concepts').conceptSearch(question);
   const maxRelated = Math.max(1, Math.min(10, limit));
-  const related = [];
+  let related = [];
   let batch = [];
   let lexical = [];
   function rankBatch() {
     lexical = rank(batch, question, limit);
-    if (!lexical.length && concepts && related.length < maxRelated) {
-      related.push(...concepts(batch, maxRelated - related.length));
+    if (concepts) {
+      related = prioritize([...related, ...concepts(batch.slice(-added), maxRelated)]);
     }
   }
   let added = 0;
@@ -375,8 +375,22 @@ async function retrieve(req, question, limit = 3) {
   }
   if (faq) return [faq.match];
   if (added) rankBatch();
-  if (!lexical.length) lexical = related;
   if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
+  // A partial word match may refer to a different task. Keep complete
+  // topic matches in contention even when the textual or vector list fills.
+  // Preserve the existing order within each tier and cite each chunk once.
+  function prioritize(matches) {
+    if (!concepts) return matches;
+    const seen = new Set(), ranked = [];
+    for (const match of matches) {
+      const key = match.document_id + ':' + match.chunk;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      ranked.push({ match, score: concepts.score(match.text) });
+    }
+    return ranked.sort((a, b) => b.score - a.score).slice(0, maxRelated).map(row => row.match);
+  }
+  lexical = prioritize([...lexical, ...related]);
   try {
     const database = await BaseModel.getDb(),
       context = {
@@ -387,7 +401,7 @@ async function retrieve(req, question, limit = 3) {
     const ai = require('./ai.service');
     const engine = ai.modeFor(await ai.settingsFor(context)) === 'own_key' ? ownSemantic : semantic;
     const matches = await engine.retrieve(database, s.license, question, context);
-    return semantic.merge(lexical, matches, limit);
+    return prioritize(semantic.merge(lexical, matches, concepts ? 10 : limit));
   } catch (_error) {
     return lexical;
   }
