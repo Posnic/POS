@@ -22372,6 +22372,36 @@ test('checkout resolves product families and deducts only the requested size', a
   }
 });
 
+test('availability requests clarify missing and ambiguous targets before reviewing one SKU',async()=>{
+  const first=await item('CAT-A',{name:'Green Tea',available_quantity:9});
+  const other=await item('CAT-B',{name:'Green Tea',available_quantity:2});
+  await item('CAT-C',{name:'discontinued products'});
+  const prompt=await ask('Archive discontinued products.');
+  assert.equal(prompt.intent,'availability_target');
+  assert.ok(!prompt.proposal);
+  assert.deepEqual(prompt.suggestions,[]);
+  const review=await post('ask',{conversation_id:prompt.conversation_id,question:'SKU CAT-A'});
+  assert.equal(review.availability_review.itemId,String(first));
+  const choose=await ask('Stop selling product Green Tea');
+  assert.deepEqual(choose.suggestions.sort(),['Archive SKU CAT-A','Archive SKU CAT-B']);
+  const selected=await post('ask',{conversation_id:choose.conversation_id,question:choose.suggestions[1]});
+  assert.equal(selected.availability_review.itemId,String(other));
+  for (const _id of [first,other]) assert.notEqual((await db.collection('items').findOne({_id})).available_for_sale,false);
+  await post('ask',{question:'Archive discontinued products.'},{bearer:staffToken,status:403});
+  const confirmAvailability=r=>post('reviews/'+r.proposal+'/confirm',{
+    review_id:r.proposal,catalog_branch:r.catalog_branch,availability_review:r.availability_review});
+  await confirmAvailability(selected);
+  const stock=async()=> (await db.collection('items').find({_id:{$in:[first,other]}}).sort({itemid:1}).toArray())
+    .map(i=>[i.itemid,i.available_for_sale!==false,i.available_quantity]);
+  assert.deepEqual(await stock(),[['CAT-A',true,9],['CAT-B',false,2]]);
+  const restore=await ask('Restore archived items');
+  assert.equal(restore.intent,'availability_target');
+  const back=await post('ask',{conversation_id:restore.conversation_id,question:'SKU CAT-B'});
+  assert.equal(back.catalog_kind,'restore');
+  await confirmAvailability(back);
+  assert.deepEqual(await stock(),[['CAT-A',true,9],['CAT-B',true,2]]);
+});
+
 test('availability approval rejects substituted product outlet direction and bundle details even on replay',async()=>{
   const id=await item('TEA-5',{name:'Green Tea',available_quantity:5});
   const rival=await item('TEA-6',{name:'Green Tea',available_quantity:6});

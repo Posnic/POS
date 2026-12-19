@@ -43,6 +43,8 @@ function parse(question) {
   if (restore && (!/\bput\s/i.test(text) || / back on sale[.!?]?$/i.test(text)) &&
       !/\b(?:deleted|recycle bin|unless|if|except|tomorrow|all outlets)\b/i.test(text))
     return {kind:'restore',field:restore[1].toLowerCase()==='sku'?'itemid':'name',name:restore[2].trim()};
+  const availabilityGroup = /^(?:(?:please|can you|could you|would you)\s+)*(archive|discontinue|stop selling|take off sale|restore|unarchive|reactivate|resume selling)\s+(?:(?:all|the|our|my|these|those|a|an|discontinued|archived|inactive|unavailable)\s+)*(products?|items?|skus?)[.!?]?$/i.exec(text);
+  if (availabilityGroup) return {kind:/^(?:restore|unarchive|reactivate|resume selling)$/i.test(availabilityGroup[1])?'restore':'archive',needsTarget:true};
   const archive = /^(?:(?:please|can you|could you)\s+)*(?:archive|discontinue|stop selling|take off sale)\s+(?:the\s+)?(?:(?:discontinued\s+)?(sku|product|item)\s+)?(.+?)\s*[.!?]?$/i.exec(text);
   if (archive) return { kind: 'archive', field: archive[1]?.toLowerCase() === 'sku' ? 'itemid' : 'name', name: archive[2].trim() };
   const bundle = /^(?:create|add|define|make)\s+(?:a\s+)?(?:product\s+)?bundle\s+(?:offer\s+)?(?:named\s+|called\s+)?(.+?)\s+(?:with|containing|made of)\s+(.+)$/i.exec(text);
@@ -210,11 +212,13 @@ async function bundleImpact(db,scope,itemId) {
   return {bundles,bundleDigest:digest.digest('hex')};
 }
 
-async function lookup(db, req, op) {
+async function lookup(db, req, op, allowChoice = false) {
   if (op.kind === 'archive' || op.kind === 'restore') {
     const scope = outlet(req);
+    if (allowChoice && op.needsTarget) return {choices:[]};
     const matches = await db.collection('items').find({ ...scope, ...activeCatalog(), ...await require('./demo-data').filter(req.tenantContext), [op.field]: op.name })
-      .collation({ locale: 'en', strength: 2 }).limit(2).toArray();
+      .collation({ locale: 'en', strength: 2 }).limit(allowChoice ? 5 : 2).toArray();
+    if (allowChoice && op.field === 'name' && matches.length > 1) return {choices:matches};
     if (matches.length !== 1) fail('Choose one product in this outlet by its exact name or SKU.');
     const item = matches[0];
     if ((item.branch_access || []).some(access => String(access.branch_id) !== String(scope.branch_id)))
@@ -441,6 +445,25 @@ function reviewDetails(op, branch, item, currency) {
   }
 }
 
+async function clarifyAvailability(req, question, op, matches) {
+  const restore = op.kind === 'restore';
+
+    const conversation_id = await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+    const action = restore ? 'Restore' : 'Archive';
+    const suggestions = matches.slice(0,3).filter(({itemid}) =>
+      typeof itemid === 'string' && /^[a-z0-9_-]{1,64}$/i.test(itemid) &&
+      matches.filter(m => String(m.itemid).toLowerCase() === itemid.toLowerCase()).length === 1
+    ).map(m => action+' SKU '+m.itemid);
+    const data = {intent:'availability_target', conversation_id, catalog_kind:op.kind,
+      catalog_branch:String(req.tenantContext.branchId), suggestions,
+      answer:(matches.length ? 'Several products share that name. ' :
+        restore ? 'Which product should go back on sale? ' :
+        'Which product should come off sale? Stock levels alone don’t identify discontinued items. ')+
+        'Send one SKU at a time, starting with “SKU”. You’ll review the product and any affected bundles before approving.'};
+    await platform.saveMessage(req,conversation_id,'assistant',data);
+  return data;
+}
+
 async function propose(req, question, op) {
   await authorize(req, op.kind);
   if (op.kind === 'tax' && (op.amount > 100 || String(op.amount).length > 5))
@@ -513,7 +536,9 @@ async function propose(req, question, op) {
     await platform.saveMessage(req,conversation_id,'assistant',data);
     return data;
   }
-  const { branch, item, currency, destination, fingerprint, target, destinationVersion, components, archive, existing } = await lookup(db, req, op);
+  const result = await lookup(db, req, op, true);
+  if (result.choices) return clarifyAvailability(req, question, op, result.choices);
+  const { branch, item, currency, destination, fingerprint, target, destinationVersion, components, archive, existing } = result;
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });

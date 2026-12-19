@@ -1162,6 +1162,12 @@ class AskPosnicController {
       }
       if(!op && req.body.conversation_id && /^(?:(?:sku|item|product)\s|(?:sizes?|colou?rs?)[\s:])/i.test(question)){
         const last=priorAnswer||await platform.previousAnswer(req,req.body.conversation_id);
+        if (last?.intent==='availability_target' && last.catalog_branch===String(req.tenantContext.branchId) &&
+            ['archive','restore'].includes(last.catalog_kind) && /^sku\s+[a-z0-9_-]{1,64}$/i.test(question)) {
+          const current=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+          if (current?.intent===last.intent && current.catalog_kind===last.catalog_kind && current.catalog_branch===last.catalog_branch)
+            op=catalog.parse((last.catalog_kind==='restore'?'Restore ':'Archive ')+question);
+        }
         const draft=last?.pendingVariants;
         if(draft && last.catalog_branch===String(req.tenantContext.branchId)){
           const options=/^(?:sizes?|colou?rs?)[\s:]/i.test(question);
