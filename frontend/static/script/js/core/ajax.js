@@ -215,7 +215,13 @@ PosnicPro.request = function (params, callback, failure = null) {
             if (noSessionYet) {
                 console.debug('[auth] no session yet on the sign-in screen, which is expected:', url);
             } else if (!quietFailure && !isThemeSettingsMissing && response && response.message) {
-                PosnicPro.alert(response.type || 'error', response.message);
+                // Background polls can all fail for the same stale selection.
+                // Keep each denial and its failure callback, never change branches or replay writes.
+                var branchDenied = xhr.status === 403 && response.code === 'BRANCH_UNAVAILABLE';
+                if (!branchDenied || !PosnicPro.branchWarningAt || Date.now() - PosnicPro.branchWarningAt >= 60000) {
+                    if (branchDenied) PosnicPro.branchWarningAt = Date.now();
+                    PosnicPro.alert(response.type || 'error', response.message);
+                }
             }
 
             /*

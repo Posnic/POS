@@ -435,9 +435,10 @@ PosnicPro.sales = {
                 const templateDropdown = `
                     <div class="form-group" id="whatsapp_template_group">
                         <label for="whatsapp_receipt_template"><lang class="lang_use_template_optional">Use Template (Optional)</lang></label>
-                        <select class="form-control" id="whatsapp_receipt_template">
+                        <select class="form-control" id="whatsapp_receipt_template" aria-describedby="receipt_template_help">
                             <option value="" data-t="lang_select_a_template">Select a template...</option>
                         </select>
+                        <small class="form-text text-muted" id="receipt_template_help">Create a Sales Receipt template in Settings &rarr; Messaging &rarr; Automatic messages &rarr; WhatsApp Message Templates. The PDF is included even without a template.</small>
                     </div>
                 `;
                 
