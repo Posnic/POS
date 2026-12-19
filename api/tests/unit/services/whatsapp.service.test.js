@@ -265,7 +265,7 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       fs.existsSync.mockReturnValue(false);
       const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(result).toMatchObject({ status: false, connected: false });
-      expect(result.message).toMatch(/Chrome or Microsoft Edge/);
+      expect(result.message).toMatch(/unavailable on the server/);
       expect(Client).not.toHaveBeenCalled();
     });
 
@@ -319,6 +319,27 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       mockClient.initialize.mockRejectedValueOnce(new Error('Init error'));
       const r = await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(r).toEqual({ status: false, message: 'Init error', connected: false });
+    });
+
+    test('keeps browser launch diagnostics out of shop responses', async () => {
+      mockClient.initialize.mockRejectedValueOnce(
+        new Error(
+          'Failed to launch the browser process: /home/ubuntu/chrome: error while loading shared libraries: libatk-1.0.so.0'
+        )
+      );
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result.message).toMatch(/browser on the server/);
+      expect(result.message).not.toMatch(/ubuntu|libatk/);
+    });
+
+    test('a QR timeout never reports a successful connection or exposes the browser exception', async () => {
+      mockClient.initialize.mockRejectedValueOnce(new Error('Waiting failed: 40000ms exceeded'));
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result).toMatchObject({ status: false, connected: false });
+      expect(result.message).toMatch(/Refresh the status/);
+      expect(result.message).not.toMatch(/40000/);
+      expect(service.getConnectionStatus(DEVICE_ID, BRANCH_ID)).toBe('auth_failed');
+      expect(service.getQRCode(DEVICE_ID, BRANCH_ID)).toBeNull();
     });
 
     test('registers qr event handler', async () => {
@@ -756,6 +777,7 @@ test('concurrent connection requests share one browser initialization', async ()
   const before = Client.mock.calls.length;
   const one = service.initializeClient('concurrent', 'branch');
   const two = service.initializeClient('concurrent', 'branch');
+  await new Promise((resolve) => setImmediate(resolve));
   expect(Client.mock.calls.length - before).toBe(1);
   finish();
   await Promise.all([one, two]);
@@ -988,4 +1010,70 @@ test('a stalled first load gets one refresh before pairing and none on later nav
   await expect(client.inject()).rejects.toBe(timeout);
   expect(reload).toHaveBeenCalledTimes(1);
   expect(inject).toHaveBeenCalledTimes(1);
+});
+
+test('standalone login displays the current QR only for its shop and hands navigation back to the SDK', async () => {
+  const key = service._clientKey('screen', 'qa');
+  const previous = Object.getOwnPropertyDescriptor(global, 'window');
+  const canvas = {
+    width: 228,
+    height: 228,
+    offsetWidth: 228,
+    offsetHeight: 228,
+    toDataURL: jest.fn(() => 'data:image/png;base64,first'),
+  };
+  const page = {
+    location: { origin: 'https://web.whatsapp.com', pathname: '/login/' },
+    document: { querySelectorAll: () => [canvas] },
+    require: () => null,
+  };
+  Object.defineProperty(global, 'window', { configurable: true, value: page });
+  const inject = jest.fn();
+  const client = {
+    inject,
+    pupPage: {
+      url: () => page.location.origin + page.location.pathname,
+      waitForFunction: async (predicate) => {
+        expect(predicate()).toBe(true);
+      },
+      evaluate: async (fn) => fn(),
+    },
+  };
+  try {
+    service.clients.set(key, client);
+    service.connectionStatus.set(key, 'initializing');
+    service._recoverNavigationDuringInjection(client, key);
+    await client.inject();
+    expect(inject).not.toHaveBeenCalled();
+    expect(service.getConnectionStatus('screen', 'qa')).toBe('qr_ready');
+    expect(await service.getQRCode('screen', 'other')).toBeNull();
+    expect(await service.getQRCode('screen', 'qa')).toBe('data:image/png;base64,first');
+    canvas.toDataURL.mockReturnValue('data:image/png;base64,second');
+    expect(await service.getQRCode('screen', 'qa')).toBe('data:image/png;base64,second');
+    canvas.offsetWidth = 0;
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    canvas.offsetWidth = 228;
+    page.location.origin = 'https://example.org';
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    page.location.origin = 'https://web.whatsapp.com';
+    let finish;
+    client.pupPage.evaluate = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const pending = service.getQRCode('screen', 'qa');
+    page.location.pathname = '/';
+    page.require = () => ({ Socket: {} });
+    const next = client.inject();
+    await next;
+    expect(inject).toHaveBeenCalledTimes(1);
+    expect(service.getConnectionStatus('screen', 'qa')).toBe('initializing');
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    finish('data:image/png;base64,late');
+    expect(await pending).toBeNull();
+  } finally {
+    service._safeCleanupClient(key);
+    if (previous) Object.defineProperty(global, 'window', previous);
+    else delete global.window;
+  }
 });

@@ -141,6 +141,7 @@ class WhatsAppController extends BaseController {
    * Get QR code for scanning
    */
   async getQRCode(req, res) {
+    res.set?.('Cache-Control', 'no-store');
     try {
       const { device_id } = req.query;
 
@@ -168,7 +169,7 @@ class WhatsAppController extends BaseController {
         });
       }
 
-      const rawQrCode = whatsappService.getQRCode(device_id, branchId);
+      const rawQrCode = await whatsappService.getQRCode(device_id, branchId);
       const qrCode = rawQrCode
         ? rawQrCode.startsWith && rawQrCode.startsWith('data:')
           ? rawQrCode

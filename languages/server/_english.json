@@ -3095,6 +3095,9 @@
   "Welcome to the Posnic API v2": [
     "app.js"
   ],
+  "WhatsApp Web took too long to finish linking. Refresh the status before retrying. If this continues, contact support.": [
+    "src/services/whatsapp.service.js"
+  ],
   "WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.": [
     "src/services/whatsapp.service.js"
   ],

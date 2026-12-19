@@ -84,6 +84,7 @@ const continueWithTenant = async (req, res, next, currentUser) => {
     }
     if (error instanceof TenantContextError) {
       return res.status(error.statusCode).json({
+        ...(error.code ? { code: error.code } : {}),
         type: 'error',
         status: false,
         message: error.message,

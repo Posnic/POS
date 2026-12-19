@@ -9,6 +9,7 @@ class WhatsAppService extends EventEmitter {
     this.initializations = new Map();
     this.connectionTimers = new Map();
     this.qrCodes = new Map();
+    this.loginPages = new WeakSet();
     this.connectionStatus = new Map();
     this.sessionPath = path.join(__dirname, '../../.wwebjs_auth');
     this.legacySessionPath = this.sessionPath;
@@ -128,7 +129,7 @@ class WhatsAppService extends EventEmitter {
       } catch (_) {
         // The connector can still use a system browser if Puppeteer is unavailable here.
       }
-      const executablePath = require('../utils/chrome-executable').chromeExecutable({
+      const executablePath = await require('../utils/chrome-executable').chromeExecutable({
         env: browserEnv,
         puppeteer,
       });
@@ -152,7 +153,7 @@ class WhatsAppService extends EventEmitter {
               : [],
         },
       });
-      this._recoverNavigationDuringInjection(client);
+      this._recoverNavigationDuringInjection(client, clientKey);
 
       let rejectDeadline;
       const deadline = new Promise((_, reject) => {
@@ -242,11 +243,33 @@ class WhatsAppService extends EventEmitter {
       } catch (_) {
         /* Invalid identifiers never create sessions. */
       }
-      return { status: false, message: String(error?.message || error), connected: false };
+      const message = String(error?.message || error);
+      if (
+        /failed to launch the browser|error while loading shared libraries|does not point to an installed browser/i.test(
+          message
+        )
+      ) {
+        return {
+          status: false,
+          message: process.versions.electron
+            ? 'WhatsApp could not start the browser. Check your Chrome or Edge installation and try again.'
+            : 'WhatsApp could not start the browser on the server. Please contact support.',
+          connected: false,
+        };
+      }
+      if (error?.name === 'TimeoutError' || /Waiting failed: .*ms exceeded/i.test(message)) {
+        return {
+          status: false,
+          message:
+            'WhatsApp Web took too long to finish linking. Refresh the status before retrying. If this continues, contact support.',
+          connected: false,
+        };
+      }
+      return { status: false, message, connected: false };
     }
   }
 
-  _recoverNavigationDuringInjection(client) {
+  _recoverNavigationDuringInjection(client, clientKey) {
     // WhatsApp can reload while its web client is being attached. Retry that
     // attachment in the same browser; never create another login/session.
     if (typeof client.inject !== 'function') return;
@@ -268,6 +291,23 @@ class WhatsAppService extends EventEmitter {
                     // Runs in WhatsApp's page, not in Node.
                     // eslint-disable-next-line no-undef
                     const page = window;
+                    if (
+                      page.location?.origin === 'https://web.whatsapp.com' &&
+                      /^\/login\/?$/.test(page.location.pathname)
+                    ) {
+                      const images = page.document.querySelectorAll(
+                        'canvas[role="img"][aria-label]'
+                      );
+                      const image = images[0];
+                      return (
+                        images.length === 1 &&
+                        image.offsetWidth > 0 &&
+                        image.offsetHeight > 0 &&
+                        image.width === image.height &&
+                        image.width >= 100 &&
+                        image.width <= 1024
+                      );
+                    }
                     const loadWebModule = page.require?.bind(page);
                     return !!(loadWebModule && loadWebModule('WAWebSocketModel')?.Socket);
                   } catch (_) {
@@ -288,6 +328,23 @@ class WhatsAppService extends EventEmitter {
               }
             } else {
               await waitUntilReady(90000);
+            }
+          }
+          // The standalone login page has its own visible QR and no app socket.
+          // Let whatsapp-web.js install its navigation listener. It invokes
+          // inject again when the phone approves and the main app loads.
+          if (clientKey && this.clients.get(clientKey) !== client) return;
+          if (clientKey) {
+            const page = client.pupPage;
+            if (/^https:\/\/web\.whatsapp\.com\/login\/?(?:[?#]|$)/.test(page?.url?.() || '')) {
+              if (this.connectionStatus.get(clientKey) === 'initializing') {
+                this.loginPages.add(client);
+                this.connectionStatus.set(clientKey, 'qr_ready');
+              }
+              return;
+            }
+            if (this.loginPages.delete(client)) {
+              this.connectionStatus.set(clientKey, 'initializing');
             }
           }
           return await inject(...args);
@@ -322,7 +379,46 @@ class WhatsAppService extends EventEmitter {
 
   getQRCode(deviceId, branchId) {
     const clientKey = this._clientKey(deviceId, branchId);
+    const client = this.clients.get(clientKey);
+    if (client && this.loginPages.has(client)) return this._loginImage(clientKey, client);
     return this.qrCodes.get(clientKey) || null;
+  }
+
+  // Render only the current official login image in the authorized settings
+  // view. Never persist it or reuse an earlier image after a navigation.
+  async _loginImage(key, client) {
+    const current = () =>
+      this.clients.get(key) === client &&
+      this.loginPages.has(client) &&
+      this.connectionStatus.get(key) === 'qr_ready';
+    if (!current()) return null;
+    try {
+      const image = await client.pupPage.evaluate(() => {
+        // eslint-disable-next-line no-undef
+        const page = window;
+        if (
+          page.location.origin !== 'https://web.whatsapp.com' ||
+          !/^\/login\/?$/.test(page.location.pathname)
+        )
+          return null;
+        const matches = page.document.querySelectorAll('canvas[role="img"][aria-label]');
+        if (matches.length !== 1) return null;
+        const canvas = matches[0];
+        if (
+          !canvas.offsetWidth ||
+          !canvas.offsetHeight ||
+          canvas.width !== canvas.height ||
+          canvas.width < 100 ||
+          canvas.width > 1024
+        )
+          return null;
+        return canvas.toDataURL('image/png');
+      });
+      return current() && image?.startsWith('data:image/png;base64,') ? image : null;
+    } catch {
+      // The page can disappear mid-read when the phone approves.
+      return null;
+    }
   }
 
   getConnectionStatus(deviceId, branchId) {

@@ -48,7 +48,7 @@ function handlerSource() {
  * Run it. `at` is the page the browser is on, `url` the call that failed.
  * Returns the toasts raised and wherever the browser was sent.
  */
-function fail({ at = '/login.html', url = 'setting/getThemeSettings', status = 401, body = null, hasFailureCallback = false, username = 'ravi' } = {}) {
+function fail({ at = '/login.html', url = 'setting/getThemeSettings', status = 401, body = null, hasFailureCallback = false, repeat = 1, username = 'ravi' } = {}) {
   const toasts = [];
   let wentTo = null;
 
@@ -82,7 +82,7 @@ function fail({ at = '/login.html', url = 'setting/getThemeSettings', status = 4
     url, hasFailureCallback ? () => {} : null, {}
   );
 
-  run(xhr, 'error', 'error');
+  for (let n = 0; n < repeat; n++) run(xhr, 'error', 'error');
   return { toasts, wentTo, PosnicPro };
 }
 
@@ -201,4 +201,12 @@ test('no auto sign-in was added, because that was not wanted', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   assert.ok(!/autoLogin|signInAfterActivation|autoSignIn/i.test(main),
     'something now signs a user in after cloud activation');
+});
+
+test('only repeated branch unavailability is throttled, without redirecting a sale', () => {
+  const args = { at: '/public/dashboard.html', status: 403, repeat: 3, hasFailureCallback: true };
+  const denied = fail({ ...args, body: { code: 'BRANCH_UNAVAILABLE', message: 'Choose a branch' } });
+  assert.strictEqual(denied.toasts.length, 1);
+  assert.strictEqual(denied.wentTo, null);
+  assert.strictEqual(fail({ ...args, body: { message: 'Other refusal' } }).toasts.length, 3);
 });

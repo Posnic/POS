@@ -1610,6 +1610,36 @@ describe('SalesService', () => {
       }
     });
 
+    test('one paid checkout starts one automatic receipt without waiting for the sender', async () => {
+      const receipts = require('../../../src/services/automatic-receipt');
+      const deliver = jest.spyOn(receipts, 'deliver').mockRejectedValue(new Error('offline'));
+      try {
+        const phone = '+447700900123';
+        mockCustomerRepositoryInstance.findById.mockResolvedValue({ phone, balance: 0 });
+        const context = makeContext({ branchSettings: { whatsapp_auto_receipt: true } });
+        const data = makeSaleData({ customer_phone: phone });
+        const result = await salesService.processSale(data, '', 'Add', context);
+        expect(result.status).toBe(true);
+        expect(deliver).toHaveBeenCalledTimes(1);
+        expect(deliver.mock.calls[0][3]).toBe('447700900123');
+        expect(String(deliver.mock.calls[0][1])).toBe(String(result.data._id));
+        require('../../../src/services/desktop-submission').lookup.mockResolvedValueOnce({
+          _id: result.data._id,
+          sales_id: result.data.sale_number,
+        });
+        const retry = await salesService.processSale(
+          { ...data, idempotencyKey: 'resumed' },
+          '',
+          'Add',
+          context
+        );
+        expect(retry.data.duplicate).toBe(true);
+        expect(deliver).toHaveBeenCalledTimes(1);
+      } finally {
+        deliver.mockRestore();
+      }
+    });
+
     test('returns status true and sale data on successful create', async () => {
       const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
       expect(result.status).toBe(true);

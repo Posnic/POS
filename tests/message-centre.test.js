@@ -683,3 +683,28 @@ test("legacy shop can retry provider and settings failures, then show phone stat
     assert.equal(writes.length, 0);
   } finally { dom.window.close(); }
 });
+
+test("opening Messaging restores the centre after a legacy subtab was selected", () => {
+  const { dom, w, $, writes } = setup();
+  try {
+    for (const legacy of ["whatsapp", "email", "sms"]) {
+      $("#msg-sub-providers").removeClass("show active");
+      $("#msg-sub-" + legacy).addClass("show active");
+      w.PosnicPro.messaging.load();
+      assert.equal($("#msg-sub-providers.show.active #message_centre").length, 1);
+      assert.equal($("#msg-sub-" + legacy + ".active").length, 0);
+      assert.equal($("#message_centre").length, 1);
+      assert.equal($("#message_whatsapp #whatsapp_connect_btn").length, 1);
+    }
+    assert.equal(writes.length, 0);
+  } finally { dom.window.close(); }
+});
+
+test("receipt template shortcut focuses Add New Template", () => {
+  const { dom, w, $ } = setup();
+  w.PosnicPro.messageCentre.mount();
+  $('[data-message-tab="automatic"]').trigger("click");
+  $("#manage_receipt_templates").trigger("click");
+  assert.match(w.document.activeElement.textContent, /Add New Template/);
+  dom.window.close();
+});

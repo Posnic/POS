@@ -48,6 +48,9 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     $('#sales_new_customer_id').val('walk-in-id');
     $('#sales_new_customer_name').val('Walk-in Customer');
     c.triggerModules();
+    assert.equal($('#customer_add_form > details.checkout-more').length, 1);
+    assert.equal($('#customer_address').closest('.checkout-more').prop('open'), false);
+    assert.equal($('#customer_date_of_birth, #customer_phone, #customerSubmitForm').closest('.checkout-more').length, 0);
     assert.equal($('#customer_name').val(), '');
     assert.equal($('#customer_phone').val(), '');
     $('#sales_new_customer_id').val('');
@@ -63,8 +66,35 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     c.customer();
     assert.equal(calls[0].date_of_birth, '1995-11-18');
     assert.equal('email' in calls[0], false);
+    w.PosnicPro.checkoutCustomerFields = () => ['address:required', 'city'];
+    c.saleFields(true);
+    assert.equal($('#customer_address').closest('.checkout-more').prop('open'), true);
+    assert.equal($('.checkout-more').length, 1);
     c.saleFields(false);
+    assert.equal($('.checkout-more').length, 0);
+    assert.equal($('#customer_add_form #customer_address').length, 1);
     assert.equal($('#customer_email').prop('disabled'), false);
     assert.equal($('#customer_date_of_birth').prop('required'), false);
+    dom.window.close();
+});
+
+test('New customer is visible directly on New Sale and opens the full form with the basket in place', () => {
+    const dom = new JSDOM(read('modules/sales_write.html'), {runScripts:'outside-only', url:'https://example.test/#/sales/new'});
+    const w = dom.window, $ = w.$ = jquery(w);
+    const routes = [];
+    w.hasher = { setHash: value => routes.push(value) };
+    w.PosnicPro = { sales:{setCustomerPopup() {}}, userACL:{sales:{write:true},customer:{write:true}}, i18n:{t:(_,v)=>v} };
+    const src = read('static/script/js/modules/js/sales.js');
+    w.eval(src.slice(src.indexOf('PosnicPro.sales.updateCustomerChip = function'),src.indexOf('// Super-admin "lock sale date"')));
+    const click = src.indexOf("$(document).on('click', '#sales_customer_add_new");
+    w.eval(src.slice(click,src.indexOf("$('#sales_new_customer_name').on('focus input'",click)));
+    const button = $('#sale-header-actions #sale_new_customer');
+    w.PosnicPro.sales.updateCustomerChip();
+    assert.equal(button.prop('hidden'), false);
+    button.trigger('click');
+    assert.deepEqual(routes,['sales/customers/new']);
+    w.PosnicPro.userACL.customer.write=false;
+    w.PosnicPro.sales.updateCustomerChip();
+    assert.equal(button.prop('hidden'),true);
     dom.window.close();
 });

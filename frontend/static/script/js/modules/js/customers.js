@@ -403,6 +403,26 @@ PosnicPro.customers = {
             label.find('small').prop('hidden', required);
             if (required) label.append('<span class="checkout-required text-danger"> *</span>');
         });
+        const form = $('#customer_add_form');
+        const panel = form.closest('.record-dialog');
+        if (!panel.length) return;
+        panel.toggleClass('checkout-contact', !!duringSale);
+        let extra = form.children('.checkout-more');
+        if (!duringSale) {
+            if (extra.length) extra.replaceWith(extra.children().not('summary'));
+            return;
+        }
+        if (!extra.length) {
+            extra = $('<details class="checkout-more"><summary><lang class="lang_more_details"></lang></summary></details>');
+            extra.find('lang').text(PosnicPro.i18n.t('lang_more_details', 'More details'));
+            const actions = form.children('.record-actions');
+            const basics = form.children('.record-section').first();
+            if (!actions.length || !basics.length) return;
+            extra.append(basics.nextUntil(actions)).insertBefore(actions);
+        }
+        // Keep required and prefilled checkout fields in sight.
+        extra.prop('open', !!extra.find('.checkout-mandatory').length ||
+            !!$('#customer_address').val() || !!$('#customer_city').val());
     },
     triggerModules: function () {
         PosnicPro.showAddModal('customer');

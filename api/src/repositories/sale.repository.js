@@ -5380,8 +5380,16 @@ class SalesRepository {
         require('../services/business-item-origin').withOriginalItemFacts(
           saleDocument,
           {
-            ...(saleDocument.salesperson_credit && !saleDocument.salesperson_origin && !saleDocument.items_return?.length
-              ? { $set: { salesperson_origin: require('../services/sales-team-report').original(saleDocument) } }
+            ...(saleDocument.salesperson_credit &&
+            !saleDocument.salesperson_origin &&
+            !saleDocument.items_return?.length
+              ? {
+                  $set: {
+                    salesperson_origin: require('../services/sales-team-report').original(
+                      saleDocument
+                    ),
+                  },
+                }
               : {}),
             $push: {
               items_return: itemsReturnData,

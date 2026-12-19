@@ -1770,16 +1770,26 @@ const processSale = async (
     if (preparePaidEdit) return { status: true, data: updateData };
     // Only the authenticated retail counter owns this attribution. Keep retries,
     // ordinary bill edits and restaurant orders independent of today's roster.
-    if (context.salesTeamCounter && saleProcess !== 'KOT' &&
-        (!existingSale || existingSale.sale_process === 'Hold')) {
+    if (
+      context.salesTeamCounter &&
+      saleProcess !== 'KOT' &&
+      (!existingSale || existingSale.sale_process === 'Hold')
+    ) {
       if (context.branchSettings?.sales_team_enable === true) {
         try {
           updateData.salesperson_credit = await require('./sales-team').credit(
-            await BaseModel.getDb(), context, data.salesperson_code, existingSale, saleProcess === 'Hold'
+            await BaseModel.getDb(),
+            context,
+            data.salesperson_code,
+            existingSale,
+            saleProcess === 'Hold'
           );
         } catch (error) {
-          return {status:false,message:error.status ? error.message : 'Could not verify the salesperson.',
-            data:{submission_outcome:'not_saved',request_id:data.idempotencyKey}};
+          return {
+            status: false,
+            message: error.status ? error.message : 'Could not verify the salesperson.',
+            data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+          };
         }
       } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
     }
@@ -2566,6 +2576,16 @@ const processSale = async (
     const answer = await savedAnswer(saleId, salePrefixedId);
     if (collectionReview && answer.status) answer.data.collection_review_required = true;
     if (registerReview && answer.status) answer.data.register_review_required = true;
+    if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {
+      const receipts = require('./automatic-receipt');
+      const phone = receipts.recipient(pricingBranch, finalSaleData, customer);
+      // The sale is committed. Transport errors must never cause a till retry.
+      if (phone) {
+        receipts.deliver(branchId, saleId, salePrefixedId, phone).catch(() => {
+          console.warn('[sales] Could not prepare or send automatic WhatsApp receipt');
+        });
+      }
+    }
     return answer;
   } catch (error) {
     if (error instanceof heldStock.HeldStockShortage) {

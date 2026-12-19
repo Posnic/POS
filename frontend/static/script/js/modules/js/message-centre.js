@@ -1,7 +1,18 @@
 /* One entry point for existing messaging workflows. No sample state or sends. */
 PosnicPro.messageCentre = {
   mount: function () {
-    if ($("#message_centre").length || !$("#messaging_body").length) return;
+    if (!$("#messaging_body").length) return;
+    // The legacy Connection pane can still be active after enabling Messaging.
+    // Its controls move into the provider pane. Restore that pane on every entry.
+    $("#msg-sub-providers")
+      .addClass("show active")
+      .siblings(".tab-pane")
+      .removeClass("show active");
+    $("#messagingmodule_subnav a").each(function () {
+      var active = this.hash === "#msg-sub-providers";
+      $(this).toggleClass("active", active).attr("aria-selected", String(active));
+    });
+    if ($("#message_centre").length) return;
     $("#messagingmodule_subnav").closest(".core-subnav-col").hide();
     $("#msg-sub-providers")
       .closest(".col-lg-9")
@@ -122,10 +133,23 @@ PosnicPro.messageCentre = {
         "Offer WhatsApp receipt after a sale",
       ),
     );
+    $("#message_receipt_option").prepend(
+      '<div class="custom-control custom-switch mb-2"><input type="checkbox" class="custom-control-input" id="whatsapp_auto_receipt" disabled aria-describedby="wa_auto_help">' +
+      '<label class="custom-control-label" for="whatsapp_auto_receipt">Automatically send WhatsApp receipts after payment</label>' +
+      '<small class="d-block text-muted" id="wa_auto_help">Select a customer with a phone number including + and country code. New paid sales only. Walk-ins and shared numbers are skipped. Linked phones send a PDF. WhatsApp API sends a bill link. Only enable for customers who agree to receive receipts.</small></div>',
+    );
     $("#message_automatic").append(
-      '<details id="message_templates"><summary>Receipt and message wording</summary></details>',
+      '<section id="message_templates" aria-label="WhatsApp Message Templates"></section>',
     );
     $("#whatsapp-template > .card").appendTo("#message_templates");
+    $("#message_templates").insertAfter("#message_automatic > .card:first");
+    $("#message_receipt_option").append(
+      '<p class="small text-muted">Automatic receipts use the receipt number. For a manual send, choose a saved template or write your own message.</p>' +
+      '<button type="button" class="btn btn-link p-0" id="manage_receipt_templates">Manage WhatsApp templates</button>',
+    );
+    $("#manage_receipt_templates").on("click", function () {
+      $("#message_templates button").first().trigger("focus");
+    });
     var connection = $("#whatsapp_status_badge").closest(".card");
     connection.addClass("message-phone-status");
     connection.children(".card-header").hide();

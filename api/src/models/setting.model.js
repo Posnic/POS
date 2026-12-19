@@ -2818,12 +2818,18 @@ class SettingModel extends BaseModel {
 
   async saveWhatsAppReceiptModel(data) {
     try {
-      const whatsappReceipt = this.toBoolean(data.whatsapp_receipt);
+      const changes = {};
+      for (const key of ['whatsapp_receipt', 'whatsapp_auto_receipt']) {
+        if (Object.prototype.hasOwnProperty.call(data, key))
+          changes[key] = this.toBoolean(data[key]);
+      }
+      if (!Object.keys(changes).length)
+        return { status: false, message: 'Missing receipt setting' };
 
       console.log('[WHATSAPP RECEIPT] Saving with context:', {
         branchId: this.branchId,
         licenseId: this.licenseId,
-        whatsappReceipt,
+        changes,
       });
 
       // Update branch settings
@@ -2831,9 +2837,7 @@ class SettingModel extends BaseModel {
       const result = await Branch.findByIdAndUpdate(
         this.branchId,
         {
-          $set: {
-            whatsapp_receipt: whatsappReceipt,
-          },
+          $set: changes,
         },
         {
           new: true,
@@ -2853,7 +2857,7 @@ class SettingModel extends BaseModel {
 
       return {
         status: true,
-        data: { whatsapp_receipt: whatsappReceipt },
+        data: changes,
         message: 'WhatsApp receipt setting saved successfully',
       };
     } catch (error) {
@@ -2869,7 +2873,11 @@ class SettingModel extends BaseModel {
   async getWhatsAppReceiptModel() {
     try {
       const Branch = require('./branch.model');
-      const branch = await Branch.findById(this.branchId, { whatsapp_receipt: 1 }, { lean: true });
+      const branch = await Branch.findById(
+        this.branchId,
+        { whatsapp_receipt: 1, whatsapp_auto_receipt: 1 },
+        { lean: true }
+      );
 
       if (!branch) {
         return {
@@ -2883,6 +2891,7 @@ class SettingModel extends BaseModel {
         status: true,
         data: {
           whatsapp_receipt: branch.whatsapp_receipt || false,
+          whatsapp_auto_receipt: branch.whatsapp_auto_receipt === true,
         },
         message: 'WhatsApp receipt setting retrieved successfully',
       };
