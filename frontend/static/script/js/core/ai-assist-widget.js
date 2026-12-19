@@ -5444,6 +5444,7 @@ $(function () {
                 const details=$('<div class="assist-refund-review" hidden>').insertAfter(actions);
                 const title=$('<strong class="assist-refund-title">').appendTo(details);
                 const status=$('<p role="status" tabindex="-1">').attr('id','assist-refund-'+(++refundStatusIndex)).appendTo(details);
+                const receipts=$('<div class="assist-record-actions assist-refund-receipts" hidden>').appendTo(details);
                 let form, confirm;
                 function focusReview(target=status){
                     if(!active() || !details.is(':visible'))return;
@@ -5466,7 +5467,7 @@ $(function () {
                     const review={review_id:quote.review_id};
                     let checking=false,submitted=false;
                     const button=confirm=$('<button type="button" class="assist-inline-action">')
-                        .text('Record refund · '+amount).appendTo(details);
+                        .text('Record refund · '+amount).insertBefore(receipts);
                     const recovery={check,focus:()=>{
                         details[0].scrollIntoView({block:'center'});
                         (button.prop('disabled')?status.attr('tabindex','-1'):button)[0].focus({preventScroll:true});
@@ -5482,9 +5483,15 @@ $(function () {
                         form?.remove();button.remove();
                         returnTables.get(payload)?.remove();
                         returnTables.delete(payload);
-                        status.text('Refund recorded · '+result.return_id+' · '+amount+
+                        status.text('Refund recorded · '+amount+
                             (quote.stock_effects?.some(e=>e.damaged)?' · Damaged units kept out of stock.':''));
-                        recordLink(actions,'#/sales/'+result.sale_id+'/returnprint','Refund receipt');
+                        const link=recordLink(receipts.prop('hidden',false),'#/sales/'+result.sale_id+'/returnprint','')
+                            .on('click',event=>{
+                                if(!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)setOpen(false);
+                            });
+                        $('<span>').text(i18n.t('lang_print_refund_receipt','Print refund receipt')).appendTo(link);
+                        $('<b>').text(amount).appendTo(link);
+                        $('<small dir="ltr">').text(result.return_id).appendTo(link);
                         if(quote.items.some((line,i)=>line.quantity!==quote.available[i]?.quantity) || quote.items.length!==quote.available.length){
                             draft=quote.damage_requested?{selection:[],damage:true}:undefined;
                             preview.prop('hidden',false).text(i18n.t('lang_preview_remaining_refund', 'Preview remaining refund')).prop('disabled',false);
@@ -5565,7 +5572,7 @@ $(function () {
                 if(payload.refund_turn)details.one('retireRefund',()=>{
                     retired=true;
                     preview.remove();
-                    if(!details.prop('hidden') && !actions.find('a[href*="/returnprint"]').length){
+                    if(!details.prop('hidden') && !receipts.children().length){
                         details.empty().append($('<p role="status">').text(i18n.t('lang_previous_refund_review_closed_start_a_new', 'Previous refund review closed. Start a new review to continue.')));
                     }
                 });
@@ -5595,7 +5602,7 @@ $(function () {
                         if(!active())return;
                         title.text('Return · '+quote.receipt);
                         status.text(choosing?'Choose quantities, then preview the refund.':(draft?'Selected refund: ':quote.expected_return_count?'Remaining refund: ':'Full refund: ')+quote.currency+' '+Number(quote.return_amount).toFixed(quote.currencyDigits ?? 2)+'.');
-                        form=$('<form>').appendTo(details);
+                        form=$('<form>').insertBefore(receipts);
                         function showBalance(container,line){
                             if(!Number.isFinite(line.purchased) || !Number.isFinite(line.returned))return false;
                             const ledger=$('<dl class="assist-return-balance">').appendTo(container);
@@ -5736,10 +5743,11 @@ $(function () {
                                 status.text('Refund for selected items: '+partial.currency+' '+Number(partial.return_amount).toFixed(partial.currencyDigits ?? 2)+'.');
                                 if(details[0].isConnected && details.is(':visible')){
                                     const bounds=feed[0].getBoundingClientRect();
-                                    const review=details[0].getBoundingClientRect();
-                                    // Keep the reviewed amount and action together when space allows.
-                                    if(review.bottom>bounds.bottom)feed[0].scrollTop+=review.bottom-bounds.bottom;
-                                    else if(review.top<bounds.top && review.height<=bounds.height)feed[0].scrollTop+=review.top-bounds.top;
+                                    // Keep the current decision visible, even with older receipts below it.
+                                    const top=title[0].getBoundingClientRect().top;
+                                    const bottom=(confirm?.[0] || update[0]).getBoundingClientRect().bottom;
+                                    if(bottom>bounds.bottom)feed[0].scrollTop+=Math.ceil(bottom-bounds.bottom);
+                                    else if(top<bounds.top && bottom-top<=bounds.height)feed[0].scrollTop-=Math.ceil(bounds.top-top);
                                 }
                             }catch(error){previewError(error);}
                             finally{

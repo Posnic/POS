@@ -6084,6 +6084,8 @@ class SalesRepository {
         {
           $project: {
             sales_id: '$sales_id',
+            currencyDigits: 1,
+            currency_digits: 1,
             customer_name: '$customer_name',
             customer_phone: '$customer_phone',
             customer_email: '$customer_email',
@@ -6171,7 +6173,9 @@ class SalesRepository {
 
       const tz = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
+      const { currencyDigits } = require('../utils/currency').snapshot(first);
       const custom_data = {
+        currencyDigits,
         sales_id: first.sales_id || '',
         return_id: first.return_id || '',
         date: formatDate(first.return_date || first.date, { timeZone: tz }),
@@ -6183,8 +6187,8 @@ class SalesRepository {
         print_sale_notes: first.print_sale_notes === true,
         sales_description: first.sales_description || '',
         gst: first.gst || '',
-        tax: round(numberOrZero(first.return_tax, 0), 2),
-        discount: round(numberOrZero(first.return_discount, 0), 2),
+        tax: round(numberOrZero(first.return_tax, 0), currencyDigits),
+        discount: round(numberOrZero(first.return_discount, 0), currencyDigits),
         payment_mode: first.payment_mode || '',
         receipt_barcode: true,
       };

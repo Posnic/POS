@@ -18621,7 +18621,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   }
   const panel=await page.$('#ai-assist-chat');
   const audit=await assistAccessibility(page,dir,width);
-  const root='.assist-refund-review',field=root+' input',approve=root+' .assist-inline-action';
+  const root='.assist-refund-review',field=root+' input',approve=root+' button.assist-inline-action';
   const waitText=async(sel,text)=>page.waitForFunction((s,t)=>document.querySelector(s)?.textContent.includes(t),{},sel,text);
   const clickText=async text=>page.evaluate(text=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent===text).click(),text);
   if(buttonLabel!==false)await page.waitForSelector('.assist-record-actions button');
@@ -19859,6 +19859,72 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('mobile
   }
 });
 
+async function captureRefundPrint(browser,print,id,a4){
+  const view=await browser.newPage();
+  try{
+    const script=name=>view.addScriptTag({path:path.resolve(__dirname,'../../../frontend/static/script/js',name)});
+    await view.setContent('<canvas id="canvasTarget"></canvas><div class="'+(a4?'print-modal-a4-body':'print-modal-body')+'">'+
+      '<div class="print_view_id"></div><div class="print-total"></div><div class="print-invoice-table-content"></div>'+
+      '<div id="extra_disc_standard_print"></div><table class="print-invoice-a4-table-content"><tbody></tbody>'+
+      '<tfoot><tr id="extra_disc_print_view"></tr></tfoot></table></div>');
+    await script('jquery.min.js');
+    await script('jquery.number.min.js');
+    await view.evaluate(()=>{
+      window.PosnicPro={sales:{},local:{get:k=>k==='currencySign'?'INR':''},i18n:{t:(_,s)=>s},
+        printBarcode(){},toggleVisibility(){},formatQuantity:String,textOverflowPrintEllipsis:String,
+        nestedTaxCalculation:()=>[]};
+    });
+    await script('modules/js/sales_view.js');
+    return await view.evaluate(({print,id,a4})=>{
+      let result;
+      PosnicPro.sales.view._isA4=()=>a4;
+      PosnicPro.get=(params,done)=>{
+        if(params.url!=='sales/returnPrintDetails'||params.data.id!==id)throw Error('Wrong print route');
+        done({type:'success',data:print});
+      };
+      PosnicPro.printView=html=>{
+        const doc=new DOMParser().parseFromString(html,'text/html');
+        const value=sel=>doc.querySelector(sel).textContent.trim();
+        result={a4,discount:value(a4?'#extra_disc_print_view':'#extra_disc_standard_print'),reference:value('.print_view_id'),total:value('.print-total .number'),
+          line:value(a4?'.lineitem_total .number':'.item-total .number')};
+      };
+      PosnicPro.sales.view.returnPrintSales(id);
+      return result;
+    },{print,id,a4});
+  }finally{await view.close();}
+}
+
+if(process.env.ASSIST_REFUND_STEPS)test('refund print totals use saved receipt precision and discounted lines',async t=>{
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const branches=db.collection('branches');
+  const originalBranch=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},originalBranch));
+  const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
+  const results=[];
+  for(const [code,digits,price,total] of [['JPY',0,150,'135'],['KWD',3,1.23,'1.107'],['CLF',4,1.234,'1.1106']]){
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
+      currency:code,roundOff:false,register:[],stock_management:true}});
+    const sku=await item('PRINT-'+code,{selling_price:price,tax_type:'inclusive',discount_percentage:10,available_quantity:10});
+    const review=await ask('Sell 1 PRINT-'+code+' for cash');
+    const paid=await post('cash-sales/'+review.cash_review+'/confirm',{cash_received:'500'});
+    const route='receipts/'+paid.sales_id+'/refund-';
+    const preview=await post(route+'preview',{expected_return_count:0,selection:[{key:String(sku),quantity:1}]});
+    const result=await post(route+'confirm',{review_id:preview.review_id});
+    const print=await call('/api/sales/returnPrintDetails?id='+result.sale_id);
+    assert.equal(print.custom_data.currencyDigits,digits);
+    for(const a4 of [true,false]){
+      const actual=await captureRefundPrint(browser,print,result.sale_id,a4);
+      assert.equal(actual.total,total);
+      assert.equal(actual.line,total);
+      results.push({code,digits,price,discount:10,total,actual});
+    }
+  }
+  fs.writeFileSync(path.join(process.env.ASSIST_REFUND_STEPS,'currency.json'),JSON.stringify(results,null,2));
+});
+
 async function prepareRefundTask(width){
   const name='Assam breakfast tea';
   const sku=await item('TEA-'+width,{name,selling_price:20,tax_type:'inclusive',available_quantity:8});
@@ -20222,9 +20288,49 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test((p
   assert.ok(await page.$eval('.assist-record-actions a[href$="/return"]',a=>a.hidden));
   assert.equal(await page.$('.assist-record-actions button'),null);
   assert.equal((await page.$$('.assist-record-actions a[href$="/returnprint"]')).length,2);
+  const savedSale=await db.collection('sales').findOne({...scope,billing_transaction_id:'review-steps-'+width});
+  const receipts=await page.$$eval('.assist-record-actions a[href$="/returnprint"]',links=>links.map(a=>({
+    label:a.innerText,href:a.getAttribute('href'),fits:a.scrollWidth<=a.clientWidth+1,
+    height:a.getBoundingClientRect().height
+  })));
+  await page.$eval(root,e=>e.scrollIntoView({block:'center'}));
+  await panel.screenshot({path:path.join(dir,'RefundSteps-'+width+'-complete.png')});
+  const expected=savedSale.return_refund_transactions.map(row=>({
+    href:'#/sales/'+row.return_obj_id+'/returnprint',id:row.return_id,amount:row.amount.toFixed(2)
+  }));
+  fs.writeFileSync(path.join(dir,'receipts-'+width+'.json'),JSON.stringify({receipts,expected},null,2));
+  for(const [i,row] of expected.entries()){
+    assert.equal(receipts[i].href,row.href);
+    assert.ok(receipts[i].label.includes(row.id) && receipts[i].label.includes(row.amount),receipts[i].label);
+    assert.ok(receipts[i].fits && receipts[i].height>=44);
+  }
+  await audit('refund-complete');
+  const prints=[];
+  const links=await page.$$('.assist-refund-receipts a');
+  for(const [i,link] of links.entries()){
+    const id=expected[i].href.split('/')[2];
+    const print=await call('/api/sales/returnPrintDetails?id='+id);
+    assert.equal(print.custom_data.return_id,expected[i].id);
+    assert.equal(print.custom_data.sales_id,savedSale.sales_id);
+    assert.equal(print.return_data[0].itemsTotalAmount.toFixed(2),expected[i].amount);
+    for(const a4 of [true,false]){
+      const actual=await captureRefundPrint(page.browser(),print,id,a4);
+      assert.ok(actual.reference.includes(expected[i].id) && actual.reference.includes(savedSale.sales_id),actual.reference);
+      assert.equal(actual.total,expected[i].amount);
+      assert.equal(actual.line,print.return_data[0].item_total_amount.toFixed(2));
+      assert.ok(actual.discount.includes(i===0?'3.33':'6.67'),actual.discount);
+      prints.push(actual);
+    }
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(hash=>location.hash===hash,{},expected[i].href);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector(root,{visible:true});
+  }
+  assert.deepEqual(await snapshot(),final);
   const trace=await page.evaluate(()=>window.events.map(e=>({route:e.route,status:e.status,quantity:e.body?.selection?.[0]?.quantity,
     amount:e.response?.return_amount,answer:e.response?.answer})));
-  fs.writeFileSync(path.join(dir,'RefundSteps-'+width+'.json'),JSON.stringify({width,prompt,before,partial,final,trace,fault,checks,interrupted,history},null,2));
+  fs.writeFileSync(path.join(dir,'RefundSteps-'+width+'.json'),JSON.stringify({width,prompt,before,partial,final,trace,fault,checks,interrupted,history,prints},null,2));
 });
 
 test('rounded receipt reconciles each partial refund with the original tender',async()=>{

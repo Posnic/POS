@@ -1708,6 +1708,17 @@
 #ai-assist-chat .assist-refund-review .assist-refresh-return:hover { background:#06469a; }
 #ai-assist-chat .assist-refund-review button.assist-inline-action { justify-content:center; margin-top:10px; background:#075ac4; color:white; border-color:#075ac4; }
 #ai-assist-chat .assist-refund-review button.assist-inline-action:enabled:hover { background:#06469a; }
+#ai-assist-chat .assist-refund-review .assist-refund-receipts:not([hidden]) { display:grid; gap:8px; margin:10px 0 0; grid-template-columns:minmax(0,1fr); }
+#ai-assist-chat .assist-refund-receipts a.assist-inline-action {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center;
+    box-sizing:border-box; min-height:44px; padding:10px; text-align:start; white-space:normal;
+    line-height:1.4; font-size:13px; font-variant-numeric:tabular-nums;
+}
+#ai-assist-chat .assist-refund-receipts a.assist-inline-action span { text-decoration:underline; text-underline-offset:3px; }
+#ai-assist-chat .assist-refund-receipts a.assist-inline-action b { max-width:13ch; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-refund-receipts a.assist-inline-action small { grid-column:1/-1; font-size:12px; font-weight:400; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-refund-receipts a.assist-inline-action:hover { background:#8882; }
+#ai-assist-chat .assist-refund-receipts a.assist-inline-action:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #ai-assist-chat .assist-refund-review .assist-refund-title { display:block; margin-bottom:5px; overflow-wrap:anywhere; }
 
 #ai-assist-chat .assist-catalog-changes {width:100%; border-collapse:collapse; margin-bottom:12px; text-align:left;}
