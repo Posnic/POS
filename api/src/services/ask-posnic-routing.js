@@ -882,8 +882,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       suggestions:['yesterday']};
   }
   // Keep the measure while asking about an open start or a partial day.
-  if (reportAllowed && Object.hasOwn(reports,'total') && /\baaj tak\b/i.test(question) &&
-      require('./ai-assist-report-language').combinedSales(question.replace(/\baaj tak\b/i,'aaj'))) {
+  if (reportAllowed && Object.hasOwn(reports,'total') && require('./ai-assist-report-language').openEndedSales(question)) {
     return {...chooseWindow(question,{pending_calendar:'total'}),
       answer:'When should I start adding up sales across all payment methods? Choose a period ending today.',
       suggestions:['today','this week','this month','this year']};

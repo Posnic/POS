@@ -49002,6 +49002,7 @@ test('translated sales keep the measure when date boundaries need confirmation',
   }
   for (const [q,measure,intent,period] of [
     ['कल की सभी तरीकों को मिलाकर कुल बिक्री दिखाएं', /बीते कल/, 'recorded_total','yesterday'],
+    ['Kitni total register hua hai aaj tak sabhi payment methods mein mila ke?', /across all payment methods/,'recorded_total','today'],
     ['Kitna total record kiya hai aaj tak sab payment modes mila kar?', /across all payment methods/,'recorded_total','today'],
     ['Affiche la moyenne des tickets par transaction depuis ce matin', /ticket moyen/,'receipt_average','today'],
   ]) {

@@ -92,6 +92,9 @@ function recordedRegisterTotal(question) {
 
 // An inclusive tender qualifier asks for a single sum. Consume the
 // entire qualifier so exclusions, splits and named operators stay scoped.
+function openEndedSales(question) {
+  return /\baaj tak\b/i.test(question) && combinedSales(question.replace(/\baaj tak\b/i,'aaj'));
+}
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (recordedRegisterTotal(text)) return true;
@@ -134,4 +137,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={periods,standalone,receiptAverage,averageIntent,inventoryIntent,combinedSales,recordedRegisterTotal};
+module.exports={periods,standalone,receiptAverage,averageIntent,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
