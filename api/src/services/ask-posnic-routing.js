@@ -839,7 +839,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
     if (Object.hasOwn(reports,'unsold') && /\bin[ -]stock\b/i.test(question) &&
         /\b(?:zero units? (?:sold|bech[aei]|bike)|(?:sold|bech[aei]) zero units?)\b/i.test(question)) {
       // "Until today" may span more than today. Don't silently narrow it.
-      if (/\b(?:aaj tak|until today|to date)\b/i.test(question)) return chooseWindow(question,{pending_calendar:'unsold'});
+      if (/\b(?:aaj tak|until today|to date)\b/i.test(question)) return {
+        ...chooseWindow(question,{pending_calendar:'unsold'}),
+        answer:'How far back should I check for in-stock products with no sales? Choose a period ending today.',
+        suggestions:['today','this week','this month','this year'],
+      };
       const period=reportWindow(question,null);
       if (period) return {tool:{intent:reportCapabilities.unsold.intent,period}};
     }

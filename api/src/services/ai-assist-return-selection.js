@@ -276,4 +276,5 @@ function revise(change, prior, lines, skus, count, version){
   return {expected_return_count:count,selection:[...selected].map(([key,quantity])=>({key,quantity}))};
 }
 
-module.exports={parse,correction,revise,resolve,literalGoods,isExclusion:value=>exclusion.test(value)};
+module.exports={parse,correction,revise,resolve,literalGoods,entireReceipt,
+  isExclusion:value=>typeof value==='string' && exclusion.test(value)};

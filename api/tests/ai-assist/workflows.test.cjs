@@ -8481,6 +8481,50 @@ if(process.env.ASSIST_CONTEXT_TRIAL)test('sealed context trial checks receipt ch
   }
 });
 
+test('whole merchandise money-back requests preview only eligible units and preserve receipt scope',async()=>{
+  const sales=db.collection('sales'),now=Date.now();
+  const tea=await item('CUP',{name:'Tea',selling_price:10,available_quantity:10});
+  const milk=await item('MILK',{name:'Milk',selling_price:20,available_quantity:9});
+  const line=(id,name,price,qty)=>({item_id:String(id),item_name:name,item_price:price,item_quantity:qty,total_amount:price*qty});
+  const bill=(sales_id,user_id,age)=>({...scope,_id:new ObjectId(),user_id,date:new Date(now-age),sales_id,
+    sale_process:'Add',payment_status:'Paid',sales_total:70,items_return:[],
+    items:[line(tea,'Tea',10,3),line(milk,'Milk',20,2)]});
+  const rows=[bill('MINE-001',owner,3000),bill('SHOP-002',cashier,2000),{...bill('REMOTE-003',owner,1000),branch_id:otherBranch}];
+  Object.assign(rows[0],{sale_process:'PartialReturn',items:[line(tea,'Tea',10,1),line(milk,'Milk',20,2)],
+    items_return:[{returnArray:{returnValue:[line(tea,'Tea',10,2)]}}]});
+  await sales.insertMany(rows);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  for(const question of ['I want cash back on my last bill','Earn cashback for all items on the latest receipt',
+    'No money back for all items on the last sale','Give me full cash back for everything except tea on the last bill',
+    'Issue full cash back for all items from the last bill except milk','How much cashback for everything on the latest receipt?',
+    'Get full cash back for one product on my last invoice','Withdraw cash back for all items from the latest sale']){
+    assert.ok(!reference(question)?.selectAll,question);
+  }
+  const records=[];
+  for(const [question,index] of [
+    ['Give me full cash back for all items on my latest receipt',0],
+    ['Please prepare a full reimbursement for everything from the previous sale',1],
+    ['I want my money back for every item on invoice #MINE-001',0],
+    ['Sort me out a complete cash-back for all the stuff on that last bill.',1],
+    ['Can you get the customer their money back for all the goods from the last checkout?',1]
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'sale_return',question);
+    assert.equal(reply.receipt_context,String(rows[index]._id),question);
+    assert.equal(reply.refund_request.expected_return_count,index===0?1:0);
+    assert.deepEqual(reply.refund_request.selection,[{key:String(tea),quantity:index===0?1:3},{key:String(milk),quantity:2}]);
+    assert.ok(reply.refund_request.expected_version);
+    records.push({question,receipt:reply.receipt_context,answer:reply.answer,draft:reply.refund_request});
+  }
+  const after=await sales.find({}).sort({date:1}).toArray();
+  assert.deepEqual(after,rows);
+  const stock=await db.collection('items').find({_id:{$in:[tea,milk]}},{projection:{available_quantity:1}}).toArray();
+  assert.equal(stock.find(x=>x._id.equals(tea)).available_quantity,10);
+  assert.equal(stock.find(x=>x._id.equals(milk)).available_quantity,9);
+  if(process.env.BASKET_PROOF)fs.writeFileSync(process.env.BASKET_PROOF,JSON.stringify({records,before:rows,after,stock},null,2));
+});
+
 test('receipt requests keep the operator, return condition and quantity across word orders',async()=>{
   const sales=db.collection('sales'),now=Date.now();
   const sku=await item('TEA-44',{name:'Tea',selling_price:12,available_quantity:20});
@@ -27172,6 +27216,16 @@ test('unsold stock uses outlet calendar days and keeps the report for a shorter 
   await add('CANCELLED',recent,{payment_status:'Cancelled'});
   await add('OTHER',recent,{branch_id:otherBranch});
   await item('EMPTY',{available_quantity:0});
+  const until=await ask('Kaunse in-stock products aaj tak zero units beche hain?');
+  assert.equal(until.period_selection,true);
+  assert.deepEqual(until.suggestions,['today','this week','this month','this year']);
+  const chosen=await post('ask',{conversation_id:until.conversation_id,question:until.suggestions[0]});
+  assert.equal(chosen.intent,'no_sale_items');
+  assert.equal(chosen.scope.from,moment.tz('Asia/Kolkata').startOf('day').toISOString());
+  assert.deepEqual(chosen.presentation.rows.map(r=>r[0]),['Drink BOUNDARY',...expected,'Drink RECENT']);
+  if(process.env.UNTIL_PROOF)fs.writeFileSync(process.env.UNTIL_PROOF,JSON.stringify({
+    answer:until.answer,choices:until.suggestions,chosen:chosen.period,scope:chosen.scope,rows:chosen.presentation.rows
+  },null,2));
   const question='Which products have not sold in the last 90 days?';
   const reply=await ask(question);
   assert.equal(reply.intent,'no_sale_items');

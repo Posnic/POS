@@ -723,7 +723,7 @@ async function propose(req, question, ref, prefs) {
       const candidates = await db.collection('sales').find(filter, {
         sort: { date: -1, _id: -1 },
         projection: returning
-          ? { sales_id:1, sale_process:1, ...(ref.requested || ref.fromModel || ref.damage || ref.chooseOnly ? selectedProjection :
+          ? { sales_id:1, sale_process:1, ...(ref.selectAll || ref.requested || ref.fromModel || ref.damage || ref.chooseOnly ? selectedProjection :
               {payment_status:1,'items.item_name':1,'items.item_quantity':1}) }
           : { sales_id: 1 },
       }).limit(ref.number ? 2 : 1).toArray();
@@ -751,12 +751,13 @@ async function propose(req, question, ref, prefs) {
           result.presentation = returnReview(remaining);
           if (ref.damage || ref.chooseOnly) {
             result.refund_request={selection:[],...(ref.damage ? {damage:true} : {}),expected_return_count:sale.items_return};
-          } else if (ref.requested || ref.fromModel) {
+          } else if (ref.selectAll || ref.requested || ref.fromModel) {
             const skus = new Map();
             const keys = require('../utils/order-line');
             const translations=ref.localized ? new Map() : undefined;
             const labels = await refundLabels(db,filter,remaining,keys,skus,translations);
-            const requested = ref.fromModel ? returnSelection.literalGoods(question,ref.goods,remaining,skus) : ref.requested;
+            const requested = ref.selectAll ? returnSelection.entireReceipt
+              : ref.fromModel ? returnSelection.literalGoods(question,ref.goods,remaining,skus) : ref.requested;
             const draft = ref.change
               ? returnSelection.revise(ref.change,ref.prior,remaining,skus,sale.items_return,refundVersion.version(sale))
               : returnSelection.resolve(requested,remaining,skus,sale.items_return,translations);

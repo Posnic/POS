@@ -52,6 +52,13 @@ function parse(question) {
   const retained=/^(?:the )?(?:customer|shopper|buyer) kept (.+?) (?:from|on) (?:that |the )?(last|previous|latest|most recent) (?:purchase|sale|bill|receipt|invoice|checkout) and (?:brought|gave|sent) (?:the )?(?:other|others|rest|remainder) back for (?:a )?(?:refund|return)$/i.exec(text);
   if (retained && !damaged.test(text) && !/\bpurchase\b/i.test(retained[1])) return {field:'return',requested:'all but '+retained[1]};
   if (/\bpurchase\b/i.test(text)) return;
+  // Cash back alone can be a reward or a withdrawal. Only a complete
+  // merchandise scope and an unambiguous receipt can open a basket preview.
+  const basket=/^(?:(?:i want|i need|give me|give the customer|get me|get the customer|sort me out|prepare|issue|process|start) )?(?:(?:a |my |their |the )?(?:full |complete )?(?:money back|refund|reimbursement)|(?:a )?(?:full|complete) cash[ -]back) for (?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff)) (?:from|on|in|against) (.+)$/i.exec(text);
+  if (basket) {
+    const ref=subject(basket[1].replace(/^that (?=(?:last|latest|previous|most recent) )/i,'the '));
+    if (ref) return {field:'return',...ref,selectAll:true};
+  }
   const local=localizedReturn(text);
   if (local) return damaged.test(text)?{field:'return',damage:true}:{...local,localized:true};
   const exception=/^(?:a )?full (?:refund|return) (?:on|for|of) (.+?) (?:except for|except|excluding) (.+)$/i.exec(text);
