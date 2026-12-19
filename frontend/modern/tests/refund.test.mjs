@@ -50,11 +50,13 @@ test('localized fractional quantities, safe item labels, back and double confirm
         },
         record:input=>new Promise(resolve=>{calls.push(input);done=resolve;})
     };
-    const mounted=mountRefund(root,{client,t:(_,fallback)=>fallback,locale:'ar-EG',money:String,
+    const mounted=mountRefund(root,{client,t:(_,fallback)=>fallback,locale:'ar',money:String,
         on:(node,event,fn)=>node.addEventListener(event,fn),refresh(){}});
     mounted.offer({_id:'sale',sale_number:'S1'},get('#status'));
     get('.return-items').click();
     await flush();
+    assert.equal(get('#refund-title bdi').dir,'ltr');
+    assert.equal(get('#refund-title bdi').textContent,'#S1');
     assert.equal(get('#refund section b'),null);
     const enter=()=>get('#refund .primary').click();
     get('#refund input').value='٢٫١';
@@ -64,7 +66,7 @@ test('localized fractional quantities, safe item labels, back and double confirm
     enter();
     await flush();
     get('#refund footer button').click();
-    assert.equal(get('#refund input').value,'٠٫٥');
+    assert.equal(get('#refund input').value,new Intl.NumberFormat('ar').format(0.5));
     enter();
     await flush();
     enter();enter();

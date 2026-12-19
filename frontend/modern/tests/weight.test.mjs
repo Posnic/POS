@@ -18,6 +18,16 @@ test('kg to selling unit conversions never silently round away a portion',()=>{
     assert.equal(canSell({},.305),false);
 });
 
+test('Arabic keyboards work with Arabic, Persian and Latin locale numeral defaults',()=>{
+    for(const locale of ['ar','ar-EG','ar-u-nu-latn','fa','fa-u-nu-latn','ur-PK']){
+        for(const input of ['٠٫٣٠٥','۰٫۳۰۵','0.305','٠.٣٠٥','0٫305'])
+            assert.equal(decimalValue(input,locale,3),0.305,locale+' '+input);
+        for(const input of ['٠٫٣٠٥١','٠٫٣.٠','١٬٢٣٤','١٫٢٫٣','١،٥','−١'])
+            assert.ok(Number.isNaN(decimalValue(input,locale,3)),locale+' '+input);
+        assert.ok(Number.isNaN(decimalValue('١٫٥',locale,0)));
+    }
+});
+
 test('localized decimal and digit entry respects weight and currency precision',()=>{
     assert.equal(decimalValue('0,305','de-DE',3),.305);
     assert.equal(decimalValue('٠٫٣٠٥','ar-EG',3),.305);

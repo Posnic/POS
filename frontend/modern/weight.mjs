@@ -8,6 +8,11 @@ export function decimalValue(text, locale, digits) {
     const format = new Intl.NumberFormat(locale,{useGrouping:false});
     const separator = format.formatToParts(1.1).find(part=>part.type==='decimal').value;
     let raw = text.trim().replace(separator,'.');
+    // Some runtimes choose Latin digits for generic Arabic even when the
+    // operator's keyboard produces Arabic-Indic or Persian digits.
+    if (/^(ar|fa|ur)(-|$)/i.test(format.resolvedOptions().locale)) {
+        raw=raw.replace('٫','.').replace(/[٠-٩۰-۹]/g,digit=>String(digit.charCodeAt(0)&15));
+    }
     for (let n=0;n<=9;n++) raw = raw.replaceAll(format.format(n),String(n));
     if (!/^\d+(?:\.\d+)?$/.test(raw) || (raw.split('.')[1]?.length || 0)>digits) return NaN;
     return Number(raw);

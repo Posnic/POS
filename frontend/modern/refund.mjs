@@ -99,7 +99,7 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
         }
     });
     async function load(checkOnly=false) {
-        show('load',t('lang_loading','Loading…'));
+        show('load',t('lang_loading_3','Loading…'));
         lock(true);
         try {
             review=await client.review({id:saved._id});
@@ -176,7 +176,7 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             }
             confirm(lines);
         } else if(state==='confirm'){
-            if(review.approval)approve('#'+saved.sale_number+' · '+money(review.amount),record);
+            if(review.approval)approve('\u2066#'+saved.sale_number+'\u2069 · '+money(review.amount),record);
             else record();
         } else load(state==='unknown');
     });
@@ -193,7 +193,8 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             button.setAttribute('aria-haspopup','dialog');
             button.onclick=()=>{
                 saved=sale;
-                get('h2').textContent=title+' · #'+sale.sale_number;
+                get('h2').textContent=title+' · ';
+                add(get('h2'),'bdi','#'+sale.sale_number).dir='ltr';
                 dialog.showModal();
                 load();
             };
