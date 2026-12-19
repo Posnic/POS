@@ -10106,6 +10106,7 @@ $(function () {
             }
             feed.find('.assist-setting-card').trigger('retireSetting');
             if(!pendingRefund)feed.find('.assist-refund-review').trigger('retireRefund');
+            feed.find('.assist-receipt-day').remove();
             if(revision!==turn)return;
             const selected=route||selectedRoute();
             const started=performance.now();
@@ -10555,6 +10556,8 @@ $(function () {
                 },'reports/item-options').trigger('focus').trigger('select');
             }else if(r.suggestions?.length){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
+                const receiptDay=r.intent==='receipt_help' && r.mode==='clarification' && r.pending_receipt_window;
+                if(receiptDay)choices.addClass('assist-receipt-day');
                 const profileSwitch=['recommend','history'].includes(r.customer_profile);
                 if(profileSwitch)choices.addClass('assist-profile-switch assist-sales-downloads');
                 const contactFilters=r.intent==='customer_matches' && r.matchField ? new Map([
@@ -10606,6 +10609,13 @@ $(function () {
                         const returnChoice=r.intent==='clarification' && r.return_choice_branch &&
                             (r.pending_full_return===true || /^(?:Refund all items from receipt|Return all items from purchase) #[A-Za-z0-9_./-]{1,80}$/.test(prompt));
                         if(returnChoice && r.return_choice_branch!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if(receiptDay){
+                            if(receiptDay.outlet!==String(PosnicPro.local.get('branch_id_set')) ||
+                                !['Today','Yesterday','Hoy','Ayer','Hoje','Ontem'].includes(prompt) ||
+                                queue.length)return;
+                            choices.remove();
+                            enqueue({text:prompt});renderQueue();drain();return;
+                        }
                         const returnStep=r.intent==='purchase_return_review' && (
                             (r.pending_supplier_receipt && /^Return purchase [\w][\w./-]{0,78}[\w-]$/.test(prompt)) ||
                             (r.supplier_return_source && prompt==='Return all delivered items to supplier'));

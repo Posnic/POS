@@ -693,7 +693,7 @@ async function propose(req, question, ref, prefs) {
       const db = await Base.getDb();
       const filter = await saleFilter(req, db, { includeFullyReturned: returning });
       if (returning && ref.window) {
-        const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window);
+        const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window,prefs.store_conversations!==false);
         if (window.answer) {
           const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
           Object.assign(result,window,{mode:'clarification'});

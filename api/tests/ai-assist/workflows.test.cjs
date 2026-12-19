@@ -8901,6 +8901,20 @@ test('receipt windows resolve a missing day and never widen a timed refund',asyn
   const parse=require('../../src/services/ai-assist-receipt-window').parse;
   for(const qualifier of [' except milk',' if paid',' at another branch',' and print it',' and before 17:00'])
     assert.equal(parse('Full refund for the latest sale before 18h'+qualifier),undefined);
+  const prefs=db.collection('ask_posnic_preferences');
+  await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}});
+  const privateReply=await ask('Refund the latest receipt in full before 18h');
+  assert.match(privateReply.answer,/history is off/);
+  assert.equal(privateReply.suggestions,undefined);
+  assert.equal(privateReply.pending_receipt_window,undefined);
+  for(const [question,index] of [[null,1],[proof[0].question,0],[proof[1].question,1]]){
+    const guide=question?await ask(question):privateReply;
+    const example=guide.answer.split(' — ').at(-1);
+    assert.notEqual(example,guide.answer);
+    const standalone=await ask(example);
+    assert.equal(standalone.receipt_context,String(rows[index]._id),example);
+  }
+  await prefs.updateOne({license:String(license)},{$set:{store_conversations:true}});
   const pending=await ask('Refund the latest receipt in full before 18h');
   await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Tokyo'}});
   const changed=await post('ask',{conversation_id:pending.conversation_id,question:'Yesterday'});
@@ -20327,7 +20341,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom,sharedBrowser,sessionToken=token){
-  const dashboardStyles=sharedBrowser || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+  const dashboardStyles=sharedBrowser || process.env.ASSIST_TIMED_REFUND || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=sharedBrowser || await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   if(!sharedBrowser)t.after(()=>browser.close());
@@ -21790,6 +21804,57 @@ if(process.env.ASSIST_REFUND_KEYBOARD)for(const [width,height] of [[320,568],[37
   assert.deepEqual(after,{paid:50,stock:6,refunded:16.67,returns:1,payments:1,audit:[16.67]});
   fs.writeFileSync(file+'.json',JSON.stringify({width,height,expanded,prompt,steps,keys,elapsedMs:Date.now()-start-excluded,before,reviewed,after},null,2));
 });
+if(process.env.ASSIST_TIMED_REFUND)for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]])
+test('timed refund day choice and confirmed payment at '+width,async t=>{
+  const dir=process.env.ASSIST_TIMED_REFUND;
+  const {snapshot,before}=await prepareRefundTask(width);
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day').hour(14).minute(30).toDate();
+  await db.collection('sales').updateOne({...scope,billing_transaction_id:'review-steps-'+width},{$set:{date}});
+  const sale=await db.collection('sales').findOne({...scope,billing_transaction_id:'review-steps-'+width});
+  const [prompt,day]=width===390?
+    ['Entre las 14:00 y 15:00, haz la devolución completa de todos los artículos del último comprobante','Ayer']:
+    width===768?['Faça o estorno completo de todos os itens da venda mais recente das 14h às 15h','Ontem']:
+    ['Refund the latest receipt in full between 14:00 and 15:00','Yesterday'];
+  const {page,panel,audit,approve,waitText}=await openReviewWidget(t,width,dir,prompt,null,height);
+  const capture=async stage=>{
+    await audit(stage);
+    assert.ok(await panel.evaluate(p=>p.scrollWidth<=p.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,stage+'-'+width+'.png')});
+  };
+  const choice='.assist-receipt-day button:last-child';
+  await waitText(choice,day);
+  const composer='#ai-assist-chat > form textarea';
+  if(width===1440)await page.type(composer,'Unsent draft');
+  await page.focus(choice);
+  await capture('choice');
+  await page.keyboard.press('Enter');
+  await waitText('.assist-feed',String(sale.sales_id));
+  assert.equal(await page.$(choice),null);
+  if(width===1440)assert.equal(await page.$eval(composer,el=>el.value),'Unsent draft');
+  await page.waitForSelector('.assist-record-actions button',{visible:true});
+  const preview=await page.waitForFunction(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.innerText==='Preview selected refund'));
+  await preview.asElement().click();
+  await waitText(approve,'50');
+  await page.focus(approve);
+  await capture('preview');
+  assert.deepEqual(await snapshot(),before);
+  await page.keyboard.press('Enter');
+  await waitText('.assist-feed','Refund recorded');
+  await capture('recorded');
+  const after=await snapshot();
+  assert.deepEqual(after,{paid:50,refunded:50,returns:1,payments:1,stock:8,audit:[50]});
+  const requests=await page.evaluate(()=>window.events.filter(e=>e.route.endsWith('/ask')||e.route.includes('/refund-'))
+    .map(e=>({route:e.route.split('/').pop(),status:e.status,question:e.question,answer:e.response?.answer,
+      receipt:e.response?.receipt_context,quantity:e.body?.selection?.[0]?.quantity,amount:e.response?.return_amount})));
+  assert.deepEqual(requests.map(r=>r.route),['ask','ask','refund-preview','refund-confirm']);
+  assert.equal(requests[1].question,day);
+  assert.equal(requests[1].receipt,String(sale._id));
+  assert.equal(requests[2].amount,3*20-10);
+  fs.writeFileSync(path.join(dir,'proof-'+width+'.json'),JSON.stringify({width,height,date,before,requests,after},null,2));
+});
+
 if(process.env.ASSIST_REFUND_CHAT)for(const width of [320,390,768,1440])test('refund conversation changes the reviewed quantity at '+width,async t=>{
   const dir=process.env.ASSIST_REFUND_CHAT;
   const {snapshot,before,name}=await prepareRefundTask(width);

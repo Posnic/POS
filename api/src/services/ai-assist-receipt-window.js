@@ -47,7 +47,7 @@ function reply(question,previous) {
     return {field:'return',selectAll:true,window:{...pending,day}};
 }
 
-async function constrain(req,db,filter,window) {
+async function constrain(req,db,filter,window,remember) {
   const {start,end,day,locale}=window;
   const valid=value=>typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
   if(!valid(start)||!valid(end)||start>=end)
@@ -60,12 +60,22 @@ async function constrain(req,db,filter,window) {
   if(window.outlet && (window.outlet!==outlet || window.zone!==zone))
     return {answer:'The outlet or time zone changed. Please specify the receipt and time again.'};
   if(day!==0 && day!==1) {
+    if(!remember){
+      const instructions={
+        es:'El historial está desactivado. Incluye hoy o ayer al final de la solicitud completa. Ejemplo — Entre las '+start+' y '+end+', haz la devolución completa de todos los artículos del último comprobante ayer.',
+        pt:'O histórico está desativado. Inclua hoje ou ontem no fim do pedido completo. Exemplo — Faça o estorno completo de todos os itens da venda mais recente das '+start+' às '+end+' ontem.',
+        en:'Chat history is off. Include today or yesterday at the end of the full request. Example — Refund the latest receipt in full between '+start+' and '+end+' yesterday.',
+      };
+      return {answer:instructions[locale]||instructions.en};
+    }
     const prompt={
       es:'¿Qué día busco desde las '+start+' hasta antes de las '+end+' ('+zone+')? Responde hoy o ayer.',
       pt:'Qual dia devo consultar das '+start+' até antes das '+end+' ('+zone+')? Responda hoje ou ontem.',
       en:'Which day should I check from '+start+' up to (excluding) '+end+' in '+zone+'? Reply today or yesterday.',
     };
-    return {answer:prompt[locale]||prompt.en,pending_receipt_window:{start,end,locale,outlet,zone}};
+    const choices={es:['Hoy','Ayer'],pt:['Hoje','Ontem'],en:['Today','Yesterday']};
+    return {answer:prompt[locale]||prompt.en,suggestions:choices[locale]||choices.en,
+      pending_receipt_window:{start,end,locale,outlet,zone}};
   }
   const date=moment.tz(zone).subtract(day,'days').startOf('day');
   // Intersect the staff session with the outlet day. Local wall time also
