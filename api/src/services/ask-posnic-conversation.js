@@ -83,7 +83,9 @@ function relativeFollowup(question) {
 }
 
 const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
+const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))? before (?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
 function needsContext(question) {
+  if(ambiguousCosts.test(question.trim()))return true;
   if (staffReply.test(question.trim())) return true;
   const visits=require('./ai-assist-customer-visits');
   if(visits.repeatFollow.test(question.trim()) || visits.repeatGroup(question))return true;
@@ -179,6 +181,14 @@ function resolve(question, previous) {
   if(['promotion_margin','promotion_windows'].includes(previous?.intent) && /^[a-f0-9]{24}$/i.test(previous.promotion_id) &&
     require('./ai-assist-promotion-review').follow.test(question))
     return {intent:/before and after/i.test(question)?'promotion_windows':'promotion_margin',promotionId:previous.promotion_id};
+  // Unqualified "before costs" can mean sales before product costs or
+  // profit before overhead. Preserve the requested period in both choices.
+  const unclearCosts=ambiguousCosts.exec(question.trim());
+  if(unclearCosts && !(unclearCosts[1] && unclearCosts[2])){
+    const when=unclearCosts[1] || unclearCosts[2] || '';
+    return {clarification:'Should I subtract the cost of goods? Gross profit subtracts product costs and leaves out operating expenses. Sales totals leave out both costs.',
+      suggestions:['Show gross profit','Show total sales'].map(label=>(label+' '+when).trim())};
+  }
   const choices=groupingChoices.exec(question);
   if(choices) return {salesGrouping:true,clarification:'How would you like to group sales?',
     suggestions:[...new Set(choices[1].toLowerCase().match(/customer|employee|category|branch/g))].map(key=>'Show sales by '+key+(choices[2]?' '+choices[2]:''))};

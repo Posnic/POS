@@ -8715,6 +8715,7 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'கடைசியா பதிவான விற்பனை ரசீட்டை காட்டுங்கள்',
       'முந்தைய சேல்ஸ் ரசீத்டை காட்டு',
       'கடைசியா நடந்த விற்பனையோட ரசீதை காண்பி',
+      'முந்தைய விற்பனை ரசீது விவரங்களை காட்டுங்கள்',
       'Zeige mir die letzte Verkaufsrechnung mit allen Angaben',
       'Mostre o comprovante mais recente da venda incluindo os detalhes',
       'கடைசியா ரெக்கார்ட் ஆன விற்பனை ரசீதை காட்டுங்கள், விவரங்களும் சேர்த்து',
@@ -8724,7 +8725,9 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
-    ['sale_editor',['Mach den letzten Bon zum Ändern auf.',
+    ['sale_editor',['गलती ठीक करने के लिए पिछली रसीद को खोलो',
+      'Abhi jo sale hui thi uske bill ko correct karne ke liye khol do',
+      'Mach den letzten Bon zum Ändern auf.',
       'Zeige mir den aktuellsten Verkauf, um eine Berichtigung vorzunehmen.',
       'கடைசி ரசீதை திறந்து தவறை சரி செய்ய வசதி செய்',
       'सबसे हाल में बने बिल को गलती सुधारने के लिए खोलो',
@@ -8765,6 +8768,10 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['Refund everything on the last sale in full except the pen',
     'Storniere den gesamten letzten Beleg','Run a full refund for the latest purchase',
+    'Prepara una devolución completa de todo lo comprado en la última venta excepto leche',
+    'Issue a full refund for everything from the last transaction we ran except tea, please',
+    'Ne procède pas au remboursement complet de tous les produits du dernier reçu',
+    'Latest receipt pe saari cheezein full refund ke liye taiyar karo except tea',
     'Do not refund everything on the last sale in full','கடைசி பில்லுக்கு முழுசா ரீஃபண்ட் தர தயார் பண்ணு நாளை',
     'Process a full refund for every item appearing on the last receipt except milk'])
     assert.equal(operation(q),undefined,q);
@@ -8802,6 +8809,12 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Faça uma devolução completa de todos os itens presentes no último recibo',
     'Sabse naye bill ke sabhi products ka pura paisa wapas karo',
     'Prepare a complete refund of everything on the newest bill we recorded',
+    'Issue a complete return for every product from the last transaction we ran, please.',
+    'पिछली रसीद की सारी चीज़ों का पूर्ण रीफंड तैयार करें',
+    'Prepara un reembolso completo de todo lo comprado en la última factura, por favor',
+    'முந்தைய ரசீத்துல உள்ள எல்லா பொருளுக்கும் முழு திரும்ப கொடுப்பதை தயார் பண்ணு',
+    'Latest bill par saari cheezein full refund ke liye taiyar kar do',
+    'Prépare le remboursement intégral de l’ensemble des produits sur le dernier ticket',
     'Prépare un remboursement complet pour tous les produits listés sur le dernier reçu',
     'Faça um reembolso integral de tudo o que foi comprado na venda mais recente',
     'முந்தைய பில்லில் இருக்கிற எல்லா பொருட்களுக்கும் முழு ரீஃபண்ட் தயார் செய்யவும்',
@@ -50512,6 +50525,26 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   assert.equal(intentFrom("How much did we make in profit from today's sales before paying other costs?"),'gross_profit');
   assert.equal(intentFrom("Show profit after paying other costs today"),'profit');
   assert.equal(intentFrom('आज का हर बिल पर औसत खर्च ग्राहक का क्या है'),'receipt_average');
+  const restock=await ask('இப்போ ரீஆர்டர் அளவை விட குறைவாக உள்ள தயாரிப்புகளை காட்டுங்கள்');
+  assert.equal(restock.intent,'low_stock',JSON.stringify(restock).slice(0,220));
+  for(const q of ['Show me the total revenue from all sales yesterday, UPI and cash included.',
+    'What’s the total take from all bills today, cash and card included?']){
+    assert.ok(combinedSales(q));
+    const response=await ask(q);
+    assert.equal(response.intent,'recorded_total',response.answer);
+    assert.ok(!response.scope?.tender);
+  }
+  for(const q of ['Show me the total revenue from sales yesterday, UPI and cash included',
+    'Total revenue from all sales yesterday, cash and card only',
+    'Total amount of all bills today, cash and card included except returns'])assert.ok(!combinedSales(q),q);
+  const basis=await ask('How much profit did we earn yesterday before costs?');
+  assert.equal(basis.intent,'clarification',basis.answer);
+  assert.deepEqual(basis.suggestions,['Show gross profit yesterday','Show total sales yesterday']);
+  for(const [i,question] of basis.suggestions.entries()){
+    const clarified=await post('ask',{question,conversation_id:basis.conversation_id});
+    assert.equal(clarified.intent,['gross_profit','sales'][i],clarified.answer);
+    assert.equal(clarified.period,'yesterday');
+  }
   const total='Kitna tha kal ka total sales, sab methods include karke?';
   assert.equal(activityPeriod(total,null),'yesterday');
   assert.equal(intentFrom(total),'recorded_total');

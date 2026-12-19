@@ -134,6 +134,9 @@ function combinedSales(question) {
   // comparison or named subset must not be silently reduced to a scalar.
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
   if (recordedRegisterTotal(text)) return true;
+  // A final list introduced as included examples cannot narrow an explicit
+  // all-sales total. Keep named subsets and separate breakdowns untouched.
+  if (/^(?:(?:what's|what is|what was|show me|give me) )?(?:the )?(?:total|overall) (?:take|revenue|amount|takings) (?:from|for|of) all (?:sales|transactions|bills) (?:today|yesterday),? (?:cash|(?:credit |debit )?card|upi)(?:, (?:cash|(?:credit |debit )?card|upi))*,? and (?:cash|(?:credit |debit )?card|upi) included$/.test(text)) return true;
   // Colloquial Tamil can put the inclusive tender scope after the question.
   if (/^(?:wie hoch (?:ist|war) (?:der |unser )?|zeige (?:mir )?den )?(?:gesamtumsatz|gesamten umsatz|gesamte umsatz) (?:heute|gestern) (?:bei|mit|über) (?:allen|alle) (?:zahlungsarten|zahlungsmethoden|zahlungsweisen)(?: hinweg)?$/.test(text)) return true;
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) (?:கடையில் )?(?:அனைத்து|எல்லா) (?:பேமெண்ட்|கட்டண) (?:முறையிலும்|முறைகளிலும்) (?:வந்த |பதிவான )?மொத்த (?:சேல்ஸ்|விற்பனை)(?: தொகை)? (?:எவ்வளவு|என்ன|காட்டு)$/u.test(text)) return true;
@@ -214,6 +217,7 @@ function inventoryIntent(question) {
   // German negation modifies the sale, while the relative clause
   // qualifies available stock. Slow sales and zero sales are distinct.
   if (/^(?:welche|welche der) (?:produkte|artikel|waren),? (?:die (?:vorrätig|auf lager|verfügbar) sind|die wir auf lager haben),? wurden (?:heute|gestern|diese woche|diesen monat) (?:gar nicht|überhaupt nicht|kein einziges mal|nicht einmal) verkauft$/u.test(text)) return 'no_sale_items';
+  if (/^(?:இப்போது |இப்போ |தற்போது )?(?:ரீஆர்டர்|ரீ ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக|குறைவாய்) (?:இருக்கிற|இருக்கும்|உள்ள) (?:பொருட்களை|தயாரிப்புகளை|பொருள்களை) (?:பட்டியல் (?:போடு|போடுங்க|போடுங்கள்)|காட்டுங்க|காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(text))return 'low_stock';
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு) (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்)(?: லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை)$/u.test(text)) return 'low_stock';
