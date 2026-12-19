@@ -668,8 +668,13 @@ async function countThemes(page,capture){
             PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
                 ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
             const box=document.querySelector('.register-count-error');
-            box.scrollIntoView({block:'center'});
             await document.fonts.ready;
+            await Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition)
+                .map(a=>a.finished.catch(()=>{})));
+            box.scrollIntoView({block:'center'});
+            const table=document.querySelector('#payment_tally_tbody').closest('.table-responsive');
+            if(table.scrollWidth>table.clientWidth+1)throw Error(preset+' clipped tally');
+            if(getComputedStyle(box.querySelector('bdi')).direction!=='ltr')throw Error(preset+' English fallback direction');
             const luminance=value=>value.match(/[\d.]+/g).slice(0,3).reduce((sum,channel,i)=>{
                 const n=Number(channel)/255;
                 return sum+[.2126,.7152,.0722][i]*(n<=.04045?n/12.92:((n+.055)/1.055)**2.4);

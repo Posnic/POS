@@ -405,12 +405,12 @@ PosnicPro.registers = {
                                 register.countSaving = true;
                                 register.reportReady = false;
                                 $('#register_cloeButton').prop('disabled', true);
-                                countStatus.text('Saving count…');
+                                countStatus.empty().append($('<bdi></bdi>').text('Saving count…'));
                                 function uncertain() {
                                     register.countSaving = false;
                                     register.countUnconfirmed = true;
                                     countStatus.empty().addClass('register-count-error');
-                                    countStatus.append($('<span></span>').text('Count unconfirmed. Check the saved amount before closing. '));
+                                    countStatus.append($('<bdi></bdi>').text('Count unconfirmed. Check the saved amount before closing. '));
                                     $('<button type="button"></button>')
                                         .text('Check saved count').on('click', function () {
                                             register.cashReportRegister(id, methodId);
@@ -439,7 +439,7 @@ PosnicPro.registers = {
                                     $('#diffrent_' + methodId + '_amount').text((Number(val) - expected).toFixed(2));
                                     register.countSaving = false;
                                     register.reportReady = true;
-                                    countStatus.text('Count saved.');
+                                    countStatus.empty().append($('<bdi></bdi>').text('Count saved.'));
                                     $('#register_cloeButton').prop('disabled', false);
                                 }, uncertain);
                             }
@@ -500,7 +500,7 @@ PosnicPro.registers = {
                 $('.register_details_data,.register_details_visibledata').show();
                 $('#register_cloeButton').prop('disabled', false);
                 if (reviewMethod && countStatus) {
-                    countStatus.text('Register reloaded. Review the count before closing.');
+                    countStatus.empty().append($('<bdi></bdi>').text('Register reloaded. Review the count before closing.'));
                     var reviewed = document.getElementById('counted_' + reviewMethod + '_amount');
                     if (reviewed) reviewed.focus();
                 }
