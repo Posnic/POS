@@ -44641,8 +44641,10 @@ test('guided basket changes and split checkout reconcile at '+width,async t=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{country:'India',stock_movement_log:true}});
   const snapshot=async()=>({
     stock:await balances(),
-    payments:await db.collection('transaction').find(scope,{projection:{sale_id:1,amount:1,type:1,pending:1,payment_mode:1}}).toArray(),
-    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,sales_id:1,payment_status:1,multi_payment:1,partial_balance:1,payment_pending:1}}).toArray(),
+    audit:await db.collection('audit_log').find({event:'assist_checkout',actor_user_id:owner},
+      {projection:{actor_user_id:1,entity_id:1,amount:1,details:1,event:1,at:1}}).toArray(),
+    ledger:await db.collection('transaction').find(scope,{projection:{sale_id:1,amount:1,type:1,pending:1,payment_mode:1}}).toArray(),
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,sales_id:1,billing_transaction_id:1,payment_mode:1,'items.item_name':1,'items.item_quantity':1,'items.item_price':1,payment_status:1,multi_payment:1,partial_balance:1,payment_pending:1}}).toArray(),
     movements:await db.collection('stocklogs').find({view_item_id:{$in:ids}},
       {projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray(),
   });
@@ -44681,6 +44683,8 @@ test('guided basket changes and split checkout reconcile at '+width,async t=>{
     await milk.click();
     await id('tender').waitFor();
     assert.equal(trace.at(-1).total,275);
+    await capture('added',page.getByText(/275/).first());
+    assert.deepEqual(await snapshot(),before);
     await send('Remove an item from the current bill.');
     const chips=btn('3 × Chips');
     await chips.waitFor();
@@ -44688,15 +44692,33 @@ test('guided basket changes and split checkout reconcile at '+width,async t=>{
     await chips.click();
     await id('tender').waitFor();
     assert.equal(trace.at(-1).total,215);
+    await capture('removed',page.getByText(/215/).first());
+    assert.deepEqual(await snapshot(),before);
     await send('Apply a 10% discount and complete the sale.');
     await page.getByText(/193[.]50/).first().waitFor();
     assert.equal(trace.at(-1).total,193.5);
+    await capture('discount',page.getByText(/193[.]5/).first());
+    assert.deepEqual(await snapshot(),before);
     await send('Split payment between cash, card and UPI.');
     await id('split-Cash').fill('100');
     await id('split-Card').fill('50');
     await id('split-Upi').fill('43.49');
     assert.ok(await id('split-review').isDisabled());
-    await id('split-Upi').fill('43.50');
+    await capture('short',id('split-allocate'));
+    assert.ok(await id('split-allocate').evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return [box.top+2,box.bottom-2].every(y=>el.contains(document.elementFromPoint(box.left+box.width/2,y)));
+    }));
+    assert.deepEqual(await snapshot(),before);
+    const adjustment=await id('split-allocate').innerText();
+    assert.match(adjustment,/43[.]49 → 43[.]50/);
+    const calls=trace.length;
+    await id('split-allocate').click();
+    assert.equal(await id('split-Upi').inputValue(),'43.50');
+    assert.equal(await id('split-Card').inputValue(),'50');
+    assert.equal(await id('split-Cash').inputValue(),'100');
+    assert.equal(trace.length,calls);
+    assert.deepEqual(await snapshot(),before);
     await capture('amounts',id('split-balance'));
     await id('split-review').click();
     await id('split-summary').waitFor();
@@ -44705,6 +44727,9 @@ test('guided basket changes and split checkout reconcile at '+width,async t=>{
     await id('checkout-confirm').click();
     await id('checkout-confirm').waitFor({state:'detached'});
     const after=await snapshot();
+    assert.equal(before.audit.length,0);
+    assert.equal(after.audit.length,1);
+    assert.deepEqual(after.ledger,before.ledger);
     assert.deepEqual(after.stock,[5,10,9]);
     assert.equal(after.sales.length,1);
     const [sale]=after.sales;
@@ -44717,11 +44742,33 @@ test('guided basket changes and split checkout reconcile at '+width,async t=>{
     await capture('saved',page.getByText(sale.sales_id,{exact:false}).first());
     const confirms=trace.filter(e=>e.pathname.endsWith('/confirm'));
     assert.equal(confirms.length,1);
+    const [audit]=after.audit;
+    assert.equal(audit.entity_id,String(sale._id));
+    assert.equal(audit.amount,193.5);
+    assert.equal(audit.details.sale_number,sale.sales_id);
+    assert.equal(audit.details.payment_mode,sale.payment_mode);
+    assert.equal('assist-cash-'+audit.details.checkout_review_id,sale.billing_transaction_id);
+    assert.ok(confirms[0].pathname.endsWith('/'+audit.details.checkout_review_id+'/confirm'));
+    assert.deepEqual(sale.items.map(line=>[line.item_name,Number(line.item_quantity),Number(line.item_price)]),
+      [['Pepsi',5,40],['Milk',1,15]]);
+    // Immediate split tenders are persisted on the receipt. Independently
+    // reconcile their contribution to the outlet's payment report.
+    const paymentReport=async()=>{
+      const data=await call('/api/dashboard/getDashboardPaymentModeData?filter=today');
+      assert.equal(data.total_amount,193.5);
+      assert.equal(data.paymode_data.length,3);
+      const totals=Object.fromEntries(data.paymode_data.map(r=>[r.payment_mode,r.amount]));
+      assert.deepEqual(totals,{Cash:100,Card:50,Upi:43.5});
+      return totals;
+    };
+    const report=await paymentReport();
     const replay=await post(confirms[0].pathname.slice(assistant.length),confirms[0].body);
     assert.equal(replay.duplicate,true);
     assert.equal(replay.sales_id,String(sale._id));
-    assert.deepEqual(await snapshot(),after);
-    fs.writeFileSync(path.join(dir,'Basket-'+width+'.json'),JSON.stringify({width,trace,before,after,ids,replay:replay.sales_id},null,2));
+    const afterReplay=await snapshot();
+    assert.deepEqual(afterReplay,after);
+    const reportAfterReplay=await paymentReport();
+    fs.writeFileSync(path.join(dir,'Basket-'+width+'.json'),JSON.stringify({width,trace,adjustment,before,after,afterReplay,ids,report,reportAfterReplay,replay:replay.sales_id},null,2));
   }catch(error){
     console.log('CASE',JSON.stringify(trace.slice(-2)),(await page.locator('body').innerText()).slice(-490));
     throw error;
