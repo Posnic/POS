@@ -48855,6 +48855,27 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   assert.equal(activityPeriod('कल की बिक्री कितनी रही?',null),'yesterday');
   assert.equal(activityPeriod('Kal kitna rahega?',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री?',null),undefined);
+  for (const q of ['What were our total sales yesterday across all payment methods?',
+    'How much we ring up yesterday total, every payment method?',
+    'Quel était le total des ventes hier, tous moyens de paiement confondus ?',
+    'C’était combien le montant total des ventes hier, encaissé par tous les moyens ?',
+    'What was the combined turnover for yesterday with all tenders?']) {
+    const result=await ask(q);
+    assert.equal(result.intent,'recorded_total',q+' '+result.answer);
+    assert.equal(result.period,'yesterday');
+  }
+  for (const q of ["Which items are in stock but didn't sell yesterday?",
+    'What SKUs we got in stock but didnt sell any yesterday?',
+    'List products still in stock that had zero sales yesterday']) {
+    const result=await ask(q);
+    assert.equal(result.intent,'no_sale_items',q+' '+result.answer);
+    assert.equal(result.period,'yesterday');
+  }
+  for (const q of ['How much did John ring up yesterday across all tenders?',
+    'Show our overall revenue yesterday by payment method',
+    'Show total sales today and yesterday with all tenders',
+    'Show total sales today excluding cash across all payment methods'])
+    assert.notEqual(intentFrom(q),'recorded_total',q);
   for(const q of ['Show total sales by payment method','Compare payment methods today',
     'Give me the payment mix','Show the total sales today across all payment methods except cash'])
     assert.notEqual(intentFrom(q),'recorded_total',q);
@@ -49139,10 +49160,14 @@ test('distinct customer spending separates receipt value, guest sales and calend
     events.push({question,intent,answer:r.answer,period:r.period,presentation:r.presentation});
   }
   assert.deepEqual(await snapshot(),before);
-  const combined=await ask('How much did we sell yesterday across all payment types?');
-  assert.equal(combined.intent,'recorded_total',combined.answer);
-  assert.equal(combined.period,'yesterday');
-  assert.match(combined.answer,/INR 45[.]00/);
+  for (const q of ['How much did we sell yesterday across all payment types?',
+    'What was the total turnover yesterday across all payment modes?',
+    'Quel était le total des ventes hier avec tous les moyens de paiement ?']) {
+    const combined=await ask(q);
+    assert.equal(combined.intent,'recorded_total',combined.answer);
+    assert.equal(combined.period,'yesterday');
+    assert.match(combined.answer,/INR 45[.]00/);
+  }
   const average=await ask('Average spend per customer today');
   const detail=async()=> (await call(assistant+'history/'+average.conversation_id)).messages.at(-1).payload;
   assert.equal((await detail()).intent,'customer_average');

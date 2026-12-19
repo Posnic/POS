@@ -306,8 +306,7 @@ function intentFrom(question) {
   const average=reportLanguage.averageIntent(question);
   if (average) return average;
   if (receiptCountRequest(question)) return 'recorded_total';
-  if (/^how much did we (?:sell|take in|ring up) (?:today|yesterday|(?:this|last) (?:week|month|year)) (?:across|including|with) all (?:payment (?:methods|types)|tenders)[?.!]*$/i.test(question.trim()))
-    return 'recorded_total';
+  if (reportLanguage.combinedSales(question)) return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';
   if(require('./ai-assist-refund-trend').matches(question))return 'daily_refunds';
   if(require('./ai-assist-profit-opportunities').matches(question))return 'profit_opportunities';
@@ -524,8 +523,6 @@ function intentFrom(question) {
     /\bsales? report\b/.test(text) &&
     !/\b(?:by|top|profit|tax|customer|item|product|category|payment|compare)\b/.test(text)
   )
-    return 'recorded_total';
-  if (/^(?:(?:what(?: is|['’]s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)(?: (?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))? (?:from|across|including) all (?:payment methods|payment types|tenders)(?: combined)?[?!.]*$/.test(text))
     return 'recorded_total';
   if (/^(?:தற்போது )?(?:ரீ-?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட குறைவாக உள்ள பொருட்களை (?:பட்டியலிடுங்க|பட்டியலிடவும்|காட்டு)[?!.]*$/u.test(text))
     return 'low_stock';

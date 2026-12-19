@@ -65,12 +65,29 @@ function averageIntent(question) {
 function receiptAverage(question) {
   return averageIntent(question)==='receipt_average';
 }
+// An inclusive tender qualifier asks for a single sum. Consume the
+// entire qualifier so exclusions, splits and named operators stay scoped.
+function combinedSales(question) {
+  const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
+  const inclusive=/,? (?:(?:encaissée?s? )?(?:par|avec) tous les (?:moyens|modes)(?: de paiement)?|tous (?:moyens|modes) de paiement confondus)$/.exec(text);
+  if (inclusive) {
+    const subject=text.slice(0,inclusive.index);
+    return /^(?:(?:c'était combien|quel (?:est|était)|montre(?:-moi)?) )?(?:le )?(?:total des ventes|chiffre d'affaires|montant total des ventes) (?:hier|aujourd'hui)$/.test(subject);
+  }
+  const scope=/,? (?:(?:from|across|including|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined)?$/.exec(text);
+  if (!scope) return false;
+  const measure=text.slice(0,scope.index).replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total)?$/,'');
+  return /^how much (?:did )?we (?:sell|take in|ring up)$/.test(measure) ||
+    /^(?:(?:what(?: is| was| were|['’]s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)$/.test(measure);
+}
+
 // Match the complete subject and measure. Stock below reorder and stocked
 // products without sales require different data and permissions.
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
+  if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:didn['’]?t sell(?: any| at all)?|did not sell(?: any)?|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={periods,standalone,receiptAverage,averageIntent,inventoryIntent};
+module.exports={periods,standalone,receiptAverage,averageIntent,inventoryIntent,combinedSales};
