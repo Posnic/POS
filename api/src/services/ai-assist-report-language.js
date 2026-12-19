@@ -130,6 +130,8 @@ function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:को मिलाकर|सहित)।?$/u.test(text)) return true;
+  const hindiScope=/,? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:सहित|को मिलाकर)।?$/u.exec(text);
+  if (hindiScope && /^(?:आज|कल) (?:कुल कितनी बिक्री|कुल बिक्री कितनी|कितनी कुल बिक्री) (?:हुई(?: थी| है)?|थी|है)$/u.test(text.slice(0,hindiScope.index))) return true;
   // The universal quantifier scopes the tenders. A breakdown, exclusion,
   // comparison or named subset must not be silently reduced to a scalar.
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
@@ -171,12 +173,12 @@ function combinedSales(question) {
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
   }
   const inclusiveText=text.replace(tenderExamples,'');
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(inclusiveText);
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
   const subject=inclusiveText.slice(0,scope.index)
-    .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
+    .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
     .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|get|show)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;

@@ -8690,10 +8690,10 @@ async function seedReceiptReview() {
   return {rows,tea,milk,sales,effects,originalEffects};
 }
 
-test('localized receipt lookups and editors stay scoped to the selected outlet',async()=>{
-  const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
-  for (const [intent,questions] of [
+for (const [intent,questions] of [
     ['recent_sales',['Display the information from the most recent transaction.',
+      'Let me see the newest bill with all the details, please.',
+      'Show me the information on the last sale please',
       'Show the details of the last sales invoice',
       'आखिरी सेल का बिल दिखाओ, सारी डिटेल्स के साथ',
       'கடைசியா நடந்த விற்பனை ரசீத் அதோட விவரம் காட்டுங்க',
@@ -8725,7 +8725,8 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
       'Abre el comprobante de venta más reciente incluyendo los detalles',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
-    ['sale_editor',['गलती ठीक करने के लिए पिछली रसीद को खोलो',
+    ['sale_editor',['Abra o último recibo, por favor, para que eu possa consertar um erro.',
+      'गलती ठीक करने के लिए पिछली रसीद को खोलो',
       'Abhi jo sale hui thi uske bill ko correct karne ke liye khol do',
       'Mach den letzten Bon zum Ändern auf.',
       'Zeige mir den aktuellsten Verkauf, um eine Berichtigung vorzunehmen.',
@@ -8747,7 +8748,9 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Por favor, abre el comprobante de venta más reciente para corregir un error.',
       'Öffne den letzten Kassenbon um den Fehler zu korrigieren',
       'Abra o último recibo para corrigir o erro','पिछली रसीद को सुधारने के लिए खोलें']]
-  ]) for (const question of questions) {
+  ]) test('localized receipt lookups and editors stay scoped to the selected outlet for '+intent,async()=>{
+  const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
+  for (const question of questions) {
     const result=await ask(question);
     assert.equal(result.intent,intent,question+' '+result.answer);
     assert.equal(result.receipt_context,String(rows[1]._id),question);
@@ -8767,7 +8770,10 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['Refund everything on the last sale in full except the pen',
-    'Storniere den gesamten letzten Beleg','Run a full refund for the latest purchase',
+    'Storniere den gesamten letzten Beleg',
+    'Reembolsa por completo todos los artículos del último comprobante excepto café',
+    'Erstelle eine volle Rückzahlung für einige Artikel des zuletzt erfassten Belegs',
+    'Abra o último recibo de compra para que eu possa corrigir um erro','Run a full refund for the latest purchase',
     'Prepara una devolución completa de todo lo comprado en la última venta excepto leche',
     'Issue a full refund for everything from the last transaction we ran except tea, please',
     'Ne procède pas au remboursement complet de tous les produits du dernier reçu',
@@ -8779,6 +8785,9 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'सबसे ताज़ा बिल पर मौजूद सभी सामान का पूरा रीफंड तैयार करो',
     'கடைசி ரசீத்ல இருக்கிற எல்லா பொருளுக்கும் முழு தொகையையும் திரும்ப கொடுக்க தயார் செய்',
     'Run a full refund for the most recent sale',
+    'Erstelle eine vollständige Rückerstattung für alle Produkte des zuletzt erfassten Belegs.',
+    'Proceda a reembolsar por completo todos los productos del último ticket de venta.',
+    'சமீபத்திய விற்பனை பில்லில் குறிப்பிட்டுள்ள எல்லாப் பொருட்களுக்கும் முழு தொகையையும் திரும்ப வழங்குங்கள்.',
     'Arrange a complete return of everything on the newest bill',
     'Procédez au remboursement total de tous les articles du dernier reçu',
     'Procède au remboursement total de tous les articles présents sur le reçu de vente le plus récent.',
@@ -50557,6 +50566,8 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   assert.equal(activityPeriod('कल की बिक्री राशि बताओ',null),undefined);
   assert.equal(combinedSales('कल की कुल बिक्री राशि बताओ, सभी भुगतान तरीकों सहित'),true);
   for(const q of ["Can you pull up yesterday's total sales from all payment methods?",
+    'कल कुल बिक्री कितनी हुई थी, सभी तरीकों सहित?',
+    'I would like to know, if possible, the overall sales total for yesterday, inclusive of all payment methods used.',
     'Please fetch the overall revenue for yesterday with every tender']) {
     const result=await ask(q);
     assert.equal(result.intent,'recorded_total',q+' '+result.answer);
