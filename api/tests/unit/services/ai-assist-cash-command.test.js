@@ -24,3 +24,22 @@ describe('cash checkout command boundaries', () => {
     expect(parse(text)).toBeNull();
   });
 });
+
+describe('checkout tender clauses',()=>{
+  test.each([
+    ['customer paid ₹1,00,000.50 cash','100000.50',true],
+    ['received 1,234,567.00 in cash','1234567.00',false],
+    ['cash received: INR 2,300.50','2300.50',true],
+    ['cash tendered 20.125','20.125',false],
+    ['the customer gave me Rs. 1,000 cash','1000',true],
+    ['paid in cash ₹250.50.','250.50',true],
+  ])('separates the explicit tender in %s',(tail,amount,rupees)=>{
+    expect(parse('Sell 2 Lemon Tea, '+tail)).toEqual({orderText:'2 Lemon Tea',tender:{amount,rupees}});
+  });
+  test.each(['customer has not paid 500 cash','cash received: -100','paid ₹1,23 cash','cash received 1.2.3',
+    'customer paid 1,20,00 cash','paid 450 by card','if paid 450 cash','received 1.00001 cash','gave me 25 cash or card',
+    'cash received: ₹100 and ₹20','customer paid 1,000 cash yesterday','customer paid 100 cash as deposit'])
+  ('does not propose a cash amount for %s',tail=>{
+    expect(parse('Sell 1 Tea, '+tail)?.tender?.amount).toBeUndefined();
+  });
+});

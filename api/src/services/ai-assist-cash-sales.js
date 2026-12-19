@@ -142,8 +142,27 @@ function checkoutCommand(question) {
   const counted = countedCashOrder(command);
   return counted ? 'sell ' + counted + ' for cash' : command;
 }
+// Parse only an explicit cash clause at the end. A unit price, item number
+// or a bare amount must never become the cash received. Keep the amount as
+// text until the branch currency and precision have been checked.
+function cashClause(text) {
+  const leading = /(?:[.,;]\s*|\s+)(?:and\s+)?(?:(?:the\s+)?customer\s+)?(?:received?|take|collect|paid|tendered|gave(?:\s+me)?)\s+((?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+)\s+(?:in\s+)?cash[.!?]?$/iu;
+  const labelled = /(?:[.,;]\s*|\s+)(?:and\s+)?(?:(?:(?:the\s+)?customer\s+)?paid\s+(?:in\s+)?cash|cash\s+(?:received|tendered|paid))\s*:?\s*((?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+?)[.!?]?$/iu;
+  const end = leading.exec(text) || labelled.exec(text);
+  if (!end) return;
+  const value=end[1];
+  const amount=/^(?:(₹|INR|Rs\.?)\s*)?(\d+(?:,\d+)*(?:\.\d{1,4})?)$/iu.exec(value);
+  if (!amount) return;
+  const whole=amount[2].split('.')[0];
+  if (whole.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})$/.test(whole)) return;
+  const basket=text.slice(0,end.index).trim();
+  if (/\b(?:not|never|don['’]t|without|if|or|split|paid|received|tendered|refund|cancel)\b/i.test(basket)) return;
+  return {basket,tender:{amount:amount[2].replace(/,/g,''),rupees:Boolean(amount[1])}};
+}
+
 function parse(question) {
-  question = checkoutCommand(question);
+  const cash = cashClause(question.trim());
+  question = checkoutCommand(cash ? cash.basket+' for cash' : question);
   const split = /(?:[.,;]\s*|\s+(?:and\s+)?)(?:split(?:\s+(?:the\s+)?payment)?|pay(?:ing)?)\s+(.+)$/iu.exec(question);
   let tender = split ? splitTender(split[1]) || undefined : undefined, suffix;
   // Require an explicit method marker so "sell one gift card" stays an item.
@@ -151,7 +170,7 @@ function parse(question) {
   const method=electronic && require('./payment-methods').canonical(electronic[1]);
   if(method)question=question.slice(0,electronic.index)+' for cash';
   const priced=pricedBasket(question);
-  if(priced)return method?{...priced,tender:{method}}:priced;
+  if(priced)return cash?{...priced,tender:cash.tender}:method?{...priced,tender:{method}}:priced;
   // A counted addition can start a review. Existing cart edits are handled
   // first by reviseFromChat. Never interpret stock movements as a checkout.
   const countedSale=question.match(/^(?:please )?sell\s+(\S+)\s+(.+)$/i);
@@ -162,12 +181,8 @@ function parse(question) {
         !/\b(?:to|from|for|into|at|more|new|stock|inventory|catalog|items?|products?|orders?|purchases?|customers?|employees?|suppliers?|cash|payments?|sales?|if|or|not|without|discount|tax|gst|points?|credit|price|balance|expenses?)\b|[%@₹$]/i.test(line.text))
       return {orderText:line.text,addToCart:true};
   }
-  if (tender) {
-    suffix = split;
-  } else {
-    suffix = /(?:[.,;]\s*|\s+(?:and\s+)?)(?:receive(?:d)?|take|collect)\s+(?:(₹|INR|Rs\.?)\s*)?(\d+(?:\.\d{1,4})?)\s+(?:in\s+)?cash[.!?]?$/iu.exec(question);
-    if (suffix) tender = { amount: suffix[2], rupees: Boolean(suffix[1]) };
-  }
+  if (tender) suffix = split;
+  else if (cash) tender = cash.tender;
   const request = suffix ? question.slice(0, suffix.index).trimEnd() + ' for cash' : question;
   const match = request
     .trim()

@@ -13437,6 +13437,118 @@ test('cash received and change reconcile to the paid bill even after confirmatio
   assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,8);
 });
 
+if(process.env.ASSIST_CHECKOUT_TRIAL)test('sealed checkout trial checks the till, discounted receipts and stock',async()=>{
+  const folder=process.env.ASSIST_CHECKOUT_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  const tills=db.collection('cashregister');
+  const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor});
+    const register=new ObjectId();
+    const till=(await tills.insertOne({...scope,register_id:register,register_status:'Opened',current_user_id:actor,
+      lock_device_id:device,register_sales:[],opening_float:100})).insertedId;
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',
+      currencyCode:'INR',currencyDigits:2,roundOff:false,cash_register_enable:true,register:[{register_id:register}],stock_management:true}});
+    const ids=await Promise.all(c.lines.map(l=>item(l.sku,{name:l.name,available_quantity:l.stock,selling_price:l.price,
+      tax:l.tax,tax_type:l.type})));
+    const snapshot=async()=>({
+      stock:await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity)),
+      bills:(await db.collection('sales').find({...scope,'items.item_id':{$in:[...ids,...ids.map(String)]}}).toArray()).map(b=>({
+        id:b._id,number:b.sales_id,total:b.sales_total,sub:b.sales_sub_total,discount:b.sale_extra_discount,
+        paid:b.payment_status,pending:b.payment_pending,received:b.cash_received,change:b.change_due,split:b.multi_payment,
+        lines:b.items.map(l=>[l.item_id,l.item_quantity,l.total_amount,l.tax_amount])})),
+      payments:(await tills.findOne({_id:till})).register_sales.map(p=>[p.sales_id,p.register_amount]),
+      moves:(await db.collection('stocklogs').find({view_item_id:{$in:ids}}).toArray()).map(m=>[m.view_item_id,m.opening_balance,m.closing_balance]),
+      audit:(await db.collection('audit_log').find({event:'assist_checkout',actor_user_id:actor}).toArray()).map(a=>[a.entity_id,a.amount,a.details.payment_mode])
+    });
+    const before=await snapshot();
+    const review=await post('ask',{question:c.question},{bearer});
+    assert.ok(review.cash_review,review.answer);
+    const route='cash-sales/'+review.cash_review+'/';
+    const revision=review.revision;
+    const pending=await snapshot();
+    assert.deepEqual(pending,before);
+    let saved,retry;
+    if(c.group==='cancel'){
+      await post(route+'cancel',{revision},{bearer});
+    }else{
+      if(c.group==='short'){
+        await post(route+'confirm',{revision},{bearer,status:400});
+        assert.deepEqual(await snapshot(),before);
+      }
+      saved=await post(route+'confirm',{revision,...(c.override?{cash_received:c.override}:{})},{bearer});
+      retry=await post(route+'confirm',{revision},{bearer});
+    }
+    const after=await snapshot();
+    fs.appendFileSync(file,JSON.stringify({id:c.id,build,seal,question:c.question,actor,ids,answer:review.answer,summary:review.receipt_summary,
+      before,pending,after,receipt:saved?.sales_id,duplicate:retry?.duplicate,replay:retry?.sales_id})+'\n');
+  }
+});
+
+if(process.env.ASSIST_CASH_CLAUSE)for(const width of [320,390,768,1440])
+test('tender wording reaches a reviewed discounted checkout at '+width,async t=>{
+  const dir=process.env.ASSIST_CASH_CLAUSE;
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,
+    cash_register_enable:false,register:[],stock_management:true,currency:'INR'}});
+  const coffee=await item('COF-5',{name:'Coffee',selling_price:42,available_quantity:50,tax_type:'inclusive'});
+  const cake=await item('CAK-3',{name:'Cake',selling_price:30,available_quantity:50,tax_type:'inclusive'});
+  const question='Sell 2 Coffee and 1 Cake with 10% off, customer paid ₹1,000 cash';
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false);
+  const field='.assist-cash-tender input',button='.assist-cash-choices [data-pending-change]';
+  await page.waitForSelector(field,{visible:true});
+  const tender=await page.$eval(field,el=>el.value);
+  const change=await page.$eval('.assist-cash-tender output',el=>el.textContent);
+  assert.equal(Number(tender),1000);
+  assert.match(change,/897\.40$/);
+  const sales=db.collection('sales');
+  assert.equal(await sales.countDocuments(scope),0);
+  await page.$eval(button,el=>el.scrollIntoView({block:'center'}));
+  await audit('cash-review');
+  await panel.screenshot({path:path.join(dir,'Cash-'+width+'-review.png')});
+  await page.click(button);
+  await page.waitForSelector('.assist-sale-saved',{visible:true});
+  await audit('cash-saved');
+  await panel.screenshot({path:path.join(dir,'Cash-'+width+'-receipt.png')});
+  const bills=await sales.find(scope,{projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray();
+  const stock=await Promise.all([coffee,cake].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  assert.equal(bills.length,1);
+  assert.deepEqual([bills[0].sales_total,bills[0].cash_received,bills[0].change_due,stock],[102.6,1000,897.4,[48,49]]);
+  fs.writeFileSync(path.join(dir,'Cash-'+width+'.json'),JSON.stringify({width,question,tender,change,bills,stock}));
+});
+
+test('spoken and labelled cash tender stays separate from product quantity and price',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,register:[],cash_register_enable:false,currency:'INR'}});
+  await item('COF-5',{name:'Coffee',selling_price:42,available_quantity:50,tax_type:'inclusive'});
+  await item('CAK-3',{name:'Cake',selling_price:30,available_quantity:50,tax_type:'inclusive'});
+  const events=[];
+  for(const tail of ['customer paid ₹1,000 cash','cash received: Rs. 1000','paid 1000 in cash','customer gave me 1,000 in cash',
+    'cash tendered 1000','collect ₹1,000 cash','paid in cash ₹1000']){
+    const question='Sell 2 Coffee and 1 Cake with 10% off, '+tail;
+    const response=await nativeFetch(new URL(assistant+'ask',url),{method:'POST',headers:{authorization:'Bearer '+token,
+      'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify({question})});
+    const message=await response.json();
+    const result=message.data||{answer:message.message};
+    const {proposed_cash,total}=result.receipt_summary||{};
+    events.push({question,status:response.status,answer:result.answer,proposed_cash,total});
+    if(process.env.ASSIST_TENDER_PROOF)fs.writeFileSync(process.env.ASSIST_TENDER_PROOF,JSON.stringify(events,null,2));
+    assert.equal(await db.collection('sales').countDocuments(scope),0);
+  }
+  for(const e of events)assert.deepEqual([e.proposed_cash,e.total],['1000',102.6],e.question);
+});
+
 test('compound cash instruction reviews the discounted basket and proposed tender before posting',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
