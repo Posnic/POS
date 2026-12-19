@@ -1265,6 +1265,16 @@ const processSale = async (
       paymentPending = effectiveDue;
     }
 
+    // Parking reserves inventory but collects nothing. Never carry defaults
+    // from a dismissed payment panel into the held bill or customer ledger.
+    if (process === 'Hold') {
+      paymentStatus = 'Unpaid';
+      partialBalance = 0;
+      paymentPending = effectiveDue;
+      data.payment_mode = '';
+      data.multi_payment = {};
+    }
+
     // Derive paid_amount and balance so Mongoose pre-save hook preserves PHP semantics
     let paidAmount = 0;
     let balance = 0;
@@ -2201,7 +2211,7 @@ const processSale = async (
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
     // Create/Update transaction collection record for partial payment customers
-    if (!wallet && partialCheck && String(partialCheck) === 'true') {
+    if (process !== 'Hold' && !wallet && partialCheck && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
       const transactionCollection = db.collection('transaction');
 

@@ -9,8 +9,7 @@ exports.seed = async (db,mode)=>{
     });
 };
 
-exports.review = async ({page,db,loyaltyCase,key,capture,writes,points=5})=>{
-    const redeem=loyaltyCase==='--loyalty-redeem-classic', off=loyaltyCase==='--loyalty-off-classic';
+exports.selectBuyer = async ({page,key,capture})=>{
     await page.focus('#sales_new_item_name');
     await page.keyboard.type('5011397027414',{delay:65});
     await key('Enter');
@@ -26,6 +25,11 @@ exports.review = async ({page,db,loyaltyCase,key,capture,writes,points=5})=>{
         .find(el=>el.offsetWidth && el.innerText.includes('Test customer'))).click();
     await page.waitForFunction(()=>document.querySelector('#sales_new_customer_name').value==='Test customer' && !window.jQuery.active);
     await capture('customer');
+};
+
+exports.review = async ({page,db,loyaltyCase,key,capture,writes,points=5})=>{
+    const redeem=loyaltyCase==='--loyalty-redeem-classic', off=loyaltyCase==='--loyalty-off-classic';
+    await exports.selectBuyer({page,key,capture});
     if (off) {
         await page.waitForSelector('#sales_loyalty_panel',{hidden:true});
     } else {

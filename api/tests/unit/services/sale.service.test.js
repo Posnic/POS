@@ -1260,6 +1260,21 @@ describe('SalesService', () => {
       expect(kotNotifications).toEqual([]);
     });
 
+    test.each([true, false])('parked sales do not collect tender or post debt, partial flag %s', async partial => {
+      const insertOne = jest.fn();
+      BaseModel.getDb.mockResolvedValue({ collection: () => ({ insertOne }) });
+      const result = await salesService.processSale(makeSaleData({
+        partial_check: partial, partial_balance: 50, payment_mode: 'Cash', multi_payment: { Cash: 50 },
+      }), '', 'Hold', makeContext());
+      expect(result.status).toBe(true);
+      const saved = salesRepository.create.mock.calls[0][0];
+      expect(saved).toMatchObject({
+        sale_process: 'Hold', payment_status: 'Unpaid', partial_balance: 0, payment_mode: '', multi_payment: {},
+      });
+      expect(saved.payment_pending).toBe(saved.sales_total);
+      expect(insertOne).not.toHaveBeenCalled();
+    });
+
     test('changes saved through the till wake the same kitchen queue', async () => {
       const saleId = '64f8f2f4c2b9c0a1e4b55555';
       salesRepository.getById.mockResolvedValue({

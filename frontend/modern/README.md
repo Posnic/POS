@@ -871,3 +871,21 @@ Use the authenticated harness with `--wallet-debt`, `--wallet-debt-unpaid`,
 `--wallet-debt-touch`, `--wallet-debt-limit` or `--wallet-debt-retry`.
 Run `node frontend/modern/tests/run.cjs --debt` for synthetic dialog
 theme checks. Add `--electron` to each command for the desktop host.
+
+### Classic hold baseline for the Modern adapter
+
+F4 on New Sale sends a hold to the existing sales service. A held bill
+reserves inventory. It is unpaid, has the full amount still due and has
+collected zero. It does not post a customer debt. Parked opens the
+existing sale by document ID. F2 and F9 use the cashier's configured keys
+only after the matching hold loads. The checkout edits that sale. It
+must not create a second sale or reserve the same quantity twice.
+
+Run the authenticated harness with `--hold-classic` and
+`--hold-credit-classic`, adding `--electron` for the desktop host.
+These cases settle the original quantity. They do not prove changed
+quantity, cleared holds, concurrent resume, cancellation or offline
+recovery. Existing holds are not rewritten. Sales and inventory keep
+their existing scopes and lanes. No new setting or collection. Verify
+the originating till, another authorized till and reconnection before
+rollout. An unresolved hold must never retry through a normal sale POST.
