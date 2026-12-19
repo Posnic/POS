@@ -3256,10 +3256,23 @@ if(process.env.ASSIST_CHART_TRIAL)test('chart geometry from captured API series 
           selected:el.querySelector('.assist-trend-nav strong').innerText};
       });
     }
-    const box=await card.$('.assist-data-pane');
-    await box.evaluate(e=>e.scrollIntoView({block:'center'}));
+    // A chat card can extend above the scrollport. Use the actual full-screen
+    // report so the image includes the selector, chart and current reading.
+    await card.$eval('.assist-open-report',b=>b.click());
+    await page.waitForSelector('dialog.assist-report-workspace[open]',{visible:true});
+    await card.$eval('.assist-chart-measure',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+    const visible=await card.evaluate(el=>{
+      const picker=el.querySelector('.assist-chart-measure select');
+      const footer=el.querySelector('.assist-trend-nav');
+      const shown=node=>{
+        const r=node.getBoundingClientRect();
+        return r.width>0 && r.height>0 && node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      };
+      return picker.value==='average' && shown(picker) && shown(footer);
+    });
+    assert.ok(visible,'Chart and measure selector must both be visible at '+c.width);
     const file='plot-'+id+'.png';
-    await card.screenshot({path:path.join(dir,file)});
+    await page.screenshot({path:path.join(dir,file)});
     await card.$eval('[data-display=table]',b=>b.click());
     const table=await card.$$eval('tbody tr',rows=>rows.map(tr=>[...tr.cells].map(c=>c.innerText)));
     fs.appendFileSync(log,JSON.stringify({id,seal,samples,table,file})+'\n');
