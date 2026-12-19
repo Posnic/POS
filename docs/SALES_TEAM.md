@@ -5,13 +5,17 @@ Enable **Sales Team** in Features for the selected branch. Existing branches def
 ## Counter workflow
 
 - Add a person with a unique short code. An optional account link lets the same person sell and bill. The link grants no access. A no-login seller can be selected in Workforce roster planning. Clock-in, payroll, register and sale tip ownership still use existing user records.
-- Print the badge with a 2D printer-friendly QR and human-readable code. Replacing a QR or changing active status invalidates the previous QR on updated installations. A copied badge identifies a claim only. It cannot sign in or approve payments.
+- Use **Download QR** to save a PNG badge with a QR, name and short code. Use **More → Print badge** for direct printing. Replacing a QR or changing active status invalidates the previous QR on updated installations. A copied badge identifies a claim only. It cannot sign in or approve payments.
 - In Classic or Modern retail checkout, select a name, type a code or scan the badge. The branch can leave selection optional, suggest the eligible signed-in employee or require an explicit choice. A parked cart retains its seller. Use Classic to correct a parked assignment before settlement if needed.
 - The owner can review monthly results by name or code and export the matching summary. Expand a row for invoices, cashier and linked returns. The signed-in operator remains the original cashier even when someone else receives credit. Historical invoices without Sales Team attribution are excluded.
 
 ## Estimate policy
 
 One person receives the whole bill. Plans are assigned to selected people for a calendar month in the branch timezone. The last saved plan for an effective month wins. It carries forward until superseded. A manual amount applies only to its specified month. Backdating changes historical estimates. No pay is posted and there is no permanent payroll close.
+
+The six editable starter plans cover a sales percentage, per bill, per unit, a monthly target, progressive slabs and a commission with a target bonus. Choosing a starter fills in the plan name, method and figures. It leaves selected people and the month intact. Review the amounts in the branch currency before saving. No starter applies automatically.
+
+Use **Export PDF** for a monthly summary or **Export CSV** for spreadsheet analysis. Both use the selected month and salesperson filter, with returns and estimated incentives. Expand a row on screen for the underlying bills.
 
 Estimates use two-decimal currency, posted merchandise including sales on credit, recorded costs and discounted amounts excluding taxes. Bill discounts are apportioned by line. Item incentives use sold units, including fractional units. Category and product rules match one exact saved name or SKU, respectively, or its stable ID. A flat slab uses one reached rate. Progressive slabs apply each rate only to its band. Threshold bonuses use net sales. A full return reverses bill credit. A later return recalculates the change in the original month's entitlement and records the difference in the return month. Deleted invoices disappear from the live calculation. Resolve unmatched returns before relying on estimates.
 

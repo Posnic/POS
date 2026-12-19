@@ -134,19 +134,55 @@ PosnicPro.salesTeam = (function () {
             '</strong><small>' + esc(p.code) + ' · ' +
             (p.active ? (p.user ? "Linked account" : "No login") : "Inactive") +
             '</small></div><div class="team-actions">' +
-            (p.active ? button("print", "Print badge", p.id) : "") +
+            (p.active ? button("download", "Download QR", p.id) : "") +
             button("edit", "Edit", p.id) +
             (p.active
-              ? '<details><summary class="btn btn-sm btn-outline-secondary">More ▾</summary><div>' +
+              ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-do="more" popovertarget="actions-' + esc(p.id) + '" aria-expanded="false">More ▾</button>' +
+                '<div class="team-menu" id="actions-' + esc(p.id) + '" popover="auto">' +
+                button("print", "Print badge", p.id) +
                 button("badge", "Replace QR", p.id) +
                 button("toggle", "Deactivate", p.id, "btn-outline-danger") +
-                "</div></details>"
+                "</div>"
               : button("toggle", "Activate", p.id)) +
             "</div></div>",
         )
         .join("") || '<p class="team-empty">Add a salesperson to issue your first badge.</p>') +
       "</div></div>"
     );
+  }
+  function download(href, filename) {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    link.click();
+  }
+  async function downloadBadge(person) {
+    const img = new Image();
+    img.src = person.image;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 720;
+    canvas.height = 900;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 720, 900);
+    ctx.fillStyle = "#3458cb";
+    ctx.fillRect(0, 0, 720, 14);
+    ctx.textAlign = "center";
+    ctx.font = "bold 28px sans-serif";
+    ctx.fillText("SALES TEAM", 360, 83);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 80, 100, 560, 560);
+    ctx.fillStyle = "#16203a";
+    ctx.font = "bold 46px sans-serif";
+    ctx.fillText(person.name, 360, 715, 660);
+    ctx.fillStyle = "#3458cb";
+    ctx.font = "bold 38px monospace";
+    ctx.fillText(person.code, 360, 782, 660);
+    ctx.fillStyle = "#536078";
+    ctx.font = "26px sans-serif";
+    ctx.fillText("Scan at checkout", 360, 853);
+    download(canvas.toDataURL("image/png"), "sales-badge-" + person.code + ".png");
   }
   function fields(method, p = {}) {
     const num = (k, t, d = 0, max = 100000000) =>
@@ -188,15 +224,31 @@ PosnicPro.salesTeam = (function () {
         num("target", "Net sales target", 200000) + num("bonus", "Bonus", 3000);
     return html;
   }
+  // Examples only. Nothing is assigned until the owner explicitly saves a plan.
+  const starters = [
+    { name: "Sales commission", method: "percent", rate: 2, hint: () => "2% of net sales" },
+    { name: "Per bill", method: "bill", amount: 10, hint: () => amount(1000) + " per bill" },
+    { name: "Per unit", method: "item", amount: 5, hint: () => amount(500) + " per unit" },
+    { name: "Monthly target", method: "target", target: 100000, bonus: 2000,
+      hint: () => amount(200000) + " at " + amount(10000000) },
+    { name: "Progressive slabs", method: "slab", flat: false, from1: 50000, from2: 100000, from3: 200000,
+      rate1: 1, rate2: 2, rate3: 3, hint: () => "1%, 2%, then 3%" },
+    { name: "Commission + bonus", method: "combined", rate: 2, target: 100000, bonus: 1000,
+      hint: () => "2% + " + amount(100000) + " at target" },
+  ];
   function plans(p = {}) {
     const active = state.people.filter((x) => x.active);
+    const templates = '<h5>Starter plans</h5><p>Choose an example to edit. Staff earn incentives only after you assign and save a plan.</p>' +
+      '<div class="team-starters">' + starters.map((s, index) =>
+        '<button type="button" data-do="starter" ' + (active.length ? "" : "disabled ") + 'data-id="' + index + '"><strong>' + s.name + '</strong><small>' + s.hint() + '</small></button>'
+      ).join("") + "</div>";
     if (!active.length)
-      return (
+      return (templates +
         '<p><lang class="lang_add_an_active_salesperson_before_assigning">Add an active salesperson before assigning an incentive plan.</lang></p>' +
         button("people", "Open people")
       );
     const m = p.method || "percent";
-    return (
+    return (templates +
       '<div class="row"><div class="col-md-6"><form data-save="plan">' +
       field("name", "Plan name", p.name || "", "text", 'maxlength="80"') +
       field("month", "Effective month", p.month || state.month, "month") +
@@ -342,6 +394,80 @@ PosnicPro.salesTeam = (function () {
       '<span id="team-export"></span></form><div id="team-result"></div>'
     );
   }
+  async function exportPdf(report) {
+    await PosnicPro.lazy.load("jspdf");
+    const Pdf = window.jspdf?.jsPDF || window.jsPDF;
+    if (!Pdf) throw Error("The PDF library did not load. Try again.");
+    const doc = new Pdf({ unit: "pt", format: "a4", compress: true });
+    const currency = PosnicPro.local.get("currencySign") || "";
+    const columns = [32, 235, 315, 394, 475, 563];
+    const totals = { bills: 0, sales: 0, returns: 0, net: 0, incentive: 0 };
+    const accent = "#284ebc", ink = "#16203a", muted = "#526078";
+    let page = 0, y;
+    // The bundled PDF fonts cover Latin text only. Let the browser shape
+    // local scripts and currency symbols, keeping numeric columns searchable.
+    function label(value, x, top, width, size = 10, color = ink, bold = false, right = false) {
+      const text = String(value);
+      if (!text) return;
+      if (/^[ -~]+$/.test(text)) {
+        doc.setFont("helvetica", bold ? "bold" : "normal");
+        doc.setFontSize(size);
+        doc.setFontSize(Math.min(size, size * width / doc.getTextWidth(text)));
+        doc.setTextColor(color);
+        doc.text(text, x, top, { align: right ? "right" : "left" });
+        return;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width * 4;
+      canvas.height = size * 8;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(4, 4);
+      ctx.font = (bold ? "bold " : "") + size + "px sans-serif";
+      ctx.fillStyle = color;
+      ctx.textAlign = right ? "right" : "left";
+      ctx.fillText(text, right ? width : 0, size * 1.4, width);
+      doc.addImage(canvas, "PNG", right ? x - width : x, top - size * 1.4, width, size * 2);
+    }
+    function header() {
+      if (page++) doc.addPage();
+      label("POSNIC   /   SALES TEAM", 32, 40, 245, 10, accent, true);
+      label(report.period, 563, 40, 140, 12, ink, true, true);
+      label("Monthly incentive report", 32, 75, 410, 22, ink, true);
+      label(report.filter ? "Filtered by " + report.filter : "All salespeople", 32, 98, 330, 10, muted);
+      if (currency) label("Amounts in " + currency, 563, 98, 175, 10, muted, false, true);
+      doc.setFillColor("#edf2ff");
+      doc.rect(26, 115, 543, 28, "F");
+      ["Salesperson", "Bills", "Sales", "Returns", "Net sales", "Incentive"].forEach((s, i) =>
+        label(s, columns[i], 133, 68, 10, ink, true, i > 0));
+      label("Estimates only. Review returns before paying incentives.", 32, 812, 420, 9, muted);
+      label("Page " + page, 563, 812, 86, 9, muted, false, true);
+      y = 143;
+    }
+    function row(r, total = false) {
+      if (y + 41 > 778) header();
+      if (total) {
+        doc.setFillColor("#edf2ff");
+        doc.rect(26, y, 543, 41, "F");
+      }
+      label(total ? "Total" : r.name, 32, y + (total ? 24 : 17), 160, 11, ink, true);
+      if (!total) label(r.code, 32, y + 31, 160, 9, muted);
+      Object.keys(totals).forEach((key, index) => {
+        if (!total) totals[key] += r[key];
+        const value = key === "bills" ? r[key] : (r[key] / 100).toFixed(2);
+        label(value, columns[index + 1], y + 24, index ? 72 : 32, 10,
+          key === "incentive" ? accent : ink, total || key === "incentive", true);
+      });
+      y += 41;
+      doc.setDrawColor("#dce2ee");
+      doc.line(26, y, 569, y);
+    }
+    header();
+    report.rows.forEach((person) => row(person));
+    row(totals, true);
+    if (report.exceptions.length)
+      label("Review unmatched returns in Posnic before using this report.", 32, y + 16, 520, 10, "#a23b19", true);
+    doc.save("sales-team-" + report.period + ".pdf");
+  }
   function csv() {
     const rows = [
       [
@@ -421,8 +547,8 @@ PosnicPro.salesTeam = (function () {
     try {
       const result = await request("report", body);
       if (token !== sequence) return;
-      lastReport = result;
-      exporter.innerHTML = button("csv", "Export CSV");
+      lastReport = { ...result, filter: body.q?.trim() || "" };
+      exporter.innerHTML = button("pdf", "Export PDF") + button("csv", "Export CSV");
       target.innerHTML = summary(result);
     } catch (e) {
       if (token === sequence) target.textContent = e.message;
@@ -442,12 +568,51 @@ PosnicPro.salesTeam = (function () {
   }
   async function action(b) {
     const { do: act, id } = b.dataset;
+    if (act === "starter") {
+      const form = panel().querySelector('[data-save="plan"]');
+      if (!form) return;
+      const preset = starters[Number(id)];
+      form.elements.namedItem("name").value = preset.name;
+      form.elements.namedItem("method").value = preset.method;
+      document.getElementById("team-fields").innerHTML = fields(preset.method, preset);
+      form.dispatchEvent(new Event("input", { bubbles: true }));
+      panel().querySelectorAll("[data-do=starter]").forEach(el =>
+        el.setAttribute("aria-pressed", String(el === b)));
+      form.elements.namedItem("name").focus({preventScroll: true});
+      return;
+    }
+    if (act === "more") {
+      const menu = b.nextElementSibling;
+      if (menu.matches(":popover-open")) return menu.hidePopover();
+      menu.ontoggle = () => b.setAttribute("aria-expanded", String(menu.matches(":popover-open")));
+      menu.showPopover({ source: b });
+      const position = () => {
+        const rect = b.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > innerHeight) return menu.hidePopover();
+        menu.style.left = Math.max(8, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + "px";
+        menu.style.top = Math.max(8, rect.bottom + menu.offsetHeight + 12 < innerHeight
+        ? rect.bottom + 5 : rect.top - menu.offsetHeight - 5) + "px";
+      };
+      const lifetime = new AbortController();
+      menu.addEventListener("beforetoggle", () => lifetime.abort(), { once: true });
+      window.addEventListener("scroll", position, { capture: true, signal: lifetime.signal });
+      window.addEventListener("resize", position, { signal: lifetime.signal });
+      position();
+      menu.querySelector("button").focus({ preventScroll: true });
+      return;
+    }
+    b.closest(".team-menu")?.hidePopover();
     if (act === "people") {
       hasher.setHash("settings/salesteam");
     }
     if (act === "edit") render(state.people.find((p) => p.id === id));
     if (act === "copy") render(state.plans.find((p) => p.id === id));
     if (act === "csv") csv();
+    if (act === "pdf") {
+      b.disabled = true;
+      try { await exportPdf(lastReport); }
+      finally { b.disabled = false; }
+    }
     if (act === "preview") {
       const form = b.closest("form");
       if (!form.reportValidity()) return;
@@ -462,8 +627,9 @@ PosnicPro.salesTeam = (function () {
       window.confirm("The old QR badge will stop working. Continue?")
     )
       await saveAction({ action: act, id });
-    if (act === "print") {
+    if (act === "print" || act === "download") {
       const p = await request("badge", { id });
+      if (act === "download") return downloadBadge(p);
       const frame = document.createElement("iframe");
       frame.style.cssText = "position:absolute;width:0;height:0;border:0";
       document.body.append(frame);
@@ -498,6 +664,7 @@ PosnicPro.salesTeam = (function () {
     };
     el.onclick = (e) => {
       const b = e.target.closest("[data-do]");
+      if (b?.dataset.do === "more") e.preventDefault();
       if (b) action(b).catch(notify);
     };
     el.oninput = (e) => {
@@ -540,6 +707,8 @@ PosnicPro.salesTeam = (function () {
       }
     };
     el.onchange = (e) => {
+      if (e.target.closest('[data-save="plan"]') && !["ids", "month"].includes(e.target.name))
+        el.querySelectorAll("[data-do=starter]").forEach(control => control.setAttribute("aria-pressed", "false"));
       if (e.target.name === "method")
         document.getElementById("team-fields").innerHTML = fields(
           e.target.value,

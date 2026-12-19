@@ -1,6 +1,10 @@
 // Run after npm run build:assets in frontend. Uses only a disposable local shop.
 const assert = require("node:assert/strict");
 const puppeteer = require("../../../api/node_modules/puppeteer");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { setTimeout: delay } = require("node:timers/promises");
 async function run() {
   const fixture = await require("./application.cjs").start();
   const { db, origin } = fixture;
@@ -14,6 +18,18 @@ async function run() {
       );
     browser = await puppeteer.launch({ headless: true });
     page = await browser.newPage();
+    const downloads = fs.mkdtempSync(path.join(process.env.SALES_TEAM_QA || os.tmpdir(), "sales-exports-"));
+    console.log("QA " + downloads);
+    await browser.defaultBrowserContext().setDownloadBehavior({ policy: "allow", downloadPath: downloads });
+    async function getFile(selector, pattern) {
+      await page.click(selector);
+      for (let i = 0; i < 120; i++) {
+        const name = fs.readdirSync(downloads).find((n) => pattern.test(n));
+        if (name) return fs.readFileSync(path.join(downloads, name));
+        await delay(100);
+      }
+      throw Error("Missing download for " + selector);
+    }
     page.setDefaultTimeout(18000);
     const errors = [];
     page.on("pageerror", (e) => {
@@ -56,11 +72,62 @@ async function run() {
     await page.type("#team-panel [name=code]", "S014");
     await page.click("#team-panel [type=submit]");
     await wait("[data-person]");
+    const more = '[data-person] [data-do=more]';
+    const height = () => page.$eval("[data-person]", el => el.getBoundingClientRect().height);
+    const before = await height();
+    await page.click(more);
+    await wait(".team-menu:popover-open");
+    assert.equal(await height(), before);
+    assert.deepEqual(await page.$$eval(".team-menu:popover-open button", buttons => buttons.map(b => b.innerText)),
+      ["Print badge", "Replace QR", "Deactivate"]);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".team-menu", { hidden: true });
+    await page.click(more);
+    await page.click("#team-filter");
+    await page.waitForSelector(".team-menu", { hidden: true });
+    for (const width of [390, 1024, 1366]) {
+      await page.setViewport({ width, height: 800 });
+      // Wait for the dashboard rail to finish transitioning between breakpoints.
+      await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const transitions = [];
+        for (let el = document.querySelector("[data-person]"); el; el = el.parentElement)
+          transitions.push(...el.getAnimations().filter(a => a instanceof CSSTransition));
+        await Promise.allSettled(transitions.map(a => a.finished));
+      });
+      const row = await height();
+      await page.click(more);
+      await wait(".team-menu:popover-open");
+      const fits = await page.$eval(".team-menu:popover-open", el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+      });
+      assert.ok(fits, "Menu exceeds viewport at " + width);
+      assert.equal(await height(), row);
+      await page.click(more);
+      await page.waitForSelector(".team-menu", { hidden: true, timeout: 3000 });
+    }
+    const png = await getFile("[data-do=download]", /^sales-badge-S014\.png$/);
+    assert.equal(png.readUInt32BE(16), 720);
+    assert.equal(png.readUInt32BE(20), 900);
     await page.click("#team-plans");
     await wait("#team-panel [name=ids]");
-    await page.type("#team-panel [name=name]", "Textile");
     await page.click("#team-panel [name=ids]");
     page.on("dialog", (d) => d.accept());
+    const effective = await page.$eval("#team-panel [name=month]", el => el.value);
+    const presets = ["percent", "bill", "item", "target", "slab", "combined"];
+    for (const i of [1, 2, 3, 4, 5, 0]) {
+      const choice = '[data-do=starter][data-id="' + i + '"]';
+      await page.$eval(choice, el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.click(choice);
+      assert.deepEqual(await page.$eval('[data-save=plan]', form => [
+        form.elements.method.value, form.elements.ids.checked, form.elements.month.value
+      ]), [presets[i], true, effective]);
+      const preview = page.waitForResponse(r => r.url().endsWith("/sales-team/preview"));
+      await page.click("#team-panel [data-do=preview]");
+      assert.equal((await preview).status(), 200);
+    }
+    assert.equal((await db.collection("settings").findOne({kind:"sales_team"})).plans.length, 0);
     await page.click("#team-panel [data-do=preview]");
     await page.waitForFunction(() =>
       document
@@ -159,13 +226,42 @@ async function run() {
     assert.match(statement, /Meena/);
     assert.match(statement, /0[.,]80/);
     assert.match(await page.evaluate(() => location.hash), /salesteamreport$/);
+    const pdf = await getFile("[data-do=pdf]", /^sales-team-.*\.pdf$/);
+    assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+    assert.match(pdf.subarray(-16).toString(), /%%EOF/);
+    const csv = await getFile("[data-do=csv]", /^sales-team-.*\.csv$/);
+    assert.match(csv.toString(), /S014.*Meena.*0\.80/);
     await page.type('#team-panel [name=q]', 'no-such-person');
     await wait("#team-result .team-empty");
     await page.click("#team-people");
     await wait("#team-filter");
     await page.click("#team-report");
     await wait("#team-result details");
+    // The extra employees live only in this fixture. Include a non-Latin
+    // name and a filtered report that spans more than one page.
+    const extra = Array.from({ length: 32 }, (_, i) => ({
+      id: "demo-" + i, name: i ? "Demo seller " + i : "மீனா", code: "QA-" + i, active: true,
+    }));
+    await db.collection("settings").updateOne({ kind: "sales_team" }, {
+      $push: { people: { $each: extra }, plans: {
+        id: "manual-demo", name: "Demo", month: effective, method: "manual",
+        amount: 10, ids: extra.map(p => p.id),
+      } },
+    });
+    await page.type('#team-panel [name=q]', 'QA-');
+    await page.waitForFunction(() => document.querySelectorAll("#team-result details").length === 32);
+    const name = "sales-team-" + effective + ".pdf";
+    fs.renameSync(path.join(downloads, name), path.join(downloads, "single.pdf"));
+    const many = await getFile("[data-do=pdf]", /^sales-team-.*\.pdf$/);
+    assert.ok((many.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length >= 3);
     assert.deepEqual(errors, []);
+    if (!process.env.SALES_TEAM_QA) {
+      for (const name of fs.readdirSync(downloads)) {
+        if (name === "single.pdf" || /^sales-(badge-S014\.png|team-\d{4}-\d{2}\.(csv|pdf))$/.test(name))
+          fs.unlinkSync(path.join(downloads, name));
+      }
+      fs.rmdirSync(downloads);
+    }
     console.log(
       "PASS Sales Team settings, preview, Classic selection, Modern badge, payment and reset",
     );
