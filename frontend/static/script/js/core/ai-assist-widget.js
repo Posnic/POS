@@ -7236,6 +7236,42 @@ $(function () {
         const result={id,type,status:'completed',output};
         return verifyDraftReply(result,type,id,expected)?result:null;
     }
+    // Only the API's explicit pre-execution refusal can reopen approval.
+    // A timeout or unknown response still needs status reconciliation.
+    function retryDelay(error){
+        return error.status===429 && error.code==='ASSIST_RATE_LIMIT' &&
+            Number.isInteger(error.retrySeconds) && error.retrySeconds>0 && error.retrySeconds<=60
+            ?error.retrySeconds:0;
+    }
+    function waitForApproval(button,seconds,active){
+        const label=button.text(),ready=Date.now()+seconds*1000;
+        button.addClass('assist-approval-paused');
+        const message=$('<div class="assist-approval-wait" role="status" tabindex="-1">')
+            .text('Request limit reached. No changes made. Confirm again when the timer ends.').insertAfter(button);
+        if(document.activeElement===document.body)message.trigger('focus');
+        requestAnimationFrame(()=>{
+            if(active() && message[0].isConnected)message[0].scrollIntoView({block:'nearest',behavior:'instant'});
+        });
+        const tick=()=>{
+            if(!active()||!button[0].isConnected){
+                message.remove();
+                button.text(label).prop('disabled',true);
+                return;
+            }
+            const left=ready-Date.now();
+            if(left>0){
+                button.text('Retry in '+Math.ceil(left/1000)+'s');
+                setTimeout(tick,Math.min(left,1000));
+                return;
+            }
+            const focused=document.activeElement===message[0];
+            message.remove();
+            button.removeClass('assist-approval-paused').text(label).attr('data-pending-change','');
+            refreshApprovalButtons();
+            if(focused&&!button.prop('disabled'))button.trigger('focus');
+        };
+        tick();
+    }
     async function confirmReviewed(button,token,type,id,expected,current,complete){
         if(!draftEnvelope(token,type,id))
             throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
@@ -7247,6 +7283,14 @@ $(function () {
         try{
             saved=await request('actions/confirm',{token});
         }catch(error){
+            const delay=retryDelay(error);
+            if(delay){
+                if(active() && button[0].isConnected){
+                    waitForApproval(button,delay,active);
+                    return 'rate-limited';
+                }
+                return;
+            }
             denied=[401,403].includes(error.status);
             if(!denied)saved=await check();
         }
@@ -10709,14 +10753,16 @@ $(function () {
             if(r.purchase_return_token){
                 const editLink=feed.find('a').filter(function(){return this.getAttribute('href')===r.link;}).last();
                 approvalButton(feed,'Confirm supplier return',revision,async button=>{
-                    editLink.remove();
-                    return await confirmReviewed(button,r.purchase_return_token,'purchase_return',r.purchase_action_id,r.link.split('/')[2],()=>revision===turn,saved=>{
+                    editLink.prop('hidden',true);
+                    const outcome=await confirmReviewed(button,r.purchase_return_token,'purchase_return',r.purchase_action_id,r.link.split('/')[2],()=>revision===turn,saved=>{
                         button.remove();
                         line('Supplier return recorded.');
                         const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),
                             '#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
                         revealReceiptAction(link[0]);
                     });
+                    if(outcome==='rate-limited')editLink.prop('hidden',false);
+                    else editLink.remove();
                 });
             }
             if(r.invoice_payment_review)invoicePaymentCard(r,revision);
@@ -10912,8 +10958,7 @@ $(function () {
                         notice.addClass('assist-refusal');
                         correction.addClass('assist-revise');
                     }
-                    const throttled=err.status===429 && err.code==='ASSIST_RATE_LIMIT' &&
-                        Number.isInteger(err.retrySeconds) && err.retrySeconds>0 && err.retrySeconds<=60;
+                    const throttled=retryDelay(err)>0;
                     const readyAt=throttled?Date.now()+err.retrySeconds*1000:0;
                     if(err.itemPicker)itemPicker(correction,err.itemPicker,revision);
                     const edit=$('<button type="button" class="assist-inline-action">'+icon('edit')+'<lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);

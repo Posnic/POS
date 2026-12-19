@@ -305,6 +305,24 @@
   outline: 2px solid var(--assist-accent);
   outline-offset: 2px;
 }
+#ai-assist-chat .assist-feed button.assist-approval-paused:disabled {
+    min-height: 44px;
+    font-variant-numeric: tabular-nums;
+    opacity: 1;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #475569;
+}
+#ai-assist-chat .assist-approval-wait {
+    margin-block: 8px;
+    padding: 10px 12px;
+    background: #eff6ff;
+    border-inline-start: 3px solid #2563eb;
+    border-radius: 6px;
+    color: #1e3a5f;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
 #ai-assist-chat .assist-feed > a.assist-inline-action:has(+ button[data-pending-change]) {
     margin-inline-end: 8px;
     vertical-align: middle;
