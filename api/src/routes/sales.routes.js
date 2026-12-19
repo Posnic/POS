@@ -963,6 +963,21 @@ router.get(
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
 router.get('/:id/edit', ensureValidSaleIdParam, bindController(salesController.getOne));
 router.get('/:id', ensureValidSaleIdParam, bindController(salesController.getOne));
+// Older servers must reject an incremental payment instead of treating
+// the amount collected today as the entire payment for an edited sale.
+router.put(
+  '/:id/collect',
+  ensureValidSaleIdParam,
+  validateUpdateSale,
+  handleValidationErrors,
+  prepareUpdateSalePayload,
+  (req, res, next) => {
+    if (req.body.collect_balance === undefined)
+      return res.status(400).json({ status: false, message: 'Review the balance before collecting payment.' });
+    return next();
+  },
+  bindController(salesController.update)
+);
 router.put(
   '/:id',
   ensureValidSaleIdParam,

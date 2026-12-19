@@ -11,7 +11,7 @@ exports.seed=async(db,mode)=>{
             license:customer.license,branch_id:customer.branch_id,payment_field:'Card',payment_value:'Card',enabled:true
         });
     }
-    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'?40:mode==='--wallet-limit-classic'?19:20}});
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
@@ -215,7 +215,7 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
 async function credit({page,db,mode,capture,activate,key,writes}){
     const unpaid=mode.endsWith('unpaid'), split=mode.endsWith('touch'), retry=mode.endsWith('retry');
     const limit=mode.endsWith('limit');
-    const cash=unpaid?0:split?5:20, wallet=split?15:0, due=40-cash-wallet;
+    const cash=unpaid?0:split?5:mode.startsWith('--wallet-debt-collect')?12:20, wallet=split?15:0, due=40-cash-wallet;
     if(mode==='--wallet-debt'){
         await activate('#pay-later');
         await page.keyboard.type('15');
@@ -277,5 +277,83 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
+    if(mode.startsWith('--wallet-debt-collect')){
+        await page.click('#classic');
+        await page.waitForSelector('#sales_new_item_name',{visible:true});
+        await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
+        const pay='.p-doc-toolbar button[onclick*="showPayment"]';
+        await page.waitForSelector(pay,{visible:true,timeout:10000});
+        await capture('history');
+        await page.click(pay);
+        await page.waitForSelector('#tendered_amount',{visible:true,timeout:10000});
+        await page.waitForSelector('#collection-paid:not([hidden])',{visible:true,timeout:30000});
+        await page.waitForFunction(()=>!window.jQuery.active && !window.jQuery(':animated').length && document.querySelector('#save_btn:enabled'));
+        const controls=await page.evaluate(()=>{
+            const action=document.querySelector('#save_btn');
+            const box=action.getBoundingClientRect();
+            const hit=document.elementFromPoint(box.x+box.width/2,box.bottom-2);
+            const loaders=[...document.querySelectorAll('.loadingSpinner')].filter(el=>el.getClientRects().length);
+            return {bottom:box.bottom,height:innerHeight,reachable:action.contains(hit),
+                loaders:loaders.map(el=>el.parentElement.className)};
+        });
+        console.log('Payment controls',JSON.stringify(controls));
+        const tender=await page.evaluate(()=>({
+            paid:document.querySelector('#unpaid_payment_toggle').checked,
+            headline:document.querySelector('.payment-lockable h1 .tendered_total').textContent,
+            total:document.querySelector('h3 .tendered_total').textContent,
+            pay:document.querySelector('#Partial_amount').value,
+            cash:document.querySelector('#tendered_amount').value,
+            due:document.querySelector('#tendered_payment').textContent,
+            save:!document.querySelector('#save_btn').disabled
+        }));
+        console.log('Review collection',JSON.stringify(tender));
+        await capture('collect');
+        const stale=mode.endsWith('-stale');
+        const disabled=mode.endsWith('-disabled');
+        if(disabled) await db.collection('payment_method').updateOne({payment_field:'Cash'},{$set:{enabled:false}});
+        if(stale) await db.collection('transaction').updateOne({sale_id:sale._id},{$set:{pending:20}});
+        const request=page.waitForResponse(response=>response.request().method()==='PUT' &&
+            new URL(response.url()).pathname.startsWith('/sales/'),{timeout:10000});
+        await page.click('#save_btn');
+        const response=await request;
+        const after=await db.collection('sales').findOne({_id:sale._id});
+        const ledger=await db.collection('transaction').find({type:'out'}).toArray();
+        const stock=(await db.collection('items').findOne({name:'Croissant'})).available_quantity;
+        const movements=await db.collection('stocklogs').countDocuments();
+        console.log('Collection saved',response.status(),JSON.stringify({
+            paid:after.partial_balance,due:after.payment_pending,status:after.payment_status,methods:after.multi_payment,
+            ledger:ledger.map(e=>[e.amount,e.pending]),stock,movements
+        }));
+        await capture('after');
+        assert.ok(controls.reachable && controls.bottom<=controls.height);
+        assert.equal(Number(tender.total),40);
+        assert.equal(Number(tender.headline),due);
+        assert.equal(Number(tender.due),due);
+        assert.equal(Number(tender.cash),due);
+        assert.deepEqual(after.items,sale.items);
+        assert.deepEqual(after.date,sale.date);
+        assert.deepEqual(after.user_id,sale.user_id);
+        assert.ok(new URL(response.url()).pathname.endsWith('/collect'));
+        if(stale || disabled){
+            assert.equal(response.status(),400);
+            assert.equal(after.partial_balance,12);
+            assert.equal(after.payment_pending,28);
+            assert.equal(ledger[0].pending,stale?20:28);
+            assert.equal(stock,9);
+            assert.equal(movements,1);
+            console.log('PASS',mode);
+            return;
+        }
+        assert.equal(after.partial_balance,40);
+        assert.deepEqual(after.multi_payment,{Cash:40});
+        assert.equal(response.status(),200);
+        assert.equal(after.sales_total,40);
+        assert.equal(after.payment_pending,0);
+        assert.equal(after.payment_status,'Paid');
+        assert.equal(ledger.length,1);
+        assert.equal(ledger[0].pending,0);
+        assert.equal(stock,9);
+        assert.equal(movements,1);
+    }
     console.log('PASS',mode);
 }

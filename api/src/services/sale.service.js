@@ -455,6 +455,15 @@ const processSale = async (
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
         const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
+        if (data.collect_balance !== undefined) {
+          const methods = paymentBranch && await require('./payment-methods').read(
+            await BaseModel.getDb(), paymentBranch, true
+          );
+          const names = Object.keys(data.multi_payment || {});
+          if (!methods || !names.length || names.some(name => !methods.includes(name)) ||
+              (names.length > 1 && paymentBranch.enable_multi_payment !== true))
+            return { status: false, message: 'Review the available payment methods before collecting.' };
+        }
         if (
           !preview && !preparePaidEdit &&
           (require('../utils/captain-payment-enabled')(paymentBranch) ||
@@ -1285,6 +1294,27 @@ const processSale = async (
      * byte-identical to before.
      */
     const effectiveDue = payableWithTip(finalSaleTotAmount);
+    const collecting = data.collect_balance !== undefined;
+    let debt;
+    let collectionReview = false;
+    if (collecting) {
+      const next = existingSale && process === 'Edit' && changes_items.length === 0 &&
+        !heldCash && !preparePaidEdit && !existingSale.captain_payment_plan &&
+        String(existingSale.branch_id) === String(branchId) && String(existingSale.license) === String(licenseId) &&
+        String(existingSale.cashregister_id || '') === String(data.register_id || '') &&
+        require('./sale-collection').collection(existingSale, data, effectiveDue);
+      if (!next) return { status: false, message: 'The bill or balance changed. Reopen the sale before collecting payment.' };
+      const transactions = (await BaseModel.getDb()).collection('transaction');
+      const filter = {
+        sale_id: new ObjectId(id), customer_id: new ObjectId(data.customer_id),
+        license: licenseId, branch_id: branchId, type: 'out',
+      };
+      const rows = await transactions.find(filter).limit(2).toArray();
+      if (rows.length !== 1 || rows[0].pending !== Number(data.collect_balance))
+        return { status: false, message: 'Check the customer balance before collecting payment.' };
+      debt = { transactions, filter: { ...filter, _id: rows[0]._id, pending: rows[0].pending } };
+      Object.assign(data, next);
+    }
 
     if (isset(data.partial_check) && String(data.partial_check) === 'true') {
       // PHP line 548: $partialCheck = $data['partial_check']; (stores string 'true', not boolean)
@@ -2084,20 +2114,20 @@ const processSale = async (
           finishCapacityEdit = () => seating.reconcileEditCapacity(db, scope, permit.id);
         }
       }
+      // Live-Order storage omits the Node aliases after validation. Restore
+      // them from the original snapshot for validation on this save only.
+      if ((collecting || (heldCash && !heldCash.pricing)) && doc.sale_method === 'Live-Order') {
+        for (const line of doc.items) {
+          line.item = line.item_id;
+          line.quantity = line.item_quantity;
+          line.name = line.item_name;
+        }
+      }
       if (heldCash) {
         // Only a separately reviewed quantity edit may change the saved lines.
         if ((!heldCash.pricing && changes_items.length) || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
             effectiveDue !== heldCash.total || updateData.sales_total !== heldCash.total)
           return { status: false, message: 'Review the changed price or items in Classic.' };
-        // Live-Order storage omits the Node aliases after validation. Restore
-        // them from the original snapshot for validation on this save only.
-        if (!heldCash.pricing && doc.sale_method === 'Live-Order') {
-          for (const line of doc.items) {
-            line.item = line.item_id;
-            line.quantity = line.item_quantity;
-            line.name = line.item_name;
-          }
-        }
         // The edit lease is the only change allowed since review. Include
         // our exact token and expiry so a replacement lease fails the save.
         if (doc.captain_payment_plan) return { status: false, message: 'The held sale changed.' };
@@ -2119,6 +2149,13 @@ const processSale = async (
           ...(data.register_id ? { cashregister_id: String(data.register_id) } : {}),
           hold_settlement_id: heldCash.receipt,
         });
+      } else if (collecting) {
+        // Keep the original cashier, lines, dates, tax and price snapshots.
+        for (const field of ['sales_total','customer_id','updated_date','multi_payment','payment_mode'])
+          doc.$where[field] = existingSale.$isDefault?.(field) ? { $exists: false } : existingSale[field];
+        doc.set(Object.fromEntries(['updated_date','updated_by','updated_by_id','payment_status',
+          'payment_pending','partial_balance','partial_check','payment_mode','multi_payment']
+          .map(field => [field, updateData[field]])));
       } else {
         if (existingSale?.sale_process === 'Hold') {
           heldMovements = heldStock.changes(existingSale.items || [], itemsale);
@@ -2317,7 +2354,18 @@ const processSale = async (
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
     // Create/Update transaction collection record for partial payment customers
-    if (process !== 'Hold' && !wallet && partialCheck && String(partialCheck) === 'true') {
+    if (collecting) {
+      // The sale has committed. A concurrent ledger change needs review,
+      // never another collection or a replacement of an earlier wallet debit.
+      try {
+        const change = await debt.transactions.updateOne(debt.filter, {
+          $set: { pending: paymentPending, updated_date: mongo_date },
+        });
+        collectionReview = change.matchedCount !== 1;
+      } catch {
+        collectionReview = true;
+      }
+    } else if (process !== 'Hold' && !wallet && partialCheck && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
       const transactionCollection = db.collection('transaction');
 
@@ -2456,6 +2504,7 @@ const processSale = async (
       }
     }
     const answer = await savedAnswer(saleId, salePrefixedId);
+    if (collectionReview && answer.status) answer.data.collection_review_required = true;
     if (registerReview && answer.status) answer.data.register_review_required = true;
     return answer;
   } catch (error) {

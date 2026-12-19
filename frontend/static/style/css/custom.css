@@ -8132,9 +8132,38 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 #keys_show_tips { flex:none; white-space:nowrap; }
 @media(max-width:480px){ #sale_keys .keytips-note { flex-wrap:wrap; } }
 
+/* Catalogue refreshes belong behind the open tender. Keep its spinner
+   inside the product panel's stacking context. */
+body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_productList {
+    isolation: isolate;
+}
+
 /* Keep the line total, edit controls and tender in view on small desktop tills.
    Use the existing tile grid and keep the quantity stepper at its natural width. */
 @media (min-width: 992px) and (max-width: 1499px) {
+    /* Keep Pay visible when the previous payment and account balance
+       are shown together on a short till. Leave controls at full size. */
+    #tenderpage:has(#collection-paid:not([hidden])) {
+        margin-bottom: 8px !important;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .payment-lockable {
+        padding-block: 8px;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .profilebox > .row {
+        margin-block: 6px !important;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .showhidDue .offset-md-2 {
+        margin-inline: 0;
+        flex-basis: 100%;
+        max-width: 100%;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .showhidDue p {
+        margin-bottom: 0;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .sale-customer-account {
+        padding: 6px;
+        margin: 6px 0 !important;
+    }
     /* Give amounts and method names room inside the three tender panels. */
     #infobar-settings-sidebar-tender-details #render_amount .col-lg-3 {
         flex: 1 0 106px;

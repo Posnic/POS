@@ -2497,9 +2497,27 @@ PosnicPro.sales = {
                 $('.partial_amount').attr('disabled', 'disabled');
             }
         }
+        const bill = PosnicPro.sales.EditRecentSaleParams;
+        const collect = PosnicPro.sales.paymentOnlyMode && !isKotPaymentOnlyFlow &&
+            ['Add','Edit'].includes(bill?.sale_process) && /^(unpaid|partial{1,2}y? paid)$/i.test(bill.payment_status) &&
+            Number(bill.payment_pending)>0 && String(bill.partial_check)==='true';
+        PosnicPro.sales.collectBalance = collect ? Number(bill.payment_pending) : null;
+        $('#collection-paid, .showhidDue .lang_after_payment').prop('hidden', !collect);
+        $('.showhidDue .lang_due_2').prop('hidden', !!collect);
+        if (collect) {
+            const due = PosnicPro.sales.collectBalance.toFixed(2);
+            $('.payment-lockable h1 .tendered_total').text(due);
+            $('#collection-paid bdi').text(Number(bill.partial_amounts).toFixed(2));
+            $('#Partial_amount').val(due);
+            $('#tendered_amount').val(due);
+            $('#tendered_payment').text(due);
+            $('#wallet_balance').prop('checked',false);
+            $('.showhidewallet').hide();
+            PosnicPro.sales.calculateDenominations(Number(due));
+        }
         let Partial_amount = parseFloat($('#Partial_amount').val());
         Partial_amount = isNaN(Partial_amount) ? 0 : Partial_amount;
-        let balanceDue = PosnicPro.sales.sub(saleNewTot, Partial_amount).toFixed(2);
+        let balanceDue = PosnicPro.sales.sub(collect ? PosnicPro.sales.collectBalance : saleNewTot, Partial_amount).toFixed(2);
         $('.balanceDue').text(balanceDue);
         const multi_payment = PosnicPro.sales.EditRecentSaleParams.multi_payment || {};
         // For payment-only flow from Unpaid list, keep simple single-payment UI
@@ -2983,8 +3001,14 @@ PosnicPro.sales = {
             PosnicPro.sales.EditRecentSaleParams.sales_total = sales_total;
         }
 
+        if (PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.collectBalance) {
+            sales_total = PosnicPro.sales.collectBalance;
+            const method = PosnicPro.sales.paymentMethodEnabled('Cash') ? 'Cash' :
+                (PosnicPro.configPaymentType || []).find(row => row.enabled !== false)?.payment_value;
+            multi_payment = method ? { [method]: sales_total } : {};
+        }
         // ✅ Default: Auto-fill Cash with full amount if no multi_payment exists
-        if (Object.keys(multi_payment).length === 0) {
+        if (Object.keys(multi_payment).length === 0 && !(PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.collectBalance)) {
             multi_payment = { 'Cash': sales_total };
         }
 
@@ -5280,9 +5304,14 @@ PosnicPro.sales.editSale = {
                 denomination_values: denominationDataEdit
             };
 
+            if (PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.collectBalance) {
+                dataEdit.collect_balance = PosnicPro.sales.collectBalance;
+                if (!Object.keys(payments).length && payment_mode_val)
+                    dataEdit.multi_payment = { [payment_mode_val]: Number(dataEdit.partial_balance) };
+            }
             var paramsEdit = {
                 method: 'PUT',
-                url: 'sales/' + SalesDocumentId,
+                url: 'sales/' + SalesDocumentId + (dataEdit.collect_balance !== undefined ? '/collect' : ''),
                 data: JSON.stringify(dataEdit)
             };
 
@@ -11732,6 +11761,10 @@ PosnicPro.sales.defaultDenominations = function () {
     return (POSNIC_DENOMINATION_SETS[sign] || [1, 2, 5, 10, 20, 50, 100, 200, 500]).slice();
 };
 PosnicPro.sales.showRegisterReview = function (data) {
+    if (data?.collection_review_required) {
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_collection_review',
+            'Payment saved. Check the customer balance. Do not collect again.'));
+    }
     if (!data || data.register_review_required !== true) return;
     PosnicPro.alert('warning', PosnicPro.i18n.t('lang_register_sale_review',
         'Sale saved. Check the Cash Register entry before closing the shift. Do not charge again.'));
@@ -13295,6 +13328,16 @@ $(document).ready(function () {
 // Refresh the default cash tender while editing the payment, before the
 // cashier can enter cash received. A delayed reset would erase their change.
 $('#Partial_amount').on('input', function () {
+    if (PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.collectBalance) {
+        const amount = Number(this.value);
+        if (amount > 0 && amount <= PosnicPro.sales.collectBalance && !$('.payment-amount-input').length) {
+            $('#tendered_amount').val(amount.toFixed(2));
+            $('#tendered_payment').text(amount.toFixed(2));
+            $('#tendered_balance').text('0.00');
+            PosnicPro.sales.showTenderStatus(0,amount);
+        }
+        return;
+    }
     if (PosnicPro.sales.SaleAction !== 'add' || PosnicPro.sales.paymentOnlyMode ||
         $('#wallet_balance').is(':checked') || !$('#unpaid_payment_toggle').is(':checked')) return;
     const total = Number(PosnicPro.sales.extraDiscount.sale_new_tot);
@@ -13308,7 +13351,8 @@ $('#Partial_amount').on('input', function () {
 
 $('#Partial_amount').keyup(
     PosnicPro.delayKeyUp(function () {
-        const saleNewTot = PosnicPro.sales.extraDiscount.sale_new_tot;
+        const saleNewTot = (PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.collectBalance) ||
+            PosnicPro.sales.extraDiscount.sale_new_tot;
         // Parse input values
         let Partial_amount = parseFloat($('#Partial_amount').val());
         // Check if rounding is enabled, and round or parse the grand total
