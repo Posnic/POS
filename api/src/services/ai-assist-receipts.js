@@ -22,7 +22,7 @@ function wholeReceipt(question) {
   if (scope) return /^my$/i.test(scope[1]) ? {field:'return',mine:true} : {field:'return'};
   const full = /^(?:refund|return|take back|give me a refund for) (?:all|everything|all (?:the )?(?:items|goods|products)) (?:from|on|against|for|in) (?:(?:the|my) )?(?:(last|latest|previous|most recent|this|that) (?:sale|checkout|transaction|bill|receipt|invoice)|(?:receipt|invoice|bill) #?([\w./-]*\d[\w./-]*))(?: (?:for a full refund|in full))?$/i.exec(text);
   if (full) {
-    if (full[2]) return {field:'return',number:full[2]};
+    if (full[2]) return {field:'return',number:full[2],selectAll:true};
     if (/^(this|that)$/i.test(full[1])) return {field:'return',current:true,receiptTopic:true};
     return /\bmy\b/i.test(text) ? {field:'return',mine:true} : {field:'return'};
   }
@@ -1033,19 +1033,19 @@ async function dispatch(req, res) {
   }
   res.json({ type: 'success', data: { id: String(sale._id), confirmationRequired: confirm } });
 }
-async function latestReturnId(req, prefs) {
+async function latestReturnCandidate(req, prefs) {
   if (!platform.capabilityAllowed(prefs, 'insights', req.user) ||
       !allowed(req.user, 'sales', 'read') || !allowed(req.user, 'sales', 'write')) return null;
   const db = await Base.getDb();
   const filter = await saleFilter(req, db, { includeFullyReturned: true });
   const row = await db.collection('sales').findOne(filter, {
-    sort: { date: -1, _id: -1 }, projection: { _id: 1 },
+    sort: { date: -1, _id: -1 }, projection: { _id: 1, sales_id: 1 },
   });
-  return row ? String(row._id) : null;
+  return row ? {id:String(row._id), number:row.sales_id} : null;
 }
 
 module.exports = {
-  latestReturnId,
+  latestReturnCandidate,
   reference,
   previewRefund,
   confirmRefund,

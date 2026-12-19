@@ -29322,6 +29322,64 @@ test('conversational return replies select only the requested party for review',
   if(process.env.REPLY_PROOF)fs.writeFileSync(process.env.REPLY_PROOF,JSON.stringify(proof,null,2));
 });
 
+test('history off return choices name both receipts and keep the original target after another checkout',async()=>{
+  const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
+  const purchases=db.collection('receivings');
+  const purchase={...scope,date:new Date(),receiving_id:'PUR-021',receiving_status:'Received',balance:10,
+    items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:5,total_amount:10}]};
+  await purchases.insertOne(purchase);
+  const prefs=db.collection('ask_posnic_preferences');
+  await prefs.updateOne({license:String(license)},{$set:{store_conversations:false,allowed_actions:['sale_refund','purchase_return']}});
+  const history=db.collection('ask_posnic_conversations');
+  const before=await history.countDocuments();
+  const question='Process a full refund for the latest purchase';
+  const result=await ask(question);
+  assert.deepEqual(result.suggestions,['Refund all items from receipt #SHOP-002','Return all items from purchase #PUR-021']);
+  assert.equal(result.pending_full_return,undefined);
+  assert.equal(result.return_candidates,undefined);
+  const laterSale={...rows[1],_id:new ObjectId(),date:new Date(),sales_id:'SHOP-005'};
+  const laterPurchase={...purchase,_id:new ObjectId(),date:new Date(),receiving_id:'PUR-022'};
+  await sales.insertOne(laterSale);
+  await purchases.insertOne(laterPurchase);
+  const permit=value=>db.collection('users').updateOne({_id:owner},
+    {$set:{'access.sales.write':value,'access.receiving.write':value}});
+  await permit(false);
+  for(const command of result.suggestions)await post('ask',{question:command},{status:403});
+  const restricted=await ask(question);
+  assert.deepEqual(restricted.suggestions,[]);
+  await permit(true);
+  const sale=await ask(result.suggestions[0]);
+  assert.equal(sale.receipt_context,String(rows[1]._id),sale.answer);
+  assert.deepEqual(sale.refund_request.selection.map(x=>x.quantity),[3,2]);
+  const preview=await post('receipts/'+sale.receipt_context+'/refund-preview',
+    {...sale.refund_request,refund_turn:sale.refund_turn});
+  assert.equal(preview.receipt,'SHOP-002');
+  assert.equal(preview.return_amount,3*10+2*20);
+  const supplier=await ask(result.suggestions[1]);
+  assert.equal(supplier.link,'#/receivings/'+purchase._id+'/return',supplier.answer);
+  assert.ok(supplier.purchase_return_token,supplier.answer);
+  await purchases.updateOne({_id:laterPurchase._id},{$set:{receiving_id:'PUR-022 except tea'}});
+  assert.deepEqual((await ask(question)).suggestions,['Refund all items from receipt #SHOP-005']);
+  // Older tills can store a number while newer tills store its string form.
+  // Both are valid under the unique index but the displayed reference is ambiguous.
+  await sales.insertMany([123,'123'].map(sales_id=>({...rows[1],_id:new ObjectId(),sales_id,date:new Date()})));
+  const conflict=await ask(question);
+  assert.deepEqual(conflict.suggestions,['Refund all items from receipt #123']);
+  const duplicate=await ask(conflict.suggestions[0]);
+  assert.equal(duplicate.refund_request,undefined);
+  assert.match(duplicate.answer,/More than one bill/);
+  assert.equal(await history.countDocuments(),before);
+  assert.deepEqual(await sales.findOne({_id:rows[1]._id}),rows[1]);
+  assert.deepEqual(await purchases.findOne({_id:purchase._id}),purchase);
+  if(process.env.RETURN_LINKS)fs.writeFileSync(process.env.RETURN_LINKS,JSON.stringify({
+    question,answer:result.answer,buttons:result.suggestions,restricted:restricted.suggestions,
+    newer:[laterSale.sales_id,laterPurchase.receiving_id],receipt:preview.receipt,refund:preview.return_amount,
+    saleRows:sale.presentation.rows,supplierRows:supplier.presentation.rows,invoice:purchase.receiving_id,
+    duplicate:duplicate.answer,historyDelta:await history.countDocuments()-before
+  },null,2));
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('changing tills during return clarification keeps the original sale and supplier invoice or asks again',async()=>{
   const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
   const purchases=db.collection('receivings');

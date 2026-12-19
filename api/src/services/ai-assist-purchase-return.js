@@ -173,14 +173,14 @@ async function returnFilter(req) {
     ...await require('./demo-data').filter(req.tenantContext)};
 }
 
-async function latestReturnId(req, preferences) {
+async function latestReturnCandidate(req, preferences) {
   if (!canRead(req) || !allowed(req.user,'receiving','write') ||
       !platform.capabilityAllowed(preferences,'actions',req.user)) return null;
   const db = await BaseModel.getDb();
   const row = await db.collection('receivings').findOne(await returnFilter(req), {
-    sort: {date:-1,_id:-1}, projection: {_id:1},
+    sort: {date:-1,_id:-1}, projection: { _id: 1, receiving_id: 1, receiving_number: 1 },
   });
-  return row ? String(row._id) : null;
+  return row ? {id:String(row._id), number:row.receiving_id || row.receiving_number} : null;
 }
 
 async function review(req, question, preferences, request) {
@@ -279,4 +279,4 @@ async function resolveRequest(req,question) {
     parts:choice.parts.map((part,i)=>i===choice.index?{...part,selectedId:option.id}:part)};
 }
 
-module.exports = {resolveRequest,review,latestReturnId};
+module.exports = {resolveRequest,review,latestReturnCandidate};

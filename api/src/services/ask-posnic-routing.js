@@ -746,8 +746,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
         ? 'Voulez-vous rembourser la dernière vente à un client ou retourner les articles au fournisseur ? Rien n’a été modifié.'
         : 'Do you want to refund a customer sale or return goods to a supplier? Nothing has changed.',
       ...(purchaseScope ? {pending_full_return:true} : {}),
-      suggestions:!purchaseScope ? [] : !context.rememberReturn
-        ? ['Prepare a full refund for the latest sale','Return all items from the latest purchase']
+      suggestions:!purchaseScope || !context.rememberReturn ? []
         : portuguese ? ['Venda ao cliente','Compra do fornecedor']
         : spanish ? ['Venta al cliente','Compra al proveedor']
         : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],

@@ -1789,11 +1789,27 @@ class AskPosnicController {
         // Bind both authorised candidates before another till can change what
         // "latest" means. The selected workflow rechecks access and quantities.
         let saved = data;
-        if (data.pending_full_return && preferences.store_conversations && req.assistAccess.cloud) {
+        if (data.pending_full_return && req.assistAccess.cloud) {
           const [sale,supplier] = await Promise.all([
-            receipts.latestReturnId(req,preferences), purchaseReturn.latestReturnId(req,preferences),
+            receipts.latestReturnCandidate(req,preferences), purchaseReturn.latestReturnCandidate(req,preferences),
           ]);
-          saved = {...data,return_candidates:{sale,supplier}};
+          if (preferences.store_conversations) {
+            saved = {...data,return_candidates:{sale:sale?.id,supplier:supplier?.id}};
+          } else {
+            // History is off. Only offer self-contained, parseable references.
+            // Never embed free-form supplier text in a suggested instruction.
+            delete data.pending_full_return;
+            const reference = value => {
+              const text = String(value ?? '');
+              return /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,78}[A-Za-z0-9_-]$|^[0-9]$/.test(text) &&
+                /[0-9]/.test(text) ? text : null;
+            };
+            const bill = reference(sale?.number), invoice = reference(supplier?.number);
+            data.suggestions = [
+              ...(bill ? ['Refund all items from receipt #'+bill] : []),
+              ...(invoice ? ['Return all items from purchase #'+invoice] : []),
+            ];
+          }
         }
         await platform.saveMessage(req, conversationId, 'assistant', saved);
         return res.json({ type: 'success', data });
