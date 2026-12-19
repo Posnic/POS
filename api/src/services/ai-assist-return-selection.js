@@ -38,17 +38,19 @@ const entireReceipt=Symbol('entire receipt');
 // deliberately exclude amounts, named products, conditions and exceptions.
 const wholeBill = [
   /^(?:(?:i |we )?(?:want|need) to )?(?:(?:issue|process|prepare|start) )?(?:a )?(?:full|complete) (?:refund|return)(?: for| on| of)? (?:(?:everything|all (?:the )?items) (?:on|from) )?(?:the )?(?:last|latest|previous|most recent|this|that) (?:sales? receipt|receipt|invoice|bill|sale|checkout)(?:[.] all items back)?$/,
-  /^(?:prepara|procesa) (?:un |una )?(?:devolución completa|reembolso completo) de (?:todos los artículos de )?la última (?:factura|venta)$/,
-  /^(?:prépare|effectue) (?:un )?remboursement (?:intégral|complet) (?:pour|de) (?:tous les articles de )?la dernière (?:vente|facture)$/,
-  /^bereite eine vollständige rückerstattung für (?:alle artikel der letzten (?:verkaufsrechnung|rechnung)|den letzten verkauf) vor$/,
-  /^(?:prepare|processe) (?:um )?reembolso (?:completo|integral) (?:para|de) (?:todos os itens do |o |do )último recibo(?: de venda)?$/,
-  /^(?:last|latest|previous) (?:sales? receipt|bill|receipt) (?:ke (?:saare|sab) items ka |ka )full refund (?:(?:tayyar|taiyar) )?karo$/,
-  /^(?:सबसे हालिया|पिछली|आखिरी) बिक्री(?: रसीद)? (?:के सभी आइटम(?:्स)? का |का )पूरा रिफंड (?:तैयार )?करो$/,
+  /^(?:(?:i |we )?(?:want|need) to )?(?:refund|return) (?:the )?(?:whole|entire) (?:last|latest|previous|most recent) (?:receipt|sale|bill|invoice|checkout)$/,
+  /^¿?(?:preparas?|procesas?) (?:un |una |el |la )?(?:devolución completa|reembolso completo) de (?:todos los artículos de )?la última (?:factura|venta)$/,
+  /^(?:prépare|effectue) (?:un )?remboursement (?:intégral|complet) (?:pour|de) (?:tous les articles de )?(?:la dernière (?:vente|facture)|le dernier (?:ticket|reçu))$/,
+  /^bereite eine vollständige rückerstattung für (?:alle artikel der letzten (?:verkaufsrechnung|rechnung|(?:verkaufs)?quittung)|den letzten verkauf) vor$/,
+  /^(?:prepare|prepara|processe) (?:um |o )?reembolso (?:completo|integral) (?:para|de) (?:todos os itens do |o |do )último (?:recibo(?: de venda)?|cupom fiscal)$/,
+  /^(?:last|latest|previous) (?:sales? receipt|bill|receipt|sale) (?:ke (?:saare|sab) items ka |ka )full refund (?:(?:tayyar|taiyar) )?karo$/,
+  /^(?:सबसे हालिया|पिछली|आखिरी|सबसे नई) बिक्री(?: की)?(?: रसीद)? (?:(?:के|से) सभी (?:आइटम(?:्स)?|सामानों) का |का )पूरा (?:रिफंड|प्रतिपूर्ति) (?:तैयार )?(?:करो|करें)$/,
+  /^(?:சமீபத்தில் பதிவான|கடைசி|முந்தைய) (?:விற்பனை )?ரசீட்டில் உள்ள அனைத்து பொருட்களுக்கும் முழு திருப்பிச் செலுத்தலை தயார் செய்யவும்$/,
   /^(?:சமீபத்தில் விற்கப்பட்ட|கடைசி|முந்தைய) பில் முழுவதையும் திருப்பி (?:செலவு தயார் செய்யவும்|செலுத்தவும்)$/,
 ];
 function fullScope(question) {
-  const text=question.toLowerCase().trim().replace(/\s+/g,' ')
-    .replace(/[.!?]+$/,'').replace(/^(?:please |(?:can|could|would) you )/,'')
+  const text=question.toLowerCase().normalize('NFC').trim().replace(/\s+/g,' ')
+    .replace(/[.!?।]+$/,'').replace(/^(?:please |(?:can|could|would) you )/,'')
     .replace(/[.!?] (?:can|could|would) you (?:bring up|open|start|prepare) (?:the |a )?(?:return|refund)$/,'');
   if (wholeBill.some(pattern=>pattern.test(text))) return true;
   const request=text.replace(/^(?:(?:the )?(?:customer|shopper|buyer) (?:wants|requested|needs) (?:their )?money back for |(?:(?:start|prepare|issue|process) (?:a )?)?(?:reimbursement|refund|return)(?: for)? )/,'');

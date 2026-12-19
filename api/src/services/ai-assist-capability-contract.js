@@ -8,7 +8,7 @@ const {sortControl,validSort}=require('./ai-assist-table-controls');
 const series = require('./ai-assist-series-contract');
 const groups = {
   Customers: 'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers returningCustomers customerStatement customerPurchases customerSuggestions customer',
-  Inventory: 'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
+  Inventory: 'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock lowStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
   Products: 'duplicateProducts catalogNameReview incompleteCatalog missingProductImages missingSellingPrices marginReview belowPurchaseCost missingPurchaseCosts',
   Purchasing: 'purchaseBudget payableAgeing supplierBalances supplierTerms alternativeSuppliers supplierPrices cheapestSupplier purchaseIncreases supplierPerformance lateSuppliers orderMatch orderExceptions outstandingOrders inboundDeliveries',
   Employees: 'afterHours accessDenials staffCommission shiftPerformance staffAttendance staffSignals staffActivity sensitiveActivity overrideActivity operationalAudit reversalReview refundPatterns cancellationPatterns teamDiscounts cashierComparison teamSales employeeLeader employee',

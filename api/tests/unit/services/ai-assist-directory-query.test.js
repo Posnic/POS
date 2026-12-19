@@ -27,3 +27,9 @@ test.each(['Show sales for today','List overdue customers','Which reports should
   'How do I delete sales?','What can you do with supplier accounts and tax?'])('leaves operational requests alone: %s',q=>{
   expect(directory.request(q)).toBeUndefined();
 });
+test('inventory discovery follows outlet report categories and the authorized list',()=>{
+  const query=directory.request('Show inventory reports');
+  const available=[{name:'missingBarcodes'},{name:'lowStock'}];
+  expect(directory.filter({reports:available,actions:[]},query,reportCapabilities).reports).toEqual(available);
+  expect(directory.filter({reports:[],actions:[]},query,reportCapabilities).reports).toEqual([]);
+});

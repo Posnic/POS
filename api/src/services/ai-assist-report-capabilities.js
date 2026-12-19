@@ -47,7 +47,7 @@ const reportCapabilities = {
   },
   negativeStock: {intent:'negative_stock',permission:'catalogReportAllowed',description:'List active tracked outlet SKUs with a stock balance strictly below zero. Excludes zero quantities.'},
   zeroStock: {intent:'zero_stock',permission:'catalogReportAllowed',description:'List active tracked outlet SKUs with exactly zero units on hand. Excludes negative balances.'},
-  lowStock: {intent:'low_stock',permission:'catalogReportAllowed',description:'List products at or below their reorder point or minimum stock level now, including products with positive stock. No date, product or category filters.'},
+  lowStock: {intent:'low_stock',topics:['Inventory'],permission:'catalogReportAllowed',description:'List products at or below their reorder point or minimum stock level now, including products with positive stock. No date, product or category filters.'},
   depletedStock: {intent:'out_of_stock',permission:'catalogReportAllowed',description:'List active tracked products in the current outlet with zero or negative units on hand. Current stock only. No product or category filters.'},
   duplicateProducts: {intent:'duplicate_products',permission:'catalogReportAllowed',description:'Find active products sharing a name at this outlet, ignoring spacing and case. Read only. No filters.'},
   catalogNameReview: { intent:'catalog_name_review', permission:'catalogReportAllowed',

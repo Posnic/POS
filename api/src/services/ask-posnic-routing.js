@@ -42,10 +42,20 @@ const excludedReceiptRequest = /\b(?:void|delete|cancel|except|excluding|instead
 // corrections and refunds. Both native tools and JSON plans share this scope.
 // Resolve the receipt independently of the action. Relative dates and
 // supplier invoices do not identify the latest completed checkout.
-const translatedReceipt = /(?:हालिया|पिछली|आखिरी)\s+बिक्री(?:\s+रसीद)?|சமீபத்தில்\s+விற்கப்பட்ட\s+(?:பில்|ரசீத)|\bsabse\s+recent\s+(?:sales?\s+)?(?:receipt|bill)\b|(?:últim[ao]\s+(?:factura|recibo|venta|venda)|derni(?:er|ère)\s+(?:reçu|vente|facture)|letzt(?:e|en|er)\s+(?:verkaufsrechnung|kassenbon|verkauf))(?!\p{L})/iu;
+const translatedReceipt = [
+  /(?:हालिया|पिछली|आखिरी|सबसे नई)\s+बिक्री(?:\s+रसीद)?/u,
+  /சமீபத்தில்\s+(?:விற்கப்பட்ட|பதிவான)\s+(?:பில்|ரசீ|விற்பனை)/u,
+  /\bsabse\s+recent\s+(?:sales?\s+)?(?:receipt|bill)\b/iu,
+  /(?:últim[ao]\s+(?:factura|recibo|venta|venda|cupom fiscal)|cupom fiscal mais recente)(?!\p{L})/iu,
+  /derni(?:er|ère)\s+(?:reçu|vente|facture|ticket)(?!\p{L})/iu,
+  /letzt(?:e|en|er)\s+(?:verkaufsrechnung|kassenbon|verkauf|(?:verkaufs)?quittung)(?!\p{L})/iu,
+];
+function translatedCheckout(text) {
+  return translatedReceipt.some(pattern=>pattern.test(text));
+}
 const unsupportedReceipt = /(?<!\p{L})(?:sin|excepto|salvo|sauf|sans|pas|jamais|nicht|kein\w*|außer|não|exceto|sem|proveedor|fornecedor|fournisseur|lieferant|compra|achat|einkauf|annuler|stornieren|cancelar|anular|estado|statut|historial|historique|wie viel|comment|cómo|como)(?!\p{L})/iu;
 function mostRecentCheckout(text) {
-  return latestReceipt.test(text) || localizedLatestReceipt.test(text) || translatedReceipt.test(text) ||
+  return latestReceipt.test(text) || localizedLatestReceipt.test(text) || translatedCheckout(text) ||
     /\b(?:last|previous|most recent|latest|newest)\s+(?:customer(?:'s)?(?:\s+(?:invoice|receipt|bill))?|invoice|receipt|bill|sale)\b|\b(?:customer|person|shopper|bill|invoice|receipt|sale)\s+(?:(?:who|that)\s+)?(?:we|i)\s+just\s+(?:served|printed|issued|rang up|made)\b|\bpich(?:h)?l[aeiy]+\s+(?:bill|receipt|sale)\b|अभी\s+(?:जो\s+)?बिल\s+(?:बनाया|काटा)/iu.test(text);
 }
 function receiptOperation(question) {
@@ -53,11 +63,11 @@ function receiptOperation(question) {
   if (guide.test(text) || excludedReceiptRequest.test(text) ||
       /\b(?:supplier|vendor|purchase order|stock receipt|layout|template|printer|design|already|did not|nahi|nahin|mat)\b/i.test(text) ||
       /\b(?:not|never|without|no|only show|status|history|rate|percentage|how many|how much)\b/i.test(text)) return;
-  const localized = translatedReceipt.test(text);
+  const localized = translatedCheckout(text);
   if (localized && unsupportedReceipt.test(text)) return;
   const refund = (localized && /(?:prepara|prepare|prépare|bereite|procesa|processar|effectue|erstatt).*(?:devolución|reembolso|remboursement|rückerstattung)/iu.test(text)) ||
     /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
-    /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திரும்பப்?\s+பெற|वापस|रिफंड|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
+    /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திரும்பப்?\s+பெற|वापस|रिफंड|प्रतिपूर्ति|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
   const edit = (localized && /\b(?:corregir|corrigir|corriger|korrigieren|editar|modifier|bearbeiten)\b/iu.test(text)) ||
     /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
   if (refund === edit) return;
@@ -567,7 +577,10 @@ function chooseWindow(question, pending) {
 // provider enum alone is not evidence that the operator chose those dates.
 function reportWindow(question, previous, { ledger=false }={}) {
   let text=question.normalize('NFC').toLowerCase();
-  text=text.replace(/\b(?:the )?(?:previous day|day before today)\b/g,'yesterday')
+  // In Portuguese this is a receipt noun, not a fiscal time window.
+  text=text.replace(/\bcupom fiscal\b/g,'receipt')
+    .replace(/\b(?:ysterday|yesterdy|yesteray|yestrday)\b/g,'yesterday')
+    .replace(/\b(?:the )?(?:previous day|day before today)\b/g,'yesterday')
     .replace(/\b(?:the )?(?:prior|preceding) (week|month|year)\b/g,'last $1')
     .replace(/\b(?:week|month|year)[ -]to[ -]date\b/g,word=>'this '+word.split(/[ -]/)[0])
     .replace(/\b([wmy])td\b/g,(_,unit)=>'this '+({w:'week',m:'month',y:'year'})[unit]);
@@ -1003,6 +1016,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
       return { tool: { intent: 'commerce_review', components, period } };
     }
     if (!plan || typeof plan.report!=='string' || !Object.hasOwn(reports,plan.report)) return fallback;
+    // A currency amount and a margin percentage are distinct measures.
+    if (plan.report==='grossMargin' && Object.hasOwn(reports,'grossProfit') &&
+        /beneficio bruto|ganancia bruta|lucro bruto|bénéfice brut|bruttogewinn|மொத்த லாப|கிராஸ் லாப/iu.test(question) &&
+        !/%|margen|margem|marge|prozent|porcent|percent|taux|tasa|விகித|சதவீத/iu.test(question)) {
+      plan.report='grossProfit';
+    }
     if (plan.report==='salesByTender' && Object.hasOwn(reports,'total') &&
         /\b(?:total|overall|combined) (?:sales|revenue|turnover)\b/i.test(question) &&
         /\b(?:all|every) (?:payment methods?|payment types?|tenders?|ways? .{0,25}paid)\b/i.test(question) &&

@@ -963,6 +963,10 @@ describe('localized report and checkout planning', () => {
 });
 
 test.each([
+  'Refund the entire latest invoice',
+  '¿Preparas el reembolso completo de la última factura?',
+  'Prépare un remboursement complet pour le dernier reçu',
+  'Prepare um reembolso completo para o último cupom fiscal',
   'Prepare a complete return on the previous invoice',
   'Prepara un reembolso completo de la última venta',
   'Effectue un remboursement complet de la dernière facture',
@@ -997,4 +1001,14 @@ test('aggregate tender requests and separate tender totals stay distinct',async(
   const read=text=>clarify(text,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'salesByTender',period:'today'}}})}}));
   expect((await read('Overall sales across all tenders today')).tool?.intent).toBe('recorded_total');
   expect((await read('Split total sales across all tenders today')).tool?.intent).toBe('payment_mix');
+});
+
+test.each([
+  ['Gross sales yesterdy','total','recorded_total','yesterday'],
+  ['Qual foi o lucro bruto hoje?','grossMargin','gross_profit','today'],
+  ['Beneficio bruto hoy en porcentaje','grossMargin','gross_margin','today'],
+  ['Beneficio bruto ayer','grossMargin','gross_profit','yesterday'],
+])('keeps amount, ratio and day distinct in %s',async (question,report,intent,period)=>{
+  const result=await clarify(question,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period:'today'}}})}}));
+  expect(result.tool).toMatchObject({intent,period});
 });

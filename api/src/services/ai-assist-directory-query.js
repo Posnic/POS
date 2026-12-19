@@ -56,7 +56,7 @@ function filter(catalog,query,registry){
   return {...catalog,
     actions:kind==='reports'?[]:catalog.actions.filter(a=>!area || a.category===area),
     reports:kind==='actions'?[]:catalog.reports.filter(r=>!area ||
-      registry[r.name]?.topics?.includes(area) || index.get(r.name)?.has(area)),
+      registry[r.name]?.category===area || registry[r.name]?.topics?.includes(area) || index.get(r.name)?.has(area)),
   };
 }
 
