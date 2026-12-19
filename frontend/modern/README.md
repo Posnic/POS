@@ -143,3 +143,28 @@ The guide follows [modal focus guidance](https://www.w3.org/WAI/ARIA/apg/pattern
 and [remappable character keys](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html).
 [Store Commerce](https://learn.microsoft.com/en-us/dynamics365/commerce/get-started/whats-new-commerce-10-0-49)
 also exposes configurable transaction keys. Posnic retains its own shortcut assignments.
+
+## Barcode checkout
+
+On a clear review till, enter at least seven digits and press Enter for an exact barcode.
+Select Barcode for short or alphanumeric codes and submit with Find or Enter. Switch
+Barcode off for normal search. This transient switch does not change the shop's search
+preferences. Scanners that act like keyboards should send Enter. Camera support and
+scanners without a terminator still require their own checks.
+
+Use the existing branch catalog lookup with type barcode. Keep leading zeroes and
+alternate codes. A single match adds one unit. For a shared code the operator chooses
+the actual product or cancels. [Shopify POS also requires a choice for shared codes](https://help.shopify.com/en/manual/sell-in-person/hardware/barcode-printer/retail-barcode-labels).
+Queue subsequent submitted codes while a lookup runs and block payment and layout
+changes until resolution. A lookup only reads the catalog. Inventory hints are snapshots
+for the current standard unit. The sales service still validates and reserves stock when
+the sale is committed. No new replicated records or payment path are introduced.
+
+Run the following against the built assets with a fresh PROOF directory per batch.
+Append --electron for the offscreen desktop client. The desktop comparison enables the
+existing device autofocus option in both disposable shops. Classic mobile safe mode has
+no persistent autofocus. Use F2 there after choosing a product.
+
+    node frontend/modern/tests/authenticated.cjs --barcode
+    node frontend/modern/tests/authenticated.cjs --barcode-classic
+    node frontend/modern/tests/authenticated.cjs --barcode-touch-classic

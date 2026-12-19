@@ -1,6 +1,7 @@
+import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, products, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, classic }) {
+export function mountSale(root, { catalog, products, lookup, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -19,7 +20,21 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
       </dialog>
       <section id="products" aria-label="Products">
         <div id="receipt-status" aria-live="polite"></div>
-        <label class="search">Search products<input type="search" autocomplete="off" placeholder="Product name or SKU"></label>
+        <div class="search">
+          <div><label for="product-query">Search products</label>
+            <button id="barcode-mode" aria-pressed="false" title="Search only exact barcodes">Barcode</button>
+          </div>
+          <div><input id="product-query" type="search" autocomplete="off" placeholder="Name, SKU or barcode">
+            <button id="lookup-code" hidden>Find</button>
+          </div>
+          <div id="scan-notice" aria-live="polite"></div>
+        </div>
+        <dialog id="barcode-picker" aria-labelledby="barcode-title">
+          <h2 id="barcode-title">Choose a product</h2>
+          <p>Shared barcode · <bdi id="scanned-code"></bdi></p>
+          <div id="barcode-options"></div>
+          <button id="cancel-scan" autofocus>Cancel</button>
+        </dialog>
         <div class="shelf"></div>
       </section>
       <button id="open-cart" class="primary" aria-controls="sale-cart">
@@ -37,6 +52,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
           <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
         </dialog>
         <div class="lines"></div>
+        <div id="stock-notice" aria-live="polite"></div>
         <div role="status"></div>
         <div class="discount"><label>Order discount<input inputmode="decimal" placeholder="0"></label>
           <button aria-label="Fixed discount" aria-pressed="true"></button>
@@ -74,7 +90,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
-        if (!uncertain && (pending || cart.size || customer.value || discount.value)) {
+        if (!uncertain && (scanning || pending || cart.size || customer.value || discount.value)) {
             event.preventDefault();
             event.returnValue = true;
         }
@@ -83,7 +99,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         output.textContent = text;
         openCart.querySelector('b').textContent = text;
     }
-    let revision = 0, quote, pending = false, uncertain = false, percentage = false;
+    let revision = 0, quote, scanning = false, pending = false, uncertain = false, percentage = false;
     get('strong').textContent = shop;
     fixed.textContent = currency;
     for (const c of customers) customer.add(new Option(c.name, c.id));
@@ -141,6 +157,11 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         const version = ++searchVersion;
         waiting = acceptUnique = false;
         const term = search.value.trim();
+        get('#lookup-code').hidden = !barcode?.exact();
+        if (barcode?.exact() && term) {
+            get('.shelf').textContent = 'Press Enter or Find to check this barcode.';
+            return;
+        }
         if (products && term) {
             waiting = true;
             get('.shelf').textContent = 'Searching…';
@@ -168,7 +189,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         grid.replaceChildren();
         for (const product of matches) {
             const b = button(product.name + ' ' + money(product.price), product.name, () => {
-                change(product, 1);
+                if (!change(product, 1)) return;
                 search.value = '';
                 shelf();
                 search.focus();
@@ -184,7 +205,17 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         }
         if (!matches.length) grid.textContent = 'No matching products';
     }
+    function remaining(product) {
+        return (product.available ?? Infinity) - (cart.get(product.id)?.count || 0);
+    }
     function change(product, delta) {
+        get('#stock-notice').textContent = '';
+        get('#scan-notice').textContent = '';
+        if (delta > 0 && remaining(product) < delta) {
+            const message = product.name + ' · Not enough stock';
+            get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent = message;
+            return false;
+        }
         const qty = (cart.get(product.id)?.count || 0) + delta;
         if (qty > 0) cart.set(product.id, {item:product, count:qty});
         else cart.delete(product.id);
@@ -205,18 +236,22 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             row.append(name, amount, button('Decrease ' + item.name, '−', () => change(item, -1)),
                 quantity, button('Increase ' + item.name, '+', () => change(item, 1)));
             lines.append(row);
-            if (product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
+            if (!scanning && product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
         }
         refreshQuantityKey();
         if (!qty && !compact.matches) search.focus();
         else if (!qty) backProducts.focus();
         update();
+        return true;
+    }
+    function controls() {
+        review.disabled = scanning || !quote;
+        get('#classic').disabled = !!(scanning || cart.size || discount.value || customer.value);
     }
     async function update() {
         const version = ++revision;
         quote = null;
-        review.disabled = true;
-        get('#classic').disabled = !!(cart.size || discount.value || customer.value);
+        controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
         openCart.querySelector('span').textContent = count ? 'View cart (' + count + ')' : 'View cart';
         amountDue(cart.size ? '…' : money(0));
@@ -245,7 +280,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
             quote = { draft, pricing, total, key: crypto.randomUUID() };
             amountDue(money(total));
-            review.disabled = false;
+            controls();
         } catch (error) {
             if (version === revision) {
                 status.textContent = error.message;
@@ -267,9 +302,24 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         else update();
     });
     on(customer, 'change', update);
-    on(search, 'input', shelf);
+    const barcode = lookup && mountBarcode(root, {
+        lookup, search, shelf, add:item=>change(item,1), remaining, money, on, signal:life.signal,
+        busy(value) {
+            scanning = value;
+            root.toggleAttribute('data-scanning',value);
+            for (const el of root.querySelectorAll('header,aside,.shelf,#open-cart,#barcode-mode')) el.inert = value;
+            controls();
+        }
+    });
+    get('#barcode-mode').hidden = !barcode;
+    on(search, 'input', () => {
+        if (!scanning) get('#scan-notice').textContent = '';
+        shelf();
+    });
     on(search, 'keydown', e => {
         if (e.key !== 'Enter' || e.repeat || e.isComposing || !search.value.trim()) return;
+        e.preventDefault();
+        if (barcode?.enter() || scanning) return;
         if (waiting) acceptUnique = true;
         else if (get('.shelf').childElementCount === 1) get('.shelf button').click();
     });
@@ -307,6 +357,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             confirm.textContent = 'Confirm cash';
             dialog.close();
             cart.clear();
+            get('#stock-notice').textContent = get('#scan-notice').textContent = '';
             lines.replaceChildren();
             customer.value = discount.value = search.value = '';
             if (findCustomers) {
@@ -337,7 +388,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
     update();
     search.focus();
     return () => {
-        if (pending || picker.open || cart.size || customer.value || discount.value) return false;
+        if (scanning || pending || picker.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();

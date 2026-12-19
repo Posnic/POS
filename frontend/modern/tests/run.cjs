@@ -27,12 +27,42 @@ async function test(shop, origin) {
             const { mountSale } = await import('/modern/new-sale.mjs');
             window.dispose = mountSale(document.querySelector('main'), {
                 shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers,
+                lookup:async code=>{
+                    if (code==='0000001') {
+                        await new Promise(resolve=>{ window.releaseScan = resolve; });
+                        return [catalog[0]];
+                    }
+                    if (code==='0000002') return [catalog[0]];
+                    if (code==='0000000') throw Error('Lookup unavailable');
+                    return [catalog[0],{...catalog[0],id:'empty',name:'Sold out',available:0},
+                        {...catalog[0],id:'long',name:'Long product name for a shared barcode',
+                            sku:'ROLL-123',available:6,fields:['sku']}];
+                },
                 preview, pay, bindings: window.createTillKeys(['F2','Alt+C','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
         }, shop.catalog, shop.customers);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
+        await key('F2');
+        await page.waitForFunction(()=>document.activeElement.matches('#product-query'));
+        await page.keyboard.type('0000001');
+        assert.equal(await page.$eval('#product-query',e=>e.value),'0000001');
+        await key('Enter');
+        await page.waitForFunction(()=>!!window.releaseScan);
+        await page.keyboard.type('0000002');
+        await key('Enter');
+        await key('F9');
+        assert.equal(await page.$('#cash[open]'),null);
+        assert.ok(await page.$eval('#classic',b=>b.disabled));
+        assert.equal(await page.evaluate(()=>window.dispose()), false);
+        await page.evaluate(()=>window.releaseScan());
+        await waitTotal('80.00');
+        assert.equal(await page.$eval('[role=spinbutton]',q=>q.textContent),'2');
+        await page.click('[aria-label="Decrease Croissant"]');
+        await page.click('[aria-label="Decrease Croissant"]');
+        await waitTotal('0.00');
+        console.log('PASS queued scans and payment guard');
         await key('F2');
         await page.keyboard.type('croiss');
         await key('Enter');
@@ -61,6 +91,11 @@ async function test(shop, origin) {
                 return (Math.max(...values)+.05)/(Math.min(...values)+.05);
             },selector);
         }
+        await page.focus('#product-query');
+        await page.keyboard.type('0000000');
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('#scan-notice').textContent.includes('Lookup unavailable'));
+        assert.equal(await page.$eval('#review',b=>b.disabled),false);
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
         console.log('presets', themes);
         for (const preset of [...themes, 'custom']) {
@@ -70,6 +105,24 @@ async function test(shop, origin) {
             }, preset);
             for (const width of [320, 390, 768, 1024, 1366]) {
                 await page.setViewport({width, height:768, hasTouch:true});
+                if ([320,1024].includes(width)) {
+                    await key('F2');
+                    await page.focus('#product-query');
+                    await page.keyboard.type('7654321');
+                    await key('Enter');
+                    await page.waitForSelector('#barcode-picker[open]');
+                    assert.equal(await page.$eval('#review',b=>b.disabled),true);
+                    assert.equal(await page.$eval('#barcode-options button:last-child span',e=>e.textContent),'SKU ROLL-123');
+                    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#barcode-picker, #barcode-options, #barcode-options button')].every(e=>
+                        e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().bottom<=innerHeight)),preset+' barcode '+width);
+                    assert.ok(await contrast('#barcode-options button:disabled')>=4.5,preset+' unavailable contrast '+width);
+                    if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-barcode-'+preset+'-'+width+'.png')});
+                    await key('Escape');
+                    await page.waitForFunction(()=>!document.querySelector('[data-scanning]'));
+                    assert.equal(await page.$eval('#review',b=>b.disabled),false);
+                    await waitTotal('72.00');
+                }
                 if (width <= 760) {
                     if (await page.$eval('#back-products',el=>!!el.offsetWidth)) await page.tap('#back-products');
                     await page.waitForSelector('#open-cart',{visible:true});

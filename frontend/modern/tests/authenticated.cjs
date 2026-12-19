@@ -3,6 +3,9 @@ const path = require('node:path');
 const puppeteer = require('../../../api/node_modules/puppeteer');
 const desktop = process.argv.includes('--electron');
 const recovery = process.argv.includes('--recover');
+const mobileScan = process.argv.includes('--barcode-touch-classic');
+const classicScan = mobileScan || process.argv.includes('--barcode-classic');
+const scan = classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
 const fixed = process.argv.includes('--fixed');
@@ -16,7 +19,7 @@ const keyboard = process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -33,7 +36,7 @@ async function run() {
         const page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
         console.log(client, await browser.version());
         page.setDefaultTimeout(20000);
-        await page.setViewport({width:1024,height:768,hasTouch:true});
+        await page.setViewport({width:1024,height:768,hasTouch:!scan || mobileScan});
         await page.setRequestInterception(true);
         page.on('request', request => {
             const url = new URL(request.url());
@@ -74,7 +77,9 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
+        if (scan) await require('./barcode.cjs').seed(db);
         await page.goto(origin+'/public/login.html');
+        if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
         await page.waitForSelector('#username',{visible:true});
         await page.type('#username','bakery');
         await page.type('#password',fixture.password);
@@ -107,6 +112,17 @@ async function run() {
             console.log('PASS no email configuration request without permission');
         }
         await capture('offer');
+        const checkScan = () => require('./barcode.cjs').exercise({page,db,classicScan,mobileScan,capture,key,errors,writes:()=>writes});
+        if (scan && !mobileScan) {
+            // Use the same device preference as a scanner-equipped register.
+            const auto = await page.evaluate(async () => {
+                const existing = await db.saleAutoFocus.get('1');
+                await db.saleAutoFocus.put({...existing,id:'1',branch_id:localStorage.getItem('branch_id_set'),addSale:true});
+                return (await db.saleAutoFocus.get('1'))?.addSale;
+            });
+            assert.equal(auto,true,'Desktop register should persist the scanner focus preference');
+        }
+        if (classicScan) return await checkScan();
         if (profile) {
             await page.click('#layout-choice button:last-child');
             await page.reload();
@@ -147,6 +163,7 @@ async function run() {
         await page.waitForFunction(() => window.jQuery.active === 0);
         await page.click('#modern-checkout');
         await page.waitForSelector('.search input');
+        if (scan) return await checkScan();
         if (interactive) {
             console.log('Disposable shop ready. Close the preview window when finished.');
             await new Promise(resolve => page.once('close',resolve));
@@ -425,6 +442,8 @@ async function run() {
         console.log('PASS signed-in cash checkout, POST attempts',writes,'one sale, customer, paid',due,'one stock movement to 98 and Classic return');
     } catch (error) {
         const page = (await browser?.pages())?.at(-1);
+        if (page && scan && process.env.PROOF)
+            await page.screenshot({path:path.join(process.env.PROOF,client+'-app-failure.png')}).catch(()=>{});
         if (page) console.error(await page.evaluate(() => [location.pathname, document.body.innerText.slice(0,250)]).catch(() => 'Page closed'));
         throw error;
     } finally {

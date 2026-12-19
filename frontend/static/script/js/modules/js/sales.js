@@ -11304,7 +11304,8 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
         $('<style id="sharedBarcodeStyle">body.shared-barcode-open .autocomplete-suggestions{display:none!important}</style>').appendTo(document.head);
     }
     $(document.body).addClass('shared-barcode-open');
-    var modal = $('<div class="modal fade" id="sharedBarcodePicker" tabindex="-1" role="dialog" aria-labelledby="sharedBarcodeTitle"></div>');
+    // Bootstrap ignores hide during a fade. Accept the first selection immediately.
+    var modal = $('<div class="modal" id="sharedBarcodePicker" tabindex="-1" role="dialog" aria-labelledby="sharedBarcodeTitle"></div>');
     var content = $('<div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"></div></div>').appendTo(modal).find('.modal-content');
     var header = $('<div class="modal-header"></div>').appendTo(content);
     $('<h5 class="modal-title" id="sharedBarcodeTitle"></h5>').text(PosnicPro.i18n.t('lang_choose_product_for_this_barcode', 'Choose product for this barcode')).appendTo(header);

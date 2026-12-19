@@ -26,14 +26,34 @@ export function checkout(client, session) {
             });
         });
     }
+    const balances = new Map();
+    let generation = 0;
+    async function items(query, type) {
+        const version = ++generation;
+        const response = await request('get', 'items/getOnlineItemsAjaxList',
+            type === 'barcode' ? {query,type} : {query,type,limit:24});
+        verifyScope();
+        return response.suggestions.map(item => {
+            const id = item.item_id;
+            const count = Number(item.available_quantity);
+            // A slow suggestion must not undo a newer barcode or sale balance.
+            if (!balances.has(id) || balances.get(id).version < version) {
+                const available = item.track_inventory && !item.negative_stock ?
+                    (Number.isFinite(count) ? count : 0) : Infinity;
+                balances.set(id,{version,available});
+            }
+            return {
+                id, name:item.item_name, price:Number(item.selling_price), image:session.image(item.image),
+                sku:String(item.itemid || item.item_code || ''), barcode:item.barcode_id,
+                supplier:item.supplier_name, category:item.category_name, locations:item.stock_locations,
+                fields:item.sales_search_display_fields,
+                get available() { return balances.get(id).available; }
+            };
+        });
+    }
     return {
-        async products(query) {
-            const response = await request('get', 'items/getOnlineItemsAjaxList', { query, type: 'normal', limit: 24 });
-            return response.suggestions.map(item => ({
-                id: item.item_id, name: item.item_name, price: Number(item.selling_price),
-                sku: String(item.itemid || ''), image: session.image(item.image)
-            }));
-        },
+        products: query => items(query, 'normal'),
+        lookup: code => items(code, 'barcode'),
         async findCustomers(query) {
             const response = await request('get', 'customers/getCustomersAjaxList', {query, limit: 12});
             return response.suggestions.map(({id, name}) => ({id, name}));
@@ -51,6 +71,13 @@ export function checkout(client, session) {
             try {
                 const result = await request('post', 'sales', entry.payload, key);
                 session.journal.confirm(entry, result);
+                for (const line of draft.items) {
+                    const stock = balances.get(line.item_id);
+                    if (stock) {
+                        stock.version = ++generation;
+                        stock.available -= line.item_quantity;
+                    }
+                }
             } catch (error) {
                 if (!session.journal.reject(entry, error.response)) error.uncertain = true;
                 throw error;

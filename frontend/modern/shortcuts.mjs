@@ -57,7 +57,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         clear();
         const modal = get('dialog[open]');
         const map = keys();
-        const targets = modal ? [['Esc',modal.querySelector('#cancel, #cancel-find, button')]] :
+        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
         for (const [key, target] of targets) {
             if (!key || !target || target.disabled || !target.offsetWidth) continue;
@@ -148,7 +148,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
             showTips();
             return;
         }
-        if (get('dialog[open]')) return;
+        if (get('dialog[open]') || root.hasAttribute('data-scanning')) return;
         if (key === 'Alt+/' || (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'Slash')) {
             e.preventDefault();
             open();
