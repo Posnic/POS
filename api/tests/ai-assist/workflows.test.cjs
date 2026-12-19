@@ -8755,6 +8755,7 @@ for (const [intent,questions] of [
       'Öffne den neuesten Kassenbeleg, damit ich den Fehler berichtigen kann',
       'கடைசி பில்லை திறந்து, பிழை இருந்தால் சரி செய்யலாம்',
       'Mach den letzten Verkaufsbeleg zum Bearbeiten auf',
+      'गलती ठीक करने के लिए हाल का बिल खोलें','Abre el recibo más reciente para corregir un error',
       'Abrir el ticket de venta más reciente para rectificar el error', 'Abre o último comprovante pra eu corrigir um erro',
       'गलती सुधारने के लिए हाल के बिक्री रसीद को खोलें',
       'Por favor, abre el comprobante de venta más reciente para corregir un error.',
@@ -8777,11 +8778,32 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('whole basket language previews complete sales slips without committing returns',async()=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  for(const question of [
+    'Run a full refund for all items on the latest sales slip',
+    'Stellen Sie eine komplette Rückerstattung für sämtliche Artikel des jüngsten Verkaufsbelegs bereit.',
+    'கடைசி ரசீத்ல இருக்குற எல்லா பொருளையும் முழுமையா திரும்பத் தர தயார் செய்யுங்க',
+  ]){
+    for(const qualifier of [' except tea',' außer Milch',' தவிர',' 50%'])
+      assert.ok(!reference(question+qualifier)?.selectAll);
+    const preview=await ask(question);
+    assert.equal(preview.intent,'sale_return',question);
+    assert.equal(preview.receipt_context,String(rows[1]._id));
+    assert.deepEqual(preview.refund_request.selection.map(line=>line.quantity),[3,2]);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('whole basket language binds every item and rejects qualifiers before review',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['Refund everything on the last sale in full except the pen',
+    'Refund everything on the latest sales slip except milk',
+    'கடைசி ரசீத்ல எல்லா பொருளையும் முழுமையா திரும்பத் தர தயார் செய்யுங்க பால் தவிர',
     'Storniere den gesamten letzten Beleg',
     'I need to give a full refund for everything on the last transaction—except tea',
     'Naye bill ke kuch cheezon ka full refund kar do',
@@ -51667,9 +51689,13 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   assert.equal(intentFrom("How much did we make in profit from today's sales before paying other costs?"),'gross_profit');
   assert.equal(intentFrom("Show profit after paying other costs today"),'profit');
   assert.equal(intentFrom('आज का हर बिल पर औसत खर्च ग्राहक का क्या है'),'receipt_average');
+  assert.equal(operation('Bitte zeig mir die aktuellste Verkaufsquittung inklusive aller Details.'),'view');
+  assert.equal((await ask('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே இருக்குற பொருட்களை எல்லாம் பட்டியல் போடுங்க')).intent,'low_stock');
   const restock=await ask('இப்போ ரீஆர்டர் அளவை விட குறைவாக உள்ள தயாரிப்புகளை காட்டுங்கள்');
   assert.equal(restock.intent,'low_stock',JSON.stringify(restock).slice(0,220));
   for(const q of ['Show me the total revenue from all sales yesterday, UPI and cash included.',
+    "What's the total take for today so far, cash and card included?",
+    "What's the total money we've taken in today, cash and card both, all sales added up?",
     'What’s the total take from all bills today, cash and card included?']){
     assert.ok(combinedSales(q));
     const response=await ask(q);
