@@ -28258,6 +28258,78 @@ test('running out reports match the native outlet watchlist at each reorder poin
   }finally{await db.collection('branches').updateOne({_id:branch},{$unset:{notification_range:''}});}
 });
 
+if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mobile all-history stock report and verified CSV at '+width,async t=>{
+  const past=await item('PAST'),never=await item('UNSOLD');
+  const bill=id=>({...scope,date:new Date(Date.now()-900*86400000),sale_process:'Add',payment_status:'Paid',items:[{item_id:id,item_quantity:1}]});
+  await db.collection('sales').insertMany([bill(past),{...bill(never),branch_id:otherBranch},{...bill(never),license:new ObjectId()}]);
+  const calls=[],downloads=[],errors=[];
+  const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    const json=await res.json();
+    if(pathname.endsWith('/ask'))calls.push({question:request.postDataJSON().question,answer:json.data?.answer});
+    if(pathname.endsWith('/product-ranking'))downloads.push({status:res.status,from:request.postDataJSON().from,rows:json.data?.rows});
+    return route.fulfill({status:res.status,json});
+  },String(branch));
+  const base=path.join(process.env.ASSIST_HANDSET_PROOF,'unsold-'+width);
+  page.setDefaultTimeout(8000);
+  page.on('pageerror',e=>errors.push(e.message));
+  await login();
+  const input=page.getByTestId('assist-question'),draft='Next question';
+  const question='Kaunse in-stock products aaj tak zero units beche hain?';
+  await input.fill(question);
+  await btn('Send').click();
+  const options=page.getByTestId('report-periods');
+  await options.waitFor();
+  await input.fill(draft);
+  assert.equal(await options.getByRole('button').count(),5);
+  await options.scrollIntoViewIfNeeded();
+  await page.screenshot({path:base+'-choose.png'});
+  await options.getByRole('button',{name:'All time',exact:true}).tap();
+  await options.waitFor({state:'detached'});
+  const card=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
+  await card.waitFor();
+  assert.equal(await input.inputValue(),draft);
+  assert.deepEqual(calls.map(x=>x.question),[question,'Show unsold stock for all time']);
+  const body=await card.innerText();
+  assert.ok(body.includes('Drink UNSOLD')&&!body.includes('Drink PAST'),body);
+  assert.ok(!body.split('\n').includes('Unit'),body);
+  await card.evaluate(el=>el.scrollIntoView({block:'start'}));
+  await page.screenshot({path:base+'-items.png'});
+  const save=card.getByTestId('report-export');
+  await save.scrollIntoViewIfNeeded();
+  await page.screenshot({path:base+'-report.png'});
+  let saved=0;
+  page.on('download',()=>saved++);
+  const file=page.waitForEvent('download');
+  await save.click();
+  const csv=fs.readFileSync(await (await file).path(),'utf8');
+  assert.ok(csv.includes('"Drink UNSOLD","0","10"'),csv);
+  assert.ok(!csv.includes('Drink PAST'));
+  assert.deepEqual(downloads,[{status:200,from:null,rows:[['Drink UNSOLD',0,10,'']]}]);
+  await db.collection('sales').insertOne(bill(never));
+  const stale=page.waitForResponse(r=>r.url().endsWith('/reports/product-ranking')&&r.status()===409);
+  await save.click();
+  await stale;
+  assert.equal(downloads.at(-1).status,409);
+  await page.getByText('The figures changed. Ask for a new report before exporting.',{exact:true}).first().waitFor();
+  assert.equal(saved,1);
+  const refresh=card.getByTestId('report-refresh');
+  await refresh.scrollIntoViewIfNeeded();
+  await page.screenshot({path:base+'-stale.png'});
+  await refresh.tap();
+  const latest=page.getByTestId('assist-latest-turn');
+  await latest.getByText(/No eligible stocked products/).first().waitFor();
+  assert.equal(await latest.getByTestId('report-export').count(),0);
+  assert.equal(await input.inputValue(),draft);
+  assert.equal(calls.length,3);
+  assert.equal(calls[2].question,calls[1].question);
+  assert.equal(saved,1);
+  await page.screenshot({path:base+'-refreshed.png'});
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(base+'.json',JSON.stringify({width,calls,downloads,csv,errors},null,2));
+});
+
 test('all recorded stock history includes older sales and refreshes downloads after stock changes',async t=>{
   const ancient=await item('PAST'),never=await item('UNSOLD');
   const date=new Date(Date.now()-900*86400000);
