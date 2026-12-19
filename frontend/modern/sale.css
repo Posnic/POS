@@ -189,6 +189,8 @@
 .modern-sale dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .modern-sale #open-cart, .modern-sale #back-products, .modern-sale #receipt-status { display: none; }
 .modern-sale .cart-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modern-sale #receipt-status, .modern-sale #sale-cart > [role=status] { overflow-wrap: anywhere; }
+.modern-sale .receipt-number { display: block; width: fit-content; max-width: 100%; font-weight: 600; user-select: text; }
 .modern-sale [role=status]:empty { display: none; }
 .modern-sale header strong, .modern-sale #choose-customer {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

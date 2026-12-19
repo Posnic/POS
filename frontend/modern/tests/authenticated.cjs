@@ -743,6 +743,19 @@ async function run() {
         }
         if (!recovery) {
             await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
+            const recorded=await db.collection('sales').findOne({});
+            const confirmation=await page.$eval(compact?'#receipt-status':'#sale-cart > [role=status]',el=>{
+                const box=el.getBoundingClientRect();
+                const number=el.querySelector('.receipt-number');
+                const range=document.createRange();
+                range.selectNodeContents(number);
+                return {text:el.innerText,intact:range.getClientRects().length===1 && getComputedStyle(number).direction==='ltr',
+                    visible:box.width>0 && box.top>=0 && box.bottom<=innerHeight && el.scrollWidth<=el.clientWidth};
+            });
+            assert.ok(confirmation.visible && confirmation.intact,JSON.stringify(confirmation));
+            assert.ok(recorded.sales_id && confirmation.text.includes('#'+recorded.sales_id),confirmation.text);
+            assert.ok(confirmation.text.includes(Number(recorded.sales_total).toFixed(2)),confirmation.text);
+            console.log('PASS visible receipt number and total match saved sale');
             await capture('ready');
             if (compact) {
                 await page.waitForFunction(() => document.activeElement.matches('.search input'));

@@ -1038,14 +1038,21 @@ export function mountSale(root, { sellerClient, t = (_, english) => english, cat
             if (allocation) status.textContent='Sale recorded'+(wallet?' · Wallet '+money(wallet.amount):'')+
                 Object.entries(allocation).map(([name,amount])=>' · '+name+' '+money(amount)).join('');
             if (credit) status.textContent=t('lang_modern_recorded', 'Sale recorded')+' · '+t('lang_paid', 'Paid')+' '+money(credit.paid)+' · '+t('lang_balance_due_2', 'Balance due')+' '+money(credit.due);
-            if (credit && balance && saved?.sale_number) {
-                balance.remember(saved.sale_number);
-                status.textContent+=' · \u2066#'+saved.sale_number+'\u2069';
-            }
+            if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
             if (change>0) status.textContent+=' · Change to give back '+money(change);
             if (quoteCustomer) status.textContent+=outcome(saved,locale);
             if (saved?.register_review_required) status.textContent+=' · Check the register entry. Do not charge again.';
-            get('#receipt-status').textContent = status.textContent + (change>0?' · Sale total ':' · ') + money(total);
+            status.textContent+=' · '+t('lang_sale_total','Sale total')+' '+money(total);
+            const mobileStatus=get('#receipt-status');
+            mobileStatus.textContent=status.textContent;
+            if (saved?.sale_number) {
+                const number=document.createElement('bdi');
+                number.dir='ltr';
+                number.className='receipt-number';
+                number.textContent='#'+saved.sale_number;
+                status.append(' ',number);
+                mobileStatus.append(' ',number.cloneNode(true));
+            }
             showCart(false);
             shelf();
             search.focus();

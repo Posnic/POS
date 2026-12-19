@@ -1087,6 +1087,12 @@ run `node frontend/modern/tests/throughput.cjs classic chrome 1366 register`
 and repeat with modern. Use electron and 1024 for the desktop comparison.
 The audit includes warmup and any sale finishing beyond the minute.
 
+After a confirmed sale, both layouts show the sale total and the receipt
+number returned by the API, including after a successful retry. The number
+has its own left-to-right line. Do not substitute a database ID if it is
+absent. Only an outstanding sale preselects a number in Take payment.
+The confirmation is transient and adds no storage or sync behavior.
+
 ## Take payment on an issued retail receipt
 
 From a clear New Sale, use Take payment to look up the full receipt number.

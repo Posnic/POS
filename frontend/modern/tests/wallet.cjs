@@ -473,6 +473,13 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal(sales.length,1);
     const sale=sales[0];
     const entries=await db.collection('transaction').find({type:'out'}).toArray();
+    const reference=await page.$$eval('.receipt-number',elements=>elements.filter(el=>el.offsetWidth>0).map(el=>{
+        const range=document.createRange();
+        range.selectNodeContents(el);
+        return [el.textContent,getComputedStyle(el).direction,range.getClientRects().length];
+    }));
+    assert.deepEqual(reference,[['#'+sale.sales_id,'ltr',1]]);
+    console.log('PASS visible credit sale reference matches database on one line');
     console.log('Credit',JSON.stringify({paid:sale.partial_balance,due:sale.payment_pending,
         methods:sale.multi_payment,status:sale.payment_status,ledger:entries.map(e=>[e.amount,e.pending])}));
     assert.equal(writes(),retry||limit?2:1);
