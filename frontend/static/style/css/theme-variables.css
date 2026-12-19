@@ -3624,8 +3624,13 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 .seller-picker select { margin-top: 10px; width: 100%; }
 .seller-picker p, .seller-picker small { color: var(--theme-text-muted); font-size: 14px; margin: 6px 0 14px; }
 .seller-picker small:not(:empty) { display: block; margin: 8px 0 0; }
-@media (max-width: 1150px) {
-    .sales-search-toolbar:has(#classic-salesperson:not([hidden])) { flex-wrap: wrap; }
+.sales-search-toolbar:has(#classic-salesperson:not([hidden])) {
+    container: seller-tools / inline-size;
+    flex-wrap: wrap;
+}
+.sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 0 1 194px; }
+@container seller-tools (max-width: 595px) {
+    #classic-salesperson .seller-trigger { width: 148px; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }
