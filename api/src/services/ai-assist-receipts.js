@@ -35,6 +35,7 @@ const receiptRequest = require('./ai-assist-receipt-request');
 function reference(question) {
   const operation = receiptRequest.parse(question);
   if (operation) return operation;
+  if (returnSelection.localizedWholeReturn(question)) return {field:'return',selectAll:true};
   const whole = wholeReceipt(question);
   if (whole) return whole;
   if (/\b(?:cancel|void)\b/i.test(question) && /\b(?:refund|return|money back)\b/i.test(question) &&

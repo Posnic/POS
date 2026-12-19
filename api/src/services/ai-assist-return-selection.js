@@ -34,18 +34,27 @@ function parse(question) {
 // Derive whole-receipt scope from the operator alone. Any extra clause,
 // amount, condition or exclusion requires an explicit item selection.
 const entireReceipt=Symbol('entire receipt');
+// Keep the receipt, merchandise scope and operation bound together. A provider
+// may omit any of these or mistake a request to change a sale for a lookup.
+const spanishReceipt = /^(?:(?:la última (?:factura|venta|transacción)|el último recibo)|(?:la (?:factura|venta|transacción)|el recibo) más reciente)$/u;
+const spanishReturn = /^¿?(?:(?:puedes|podrías) )?(?:prepara[rs]?|procesa[rs]?|gestiona[rs]?|realiza[rs]?) (?:un |una |el |la )?(?:devolución (?:completa|íntegra|total)|reembolso (?:completo|íntegro|total)) (?:de|por|para) (?:todos los (?:artículos|productos) de )?(.+)$/u;
+const hinglishReturn = /^(?:(?:arre |are )?(?:bhai|yaar),? )?(?:last|latest|previous|pichle|pichhle) (?:sales? receipt|bill|receipt|sale|invoice) (?:ke (?:saare|sare|sab|sabhi) (?:items|products) ka |ka )(?:full|poora|pura) (?:refund|paisa wapas|paise wapas) (?:(?:tayyar|taiyar|karne ka arrangement) )?(?:karo|kar do)$/u;
+function localizedWholeReturn(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
+    .replace(/^"([^"]+)"$|^“([^”]+)”$/u,'$1$2').replace(/[.!?।]+$/u,'');
+  const spanish=spanishReturn.exec(text);
+  return spanish ? spanishReceipt.test(spanish[1]) : hinglishReturn.test(text);
+}
 // Whole-bill previews must consume the complete request. These grammars
 // deliberately exclude amounts, named products, conditions and exceptions.
 const wholeBill = [
   /^(?:(?:i |we )?(?:want|need) to )?(?:(?:issue|process|prepare|start) )?(?:a )?(?:full|complete) (?:refund|return|reimbursement)(?: for| on| of)? (?:(?:everything|all (?:the )?(?:items|products|goods)) (?:(?:bought|purchased) )?(?:on|from) )?(?:the )?(?:last|latest|previous|most recent|this|that) (?:sales? receipt|receipt|invoice|bill|sale|checkout|transaction)(?:[.] all items back)?$/,
   /^(?:(?:i |we )?(?:want|need) to )?(?:refund|return) (?:the )?(?:whole|entire) (?:last|latest|previous|most recent) (?:receipt|sale|bill|invoice|checkout)$/,
-  /^¿?(?:preparas?|procesas?) (?:un |una |el |la )?(?:devolución completa|reembolso completo) de (?:todos los artículos de )?la última (?:factura|venta)$/,
   /^(?:prépare|effectue) (?:un )?remboursement (?:intégral|complet) (?:pour|de) (?:tous les articles de )?(?:la dernière (?:vente|facture)|le dernier (?:ticket|reçu))$/,
   /^mache eine vollständige rückerstattung für (?:alle artikel der letzten (?:rechnung|quittung)|den letzten verkauf) fertig$/,
   /^bereite eine vollständige rückerstattung für (?:alle artikel der letzten (?:verkaufsrechnung|rechnung|(?:verkaufs)?quittung)|den letzten verkauf) vor$/,
   /^(?:prepare|prepara|processe) (?:uma? )?devolução (?:completa|integral) (?:para cada produto |de todos os produtos )?do último (?:recibo(?: fiscal)?|cupom fiscal)$/,
   /^(?:prepare|prepara|processe) (?:um |o )?reembolso (?:completo|integral) (?:para|de) (?:todos os itens do |o |do )último (?:recibo(?: de venda)?|cupom fiscal)$/,
-  /^(?:last|latest|previous) (?:sales? receipt|bill|receipt|sale) (?:ke (?:saare|sab) items ka |ka )full refund (?:(?:tayyar|taiyar) )?karo$/,
   /^(?:सबसे हालिया|पिछली|आखिरी|सबसे नई) बिक्री(?: की)?(?: रसीद)? (?:(?:के आधार पर|के|से) सभी (?:आइटम(?:्स)?|सामानों) का |का )(?:पूरा|पूर्ण) (?:रिफंड|प्रतिपूर्ति) (?:तैयार )?(?:करो|करें)$/,
   /^(?:(?:மிக )?சமீபத்தில் பதிவான|கடைசி|முந்தைய) (?:விற்பனை )?ரசீட்டில் உள்ள (?:அனைத்து|எல்லா) பொருட்களுக்கும் முழு (?:திருப்பிச் செலுத்தலை|ரீஃபண்ட்|திருப்பீடு) (?:(?:தயார் )?செய்யவும்|தயாரி)$/,
   /^(?:சமீபத்தில் விற்கப்பட்ட|கடைசி|முந்தைய) பில் முழுவதையும் திருப்பி (?:செலவு தயார் செய்யவும்|செலுத்தவும்)$/,
@@ -54,6 +63,7 @@ function fullScope(question) {
   const text=question.toLowerCase().normalize('NFC').trim().replace(/\s+/g,' ')
     .replace(/[.!?।]+$/,'').replace(/^(?:please |(?:can|could|would) you )/,'')
     .replace(/[.!?] (?:can|could|would) you (?:bring up|open|start|prepare) (?:the |a )?(?:return|refund)$/,'');
+  if (localizedWholeReturn(question)) return true;
   if (wholeBill.some(pattern=>pattern.test(text))) return true;
   const request=text.replace(/^(?:(?:the )?(?:customer|shopper|buyer) (?:wants|requested|needs) (?:their )?money back for |(?:(?:start|prepare|issue|process) (?:a )?)?(?:reimbursement|refund|return)(?: for)? )/,'');
   if(request===text)return false;
@@ -278,5 +288,5 @@ function revise(change, prior, lines, skus, count, version){
   return {expected_return_count:count,selection:[...selected].map(([key,quantity])=>({key,quantity}))};
 }
 
-module.exports={parse,correction,revise,resolve,literalGoods,entireReceipt,
+module.exports={localizedWholeReturn,parse,correction,revise,resolve,literalGoods,entireReceipt,
   isExclusion:value=>typeof value==='string' && exclusion.test(value)};

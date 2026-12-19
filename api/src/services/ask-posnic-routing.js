@@ -475,6 +475,18 @@ const registry = require('./ai-assist-action-registry');
 const { toolSpec, literal } = registry;
 // Limit the provider schema for a single, unfiltered checkout lookup. Any
 // extra vocabulary (person, date, action or filter) keeps the full planner.
+// The model's latest tool has no arguments for dates, people, outlets or
+// other filters. Require a checkout subject before fetching any bill lines.
+function supportsLatestLookup(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ');
+  if (plainCheckoutLookup(text)) return true;
+  if (receiptOperation(text) || /\b(?:cash|cards?|upi|paid by|branch|customer|by|unpaid|pending|discounted|refunded|cancelled|cheque|wallet|excluding|named)\b/i.test(text))return false;
+  if (/\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|receipts|bills|transactions|sales figures|support|supplier|purchase|profit|average|discount|refund|reimbursement|return|edit|remboursement|devolución|yesterday|today|last week|last month|from|over|under|between|before|after|except|only|for|in)\b/iu.test(text)) return false;
+  return latestReceipt.test(text) || localizedLatestReceipt.test(text) || translatedCheckout(text) ||
+    /\bletzte[nr]? verkaufte[nr]? (?:quittung|rechnung)\b/u.test(text) ||
+    /\b(?:newest|last|latest|most recent|previous) (?:completed|recorded|posted|paid) (?:sale|transaction|bill|receipt|invoice|checkout)\b/u.test(text) ||
+    /சமீபத்தில் (?:உருவாக்கப்பட்ட|பதிவான) (?:விற்பனை )?(?:ரசீத|பில்)/u.test(text);
+}
 function plainCheckoutLookup(question) {
   const text = question.toLowerCase().replace(/[?.!,]+$/g, '').trim();
   if (!/\b(?:(?:last|latest|newest|previous|most recent) (?:sale|transaction|receipt|checkout|ticket|bill|invoice)|just (?:rang|rung|sold|billed|recorded|charged))\b/.test(text))
@@ -1098,7 +1110,19 @@ async function clarify(question, kind, context, ask = ai.ask) {
         (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;
     if (plan.report === 'lowStock' && (require('./ask-posnic.service').activityPeriod(question,null) !== null ||
         /\b(?:out of stock|zero|negative|above|over|only|more than|less than \d|next|forecast)\b/i.test(question))) return fallback;
-    if (plan.report === 'latest' && /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|receipts|bills|transactions)\b/i.test(question)) return fallback;
+    if (plan.report === 'latest' && !supportsLatestLookup(question)) {
+      if (/\bdiscounts?\b/i.test(question) && Object.hasOwn(reports,'dailyDiscounts')) return {
+        mode:'clarification', answer:'Do you mean a discount on a particular bill or the discounts applied across the outlet? Enter the receipt number or choose a report.',
+        suggestions:['Show daily discounts this week','Show daily discounts this month'],
+      };
+      if (/रिफंड|திருப்பீடு|remboursement|devolución|\b(?:return|refund|reimbursement|edit|correct)\b/iu.test(question)) return {
+        mode:'clarification',answer:'Which receipt should I use? Include its number and say whether you want a return or a correction. Nothing changed.',suggestions:[],
+      };
+      if (/सामान्य दर|औसत|சராசரி|\b(?:average|mean)\b/iu.test(question)) return {
+        mode:'clarification',answer:'Which period should I use for the average bill?',suggestions:['Show average bill today','Show average bill yesterday'],
+      };
+      return {mode:'clarification',answer:'I couldn’t identify a specific receipt. Include a receipt number or describe the report and period you need.',suggestions:[]};
+    }
     if (plan.report === 'loyaltyPoints' && require('./ai-assist-loyalty').unsupported.test(question)) return fallback;
     return {
       tool: {

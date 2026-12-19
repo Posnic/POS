@@ -7232,6 +7232,51 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
+test('model receipt suggestions require a matching checkout subject and unfiltered scope',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const {clarify}=require('../../src/services/ask-posnic-routing');
+  const answer={status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'latest'}}})}};
+  t.mock.method(ai,'ask',async()=>answer);
+  const sale={...scope,sale_process:'Add',date:new Date(),sales_id:'CHECK-SCOPE-481',items_total:73,
+    items:[{item_name:'Scope Tea',item_quantity:1,item_price:73}]};
+  await db.collection('sales').insertOne(sale);
+  const checks=[];
+  for(const question of ['Hey, can you bring up the info on our most recent discount?',
+    'Organisez le remboursement intégral correspondant au dernier billet acheté.',
+    'आज के ग्राहक, क्या आज के बिल की सामान्य दर है?']){
+    const result=await ask(question);
+    assert.notEqual(result.intent,'recent_sales',question);
+    assert.doesNotMatch(JSON.stringify(result),/CHECK-SCOPE-481|Scope Tea/);
+    assert.equal(result.intent,'clarification',question);
+    const actions=[];
+    for(const prompt of result.suggestions||[]){
+      const report=await ask(prompt);
+      assert.equal(report.intent,prompt.includes('discount')?'daily_discounts':'receipt_average',prompt);
+      actions.push({prompt,intent:report.intent,period:report.period});
+    }
+    assert.equal(actions.length,question.includes('remboursement')?0:2,question);
+    checks.push({question,intent:result.intent,answer:result.answer,actions});
+  }
+  const options={reportAllowed:true,invoiceReportAllowed:true};
+  for(const question of ['What was our last purchase?','Show me the latest discount',
+    'Review the previous customer','Show our newest transaction for John','Show the most recent receipt from yesterday',
+    'Open the latest sale in Chennai','Refund the most recent transaction','Show my last receipt over 500',
+    'Latest transaction paid by card','Last sales figures','Show the most recent ticket from support','How much did the last sale earn in profit?']){
+    const result=await clarify(question,'report',options,async()=>answer);
+    assert.equal(result.tool?.recent,undefined,question);
+    checks.push({question,decision:result.mode});
+  }
+  for(const question of ['Show our most recent completed transaction','Show the latest receipt with item details',
+    'Zeig die letzte Quittung','Affiche la dernière vente','सबसे ताज़ी बिक्री की रसीद दिखाएँ',
+    'சமீபத்தில் உருவாக்கப்பட்ட விற்பனை ரசீது','Dame la transacción más reciente','Mostre o último recibo']){
+    const plan=await clarify(question,'report',options,async()=>answer);
+    assert.equal(plan.tool?.intent,'recent_sales',question);
+    checks.push({question,decision:plan.tool.intent});
+  }
+  assert.deepEqual(await db.collection('sales').findOne({_id:sale._id}),sale);
+  if(process.env.RECEIPT_SCOPE_PROOF)fs.writeFileSync(process.env.RECEIPT_SCOPE_PROOF,JSON.stringify(checks,null,2));
+});
+
 test('compact checkout planning keeps filters and prior context out of the short path',async()=>{
   const {clarify}=require('../../src/services/ask-posnic-routing');
   async function attempt(question,context={},response={report:'latest'}){
@@ -8496,7 +8541,11 @@ test('whole merchandise money-back requests preview only eligible units and pres
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
   const {reference}=require('../../src/services/ai-assist-receipts');
   assert.equal(reference('Issue a complete reimbursement for invoice #RECIEPT-702').number,'RECIEPT-702');
-  for(const question of ['I want cash back on my last bill','Earn cashback for all items on the latest receipt',
+  for(const question of ['Procesa el reembolso completo de la última factura excepto té',
+    'No proceses la devolución completa de la última venta','Latest bill ke sab items ka refund mat karo',
+    'Pichle bill ke sab items ka pura refund karo except milk','Latest bill ka partial refund karo',
+    '¿Podrías gestionar la devolución íntegra por la transacción más reciente si se aprueba?',
+    'I want cash back on my last bill','Earn cashback for all items on the latest receipt',
     'No money back for all items on the last sale','Give me full cash back for everything except tea on the last bill',
     'Issue full cash back for all items from the last bill except milk','How much cashback for everything on the latest receipt?',
     'Get full cash back for one product on my last invoice','Withdraw cash back for all items from the latest sale']){
@@ -8505,6 +8554,10 @@ test('whole merchandise money-back requests preview only eligible units and pres
   const records=[];
   for(const [question,index] of [
     ['Give me full cash back for all items on my latest receipt',0],
+    ['¿Podrías gestionar la devolución íntegra por la transacción más reciente?',1],
+    ['Procesa el reembolso completo de la última factura',1],
+    ['"Arre bhai, latest sale ke saare items ka poora paisa wapas karne ka arrangement kar do!"',1],
+    ['Pichle bill ke sab products ka pura refund karo',1],
     ['Process a full refund on my last reciept',0],
     ['Issue a complete reimbursement for all products bought on the most recent transaction',1],
     ['Get me a complete refund for every item purchased on my last invoice',0],
