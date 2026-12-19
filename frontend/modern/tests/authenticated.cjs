@@ -8,11 +8,12 @@ const recovery = process.argv.includes('--recover');
 const weight = ['--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale'].some(flag=>process.argv.includes(flag));
 const retryPrice = process.argv.includes('--weight-retry');
 const scale = process.argv.includes('--weight-scale');
+const variants = process.argv.some(flag=>['--variant','--variant-classic','--variant-touch'].includes(flag));
 const unitTouch = process.argv.includes('--units-touch');
-const mobileScan = process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
+const mobileScan = process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
 const units = unitTouch || process.argv.includes('--units') || process.argv.includes('--units-classic');
-const classicScan = process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
-const scan = weight || units || classicScan || process.argv.includes('--barcode');
+const classicScan = process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
+const scan = variants || weight || units || classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
 const fixed = process.argv.includes('--fixed');
@@ -26,7 +27,7 @@ const keyboard = focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -46,8 +47,13 @@ async function run() {
         await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         let failPrice = retryPrice;
+        let failPage = variants && !classicScan && !mobileScan;
         page.on('request', request => {
             const url = new URL(request.url());
+            if (failPage && url.pathname==='/items/onlineSalesItemsAjaxLists' && url.searchParams.get('offset')==='48') {
+                failPage=false;
+                return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'Shelf unavailable.'})});
+            }
             if (failPrice && url.pathname==='/sales/modern/total' && request.method()==='POST' &&
                 JSON.parse(request.postData()).items[0].item_quantity===.3) {
                 failPrice=false;
@@ -90,7 +96,8 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
-        if (weight) await require('./weight.cjs').seed(db,scale);
+        if (variants) await require('./variants.cjs').seed(db);
+        else if (weight) await require('./weight.cjs').seed(db,scale);
         else if (units) await require('./units.cjs').seed(db);
         else if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
         if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
@@ -128,7 +135,7 @@ async function run() {
             console.log('PASS no email configuration request without permission');
         }
         await capture('offer');
-        const checkScan = () => require(weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
+        const checkScan = () => require(variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
         if ((scan && !mobileScan) || focusOff) {
             // Use the same device preference as a scanner-equipped register.
             const auto = await page.evaluate(async enabled => {

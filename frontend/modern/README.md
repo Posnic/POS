@@ -258,3 +258,32 @@ downstream receipts and returns separately.
 The first three also run with --electron. The scale case uses simulated
 events through the production preload in a disposable host. The retry case
 injects a single pricing failure before any cash is taken.
+
+## Product families in New Sale
+
+Browse the same 48 shelf positions per request as Classic. The existing
+branch-filtered shelf response now includes the saved variant axis. No
+extra per-product requests, settings, routes or replicated fields. Search
+and exact barcode matches keep individual SKU identities. Choose a family
+with Enter or tap. Mouse hover previews the options without taking focus
+from search. Escape dismisses the preview. A second axis appears only for
+unambiguous pairs. Other labels stay together in a list. The selected
+child follows the existing unit, weight, stock and cash paths.
+
+[Loyverse variant selection](https://help.loyverse.com/help/how-use-variants-items)
+informed the family-to-option sequence. The
+[W3C guidance on hover content](https://www.w3.org/WAI/WCAG21/Understanding/content-on-hover-or-focus)
+informed dismissal, pointer travel and explicit activation. Classic now
+registers its existing delegated handlers when the first family renders,
+so keyboard access works before a click.
+
+    node frontend/modern/tests/authenticated.cjs --variant-classic
+    node frontend/modern/tests/authenticated.cjs --variant
+    node frontend/modern/tests/authenticated.cjs --variant-touch
+
+Repeat with --electron for the offscreen desktop host. Reconcile the
+selected item and its stock movement independently of its siblings.
+Existing sales, items and stocklogs remain branch scoped. No new sync
+lane or journal behavior. Resolve pending orders before turning off the
+review flag to return to Classic. Revert the Classic listener registration
+and catalog projection separately if necessary.

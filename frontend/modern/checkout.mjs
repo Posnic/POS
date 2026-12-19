@@ -28,12 +28,17 @@ export function checkout(client, session) {
     }
     const balances = new Map();
     let generation = 0;
-    async function items(query, type) {
+    async function items(query, type, offset) {
         const version = ++generation;
-        const response = await request('get', 'items/getOnlineItemsAjaxList',
+        const page = type === 'tiles';
+        const response = page ? await request('get','items/onlineSalesItemsAjaxLists',
+            {paginate:'true',tile_page:'true',limit:48,offset}) :
+            await request('get', 'items/getOnlineItemsAjaxList',
             type === 'barcode' ? {query,type} : {query,type,limit:24});
         verifyScope();
-        return response.suggestions.map(item => {
+        const rows = page ? response.data?.items : response.suggestions;
+        if (!Array.isArray(rows)) throw Error('Unable to load products.');
+        const products = rows.map(item => {
             const id = item.item_id;
             const count = Number(item.available_quantity);
             // A slow suggestion must not undo a newer barcode or sale balance.
@@ -44,6 +49,8 @@ export function checkout(client, session) {
             }
             return {
                 id, name:item.item_name, price:Number(item.selling_price), image:session.image(item.image),
+                family:item.variant_group_id, parent:item.variant_parent_name,
+                variant:item.variant_value, axis:item.variant_axis,
                 weighed:item.item_weight_machine_based === true, baseUnit:item.unit || 'qty', units:item.selling_units || [],
                 sku:String(item.itemid || item.item_code || ''), barcode:item.barcode_id,
                 supplier:item.supplier_name, category:item.category_name, locations:item.stock_locations,
@@ -51,8 +58,12 @@ export function checkout(client, session) {
                 get available() { return balances.get(id).available; }
             };
         });
+        if (!page) return products;
+        const next = response.data.next_offset;
+        return {products,offset,next:Number.isInteger(next) && next>offset ? next : null};
     }
     return {
+        loadTiles:offset=>items('', 'tiles', offset),
         products: query => items(query, 'normal'),
         lookup: code => items(code, 'barcode'),
         async findCustomers(query) {

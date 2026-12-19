@@ -82,12 +82,15 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
     gap: 14px;
+    grid-auto-rows: max-content;
+    align-content: start;
     overflow: auto;
     padding: 6px;
     margin: -6px;
 }
 .modern-sale .shelf button {
     text-align: start;
+    align-content: start;
     padding: 0 0 14px;
     overflow: hidden;
     padding-inline: 12px;
@@ -274,3 +277,36 @@
 .modern-sale #weigh input:read-only { background: var(--theme-body-bg); }
 .modern-sale #weigh :is(#weight-target,#weight-feedback):not(:empty) { margin-block-start: 6px; }
 .modern-sale #weigh button:disabled { background: var(--theme-body-bg); color: var(--ink); border-style: dashed; opacity: 1; }
+.modern-sale #pages:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+.modern-sale #pages span { font-variant-numeric: tabular-nums; }
+.modern-sale .shelf [data-family] span { font-size: .9em; font-weight: 500; }
+.modern-sale #variants {
+    position: fixed;
+    margin: 0;
+    padding: 16px;
+    width: min(388px, 100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    z-index: 5;
+    box-shadow: 0 8px 34px rgb(0 0 0 / 22%);
+}
+.modern-sale .family-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.modern-sale #variants h3 { font-size: 1em; margin: 12px 0 4px; width: 100%; }
+.modern-sale .variant-axis:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; }
+.modern-sale .variant-axis [aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.modern-sale .variant-choices { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
+.modern-sale .variant-choices button {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 4px 10px;
+    text-align: start;
+}
+.modern-sale .variant-choices button span:nth-child(3) { grid-column: 1 / -1; font-weight: 400; }
+.modern-sale .variant-choices button:disabled { opacity: 1; border-style: dashed; background: var(--theme-body-bg); }

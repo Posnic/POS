@@ -40,10 +40,10 @@ async function start() {
         }
     });
     if (!choice.read().modern) return goClassic();
-    const catalog = await api.products('');
+    const firstPage = await api.loadTiles(0);
     function open() {
         const dispose = mountSale(root, {
-            ...api, shop:session.shop, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog, customers:[],
+            ...api, shop:session.shop, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
             bindings, scale:session.scaleEnabled ? window.WeightBridge : null, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();

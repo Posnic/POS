@@ -3349,6 +3349,7 @@ class ItemRepository extends BaseModel {
         // Variant family link (V1): lets the sale grid collapse a family
         // into one tile with a picker. Empty strings for plain items.
         variant_group_id: item.variant_group_id ? String(item.variant_group_id) : '',
+        variant_axis: item.variant_axis || '',
         variant_value: item.variant_value || '',
         variant_parent_name: item.variant_parent_name || '',
         // Tile colour (Loyverse study L2): the no-image tile's look.

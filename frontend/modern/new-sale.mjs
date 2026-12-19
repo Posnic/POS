@@ -1,10 +1,11 @@
+import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
 import { lineKey, mountUnits, remainingBase } from './units.mjs';
 import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, products, lookup, scale, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -45,6 +46,9 @@ export function mountSale(root, { catalog, products, lookup, scale, customers, f
           <button id="cancel-scan" autofocus>Cancel</button>
         </dialog>
         <div class="shelf"></div>
+        <nav id="pages" aria-label="Product pages" hidden>
+          <button id="previous-products">Previous</button><span aria-live="polite"></span><button id="next-products">Next</button>
+        </nav>
       </section>
       <button id="open-cart" class="primary" aria-controls="sale-cart">
         <span>View cart</span><b></b>
@@ -168,7 +172,51 @@ export function mountSale(root, { catalog, products, lookup, scale, customers, f
         return b;
     }
     let searchVersion = 0, searchTimer, waiting = false, acceptUnique = false;
+    const variants=mountVariants(root,{money,remaining,on,signal:life.signal,choose:selectProduct});
+    const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
+    let page=firstPage, paging=false;
+    function pager() {
+        pages.hidden=!page || !!search.value.trim() || (!page.offset && page.next===null);
+        if (pages.hidden) return;
+        previous.disabled=paging || !page.offset;
+        next.disabled=paging || page.next===null;
+        pages.querySelector('span').textContent=paging ? 'Loading...' : page.offset+1+'–'+(page.offset+families(page.products).length);
+    }
+    async function load(offset) {
+        if (paging || offset===null) return;
+        variants.close();
+        const token=++searchVersion;
+        paging=true;
+        pager();
+        get('#scan-notice').textContent='';
+        try {
+            const result=await loadTiles(offset);
+            if (token!==searchVersion || life.signal.aborted) return;
+            page=result;
+            shelf();
+            get('.shelf').scrollTop=0;
+            (get('.shelf button') || search).focus({preventScroll:true});
+        } catch (error) {
+            if (token===searchVersion && !life.signal.aborted) {
+                get('#scan-notice').textContent=error.message+' Try the page again.';
+                paging=false;
+                pager();
+                (offset>page.offset ? next : previous).focus();
+            }
+        }
+    }
+    on(previous,'click',()=>load(Math.max(0,page.offset-48)));
+    on(next,'click',()=>load(page.next));
+    async function selectProduct(product) {
+        if (!await addProduct(product)) return;
+        search.value='';
+        shelf();
+        ready();
+    }
     function shelf() {
+        variants.close();
+        paging=false;
+        pager();
         clearTimeout(searchTimer);
         const version = ++searchVersion;
         waiting = acceptUnique = false;
@@ -197,26 +245,35 @@ export function mountSale(root, { catalog, products, lookup, scale, customers, f
             }, 120);
             return;
         }
+        if (page && !term) return renderShelf(page.products);
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
             s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
     }
     function renderShelf(matches) {
         const grid = get('.shelf');
         grid.replaceChildren();
-        for (const product of matches) {
-            const b = button(product.name + ' ' + money(product.price), product.name, async () => {
-                if (!await addProduct(product)) return;
-                search.value = '';
-                shelf();
-                ready();
-            });
+        for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
+            const product=group[0];
+            const family=group.length>1;
+            const label=family ? product.parent || product.name.split(' / ')[0] : product.name;
+            const prices=group.map(p=>p.price);
+            const range=family && Math.min(...prices)!==Math.max(...prices);
+            const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) : money(product.price);
+            const count=family ? group.length+' options' : '';
+            const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
+            if (family) variants.bind(b,group,label);
             const image = document.createElement('img');
             image.src = product.image;
             image.alt = '';
             const price = document.createElement('b');
-            price.textContent = money(product.price);
+            price.textContent = display;
             b.prepend(image);
             b.append(price);
+            if (family) {
+                const badge=document.createElement('span');
+                badge.textContent=count;
+                b.append(badge);
+            }
             grid.append(b);
         }
         if (!matches.length) grid.textContent = 'No matching products';
@@ -363,7 +420,7 @@ export function mountSale(root, { catalog, products, lookup, scale, customers, f
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
-            for (const el of root.querySelectorAll('header,aside,.shelf,#open-cart,#barcode-mode,#scan-camera')) el.inert = value;
+            for (const el of root.querySelectorAll('header,aside,.shelf,#pages,#open-cart,#barcode-mode,#scan-camera')) el.inert = value;
             controls();
         }
     });

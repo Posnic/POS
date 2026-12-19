@@ -16,6 +16,8 @@ async function test(shop, origin) {
         console.log(client, await browser.version());
         const target = await browser.waitForTarget(t => t.type() === 'page');
         const page = await target.page();
+        // The offscreen Electron test host has no OS-level active window.
+        if (desktop) await page.emulateFocusedPage(true);
         page.setDefaultTimeout(5000);
         const errors = [];
         page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
@@ -26,6 +28,9 @@ async function test(shop, origin) {
         await page.goto(origin);
         await page.evaluate(async (catalog, customers) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
+            for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
+                catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
+                    variant,axis:'Colour / Size',price:75+index*10,available:index===1 ? 0 : 5});
             window.dispose = mountSale(document.querySelector('main'), {
                 shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers,
                 lookup:async code=>{
@@ -129,6 +134,25 @@ async function test(shop, origin) {
                         assert.ok(await page.evaluate(()=>document.querySelector('main').contains(document.activeElement)));
                     }
                     await page.focus('#product-query');
+                    assert.ok(await page.$$eval('.shelf button',buttons=>buttons.every(b=>
+                        b.scrollHeight<=b.clientHeight+1 && b.scrollWidth<=b.clientWidth+1)),preset+' tile bounds '+width);
+                    await page.tap('[data-family]');
+                    await page.waitForSelector('#variants[open]');
+                    assert.equal(await page.$eval('.variant-axis button',b=>b.getAttribute('aria-pressed')),'true');
+                    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#variants,#variants button')].every(e=>{
+                        const r=e.getBoundingClientRect();
+                        return e.scrollWidth<=e.clientWidth+1 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth+1;
+                    })),preset+' variant bounds '+width);
+                    assert.ok(await contrast('.variant-choices button:disabled')>=4.5,preset+' unavailable variant '+width);
+                    await key('F1');
+                    assert.equal(await page.$eval('#variants .sale-keytip',e=>e.textContent),'Esc');
+                    if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-variants-'+preset+'-'+width+'.png')});
+                    await key('Escape');
+                    assert.ok(await page.$('#variants[open]'));
+                    await key('Escape');
+                    await page.waitForFunction(()=>document.activeElement.matches('[data-family]'));
+                    await key('F2');
                     await page.keyboard.type('0000004');
                     await key('Enter');
                     await page.waitForSelector('#weigh[open]');

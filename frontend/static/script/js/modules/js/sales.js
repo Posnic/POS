@@ -7983,6 +7983,8 @@ PosnicPro.sales.itemsMenu = {
                         var familyRows = familyGid && families[familyGid];
                         if (familyRows && familyRows.length > 1) {
                             if (renderedGroups[familyGid]) { continue; }
+                            // Keyboard and hover must work before the first pointer click.
+                            PosnicPro.sales.itemsMenu.variantPop.bind();
                             renderedGroups[familyGid] = true;
                             tiles.push(PosnicPro.sales.itemsMenu._familyTile(familyRows, currency));
                             continue;
