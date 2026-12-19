@@ -4,6 +4,8 @@
 // Match complete words only. In particular, do not treat a product code
 // containing a date word as the operator's selection.
 const calendar = {
+  yesterday: ['día anterior','día de ayer','dia anterior','dia de ontem','jour précédent','journée précédente','gestrigen tag','vortag'],
+  today: ['día de hoy','dia de hoje','journée en cours','heutigen tag'],
   week: ['esta semana','essa semana','cette semaine','diese woche','dieser woche'],
   last_week: ['semana passada','semana pasada','semana anterior','semaine dernière','semaine passée','letzte woche','letzter woche','vergangene woche'],
   month: ['este mês','esse mês','este mes','ce mois','diesen monat','diesem monat'],
@@ -107,7 +109,7 @@ function combinedSales(question) {
     const subject=text.slice(0,inclusive.index);
     return /^(?:(?:c'était combien|quel (?:est|était)|montre(?:-moi)?) )?(?:le )?(?:total des ventes|chiffre d'affaires|montant total des ventes) (?:hier|aujourd'hui)$/.test(subject);
   }
-  const pagamentos=/,? (?:com|incluindo|somando) (?:todos os (?:tipos|meios|métodos)|todas as formas) de pagamento$/.exec(text);
+  const pagamentos=/,? (?:em|com|incluindo|somando) (?:todos os (?:tipos de pagamento|meios de pagamento|métodos(?: de pagamento)?)|todas as formas de pagamento)$/.exec(text);
   if (pagamentos) {
     const subject=text.slice(0,pagamentos.index);
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
@@ -126,7 +128,7 @@ function inventoryIntent(question) {
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:didn['’]?t sell(?: any| at all)?|did not sell(?: any)?|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) en stock (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
-  if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'low_stock';
-  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'no_sale_items';
+  if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
+  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
 module.exports={periods,standalone,receiptAverage,averageIntent,inventoryIntent,combinedSales,recordedRegisterTotal};

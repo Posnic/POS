@@ -17,6 +17,9 @@ function earningsRatio(text) {
 const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|usual|routine|day to day|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[-\s]+/gu,' ')
+    // Only normalize exclusions of overheads. Product costs, tax and
+    // specific expense categories cannot be substituted for all overheads.
+    .replace(/\b(?:not counting|excluding|without deducting|before subtracting) (?=(?:the |our )?(?:expenses|overheads|(?:operating|running|shop|store) (?:costs|expenses))(?=[?!.]*$))/,'before ')
     // Bare plural bills at the end of an expense qualifier refer to
     // overheads. Leave numbered bills and customer bills to receipt lookup.
     .replace(/\b(?:before|not counting|excluding) (?:our |the )?(?:operating |shop |store )?bills(?=[?!.]*$)/,'before expenses')

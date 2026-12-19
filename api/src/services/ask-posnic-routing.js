@@ -146,7 +146,8 @@ function classifyGap(question, intent) {
   if (/^(?:(?:please|could you|can you)\s+)*(?:post|collect|record|receive|apply)\b/i.test(text) &&
       /\b(?:invoice|inv-[\w-]+)\b/i.test(text) && /\b(?:payment|cash|collection|upi|transfer|card|cheque)\b/i.test(text))
     return 'action';
-  if (!actionRequest(question) && /\b(?:costs?|prices?|pricing|priced|costed)\b/.test(text) &&
+  if (!(intent==='gross_profit' && require('./ai-assist-income-language').expenseBasis(text)==='gross_profit') &&
+      !actionRequest(question) && /\b(?:costs?|prices?|pricing|priced|costed)\b/.test(text) &&
       /\b(?:missing|without|never|lack|blank|unset|unpriced|unrecorded|no)\b/.test(text)) return 'report';
   if (/\b(?:catalog(?:ue)?|product listing)\b/.test(text) &&
       /\b(?:copy(?:ing)?|share|sharing|assign|publish|replicate)\b/.test(text))

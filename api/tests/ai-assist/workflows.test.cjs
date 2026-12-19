@@ -48907,6 +48907,27 @@ test('explicit transaction units and tender totals retain their scope across wor
   }
 });
 
+test('relative business days and overhead exclusions survive translated report requests',async()=>{
+  const {activityPeriod,expenseBasis}=require('../../src/services/ask-posnic.service');
+  for (const day of ['día anterior','dia anterior','jour précédent','Vortag']) {
+    assert.equal(activityPeriod(day,null),'yesterday',day);
+    assert.equal(activityPeriod(day+' and today',null),undefined,day);
+  }
+  assert.notEqual(expenseBasis('Profit today excluding tax'),'gross_profit');
+  assert.notEqual(expenseBasis('Profit today excluding rent'),'gross_profit');
+  assert.notEqual(expenseBasis('Profit today not counting expenses for Asha'),'gross_profit');
+  for (const [question,intent,period] of [
+    ['How much profit did we make today on sales, not counting expenses?', 'gross_profit','today'],
+    ['Profit yesterday without deducting operating costs', 'gross_profit','yesterday'],
+    ['Qual foi o total de vendas de ontem em todos os métodos?', 'recorded_total','yesterday'],
+    ['இன்று ஒன்று கூட விற்காத ஸ்டாக்ல உள்ள பொருட்கள் எவை?', 'no_sale_items','today']
+  ]) {
+    const r=await ask(question);
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert.equal(r.period,period,question);
+  }
+});
+
 test('register tense, local stock windows and operating expense direction stay distinct',async()=>{
   const {activityPeriod,expenseBasis}=require('../../src/services/ask-posnic.service');
   assert.equal(activityPeriod('Kal total register mein kitna jayega?',null),undefined);
