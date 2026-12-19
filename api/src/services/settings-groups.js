@@ -21,6 +21,7 @@
 const FEATURES = [
   // module on/off - the list setting.model calls TOGGLES
   'staff_shifts_enable',
+  'sales_team_enable',
   'staff_tips_enable',
   'staff_roster_enable',
   'cash_register_enable',

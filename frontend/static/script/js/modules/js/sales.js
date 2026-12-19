@@ -176,6 +176,7 @@ PosnicPro.sales = {
         $('.page_loader,#osk-container,#closeSaleButton,#closeEditButton,.return_discount_show').hide();
         $('.page-title-box,#holdSaleButton,#clearSaleButton,.return_discount_hide').show();
                         if (PosnicPro.sales && PosnicPro.sales.syncActionTooltips) { PosnicPro.sales.syncActionTooltips(); }
+        PosnicPro.sales.mountSalesperson();
         /*New Sales*/
         var displayPage = 'sales';
         $('#' + displayPage + '_new').show();
@@ -4304,6 +4305,11 @@ PosnicPro.sales.addSale = {
         //     return false;
         // }
         
+        if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.SaleAction !== 'return' &&
+            PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.sales.seller && !PosnicPro.sales.seller.valid()) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_choose_a_valid_salesperson_before_payment', 'Choose a valid salesperson before payment.'));
+            return false;
+        }
         // ✅ Mark submission as in progress
         PosnicPro.sales.submissionInProgress = true;
         $("#save_btn").prop('disabled', true);
@@ -4498,6 +4504,7 @@ PosnicPro.sales.addSale = {
             var params = {
                 url: 'sales',
                 data: JSON.stringify({
+                    salesperson_code: PosnicPro.sales.seller?.value(),
                     idempotencyKey: PosnicPro.sales.orderRequestId(),
                     items: PosnicPro.sales.addSalesLineTable,
                     sales_total: $("#grand_total").val(),
@@ -5169,6 +5176,7 @@ PosnicPro.sales.editSale = {
             }
             
             var dataEdit = {
+                salesperson_code: PosnicPro.sales.seller?.value(),
                 sale_process: sale_process,
                 date: $('#time-format').val(),
                 sales_sub_total: editSalesSubTotal,
@@ -5517,6 +5525,7 @@ PosnicPro.sales.holdSale = {
             var SalesDocumentId = PosnicPro.sales.editSaleId;
             let register_id = PosnicPro.sales.saleRegisterId();
             var data = {
+                salesperson_code: PosnicPro.sales.seller?.value(),
                 items: PosnicPro.sales.addSalesLineTable,
                 sales_total: $("#grand_total").val(),
                 sales_sub_total: String($('#sales_new_subtotal').text() || '').replace(/,/g, ''),
@@ -7612,6 +7621,7 @@ PosnicPro.sales.setSaleDefaults = function () {
      * own Walk-in is then resolved (the server finds or creates it), which
      * is exactly what the chip has been claiming all along.
      */
+    PosnicPro.sales.seller?.reset();
     $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance').val('');
     PosnicPro.defaultcustomerSet();
     if (PosnicPro.loyalty) PosnicPro.loyalty.tillClear();
@@ -7647,6 +7657,7 @@ PosnicPro.sales.setDefaults = function () {
 
     // Successful checkout calls this directly, without clear.cartItems.
     // A new customer's bill must not inherit the previous sale's charges.
+    PosnicPro.sales.seller?.reset();
     PosnicPro.sales.charges = [];
     PosnicPro.sales._chargeTaxShown = false;
     $('#sale_parcel_charge').hide();
@@ -9153,6 +9164,7 @@ PosnicPro.sales.recentMenu = {
             $('#click_discount_description').css({ color: '#5fd799' });
         }
 
+        PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
         // For KOT edit screens opened from KOT History (kotsales/{id}/edit),
         // always show "Update" as the primary action, even if the original
         // sale_process was "Hold". Other edit flows keep the existing
@@ -11362,7 +11374,22 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
     });
     modal.appendTo(document.body).modal('show');
 };
+PosnicPro.sales.mountSalesperson = function(sale) {
+    var mount = document.getElementById('classic-salesperson');
+    PosnicPro.sales.seller = null;
+    if (!mount) return;
+    mount.hidden = true;
+    if (!PosnicPro.shiftWidget._setting('sales_team_enable', false) ||
+        (sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
+    PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
+        function(){ $('#sales_new_item_name').focus(); });
+};
 PosnicPro.sales.addByBarcode = function (barcode) {
+    if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
+        $('#sales_new_item_name').val('');
+        PosnicPro.sales.seller.scan(String(barcode).trim());
+        return;
+    }
     var code = String(barcode || '').trim();
     if (!code) { return; }
     PosnicPro.get({ url: 'items/getOnlineItemsAjaxList', data: 'query=' + encodeURIComponent(code) + '&type=barcode' }, function (response) {
@@ -11424,7 +11451,7 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
             PosnicPro.sales.openTenderModel(false, true);
             return;
         }
-        if (!/^\d{7,}$/.test(code)) { return; }
+        if (!/^\d{7,}$/.test(code) && !(PosnicPro.sales.seller && /^PNSELL1-/i.test(code))) { return; }
         event.preventDefault();
         event.stopImmediatePropagation();
         input.value = '';
@@ -11446,7 +11473,7 @@ $('#sales_new_item_name').scannerDetection({
         // Slow keystrokes can miss the scanner timing threshold even on explicit Enter.
         var search = $('#sales_new_item_name');
         var value = search.val() + string;
-        if (terminated && /^\d{7,}$/.test(value)) {
+        if (terminated && (/^\d{7,}$/.test(value) || (PosnicPro.sales.seller && /^PNSELL1-/i.test(value)))) {
             search.val('');
             PosnicPro.sales.addByBarcode(value);
             return;

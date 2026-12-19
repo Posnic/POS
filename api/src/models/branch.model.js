@@ -32,6 +32,7 @@ const branchSchema = new Schema(
     captain_table_cleaning: { type: Boolean, default: false },
     captain_payments: { type: Schema.Types.Mixed },
     captain_attendance: { type: Schema.Types.Mixed },
+    sales_team_enable: { type: Boolean, default: false },
     module_mobile_pos_enable: { type: Boolean },
     module_billing_outlets_enable: { type: Boolean },
     payment_settings: { type: Schema.Types.Mixed },
@@ -890,6 +891,7 @@ class BranchModel {
       withDefaults.cash_register_enable = withDefaults.cash_register_enable ?? true;
       // Tips are hospitality-only: off until a shop asks. The roster follows
       // the shifts pattern: on unless the shop turned it off.
+      withDefaults.sales_team_enable = withDefaults.sales_team_enable ?? false;
       withDefaults.staff_tips_enable = withDefaults.staff_tips_enable ?? false;
       withDefaults.staff_roster_enable = withDefaults.staff_roster_enable ?? true;
 
@@ -1258,6 +1260,7 @@ class BranchModel {
         table_order_limit: 1,
         restaurant_require_guests: false,
         staff_shifts_enable: true,
+        sales_team_enable: false,
         staff_tips_enable: false,
         staff_roster_enable: true,
         cash_register_enable: true,

@@ -60,6 +60,8 @@ PosnicPro.settings = {
         PosnicPro.settings.viewRecycleBinDetails(id);
     },
     openSection: function (key) {
+        var teamTab = /^salesteam(report|plans|rules)?$/.exec(key);
+        if (teamTab) key = 'salesteam';
         var openWording = key === 'wording';
         if (openWording) key = 'general';
         var openPrinters = key === 'printers';
@@ -124,6 +126,10 @@ PosnicPro.settings = {
            event handler doing it again is harmless. */
         $('.manage-settings-entry').removeClass('active');
         $('#manage_sec_' + key).addClass('active');
+        if (teamTab) {
+            $('#settings_page_title').text($.trim($pill.text()));
+            PosnicPro.salesTeam.load(teamTab[1] || 'people');
+        }
         if (key === 'general') { PosnicPro.settings.restoreCoreTab(); }
         if (openWording) {
             $('#core-wording-tab').tab('show');
@@ -705,6 +711,7 @@ PosnicPro.settings = {
                         till_lock_enable: response.data['till_lock_enable'] || false,
                         till_lock_idle_minutes: response.data['till_lock_idle_minutes'] || 0,
                         staff_shifts_enable: response.data['staff_shifts_enable'] !== false,
+                        sales_team_enable: response.data['sales_team_enable'] === true,
                         staff_tips_enable: response.data['staff_tips_enable'] === true,
                         staff_roster_enable: response.data['staff_roster_enable'] !== false,
                         cash_register_enable: response.data['cash_register_enable'] !== false,
@@ -1045,6 +1052,7 @@ PosnicPro.settings = {
                 PosnicPro.settings.showTableOrderLimit(data.table_order_limit ?? 1);
                 PosnicPro.settings.loadRestaurantRequirements();
                 $('#staff_shifts_enable').prop('checked', data.staff_shifts_enable !== false);
+                $('#sales_team_enable').prop('checked', data.sales_team_enable === true);
                 $('#staff_tips_enable').prop('checked', data.staff_tips_enable === true);
                 $('#staff_roster_enable').prop('checked', data.staff_roster_enable !== false);
                 $('#cash_register_enable').prop('checked', data.cash_register_enable !== false);
@@ -1088,6 +1096,7 @@ PosnicPro.settings = {
                     till_lock_idle_minutes: data.till_lock_idle_minutes || 0,
                     table_order_limit: data.table_order_limit ?? 1,
                     staff_shifts_enable: data.staff_shifts_enable !== false,
+                    sales_team_enable: data.sales_team_enable === true,
                     staff_tips_enable: data.staff_tips_enable === true,
                     staff_roster_enable: data.staff_roster_enable !== false,
                     cash_register_enable: data.cash_register_enable !== false,
@@ -2153,7 +2162,7 @@ if ($wrapper.length) {
     _featuresDirty: false,
     _moduleToggleIds: [
         'table_options', 'hardware_weight_machine_enable',
-        'staff_shifts_enable', 'staff_tips_enable', 'staff_roster_enable',
+        'staff_shifts_enable', 'sales_team_enable', 'staff_tips_enable', 'staff_roster_enable',
         'cash_register_enable', 'till_lock_enable',
         'module_tax_enable', 'module_credit_enable', 'module_marketing_enable',
         'module_messaging_enable',
@@ -2402,6 +2411,7 @@ if ($wrapper.length) {
                 till_lock_idle_minutes: $('#till_lock_idle_minutes').val() || '0',
                 table_order_limit: PosnicPro.settings.tableOrderLimitValue(),
                 staff_shifts_enable: $('#staff_shifts_enable').is(':checked') ? 'true' : 'false',
+                sales_team_enable: $('#sales_team_enable').is(':checked') ? 'true' : 'false',
                 staff_tips_enable: $('#staff_tips_enable').is(':checked') ? 'true' : 'false',
                 staff_roster_enable: $('#staff_roster_enable').is(':checked') ? 'true' : 'false',
                 cash_register_enable: $('#cash_register_enable').is(':checked') ? 'true' : 'false',
@@ -2542,6 +2552,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                     till_lock_idle_minutes: parseInt($('#till_lock_idle_minutes').val(), 10) || 0,
                     table_order_limit: parseInt(PosnicPro.settings.tableOrderLimitValue(), 10),
                     staff_shifts_enable: $('#staff_shifts_enable').is(':checked'),
+                    sales_team_enable: $('#sales_team_enable').is(':checked'),
                     staff_tips_enable: $('#staff_tips_enable').is(':checked'),
                     staff_roster_enable: $('#staff_roster_enable').is(':checked'),
                     cash_register_enable: $('#cash_register_enable').is(':checked'),
@@ -2699,6 +2710,7 @@ if ($("#sale_quick_edit").is(":checked")) {
         $('#v-pills-tillpin-tab').toggle(s.till_lock_enable === true);
         $('#v-pills-cashregister-tab').toggle(on('cash_register_enable'));
         $('#v-pills-cashbook-tab').toggle(on('module_cashbook_enable'));
+        $('#v-pills-salesteam-tab').toggle(s.sales_team_enable === true);
         $('#v-pills-workforce-tab').toggle(on('staff_shifts_enable'));
         // The header and main sidebar follow the same truth at the same
         // moment - every path that refreshes Config refreshes everywhere.
@@ -5510,6 +5522,11 @@ $(function () {
         var m = /^v-pills-(.+?)(?:-tab)?$/.exec(this.id || '');
         if (!m) { return; }
         var target = 'settings/' + m[1];
+        // The Sales Team pill owns several deep links. Bootstrap shows the
+        // parent pill asynchronously and must preserve the requested tab.
+        if (m[1] === 'salesteam' && /^#\/settings\/salesteam(report|plans|rules)$/.test(location.hash)) {
+            target = location.hash.slice(2);
+        }
         if (window.location.hash.slice(2) !== target) {
             hasher.setHash(target);
         }
@@ -6103,6 +6120,7 @@ PosnicPro.features = {
     INTRO: [
         ['cash_register_enable', 'Cash register', 'Openings, closings and cash counts per till.'],
         ['staff_shifts_enable', 'Shifts & clock-in', 'Track when staff work; powers the labour report.'],
+        ['sales_team_enable', 'Sales Team', 'Assign salespeople and calculate incentives.'],
         ['staff_tips_enable', 'Tips', 'Record tips at tender and in payouts.'],
         ['staff_roster_enable', 'Roster', 'Plan the week; staff see their shifts.'],
         ['till_lock_enable', 'Till PIN lock', 'Lock the screen between sales; PIN to resume.'],
@@ -6663,7 +6681,7 @@ PosnicPro.features = {
     },
 
     featureOn: function (blob, key) {
-        var onByDefault = !(key === 'staff_tips_enable' || key === 'till_lock_enable');
+        var onByDefault = !(key === 'sales_team_enable' || key === 'staff_tips_enable' || key === 'till_lock_enable');
         return blob[key] === undefined ? onByDefault : blob[key] === true;
     },
 
@@ -7403,6 +7421,12 @@ PosnicPro.settings.featureInfo = {
      * $(info.section).length so nothing would have broken - which is exactly
      * what makes it worth catching: it would have sat there reading as wired.
      */
+    sales_team_enable: {
+        tagline: 'Give the person who helped the customer credit for the sale.',
+        about: 'Assign salespeople with a badge or short code and review monthly incentive estimates. The cashier keeps responsibility for the payment.',
+        benefits: ['Works with or without a login', 'Links floor staff to the roster', 'Shows net sales and returns by person'],
+        how: ['Open Manage, then Sales Team', 'Add your salespeople and print their badges', 'Choose an incentive plan and review the monthly report']
+    },
     staff_tips_enable: {
         tagline: 'Record tips at clock-out and pay them out with wages.',
         about: 'Cash tips are declared by the person who earned them when they clock out, stored against that shift, and carried into the labour and payroll figures - so they are paid rather than remembered.',
@@ -7889,6 +7913,7 @@ PosnicPro.settings.FEATURE_HOME = {
     table_options: ['tableorder', 'Restaurant'],
     cash_register_enable: ['cashregister', 'Cash Register'],
     staff_shifts_enable: ['workforce', 'Workforce'],
+    sales_team_enable: ['salesteam', 'Sales Team'],
     staff_tips_enable: ['workforce', 'Workforce'],
     staff_roster_enable: ['workforce', 'Workforce'],
     module_cashbook_enable: ['cashbook', 'Cash Book'],
