@@ -1324,6 +1324,7 @@ class SalesRepository {
       if (normalized && typeof normalized === 'object') {
         // Display dates lose precision during normalization; edits need the exact revision.
         const revisionDate = new Date(saleDoc.updated_date || saleDoc.created_date || 0);
+        if (saleDoc.salesperson_credit) normalized.salesperson_credit = saleDoc.salesperson_credit;
         normalized.order_revision = Number.isFinite(revisionDate.getTime())
           ? revisionDate.toISOString()
           : null;
@@ -5372,6 +5373,9 @@ class SalesRepository {
         require('../services/business-item-origin').withOriginalItemFacts(
           saleDocument,
           {
+            ...(saleDocument.salesperson_credit && !saleDocument.salesperson_origin && !saleDocument.items_return?.length
+              ? { $set: { salesperson_origin: require('../services/sales-team-report').original(saleDocument) } }
+              : {}),
             $push: {
               items_return: itemsReturnData,
               return_refund_transactions: {

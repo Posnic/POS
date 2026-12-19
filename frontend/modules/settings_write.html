@@ -166,6 +166,13 @@
                                         class="feather icon-users mr-2"></i>
                                     <lang class="lang_module_workforce">Workforce</lang>
                                 </a>
+                                <a class="nav-link mb-2" data-search-aliases="salesperson|incentives|sales commission" data-module="branch" data-access="write" id="v-pills-salesteam-tab"
+                                    data-toggle="pill" href="#v-pills-salesteam" role="tab"
+                                    aria-controls="v-pills-salesteam" aria-selected="false"
+                                    ><i
+                                        class="feather icon-users mr-2"></i>
+                                    <lang class="lang_module_salesteam">Sales Team</lang>
+                                </a>
                                 <a class="nav-link mb-2" data-module="branch" data-access="write" id="v-pills-integrations-tab"
                                     data-toggle="pill" href="#v-pills-integrations" role="tab"
                                     aria-controls="v-pills-integrations" aria-selected="false"
@@ -221,6 +228,19 @@
                         <div class="tab-pane fade" id="v-pills-backups" role="tabpanel" aria-labelledby="v-pills-backups-tab"><div class="card"><div class="card-body" data-desktop-page="backups"></div></div></div>
                         <div class="tab-pane fade" id="v-pills-cloudsync" role="tabpanel" aria-labelledby="v-pills-cloudsync-tab"><div class="card"><div class="card-body" data-desktop-page="cloudsync"></div></div></div>
                         <div class="tab-pane fade" id="v-pills-systemstatus" role="tabpanel" aria-labelledby="v-pills-systemstatus-tab"><div class="card"><div class="card-body" data-desktop-page="systemstatus"></div></div></div>
+                        <div class="tab-pane fade" id="v-pills-salesteam" role="tabpanel" aria-labelledby="v-pills-salesteam-tab">
+                            <div class="card m-b-30">
+                                <div class="card-header team-header">
+                                    <div class="nav" id="team-nav">
+                                        <button type="button" class="nav-link" id="team-people" data-team="people"><i class="feather icon-users" aria-hidden="true"></i><lang class="lang_salesteam_people">People &amp; badges</lang></button>
+                                        <button type="button" class="nav-link" id="team-plans" data-team="plans"><i class="feather icon-percent" aria-hidden="true"></i><lang class="lang_salesteam_plans">Incentive plans</lang></button>
+                                        <button type="button" class="nav-link" id="team-rules" data-team="rules"><i class="feather icon-shopping-cart" aria-hidden="true"></i><lang class="lang_salesteam_rules">Checkout rules</lang></button>
+                                        <button type="button" class="nav-link" id="team-report" data-team="report"><i class="feather icon-bar-chart-2" aria-hidden="true"></i><lang class="lang_salesteam_report">Monthly report</lang></button>
+                                    </div>
+                                </div>
+                                <div class="card-body" id="team-panel" aria-live="polite"></div>
+                            </div>
+                        </div>
                         <div class="tab-pane fade" id="v-pills-workforce" role="tabpanel" aria-labelledby="v-pills-workforce-tab">
                             <div class="card m-b-30">
                                 <div class="card-header">
@@ -2983,6 +3003,18 @@
                                                     </div>
                                                 </div>
                                                 <p class="module-desc"><lang class="lang_staff_clock_in_out_from_the_header_clock_l">Staff clock in/out from the header clock; labour report and payroll exports.</lang></p>
+                                            </div>
+
+                                            <div class="module-card" style="--fg-accent: #0f766e;">
+                                                <div class="module-card-head">
+                                                    <span class="module-ico"><i class="feather icon-users"></i></span>
+                                                    <div class="module-title"><lang class="lang_module_salesteam">Sales Team</lang></div>
+                                                    <div class="custom-control custom-switch module-switch">
+                                                        <input type="checkbox" class="custom-control-input" id="sales_team_enable" name="sales_team_enable">
+                                                        <label class="custom-control-label" for="sales_team_enable"></label>
+                                                    </div>
+                                                </div>
+                                                <p class="module-desc"><lang class="lang_salesteam_description">Assign salespeople and calculate monthly incentives.</lang></p>
                                             </div>
 
                                             <div class="module-card" style="--fg-accent: #334155;">
