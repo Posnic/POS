@@ -48149,3 +48149,73 @@ async function keyboardDecision({page,field,pay,snapshot,log,dir,c,actor,build,s
     assert.equal(focus.name,'Cash received');
     assert.ok(restored);
 }
+
+// The generator and the business oracle run separately from the application.
+// Only public scenario inputs reach this harness. The transport is local.
+if(process.env.ASSIST_AUTONOMY_CASES){
+  const dir=process.env.ASSIST_AUTONOMY_CASES;
+  const raw=fs.readFileSync(path.join(dir,'inputs.json'));
+  assert.equal(crypto.createHash('sha256').update(raw).digest('hex'),process.env.ASSIST_AUTONOMY_SHA);
+  const cases=JSON.parse(raw).cases;
+  for(const c of cases)test('autonomous schedule evaluation '+c.id,async()=>{
+    const runner=require('../../src/services/ask-posnic-runner.service');
+    const col=db.collection('ask_posnic_schedules'),sales=db.collection('sales');
+    const context={licenseId:String(license),branchId:String(branch)};
+    await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+    await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:c.zone}});
+    const response=await ask(c.question);
+    const trace={id:c.id,actor:String(owner),response,before:await col.countDocuments(),events:[],deliveries:[]};
+    const save=()=>fs.writeFileSync(path.join(dir,c.id+'.json'),JSON.stringify(trace));
+    save();
+    assert.equal(trace.before,0);
+    assert.equal(response.schedule_setup?.report,'sales',response.answer);
+    const send=async(row,report)=>{
+      trace.deliveries.push({destination:row.destination,range:report.range,answer:report.answer,metrics:report.metrics});
+      if(c.mode==='uncertain')throw Error('Missing acknowledgement');
+      return {status:'sent',provider:'smtp',reference:c.id};
+    };
+    const work=(at,build)=>runner.sweep({db,context,at:new Date(at),send,build});
+    if(c.mode==='declined'){
+      trace.unapproved=await work(c.at);
+      trace.after=await col.countDocuments();
+      return save();
+    }
+    const request={...response.schedule_setup,request_id:response.schedule_request_id,channel:'email',
+      destination:c.id+'@example.invalid',retry_limit:c.limit};
+    trace.request=request;
+    const approve=()=>post('schedules',request,{status:201});
+    const [first,second]=await Promise.all([approve(),approve()]);
+    const _id=new ObjectId(first._id),route='schedules/'+first._id+'/';
+    trace.approvals=[first._id,second._id];
+    trace.created=await col.countDocuments();
+    assert.equal(first._id,second._id);
+    const state=()=>col.findOne({_id},{projection:{enabled:1,next_run_at:1,run_attempts:1,last_status:1,
+      updated_at:1,'activity.status':1,'activity.at':1,preparation_failures:1,retry_limit:1,last_delivery:1}});
+    if(['pause','resume'].includes(c.mode)){
+      await post(route+'pause',{revision:first.updated_at});
+      trace.paused=await state();
+      if(c.mode==='resume')await post(route+'resume',{revision:trace.paused.updated_at});
+    }
+    // Move the isolated worker clock to the selected occurrence.
+    await col.updateOne({_id},{$set:{next_run_at:new Date(c.at)}});
+    await sales.insertMany(c.sales.map(s=>({...scope,sale_process:'Add',payment_status:s.cancel?'Cancelled':'Paid',
+      branch_id:s.other?otherBranch:branch,payment_mode:'Cash',currencyCode:'INR',date:new Date(s.at),sales_total:s.cents/100})));
+    const snapshot=()=>sales.find().sort({_id:1}).toArray();
+    const baseline=await snapshot();
+    if(c.mode==='revoked')await db.collection('users').updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier'}});
+    const fail=async()=>{throw Error('Temporary preparation failure');};
+    for(let step=0;step<=c.limit+1;step++){
+      const at=c.at+step*900000;
+      const build=c.mode==='exhausted'||(c.mode==='transient' && step===0)||
+        (c.mode==='lastRetry' && step<c.limit)?fail:undefined;
+      const early=await work(at-1);
+      const runs=await Promise.all(Array.from({length:c.mode==='race'?4:1},()=>work(at,build)));
+      const replay=await work(at);
+      trace.events.push({at,early,runs,replay,state:await state()});
+      save();
+    }
+    trace.unchanged=require('node:util').isDeepStrictEqual(baseline,await snapshot());
+    trace.after=await col.countDocuments();
+    save();
+  });
+}
