@@ -128,7 +128,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -28258,6 +28258,78 @@ test('running out reports match the native outlet watchlist at each reorder poin
   }finally{await db.collection('branches').updateOne({_id:branch},{$unset:{notification_range:''}});}
 });
 
+test('all recorded stock history includes older sales and refreshes downloads after stock changes',async t=>{
+  const ancient=await item('PAST'),never=await item('UNSOLD');
+  const date=new Date(Date.now()-900*86400000);
+  const bill=id=>({...scope,date,sale_process:'Add',payment_status:'Paid',items:[{item_id:id,item_quantity:1}]});
+  await db.collection('sales').insertMany([bill(ancient),{...bill(never),branch_id:otherBranch},
+    {...bill(never),license:new ObjectId()},{...bill(never),payment_status:'Cancelled'},
+    {...bill(never),date:new Date(Date.now()+86400000)}]);
+  const question='Kaunse in-stock products aaj tak zero units beche hain?';
+  const choice=await ask(question);
+  const cases=[];
+  for(const prompt of [choice.suggestions[0],'Which in-stock products have never sold?','List items with zero sales since opening']){
+    const r=await ask(prompt);
+    assert.equal(r.intent,'no_sale_items',prompt+' '+r.answer);
+    assert.equal(r.period,'all_time',r.answer);
+    assert.deepEqual(r.presentation.rows.map(x=>x[0]),['Drink UNSOLD']);
+    cases.push({prompt,answer:r.answer,rows:r.presentation.rows});
+  }
+  const history=await post('ask',{conversation_id:choice.conversation_id,question:'since opening'});
+  assert.deepEqual(history.presentation?.rows,cases[0].rows,history.answer);
+  const route='reports/product-ranking';
+  const query={intent:history.intent,report_branch:String(branch),from:history.scope.from,to:history.scope.to,check:history.ranking_export.check};
+  const file=await post(route,query);
+  assert.deepEqual(file.rows,history.presentation.rows);
+  await post(route,query,{bearer:staffToken,status:403});
+  await post(route,{...query,intent:'slow_items'},{status:400});
+  const today=await post('ask',{conversation_id:choice.conversation_id,question:'today'});
+  assert.deepEqual(today.presentation.rows.map(x=>x[0]),['Drink PAST','Drink UNSOLD']);
+  if(process.env.STOCK_HISTORY_WEB){
+    const {openTill}=require('./responsive-checkout.cjs');
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+      const page=await browser.newPage();
+      const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+      page.setDefaultTimeout(7000);
+      await page.type('textarea[aria-label="Message AI Assist"]',question);
+      await page.keyboard.press('Enter');
+      const button=await page.waitForSelector('.assist-period-selection button',{visible:true});
+      const labels=await page.$$eval('.assist-period-selection button',nodes=>nodes.map(n=>n.textContent));
+      assert.deepEqual(labels,['All time','Today','This week','This month','This year']);
+      const capture=stage=>page.screenshot({path:path.join(process.env.STOCK_HISTORY_WEB,'history-'+width+'-'+stage+'.png')});
+      await capture('choose');
+      await button.click();
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Drink UNSOLD'));
+      const result=await page.evaluate(()=>window.evidenceResult.json.data);
+      assert.equal(result.period,'all_time');
+      assert.deepEqual(result.presentation.rows,file.rows);
+      assert.ok(await page.$eval('#ai-assist-chat',node=>node.scrollWidth<=node.clientWidth+1));
+      assert.ok(await page.$eval('#ai-assist-chat',node=>node.innerText.includes('All available history')));
+      await page.$eval('.assist-business-report',node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+      await capture('report');
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  }
+  const operator=await db.collection('users').findOne({_id:owner});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  try {
+    await post('ask',{question:cases[0].prompt},{status:403});
+    await post(route,query,{status:403});
+  } finally {
+    await db.collection('users').updateOne({_id:owner},{$set:{access:operator.access}});
+  }
+  await db.collection('sales').insertOne(bill(never));
+  await post(route,query,{status:409});
+  const fresh=await ask(cases[0].prompt);
+  assert.equal(fresh.ranking_export,undefined);
+  assert.equal(fresh.presentation?.rows?.length||0,0);
+  if(process.env.AGEING_PROOF)fs.writeFileSync(process.env.AGEING_PROOF,JSON.stringify({question,choices:choice.suggestions,cases,history:history.answer,exported:file.rows,today:today.presentation.rows,fresh:fresh.answer},null,2));
+});
+
 test('unsold stock uses outlet calendar days and keeps the report for a shorter follow-up',async()=>{
   const moment=require('moment-timezone');
   const start=moment.tz('Asia/Kolkata').startOf('day').subtract(89,'days');
@@ -28279,8 +28351,8 @@ test('unsold stock uses outlet calendar days and keeps the report for a shorter 
   assert.equal(ambiguous.period_selection,true,ambiguous.answer);
   const until=await ask('Kaunse in-stock products aaj tak zero units beche hain?');
   assert.equal(until.period_selection,true);
-  assert.deepEqual(until.suggestions,['today','this week','this month','this year']);
-  const chosen=await post('ask',{conversation_id:until.conversation_id,question:until.suggestions[0]});
+  assert.deepEqual(until.suggestions,['Show unsold stock for all time','today','this week','this month','this year']);
+  const chosen=await post('ask',{conversation_id:until.conversation_id,question:until.suggestions[1]});
   assert.equal(chosen.intent,'no_sale_items');
   assert.equal(chosen.scope.from,moment.tz('Asia/Kolkata').startOf('day').toISOString());
   assert.deepEqual(chosen.presentation.rows.map(r=>r[0]),['Drink BOUNDARY',...expected,'Drink RECENT']);

@@ -2,15 +2,28 @@
 const { postedSales, reportStockUnits } = require('../helpers/reportable-sales');
 const { activeCatalog } = require('./ask-posnic-catalog');
 
-function scopedMatch(model, range) {
+// An explicit full-history stock check still runs the scoped, time-limited
+// aggregation. Never extend custom date windows or other ranking types.
+function recordedHistory(intent,from,to) {
+  return intent==='no_sale_items' && from===null && +to<=Date.now();
+}
+function unsoldHistory(question) {
+  const text=question.trim().replace(/[?!.]+$/,'').replace(/\s+/g,' ');
+  const subject=text.replace(/^(?:(?:please )?(?:show|list|find)(?: me)? |which |what )(?:all )?/i,'');
+  if (/^unsold (?:stock|items|products|skus)(?: for)? (?:all[ -]time|since opening|since the beginning)$/i.test(subject)) return true;
+  const product=/^(?:in[ -]stock |stocked )?(?:products|items|skus) (.*)$/i.exec(subject);
+  if (!product) return false;
+  return /^(?:(?:that|which) )?(?:have |has )?(?:never (?:been )?sold|(?:with |had )?(?:zero|no) sales (?:ever|since opening|for all time))$/i.test(product[1]);
+}
+function scopedMatch(model, range, intent) {
   if (!model?.branchId || !model?.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
   const from = new Date(range?.start_date),
     to = new Date(range?.end_date);
-  if (!Number.isFinite(+from) || !Number.isFinite(+to) || +to - +from > 367 * 86400000)
+  if (!Number.isFinite(+from) || !Number.isFinite(+to) || (+to - +from > 367 * 86400000 && !recordedHistory(intent,range?.start_date,to)))
     throw new Error('Choose a valid report period up to one year.');
   return model.getContextMatch({
-    date: { $gte: from, $lte: to },
+    date: range.start_date===null ? { $lte: to } : { $gte: from, $lte: to },
     ...postedSales(),
   });
 }
@@ -20,7 +33,7 @@ const segments = require('./ai-assist-customer-segments');
 const stockQuery = require('../utils/stock-report-query');
 
 async function read(model, range, intent, fullRanking = false) {
-  const match = scopedMatch(model, range);
+  const match = scopedMatch(model, range, intent);
   const sales = await model.getCollection('sales');
   let pipeline;
   if (['slow_items', 'no_sale_items', 'inventory_health'].includes(intent)) {
@@ -110,7 +123,7 @@ function stockRows(data) {
 }
 
 function answer(data, intent, period, question='') {
-  const selected = String(period).replace(/_/g, ' ');
+  const selected = period==='all_time' ? 'all available outlet history' : String(period).replace(/_/g, ' ');
   if (['slow_items', 'no_sale_items'].includes(intent))
     return {
       answer: data.count
@@ -136,4 +149,4 @@ function answer(data, intent, period, question='') {
 
 }
 
-module.exports = { read, answer };
+module.exports = { read, answer, recordedHistory, unsoldHistory };

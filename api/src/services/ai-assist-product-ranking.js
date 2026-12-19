@@ -94,7 +94,7 @@ function snapshot(model,range,intent,answer,columns,ids,rows) {
   if (rows.length) {
     columns=columns || answer.presentation.columns;
     const check=createHash('sha256').update(JSON.stringify([String(model.licenseId),String(model.branchId),intent,
-      new Date(range.start_date).toISOString(),new Date(range.end_date).toISOString(),columns,ids,rows])).digest('hex');
+      range.start_date===null?null:new Date(range.start_date).toISOString(),new Date(range.end_date).toISOString(),columns,ids,rows])).digest('hex');
     answer.ranking_export={count:rows.length,check,
       digest:createHash('sha256').update(JSON.stringify([columns,rows])).digest('hex')};
   }
@@ -110,14 +110,16 @@ async function exportRows(req,res) {
      !canRead(req.user,intent) ||
      !platform.capabilityAllowed(await platform.getPreferences(req),'insights',req.user))return denied();
   const valid=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
+  const history=require('./ask-posnic-commerce-insights.service').recordedHistory(intent,from,new Date(to));
   if((category!==undefined && (intent!=='top_items' || !require('./ai-assist-report-language').validRankingCategory(category))) ||
-     (!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(from) || !valid(to) || Date.parse(to)<Date.parse(from) ||
-     Date.parse(to)-Date.parse(from)>367*86400000 || typeof check!=='string' || !/^[a-f0-9]{64}$/.test(check))
+     (!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(to) ||
+     (!history && (!valid(from) || Date.parse(to)<Date.parse(from) || Date.parse(to)-Date.parse(from)>367*86400000)) ||
+     typeof check!=='string' || !/^[a-f0-9]{64}$/.test(check))
     return res.status(400).json({type:'error',message:'Run the report again.'});
-  const range={start_date:new Date(from),end_date:new Date(to)};
+  const range={start_date:history?null:new Date(from),end_date:new Date(to)};
   if(req.user.access?.sales?.session_filter===true){
     const session=await require('./ai-assist-recorded-sales').receiptSessionDates(req,await require('../models/base.model').getDb());
-    if(!session || !(range.start_date>=session.$gte && range.end_date<=session.$lte))return denied();
+    if(history || !session || !(range.start_date>=session.$gte && range.end_date<=session.$lte))return denied();
   }
   const model=await dashboard.ensureContext(req);
   let result;

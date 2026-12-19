@@ -856,7 +856,9 @@ class AskPosnicController {
       const priorAnswer = contextNeeded
         ? priorReport || await platform.previousAnswer(req, req.body?.conversation_id)
         : null;
-      const followup = contextNeeded ? conversation.resolve(question, priorAnswer) : {};
+      const followup = req.assistAccess.cloud && require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
+        ? {intent:'no_sale_items',period:'all_time'}
+        : contextNeeded ? conversation.resolve(question, priorAnswer) : {};
       const movement = stockMovements.query(question) || (followup.intent === 'stock_movements' && {item:priorAnswer.stock_item,itemId:priorAnswer.stock_item_id,direction:priorAnswer.stock_direction});
       const funnel=quoteFunnel.matches(question) || followup.intent===quoteFunnel.intent;
       const snapshot=outletReports.match(question);
@@ -2277,7 +2279,10 @@ class AskPosnicController {
       const employeeReport = employeeReportIntents.includes(intent);
       const lifetime = employeeReport && (period === 'all_time' || assistant.allTime.test(question));
       if (lifetime) period = 'all_time';
-      let range = lifetime ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
+      const stockHistory=intent==='no_sale_items' && followup.period==='all_time';
+      if(stockHistory && req.user.access?.sales?.session_filter===true)
+        return res.status(403).json({type:'error',message:'All recorded stock history requires access beyond the current session.'});
+      let range = lifetime || stockHistory ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
       if (employeeReport && followup.teamSelection) {
         const {branch,from,to}=followup.teamSelection;
         if (branch!==String(req.tenantContext.branchId) || (!followup.teamSelection.newPeriod &&
@@ -2384,7 +2389,7 @@ class AskPosnicController {
           ...(modelTool ? { interpreted_by:'model' } : {}),
           ...(sessionWindow ? {answer:'Current session only · '+sessionWindow+'\n\n'+answer.answer} : {}),
           scope:{branch_id:String(model.branchId),outlet:req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
-            from:new Date(filtered.start_date).toISOString(),to:new Date(filtered.end_date).toISOString(),timezone:model.timeZone}};
+            from:stockHistory?null:new Date(filtered.start_date).toISOString(),to:new Date(filtered.end_date).toISOString(),timezone:model.timeZone}};
         await platform.saveMessage(req,conversationId,'assistant',data);
         await platform.audit(req,'question',{intent,period,report:data.source});
         return res.json({type:'success',data});

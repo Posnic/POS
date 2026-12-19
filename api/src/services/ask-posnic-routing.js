@@ -979,7 +979,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return {
       ...chooseWindow(question,{pending_calendar:'unsold'}),
       answer:'Which period should I check for in-stock products with no sales?',
-      suggestions:['today','this week','this month','this year'],
+      suggestions:['Show unsold stock for all time','today','this week','this month','this year'],
     };
   }
   // Reuse the payment report's subtotal logic only for standalone, scoped
@@ -1025,7 +1025,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       if (/\b(?:aaj tak|until today|to date)\b/i.test(question)) return {
         ...chooseWindow(question,{pending_calendar:'unsold'}),
         answer:'How far back should I check for in-stock products with no sales? Choose a period ending today.',
-        suggestions:['today','this week','this month','this year'],
+        suggestions:['Show unsold stock for all time','today','this week','this month','this year'],
       };
       const period=reportWindow(question,null);
       if (period) return {tool:{intent:reportCapabilities.unsold.intent,period}};

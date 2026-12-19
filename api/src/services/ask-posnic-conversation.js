@@ -357,6 +357,8 @@ function resolve(question, previous) {
     }
   }
   if (allTimeOnly.test(question.trim())) {
+    if (previous?.intent==='no_sale_items' || (previous?.intent==='clarification' && previous.pending_calendar==='unsold'))
+      return {intent:'no_sale_items',period:'all_time'};
     if (employeeReportIntents.includes(previous?.intent))
       return {intent:previous.intent, period:'all_time'};
     if (previous?.intent === 'recent_sales' && previous.scope?.invoice_selector) return {intent:'recent_sales'};

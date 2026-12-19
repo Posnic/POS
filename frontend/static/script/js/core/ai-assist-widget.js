@@ -2077,6 +2077,7 @@ $(function () {
         const staffSales=['shift_performance','staff_commission'].includes(intent);
         const heading=$('<h3>').text(view.title).appendTo(card);
         let periodLabel=scope?.asOf ? reportPeriod({...scope,from:scope.asOf,to:scope.asOf}) : reportPeriod(scope);
+        if(intent==='no_sale_items' && scope?.from===null)periodLabel='All available history';
         if(staffSales && periodLabel)heading.text(view.title.split(' · ')[0]);
         if(intent==='business_health' && view.layout==='visitHistory'){
             periodLabel='Snapshot at report time';
@@ -10363,12 +10364,13 @@ $(function () {
                     });
                 }
             }else if(r.period_selection===true && r.intent==='clarification'){
+                const historyChoice='Show unsold stock for all time';
                 const valid=Array.isArray(r.suggestions) && r.suggestions.length<=8 &&
-                    r.suggestions.every(text=>typeof text==='string' && /^(?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text));
+                    r.suggestions.every(text=>typeof text==='string' && (text===historyChoice || /^(?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)));
                 if(valid){
                     const controls=$('<div class="assist-record-actions assist-period-selection" role="group" aria-label="Report period" data-t-aria-label="lang_report_period">').appendTo(feed);
                     for(const text of new Set(r.suggestions)){
-                        $('<button type="button" class="assist-inline-action">').text(text[0].toUpperCase()+text.slice(1)).appendTo(controls)
+                        $('<button type="button" class="assist-inline-action">').text(text===historyChoice?'All time':text[0].toUpperCase()+text.slice(1)).appendTo(controls)
                             .on('click',()=>{
                                 if(!controls[0].isConnected || revision!==turn || conversation!==r.conversation_id ||
                                     sending || editing || capture || queue.length || pendingCash?.awaitingResolution())return;
