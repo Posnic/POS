@@ -88,7 +88,10 @@ function activityPeriod(question, proposed) {
   for(const [,day,qualifier,unit] of text.matchAll(/\b(?:(today|yesterday)|(this|last|previous|current)\s+(week|month|year))\b/g))
     units.add(day || (/last|previous/.test(qualifier)?'last_':'')+unit);
   // "Between cashiers" is a grouping, not a temporal boundary.
-  const dates=text.replace(/\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,'');
+  // Calendar aliases already contributed their unit above. A complete
+  // start-of-day phrase is not an arbitrary "since" cutoff. Keep all
+  // other qualifiers, including another day or explicit clock time.
+  const dates=text.replace(/\bdepuis\s+le\s+début\s+de\s+la\s+journée(?=\s*[.!?]*\s*$)/u,'').replace(/\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,'');
   if (ambiguousDay.test(text) && !completedYesterday(text) && !/बीता कल/u.test(text)) return;
   if (/\b(?:desde|hasta|depuis|seit|bis|avant-hier|anteayer|vorgestern|anteontem|demain|morgen|kal se|kal tak)\b|mañana|amanhã|कल तक|परसों/u.test(dates)) return;
   if (units.size>1 || /\b(?:between|since|until|tomorrow|next|past|from \d|\d+ (?:days?|weeks?|months?|years?))\b|(?:\d{1,4}[/.-]){2}\d{1,4}|நாளை|कल से|से आज तक/u.test(dates)) return;

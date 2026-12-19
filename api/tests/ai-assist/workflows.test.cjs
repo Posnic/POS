@@ -8697,7 +8697,16 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
 test('whole basket language binds every item and rejects qualifiers before review',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['Refund everything on the last sale in full except the pen',
+    'Do not refund everything on the last sale in full','கடைசி பில்லுக்கு முழுசா ரீஃபண்ட் தர தயார் பண்ணு நாளை',
+    'Process a full refund for every item appearing on the last receipt except milk'])
+    assert.equal(operation(q),undefined,q);
   for (const text of [
+    'Refund all items from the most recent sale in full',
+    'Issue a full refund for every product appearing on the latest invoice',
+    'கடைசி பில்லுக்கு முழுசா ரீஃபண்ட் தர தயார் பண்ணு',
+    'Effectue le remboursement intégral de tous les articles figurant sur le dernier reçu de vente.',
     'Prepare el reembolso íntegro de todos los productos de la última transacción registrada',
     'Pichle sale ke sab saamaan ka full refund kar do',
     'पिछली बिक्री के पूरे बिल के लिए रिफंड तैयार करें',
@@ -28741,6 +28750,7 @@ test('purchase refund clarification remembers the party only on the next turn an
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
   const cases=[
     ['Efetue a devolução integral de todos os itens adquiridos na mais recente compra',['Venda ao cliente','Compra do fornecedor']],
+    ['Realiza la devolución total de todos los productos del comprobante de compra más reciente.', ['Venta al cliente','Compra al proveedor']],
     ['Prepare el reembolso completo de todos los artículos incluidos en el último comprobante de compra',['Venta al cliente','Compra al proveedor']],
     ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
     ['Préparez le remboursement intégral de tous les produits du dernier achat',['Vente client','Achat fournisseur']],
@@ -49384,10 +49394,25 @@ test('report measures distinguish units, money, costs and tender scope',async()=
 test('combined sales across tenders remain distinct from a payment breakdown',async()=>{
   const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
   assert.equal(activityPeriod('Kal ka turnover kitna raha?',null),'yesterday');
+  assert.equal(activityPeriod('Ventes depuis le début de la journée ?',null),'today');
+  for (const q of ['Ventes depuis ce matin','Ventes hier depuis le début de la journée','Ventes depuis le début de la journée de lundi'])
+    assert.equal(activityPeriod(q,null),undefined,q);
+  const language=require('../../src/services/ai-assist-report-language');
+  assert.equal(language.inventoryIntent("Which items we have in stock didn't move at all today?"),'no_sale_items');
+  assert.equal(language.inventoryIntent("Which items didn't move much today?"),undefined);
+  assert.equal(language.inventoryIntent("आज अब तक ऐसी कौन सी चीजें हैं जो स्टॉक में हैं लेकिन एक भी नहीं बिकी?"),'no_sale_items');
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['கடைசியா பதிவு செஞ்ச பில்லை காண்பி','Pull up the very last receipt that was rung through.'])
+    assert.equal(operation(q),'view',q);
+  for(const q of ['Pull up the very last receipt for Hari','கடைசி பில்லை காண்பி நேற்று'])
+    assert.equal(operation(q),undefined,q);
+  assert.equal(intentFrom('How much profit did we make today from sales before covering the regular expenses?'),'gross_profit');
+  assert.equal(intentFrom('How much profit did we make after covering regular expenses today?'),'profit');
   assert.equal(activityPeriod('कल की बिक्री कितनी रही?',null),'yesterday');
   assert.equal(activityPeriod('Kal kitna rahega?',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री?',null),undefined);
   for (const q of ['What were our total sales yesterday across all payment methods?',
+    'कल पूरे दिन में सभी पेमेंट तरीकों से हुई कुल बिक्री कितनी रही?',
     'How much we ring up yesterday total, every payment method?',
     'Quel était le total des ventes hier, tous moyens de paiement confondus ?',
     'C’était combien le montant total des ventes hier, encaissé par tous les moyens ?',
@@ -49412,6 +49437,8 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
     'Give me the payment mix','Show the total sales today across all payment methods except cash'])
     assert.notEqual(intentFrom(q),'recorded_total',q);
   for(const q of ['Show our overall revenue for today including all tenders',
+    'What is the overall sales total for today, combining every payment method?',
+    'आज पूरे दिन में सभी पेमेंट तरीकों से हुई कुल बिक्री कितनी है?',
     'What is the total sales amount today across all payment methods?']) {
     const result=await ask(q);
     assert.equal(result.intent,'recorded_total',q+' '+result.answer);
