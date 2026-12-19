@@ -26,8 +26,8 @@ function register(target, operations) {
 register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoice)/, {
   view: /(?:please )?(?:show(?: me)?|display|open|get) @,? (?:whether )?(?:printed or not|regardless of print status)(?:,? with (?:all )?(?:the )?(?:details|items))?/,
 });
-register(/(?:the )?(?:last|latest|previous|most recent|newest) (?:sales? receipt|receipt|bill|invoice|transaction|checkout|sale|ticket)(?: (?:that )?we (?:did|made|recorded|rang up|rang through|processed))?/, {
-  view: /(?:please )?(?:(?:show(?: me)?|display|get) (?:the )?(?:information|details) (?:from|of|for|on) @|(?:show(?: me)?|open|pull up|bring up|display|get) @(?: that (?:was rung (?:up|through)|went through))?,? (?:with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen)?)|i (?:want|need) to see it))/,
+register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:sales? receipt|receipt|bill|invoice|transaction|checkout|sale|ticket)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|processed)|(?:just )?(?:came through|went through|was rung (?:up|through))))?/, {
+  view: /(?:please )?(?:(?:show(?: me)?|display|get) (?:the )?(?:information|details) (?:from|of|for|on) @|(?:show(?: me)?|open|pull up|bring up|display|get) @,? (?:(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen)?)|i (?:want|need) to see it))/,
   refund: /(?:please )?(?:(?:i|we) (?:need|want) to )?(?:give|do|prepare|issue|start|initiate|process) (?:a )?(?:full|complete) (?:refund|return|reimbursement) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products)) (?:(?:listed|bought|purchased) )?(?:on|from) )?@/,
 });
 register(/(?:पिछली|आखिरी|सबसे हाल की) बिक्री/, {
@@ -43,7 +43,7 @@ register(/(?:(?:सबसे )?हाल (?:के|की)|(?:सबसे )?न
 });
 register(/(?:sabse )?(?:latest|last|recent|pichle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
-  refund: /(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo/,
+  refund: /(?:@ ke (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
 });
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க) )?(?:அனைத்து(?:ப்)?|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
 const tamilRepayment = /(?:முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்))/;
@@ -60,7 +60,7 @@ register(/(?:கடைசியா (?:பதிவான|பதிவு (?:ச�
 });
 register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el (?:recibo|comprobante|ticket) de venta más reciente)/, {
   view: /(?:muéstrame|muestra|abre|ver|preséntame) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?detalles|toda la información(?: detallada)?))?/,
-  editor: /(?:por favor,? )?(?:abre|abrir) @ para (?:corregir|arreglar|rectificar) (?:un|el) error/,
+  editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:abre|abra|abrir) @ (?:para|con el fin de) (?:subsanar|corregir|arreglar|rectificar) (?:un|el) error/,
 });
 register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
   refund: /(?:prepara|prepare|procesa|procese) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de todos los (?:artículos|productos) (?:del|en el) @/,
@@ -80,18 +80,18 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
 const germanRefund = /(?:erstelle|veranlasse|stell|stelle|(?:erstellen|veranlassen|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanBasket = /für (?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
 register(germanReceipt, {
-  editor: /(?:mach(?:e)? den @ zum (?:ändern|bearbeiten) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir |bitte )?den @,? (?:um (?:einen|den) fehler zu (?:korrigieren|berichtigen)|damit ich (?:einen|den) fehler (?:korrigieren|berichtigen) kann))/,
+  editor: /(?:mach(?:e)? den @ zum (?:ändern|bearbeiten) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir )?(?:bitte )?den @,? (?:ich muss (?:einen|den) fehler (?:korrigieren|berichtigen)|um (?:einen|den) fehler zu (?:korrigieren|berichtigen)|damit ich (?:einen|den) fehler (?:korrigieren|berichtigen) kann))/,
   refund: phrase`${germanRefund} ${germanBasket} (?:des @s|(?:auf|aus|von) dem @|vom @)(?: sicher| bereit)?`,
 });
 const portugueseRefund = /(?:faz|faça|prepara|prepare|processe|efetue) (?:(?:o |um )?(?:estorno|reembolso) (?:completo|integral|total)|(?:a |uma )?devolução (?:completa|integral|total))/;
-const portugueseBasket = /de todos os (?:itens|produtos)(?: (?:constantes|listados|registrados))?/;
+const portugueseBasket = /de todos os (?:itens|produtos)(?: (?:constantes|listados|registrados|presentes))?/;
 register(/(?:última venda(?: registrada| efetuada)?|venda mais recente)/, {
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} da|de tudo (?:o )?que foi (?:comprado|registrado) na) @`,
 });
 register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
   editor: /(?:abre|abra) o @ (?:para|pra) (?:eu )?corrigir (?:um|o) erro/,
-  refund: phrase`${portugueseRefund} (?:${portugueseBasket} do|de tudo no) @`,
+  refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo no) @`,
 });
 
 function operation(question) {
