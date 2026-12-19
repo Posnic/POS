@@ -2676,6 +2676,7 @@
   "lang_module_kiosk_machine_desc": "Een zelfbedieningszuil in uw winkel. Deze toont dezelfde winkelpagina en drukt af op zijn eigen keukenprinter.",
   "lang_module_marketing": "Marketing",
   "lang_module_messaging": "Berichten",
+  "lang_messaging_feature_off": "Berichten is uitgeschakeld voor deze vestiging. Schakel Berichten in bij Functies en sla de wijziging op. Ga daarna terug naar Berichten om uw telefoon te koppelen.",
   "lang_module_mobile_pos": "Mobile POS",
   "lang_module_online_ordering": "Online bestellen",
   "lang_module_online_ordering_desc": "Een QR-code op tafel of een link die klanten op hun telefoon openen. Uw menu, uw prijzen, uw keuken.",
