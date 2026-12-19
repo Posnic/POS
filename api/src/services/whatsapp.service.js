@@ -242,7 +242,21 @@ class WhatsAppService extends EventEmitter {
       } catch (_) {
         /* Invalid identifiers never create sessions. */
       }
-      return { status: false, message: String(error?.message || error), connected: false };
+      const message = String(error?.message || error);
+      if (
+        /failed to launch the browser|error while loading shared libraries|does not point to an installed browser/i.test(
+          message
+        )
+      ) {
+        return {
+          status: false,
+          message: process.versions.electron
+            ? 'WhatsApp could not start the browser. Check your Chrome or Edge installation and try again.'
+            : 'WhatsApp could not start the browser on the server. Please contact support.',
+          connected: false,
+        };
+      }
+      return { status: false, message, connected: false };
     }
   }
 

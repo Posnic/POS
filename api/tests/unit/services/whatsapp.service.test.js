@@ -321,6 +321,17 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       expect(r).toEqual({ status: false, message: 'Init error', connected: false });
     });
 
+    test('keeps browser launch diagnostics out of shop responses', async () => {
+      mockClient.initialize.mockRejectedValueOnce(
+        new Error(
+          'Failed to launch the browser process: /home/ubuntu/chrome: error while loading shared libraries: libatk-1.0.so.0'
+        )
+      );
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result.message).toMatch(/browser on the server/);
+      expect(result.message).not.toMatch(/ubuntu|libatk/);
+    });
+
     test('registers qr event handler', async () => {
       await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(getCapturedHandler('qr')).toBeInstanceOf(Function);
