@@ -11370,6 +11370,7 @@ test('registered commerce views compose sales, categories and tenders in request
     const groups=[
       ['slow','slow moving items','slow_items'],['unsold','unsold stock','no_sale_items'],
       ['categories','sales by category','category_performance'],['segments','customer segments','customer_segments'],
+      ['averageCustomerSpend','average spend per customer','customer_average'],
       ['busiestHours','peak checkout hours','busy_hours'],['weekdaySales','weekday revenue','weekday_sales'],
       ['hourly','hourly sales','hourly_sales'],['dailyTrend','daily sales','daily_sales'],
       ['salesByTender','payment breakdown','payment_mix']];
@@ -11389,7 +11390,7 @@ test('registered commerce views compose sales, categories and tenders in request
       assert.equal(planner.length,originalCalls,question);
       matrix.push({question,result});
     }
-    assert.equal(matrix.length,36);
+    assert.equal(matrix.length,45);
     const stockAfter=await inventory();
     assert.deepEqual(stockBefore,stockAfter);
     if(process.env.COMBINE_MATRIX)fs.writeFileSync(process.env.COMBINE_MATRIX,JSON.stringify({groups,matrix,stockBefore,stockAfter},null,2));
@@ -49057,4 +49058,74 @@ test('stock quantity and sales activity remain separate across Tamil and Hinglis
   assert.equal(chosen.intent,'no_sale_items',chosen.answer);
   assert.equal(chosen.period,'month');
   assert.equal(model.mock.callCount(),0);
+});
+
+test('distinct customer spending separates receipt value, guest sales and calendar windows',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
+    toolUse:{name:'report',input:{report:'dailySalesAverage',period:'today'}}
+  })}}));
+  const sales=db.collection('sales');
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const a=new ObjectId(),b=new ObjectId();
+  const row=(customer_id,total,extra={})=>({...scope,customer_id,customer_name:'Shared display name',
+    sale_process:'Add',payment_status:'Paid',date:day.toDate(),items_total:total,sales_total:total,...extra});
+  await sales.insertMany([row(a,50),row(String(a),20),row(b,31.01),row(a,500,{customer_name:'Walk-in Customer'}),
+    row(null,100),row(a,800,{branch_id:otherBranch}),row(b,700,{license:new ObjectId()}),
+    row(b,900,{training:true}),row(a,45,{date:day.clone().subtract(1,'day').toDate()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot(),events=[];
+  const {averageIntent}=require('../../src/services/ai-assist-report-language');
+  for (const qualified of ['Average spend per customer by cashier today',
+    'Average spend per customer today and yesterday','Gasto médio por cliente em Lisboa',
+    'Average revenue per customer for Ana','Average spend per customer with cash today'])
+    assert.ok(!averageIntent(qualified),qualified);
+  let conversation_id;
+  for(const [question,intent,expected] of [
+    ['Qual foi a média do valor por cliente hoje?','customer_average','INR 50.51'],
+    ['E ontem?','customer_average','INR 45.00'],
+    ['Average spend per distinct customer today','customer_average','INR 50.51'],
+    ['¿Cuál es el promedio del valor de cada cuenta de cliente hoy?','receipt_average','INR 140.20'],
+  ]){
+    const r=await post('ask',{question,conversation_id});
+    conversation_id=r.conversation_id;
+    assert.equal(r.intent,intent,r.answer);
+    assert.ok(r.answer.includes(expected),r.answer);
+    if(expected==='INR 50.51'){
+      assert.deepEqual(r.presentation.rows,[[2,3,'INR 101.01']]);
+      assert.match(r.answer,/Excluded 2 unidentified bills/);
+    }
+    events.push({question,intent,answer:r.answer,period:r.period,presentation:r.presentation});
+  }
+  assert.deepEqual(await snapshot(),before);
+  const combined=await ask('How much did we sell yesterday across all payment types?');
+  assert.equal(combined.intent,'recorded_total',combined.answer);
+  assert.equal(combined.period,'yesterday');
+  assert.match(combined.answer,/INR 45[.]00/);
+  const average=await ask('Average spend per customer today');
+  const detail=async()=> (await call(assistant+'history/'+average.conversation_id)).messages.at(-1).payload;
+  assert.equal((await detail()).intent,'customer_average');
+  const users=db.collection('users');
+  const user=await users.findOne({_id:owner});
+  const previous=user.access?.sales?.session_filter;
+  await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  try {
+    assert.equal((await detail()).intent,'restricted');
+    await post('ask',{question:'Average spend per customer today'},{status:403});
+  } finally {
+    await users.updateOne({_id:owner},previous===undefined
+      ? {$unset:{'access.sales.session_filter':''}} : {$set:{'access.sales.session_filter':previous}});
+  }
+  await sales.updateOne({customer_id:b,sales_total:31.01},{$set:{currencyCode:'USD'}});
+  const mixed=await ask('Average spend per customer today');
+  assert.deepEqual(mixed.metrics,[]);
+  assert.match(mixed.answer,/different currencies/);
+  await sales.updateMany(scope,{$set:{customer_id:null}});
+  const empty=await ask('Average sales per customer today');
+  assert.deepEqual(empty.metrics,[]);
+  assert.match(empty.answer,/No sales linked/);
+  assert.equal(model.mock.callCount(),0);
+  if(process.env.CUSTOMER_AVG_PROOF)fs.writeFileSync(process.env.CUSTOMER_AVG_PROOF,JSON.stringify({
+    before,events,mixed:mixed.answer,empty:empty.answer
+  },null,2));
 });

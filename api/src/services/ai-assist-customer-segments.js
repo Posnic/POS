@@ -272,4 +272,50 @@ function answer(data, period) {
   };
 }
 
-module.exports = { matches, read, answer, buyer };
+// The denominator counts buyers across the whole range, including repeat
+// purchases. Never average segment means or count guests as a single buyer.
+function average(data, period) {
+  const identified = data.rows.filter(row => row.segment !== 'unidentified');
+  const customers = identified.reduce((count, row) => count + row.customers, 0);
+  const bills = identified.reduce((count, row) => count + row.transactions, 0);
+  const guests = data.rows.find(row => row.segment === 'unidentified')?.transactions || 0;
+  const result = {
+    source: 'Sales per identified customer', metrics: [], link: '#/sales',
+    presentation: {
+      version:1, title:'Customer spending',
+      columns:['Identified customers','Bills','Average spend'],
+      rows:[[customers,bills,'Unavailable']],
+      stats:[['Unidentified bills excluded',guests]],
+    },
+  };
+  const excluded = guests ? ' Excluded ' + guests + ' unidentified ' + (guests === 1 ? 'bill.' : 'bills.') : '';
+  if (!customers) return {...result,
+    answer: 'No sales linked to identified customers for ' + period + '.' + excluded,
+  };
+  const amounts = identified.flatMap(row => data.amounts[row.segment]);
+  const {code, digits} = amounts[0];
+  if (amounts.some(a => a.code !== code || a.digits !== digits || a.value === null))
+    return {...result,answer:'I can’t calculate average customer spend for ' + period +
+      ' because the recorded amounts are incomplete or use different currencies or precision.'};
+  const unit = {currency:code,currencyDigits:digits};
+  const total = amounts.reduce((sum, a) => sum + BigInt(toMinor(a.value,unit)), 0n);
+  const count = BigInt(customers);
+  const absolute = total < 0n ? -total : total;
+  const rounded = (absolute + count / 2n) / count;
+  const money = minor => code + ' ' + fromMinor(Number(minor),unit).toFixed(digits);
+  const value = money(total < 0n ? -rounded : rounded);
+  return {
+    ...result,
+    answer: 'Average spend per identified customer for ' + period + ' was ' + value + '.' + excluded,
+    metrics: [{label:'Average per customer',value}],
+    presentation: {
+      version:1, title:'Customer spending',
+      columns:['Identified customers','Bills','Recorded sales'],
+      rows:[[customers,bills,money(total)]],
+      stats:[['Average per customer',value],['Unidentified bills excluded',guests]],
+      note:'Each customer counts once, even with multiple purchases.',
+    },
+  };
+}
+
+module.exports = { matches, read, answer, buyer, average };

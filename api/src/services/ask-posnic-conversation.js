@@ -32,6 +32,7 @@ const REPORTS = new Set([
   'profit_opportunities',
   'product_loss',
   'product_margin',
+  'customer_average',
   'customer_segments',
   'promotion_performance',
   'outlet_comparison',
@@ -237,10 +238,10 @@ function resolve(question, previous) {
     return {intent: /profit/i.test(measure[1]) ? 'profit' : 'recorded_total', period:previous.period};
   if (require('./ai-assist-largest-bill').calendarOnly.test(question.trim()) &&
       ['tax_payable','business_performance','daily_discounts','daily_refunds','daily_sales','hourly_sales','busy_hours',
-       'weekday_sales','slow_items','no_sale_items','customer_segments','category_performance',...employeeReportIntents].includes(previous?.intent))
+       'weekday_sales','slow_items','no_sale_items','customer_segments','customer_average','category_performance',...employeeReportIntents].includes(previous?.intent))
     return {intent:previous.intent};
   if (rollingPeriodOnly.test(question.trim()) &&
-      ['business_performance','inventory_health','daily_sales','daily_discounts','daily_refunds','hourly_sales','busy_hours','weekday_sales','slow_items','no_sale_items','customer_segments','category_performance',...employeeReportIntents].includes(previous?.intent))
+      ['business_performance','inventory_health','daily_sales','daily_discounts','daily_refunds','hourly_sales','busy_hours','weekday_sales','slow_items','no_sale_items','customer_segments','customer_average','category_performance',...employeeReportIntents].includes(previous?.intent))
     return { intent: previous.intent };
   if (previous?.intent === 'cancelled_invoices' && (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim()))) {
     const period = assistant.periodFrom(question);

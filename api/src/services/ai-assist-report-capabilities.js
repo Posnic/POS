@@ -163,6 +163,8 @@ const reportCapabilities = {
     description: 'Total recorded sales for one named customer',
   },
   unspecifiedSalesAverages: { intent: 'sales_averages', description: 'For an unspecified sales average, return both revenue per bill and revenue per calendar day.' },
+  averageCustomerSpend: {combine:/^average (?:spend|sales|revenue) per customer$/, intent:'customer_average',
+    description:'Recorded sales per distinct identified buyer. Count repeat customers once and exclude guest sales. No named buyer or other filters.'},
   averageTransactionValue: {calendarActivity:true,  intent: 'receipt_average', description: 'Revenue divided by the number of transactions. Use for mean receipt, ticket, order or basket value, or spend per checkout.' },
   latest: {additionalPermission:'invoiceReportAllowed',calendarActivity:true,
     intent: 'recent_sales',

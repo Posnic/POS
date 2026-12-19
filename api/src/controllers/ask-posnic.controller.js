@@ -2187,7 +2187,7 @@ class AskPosnicController {
       }
       if (intent === 'comparison' && period === 'today') range.end_date = new Date();
       if (['tax_payable','business_performance', 'daily_discounts', 'daily_refunds', 'daily_sales', 'hourly_sales', 'busy_hours', 'weekday_sales', 'commerce_review', 'top_items', 'slow_items', 'no_sale_items',
-        'customer_segments', 'category_performance', 'product_profit', 'product_loss', 'product_margin', opportunities.intent, ...earnings.intents, ...employeeReportIntents].includes(intent) && require('../services/ai-assist-largest-bill').hasExplicitWindow(question)) {
+        'customer_segments', 'customer_average', 'category_performance', 'product_profit', 'product_loss', 'product_margin', opportunities.intent, ...earnings.intents, ...employeeReportIntents].includes(intent) && require('../services/ai-assist-largest-bill').hasExplicitWindow(question)) {
         const outlet = question.includes('/') ? await (await model.getCollection('branches')).findOne(
           {_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{client_dateformat:1}}
         ) : null;
@@ -2376,7 +2376,7 @@ class AskPosnicController {
       }
       if (
         ['business_performance', 'inventory_health', 'commerce_review','payment_mix'].includes(intent) ||
-        ['category_performance', 'customer_segments', opportunities.intent].includes(
+        ['category_performance', 'customer_segments', 'customer_average', opportunities.intent].includes(
           intent
         )
       ) {

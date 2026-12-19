@@ -303,8 +303,11 @@ function receiptCountRequest(question) {
 function intentFrom(question) {
   const inventory=reportLanguage.inventoryIntent(question);
   if (inventory) return inventory;
-  if (reportLanguage.receiptAverage(question)) return 'receipt_average';
+  const average=reportLanguage.averageIntent(question);
+  if (average) return average;
   if (receiptCountRequest(question)) return 'recorded_total';
+  if (/^how much did we (?:sell|take in|ring up) (?:today|yesterday|(?:this|last) (?:week|month|year)) (?:across|including|with) all (?:payment (?:methods|types)|tenders)[?.!]*$/i.test(question.trim()))
+    return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';
   if(require('./ai-assist-refund-trend').matches(question))return 'daily_refunds';
   if(require('./ai-assist-profit-opportunities').matches(question))return 'profit_opportunities';

@@ -18,7 +18,7 @@ const areas = {
   Business: ['business','performance','analytics'],
 };
 const reports = {
-  Sales: 'quoteFunnel fewestOutletBills weakestOutlet cancelledInvoices performance total unspecifiedSalesAverages averageTransactionValue latest averageRevenuePerCalendarDay items peak bill slow unsold categories segments promotions busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyDiscounts dailyRefunds dailyTrend salesByTender teamSales',
+  Sales: 'quoteFunnel fewestOutletBills weakestOutlet cancelledInvoices performance total unspecifiedSalesAverages averageTransactionValue averageCustomerSpend latest averageRevenuePerCalendarDay items peak bill slow unsold categories segments promotions busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyDiscounts dailyRefunds dailyTrend salesByTender teamSales',
   Inventory: 'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock depletedStock stockValuation adjustmentOutliers stockHealth stockAgeing countVariance',
   Products: 'duplicateProducts catalogNameReview incompleteCatalog missingProductImages missingSellingPrices marginReview belowPurchaseCost missingPurchaseCosts productMargin productLoss productProfit items slow unsold categories',
   Purchasing: 'purchaseBudget payableAgeing supplierBalances supplierTerms alternativeSuppliers supplierPrices cheapestSupplier purchaseIncreases supplierPerformance lateSuppliers orderMatch orderExceptions outstandingOrders inboundDeliveries',

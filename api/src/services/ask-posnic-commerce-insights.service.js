@@ -81,7 +81,7 @@ async function read(model, range, intent, fullRanking = false) {
     ];
   } else if (intent === 'category_performance') {
     return require('./ai-assist-category-revenue').read(model,sales,match);
-  } else if (intent === 'customer_segments') {
+  } else if (intent === 'customer_segments' || intent === 'customer_average') {
     return segments.read(model,sales,match);
   } else throw new Error('Unsupported commerce insight.');
   const result = await stockQuery(sales, pipeline);
@@ -131,6 +131,7 @@ function answer(data, intent, period, question='') {
       link: '#/itemReport',
     };
   if (intent === 'category_performance') return require('./ai-assist-category-revenue').answer(data,selected,/\b(?:pareto|concentration)\b/i.test(question));
+  if (intent === 'customer_average') return segments.average(data,selected);
   return segments.answer(data,selected);
 
 }
