@@ -91,6 +91,14 @@ async function test(shop, origin) {
         assert.equal(sales.length, 1);
         const [sale] = sales;
         assert.equal(String(sale.customer_id), shop.customers[0].id);
+        assert.equal(sale.items[0].item_name, 'Croissant');
+        const movement = await shop.db.collection('stocklogs').findOne();
+        assert.equal(movement.item_name, sale.items[0].item_name);
+        assert.equal(String(movement.view_item_id), shop.catalog[0].id);
+        assert.equal(Number(movement.opening_balance), 100);
+        assert.equal(Number(movement.closing_balance), 98);
+        assert.equal(Number(movement.item_quantity), 2);
+        assert.equal(movement.action, 'subtract');
         assert.equal(sale.payment_status, 'Paid');
         assert.equal(Number(sale.sales_total), 72);
         assert.deepEqual(sale.multi_payment, {Cash:72});

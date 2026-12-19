@@ -100,7 +100,7 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
             return;
         }
         const draft = {
-            items: Array.from(cart, ([p, quantity]) => ({ item_id: p.id, item_quantity: quantity })),
+            items: Array.from(cart, ([p, quantity]) => ({ item_id: p.id, item_name: p.name, item_quantity: quantity })),
             customer_id: customer.value,
             extra_discount: Number(raw),
             extra_discount_type: percentage ? 'percent' : 'amount'
