@@ -445,6 +445,11 @@ function intentFrom(question) {
     /\b(?:sales?|revenue|takings)\b/.test(text)
   )
     return 'peak_sales_hour';
+  // A product ranking measures units. A maximum bill measures money.
+  if (/\b(?:products?|items?|skus?)\b/.test(text) &&
+      /\b(?:highest|greatest|largest|maximum|biggest) (?:number of (?:sales|units|pieces)|sales (?:volume|quantity)|quantity sold|unit sales)\b/.test(text) &&
+      !/\b(?:amount|value|price|profit|revenue|turnover|bills?|transactions?|receipts?|by|for|branch|outlet|category|employee|cashier|excluding|except|only|purchase|returns?)\b/.test(text))
+    return 'top_items';
   if (
     /\b(largest|biggest|max(?:imum)?|highest)\b/.test(text) &&
     /\b(sales?|bills?|receipts?|transactions?|checkouts?)\b/.test(text)

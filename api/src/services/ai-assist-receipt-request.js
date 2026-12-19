@@ -54,7 +54,16 @@ function parse(question) {
   if (/\bpurchase\b/i.test(text)) return;
   // Cash back alone can be a reward or a withdrawal. Only a complete
   // merchandise scope and an unambiguous receipt can open a basket preview.
-  const basket=/^(?:(?:i want|i need|give me|give the customer|get me|get the customer|sort me out|prepare|issue|process|start) )?(?:(?:a |my |their |the )?(?:full |complete )?(?:money back|refund|reimbursement)|(?:a )?(?:full|complete) cash[ -]back) for (?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff)) (?:from|on|in|against) (.+)$/i.exec(text);
+  // Correct a terminal receipt noun only. Never rewrite a receipt number.
+  const basketText=text.replace(/\b(last|latest|previous|recent) reciept$/i,'$1 receipt')
+    .replace(/^(?:hook me up with|get me) /i,'give me ')
+    .replace(/\b(items?|products?|goods|everything) (?:bought|purchased) (?:on|in|from) /i,'$1 on ');
+  const single=/^(?:(?:prepare|issue|process|start|give me) )?(?:a )?(?:complete|full) (?:refund|reimbursement) (?:for|on|of) (.+)$/i.exec(basketText);
+  if (single && (basketText!==text || /\bcomplete\b/i.test(text))) {
+    const ref=subject(single[1]);
+    if (ref) return {field:'return',...ref,selectAll:true};
+  }
+  const basket=/^(?:(?:i want|i need|give me|give the customer|get me|get the customer|sort me out|prepare|issue|process|start) )?(?:(?:a |my |their |the )?(?:full |complete )?(?:money back|refund|reimbursement)|(?:a )?(?:full|complete) cash[ -]back) for (?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff)) (?:from|on|in|against) (.+)$/i.exec(basketText);
   if (basket) {
     const ref=subject(basket[1].replace(/^that (?=(?:last|latest|previous|most recent) )/i,'the '));
     if (ref) return {field:'return',...ref,selectAll:true};

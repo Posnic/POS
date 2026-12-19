@@ -8495,6 +8495,7 @@ test('whole merchandise money-back requests preview only eligible units and pres
   await sales.insertMany(rows);
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
   const {reference}=require('../../src/services/ai-assist-receipts');
+  assert.equal(reference('Issue a complete reimbursement for invoice #RECIEPT-702').number,'RECIEPT-702');
   for(const question of ['I want cash back on my last bill','Earn cashback for all items on the latest receipt',
     'No money back for all items on the last sale','Give me full cash back for everything except tea on the last bill',
     'Issue full cash back for all items from the last bill except milk','How much cashback for everything on the latest receipt?',
@@ -8504,6 +8505,9 @@ test('whole merchandise money-back requests preview only eligible units and pres
   const records=[];
   for(const [question,index] of [
     ['Give me full cash back for all items on my latest receipt',0],
+    ['Process a full refund on my last reciept',0],
+    ['Issue a complete reimbursement for all products bought on the most recent transaction',1],
+    ['Get me a complete refund for every item purchased on my last invoice',0],
     ['Please prepare a full reimbursement for everything from the previous sale',1],
     ['I want my money back for every item on invoice #MINE-001',0],
     ['Sort me out a complete cash-back for all the stuff on that last bill.',1],
@@ -11162,6 +11166,8 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(result.intent,'payment_mix');
     assert.ok(result.answer.includes('combined · INR '+expected+'. All methods · INR 62.00'),result.answer);
   }
+  const overall=await ask('What’s the overall cash and card sales so far today?');
+  assert.match(overall.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
   assert.deepEqual(await snapshot(),before);
 });
 
@@ -29793,6 +29799,13 @@ test('best sellers rank distinct receipt products by base units even when names 
   assert.equal(result.intent,'top_items');
   assert.deepEqual(result.presentation.rows,[['Tea (T)',11],['Soap',6],['Tea (P)',2]]);
   assert.deepEqual(result.presentation.itemIds,[tea,soap,fine].map(String));
+  for(const question of ['Which item had the highest number of sales today?',
+    'What SKU had the greatest sales volume today?','Which product had the largest quantity sold today?']){
+    const ranked=await ask(question);
+    assert.equal(ranked.intent,'top_items',question);
+    assert.deepEqual(ranked.presentation.rows,result.presentation.rows);
+    assert.match(ranked.answer,/quantity|units/i);
+  }
   if(process.env.BEST_SELLERS_PROOF)fs.writeFileSync(process.env.BEST_SELLERS_PROOF,JSON.stringify(result.presentation,null,2));
 });
 
@@ -34528,6 +34541,9 @@ test('earnings statement separates gross net tax and expenses by currency across
   for (const run of runs.slice(1)) assert.deepEqual(run.reply.metrics.map(m=>m.value),['48.25','0.900']);
   const basisCases=[
     ['What did we earn before operating expenses last month?','gross_profit'],
+    ['What was our profit last month before we take any expenses into account?','gross_profit'],
+    ['How much did we earn after accounting for all operating expenses last month?','profit'],
+    ['Profit before deducting any shop expenses last month','gross_profit'],
     ['How much profit did we make after product costs but before shop expenses last month?','gross_profit'],
     ['Last month earnings before overheads','gross_profit'],
     ['Last month, what was left after deducting the cost of goods sold but before expenses?','gross_profit'],

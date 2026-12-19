@@ -43,12 +43,12 @@ const excludedReceiptRequest = /\b(?:void|delete|cancel|except|excluding|instead
 // Resolve the receipt independently of the action. Relative dates and
 // supplier invoices do not identify the latest completed checkout.
 const translatedReceipt = [
-  /(?:हालिया|पिछली|आखिरी|सबसे नई)\s+बिक्री(?:\s+रसीद)?/u,
+  /(?:हालिया|पिछली|आखिरी|सबसे नई|सबसे ताज़ी)\s+बिक्री(?:\s+रसीद)?/u,
   /சமீபத்தில்\s+(?:விற்கப்பட்ட|பதிவான)\s+(?:பில்|ரசீ|விற்பனை)/u,
   /\bsabse\s+recent\s+(?:sales?\s+)?(?:receipt|bill)\b/iu,
-  /(?:últim[ao]\s+(?:factura|recibo|venta|venda|cupom fiscal)|cupom fiscal mais recente)(?!\p{L})/iu,
+  /(?:últim[ao]\s+(?:factura|recibo|venta|venda|cupom fiscal)|cupom fiscal mais recente|transacción más reciente)(?!\p{L})/iu,
   /derni(?:er|ère)\s+(?:reçu|vente|facture|ticket)(?!\p{L})/iu,
-  /letzt(?:e|en|er)\s+(?:verkaufsrechnung|kassenbon|verkauf|(?:verkaufs)?quittung)(?!\p{L})/iu,
+  /letzt(?:e|en|er)\s+(?:(?:verkaufs)?rechnung|kassenbon|verkauf|(?:verkaufs|verkäufs)?quittung)(?!\p{L})/iu,
 ];
 function translatedCheckout(text) {
   return translatedReceipt.some(pattern=>pattern.test(text));
@@ -65,10 +65,10 @@ function receiptOperation(question) {
       /\b(?:not|never|without|no|only show|status|history|rate|percentage|how many|how much)\b/i.test(text)) return;
   const localized = translatedCheckout(text);
   if (localized && unsupportedReceipt.test(text)) return;
-  const refund = (localized && /(?:prepara|prepare|prépare|bereite|procesa|processar|effectue|erstatt).*(?:devolución|reembolso|remboursement|rückerstattung)/iu.test(text)) ||
+  const refund = (localized && /(?:prepara|prepare|prépare|bereite|mache|gestionar|procesa|processar|effectue|erstatt|organisez).*(?:devolución|devolução|reembolso|remboursement|rückerstattung)/iu.test(text)) ||
     /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
-    /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திரும்பப்?\s+பெற|वापस|रिफंड|प्रतिपूर्ति|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
-  const edit = (localized && /\b(?:corregir|corrigir|corriger|korrigieren|editar|modifier|bearbeiten)\b/iu.test(text)) ||
+    /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திருப்பீடு|திரும்பப்?\s+பெற|वापस|रिफंड|प्रतिपूर्ति|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
+  const edit = (localized && /(?<!\p{L})(?:corregir|corrigir|corriger|korrigieren|editar|modifier|bearbeiten|ajustar|correção|korrektur)(?!\p{L})/iu.test(text)) ||
     /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
   if (refund === edit) return;
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:show|check|view|read|list|tell|did|was|is|has|what|when)\b/i.test(text)) return;
@@ -839,7 +839,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       require('./ask-posnic-scheduled-financials').tenderPair(question)) {
     const request=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'')
       .replace(/^(?:please )?(?:what['’]?s |what is |show (?:me )?|give me |calculate )?(?:the )?/,'');
-    const scoped=/^(?:total|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request);
+    const scoped=/^(?:total|overall|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request.replace(/ so far today$/,' today so far'));
     if (scoped && (!scoped[2] || /^(?:today|this )/.test(scoped[1]))) {
       const period=reportWindow(scoped[1],null);
       if(period)return {tool:{intent:reportCapabilities.salesByTender.intent,period}};
