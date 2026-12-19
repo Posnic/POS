@@ -5651,5 +5651,6 @@
   "lang_use_preview_test_to_see_your_saved_design": "استخدم المعاينة والاختبار لرؤية التصميم المحفوظ.",
   "lang_use_the_printable_width_shown_by_your_prin": "استخدم العرض القابل للطباعة الذي يظهره برنامج تشغيل الطابعة.",
   "lang_use_this_printer_even_if_the_system_defaul": "استخدم هذه الطابعة حتى في حالة تغيير الإعداد الافتراضي للنظام",
-  "lang_what_to_print": "ما يجب طباعته"
+  "lang_what_to_print": "ما يجب طباعته",
+  "lang_view_shortcut_keys": "عرض اختصارات لوحة المفاتيح"
 }

@@ -5573,5 +5573,6 @@
   "lang_use_preview_test_to_see_your_saved_design": "Используйте функцию «Предварительный просмотр и тестирование», чтобы увидеть сохраненный дизайн.",
   "lang_use_the_printable_width_shown_by_your_prin": "Используйте ширину для печати, указанную в драйвере принтера.",
   "lang_use_this_printer_even_if_the_system_defaul": "Используйте этот принтер, даже если система по умолчанию изменится",
-  "lang_what_to_print": "Что печатать"
+  "lang_what_to_print": "Что печатать",
+  "lang_view_shortcut_keys": "Показать сочетания клавиш"
 }

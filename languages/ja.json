@@ -5573,5 +5573,6 @@
   "lang_use_preview_test_to_see_your_saved_design": "保存したデザインを確認するには、プレビューとテストを使用してください。",
   "lang_use_the_printable_width_shown_by_your_prin": "プリンタードライバーで表示される印刷可能な幅を使用してください。",
   "lang_use_this_printer_even_if_the_system_defaul": "システムのデフォルトが変更されても、このプリンタを使用してください。",
-  "lang_what_to_print": "何を印刷するか"
+  "lang_what_to_print": "何を印刷するか",
+  "lang_view_shortcut_keys": "キーボードショートカットを表示"
 }

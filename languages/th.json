@@ -5651,5 +5651,6 @@
   "lang_use_preview_test_to_see_your_saved_design": "ใช้ตัวอย่าง & ทดสอบ เพื่อดูการออกแบบที่บันทึกไว้ของคุณ",
   "lang_use_the_printable_width_shown_by_your_prin": "ใช้ความกว้างที่พิมพ์ได้ที่แสดงโดยไดรเวอร์เครื่องพิมพ์ของคุณ",
   "lang_use_this_printer_even_if_the_system_defaul": "ใช้เครื่องพิมพ์นี้แม้ว่าค่าเริ่มต้นของระบบจะเปลี่ยนไป",
-  "lang_what_to_print": "สิ่งที่จะพิมพ์"
+  "lang_what_to_print": "สิ่งที่จะพิมพ์",
+  "lang_view_shortcut_keys": "ดูแป้นพิมพ์ลัด"
 }
