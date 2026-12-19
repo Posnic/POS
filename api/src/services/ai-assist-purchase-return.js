@@ -81,7 +81,7 @@ async function prepareReturn(req,request,receipt,preferences,data) {
   }
   const translations=request.all ? new Map() : await receiptTranslations(req,receipt.items);
   const revision=returns.reviewRevision(receipt);
-  if(request.parts && request.revision!==revision) {
+  if((request.parts || request.selectedPurchase) && request.revision!==revision) {
     data.answer='Purchase '+name+' changed while you were choosing items. Review the current quantities and prices before starting again.';
     return;
   }
@@ -172,9 +172,28 @@ async function review(req, question, preferences, request) {
     throw Object.assign(new Error('Purchase read and write access and AI Assist actions are required.'),{statusCode:403});
   const {branchId,licenseId} = req.tenantContext;
   const db = await BaseModel.getDb();
-  const filter = {branch_id:branchId,license:licenseId,is_deleted:{$ne:true}};
+  const filter = {branch_id:branchId,license:licenseId,is_deleted:{$ne:true},deleted:{$ne:true},
+    ...await require('./demo-data').filter(req.tenantContext)};
   if (request.receipt) filter._id = new ObjectId(request.receipt);
   const purchases = db.collection('receivings');
+  if (request.choosePurchase) {
+    // A supplier return needs a source document. Offer recent purchases without
+    // targeting one by default or assuming the entire delivery is being returned.
+    const candidates = await purchases.find({...filter,
+      receiving_status:{$in:['Received','Partial','PartialReturn']},
+      stock_movement_pending:{$exists:false}
+    },{projection:{receiving_id:1,receiving_number:1}}).sort({date:-1,_id:-1}).limit(3).toArray();
+    const refs = candidates.map(row=>row.receiving_id || row.receiving_number)
+      .filter(ref=>typeof ref==='string' && /^[\w][\w./-]{0,78}[\w-]$/.test(ref));
+    const data = {intent:'purchase_return_review',link:'#/receivings',
+      answer:'Which purchase are you returning to the supplier? '+(refs.length?'Choose a recent purchase or enter':'Enter')+
+        ' “purchase” followed by the receipt number. You can also specify the goods, for example “Return 2 tea from purchase PUR-123”.',
+      suggestions:[...new Set(refs)].map(ref=>'Return purchase '+ref),
+      pending_supplier_receipt:String(branchId)};
+    data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+    if(data.conversation_id)await platform.saveMessage(req,data.conversation_id,'assistant',data);
+    return data;
+  }
   let receipt;
   if (request.reference) {
     // Never substitute the newest purchase for a missing or ambiguous number.
@@ -198,6 +217,10 @@ async function review(req, question, preferences, request) {
       data.answer = 'Review the return for purchase '+name+'. Select the delivered quantities going back to the supplier, then confirm in the purchase form.';
       if ((request.all || request.description || request.parts) && preferences.allowed_actions?.includes('purchase_return')) {
         await prepareReturn(req,request,receipt,preferences,data);
+      } else if(preferences.allowed_actions?.includes('purchase_return')) {
+        data.supplier_return_source={receipt:String(receipt._id),branch:String(branchId),revision:returns.reviewRevision(receipt)};
+        data.answer+=' Or tell me which items to return here, including quantities.';
+        data.suggestions=['Return all delivered items to supplier'];
       }
     } else {
       data.answer = 'Purchase '+name+' ('+(status || 'unknown status')+') has no goods available for return right now.';
@@ -210,8 +233,29 @@ async function review(req, question, preferences, request) {
 }
 
 async function resolveRequest(req,question) {
+  const text=purchasePhrase(question);
+  if (/^(?:(?:please|can you|could you|i want to|i need to) )*(?:(?:process|make|start|record|create|prepare|open|handle) )?(?:(?:a|the|my|our|new) )*(?:supplier|vendor|purchase) returns?$/i.test(text) ||
+      /^(?:please )?(?:return|send back) (?:goods|items|products|stock) to (?:the |a |my )?(?:supplier|vendor)$/i.test(text))
+    return {choosePurchase:true};
+  if (req.body.conversation_id && /^(?:purchase(?: receipt)? |supplier delivery |#)/i.test(text)) {
+    const previous=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+    if(previous?.intent==='purchase_return_review' && previous.pending_supplier_receipt===String(req.tenantContext.branchId)){
+      const target=requestDetails((text.startsWith('#')?'Return purchase ':'Return ')+text);
+      if(target?.reference)return target;
+    }
+  }
   const explicit = requestDetails(question);
-  if (explicit || !/^choose /i.test(question) || !req.body.conversation_id) return explicit;
+  if (explicit || !req.body.conversation_id) return explicit;
+  const full=/^(?:return|send back) all(?: delivered)? (?:items|goods) to (?:the )?supplier$/i.test(text);
+  const partial=/^(?:return|send back) (\d+(?:\.\d{1,3})?\s+.+)$/i.exec(text);
+  if (full || (partial && !/\b(?:from|on|sale|bill|invoice|customer|purchase|receipt|refund|instead|except)\b/i.test(text))) {
+    const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+    const source=prior?.supplier_return_source;
+    if (prior?.intent==='purchase_return_review' && source?.branch===String(req.tenantContext.branchId) &&
+        /^[a-f0-9]{24}$/i.test(source.receipt) && source.revision)
+      return {receipt:source.receipt,revision:source.revision,selectedPurchase:true,all:full,description:partial?.[1]};
+  }
+  if (!/^choose /i.test(question)) return null;
   const previous = await platform.previousAnswer(req,req.body.conversation_id);
   const choice = previous?.purchase_return_choice;
   const option = choice?.options.find(row=>row.label.toLowerCase()===question.toLowerCase());

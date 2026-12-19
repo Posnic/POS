@@ -24734,6 +24734,33 @@ test('unfinished invoice collection refuses stale amounts after a second till se
   assert.deepEqual(await read(),saved);
 });
 
+test('payment intake resolves outstanding invoices and customer payments before posting once',async()=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Payment intake'});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-INTAKE',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'INTAKE',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  for(const question of ['Record payment against an outstanding invoice.','Record a customer payment.']){
+    const prompt=await ask(question);
+    assert.equal(prompt.intent,'invoice_payment_details',prompt.answer);
+    assert.match(prompt.answer,/Which invoice/);
+    const next=question=>post('ask',{question,conversation_id:prompt.conversation_id});
+    const amount=await next('invoice INV-INTAKE');
+    assert.match(amount.answer,/How much/);
+    const review=await next('35.75 cash');
+    assert.match(review.answer,/35.75.*Cash.*INV-INTAKE.*84.25/);
+    assert.equal(await ledger.countDocuments({invoice_id:invoiceId}),0);
+    if(question.includes('customer')){
+      const confirm=()=>post('invoices/payment',{token:review.invoice_payment_review});
+      await confirm();
+      await confirm();
+      assert.equal((await invoices.findOne({_id:invoiceId})).balance,84.25);
+      assert.equal(await ledger.countDocuments({invoice_id:invoiceId}),1);
+    }
+  }
+});
+
 test('chat collects a reviewed payment against the selected outstanding invoice', async () => {
   const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
   const customer=new ObjectId(), invoiceId=new ObjectId(), saleId=new ObjectId();
@@ -28873,6 +28900,68 @@ test('purchase refund clarification remembers the party only on the next turn an
   assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
   assert.deepEqual(await effects(),originalEffects);
   if(process.env.ASSIST_RETURN_PARTY)fs.writeFileSync(process.env.ASSIST_RETURN_PARTY,JSON.stringify(proof,null,2));
+});
+
+test('supplier return intake chooses a purchase before applying a partial credit once',async t=>{
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+  const sku=await item('COFFEE-RETURN',{available_quantity:8});
+  const receipts=db.collection('receivings');
+  const purchase={...scope,date:new Date(),receiving_id:'PUR-201',receiving_status:'Received',balance:20,
+    items:[{item_id:String(sku),item_name:'Coffee',item_price:5,item_quantity:4,qty_received:4,total_amount:20}]};
+  const {insertedId}=await receipts.insertOne({...purchase});
+  const other=await receipts.insertOne({...purchase,date:new Date(Date.now()+1000),receiving_id:'PUR-202'});
+  await receipts.insertMany([{...purchase,branch_id:otherBranch,receiving_id:'OTHER-BRANCH'},
+    {...purchase,license:new ObjectId(),receiving_id:'OTHER-SHOP'},{...purchase,is_deleted:true,receiving_id:'DELETED'}]);
+  const start=await ask('Process supplier returns.');
+  assert.equal(start.intent,'purchase_return_review');
+  assert.equal(start.link,'#/receivings');
+  assert.deepEqual(start.suggestions,['Return purchase PUR-202','Return purchase PUR-201']);
+  assert.ok(!start.purchase_return_token);
+  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+  if(process.env.ASSIST_RETURN_INTAKE){
+    const dir=process.env.ASSIST_RETURN_INTAKE;
+    for(const width of [390,768,1440]){
+      const ui=await openReviewWidget(t,width,dir,'Process supplier returns.',null);
+      await ui.panel.screenshot({path:dir+'/purchases-'+width+'.png'});
+      await ui.clickText('Return purchase PUR-201');
+      await ui.page.waitForSelector('a[href="#/receivings/'+insertedId+'/return"]');
+      await ui.clickText('Return all delivered items to supplier');
+      await ui.waitText('#ai-assist-chat','Confirm supplier return');
+      await ui.panel.screenshot({path:dir+'/review-'+width+'.png'});
+      const visible=await ui.page.evaluate(()=>{
+        const confirm=[...document.querySelectorAll('#ai-assist-chat button')].find(b=>b.textContent==='Confirm supplier return');
+        confirm.scrollIntoView({block:'center',behavior:'instant'});
+        const bounds=confirm.getBoundingClientRect();
+        return !confirm.disabled && confirm.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2));
+      });
+      assert.equal(visible,true);
+      await ui.panel.screenshot({path:dir+'/approval-'+width+'.png'});
+      assert.deepEqual(await ui.page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').map(e=>e.question)),
+        ['Process supplier returns.','Return purchase PUR-201','Return all delivered items to supplier']);
+      await ui.page.browser().close();
+    }
+  }
+  const selected=await next('Purchase PUR-201');
+  assert.equal(selected.link,'#/receivings/'+insertedId+'/return');
+  assert.ok(!selected.purchase_return_token);
+  const preview=await next('Return 2 Coffee');
+  assert.deepEqual(preview.presentation.rows,[['Coffee',2,'10.00']]);
+  const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
+  assert.equal(await stock(),8);
+  const body={token:preview.purchase_return_token};
+  assert.equal((await post('actions/confirm',body)).status,'completed');
+  await post('actions/confirm',body,{status:400});
+  assert.equal(await stock(),6);
+  const saved=await receipts.findOne({_id:insertedId});
+  assert.deepEqual([saved.items_return.length,saved.items_return_total,saved.balance],[1,10,10]);
+  assert.equal((await receipts.findOne({_id:other.insertedId})).balance,20);
+  const chooseAgain=await next(start.suggestions[0]);
+  assert.equal(chooseAgain.link,'#/receivings/'+other.insertedId+'/return');
+  await receipts.updateOne({_id:other.insertedId},{$set:{'items.0.total_amount':24}});
+  const stale=await next(chooseAgain.suggestions[0]);
+  assert.match(stale.answer,/changed/);
+  assert.ok(!stale.purchase_return_token);
+  assert.equal(await stock(),6);
 });
 
 test('full supplier return from chat requires approval and returns only delivered stock once',async()=>{

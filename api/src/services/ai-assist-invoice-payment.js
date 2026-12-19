@@ -98,9 +98,14 @@ function canSettle(sale,invoice,currency,amount){
 
 async function prepare(req, question) {
   const text = collectionText(question);
-  const match = /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:the|this)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(text);
+  const match = /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?(?:customer\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:a|an|the|this)\s+)?(?:(?:outstanding|unpaid|overdue|open)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(text);
   let draft;
-  if (match) {
+  const customerPayment=/^(?:record|collect|receive|apply|take) (?:a |the )?(?:customer payment|payment from (?:a |the )?customer)(?: of (.+))?$/i.exec(text);
+  if (customerPayment) {
+    const parsed=terms(customerPayment[1]);
+    if(!parsed)return {intent:'receipt_help',answer:'Please include the invoice number, payment amount and method.'};
+    draft=parsed;
+  } else if (match) {
     const parsed = terms(match[1].trim());
     if (!parsed) return { answer:'Which amount and payment method should I use? Include the invoice number.', intent:'receipt_help' };
     draft = { ...parsed, number:match[2] };

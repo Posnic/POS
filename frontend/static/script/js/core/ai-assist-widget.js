@@ -10353,8 +10353,12 @@ $(function () {
                             if(queue.length)return;
                             enqueue({text:prompt});renderQueue();drain();return;
                         }
+                        const returnStep=r.intent==='purchase_return_review' && (
+                            (r.pending_supplier_receipt && /^Return purchase [\w][\w./-]{0,78}[\w-]$/.test(prompt)) ||
+                            (r.supplier_return_source && prompt==='Return all delivered items to supplier'));
+                        if(returnStep && (r.pending_supplier_receipt || r.supplier_return_source.branch)!==String(PosnicPro.local.get('branch_id_set')))return;
                         input.val(prompt).trigger('input').trigger('focus');
-                        if(cashierChoice || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
+                        if(returnStep || cashierChoice || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
                     });
                 }
             }
