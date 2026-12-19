@@ -2,6 +2,7 @@
 
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
+const { isWalkIn } = require('../utils/walk-in');
 const { claimable } = require('./coupon-checkout');
 const { COUPON_TYPE, DEFAULT_COUPON, MESSAGES } = require('../constants/coupon.constants');
 
@@ -202,6 +203,22 @@ class CouponService {
       return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
+    // Classic can send a real database ID for the branch's shared walk-in.
+    // Only a saved customer in the current branch qualifies for personal offers.
+    if (customerId && (coupon.customer_id || Number(coupon.per_customer_limit) > 0)) {
+      const customer = branchId && ObjectId.isValid(String(customerId))
+        ? await db.collection('customers').findOne(
+            {
+              _id: oid(customerId),
+              branch_id: oid(branchId),
+              license: BaseModel.license,
+              is_deleted: { $ne: true },
+            },
+            { projection: { name: 1 } }
+          )
+        : null;
+      if (!customer || isWalkIn(customer.name)) customerId = null;
+    }
     const timesUsed = await redemptions.countDocuments({
       coupon_id: coupon._id,
       license: BaseModel.license,

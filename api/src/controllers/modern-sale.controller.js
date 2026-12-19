@@ -274,7 +274,11 @@ async function total(req, res, next) {
         ...(coupon ? { priceCoupon: (sale, basis) => sales.prepareCouponRedemption(req, sale, basis) } : {}),
       }
     );
-    if (!result.status) return res.status(422).json({ message: result.message });
+    if (!result.status)
+      return res.status(422).json({
+        message: result.message,
+        ...(coupon && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
+      });
     const { header, items: lines, subtotal } = result.data;
     const discounted = linesToPrice.some(
       (line) => line.sale_inline_discount_value > 0 || line.sale_inline_discount_pervalue > 0

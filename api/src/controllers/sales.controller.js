@@ -34,6 +34,12 @@ const loyaltyService = new LoyaltyService();
 const { beginCouponCheckout, reserveCoupon } = require('../services/coupon-checkout');
 const CouponService = require('../services/coupon.service');
 const couponService = new CouponService();
+const { MESSAGES: couponMessages } = require('../constants/coupon.constants');
+const couponCustomerIssues = new Map([
+  [couponMessages.NO_CUSTOMER, 'Choose a saved customer to use this coupon.'],
+  [couponMessages.PER_CUSTOMER_LIMIT, 'This customer has reached the coupon limit.'],
+  [couponMessages.WRONG_CUSTOMER, 'This coupon is for a different customer.'],
+]);
 const CreditService = require('../services/credit.service');
 const creditService = new CreditService();
 const CashbackService = require('../services/cashback.service');
@@ -517,6 +523,8 @@ class SalesController extends BaseController {
       });
       if (!r.valid || !r.data) {
         payload.coupon_code = '';
+        const message = couponCustomerIssues.get(r.message);
+        if (message) return { message, couponIssue: 'customer' };
         return 'Coupon no longer available. Remove it or apply another code and review the total.';
       }
       payload.coupon_code = r.data.code;

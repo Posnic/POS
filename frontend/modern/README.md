@@ -516,6 +516,26 @@ discount and cash due before applying. A new check uses the shop’s own
 pricing after quantity, customer or discount changes. The expected discount
 is a comparison value in the local request journal, never pricing authority.
 
+Alt+7 opens Coupon code, following the shared, editable shortcut profile.
+F1 shows its current binding when the action is available. Personal offers
+can open the existing customer picker without clearing the typed code.
+Changing the customer checks the price again. The cashier still explicitly
+applies the offer and confirms payment. A rejected check on the cart leaves
+payment unavailable until the customer or offer is corrected.
+
+Classic may have a real database ID for its shared Walk-in Customer.
+The issuing API checks customer-bound and per-customer offers against a
+saved, non-deleted customer in the current license and branch. The existing
+walk-in name rule excludes the shared placeholder. A saved customer is
+required before applying a personal offer, including when a new contact
+would otherwise be created at payment. Other coupons still allow walk-ins.
+No new customer settings, records or sync lanes are introduced by validation.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-buyer-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-buyer
+    node frontend/modern/tests/authenticated.cjs --coupon-buyer-touch
+    node frontend/modern/tests/authenticated.cjs --coupon-bound
+    node frontend/modern/tests/run.cjs --coupon --customer
     node frontend/modern/tests/authenticated.cjs --coupon-modern
     node frontend/modern/tests/authenticated.cjs --coupon-touch
     node frontend/modern/tests/authenticated.cjs --coupon-off

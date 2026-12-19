@@ -1006,7 +1006,8 @@ const processSale = async (
     if (priceCoupon) {
       // Classic applies the offer to the line total before order-level
       // discounts, loyalty, charges and rounding. Use the priced lines.
-      let message = await priceCoupon(data, sale_tot_amount);
+      const issue = await priceCoupon(data, sale_tot_amount);
+      let message = issue?.message || issue;
       if (!message && data.coupon_expected_discount !== undefined &&
           calculateSaleHeader(data, sale_tot_amount, context).couponDiscountValue !== data.coupon_expected_discount)
         message = 'Coupon discount changed. Review the total before taking payment.';
@@ -1016,6 +1017,7 @@ const processSale = async (
         return {
           status: false,
           message,
+          ...(issue?.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
           data: id === '' && typeof data.idempotencyKey === 'string'
             ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
             : null,

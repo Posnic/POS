@@ -59,6 +59,11 @@ async function test(shop, origin) {
                             sku:'ROLL-123',available:6,fields:['sku']}];
                 },
                 preview: async draft=>{
+                    if (coupon && customer && draft.coupon_code==='MEMBER') {
+                        throw Object.assign(Error('This customer has reached the coupon limit.'),{
+                            status:422,response:{couponIssue:'customer'}
+                        });
+                    }
                     const result = await preview(draft);
                     if (charges && draft.charges) {
                         result.chargeOptions={rate:12.5,taxName:'Sales tax'};
@@ -69,7 +74,7 @@ async function test(shop, origin) {
                     return result;
                 },
                 authorizeDiscount:async()=>{throw Error('Unexpected approval in theme check');},
-                pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+Y','F9'],{get: key=>key}),
+                pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
         }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon);
@@ -264,12 +269,28 @@ async function test(shop, origin) {
                 })),preset+' header '+width);
                 if ([320,1024].includes(width)) {
                     if (coupon) {
+                        const rtl=customer && width===320 && preset==='custom';
+                        const prior=rtl && await page.evaluate(()=>{
+                            const option=document.querySelector('#sale-cart select').selectedOptions[0];
+                            const original=option.text;
+                            option.text='متجر الحلويات والمخبوزات العالمية · InternationalBakeryAndConfectionery';
+                            document.querySelector('#sale-coupon').dir='rtl';
+                            return original;
+                        });
                         await page.tap('#coupon');
                         await page.waitForSelector('#sale-coupon[open]');
                         assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon-code');
                         await key('Enter');
                         await page.waitForSelector('#coupon-code[aria-invalid=true]');
                         assert.ok(await contrast('#coupon-result')>=4.5,preset+' coupon error contrast');
+                        if (customer) {
+                            await page.type('#coupon-code','MEMBER');
+                            await key('Enter');
+                            await page.waitForSelector('#coupon-customer',{visible:true});
+                            assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon-customer');
+                            assert.ok(await contrast('#coupon-customer')>=4.5,preset+' customer action contrast');
+                            assert.ok(await page.$eval('#coupon-customer',el=>el.offsetHeight>=44));
+                        }
                         assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sale-coupon,#sale-coupon input,#sale-coupon button,.bill-actions button')].filter(el=>el.offsetWidth).every(el=>
                             el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1)),preset+' coupon bounds '+width);
                         await key('F1');
@@ -280,6 +301,10 @@ async function test(shop, origin) {
                         await key('Escape');
                         await page.waitForSelector('#sale-coupon:not([open])');
                         assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon');
+                        if (rtl) await page.evaluate(name=>{
+                            document.querySelector('#sale-cart select').selectedOptions[0].text=name;
+                            document.querySelector('#sale-coupon').removeAttribute('dir');
+                        },prior);
                     }
                     if (charges) {
                         await page.tap('#charges');

@@ -121,6 +121,7 @@
 .modern-sale #coupon bdi { display: block; }
 .modern-sale #coupon-code[aria-invalid=true] { border: 2px solid currentColor; }
 .modern-sale #sale-coupon h2 { margin: 0; }
+.modern-sale #coupon-name { overflow-wrap: anywhere; }
 .modern-sale #coupon-result { overflow-wrap: anywhere; font-weight: 600; }
 .modern-sale #coupon-result:empty { display: none; }
 .modern-sale #sale-charges { width: min(470px,95vw); max-height: 96dvh; }

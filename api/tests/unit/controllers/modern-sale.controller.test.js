@@ -314,6 +314,19 @@ describe('coupon quotes', () => {
     expect(service.previewSale).not.toHaveBeenCalled();
   });
 
+  test.each(['customer', 'other', undefined])('only exposes a supported eligibility hint (%s)', async issue => {
+    marketing(true);
+    service.previewSale.mockResolvedValue({
+      status: false, message: 'Check the coupon.', couponIssue: issue, data: { customer_id: 'private' },
+    });
+    const res = await preview([single], { coupon_code: 'SAVE', couponIssue: 'customer' });
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(res.json.mock.calls[0][0]).toEqual({
+      message: 'Check the coupon.',
+      ...(issue === 'customer' ? { couponIssue: 'customer' } : {}),
+    });
+  });
+
   test('only quotes the server discount for the scoped basket', async () => {
     marketing(true);
     service.previewSale.mockResolvedValue({

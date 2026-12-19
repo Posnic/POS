@@ -103,8 +103,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         apply:entries=>{charges=entries;update();}
     }) : undefined;
     let couponCode='';
-    const renderCoupon = couponsEnabled ? mountCoupon(root,{
+    const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+    const coupon = couponsEnabled ? mountCoupon(root,{
         on,signal:life.signal,money,
+        customerName:customerLabel,
+        chooseCustomer:findCustomers ? ()=>picker.showModal() : undefined,
         price:code=>preview({...saleDraft(),coupon_code:code}),
         apply:code=>{couponCode=code;update();}
     }) : undefined;
@@ -164,6 +167,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             trigger.setAttribute('aria-label', 'Choose customer, ' + person.name);
             picker.close();
             update();
+            coupon?.customerChanged();
         }
         function reset() {
             clearTimeout(timer);
@@ -494,7 +498,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             charges=[];
             couponCode='';
         }
-        renderCoupon?.(couponCode,!cart.size);
+        coupon?.render(couponCode,!cart.size);
         renderCharges?.(charges,!cart.size);
         if (!cart.size) {
             note.value = '';
@@ -520,7 +524,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
                     throw Error('Check or remove the coupon.');
                 draft.coupon_expected_discount=pricing.coupon.discount;
-                renderCoupon(couponCode,false,pricing.coupon);
+                coupon.render(couponCode,false,pricing.coupon);
             }
             if (draft.charges) {
                 if (pricing.charges?.length!==draft.charges.length) throw Error('Review the additional charges.');
@@ -591,7 +595,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     on(get('#about-design'), 'click', () => get('#design-story').showModal());
     on(review, 'click', () => {
         if (!quote || pending) return;
-        get('#cash p').textContent = customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+        get('#cash p').textContent = customerLabel();
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>

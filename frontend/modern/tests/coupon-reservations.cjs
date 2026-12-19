@@ -71,8 +71,22 @@ async function run() {
         await claim.finish();
         assert.equal(await uses.countDocuments({sale_id:sale._id}),1);
         assert.equal((await offers.findOne({code:'LAST'})).times_used,1);
-        assert.equal((await service.validate('LAST',{billTotal:40,customerId:customer,branchId:other})).valid,false);
-        assert.equal((await service.validate('LAST',{billTotal:40,customerId:new ObjectId(),branchId:other})).valid,true);
+        const eligible = new ObjectId();
+        const people = db.collection('customers');
+        await people.insertMany([
+            {_id:customer,license,branch_id:branch,name:'Returning customer'},
+            {_id:eligible,license,branch_id:other,name:'Walkinshaw'}
+        ]);
+        const check=(customerId,branchId=other)=>service.validate('LAST',{billTotal:40,customerId,branchId});
+        const {MESSAGES}=api('./src/constants/coupon.constants');
+        assert.equal((await check(customer,branch)).message,MESSAGES.PER_CUSTOMER_LIMIT);
+        assert.equal((await check(customer)).message,MESSAGES.NO_CUSTOMER);
+        assert.equal((await check(eligible)).valid,true);
+        for (const values of [{name:'Walk-in Customer'},{is_deleted:true},{license:new ObjectId()}]) {
+            const {insertedId}=await people.insertOne({license,branch_id:other,name:'Account',...values});
+            assert.equal((await check(insertedId)).message,MESSAGES.NO_CUSTOMER);
+        }
+        assert.equal((await check(new ObjectId())).message,MESSAGES.NO_CUSTOMER);
         await recovered.release();
         await Promise.all([service.reverse(sale._id),service.reverse(sale._id)]);
         assert.equal((await offers.findOne({code:'LAST'})).times_used,0);
