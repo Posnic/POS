@@ -7689,7 +7689,8 @@ PosnicPro.sales.setSaleDefaults = function () {
 PosnicPro.sales.setDefaults = function () {
 
     // Successful checkout calls this directly, without clear.cartItems.
-    // A fresh cart must not inherit a previous customer's tip or charges.
+    // Start each new bill with its own seller, tip and charges.
+    PosnicPro.sales.seller?.reset();
     $('#sale_tip_input').val('');
     $('#sale_tip_in_total').prop('checked', false);
     PosnicPro.sales.charges = [];

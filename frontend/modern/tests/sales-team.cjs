@@ -83,6 +83,10 @@ async function run() {
       await page.evaluate(() => PosnicPro.sales.seller.value()),
       "S014",
     );
+    // Classic calls setDefaults directly after payment, without reloading the route.
+    await page.evaluate(() => PosnicPro.sales.setDefaults());
+    assert.equal(await page.$eval("#classic-salesperson select", el => el.value), "");
+    assert.equal(await page.evaluate(() => PosnicPro.sales.seller.value()), "");
     await idle();
     await page.click("#modern-checkout");
     await wait("#seller-selection select");

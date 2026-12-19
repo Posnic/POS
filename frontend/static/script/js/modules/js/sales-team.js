@@ -315,7 +315,7 @@ PosnicPro.salesTeam = (function () {
         : "") +
       '<div class="mb-2"><strong>' +
       sum("bills") +
-      " bills · Net " +
+      (sum("bills") === 1 ? " bill · Net " : " bills · Net ") +
       amount(sum("net")) +
       '</strong><br>Estimated incentive <strong class="text-primary">' +
       amount(sum("incentive")) +
@@ -332,7 +332,7 @@ PosnicPro.salesTeam = (function () {
             "</summary>" +
             "<p>" +
             r.bills +
-            " bills · Sales " +
+            (r.bills === 1 ? " bill · Sales " : " bills · Sales ") +
             amount(r.sales) +
             " · Returns " +
             amount(r.returns) +
