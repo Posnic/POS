@@ -1,0 +1,125 @@
+const assert=require('node:assert/strict');
+const {ObjectId}=require('../../../api/node_modules/mongodb');
+
+exports.exercise=async ({page,db,holdCase,classicScan:classic,mobileScan:touch,capture,key,errors})=>{
+    const {license,_id:branch_id}=await db.collection('branches').findOne({});
+    const make=(n,overrides={})=>({
+        _id:new ObjectId(),branch_id,license,sale_process:'Hold',sales_id:'TEST-'+n,
+        customer_name:'Counter '+n,number_of_items:1,sales_total:40,payment_pending:40,
+        payment_status:'Unpaid',items:[{item_name:'Croissant',item_quantity:1}],date:new Date(),...overrides
+    });
+    const holds=Array.from({length:25},(_,i)=>make(i+1));
+    // A legacy hold belongs here. A stale alias on another branch does not.
+    holds[1].branch=holds[1].branch_id;
+    delete holds[1].branch_id;
+    const excluded=[make(26,{license:new ObjectId()}),make(27,{branch_id:new ObjectId(),branch:branch_id}),
+        make(28,{sale_process:'Add',payment_status:'Paid',payment_pending:0}),make(29,{sale_process:'KOT'})];
+    const sales=db.collection('sales');
+    await sales.insertMany([...holds,...excluded]);
+    const snapshot=async()=>Promise.all(['sales','items','stocklogs','transaction'].map(name=>
+        db.collection(name).find().sort({_id:1}).toArray()));
+    const markers=()=>db.collection('settings').find({kind:'parked_sale_clearance'}).toArray();
+    const before=await snapshot();
+    const writes=[];
+    const path='/sales/parked/clear';
+    page.on('request',r=>{
+        if(new URL(r.url()).pathname===path)writes.push(JSON.parse(r.postData()));
+    });
+    const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname===path);
+    if(classic){
+        await page.click('#parked-tab-justified');
+        await page.waitForFunction(()=>document.querySelectorAll('#parked_sales_table a').length===20);
+        assert.doesNotMatch(await page.$eval('#parked_sales_table',el=>el.textContent),/Counter 27/);
+        await capture('list');
+        const click=async accept=>{
+            const shown=new Promise(resolve=>page.once('dialog',async dialog=>{
+                const text=dialog.message();
+                if(accept)await dialog.accept();else await dialog.dismiss();
+                resolve(text);
+            }));
+            await page.click('#clear_all_parked_sales');
+            assert.match(await shown,/beyond the rows shown/);
+        };
+        await click(false);
+        assert.equal(writes.length,0);
+        const done=response();
+        await click(true);
+        const result=await done;
+        assert.equal((await result.json()).data.cleared,25);
+        await page.waitForFunction(()=>document.querySelector('#clear_all_parked_sales').disabled &&
+            document.querySelectorAll('#parked_sales_table a').length===0 && !window.jQuery.active);
+        assert.deepEqual(writes,[{confirmed:true}]);
+    }else{
+        await modern({page,holdCase,touch,capture,key,writes,response,markers,sales,make});
+    }
+    const stored=await markers();
+    assert.equal(stored.length,holds.length);
+    assert.deepEqual(stored.map(row=>String(row.parked_sale_id)).sort(),holds.map(row=>String(row._id)).sort());
+    assert.ok(stored.every(row=>row.license.equals(license)&&row.branch_id.equals(branch_id)&&row.cleared_by));
+    assert.deepEqual(await snapshot(),before);
+    await capture('empty');
+    assert.deepEqual(errors,[]);
+    console.log('PASS',holdCase,'20 displayed, 25 hidden, four excluded, sales, items, logs and ledger unchanged');
+};
+
+async function modern({page,holdCase,touch,capture,key,writes,response,markers,sales}){
+    const lost=holdCase==='--hold-clear-lost';
+    if(touch){
+        await page.setViewport({width:390,height:768,hasTouch:true});
+        await page.tap('#open-cart');
+    }
+    const press=async selector=>{
+        if(touch)return page.tap(selector);
+        for(let i=0;i<32;i++){
+            if(await page.evaluate(s=>document.activeElement.matches(s),selector))return key('Enter');
+            await key('Tab');
+        }
+        assert.fail('Unreachable '+selector);
+    };
+    await page.focus('#parked');
+    await press('#parked');
+    const full=()=>page.waitForFunction(()=>document.querySelectorAll('#parked-list div button').length===20);
+    await full();
+    assert.doesNotMatch(await page.$eval('#parked-list',el=>el.textContent),/Counter 27/);
+    await capture('list');
+    async function review(){
+        await press('#clear-parked');
+        await page.waitForSelector('#hide-parked:enabled',{visible:true});
+        assert.equal(await page.$eval('#clear-scope',el=>el.textContent),'Test Bakery · 25 parked sales');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'keep-parked');
+    }
+    await review();
+    await capture('review');
+    if(touch)await page.tap('#keep-parked');else await key('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='clear-parked');
+    assert.equal(writes.length,0);
+    await review();
+    if(!lost&&!touch){
+        // Retain the count but change one of the original holds before confirming.
+        await sales.updateOne({sales_id:'TEST-1'},{$set:{updated_date:new Date()}});
+        const changed=response();
+        await press('#hide-parked');
+        assert.equal((await changed).status(),409);
+        await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent.includes('list changed'));
+        assert.deepEqual(await markers(),[]);
+        await capture('changed');
+        await sales.updateOne({sales_id:'TEST-1'},{$unset:{updated_date:''}});
+        await full();
+        await review();
+    }
+    const done=response();
+    const prior=writes.length;
+    await press('#hide-parked');
+    const reply=await done;
+    assert.equal(reply.status(),lost?503:200);
+    assert.equal(writes.length,prior+1);
+    assert.equal(writes.at(-1).confirmed,true);
+    assert.match(writes.at(-1).revision,/^[0-9a-f]{64}$/);
+    await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent.includes('No parked sales.'));
+    assert.equal(await page.$eval('#clear-parked',el=>el.hidden),true);
+    assert.match(await page.$eval('#parked-list [aria-live]',el=>el.textContent),lost?/Could not confirm/:/25 parked sales hidden/);
+    await capture('result');
+    await press('#reload-parked');
+    await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent==='No parked sales.');
+    assert.equal(writes.length,prior+1);
+}

@@ -6,7 +6,8 @@ const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
 const resume = process.argv.includes('--resume');
-const hold = resume || process.argv.includes('--hold');
+const clearList = process.argv.includes('--clear-list');
+const hold = clearList || resume || process.argv.includes('--hold');
 const debt = process.argv.includes('--debt');
 const wallet = debt || process.argv.includes('--wallet');
 const points = process.argv.includes('--points');
@@ -84,6 +85,8 @@ async function test(shop, origin) {
                 },
                 authorizeDiscount:async()=>{throw Error('Unexpected approval in theme check');},
                 ...(hold?{hold:async()=>{throw Error('Unexpected hold submit');},parked:async()=>[{sales_document_id:'sample',customer_name:'Walk-in',total_amount:40}],
+                    reviewClear:async()=>({count:1250,shop:'Bakery · Central Station East Concourse',revision:'preview'}),
+                    clearParked:async()=>{throw Error('Unexpected list change');},
                     reviewHold:async id=>({id,number:'S-77',customer:'Walk-in',total:40,eligible:true,
                         items:[{item_name:'Croissant · Butter and almonds',item_quantity:1,total_amount:40}]}),
                     settleHold:async()=>{throw Error('Unexpected payment');}}:{}),
@@ -96,11 +99,11 @@ async function test(shop, origin) {
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
         console.log('presets', themes);
         async function checkHold(){
-            const dialogId=resume?'#resume-hold':'#park-cart';
-            if(resume){
+            const dialogId=clearList?'#parked-list':resume?'#resume-hold':'#park-cart';
+            if(resume||clearList){
                 await page.click('#parked');
                 await page.waitForSelector('#parked-list div button');
-                await page.click('#parked-list div button');
+                if(!clearList)await page.click('#parked-list div button');
             }else await key('F4');
             await page.waitForSelector(dialogId+'[open]');
             for(const preset of [...themes,'custom']){
@@ -111,6 +114,29 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
+                    if(clearList){
+                        await page.tap('#clear-parked');
+                        await page.waitForSelector('#hide-parked:enabled',{visible:true});
+                        for(const selector of ['#clear-title','#clear-scope','#clear-effect','#keep-parked','#hide-parked'])
+                            assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                        assert.ok(await page.evaluate(()=>{
+                            const panel=document.querySelector('#clear-parked-confirm');
+                            return document.activeElement.id==='keep-parked' && panel.scrollWidth<=panel.clientWidth+1 &&
+                                getComputedStyle(panel.querySelector('#clear-title')).direction==='ltr' &&
+                                panel.querySelector('#clear-scope bdi').textContent.includes('Central Station') &&
+                                panel.getBoundingClientRect().right<=innerWidth &&
+                                [...panel.querySelectorAll('button')].every(el=>el.offsetHeight>=44&&el.scrollWidth<=el.clientWidth+1);
+                        }),preset+' clear '+width);
+                        if(process.env.PROOF && ['default','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-clear-'+preset+'-'+width+'.png')});
+                        await key('F1');
+                        await page.waitForSelector('#clear-parked-confirm .sale-keytip');
+                        await key('Escape');
+                        assert.ok(await page.$eval('#clear-parked-confirm',el=>el.open));
+                        await key('Escape');
+                        await page.waitForFunction(()=>document.activeElement.id==='clear-parked');
+                        continue;
+                    }
                     for(const selector of resume?['#collect-held','#adjust-held','#resume-help','#leave-hold','#resume-hold dd','#resume-hold li']:['#park-confirm','#hold-help','#stay','#park-cart dd'])
                         assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
                     assert.ok(await page.evaluate(({dialogId,resume})=>{
@@ -152,10 +178,10 @@ async function test(shop, origin) {
             // The fixture intentionally leaves an unpaid cart. Close its
             // offscreen page without an interactive beforeunload prompt.
             await page.close({runBeforeUnload:false});
-            console.log(resume?'PASS resume dialog':'PASS hold dialog',themes.length,'presets and custom RTL, 320 and 1024');
+            console.log(clearList?'PASS clear dialog':resume?'PASS resume dialog':'PASS hold dialog',themes.length,'presets and custom RTL, 320 and 1024');
             return;
         }
-        if(resume)return await checkHold();
+        if(resume||clearList)return await checkHold();
         await key('F2');
         await page.waitForFunction(()=>document.activeElement.matches('#product-query'));
         await page.keyboard.type('0000001');

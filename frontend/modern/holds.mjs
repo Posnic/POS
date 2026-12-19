@@ -1,7 +1,8 @@
+import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{on,hold,parked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -27,6 +28,7 @@ export function mountHolds(root,{on,hold,parked,reviewHold,settleHold,money,loca
         <p>Resume in Classic to edit or take payment.</p>
         <p aria-live="polite"></p><div></div>
         <footer><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
+    for(const modal of [panel,list])modal.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(panel,list);
     const park=get('#hold-sale'), open=get('#parked'), back=get('#stay'), confirm=get('#park-confirm');
     const error=panel.querySelector('[role=alert]');
@@ -100,6 +102,7 @@ export function mountHolds(root,{on,hold,parked,reviewHold,settleHold,money,loca
         <p id="resume-help"></p><p id="held-alert" role="alert"></p>
         <footer><button id="leave-hold">Back</button><button id="edit-held">Edit in Classic</button>
         <button id="collect-held" class="primary">Confirm cash</button></footer>`;
+    detail.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(detail);
     if(reviewHold)list.querySelector('p').textContent='Choose a sale to review its items and amount due.';
     const leave=get('#leave-hold'), edit=get('#edit-held'), collect=get('#collect-held');
@@ -274,15 +277,26 @@ export function mountHolds(root,{on,hold,parked,reviewHold,settleHold,money,loca
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
     const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
     let sequence=0;
+    const clearing=reviewClear && clearParked && mountClearParked(root,list,{
+        on,reviewClear,clearParked,busy,locale,
+        invalidate:()=>++sequence,
+        refresh:async notice=>{
+            await load();
+            if(list.open)message.textContent=notice+' '+message.textContent;
+        },
+    });
     async function load(){
         const version=++sequence;
+        clearing?.(false);
         reload.disabled=true;
         rows.replaceChildren();
         message.textContent='Loading parked sales…';
         try{
             const entries=await parked();
             if(sequence!==version || !list.open)return;
+            list.querySelector('p').hidden=!entries.length;
             message.textContent=entries.length?'Most recent holds · '+entries.length:'No parked sales.';
+            clearing?.(entries.length>0);
             for(const entry of entries){
                 const button=document.createElement('button');
                 button.type='button';
@@ -294,7 +308,10 @@ export function mountHolds(root,{on,hold,parked,reviewHold,settleHold,money,loca
                 rows.append(button);
             }
         }catch{
-            if(sequence===version)message.textContent='Unable to load parked sales. Try Refresh.';
+            if(sequence===version){
+                list.querySelector('p').hidden=true;
+                message.textContent='Unable to load parked sales. Try Refresh.';
+            }
         }finally{
             if(sequence===version)reload.disabled=false;
         }

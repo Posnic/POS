@@ -984,3 +984,31 @@ requests. A Classic rollback requires resolving pending edited bills first.
 Authenticated cases include --hold-settle-edit, --hold-settle-edit-down,
 --hold-settle-edit-touch, --hold-settle-edit-short, --hold-settle-edit-retry
 and --hold-settle-edit-reload. Theme and keyboard checks use --resume.
+
+### Clear the parked list
+
+Modern follows Classic's sales write permission. On an empty cart open
+Parked, then Clear list. The list shows the most recent 20 holds. Review
+shows the branch and total number of visible holds, including older rows.
+Keep list has initial focus. Clearing hides holds from Parked and Recent
+sales for the branch. It does not release stock, reverse payments, void
+bills or delete sales. There is no undo in either layout.
+
+The server reviews visible IDs and update timestamps in the signed-in
+branch. Confirmation checks that revision, cashier and tenant before
+writing visibility markers for the matched IDs. A change detected before
+writing requires another review. Arrivals after the check are outside
+the write set. The client refreshes after an uncertain result without
+replaying the command. A partial batch failure can leave some holds hidden.
+Review the remaining count before another confirmation.
+
+Markers retain the existing per-sale ID and branch and tenant metadata in
+the settings sync lane. No additional sync collection or business field.
+Switching layouts leaves these shared markers intact. Deploy the API
+support before enabling the Modern action. Resolve pending requests and
+disable the preview before rolling back the API.
+
+Use --hold-clear-classic, --hold-clear, --hold-clear-touch and
+--hold-clear-lost in the authenticated harness. Run run.cjs --clear-list
+for theme checks and api/tests/bharat-sync.integration.cjs with an
+authorized companion checkout for isolated two-till sync verification.

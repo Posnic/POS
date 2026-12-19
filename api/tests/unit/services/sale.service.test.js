@@ -2681,6 +2681,10 @@ describe('SalesService', () => {
   // ── getLatestSales ────────────────────────────────────────────────────────
 
   describe('getLatestSales', () => {
+    test('an absent branch cannot fall back to every parked or recent sale', async () => {
+      expect(await salesService.getLatestSales({ licenseId: LICENSE_ID })).toEqual([]);
+      expect(salesRepository.aggregate).not.toHaveBeenCalled();
+    });
     test.each([true, false])(
       'cleared holds are filtered before the page limit (%s)',
       async (holdOnly) => {

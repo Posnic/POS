@@ -2930,20 +2930,9 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
 const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } = {}) => {
   const Model = getModel(SaleModel);
 
-  const branchMatch = [];
-  if (branchId) {
-    let normalized = null;
-    if (branchId instanceof mongoose.Types.ObjectId) {
-      normalized = branchId;
-    } else if (mongoose.Types.ObjectId.isValid(String(branchId))) {
-      normalized = new mongoose.Types.ObjectId(String(branchId));
-    }
-
-    if (normalized) {
-      branchMatch.push({ branch_id: normalized });
-      branchMatch.push({ branch: normalized });
-    }
-  }
+  if (!mongoose.Types.ObjectId.isValid(String(branchId || ''))) return [];
+  const branch = new mongoose.Types.ObjectId(String(branchId));
+  const parked = require('./parked-sales');
 
   const baseFilter = {
     // Include 'Hold' so parked sales surface in the New Sale "Recent Sales" tab
@@ -2952,9 +2941,7 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
     sale_process: holdOnly ? { $in: ['Hold'] } : { $in: ['Add', 'Edit', 'Hold'] },
   };
 
-  if (branchMatch.length) {
-    baseFilter.$or = branchMatch;
-  }
+  baseFilter.$or = parked.branchMatch(branch);
 
   if (licenseId) {
     baseFilter.license = licenseId;
@@ -2963,7 +2950,7 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
   const pipeline = [
     { $match: baseFilter },
     { $sort: { _id: -1 } },
-    ...require('./parked-sales').visibilityStages(),
+    ...parked.visibilityStages(),
     { $limit: holdOnly ? 20 : 6 },
   ];
 

@@ -440,3 +440,12 @@ test.each(['read', 'write'])('held review and confirmation require sales %s', as
     sales.checkPermission.mockReturnValue(true);
   }
 });
+
+test('a restricted cashier cannot preview parked clearance counts', async () => {
+  const controller = require('../../../src/controllers/modern-sale.controller');
+  sales.checkPermission.mockReturnValueOnce(false);
+  const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+  await controller.reviewClear({ user: {} }, res, error => { throw error; });
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(base.getDb).not.toHaveBeenCalled();
+});

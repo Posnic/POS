@@ -304,7 +304,7 @@ exports.langPacks = buildLangPacks;
 function copyModern() {
     // Explicit manifest keeps fixtures and tests out of the installed client.
     return src([
-        'modern/{classic-handoff,layout,checkout,holds,new-sale,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
+        'modern/{classic-handoff,layout,checkout,holds,clear-parked,new-sale,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
         'static/script/js/jquery.min.js', 'static/script/js/core/{themeManager,ajax,till-keys}.js',
         'static/script/js/modules/js/{order-journal,weight-bridge}.js', 'static/style/css/theme-variables.css'
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));

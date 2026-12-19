@@ -102,6 +102,21 @@ export function checkout(client, session) {
             }
         } : {}),
         ...(session.canHold ? {
+            async reviewClear(){
+                const result=await request('get','sales/modern/parked-review',{});
+                verifyScope();
+                if(result?.branch!==branch || !Number.isSafeInteger(result.count) || result.count<0 ||
+                    !/^[a-f0-9]{64}$/.test(result.revision))throw Error('Review unavailable. Refresh the list.');
+                return result;
+            },
+            async clearParked(revision){
+                if(!/^[a-f0-9]{64}$/.test(revision))throw Error('Review the parked list again.');
+                const result=await request('post','sales/parked/clear',{confirmed:true,revision});
+                verifyScope();
+                const count=result?.data?.cleared;
+                if(!Number.isSafeInteger(count)||count<0)throw Error('Check the parked list again.');
+                return count;
+            },
             async parked(){
                 const reply=await request('get','sales/getLatestSales',{type:'hold'});
                 verifyScope();

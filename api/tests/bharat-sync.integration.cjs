@@ -198,11 +198,14 @@ test(
         6.952
       );
       const parked = require('../src/services/parked-sales');
-      await parked.clearAll(apiClient.db('till_b'), {
-        branchId: String(branch),
-        licenseId: license,
-        userId: new ApiId(),
-      });
+      const scope = { branchId: String(branch), licenseId: license, userId: new ApiId() };
+      const till = apiClient.db('till_b');
+      const { count, revision } = await parked.reviewClear(till, scope);
+      assert.equal(count, 1);
+      assert.deepEqual(await parked.clearAll(till, { ...scope, revision }), { cleared: 1 });
+      assert.equal((await parked.reviewClear(till, scope)).count, 0);
+      // Classic re-clearing the same hold must not duplicate the marker.
+      assert.deepEqual(await parked.clearAll(till, scope), { cleared: 0 });
       assert.equal(await pushCollection(b, sb, cfg('b'), 'settings'), 1);
       assert.equal(await pullCollection(a, sa, cfg('a'), 'settings'), 1);
       for (const database of [a, b, cloud]) {

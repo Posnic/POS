@@ -1400,7 +1400,10 @@ class SalesController extends BaseController {
         branchId: resolveBranchId(req.user, req.session) || BaseModel.currentBranch,
         licenseId: BaseModel.license,
         userId: req.user?._id,
+        revision: req.body.revision,
       });
+      if (result.changed)
+        return this.error(res, 'The parked list changed. Refresh and review it again.', 409);
       return this.success(res, result, 'Parked sales cleared');
     } catch (error) {
       next(error);

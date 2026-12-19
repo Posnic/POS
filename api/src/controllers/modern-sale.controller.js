@@ -348,6 +348,18 @@ async function total(req, res, next) {
   }
 }
 
+async function reviewClear(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope?.userId) return res.status(403).json({ message: 'Sale access required.' });
+    const review = await require('../services/parked-sales').reviewClear(await BaseModel.getDb(), scope);
+    return res.json({ ...review, branch: String(scope.branchId), shop: scope.branchSettings.branch_name });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function heldSale(req, res, next, settle) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -364,7 +376,7 @@ async function heldSale(req, res, next, settle) {
 }
 
 module.exports = {
-  open, total, prepareCustomer,
+  open, total, prepareCustomer, reviewClear,
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
   settleHold: (req, res, next) => heldSale(req, res, next, true),
 };

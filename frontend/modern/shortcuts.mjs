@@ -60,7 +60,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     }
     function showTips() {
         clear();
-        const modal = get('#customer-entry[open]') || get('dialog[open]');
+        const modal = get('#clear-parked-confirm[open]') || get('#customer-entry[open]') || get('dialog[open]');
         const map = keys();
         const targets = modal ? [['Esc',modal.querySelector('#held-quantities:not([hidden]) #cancel-held-edit, #leave-hold') || modal.querySelector('#cancel-tip, #cancel-coupon, #cancel-charges, #cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);

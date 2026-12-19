@@ -422,3 +422,21 @@
 }
 .modern-sale #held-quantities input { width: 100%; min-width: 0; text-align: end; }
 .modern-sale #resume-hold #adjust-held { margin-block-end: .75rem; }
+
+.modern-sale #parked-list[open] {
+    display: grid;
+    grid-template-rows: auto auto auto minmax(0,1fr) auto;
+    max-height: 92dvh;
+}
+.modern-sale #parked-list > h2 { grid-row: 1; }
+.modern-sale #parked-list > p:first-of-type { grid-row: 2; }
+.modern-sale #parked-list > [aria-live] { grid-row: 3; }
+.modern-sale #parked-list > div { grid-row: 4; overflow: auto; padding: 5px; }
+.modern-sale #parked-list > div:not(:empty) { border-block-end: var(--edge); }
+.modern-sale #parked-list > footer { grid-row: 5; }
+.modern-sale #parked-list footer { gap: 8px; }
+.modern-sale #clear-parked { margin-inline-start: auto; -webkit-tap-highlight-color: transparent; }
+.modern-sale #clear-parked:active { background: var(--theme-body-bg); }
+.modern-sale #clear-scope { font-weight: 700; overflow-wrap: anywhere; margin-block: 1rem; }
+.modern-sale #clear-parked-confirm footer { justify-content: space-between; }
+.modern-sale #hide-parked { border-color: currentColor; }
