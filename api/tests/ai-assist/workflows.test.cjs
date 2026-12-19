@@ -8931,6 +8931,81 @@ test('refund quantity conversation preserves other lines and invalidates previou
   assert.deepEqual(await snapshot(),proof.after);
 });
 
+if(process.env.ASSIST_MEMORY_TRIAL)test('sealed memory trial checks corrections across conversations',async()=>{
+  const folder=process.env.ASSIST_MEMORY_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  for(const c of cases){
+    const {names,prices,units}=c;
+    const ids=await Promise.all(names.map((name,i)=>item('MEM-'+c.id+'-'+i,{name,available_quantity:100,selling_price:prices[i],tax_type:'inclusive'})));
+    const total=prices.reduce((sum,p,i)=>sum+p*units[i],0);
+    async function checkout(transaction){
+      await call('/api/sales',{method:'POST',body:{billing_transaction_id:transaction,sales_total:total,payment_mode:'Cash',multi_payment:{Cash:total},
+        items:ids.map((id,i)=>({item_id:String(id),item_name:names[i],item_quantity:units[i],
+          item_price_total:prices[i]*units[i],sale_inline_item_price:prices[i],tax:0,tax_type:'inclusive'}))}});
+      return (await db.collection('sales').findOne({...scope,billing_transaction_id:transaction}))._id;
+    }
+    const first=await checkout('original-'+c.id);
+    const turn=async(question,conversation_id)=>post('ask',{question,conversation_id});
+    const start=await turn(c.start);
+    const route='receipts/'+first+'/refund-';
+    const preview=reply=>post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+    const old=await preview(start);
+    const second=await checkout('second-'+c.id);
+    const other=await turn(c.interruption);
+    const snapshot=async()=>({
+      bills:await db.collection('sales').find({_id:{$in:[first,second]}},{projection:{sales_id:1,sales_total:1,items_return:1,
+        items_return_total:1,return_refund_transactions:1,'items.item_id':1,'items.item_quantity':1,'items.item_name':1}}).sort({_id:1}).toArray(),
+      stock:await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity)),
+      movements:await db.collection('stocklogs').countDocuments({view_item_id:{$in:ids}}),
+      payments:await db.collection('transaction').countDocuments(),
+      audit:await db.collection('audit_log').countDocuments({entity_id:String(first),'details.return_id':{$exists:true}})});
+    const before=await snapshot();
+    const reply=await turn(c.question,start.conversation_id);
+    const declined=await post(route+'confirm',{review_id:old.review_id},{status:409,envelope:true});
+    const revised=reply.refund_request?.selection?.length ? await preview(reply) : null;
+    const after=await snapshot();
+    const summarize=r=>({answer:r.answer,intent:r.intent,receipt:r.receipt_context,selection:r.refund_request?.selection,review:!!r.refund_turn});
+    fs.appendFileSync(file,JSON.stringify({id:c.id,build,seal,question:c.question,ids,first,second,
+      start:summarize(start),other:summarize(other),distinct:start.conversation_id!==other.conversation_id,
+      resumed:reply.conversation_id===start.conversation_id,priorAmount:old.return_amount,stale:{status:409,message:declined.message},
+      before,after,...summarize(reply),amount:revised?.return_amount??null})+'\n');
+  }
+});
+
+test('refund line swaps and additions preserve unrelated selections across checkouts',async()=>{
+  const prices=[30,40,50],names=['Tea','Cola','Chips'];
+  const ids=await Promise.all(names.map((name,i)=>item('FIX-'+i,{name,available_quantity:100,selling_price:prices[i],tax_type:'inclusive'})));
+  async function sale(transaction){
+    await call('/api/sales',{method:'POST',body:{billing_transaction_id:transaction,sales_total:360,payment_mode:'Cash',multi_payment:{Cash:360},
+      items:ids.map((id,i)=>({item_id:String(id),item_name:names[i],item_quantity:3,
+        item_price_total:prices[i]*3,sale_inline_item_price:prices[i],tax:0,tax_type:'inclusive'}))}});
+    return String((await db.collection('sales').findOne({...scope,billing_transaction_id:transaction}))._id);
+  }
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+
+  const events=[];
+  for(const [question,expected] of [['Return one Chips too',[2,1,1]],['Actually, replace Tea with Chips',[0,1,2]],
+    ['swap Cola for two Chips',[2,0,2]],['refund two Chips instead of Tea',[0,1,2]]]){
+    const first=await sale('start-'+events.length);
+    const start=await post('ask',{question:'Return two Tea and one Cola from the latest receipt'});
+    await sale('later-'+events.length);
+    const reply=await post('ask',{question,conversation_id:start.conversation_id});
+    const actual=ids.map(id=>reply.refund_request?.selection?.find(s=>s.key===String(id))?.quantity||0);
+    events.push({question,expected,actual,answer:reply.answer,correctReceipt:reply.receipt_context===first});
+    if(process.env.ASSIST_MEMORY_PROOF)require('node:fs').writeFileSync(process.env.ASSIST_MEMORY_PROOF,JSON.stringify(events,null,2));
+    assert.deepEqual(actual,expected,question);
+    assert.equal(reply.receipt_context,first);
+  }
+});
+
 test('refund corrections retain the intended bill and retire old approvals',async()=>{
   const prices=[30,40,50],names=['Tea','Cola','Chips'];
   const ids=await Promise.all(names.map((name,i)=>item('FIX-'+i,{name,selling_price:prices[i],tax_type:'inclusive'})));

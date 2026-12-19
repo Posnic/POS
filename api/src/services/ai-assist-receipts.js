@@ -756,13 +756,15 @@ async function propose(req, question, ref, prefs) {
               ? returnSelection.revise(ref.change,ref.prior,remaining,skus,sale.items_return,refundVersion.version(sale))
               : returnSelection.resolve(requested,remaining,skus,sale.items_return);
             result.refund_request = draft;
-            if(ref.change?.operation==='quantity'){
+            if(ref.change?.operation==='quantity' || ref.change?.operation==='replace'){
               const number=String(sale.sales_id || sale._id);
               if(draft.selection.length){
                 const lines=draft.selection.map(s=>s.quantity+' × '+labels.get(s.key));
                 quantitySummary='Updated return for bill '+number+' — '+lines.join(', ')+'. Preview the amount before confirming.';
               }else{
-                quantitySummary='I couldn’t apply that quantity to one selected item on bill '+number+'. Choose the items and available quantities again. No refund was submitted.';
+                quantitySummary=ref.change.operation==='replace'
+                  ? 'I couldn’t match that swap on bill '+number+'. Choose the items and quantities again. No refund was submitted.'
+                  : 'I couldn’t apply that quantity to one selected item on bill '+number+'. Choose the items and available quantities again. No refund was submitted.';
               }
             }
             if (draft.selection.length && !ref.fromModel && (ref.change || returnSelection.isExclusion(requested))) {

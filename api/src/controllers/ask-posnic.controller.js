@@ -1045,7 +1045,7 @@ class AskPosnicController {
         receiptReference.requested && !/\b(?:this|that) (?:sale|checkout|transaction|bill|receipt|invoice)\b/i.test(question);
       if ((!receiptReference || shortReturn) && req.body.conversation_id && req.assistAccess.cloud) {
         const change = require('../services/ai-assist-return-selection').correction(question);
-        if (change && (!shortReturn || change.operation==='quantity')) {
+        if (change && (!shortReturn || change.operation!=='keep')) {
           const previous = await platform.previousAnswer(req, req.body.conversation_id,{requireLastMessage:true});
           if (previous?.intent === 'sale_return' && previous.refund_request && previous.receipt_context)
             receiptReference = { field:'return', id:previous.receipt_context, requested:change.goods,

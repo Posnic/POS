@@ -158,7 +158,11 @@ function correction(text){
   const keep=/^(?:also )?keep (?:the )?(.+?)(?: too| as well)?$/i.exec(q);
   const add=/^(?:also (?:return|refund) (.+)|(?:return|refund) (.+?) (?:too|as well))$/i.exec(q);
   if(keep)return {operation:'keep',goods:keep[1]};
-  if(add)return {operation:'add',goods:add[1]||add[2]};
+  if(add)return {operation:'add',goods:add[1]||add[2],literal:add[2] && q.replace(/^(?:return|refund) /i,'')};
+  const swap=/^(?:replace (.+?) with (.+)|swap (.+?) for (.+))$/i.exec(q);
+  if(swap)return {operation:'replace',source:swap[1]||swap[3],goods:swap[2]||swap[4]};
+  const instead=/^(?:return|refund) (.+?) instead of (.+)$/i.exec(q);
+  if(instead)return {operation:'replace',source:instead[2],goods:instead[1],literal:q.replace(/^(?:return|refund) /i,'')};
   const relative=/^(?:refund|return|take back) (.+? (?:more|less|fewer)\b.*)$/i.exec(q);
   const edit=require('./ai-assist-order-lines').cartQuantity(relative?.[1] || q);
   if(edit)return {operation:'quantity',goods:edit.text,count:edit.count,direction:edit.direction,literal:relative?.[1]};
@@ -191,9 +195,24 @@ function revise(change, prior, lines, skus, count, version){
     return {expected_return_count:count,selection};
   }
   if(exclusion.test(change.goods))return manual;
+  // A suffix like "too" may be part of a real product name.
+  if(change.literal && resolve(change.literal,lines,skus,count).selection.length)return manual;
   const changes=resolve(change.goods,lines,skus,count).selection;
   if(!changes.length)return manual;
   const selected=new Map(prior.selection.map(({key,quantity})=>[key,quantity]));
+  if(change.operation==='replace'){
+    // A swap is one for one unless the customer specifies a new count.
+    const {rows,match}=receiptIndex(lines,skus);
+    const source=match(clean(change.source));
+    if(source.length!==1 || !selected.has(source[0].key) || changes.length!==1)return manual;
+    const target=changes[0];
+    if(selected.has(target.key))return manual;
+    const row=rows.find(r=>r.key===target.key);
+    const quantity=match(clean(change.goods)).length ? selected.get(source[0].key) : target.quantity;
+    if(!Number.isFinite(quantity) || quantity<=0 || quantity>row.max)return manual;
+    const selection=prior.selection.map(s=>s.key===source[0].key ? {key:target.key,quantity} : s);
+    return {expected_return_count:count,selection};
+  }
   if(change.operation==='keep'){
     // A product exclusion removes the whole requested line. Never interpret
     // a count like "keep two" as a request to remove all units.

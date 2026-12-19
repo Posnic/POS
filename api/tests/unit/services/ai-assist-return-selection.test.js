@@ -104,3 +104,14 @@ describe('revising a partial return',()=>{
     expect(edit('make it 2',{...prior,expected_return_count:0})).toEqual([]);
   });
 });
+
+test('refund replacements preserve the count and require a unique available line',()=>{
+  const prior={expected_version:'v1',expected_return_count:1,selection:[{key:'1',quantity:2},{key:'4',quantity:1}]};
+  const edit=(text,items=lines)=>revise(correction(text),prior,items,codes,1,'v1').selection;
+  expect(edit('Swap SKU T-001 for Soda')).toEqual([{key:'3',quantity:2},{key:'4',quantity:1}]);
+  for(const phrase of ['replace Soda with Tea','swap Tea for four Soda','swap Tea for Chips','replace Tea with Tea',
+    'refund Soda and Tea Gold instead of Tea','replace Tea with everything except Chips'])expect(edit(phrase)).toEqual([]);
+  for(const name of ['Tea','Soda'])expect(edit('swap Tea for Soda',[...lines,{item_name:name,item_id:'9',item_quantity:3}])).toEqual([]);
+  expect(edit('return one Soda too',[...lines,{item_name:'Soda Too',item_id:'9',item_quantity:1}])).toEqual([]);
+  expect(edit('replace Tea with Soda',lines.map(l=>l.item_name==='Soda'?{...l,item_quantity:1}:l))).toEqual([]);
+});
