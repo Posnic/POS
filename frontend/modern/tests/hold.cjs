@@ -23,7 +23,7 @@ exports.exercise=async options=>{
         await page.waitForFunction(()=>!window.jQuery.active);
     }
     try{
-        const closeShift=['--hold-register-close-classic','--hold-register-zero-classic'].includes(options.holdCase);
+        const closeShift=['--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic'].includes(options.holdCase);
         if(closeShift)await page.evaluateOnNewDocument(()=>{
             window.print=()=>window.parent.registerJobs.push(document.body.innerText);
         });
@@ -553,11 +553,19 @@ async function verifyFloat(db,session,expected){
     console.log('Live tally and expected cash at close',expected);
 }
 
-async function closeRegister({page,db,capture,holdCase}) {
-    const zero=holdCase==='--hold-register-zero-classic';
+async function closeRegister({page,db,capture,holdCase,fixture}) {
+    const delayed=holdCase==='--hold-register-interrupt-classic';
+    const lost=holdCase==='--hold-register-lost-classic';
+    const disconnected=holdCase==='--hold-register-disconnect-classic';
+    const zero=disconnected || delayed || lost || holdCase==='--hold-register-zero-classic';
+    const counts=[];
+    page.on('request',r=>{
+        if(new URL(r.url()).pathname==='/registers/registerCountedAmount')counts.push(r.method());
+    });
     const text=selector=>page.$eval(selector,el=>el.textContent.trim());
     const response=path=>page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/'+path);
     await page.waitForFunction(()=>!window.jQuery.active && location.hash.includes('sales'));
+    if(disconnected)await page.evaluate(()=>db.currentregister.delete('1'));
     await page.evaluate(()=>{
         window.registerJobs=[];
         location.hash='/registers';
@@ -568,6 +576,23 @@ async function closeRegister({page,db,capture,holdCase}) {
     assert.equal(await text('#expected_cash_amount'),'145.00');
     assert.equal(await text('#counted_cash_amount'),'—');
     assert.equal(await text('#diffrent_cash_amount'),'—');
+    if(disconnected){
+        await page.tap('#counted_cash_amount');
+        const editor='.editable-container input:enabled';
+        await page.waitForSelector(editor,{visible:true});
+        await page.type(editor,'0');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('.register-count-error button',{visible:true});
+        assert.equal(await page.$eval('#register_cloeButton',el=>el.disabled),true);
+        await capture('disconnected');
+        await page.tap('.register-count-error button');
+        await page.waitForSelector('#register_cloeButton:enabled',{visible:true});
+        assert.equal(await text('#counted_cash_amount'),'—');
+        assert.equal(await text('#diffrent_cash_amount'),'—');
+        assert.deepEqual((await db.collection('cashregister').findOne({})).countedAmount,[]);
+        await capture('no-count');
+        assert.deepEqual(counts,['POST']);
+    }
     if(zero){
         await page.click('#counted_cash_amount');
         const editor='.editable-container input:enabled';
@@ -576,11 +601,38 @@ async function closeRegister({page,db,capture,holdCase}) {
         await page.keyboard.type('0');
         const saved=response('registerCountedAmount');
         await page.keyboard.press('Enter');
-        assert.equal((await saved).status(),200);
+        if(delayed){
+            try{
+                await page.waitForFunction(()=>!document.querySelector('.editable-container input:enabled'));
+                assert.ok(fixture.pendingCount);
+                const disabled=await page.$eval('#register_cloeButton',el=>el.disabled);
+                console.log('Close blocked during save',disabled);
+                await capture('saving');
+                assert.equal(disabled,true);
+                await page.click('#register_cloeButton');
+                assert.equal((await db.collection('cashregister').findOne({})).register_status,'Opened');
+            }finally{
+                await fixture.pendingCount?.continue();
+            }
+        }
+        assert.equal((await saved).status(),lost?503:200);
+        if(lost){
+            await page.waitForSelector('.register-count-error button',{visible:true});
+            assert.equal(await page.$eval('#register_cloeButton',el=>el.disabled),true);
+            await page.waitForFunction(()=>document.activeElement.matches('.register-count-error button'));
+            await capture('uncertain');
+            await countThemes(page,capture);
+            await page.focus('.register-count-error button');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#register_cloeButton:enabled',{visible:true});
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'counted_cash_amount');
+            await capture('recovered');
+        }
+        assert.deepEqual(counts,disconnected?['POST','POST']:['POST']);
         await page.waitForFunction(()=>document.querySelector('#diffrent_cash_amount').textContent==='-145.00');
     }
     for(const width of [1366,1024]){
-        await page.setViewport({width,height:768});
+        await page.setViewport({width,height:768,hasTouch:disconnected});
         await page.$eval('#payment_tally_tbody',el=>el.scrollIntoView({block:'center'}));
         await capture('tally-'+width);
         const overflow=await page.$eval('#payment_tally_tbody',el=>{
@@ -606,4 +658,40 @@ async function closeRegister({page,db,capture,holdCase}) {
     console.log('Register summary print request',line);
     assert.match(line,zero?/145\.00\s+0(?:\.00)?\s+-145\.00/:/145\.00\s+—\s+—/);
     await capture('closed');
+}
+
+async function countThemes(page,capture){
+    const themes=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+    for(const preset of [...themes,'custom']){
+        const ratio=await page.evaluate(async preset=>{
+            document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+            PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+            const box=document.querySelector('.register-count-error');
+            box.scrollIntoView({block:'center'});
+            await document.fonts.ready;
+            const luminance=value=>value.match(/[\d.]+/g).slice(0,3).reduce((sum,channel,i)=>{
+                const n=Number(channel)/255;
+                return sum+[.2126,.7152,.0722][i]*(n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+            },0);
+            const button=box.querySelector('button');
+            if(document.activeElement!==button)throw Error(preset+' lost recovery focus');
+            if(button.offsetHeight<44)throw Error(preset+' small target '+button.offsetHeight);
+            if(getComputedStyle(button).outlineStyle==='none')throw Error(preset+' no focus outline');
+            return Math.min(...[box,button].map(el=>{
+                const css=getComputedStyle(el);
+                if(el.scrollWidth>el.clientWidth+1)throw Error(preset+' overflow on '+el.tagName);
+                if(css.backgroundColor==='rgba(0, 0, 0, 0)')throw Error(preset+' transparent '+el.tagName);
+                const fg=luminance(css.color),bg=luminance(css.backgroundColor);
+                return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+            }));
+        },preset);
+        console.log('Count recovery',preset,ratio.toFixed(2));
+        assert.ok(ratio>=4.5,preset+' focus, fit, contrast and target');
+        if(['github','dark','custom'].includes(preset))await capture('count-'+preset);
+    }
+    await page.evaluate(()=>{
+        document.documentElement.dir='ltr';
+        PosnicPro.themeManager.applyTheme({preset:'github',overrides:{}});
+    });
 }

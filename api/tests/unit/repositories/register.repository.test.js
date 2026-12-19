@@ -470,6 +470,7 @@ describe('RegisterRepository', () => {
 
   describe('registercloseUpdate', () => {
     test('closes register', async () => {
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);
@@ -629,11 +630,11 @@ describe('RegisterRepository', () => {
 
   describe('registerCountedAmount', () => {
     test('pushes new counted amount', async () => {
-      col.findOne.mockResolvedValue(null);
+      col.findOne.mockResolvedValue({ countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
-        payment_Type: 'Cash',
+        payment_Type: 'Cash', lock_device_id: 'A',
         countedAmount: '500',
       });
       expect(r.status).toBe(true);
@@ -644,17 +645,17 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount: [{ paymenttype: 'Cash', value: 0 }] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
-        payment_Type: 'Cash',
+        payment_Type: 'Cash', lock_device_id: 'A',
         countedAmount: '500',
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), 'countedAmount.paymenttype': 'Cash' }),
-        expect.objectContaining({ $set: expect.any(Object) })
+        expect.objectContaining({ _id: expect.anything(), countedAmount: [{ paymenttype: 'Cash', value: 0 }] }),
+        expect.objectContaining({ $set: { 'countedAmount.0.value': 500, updated_date: expect.any(Date) } })
       );
     });
     test('returns error on exception', async () => {

@@ -304,6 +304,34 @@ test(
       }
       assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
       console.log('PASS register moved to B, A refused after sync, expected cash 145 on both');
+      const drawerCount = {
+        register_row_Id: String(shift.registerId), payment_Type: 'cash',
+        countedAmount: 144, lock_device_id: 'B',
+      };
+      assert.equal((await nextTill.registerCountedAmount(drawerCount)).status, true);
+      assert.equal(await pushCollection(b, sb, cfg('b'), 'cashregister'), 1);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      const counted = await a.collection('cashregister').findOne({});
+      assert.deepEqual(counted.countedAmount, [{ paymenttype: 'cash', value: 144 }]);
+      assert.equal(counted.register_status, 'Opened');
+      const closed = await nextTill.registercloseUpdate({
+        cash_register_id: drawerCount.register_row_Id, lock_device_id: 'B', reviewed_counts: { cash: 144 },
+      });
+      assert.equal(closed.status, true);
+      assert.equal(await pushCollection(b, sb, cfg('b'), 'cashregister'), 1);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      await sa.setPullSince('cashregister', null);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      for (const database of [a, cloud, b]) {
+        const session = await database.collection('cashregister').findOne({});
+        assert.equal(session.register_status, 'Closed');
+        assert.equal(session.closing_expected, 145);
+        assert.equal(session.closing_counted, 144);
+        assert.equal(session.over_short, -1);
+        assert.equal(session.register_sales.length, 1);
+      }
+      assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
+      console.log('PASS B count then close, A and cloud agree on 145, 144, -1 after replay');
       // A newer cloud item configuration travels back; old sale conversion remains unchanged.
       await cloud
         .collection('items')

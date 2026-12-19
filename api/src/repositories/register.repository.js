@@ -963,41 +963,42 @@ class RegisterRepository {
         licenseToMatch = new ObjectId(licenseToMatch);
       }
 
-      let correctionRevision;
       const registerCollectionData = {
         register_status: REGISTER_STATUS.CLOSED,
         register_closedate: mongoDate,
+        updated_date: mongoDate,
       };
+      // Close only the reviewed count. Older clients omit reviewed_counts.
+      const session = await collection.findOne({
+        _id: cashRegisterRowId, branch_id: branchIdToMatch, license: licenseToMatch,
+        register_status: REGISTER_STATUS.OPENED,
+      });
+      if (!session) return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+      if (session.payment_correction_locks?.length) return {
+        status: false, message: 'Finish the pending payment correction before closing this register.',
+      };
+      const correctionRevision = session.payment_correction_revision;
+      const countSnapshot = session.countedAmount ?? null;
+      const reviewed = data.reviewed_counts;
+      if (reviewed !== undefined && (!reviewed || typeof reviewed !== 'object' || Array.isArray(reviewed) ||
+        Object.keys(reviewed).length !== (countSnapshot || []).length ||
+        (countSnapshot || []).some((entry) =>
+          reviewed[String(entry.paymenttype).toLowerCase()] !== Number(entry.value)))) {
+        return { status: false, statusCode: 409, message: 'The count changed. Reload Cash Register before closing.' };
+      }
 
-      // Persist the close numbers so they are immutable: expected cash by the
-      // agreed formula, the counted Cash amount (entered on the register
-      // screen before closing), and the over/short. A blind close (nothing
-      // counted) stores the expectation with counted/over_short null. The
-      // close itself must never fail over this computation.
+      // A blind close stores null counted and over_short. Retain the existing
+      // fallback for legacy sessions whose variance cannot be calculated.
       try {
-        const session = await collection.findOne({
-          _id: cashRegisterRowId,
-          branch_id: branchIdToMatch,
-          license: licenseToMatch,
-          register_status: REGISTER_STATUS.OPENED,
-        });
-        if (session) {
-          if (session.payment_correction_locks?.length)
-            return {
-              status: false,
-              message: 'Finish the pending payment correction before closing this register.',
-            };
-          correctionRevision = session.payment_correction_revision;
-          const expected = this._expectedCashAtClose(session);
-          const countedEntry = (session.countedAmount || []).find(
-            (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
-          );
-          const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
-          registerCollectionData.closing_expected = expected;
-          registerCollectionData.closing_counted = counted;
-          registerCollectionData.over_short =
-            counted === null ? null : Math.round((counted - expected) * 100) / 100;
-        }
+        const expected = this._expectedCashAtClose(session);
+        const countedEntry = (session.countedAmount || []).find(
+          (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
+        );
+        const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
+        registerCollectionData.closing_expected = expected;
+        registerCollectionData.closing_counted = counted;
+        registerCollectionData.over_short =
+          counted === null ? null : Math.round((counted - expected) * 100) / 100;
       } catch (varianceErr) {
         console.error('close variance not persisted:', varianceErr.message);
       }
@@ -1020,6 +1021,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          countedAmount: countSnapshot,
           'payment_correction_locks.0': { $exists: false },
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
@@ -1212,35 +1214,37 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const registerRowId = new ObjectId(data.register_row_Id);
 
-      // Check if payment type already exists in countedAmount array
-      const existingRecord = await collection.findOne({
-        _id: registerRowId,
-        'countedAmount.paymenttype': data.payment_Type,
-      });
-
-      if (existingRecord) {
-        // Update existing payment type
-        await collection.updateOne(
-          {
-            _id: registerRowId,
-            'countedAmount.paymenttype': data.payment_Type,
-          },
-          { $set: { 'countedAmount.$.value': parseFloat(data.countedAmount) } }
-        );
+      const actor = this.model.user?._id || BaseModel.loggedUser;
+      const branch = this.model.branchId || BaseModel.currentBranch;
+      const license = this.model.licenseId || BaseModel.license;
+      const conflict = {
+        status: false, statusCode: 409, data: null,
+        message: 'The register changed. Check the saved count before continuing.',
+      };
+      if (!actor || !branch || !license || !data.lock_device_id) return conflict;
+      const filter = {
+        _id: registerRowId, register_status: REGISTER_STATUS.OPENED,
+        license: new ObjectId(String(license)), branch_id: new ObjectId(String(branch)),
+        current_user_id: new ObjectId(String(actor)), lock_device_id: data.lock_device_id,
+      };
+      const session = await collection.findOne(filter, { projection: { countedAmount: 1 } });
+      if (!session) return conflict;
+      const method = String(data.payment_Type).trim().toLowerCase();
+      const value = Number(data.countedAmount);
+      if (!method || !Number.isFinite(value) || value < 0) return conflict;
+      const entries = session.countedAmount || [];
+      const matching = entries.filter((e) => String(e.paymenttype).toLowerCase() === method);
+      if (matching.length > 1) return conflict;
+      // Compare the snapshot so two first counts cannot append duplicate methods.
+      filter.countedAmount = session.countedAmount ?? null;
+      const update = { $set: { updated_date: new Date() } };
+      if (matching.length) {
+        update.$set['countedAmount.' + entries.indexOf(matching[0]) + '.value'] = value;
       } else {
-        // Add new payment type to countedAmount array
-        await collection.updateOne(
-          { _id: registerRowId },
-          {
-            $push: {
-              countedAmount: {
-                paymenttype: data.payment_Type,
-                value: parseFloat(data.countedAmount),
-              },
-            },
-          }
-        );
+        update.$push = { countedAmount: { paymenttype: method, value } };
       }
+      const saved = await collection.updateOne(filter, update);
+      if (saved.matchedCount !== 1) return conflict;
 
       return {
         status: true,

@@ -184,3 +184,20 @@ test('a missing count has no variance while an explicit zero records a shortage'
   assert.equal(s.writes.length, 0);
   s.dom.window.close();
 });
+
+test('closing requires the same reviewed shift and passes the reviewed counts', () => {
+  const s = screen(true);
+  s.registers.cashReportRegister('till');
+  respond(s, data({countedAmount:[{paymenttype:'Cash',value:'0'}]}));
+  loaded(s);
+  let warning;
+  s.dom.window.PosnicPro.alert = (_, message) => { warning = message; };
+  s.storage.set('cash_register_id','replacement');
+  s.registers.registercloseFormSubmit();
+  assert.match(warning,/register changed/i);
+  assert.equal(s.writes.length,0);
+  s.storage.set('cash_register_id','session');
+  s.registers.registercloseFormSubmit();
+  assert.deepEqual(JSON.parse(s.writes[0][0].data),{cash_register_id:'session',reviewed_counts:{cash:0}});
+  s.dom.window.close();
+});

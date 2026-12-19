@@ -176,3 +176,23 @@ test('a saved sale with a missing register entry asks for reconciliation without
   assert.match(alerts[0][1], /Sale saved.*Cash Register.*Do not charge again/);
   assert.equal(sales.split('PosnicPro.sales.showRegisterReview(response.data)').length - 1, 2);
 });
+
+test('missing browser pointer loads only this device’s existing selected shift', async () => {
+  for (const condition of ['same','different device','different shift','different branch']) {
+    const {context,requests,state,indexed} = registerScreen();
+    const reports = [];
+    context.PosnicPro.registers = { renderOverview() {}, cashReportRegister: id => reports.push(id) };
+    context.db.currentregister.get = async () => undefined;
+    state.set('cash_register_id',condition==='different shift'?'replacement':'server-session');
+    state.set('branch_id_set','bakery');
+    const method = users.slice(users.indexOf('    registerMenuDetails: function'), users.indexOf('    /*User Selected Branch will OPen*/'));
+    vm.runInNewContext('Object.assign(PosnicPro.users, {' + method + '});', context);
+    context.PosnicPro.users.registerMenuDetails();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests.length,1);
+    if (condition==='different branch') state.set('branch_id_set','other');
+    requests[0].callback({type:'success',data:openRegister(condition==='different device')});
+    assert.deepEqual(reports,condition==='same'?['register-1']:[]);
+    assert.equal(indexed.length,0);
+  }
+});
