@@ -20,6 +20,29 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
     const back=get('[type=button]'), submit=get('.primary');
     const close=t('lang_close','Close');
     const title=t('lang_modern_return_items','Return items');
+    const find=add(root.querySelector('.cart-heading')||root,'button',t('lang_modern_returns','Returns'));
+    find.id='find-return';
+    find.type='button';
+    find.setAttribute('aria-haspopup','dialog');
+    function lookup(number=''){
+        get('h2').textContent=title;
+        show('lookup',t('lang_modern_receipt_hint','Enter the full number printed on the receipt.'),
+            t('lang_modern_find_return','Find receipt'));
+        const label=add(area,'label',t('lang_modern_return_number','Receipt number'));
+        const input=add(label,'input','');
+        input.id='refund-number';
+        input.dir='ltr';
+        input.autocomplete='off';
+        input.maxLength=129;
+        input.required=true;
+        input.value=number;
+        input.focus();
+        input.select();
+    }
+    on(find,'click',()=>{
+        dialog.showModal();
+        lookup();
+    });
     let saved, state, review, command, busy=false;
     const approve=mountApproval(root,on,(method,value)=>client.authorize(saved._id,method,value),
         'refund',t('lang_modern_approve_return','Approve refund'),t);
@@ -93,16 +116,21 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             step(event.target.parentElement.querySelector('input'),event.target.textContent==='+'?1:-1);
     });
     on(area,'keydown',event=>{
-        if(event.target.matches('input') && ['ArrowUp','ArrowDown'].includes(event.key)){
+        if(state==='select' && event.target.matches('input') && ['ArrowUp','ArrowDown'].includes(event.key)){
             event.preventDefault();
             step(event.target,event.key==='ArrowUp'?1:-1);
         }
     });
-    async function load(checkOnly=false) {
+    async function load(checkOnly=false,number) {
         show('load',t('lang_loading_3','Loading…'));
         lock(true);
         try {
-            review=await client.review({id:saved._id});
+            review=await client.review(number?{number}:{id:saved._id});
+            if(number){
+                saved={_id:review.id,sale_number:review.number};
+                get('h2').textContent=title+' · ';
+                add(get('h2'),'bdi','#'+review.number).dir='ltr';
+            }
             if(checkOnly || review.unavailable) {
                 show('history',checkOnly?t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.'):
                     review.complete?t('lang_refunded','Refunded'):
@@ -110,7 +138,13 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
                 history(review);
                 refresh();
             } else select();
-        } catch {
+        } catch (error) {
+            if(number){
+                lookup(number);
+                alert.textContent=error.status===404?t('lang_modern_return_missing','Check the receipt number and branch.'):
+                    t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.');
+                return;
+            }
             show('error',t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
         } finally {
             lock(false);
@@ -156,7 +190,11 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
     on(get('form'),'submit',event=>{
         event.preventDefault();
         if(busy||submit.hidden)return;
-        if(state==='select'){
+        if(state==='lookup'){
+            const number=get('input').value.trim().replace(/^#/,'').trim();
+            if(number) load(false,number);
+            else get('input').focus();
+        } else if(state==='select'){
             const lines=[];
             for(const [i,input] of Array.from(area.querySelectorAll('input')).entries()){
                 const line=review.lines[i];
@@ -185,7 +223,7 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
         if(state==='confirm'){select(command.lines);get('input')?.focus();}
         else dialog.close();
     });
-    return {dialog,get pending(){return busy;},offer(sale,...targets){
+    return {dialog,find,get pending(){return busy;},offer(sale,...targets){
         for(const target of targets){
             const button=add(target,'button',title);
             button.type='button';

@@ -411,7 +411,8 @@
     const history = list.get('sales');
     if (history && aclCan('sales','read') && aclCan('sales','write')) {
       history.phrases = [...(history.phrases || []),
-        PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund'];
+        PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund',
+        'return by receipt number', 'find receipt for refund'];
     }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {

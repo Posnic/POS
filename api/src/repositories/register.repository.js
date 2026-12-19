@@ -350,7 +350,7 @@ class RegisterRepository {
         registers.forEach((register) => {
           if (register.register_sales && Array.isArray(register.register_sales)) {
             register.register_sales.forEach((sale) => {
-              const paymentMode = sale.payment_mode || 'Cash';
+              const paymentMode = sale.register_paymentmode || sale.payment_mode || 'Cash';
               if (!paymentTotals[paymentMode]) {
                 paymentTotals[paymentMode] = {
                   sale_total: 0,
@@ -358,9 +358,9 @@ class RegisterRepository {
                   count: 0,
                 };
               }
-              paymentTotals[paymentMode].sale_total += sale.grand_total || 0;
-              paymentTotals[paymentMode].return_total += sale.return_total || 0;
-              paymentTotals[paymentMode].count += 1;
+              paymentTotals[paymentMode].sale_total += Number(sale.register_amount ?? sale.grand_total) || 0;
+              paymentTotals[paymentMode].return_total += Number(sale.registerItems_return_total ?? sale.return_total) || 0;
+              if (!sale.refund_id) paymentTotals[paymentMode].count += 1;
             });
           }
         });
@@ -1115,7 +1115,7 @@ class RegisterRepository {
               hasMultiPayment = true;
               for (const [method, amount] of Object.entries(multiPayment)) {
                 const amt = parseFloat(amount) || 0;
-                if (amt > 0) {
+                if (amt > 0 || (regSale.refund_id && amt < 0)) {
                   const methodKey = method.charAt(0).toUpperCase() + method.slice(1).toLowerCase();
                   paymentTally[methodKey] = (paymentTally[methodKey] || 0) + amt;
                 }
@@ -1501,7 +1501,7 @@ class RegisterRepository {
               for (const [method, amount] of Object.entries(multiPayment)) {
                 const amt = parseFloat(amount) || 0;
                 const methodNormalized = normalizePaymentMethod(method);
-                if (amt > 0) {
+                if (amt > 0 || (sale.refund_id && amt < 0)) {
                   expectedAmounts[methodNormalized] =
                     (expectedAmounts[methodNormalized] || 0) + amt;
                 }
@@ -1543,7 +1543,7 @@ class RegisterRepository {
         const expected = expectedAmounts[method] || 0;
         const counted = countedAmounts[method] || 0;
 
-        if (expected > 0 || counted > 0) {
+        if (expected !== 0 || counted > 0) {
           paymentTally[`${method}-expected-amount`] = parseFloat(expected.toFixed(2));
           paymentTally[`${method}-counted-amount`] = parseFloat(counted.toFixed(2));
           paymentTally[`${method}-difference-amount`] = parseFloat((expected - counted).toFixed(2));
@@ -1614,7 +1614,7 @@ class RegisterRepository {
               register_return_total: {
                 $sum: '$register_sales.registerItems_return_total',
               },
-              count: { $sum: 1 },
+              count: { $sum: { $cond: ['$register_sales.refund_id', 0, 1] } },
             },
           },
           { $sort: { register_amount: 1 } },

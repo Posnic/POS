@@ -1304,8 +1304,18 @@ another refund. Review unresolved inventory or register markers separately.
 Classic Sales history retains the existing return route. All search phrases
 “return items”, “return sale” and “cash refund” take permitted users to Sales
 history to choose the original bill. The contextual Modern action has no
-standalone URL. Previous bills, electronic refunds and complex tender flows
-still need further work. Do not substitute cash for another payment method.
+standalone URL. From an empty Modern cart choose **Returns** and enter the
+full receipt number, with or without #. A missing or ambiguous match stays
+in lookup. Only a unique receipt in the active branch can open review.
+Electronic refunds and complex tenders still need further work.
+
+Cash refunds reduce both net sales and cash in the verified open drawer.
+A refund from a different shift adds a negative movement linked to its
+receipt and refund. It leaves the previous session unchanged and does not
+count as a new sale. Deploy compatible register readers everywhere before
+enabling those writes. An older reader may ignore a negative movement.
+Keep compatible readers during rollback. Reconcile any flagged drawer
+against the saved return before closing it.
 
 Use the matched API and assets. The Modern action depends on the review
 capability in the session. Reverting layout keeps the same saved returns.
@@ -1315,6 +1325,6 @@ facts through existing lanes. Never replicate approval credentials or replay
 the refund on reconnect. Simultaneous offline returns remain unverified.
 
 Run authenticated.cjs with POSNIC_TEST_RETURN set to modern, manager, card,
-lost or classic in isolated local fixtures. Use --keyboard for Chrome and
+lost, reload, shift, previous or classic in isolated local fixtures. Use --keyboard for Chrome and
 --electron --compact for the touch viewport. Manager and card scenarios first
 simulate a declined response, then use a local fixture manager.

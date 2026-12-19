@@ -32,16 +32,40 @@ function fixture(patch = {}) {
     ...patch,
   };
   const findOne = jest.fn(async () => sale);
+  const limit = jest.fn(() => ({ toArray: async () => [sale] }));
+  const find = jest.fn(() => ({ limit }));
   const db = {
     collection: (name) => {
       expect(name).toBe('sales');
-      return { findOne };
+      return { findOne, find };
     },
   };
   const id = String(sale._id);
   const call = (input = {}, record = false) => review(db, scope, { id, ...input }, record);
-  return { scope, sale, call, findOne };
+  return { scope, sale, call, findOne, find, limit };
 }
+
+test('an exact scoped receipt number can start review only when unique', async () => {
+  const { call, scope, sale, find, limit } = fixture();
+  const input = { id: undefined, number: ' TEST-1 ' };
+  expect((await call(input)).body.id).toBe(String(sale._id));
+  expect(find).toHaveBeenCalledWith(expect.objectContaining({
+    branch_id: scope.branchId, license: scope.licenseId, sales_id: 'TEST-1', is_deleted: { $ne: true },
+  }));
+  expect(limit).toHaveBeenCalledWith(2);
+  expect((await call(input, true)).status).toBe(404);
+  expect((await call({ ...input, lines: [] })).status).toBe(404);
+  expect(find).toHaveBeenCalledTimes(1);
+  limit.mockReturnValueOnce({ toArray: async () => [sale, sale] });
+  expect((await call(input)).status).toBe(404);
+});
+
+test('a register receipt needs a current drawer before a refund', async () => {
+  const { call, scope } = fixture({ cashregister_id: String(new ObjectId()) });
+  delete scope.register;
+  expect((await call()).body.unavailable).toBe(true);
+  expect((await call({}, true)).status).toBe(409);
+});
 
 test('a scoped cash quote needs a separate unchanged confirmation and carries only authoritative lines', async () => {
   const { call, scope, sale, findOne } = fixture({ customer_phone: 'private', cost: 123 });
@@ -115,4 +139,34 @@ test('invalid quantities and duplicate lines cannot be confirmed', async () => {
       })
     ).status
   ).toBe(409);
+});
+
+test('the original drawer only pays its portion after a return on another till', async () => {
+  const { applyCashReturn } = require('../../../src/services/business-return-register');
+  const { scope, sale } = fixture({
+    items_return_total: 36,
+    items_return: [{ returnArray: { cashregister_id: String(new ObjectId()), itemsTotalAmount: 36 } }],
+  });
+  sale.cashregister_id = scope.register.id;
+  const row = {
+    sales_id: sale._id,
+    multi_payment: { Cash: 72 },
+    register_amount: 72,
+    registerItems_return_total: 0,
+  };
+  const updateOne = jest.fn(async () => ({ matchedCount: 1 }));
+  const db = { collection: () => ({ findOne: async () => ({ register_sales: [row] }), updateOne }) };
+  const input = {
+    sale, sessionId: scope.register.id, actorId: new ObjectId(), deviceId: 'A',
+    process: 'FullReturn', refunded: 72, digits: 2,
+  };
+  expect(await applyCashReturn(db, input)).toBe(true);
+  const [filter, update] = updateOne.mock.calls[0];
+  expect(filter.register_status).toBe('Opened');
+  expect(update.$set['register_sales.$.register_amount']).toBe(36);
+  expect(update.$set['register_sales.$.multi_payment']).toEqual({ Cash: 36 });
+  expect(update.$set['register_sales.$.registerItems_return_total']).toBe(36);
+  row.multi_payment.Cash = 35;
+  expect(await applyCashReturn(db, input)).toBe(false);
+  expect(updateOne).toHaveBeenCalledTimes(1);
 });

@@ -38,6 +38,7 @@ async function returned({
   original = amount * quantity,
   storedExtra = {},
   registerMode,
+  linked = false,
   unitConversion,
   submittedReturnUnit,
   returnDays,
@@ -73,8 +74,10 @@ async function returned({
     ...(unitConversion ? { item_unit: unitConversion.unit, unit_conversion: unitConversion } : {}),
   };
   const invoiceDate = new Date(Date.now() - 7 * 86400000);
+  const registerId = new ObjectId();
   await db.collection('sales').insertOne({
     _id: saleId,
+    ...(linked ? { cashregister_id: String(registerId), multi_payment: { Cash: original } } : {}),
     license,
     branch_id: branchId,
     sale_process: 'Add',
@@ -88,7 +91,6 @@ async function returned({
     items_return_total: 0,
     ...storedExtra,
   });
-  const registerId = new ObjectId();
   if (registerMode)
     await db.collection('cashregister').insertOne({
       _id: registerId,
@@ -96,6 +98,10 @@ async function returned({
       branch_id: registerMode === 'foreign-branch' ? new ObjectId() : branchId,
       current_user_id: registerMode === 'other-owner' ? new ObjectId() : BaseModel.loggedUser,
       lock_device_id: 'refund-till',
+      register_sales: linked ? [{
+        sales_id: saleId, register_amount: original, register_paymentmode: 'Cash',
+        multi_payment: { Cash: original }, registerItems_return_total: 0,
+      }] : [],
       register_status: registerMode === 'closed' ? 'Closed' : 'Opened',
       register_opendate: new Date(Date.now() - 60000),
     });
@@ -568,9 +574,9 @@ test('an interrupted bill write cannot append a refund or change stock independe
 
 for (const phase of ['stock', 'register']) {
   test('recorded refund retains a review warning on interrupted ' + phase + ' and never repeats', async () => {
-    const f = await returned({ quantity: 5, returnedQuantity: 2,
+    const f = await returned({ quantity: 5, returnedQuantity: 2, linked: true, registerMode: 'valid',
       unitConversion: { unit: 'box', base_unit: 'each', factor: 2, price: 100 } });
-    const next = oneMore(f);
+    const next = { ...oneMore(f), return_register_id: f.registerId };
     const original = db.collection;
     db.collection = function (name, ...args) {
       const collection = original.call(this, name, ...args);
@@ -581,7 +587,7 @@ for (const phase of ['stock', 'register']) {
       return collection;
     };
     try {
-      const result = await repository.returnSalesOrder(next);
+      const result = await repository.returnSalesOrder(next, { deviceId: 'refund-till' });
       assert.equal(result.status, true);
       assert.deepEqual(result.data.review_required, [phase]);
     } finally {

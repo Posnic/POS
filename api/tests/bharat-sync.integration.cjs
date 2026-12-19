@@ -480,6 +480,59 @@ test(
       assert.equal(await foreign.collection('stocklogs').countDocuments({view_item_id: itemKey}), 0);
       console.log('PASS partial return, shared review, single stock movement, replay and branch isolation');
 
+      // Refund an older receipt and one of this shift's receipts. Only the
+      // active drawer changes. Replicate the result and re-read it twice.
+      const activeId = new ApiId(), currentSale = new ApiId(), olderSale = new ApiId();
+      const opened = new Date(Date.now() - 60000);
+      const sessions = source.collection('cashregister');
+      await sessions.insertOne({
+        ...scopeFields, _id: activeId, register_id: drawer, register_opendate: opened,
+        register_status: 'Opened', current_user_id: shift.userId, lock_device_id: 'A',
+        register_sales: [{sales_id: currentSale, register_amount:40, register_paymentmode:'Cash',
+          registerItems_return_total:0, multi_payment:{Cash:40}}],
+        opening_float:25, date:opened, updated_date:new Date(),
+      });
+      for (const id of [currentSale, olderSale]) {
+        await source.collection('sales').insertOne({
+          ...scopeFields, _id:id, sales_id:'R-'+String(id), sale_process:'Add', payment_status:'Paid',
+          cashregister_id:String(id === currentSale ? activeId : shift.registerId),
+          sales_total:40, multi_payment:{Cash:40}, items_return:[],
+          items:[{...unit,item_quantity:2,total_amount:40}], date:new Date(), updated_date:new Date(),
+        });
+        const input={...command,sales_id:String(id),return_register_id:String(activeId)};
+        const recorded=await refunds.returnSalesOrder(input,{deviceId:'A'});
+        assert.equal(recorded.status,true,JSON.stringify(recorded));
+        assert.equal(recorded.data.review_required,undefined);
+        assert.equal((await refunds.returnSalesOrder(input,{deviceId:'A'})).statusCode,409);
+      }
+      for (const lane of ['cashregister','sales','items','stocklogs']) {
+        await pushCollection(a,sa,cfg('a'),lane);
+        await pullCollection(b,sb,cfg('b'),lane);
+        await sb.setPullSince(lane,null);
+        await pullCollection(b,sb,cfg('b'),lane);
+        await pullCollection(foreign,sf,cfg('foreign'),lane);
+      }
+      const activeKey=new ObjectId(String(activeId));
+      for (const database of [a,cloud,b]) {
+        const session=await database.collection('cashregister').findOne({_id:activeKey});
+        const closedSession=await database.collection('cashregister').findOne({_id:new ObjectId(String(shift.registerId))});
+        assert.equal(closedSession.closing_expected,145);
+        assert.equal(closedSession.register_sales.length,1);
+        assert.equal(session.register_sales.length,2);
+        assert.equal(session.register_sales[0].multi_payment.Cash,20);
+        const movement=session.register_sales[1];
+        assert.equal(movement.multi_payment.Cash,-20);
+        assert.equal(movement.refund_sale_id,String(olderSale));
+        const old=await database.collection('sales').findOne({_id:new ObjectId(String(olderSale))});
+        assert.equal(movement.refund_id,String(old.items_return[0].returnArray.returnObjId));
+        assert.equal(old.items_return[0].returnArray.cashregister_id,String(activeId));
+        assert.equal(repository._expectedCashAtClose(session),25);
+        assert.equal((await database.collection('items').findOne({_id:itemKey})).available_quantity,9);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id:itemKey}),3);
+      }
+      assert.equal(await foreign.collection('cashregister').countDocuments({_id:activeKey}),0);
+      console.log('PASS cash refund in current and prior shifts, net 25 after replay, closed shift unchanged');
+
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);

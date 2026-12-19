@@ -5778,23 +5778,12 @@ class SalesRepository {
       }
 
       try {
-        const cashregisterCollection = db.collection('cashregister');
-        const register = await cashregisterCollection.updateOne(
-          {
-            'register_sales.sales_id': { $in: [saleObjectId, String(saleObjectId)] },
-            branch_id: branchId,
-            ...licenseFilter,
-          },
-          {
-            $set: {
-              updated_date: new Date(),
-              'register_sales.$.sale_process': updatedSaleProcess,
-              'register_sales.$.register_amount': sale_total_amount,
-              'register_sales.$.registerItems_return_total': return_sale_amount,
-            },
-          }
-        );
-        if (!register.matchedCount && saleDocument.cashregister_id) review.push('register');
+        const projected = await require('../services/business-return-register').applyCashReturn(db, {
+          sale: saleDocument, sessionId: returnRegisterId, actorId: BaseModel.loggedUser,
+          deviceId, process: updatedSaleProcess, refunded: updateData.items_return_total, digits,
+          refund: itemsReturnData.returnArray,
+        });
+        if (!projected && (saleDocument.cashregister_id || returnRegisterId)) review.push('register');
       } catch {
         review.push('register');
       }

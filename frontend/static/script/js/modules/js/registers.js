@@ -460,7 +460,7 @@ PosnicPro.registers = {
                 }
 
                 $.each(data.register_sales, function (index, val) {
-                    total_sum = data.register_sales.length;
+                    if (!val.refund_id) total_sum += 1;
                     return_sum += val.registerItems_return_total;
                     if (val.register_paymentmode === 'Pending') {
                         total_pending_sum += val.register_amount;

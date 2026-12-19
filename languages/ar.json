@@ -5780,5 +5780,9 @@
   "lang_modern_review_return": "مراجعة المبلغ المسترد",
   "lang_modern_stale_return": "راجع الإيصال والكميات مجددًا.",
   "lang_modern_swipe_card": "مرّر بطاقة المدير",
+  "lang_modern_returns": "المرتجعات",
+  "lang_modern_find_return": "البحث عن الإيصال",
+  "lang_modern_return_number": "رقم الإيصال",
+  "lang_modern_return_missing": "تحقق من رقم الإيصال والفرع.",
   "lang_modern_total_refunded": "إجمالي المبالغ المستردة"
 }

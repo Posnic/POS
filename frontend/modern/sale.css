@@ -202,7 +202,7 @@
     .modern-sale header { gap: 6px; padding: 8px 12px; }
     .modern-sale header button { padding-inline: 10px; }
     .modern-sale header strong { font-size: 1em; border: none; padding: 0; margin-inline-end: auto; }
-    .modern-sale header span, .modern-sale:not(.show-cart) aside, .modern-sale.show-cart section { display: none; }
+    .modern-sale header span, .modern-sale:not(.show-cart) aside, .modern-sale.show-cart #products { display: none; }
     .modern-sale :is(section,aside) { padding: 14px; gap: 12px; }
     .modern-sale:not(.show-cart) #open-cart {
         display: flex;
@@ -681,6 +681,8 @@
 .modern-sale #refund .refund-line button { width: 44px; padding-inline: 0; }
 .modern-sale #refund input { width: 5em; text-align: center; }
 .modern-sale #refund .refund-line:last-child { font-size: inherit; font-weight: 500; }
+.modern-sale #refund #refund-number { width: 100%; text-align: start; }
+.modern-sale #refund label { flex-wrap: wrap; }
 .modern-sale #refund bdi { font-variant-numeric: tabular-nums; }
 .modern-sale #refund section > div:last-child { font-size: 1.15rem; font-weight: 700; }
 .modern-sale #refund footer .primary { flex: 1 1 10em; }

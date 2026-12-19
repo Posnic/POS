@@ -40,21 +40,31 @@ async function review(db, scope, input, record) {
     status: 409,
     body: { message: 'Review the receipt again before returning items.' },
   };
-  if (typeof input?.id !== 'string' || !/^[a-f0-9]{24}$/.test(input.id)) return missing;
-  const sale = await db.collection('sales').findOne({
-    _id: new ObjectId(input.id),
+  const where = {
     license: new ObjectId(scope.licenseId),
     branch_id: new ObjectId(scope.branchId),
     is_deleted: { $ne: true },
     sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
-  });
+  };
+  const sales = db.collection('sales');
+  let sale;
+  if (!record && !input?.id && !input?.lines && typeof input?.number === 'string') {
+    const number = input.number.trim();
+    if (!number || number.length > 128) return missing;
+    const matches = await sales.find({ ...where, sales_id: number }).limit(2).toArray();
+    if (matches.length !== 1) return missing;
+    [sale] = matches;
+  } else {
+    if (typeof input?.id !== 'string' || !/^[a-f0-9]{24}$/.test(input.id)) return missing;
+    sale = await sales.findOne({ ...where, _id: new ObjectId(input.id) });
+  }
   if (!sale) return missing;
   const history = (sale.items_return || []).map(({ returnArray: row }) => ({
     reference: row.returnId,
     amount: row.itemsTotalAmount,
     review: !!row.review_required?.length,
   }));
-  const receipt = { number: sale.sales_id, history };
+  const receipt = { id: String(sale._id), number: sale.sales_id, history };
   // Only a cash sale can be settled at the counter without an external reversal.
   const cash = sale.multi_payment || {};
   if (
@@ -62,6 +72,7 @@ async function review(db, scope, input, record) {
     history.some((r) => r.review) ||
     sale.payment_status !== 'Paid' ||
     Number(sale.payment_pending || 0) ||
+    (sale.cashregister_id && !scope.register) ||
     sale.payment_correction_pending ||
     sale.register_review_required ||
     sale.wallet_amount > 0 ||

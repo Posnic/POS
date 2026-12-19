@@ -591,6 +591,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+        if(refund) refund.find.disabled=get('#classic').disabled;
         if(balance) balance.button.disabled=get('#classic').disabled;
         holdControls?.(review.disabled,get('#classic').disabled);
     }
