@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const { collection } = require('./sale-collection');
+const projection = require('./balance-projection');
 const savedSaleInput = require('./saved-sale-input');
 
 function supported(sale) {
@@ -48,13 +49,20 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     data: { _id: id, ...(review ? { collection_review_required: true } : {}) },
   } });
   // Only the original request can confirm an interrupted collection.
-  if (settle && sale.balance_collection_id === receipt) return success(true);
+  const recover = async bill => {
+    try {
+      return success(!await projection.recover(db, scope, bill, input));
+    } catch {
+      // The bill is paid even if reconciliation is unavailable.
+      return success(true);
+    }
+  };
+  if (settle && sale.balance_collection_id === receipt) return recover(sale);
   const changed = () => fail(409, 'This bill changed or has been paid. Check any cash already received.', true);
   if (scope.registerUnavailable || input.register_id !== scope.register?.id ||
       String(sale.cashregister_id || '') !== (scope.register?.id || ''))
     return fail(409, 'Check this bill on the original register.', true);
-  const revision = fingerprint({ snapshot: JSON.stringify(sale) });
-  if (settle && (input.revision !== revision || input.sales_total !== sale.payment_pending)) return changed();
+  if (settle && input.sales_total !== sale.payment_pending) return changed();
   if (sale.payment_status === 'Paid' || sale.payment_pending === 0)
     return fail(409, 'This bill is already paid. Do not collect again.', true);
   if (!supported(sale)) return fail(409, 'Review this bill in Classic before taking payment.', true);
@@ -64,24 +72,25 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     collect_balance: due, partial_balance: due, partial_check: 'true', multi_payment: { Cash: due },
   };
   if (!collection(sale, payload, sale.sales_total)) return changed();
+  const rows = await projection.read(db, scope, sale);
+  if (!rows || rows.ledger.pending !== due)
+    return fail(409, 'Check the customer balance and register before collecting payment.', true);
+  const revision = projection.revision(sale, rows, scope);
+  if (settle && input.revision !== revision) return changed();
   if (!settle) {
-    const ledger = await db.collection('transaction').find({
-      branch_id: where.branch_id, license: where.license, sale_id: sale._id,
-      customer_id: new ObjectId(sale.customer_id), type: 'out',
-    }).limit(2).toArray();
-    if (ledger.length !== 1 || ledger[0].pending !== due)
-      return fail(409, 'Check the customer balance before collecting payment.');
     return { status: 200, body: {
       id, number: sale.sales_id, revision, customer: sale.customer_name, total: sale.sales_total,
       paid: sale.partial_balance, due,
       items: sale.items.map(line => ({ name: line.item_name, quantity: line.item_quantity, unit: line.item_unit })),
     } };
   }
-  const result = await processSale(payload, id, 'Edit', scope, { balanceCash: { snapshot: sale, receipt } });
-  if (result.status) return success(result.data?.collection_review_required || result.data?.register_review_required);
+  const result = await processSale(payload, id, 'Edit', scope, { balanceCash: { snapshot: sale, receipt, rows } });
+  if (result.status && !result.data?.collection_review_required && !result.data?.register_review_required)
+    return success();
   const after = await sales.findOne(where);
   if (!after) return fail(409, 'Payment status unknown. Check the original bill.');
-  if (after.balance_collection_id === receipt) return success(true);
+  if (after.balance_collection_id === receipt) return recover(after);
+  if (result.status) return success(true);
   return changed();
 }
 

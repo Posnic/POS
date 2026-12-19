@@ -1929,7 +1929,7 @@ class RegisterRepository {
     }
   }
 
-  async updateSaleRegisterEntry({ saleId, registerData, ...session }) {
+  async updateSaleRegisterEntry({ saleId, registerData, expectedRow, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const saleObjectId = new ObjectId(saleId);
@@ -1938,6 +1938,7 @@ class RegisterRepository {
         {
           ...openShift(session),
           register_sales: { $elemMatch: saleLink(saleId) },
+          ...(expectedRow ? { $and: [{ $expr: { $in: [{ $literal: expectedRow }, '$register_sales'] } }] } : {}),
           // Never choose an arbitrary row if a legacy register has duplicates.
           $expr: {
             $eq: [

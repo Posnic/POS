@@ -1313,7 +1313,11 @@ const processSale = async (
       const rows = await transactions.find(filter).limit(2).toArray();
       if (rows.length !== 1 || rows[0].pending !== Number(data.collect_balance))
         return { status: false, message: 'Check the customer balance before collecting payment.' };
-      debt = { transactions, filter: { ...filter, _id: rows[0]._id, pending: rows[0].pending } };
+      if (balanceCash && !require('node:util').isDeepStrictEqual(rows[0], balanceCash.rows.ledger))
+        return { status: false, message: 'Check the customer balance before collecting payment.' };
+      debt = { transactions, filter: { ...filter, _id: rows[0]._id, pending: rows[0].pending,
+        ...(balanceCash ? { $expr: { $eq: ['$$ROOT', { $literal: rows[0] }] } } : {}),
+      } };
       Object.assign(data, next);
     }
 
@@ -2355,7 +2359,9 @@ const processSale = async (
 
       const projection = firstRegisterEntry
         ? await registerRepository.addSaleRegisterEntry({ ...shift, registerData })
-        : await registerRepository.updateSaleRegisterEntry({ ...shift, saleId: id, registerData });
+        : await registerRepository.updateSaleRegisterEntry({ ...shift, saleId: id, registerData,
+          ...(balanceCash ? { expectedRow: balanceCash.rows.entry } : {}),
+        });
       registerReview = projection?.status === false;
     }
 

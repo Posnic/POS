@@ -285,6 +285,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     if(mode.startsWith('--wallet-debt-balance')){
         if(mode.endsWith('touch'))await activate('#open-cart');
         await activate('#take-payment');
+        const interruption=mode.endsWith('interrupt') || mode.endsWith('conflict');
+        const drawer=interruption && await db.collection('cashregister').findOne({});
         const receipt=String(sale.sales_id);
         assert.equal(await page.$eval('#bill-number',el=>el.value),receipt);
         await page.$eval('#bill-number',el=>el.select());
@@ -315,7 +317,19 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await key('Escape');
             return;
         }
-        if(mode.endsWith('retry') || mode.endsWith('reload')){
+        if(interruption){
+            // Reproduce the durable state after a crash between the sale save
+            // and its projections, without editing or resubmitting the sale.
+            assert.equal((await db.collection('sales').findOne({_id:sale._id})).payment_pending,0);
+            if(mode.endsWith('conflict')){
+                entries[0].pending=17;
+                drawer.register_sales[0].register_amount=23;
+            }
+            await db.collection('transaction').replaceOne({_id:entries[0]._id},entries[0]);
+            await db.collection('cashregister').updateOne({_id:drawer._id},{$set:{register_sales:drawer.register_sales}});
+            console.log('Before recovery',entries[0].pending,drawer.register_sales[0].register_amount,drawer.register_sales[0].multi_payment);
+        }
+        if(interruption || mode.endsWith('retry') || mode.endsWith('reload')){
             assert.equal(await page.$eval('#balance-action',el=>el.textContent),'Check same payment');
             await key('Escape');
             assert.ok(await page.$eval('#balance',el=>el.open));
@@ -340,7 +354,28 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(after.payment_status,'Paid');
         assert.equal(after.multi_payment.Cash,40);
         assert.ok(after.balance_collection_id);
-        if(mode.endsWith('shift')){
+        if(interruption){
+            const alert=await page.$eval('[role=status]',el=>el.textContent);
+            const ledger=await db.collection('transaction').findOne({_id:entries[0]._id});
+            const drawerAfter=await db.collection('cashregister').findOne({_id:drawer._id});
+            console.log('After recovery',ledger.pending,drawerAfter.register_sales[0].register_amount,
+                drawerAfter.register_sales[0].multi_payment,alert);
+            if(mode.endsWith('conflict')){
+                assert.deepEqual(ledger,entries[0]);
+                assert.deepEqual(drawerAfter.register_sales,drawer.register_sales);
+                assert.match(alert,/Check the ledger and register/);
+                console.log('PASS concurrent ledger and register changes preserved');
+                return;
+            }
+            assert.equal(ledger.pending,0);
+            assert.equal(drawerAfter.register_sales[0].multi_payment.Cash,40);
+            assert.doesNotMatch(alert,/Check the ledger/);
+        }
+        if(mode.endsWith('save')){
+            assert.doesNotMatch(await page.$eval('[role=status]',el=>el.textContent),/Check the ledger/);
+            assert.equal((await db.collection('cashregister').findOne({})).register_sales[0].multi_payment.Cash,40);
+        }
+        if(mode.endsWith('shift') || mode.endsWith('save') || interruption){
             const register=await db.collection('cashregister').findOne({});
             assert.equal(after.cashregister_id,String(register._id));
             assert.deepEqual(register.register_sales.map(row=>row.register_amount),[40]);

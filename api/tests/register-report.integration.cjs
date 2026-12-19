@@ -124,6 +124,17 @@ const { MongoClient, ObjectId } = require('mongodb');
       assert.deepEqual(result.register_sales[1].multi_payment, { Cash: 120 });
       assert.ok(result.updated_date instanceof Date);
     }
+    await reset([row]);
+    const reviewed = (await snapshot()).register_sales[0];
+    const concurrent = { ...row, multi_payment: { Cash: 17 } };
+    await reset([concurrent]);
+    assert.equal((await update({ expectedRow: reviewed })).status, false);
+    assert.deepEqual((await snapshot()).register_sales, [concurrent]);
+    await reset([row]);
+    assert.equal((await update({ expectedRow: reviewed })).status, true);
+    assert.equal((await update({ expectedRow: reviewed })).status, false);
+    assert.deepEqual((await snapshot()).register_sales[0].multi_payment, { Cash: 120 });
+    console.log('PASS reviewed row guard, concurrent tender edit and stale replay');
     await reset([row, { sale_id: saleId }]);
     assert.equal((await update()).status, false);
     await reset([row]);
