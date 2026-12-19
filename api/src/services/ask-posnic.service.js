@@ -304,6 +304,7 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  if (reportLanguage.unitsLeader(question)) return 'top_items';
   const inventory=reportLanguage.inventoryIntent(question);
   if (inventory) return inventory;
   const average=reportLanguage.averageIntent(question);

@@ -132,19 +132,30 @@ function combinedSales(question) {
   }
   const scope=/,? (?:(?:from|for|across|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
   if (!scope) return false;
-  const measure=text.slice(0,scope.index).replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'');
+  // A possessive date occupies the same slot as a trailing period.
+  // Reject two periods rather than erasing a comparison.
+  const subject=text.slice(0,scope.index);
+  if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
+  const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'');
   return /^how much (?:did )?we (?:sell|take in|ring up)(?: in total)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)$/.test(measure);
 }
 
 // Match the complete subject and measure. Stock below reorder and stocked
 // products without sales require different data and permissions.
+// Require a product as the subject and units as the ranking measure.
+// A maximum receipt amount and a ranking by revenue use different reports.
+function unitsLeader(question) {
+  const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
+  return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
+}
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:didn['’]?t sell(?: any| at all)?|did not sell(?: any)?|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:estão )?em estoque,? (?:mas |que )?não (?:venderam (?:nada|nenhuma unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
+  if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு) (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்)(?: லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={periods,standalone,receiptAverage,averageIntent,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

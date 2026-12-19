@@ -16,7 +16,7 @@ function earningsRatio(text) {
 // "after product costs" and "before overheads" in either order.
 const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|usual|routine|day to day|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
-  const text=question.normalize('NFC').toLowerCase().replace(/[-\s]+/gu,' ')
+  const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/[-\s]+/gu,' ')
     // Only normalize exclusions of overheads. Product costs, tax and
     // specific expense categories cannot be substituted for all overheads.
     .replace(/\b(?:not counting|excluding|without deducting|before subtracting) (?=(?:the |our )?(?:expenses|overheads|(?:operating|running|shop|store) (?:costs|expenses))(?=[?!.]*$))/,'before ')
@@ -26,6 +26,9 @@ function expenseBasis(question) {
     // Keep the direction and the cost noun together for spoken clauses.
     .replace(/\b(before|after) (?:(?:we|i|you|they) (?:take|took|deduct|deducted|subtract|subtracted|pay|paid|account for|accounted for)|taking|accounting for|factoring in) (?=(?:(?:any|the|our|all|recorded|operating|business|store|shop|running) )*(?:expenses?|overheads?|costs?)\b)/g,'$1 ')
     .replace(/\b(?:(?:stock|inventory) costs?|cost of goods(?: sold)?|paying for (?:the )?(?:stock|merchandise))\b/g,'cogs');
+  // Revenue less cost of goods is an amount, even without the word profit.
+  // Only accept a complete expression, without margin or additional deductions.
+  if (/^(?:(?:what (?:is|was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?(?:sales revenue|revenue|sales|turnover) (?:minus|less) (?:the )?cogs(?:,? before (?:operating )?(?:expenses|costs|overheads))?[.?!]*$/.test(text)) return 'gross_profit';
   const subtractExpenses=/\b(?:subtract|deduct) (?:the )?cogs and (?:operating |shop )?(?:expenses|overheads) from (?:our |the )?(?:revenue|sales|turnover)\b/.test(text);
   if (!/\b(?:earn(?:ed|ings)?|made|how much did (?:we|i|the shop) make|profit|left|keep|kept|remain(?:ed|s)?|munafa|laabh)\b|मुनाफा|लाभ|कमाई|லாபம்|இலாபம்/u.test(text) &&
       !earningsRatio(text) && !subtractExpenses)return;

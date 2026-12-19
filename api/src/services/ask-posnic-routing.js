@@ -965,7 +965,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       };
     }
     const stocked=/\b(?:in[ -]stock|stock (?:me|mein) (?:hai|hain))\b/i.test(question);
-    const noneSold=/\b(?:zero units? (?:sold|bech[aei]|bike)|(?:sold|bech[aei]) zero units?|ek bhi (?:unit )?(?:nahi|nahin|nhi) (?:bech[aei]|bik[aei]))\b/i.test(question);
+    const noneSold=/\b(?:zero units? (?:sold|bech[aei]|bike)|(?:sold|bech[aei]) zero units?|ek bhi (?:unit )?(?:na|nahi|nahin|nhi) (?:bech[aei]|bik[aei]))\b/i.test(question);
     if (Object.hasOwn(reports,'unsold') && stocked && noneSold) {
       // "Until today" may span more than today. Don't silently narrow it.
       if (/\b(?:aaj tak|until today|to date)\b/i.test(question)) return {

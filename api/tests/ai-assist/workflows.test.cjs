@@ -8692,6 +8692,8 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Prepare el reembolso íntegro de todos los productos de la última transacción registrada',
     'Pichle sale ke sab saamaan ka full refund kar do',
     'पिछली बिक्री के पूरे बिल के लिए रिफंड तैयार करें',
+    'नवीनतम बिल के सारे उत्पादों के लिए पूरा रिफंड तैयार करें अभी',
+    'முந்தைய சேல்ஸ் பில்லில் உள்ள எல்லா பொருட்களுக்கும் முழு ரீஃபண்ட் தயார் செய்து வைங்க',
     'முந்தைய பில்லுக்கு முழுமையாக ரீஃபண்ட் செய்ய தயார் பண்ணுங்க',
     'Initiate a full return for every product from the previous checkout we processed',
     'Prepare a complete refund of everything on the newest bill we recorded',
@@ -27630,6 +27632,8 @@ test('unsold stock uses outlet calendar days and keeps the report for a shorter 
   await add('CANCELLED',recent,{payment_status:'Cancelled'});
   await add('OTHER',recent,{branch_id:otherBranch});
   await item('EMPTY',{available_quantity:0});
+  const ambiguous=await ask('Ek bhi unit na becha gaya ho, aise in-stock items aaj tak kaunse hain?');
+  assert.equal(ambiguous.period_selection,true,ambiguous.answer);
   const until=await ask('Kaunse in-stock products aaj tak zero units beche hain?');
   assert.equal(until.period_selection,true);
   assert.deepEqual(until.suggestions,['today','this week','this month','this year']);
@@ -49297,6 +49301,27 @@ test('translated sales keep the measure when date boundaries need confirmation',
     assert.equal(selected.intent,intent,selected.answer);
     assert.equal(selected.period,period);
   }
+});
+
+test('report measures distinguish units, money, costs and tender scope',async()=>{
+  const language=require('../../src/services/ai-assist-report-language');
+  for(const [question,intent] of [
+    ["What is today's total sales amount across all payment methods?",'recorded_total'],
+    ["Show yesterday's combined revenue including all tenders",'recorded_total'],
+    ['Which product recorded the highest number of units sold yesterday?','top_items'],
+    ['Which item achieved the highest number of unit sales today?','top_items'],
+    ["What was today’s sales revenue minus the cost of goods sold, before accounting for operating expenses?",'gross_profit'],
+    ["Calculate yesterday's turnover less COGS",'gross_profit'],
+    ['இப்போ மறுஆர்டர் அளவுக்கு கீழே உள்ள பொருட்கள் எவை?','low_stock'],
+  ]){
+    const data=await ask(question);
+    assert.equal(data.intent,intent,question+' '+data.answer);
+    if(intent!=='low_stock')assert.equal(data.period,question.includes('yesterday')?'yesterday':'today');
+  }
+  assert.equal(language.combinedSales("Today's total sales yesterday across all tenders"),false);
+  assert.equal(language.unitsLeader('Which item had the highest unit sales by cashier?'),false);
+  assert.equal(language.unitsLeader('Which item had the highest revenue today?'),false);
+  assert.equal(language.inventoryIntent('இப்போ மறுஆர்டர் அளவுக்கு கீழே உள்ள பொருட்கள் எவை கடை 2'),undefined);
 });
 
 test('combined sales across tenders remain distinct from a payment breakdown',async()=>{
