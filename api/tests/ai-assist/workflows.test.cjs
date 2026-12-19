@@ -11001,6 +11001,28 @@ test('report dates survive incorrect model proposals from API through scoped per
   }
 });
 
+test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
+  const ai=require('../../src/services/ai.service');
+  t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
+    name:'report',input:{report:'salesByTender',period:'today'}}})}}));
+  const sales=db.collection('sales');
+  const bill=(total,methods,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
+    sales_total:total,items_total:total,payment_mode:'Cash',multi_payment:methods,...extra});
+  const {insertedIds}=await sales.insertMany([
+    bill(50,{Cash:10.25,Card:19.75,UPI:20}),bill(12,{Cash:12}),bill(900,{Cash:900},{branch_id:otherBranch}),
+  ]);
+  const filter={_id:{$in:Object.values(insertedIds)}};
+  t.after(()=>sales.deleteMany(filter));
+  const snapshot=()=>sales.find(filter).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for (const [pair,expected] of [['cash n card','42.00'],['UPI and cash','42.25'],['cards + UPI','39.75']]) {
+    const result=await post('ask',{question:'Total '+pair+' sales today?'});
+    assert.equal(result.intent,'payment_mix');
+    assert.ok(result.answer.includes('combined · INR '+expected+'. All methods · INR 62.00'),result.answer);
+  }
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('registered commerce views compose sales, categories and tenders in requested order and retain the period scope',async t=>{
   const ai=require('../../src/services/ai.service');
   const planner=[];

@@ -2405,7 +2405,7 @@ class AskPosnicController {
           }
           if (component === 'payment_mix') {
             parts.push(await require('../services/ask-posnic-scheduled-financials').paymentReport(req,model,
-              {starting_date:filtered.start_date,ending_date:filtered.end_date},period));
+              {starting_date:filtered.start_date,ending_date:filtered.end_date},period,intent==='payment_mix'?question:undefined));
             continue;
           }
           if (['daily_sales','hourly_sales','weekday_sales','busy_hours'].includes(component)) {

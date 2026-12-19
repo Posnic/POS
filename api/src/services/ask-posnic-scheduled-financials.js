@@ -65,16 +65,28 @@ async function paymentGroups(model, range, outletCurrency) {
   return groups;
 }
 
-async function paymentReport(req, model, range, period) {
+async function paymentReport(req, model, range, period, question) {
   const {branchId,licenseId}=req.tenantContext;
   const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId});
   if (!branch) throw Object.assign(new Error('Outlet unavailable.'),{statusCode:403});
   const outlet=policy(branch);
   const groups=await paymentGroups(model,range,outlet);
-  return paymentViews(groups,outlet,period);
+  return paymentViews(groups,outlet,period,question);
 }
 
-function paymentViews(groups,outlet,period) {
+// Sum reconciled tender portions, not receipt totals. A split bill can
+// contribute to both methods and have a third, unrelated payment.
+function tenderPair(question) {
+  if (!/\b(?:total|combined|together|sum)\b/i.test(question) ||
+      /\b(?:except|without|exclude|excluding|not|minus|versus|vs|compare|debit|credit|percentage|average|refund|wallet|cheque|transfer|voucher|gift)\b|%/i.test(question)) return;
+  const modes=question.toLowerCase().match(/\b(?:cash|cards?|upi)\b/g);
+  if (modes?.length!==2 || !/\b(?:cash|cards?|upi)\s*(?:and|n|&|\+)\s*(?:cash|cards?|upi)\b/i.test(question)) return;
+  const names={cash:'Cash',card:'Card',cards:'Card',upi:'UPI'};
+  const pair=modes.map(mode=>names[mode]);
+  if (pair[0]!==pair[1]) return pair;
+}
+function paymentViews(groups,outlet,period,question='') {
+  const pair=tenderPair(question);
   const metrics=[], notes=[];
   const views=groups.totals.map(group=>{
     const code=group._id || 'Outlet currency';
@@ -88,6 +100,13 @@ function paymentViews(groups,outlet,period) {
     const minor=Math.round(group.amount*scale);
     if (!Number.isSafeInteger(minor) || rows.reduce((n,row)=>n+Math.round(Number(row[1])*scale),0)!==minor)
       throw Object.assign(new Error('Payment amounts do not reconcile. Check the payment report.'),{statusCode:409});
+    if (pair && !rows.some(([mode])=>/unallocated|unreconciled/i.test(mode))) {
+      const parts=rows.filter(([mode])=>pair.includes(/^(?:(?:debit|credit)[ -]?)?card$/i.test(mode)
+        ? 'Card' : mode.toUpperCase()==='UPI' ? 'UPI' : /^cash$/i.test(mode) ? 'Cash' : ''));
+      const sum=parts.reduce((n,row)=>n+Math.round(Number(row[1])*scale),0);
+      if (!Number.isSafeInteger(sum)) throw Object.assign(new Error('Payment subtotal exceeds supported precision.'),{statusCode:409});
+      notes.push(pair.join(' + ')+' combined · '+code+' '+(sum/scale).toFixed(digits)+'. All methods ·');
+    }
     notes.push(code+' '+group.amount.toFixed(digits)+' across '+group.bills+(group.bills===1?' bill.':' bills.'));
     if (rows.some(([method])=>['Unallocated after return','Unreconciled payment'].includes(method)))
       notes.push('Some balances could not be assigned to a payment method. Review the affected receipts.');
