@@ -3,6 +3,7 @@
 // Server-owned registrations for current-outlet snapshots. Only metadata leaves
 // this module through discovery. Readers must enforce their own POS permissions.
 const definitions = [
+  require('./ai-assist-missing-barcodes'),
   {
     name:'stockAgeing', intent:'stock_ageing', category:'Inventory', permission:'stockAgeAllowed',
     description:'Estimate age distribution of current inventory value at catalog cost using FIFO and stock logs. All products in the current outlet only, no filters or past dates.',
@@ -30,6 +31,7 @@ for (const definition of definitions) {
   const {name,intent,category,description,permission,components,currentOnly} = definition;
   if (!/^[a-z][a-zA-Z0-9]*$/.test(name) || name in metadata || !/^[a-z][a-z_]+$/.test(intent) ||
       byIntent.has(intent) || !category || !description || !permission ||
+      (definition.workspace!==undefined && definition.workspace!=='items') ||
       !components.length || !['matches','supports','read'].every(key=>typeof definition[key]==='function'))
     throw Error('Invalid outlet report registration '+name);
   byIntent.set(intent,Object.freeze(definition));
@@ -63,6 +65,8 @@ async function execute(req,question,preferences,entry,grants,filter) {
       (result.scope && result.scope.branch_id!==branch_id))
     throw Object.assign(Error('This outlet report could not be verified.'),{statusCode:409});
   const data={...result,scope:{...result.scope,branch_id}};
+  if(entry.workspace)data.workspace=entry.workspace;
+  else delete data.workspace;
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,data.conversation_id,'assistant',data);
   return data;

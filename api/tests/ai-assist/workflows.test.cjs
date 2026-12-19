@@ -125,7 +125,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -48219,3 +48219,89 @@ if(process.env.ASSIST_AUTONOMY_CASES){
     save();
   });
 }
+
+test('barcode coverage is discovered as read-only and never assigns identifiers',async t=>{
+  const dir=process.env.ASSIST_CODES_DIR;
+  const items=db.collection('items');
+  await setMode('read');
+  const catalog=async()=> (await call(assistant+'capabilities?version=3')).reports.find(r=>r.name==='missingBarcodes');
+  const entry=await catalog();
+  assert.equal(entry.id,'report.missingBarcodes');
+  const schema=new (require('ajv'))().compile(entry.outputSchema);
+  const question='Which items have no barcode?';
+  const empty=await ask(question);
+  assert.equal(empty.intent,'missing_barcodes',JSON.stringify(empty).slice(0,280));
+  assert.deepEqual(empty.presentation.rows,[]);
+  await item('0007',{name:'Tea',variant_value:'250 g',barcode_id:'  '});
+  await item('M2',{name:'Milk',branch_access:[{branch_id:branch},{branch_id:otherBranch}]});
+  for(const patch of [{barcode_id:'0'},{barcodes:[' ',123]},{barcode_id:'001'},{is_active:false},
+    {branch_id:otherBranch},{license:new ObjectId()},{item_status:'draft'},{is_deleted:true},{barcodes:'invalid'}])
+    await item('Excluded',patch);
+  const before=await items.find().sort({_id:1}).toArray();
+  const expected=[['Tea (250 g)','0007','Outlet'],['Milk','M2','Shared']];
+  const answers=[];
+  for(const q of [question,'Show me products without bar codes','How many SKUs are missing a barcode?',
+    "List products that don't have a barcode","Which products have no barcodes in this shop?"]){
+    const r=await ask(q);
+    assert.equal(r.intent,entry.intent,JSON.stringify(r).slice(0,260));
+    assert.equal(r.workspace,'items');
+    assert.ok(schema(r),JSON.stringify(schema.errors));
+    assert.deepEqual(r.presentation.rows,expected);
+    assert.deepEqual(r.presentation.stats.map(x=>x[1]),[2,1,1]);
+    assert.match(r.answer,/1 incomplete/);
+    const saved=await call(assistant+'history/'+r.conversation_id);
+    assert.deepEqual(saved.messages.at(-1).payload.presentation,r.presentation);
+    answers.push({q,r});
+  }
+  const registration=require('../../src/services/ai-assist-missing-barcodes');
+  for(const q of ['Assign missing barcodes','Generate barcodes for products without barcodes','Missing barcodes last month',
+    'Which items have no barcode at branch 2?','Remove barcodes'])assert.equal(registration.matches(q),false);
+  const planner=[];
+  for(const [grant,q,expected] of [[true,question,true],[false,question,false],
+    [true,'Assign missing barcodes',false],[true,'Missing barcodes last month',false]]){
+    const plan=await require('../../src/services/ask-posnic-routing').clarify(q,'report',
+      {catalogReportAllowed:grant,reportAllowed:true},async request=>{
+        const offered=JSON.parse(request.prompt).reports.missingBarcodes;
+        assert.equal(Boolean(offered),grant);
+        return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'missingBarcodes',period:null}}})}};
+      });
+    assert.equal(plan.tool?.intent===entry.intent,expected,q);
+    planner.push({q,grant,selected:plan.tool?.intent||null});
+  }
+  if(dir){
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const width of [320,390,768,1440]){
+      const page=await browser.newPage();
+      const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+      await page.type('textarea[aria-label="Message AI Assist"]',question);
+      await page.keyboard.press('Enter');
+      const card=await page.waitForSelector('.assist-business-report',{timeout:6000});
+      await card.$eval('.assist-open-report',button=>button.click());
+      const dialog=await page.waitForSelector('dialog.assist-report-workspace[open]',{visible:true});
+      const rows=()=>dialog.$$eval('tbody tr',nodes=>nodes.map(row=>Array.from(row.cells,c=>c.textContent)));
+      assert.deepEqual(await rows(),expected);
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await dialog.screenshot({path:path.join(dir,width+'.png')});
+      await (await dialog.$('input[type=search]')).type('0007');
+      assert.deepEqual(await rows(),expected.slice(0,1));
+      await dialog.$eval('.assist-report-back',button=>button.click());
+      const link=await page.waitForSelector('.assist-record-actions a[href="#/items"]',{visible:true,timeout:4000});
+      await link.click();
+      await page.waitForFunction(()=>location.hash==='#/items',{timeout:3000});
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+    fs.writeFileSync(path.join(dir,'coverage.json'),JSON.stringify({entry,answers,planner}));
+  }
+  await items.insertMany(Array.from({length:501},(_,n)=>({...scope,itemid:'T'+n,name:'Bulk '+n})));
+  const bulk=await ask(question);
+  assert.equal(bulk.presentation.rows.length,500);
+  assert.equal(bulk.presentation.stats[0][1],503);
+  assert.match(bulk.presentation.note,/first 500/);
+  assert.deepEqual(await items.find({_id:{$in:before.map(b=>b._id)}}).sort({_id:1}).toArray(),before);
+  await db.collection('users').updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier','access.item.read':false}});
+  assert.equal(await catalog(),undefined);
+  await post('ask',{question},{status:403});
+});

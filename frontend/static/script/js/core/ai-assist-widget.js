@@ -4633,6 +4633,12 @@ $(function () {
     function reportActions(report,saved=false){
         if(report.intent==='purchase_receive' || !consistentStockAge(report) || !consistentQuoteFunnel(report) || !consistentProfit(report) || !consistentForecast(report) || !consistentSalesTrend(report))return;
         if(report.intent==='settlement_review' && report.scope?.branch_id)return settlementActions(report);
+        // Registered outlet reports can point to a known workspace. Never
+        // navigate to a provider-supplied URL or use its text as markup.
+        if(report.workspace==='items' && report.scope?.branch_id && report.presentation){
+            recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/items',i18n.t('lang_items','Items'));
+            return;
+        }
         if(report.intent==='schedule_management' && report.schedule_owner && report.link==='#/settings/ai'){
             const generation=scopeRevision, owner=report.schedule_owner;
             const controls=$('<div class="assist-record-actions">').appendTo(feed);
