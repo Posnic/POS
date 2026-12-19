@@ -24,7 +24,7 @@ async function follow(req,text) {
 async function review(req,db,op,branch,scope) {
   const {fail}=require('./ai-assist-catalog');
   const zone=branch.time_zone || req.tenantContext.timeZone;
-  if (!zone || !moment.tz.zone(zone)) fail('Set the outlet time zone before scheduling a promotion.',400);
+  require('./ai-assist-setup-guide').requirePromotionZone(zone);
   if (!Number.isInteger(op.days) || op.days<1 || op.days>90) fail('Choose a clearance period of 1 to 90 days.',400);
   const criterion=op.maxUnits?'at most one unit sold':'no units sold';
   if (op.rate===null) return {changes:[],pendingClearance:op,

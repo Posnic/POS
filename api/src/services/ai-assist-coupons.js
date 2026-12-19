@@ -77,7 +77,7 @@ async function review(req,db,op) {
   const zone = dated ? branch.time_zone || req.tenantContext.timeZone : null;
   let start=op.start;
   if (dated) {
-    if (!zone || !moment.tz.zone(zone)) fail('Set the outlet time zone before scheduling a promotion.',400);
+    require('./ai-assist-setup-guide').requirePromotionZone(zone);
     if(Number.isInteger(op.weekday))start=require('./ai-assist-quantity-schedule').nextDate(zone,op.weekday);
     if (!moment(start,'YYYY-MM-DD',true).isValid() ||
         (op.end && (!moment(op.end,'YYYY-MM-DD',true).isValid() || start>op.end || op.end<moment.tz(zone).format('YYYY-MM-DD'))) ||

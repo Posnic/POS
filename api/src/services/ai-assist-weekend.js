@@ -26,7 +26,7 @@ async function follow(req,text) {
 async function review(req,db,op,branch,scope) {
   const {fail}=require('./ai-assist-catalog');
   const zone=branch.time_zone || req.tenantContext.timeZone;
-  if (!zone || !moment.tz.zone(zone)) fail('Set the outlet time zone before scheduling a promotion.',400);
+  require('./ai-assist-setup-guide').requirePromotionZone(zone);
   const demo=await require('./demo-data').filter(req.tenantContext);
   const filter={...scope,...demo,...activeCatalog()};
   const categories=await db.collection('categories').find({...filter,name:op.category})

@@ -500,6 +500,8 @@ async function propose(req, question, op) {
     try {
       plan=await batch.review(req,db,op);
     } catch(error) {
+      if(couponKinds.includes(op.kind) && error.code==='PROMOTION_ZONE_REQUIRED')
+        return require('./ai-assist-setup-guide').guide(req,question,'timezone');
       if(op.kind==='category_prices' && error.code==='PRICE_CATEGORY_REQUIRED'){
         right(req,'category','read');
         return categoryPrices.clarify(req,db,op,question,error.matches);

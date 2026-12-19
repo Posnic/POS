@@ -24,14 +24,18 @@ function permitted(req,prefs){
     require('../controllers/receivings.controller').checkPermission('receiving','write',req.user);
 }
 
-async function authorize(req){
+async function authorize(req,starting=false){
   await require('./ai-assist-access').requireMode(req,'write');
   const prefs=await platform.getPreferences(req);
   if(!permitted(req,prefs))
     fail('Enable receiving deliveries in AI Assist and check item and purchase permissions.',403);
   const {branchId,licenseId}=req.tenantContext;
-  const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId,stock_management:true});
-  if(!branch)fail('Enable stock tracking at this outlet before receiving goods.',409);
+  const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId},{projection:{stock_management:1}});
+  if(!branch)fail('Check your current outlet.',409);
+  if(branch.stock_management!==true){
+    if(starting)return null;
+    fail('Enable stock tracking at this outlet before receiving goods.',409);
+  }
   return {branch_id:branchId,license:licenseId,...await require('./demo-data').filter({branchId,licenseId}),
     receiving_status:{$in:['Open','Ordered','Partial']},is_deleted:{$ne:true},deleted:{$ne:true},closed_short:{$ne:true},
     status:{$nin:['cancelled','draft','void']},stock_movement_pending:{$exists:false},'items_return.0':{$exists:false}};
@@ -69,7 +73,8 @@ async function continuation(req,question){
 }
 
 async function fromChat(req,question,supplier){
-  const filter=await authorize(req);
+  const filter=await authorize(req,true);
+  if(!filter)return require('./ai-assist-setup-guide').guide(req,question,'inventory');
   const text=supplier||question.match(/\bfrom\s+(.+?)\s*[.?!]*$/i)?.[1].trim();
   if(text && !/^(?:a |the |my )?(?:supplier|vendor)$/i.test(text))
     filter.supplier_name=new RegExp(text.replace(/^(?:supplier|vendor)\s+/i,'').replace(/[.*+?^$(){}|[\]\\]/g,'\\$&'),'i');

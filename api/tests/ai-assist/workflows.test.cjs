@@ -43161,6 +43161,70 @@ async function verifyExpiryTaxFloor(){
   if(process.env.EXPIRY_LINKED)fs.writeFileSync(process.env.EXPIRY_LINKED,JSON.stringify({before,question,result,stale,after},null,2));
 }
 
+test('outlet setup guides preserve delivery and promotion requests without changing business data',async t=>{
+ const branches=db.collection('branches');
+ const previous=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:false,time_zone:'Invalid/Zone'}});
+ t.after(()=>branches.replaceOne({_id:branch},previous));
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{'access.branch.write':true,'access.branch.read':true,
+   'access.report.read':true,'access.category.read':true,'access.sales.session_filter':false}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+   {$set:{allowed_actions:['purchase_receive']}},{upsert:true});
+ const counts=()=>Promise.all(['assist_proposals','coupons','stocklogs','receivings'].map(name=>db.collection(name).countDocuments()));
+ const before=await counts();
+ const goods='Record goods received from a supplier.';
+ const weekend='Set a weekend discount for all clothing products.';
+ const clearance='Create clearance offers for slow-moving stock.';
+ for(const [question,setting,page] of [[goods,'inventory','settings/general'],[weekend,'timezone','branches'],[clearance,'timezone','branches']]){
+   const result=await ask(question);
+   assert.equal(result.intent,'setup_required',JSON.stringify(result));
+   assert.equal(result.setting,setting);
+   assert.equal(result.page,page);
+   assert.ok(!result.proposal && !result.deliveries);
+   if(process.env.ASSIST_SETUP_PROOF){
+     for(const width of [390,768,1440]){
+       const dir=process.env.ASSIST_SETUP_PROOF;
+       const ui=await openReviewWidget(t,width,dir,question,false);
+       const card='.assist-setup-actions';
+       await ui.page.waitForSelector(card+' button',{visible:true});
+       assert.equal(await ui.page.$eval(card+' a',e=>e.getAttribute('href')),'#/'+page);
+       await ui.panel.screenshot({path:dir+'/'+question.split(' ')[0]+'-'+width+'.png'});
+       await ui.page.click(card+' button');
+       assert.equal(await ui.page.$eval('#ai-assist-chat textarea',e=>e.value),question);
+       assert.equal(await ui.page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length),1);
+       await ui.page.click(card+' a');
+       await ui.page.waitForFunction(hash=>location.hash===hash,{},'#/'+page);
+       await ui.page.browser().close();
+     }
+   }
+ }
+ await users.updateOne({_id:owner},{$set:{'access.setting.write':false}});
+ const restricted=await ask(goods);
+ assert.equal(restricted.page,undefined);
+ assert.match(restricted.answer,/administrator/);
+ assert.deepEqual(await counts(),before);
+ await users.updateOne({_id:owner},{$set:{'access.setting.write':true}});
+ await branches.updateOne({_id:branch},{$set:{stock_management:true,time_zone:'Asia/Kolkata'}});
+ assert.equal((await ask(goods)).intent,'purchase_receive');
+ assert.notEqual((await ask(weekend)).intent,'setup_required');
+ const sku=await item('SETUP-TEA',{company_price:12.50});
+ const purchase=await call('/api/receivings',{method:'POST',body:{
+   supplier_id:String(new ObjectId()),supplier_name:'Town Supply',status:'Open',invoice_total_declared:125,
+   items:[{item_id:String(sku),item_name:'Tea',item_quantity:10,item_tax:0}]
+ }});
+ const chosen=(await ask(goods)).deliveries.find(d=>d.id===purchase.receiving_id);
+ assert.ok(chosen);
+ const payload={...chosen,lines:[{item_id:String(sku),qty:'3.5'}]};
+ const first=await post('deliveries/review',payload);
+ const read=async()=>Promise.all([db.collection('items').findOne({_id:sku}),
+   db.collection('receivings').findOne({_id:new ObjectId(chosen.id)}),counts()]);
+ const reviewed=await read();
+ await branches.updateOne({_id:branch},{$set:{stock_management:false}});
+ await post('deliveries/review',payload,{status:409});
+ await post('deliveries/confirm',{token:first.token},{status:409});
+ assert.deepEqual(await read(),reviewed);
+});
+
 test('weekend category offer binds approval, local calendar and checkout to the reviewed products',async t=>{
  const moment=require('moment-timezone'),Coupon=require('../../src/services/coupon.service');
  const category_id=new ObjectId(),zone='Asia/Kolkata';

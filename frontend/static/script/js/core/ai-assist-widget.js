@@ -10411,6 +10411,15 @@ $(function () {
                     showResult(saved.answer,true);
                 });
             }
+            if(r.intent==='setup_required'){
+                const actions=$('<div class="assist-record-actions assist-setup-actions">').appendTo(feed);
+                if(r.setting==='inventory' && r.page==='settings/general')
+                    recordLink(actions,'#/settings/general','Open Core Settings').on('click',()=>setOpen(false));
+                if(r.setting==='timezone' && r.page==='branches')
+                    recordLink(actions,'#/branches','Open Branches / Outlet').on('click',()=>setOpen(false));
+                if(question)$('<button type="button" class="assist-inline-action">').attr('data-prompt',question)
+                    .text(i18n.t('lang_reuse_question','Reuse question')).appendTo(actions);
+            }
             const pages={'settings/modules':'Features','settings/tableorder':'Restaurant','settings/marketingmodule':'Marketing',kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
             if(r.page && Object.hasOwn(pages,r.page)){
                 const label=pages[r.page];
