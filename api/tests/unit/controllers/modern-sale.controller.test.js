@@ -248,3 +248,45 @@ test('disabled quick edit prevents previewing a line override on this branch', a
   expect(res.status).toHaveBeenCalledWith(403);
   expect(service.previewSale).not.toHaveBeenCalled();
 });
+
+describe('manual charges on the review register', () => {
+  const fee = { name: 'Parcel', amount: 10, taxed: true };
+  function settings(values) {
+    sales.buildSaleContext.mockResolvedValue({
+      branchId: branch,
+      licenseId: license,
+      branchSettings: { _id: branch, license, cash_register_enable: false, ...values },
+    });
+  }
+
+  test.each([undefined, 'true', false])('requires explicit branch opt-in, got %s', async (flag) => {
+    settings({ custom_charges_enable: flag });
+    const res = await preview([single], { charges: [fee] });
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(service.previewSale).not.toHaveBeenCalled();
+  });
+
+  test('disabled tax takes precedence over legacy checkbox', async () => {
+    settings({ custom_charges_enable: true, module_tax_enable: false, tax_checkbox: true });
+    const res = await preview([single], { charges: [fee] });
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(service.previewSale).not.toHaveBeenCalled();
+  });
+
+  test('quote ignores supplied tax, source and branch metadata', async () => {
+    settings({ custom_charges_enable: true, module_tax_enable: true });
+    const priced = [{ ...fee, tax_name: 'VAT', tax_amount: 1, source: 'manual' }];
+    service.previewSale.mockResolvedValue({
+      status: true,
+      data: { header: {}, items: [{ quantity: 1 }], charges: priced },
+    });
+    const res = await preview([single], {
+      charges: [{ ...fee, source: 'outlet', tax_amount: 500, branch_id: 'other' }],
+    });
+    const [body, scope, options] = service.previewSale.mock.calls[0];
+    expect(scope.branchId).toBe(branch);
+    expect(options.quoteChargeTax).toBe(true);
+    expect(body.charges).toEqual([fee]);
+    expect(res.json.mock.calls[0][0].charges).toEqual(priced);
+  });
+});

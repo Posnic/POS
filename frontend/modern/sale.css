@@ -114,6 +114,18 @@
 .modern-sale #line-result { font-weight: 600; }
 .modern-sale .lines span { margin-inline-end: auto; }
 .modern-sale .discount { align-items: end; }
+.modern-sale #sale-charges { width: min(470px,95vw); max-height: 96dvh; }
+.modern-sale #sale-charges button { -webkit-tap-highlight-color: transparent; }
+.modern-sale #sale-charges h2 { margin: 0 0 16px; }
+.modern-sale #sale-charges form { display: grid; gap: 12px; }
+.modern-sale #sale-charges .charge-tax:not([hidden]) { display: flex; align-items: center; min-height: 46px; }
+.modern-sale #sale-charges .charge-tax[hidden] { display: none; }
+.modern-sale #sale-charges input[type=checkbox] { width: 22px; height: 22px; min-width: 22px; min-height: 22px; accent-color: var(--accent); }
+.modern-sale #sale-charges ul { list-style: none; padding: 0; margin: 12px 0; }
+.modern-sale #sale-charges li { display: flex; gap: 8px; margin-block: 6px; }
+.modern-sale #sale-charges li button:first-child { flex: 1; text-align: start; overflow-wrap: anywhere; }
+.modern-sale #charge-result { font-weight: 600; margin-block: 12px; }
+.modern-sale #sale-charges footer { background: var(--paper); padding-block: 8px; }
 .modern-sale #discount-approval form { display: grid; gap: 16px; }
 .modern-sale #discount-approval :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
 .modern-sale #discount-reason[hidden], .modern-sale #discount-policy:empty { display: none; }

@@ -4,6 +4,7 @@ const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
+const { defaultChargeTax } = require('../services/sale-charges');
 const paymentMethods = require('../services/payment-methods');
 const orderLine = require('../utils/order-line');
 const sellingUnits = require('../helpers/selling-units');
@@ -66,6 +67,17 @@ async function prepareCustomer(req, res, next) {
   }
 }
 
+function taxEnabled(branch) {
+  if (branch.country === 'India' && branch.indian_gst === 'gst_on') return true;
+  return (branch.module_tax_enable ?? branch.tax_checkbox) === true;
+}
+
+function chargeOptions(tax) {
+  return tax && Number.isFinite(Number(tax.rate)) && Number(tax.rate) > 0
+    ? { taxName: String(tax.name || 'Tax').slice(0, 40), rate: Number(tax.rate) }
+    : {};
+}
+
 async function open(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -82,6 +94,7 @@ async function open(req, res, next) {
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),
+      chargesEnabled: branch.custom_charges_enable === true,
       quickEdit: branch.sale_quick_edit_enable !== false,
       askQuantity: branch.sales_ask_quantity === true,
       scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
@@ -117,6 +130,18 @@ async function total(req, res, next) {
       !['price', 'percent'].includes(extra_discount_type)
     )
       return res.status(422).json({ message: 'Check the items and discount.' });
+    let charges;
+    if (req.body.charges !== undefined) {
+      if (scope.branchSettings.custom_charges_enable !== true)
+        return res.status(403).json({ message: 'Additional charges are disabled for this branch.' });
+      if (!Array.isArray(req.body.charges) || req.body.charges.length > 20 ||
+          req.body.charges.some((c) => typeof c?.name !== 'string' ||
+            !Number.isFinite(c.amount) || typeof c.taxed !== 'boolean'))
+        return res.status(422).json({ message: 'Check the charge names and amounts.' });
+      if (!taxEnabled(scope.branchSettings) && req.body.charges.some((c) => c.taxed))
+        return res.status(422).json({ message: 'Remove tax from charges before continuing.' });
+      charges = req.body.charges.map(({ name, amount, taxed }) => ({ name, amount, taxed }));
+    }
     const db = await BaseModel.getDb();
     const license = new ObjectId(scope.licenseId);
     const branch = new ObjectId(scope.branchId);
@@ -221,14 +246,20 @@ async function total(req, res, next) {
         message: 'Check the selling units and quantities. Refresh the product and try again.',
       });
     }
+    // Load one current, scoped rate for both the editor label and the preview.
+    const quotedRate = charges && taxEnabled(scope.branchSettings)
+      ? await defaultChargeTax(scope)
+      : null;
     const result = await service.previewSale(
       {
         items: linesToPrice,
+        ...(charges ? { charges } : {}),
         customer_id,
         extra_discount,
         extra_discount_type,
       },
-      scope
+      scope,
+      { quoteChargeTax: !!charges, quotedRate }
     );
     if (!result.status) return res.status(422).json({ message: result.message });
     const { header, items: lines, subtotal } = result.data;
@@ -246,6 +277,7 @@ async function total(req, res, next) {
       : undefined;
     return res.json({
       subtotal,
+      ...(charges ? { charges: result.data.charges, chargeOptions: chargeOptions(quotedRate) } : {}),
       discountPolicy,
       header: {
         salesTotalForDoc: header.salesTotalForDoc,

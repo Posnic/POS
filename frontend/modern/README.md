@@ -438,3 +438,43 @@ the dialog's shown event to avoid a delayed price selection while typing.
 Repeat with --electron for the isolated desktop host. The tax case exercises
 catalog restore, a per-unit override, an order percentage and whole currency
 rounding. The cap case cancels before payment.
+
+## Additional charges
+
+Classic’s Add charge entry, tax toggle and remove link live together in the
+Modern cart’s Add charge dialog. The existing custom_charges_enable branch
+preference must be explicitly true. There is no automatic fee. The cashier
+can add, edit or remove named amounts, preview the order total, apply the
+list or cancel it. Enter adds the current charge. Escape cancels the dialog.
+The list is cleared when the cart is emptied. Charge names and taxes are
+itemized at cash review. The [Square service charge guide](https://squareup.com/help/us/en/article/7625-get-started-with-service-charges)
+informed the separation between an optional charge and its tax.
+
+The editor gets the active branch’s current tax label, rate and calculated
+amounts together from the authenticated preview. The normalizer is shared
+with sale submission. Only preview can ask it to derive charge tax without a
+submitted snapshot. A fresh quote before the first charge-bearing payment
+catches changed totals. An uncertain payment retries its existing journal
+entry without repricing. The final sale service still validates the snapshot.
+
+Sales store the existing charges, source and tax snapshot at branch scope.
+No new setting or collection is added. The branches and grouptax collections
+are global in the sync manifest. A default tax still has to match the
+register branch and license. Stock and sales retain their existing branch
+lanes. Physical receipts, offline restart, another till, different national
+tax regimes, outlet rules and historical edits need their own checks.
+
+    node frontend/modern/tests/authenticated.cjs --charge-classic
+    node frontend/modern/tests/authenticated.cjs --charge-fixed
+    node frontend/modern/tests/authenticated.cjs --charge-touch
+    node frontend/modern/tests/authenticated.cjs --charge-net
+    node frontend/modern/tests/authenticated.cjs --charge-off
+    node frontend/modern/tests/authenticated.cjs --charge-foreign
+    node frontend/modern/tests/authenticated.cjs --charge-restricted
+    node frontend/modern/tests/authenticated.cjs --charge-stale
+    node frontend/modern/tests/authenticated.cjs --charge-lost
+    node frontend/modern/tests/run.cjs --charges
+
+Repeat with --electron. The fixed case injects a lost pricing response.
+The stale case changes the test shop’s rate during review. The lost case
+changes it after the test shop saves the sale but drops the response.

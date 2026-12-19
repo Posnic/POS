@@ -1,3 +1,4 @@
+import { mountCharges } from './charges.mjs';
 import { lineFields, mountLineDiscount } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
 import { mountCustomer } from './customer.mjs';
@@ -9,7 +10,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, chargesEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -94,6 +95,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred;
     const cart = new Map();
+    let charges=[];
+    const renderCharges = chargesEnabled ? mountCharges(root,{
+        on,signal:life.signal,money,locale,currency,digits,
+        price:entries=>preview({...saleDraft(),charges:entries}),
+        apply:entries=>{charges=entries;update();}
+    }) : undefined;
     const compact = window.matchMedia('(max-width: 760px)');
     const openCart = get('#open-cart');
     const backProducts = get('#back-products');
@@ -442,6 +449,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         const raw = orderDiscount();
         if (raw===null) throw Error('Correct the order discount first.');
         return {
+            ...(charges.length ? {charges} : {}),
             items: Array.from(cart.values(), line => {
                 const {item,count,lineId}=line;
                 return {
@@ -474,6 +482,8 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         policy.textContent = '';
         discount.removeAttribute('aria-invalid');
         get('#discount-reason').hidden = true;
+        if (!cart.size) charges=[];
+        renderCharges?.(charges,!cart.size);
         if (!cart.size) {
             note.value = '';
             return;
@@ -494,6 +504,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (version !== revision || life.signal.aborted) return;
             const total = pricing.header.salesTotalForDoc;
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
+            if (draft.charges) {
+                if (pricing.charges?.length!==draft.charges.length) throw Error('Review the additional charges.');
+                draft.charges=pricing.charges;
+                charges=pricing.charges;
+                renderCharges(charges,false);
+            }
             amountDue(money(total));
             [...cart.values()].forEach((line,i)=>describeDiscount(line,pricing.items[i]));
             const rule = pricing.discountPolicy;
@@ -593,6 +609,10 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
+        for (const charge of quote.draft.charges || []) {
+            row(charge.name,charge.amount);
+            if (charge.taxed) row(charge.name+' · '+charge.tax_name,charge.tax_amount);
+        }
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
         row('Cash due', quote.total);
         get('[role=alert]').textContent = '';
@@ -605,6 +625,24 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         pending = confirm.disabled = get('#cancel').disabled = true;
         try {
             const {draft,total,key} = quote;
+            // Reconfirm the displayed rate before a new sale. A lost payment response
+            // must always retry the original journal entry without repricing it.
+            if (draft.charges && !uncertain) {
+                let fresh;
+                try {
+                    fresh=await preview(draft);
+                } catch (cause) {
+                    throw Error('No payment submitted. '+cause.message);
+                }
+                if (fresh.header.salesTotalForDoc!==total ||
+                    JSON.stringify(fresh.charges)!==JSON.stringify(draft.charges)) {
+                    dialog.close();
+                    await update();
+                    status.textContent='Charges or prices changed. Review the updated total before taking cash.';
+                    review.focus();
+                    return;
+                }
+            }
             await pay(draft,total,key,quote.pricing.items,quote.approval);
             uncertain = false;
             confirm.textContent = 'Confirm cash';

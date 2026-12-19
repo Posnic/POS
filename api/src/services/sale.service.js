@@ -199,6 +199,8 @@ const processSale = async (
   context = {},
   {
     preview = false,
+    quoteChargeTax = false,
+    quotedRate,
     beforeCommit,
     stockGrant,
     beforeStockCommit,
@@ -995,7 +997,8 @@ const processSale = async (
         ? data.charges.filter((c) => c?.source !== 'outlet')
         : data.charges,
       (existingSale?.charges || []).filter((c) => c.source !== 'outlet'),
-      context
+      context,
+      { quoteTax: preview && quoteChargeTax, quotedRate }
     );
     data = { ...data, charges: manualCharges };
     if (outlet) {
@@ -1056,7 +1059,10 @@ const processSale = async (
             })),
           }
         : null;
-    if (preview) return { status: true, data: decisionPricing };
+    if (preview) {
+      if (quoteChargeTax) decisionPricing.charges = manualCharges;
+      return { status: true, data: decisionPricing };
+    }
 
     // Generate Sales ID if New.
     //
@@ -3332,7 +3338,8 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
 
 module.exports = {
   processSale,
-  previewSale: (data, context) => processSale(data, '', 'Add', context, { preview: true }),
+  previewSale: (data, context, { quoteChargeTax = false, quotedRate } = {}) =>
+    processSale(data, '', 'Add', context, { preview: true, quoteChargeTax, quotedRate }),
   getTablesWithActiveOrders,
   enrichSaleContext,
   getSaleById,
