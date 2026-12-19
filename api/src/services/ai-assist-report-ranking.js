@@ -124,4 +124,46 @@ function focusReports(input) {
     system:input.system+' '+guidance+' '+distinctions,
   };
 }
-module.exports={rankReports,focusReports};
+// Providers without native tool calling need the same per-turn contract.
+// Keep runtime values (including an operator name in a schema enum) in the
+// user message. Never put them in system instructions or rebuild permissions.
+function textPlannerRequest(input,limit) {
+  if (!input.tools?.length) return input;
+  let body;
+  try { body=JSON.parse(input.prompt); } catch { return input; }
+  if (typeof body?.question!=='string') return input;
+  const tools={};
+  for (const {toolSpec} of input.tools) {
+    const {name,description,inputSchema}=toolSpec;
+    tools[name]={description,input:inputSchema.json};
+  }
+  const request={...body,tools};
+  // These enumerations are present in the exact schema above. Context,
+  // including the previous report and its filters, must remain verbatim.
+  if (tools.report?.input.properties.period?.enum) delete request.periods;
+  const descriptions=body.reports;
+  let prompt=JSON.stringify(request);
+  if (prompt.length>limit && descriptions && tools.report?.input.properties.report?.enum) {
+    // Preserve every legal key in the schema. Spend remaining space on the
+    // previously selected report and relevant definitions before other text.
+    const ranked=rankReports(descriptions,body.question);
+    const keys=new Set([...ranked,...Object.keys(descriptions)]);
+    const {reportCapabilities}=require('./ai-assist-report-capabilities');
+    const prior=body.lastReport?.intent;
+    const ordered=prior ? [...keys].sort((a,b)=>
+      Number(reportCapabilities[b]?.intent===prior)-Number(reportCapabilities[a]?.intent===prior)) : [...keys];
+    request.reports={};
+    let room=limit-JSON.stringify(request).length;
+    for (const key of ordered) {
+      const length=JSON.stringify({[key]:descriptions[key]}).length-1;
+      if (length<=room) {
+        request.reports[key]=descriptions[key];
+        room-=length;
+      }
+    }
+    prompt=JSON.stringify(request);
+  }
+  const system=(input.system||'')+' Tools are provided in the tools object. Ignore fallback formats for requests without tools. Select the most specific operation matching the requested outcome. ' + (tools.invoice_payment ? 'A request to record a tender against a bill is a payment review. For invoice_payment always include method when the operator names the tender. ' : '') + (tools.report ? 'For ranked products distinguish unit sales from sales value. ' : '') + ' Use the exact tool name and its input schema. Respond with one JSON object {"toolUse":{"name":"...","input":{...}}}. Do not combine calls. Include every supplied field even when optional in the schema. Never invent missing values. For ambiguity choose clarify. Output JSON only, without explanations.';
+  return {...input,prompt,system};
+}
+module.exports={rankReports,focusReports,textPlannerRequest};

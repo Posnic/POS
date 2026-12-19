@@ -754,10 +754,15 @@ async function ask(request, context) {
     return { status: false, message: 'No API key is saved for the AI provider', data: null };
   }
 
-  // Only the native Bedrock planner receives the ranked projection. Other
-  // providers rely on full JSON descriptions instead of a tool schema.
-  if (provider === 'bedrock' && feature === 'assist_report_routing' && Array.isArray(request.tools))
-    request = require('./ai-assist-report-ranking').focusReports(request);
+  if (feature === 'assist_report_routing' && Array.isArray(request.tools)) {
+    const ranking = require('./ai-assist-report-ranking');
+    request = provider === 'bedrock'
+      ? ranking.focusReports(request)
+      : ranking.textPlannerRequest(request, MAX_PROMPT_CHARS);
+    // Refuse an incomplete planner contract before reserving or spending.
+    if (request.prompt?.length > MAX_PROMPT_CHARS)
+      return { status: false, message: 'The available tools exceed the planning limit. Ask for one task at a time.', data: null };
+  }
   const prompt = String(request.prompt || '').slice(0, MAX_PROMPT_CHARS);
   if (!prompt.trim()) return { status: false, message: 'Nothing was asked', data: null };
 

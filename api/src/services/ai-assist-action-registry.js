@@ -298,7 +298,7 @@ function definitions(operation, targets, discovery = false) {
       tool: toolSpec(
         'invoice_payment',
         'Review a payment received from a customer against a specific outstanding invoice. Copy its invoice number and received amount. Include method only when explicitly stated. Omit it otherwise so the cashier can choose. Ask for clarification when the instruction has other amounts, adjustments or conditions.',
-        { invoice: literal, amount: literal, method: literal },
+        { invoice: literal, amount: literal, method: { type: 'string', description: 'Required whenever cash, card, UPI, cheque or bank transfer is mentioned. Copy that payment method verbatim. Otherwise omit.' } },
         ['invoice', 'amount']
       ),
     },
