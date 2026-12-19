@@ -31849,6 +31849,51 @@ test('weekday revenue and busy checkout hours distinguish recurring peaks from i
   if(process.env.TRAFFIC_PROOF)fs.writeFileSync(process.env.TRAFFIC_PROOF,JSON.stringify({receipts,requests,weekday,hours,mixed,traffic},null,2));
 });
 
+for(const stage of ['preparing','delivering'])test('manual alert takeover during '+stage,async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules');
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const saved=await post('schedules',{report:'low_stock',stock_alert:true,frequency:'daily',hour:8,minute:0,
+    timezone:'UTC',channel:'email',destination:'takeover@example.invalid',retry_limit:2},{status:201});
+  const id=new ObjectId(saved._id),state=()=>col.findOne({_id:id});
+  await post('schedules/'+saved._id+'/run',{revision:saved.updated_at},{status:202});
+  const at=(await state()).next_run_at,context={licenseId:String(license),branchId:String(branch)};
+  const deliveries=[];
+  const send=async(row,report)=>{
+    deliveries.push({destination:row.destination,count:report.stockCount});
+    return {status:'sent',provider:'smtp',reference:'isolated-takeover'};
+  };
+  let signal,release;
+  const entered=new Promise(resolve=>signal=resolve),gate=new Promise(resolve=>release=resolve);
+  const hold=fn=>async(...args)=>{
+    const result=await fn(...args);
+    signal();await gate;
+    return result;
+  };
+  const preparing=stage==='preparing';
+  const late=runner.sweep({db,context,at,build:preparing?hold(runner.buildReport):runner.buildReport,
+    send:preparing?send:hold(send)});
+  const work=elapsed=>runner.sweep({db,context,at:new Date(+at+elapsed),send});
+  try{
+    await Promise.race([entered,late.then(()=>assert.fail('Worker finished before reaching '+stage))]);
+    assert.equal((await state()).run_phase,stage);
+    assert.deepEqual(await work(899999),[]);
+    assert.equal(deliveries.length,preparing?0:1);
+    assert.deepEqual(await work(900000),preparing?[{id:saved._id,status:'sent'}]:[]);
+  }finally{release();}
+  const result=await late;
+  assert.deepEqual(await work(900001),[]);
+  const row=await state();
+  assert.equal(row.enabled,preparing);
+  assert.equal(row.run_attempts,preparing?2:1);
+  assert.equal(row.last_status,preparing?'sent':'needs_review');
+  assert.deepEqual(row.activity.map(e=>e.status),preparing?['requested','interrupted','sent']:['requested','needs_review']);
+  assert.deepEqual(deliveries,[{destination:'takeover@example.invalid',count:0}]);
+  assert.equal(result[0]?.status,preparing?'superseded':'needs_review');
+  if(process.env.MANUAL_PROOF)fs.writeFileSync(process.env.MANUAL_PROOF+'.'+stage+'.json',
+    JSON.stringify({at,stage,deliveries,enabled:row.enabled,attempts:row.run_attempts,activity:row.activity,result},null,2));
+});
+
 test('manual stock report survives preparation failures without changing later alert rules',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const col=db.collection('ask_posnic_schedules');
