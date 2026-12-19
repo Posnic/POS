@@ -23,6 +23,8 @@ test.each(keys)('%s requires each current permission even when all other permiss
   const catalogRankings=['productRevenue','productMargin','productProfit','productLoss','slow','unsold','stockHealth'];
   if([...catalogRankings,'performance','items','categories','salesByTender'].includes(key)) expected.push('rankingSalesAllowed');
   if(catalogRankings.includes(key)) expected.push('catalogReportAllowed');
+  if(key === 'dailyDiscounts' || key === 'dailyRefunds') expected.push('rankingSalesAllowed');
+  if(key === 'salesForecast') expected.push('salesHistoryAllowed');
   if(key === 'tax') expected.push('taxReportAllowed');
   if(key === 'bill' || key === 'latest') expected.push('invoiceReportAllowed');
   if(key === 'employee') expected.push('employeeReportAllowed');

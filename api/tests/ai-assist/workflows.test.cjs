@@ -41872,12 +41872,27 @@ test('sales forecasts backtest the same horizon and enforce outlet history restr
   assert.equal(mixed.presentations.find(p=>p.currency==='INR').stats[0][1],expected);
   assert.match(mixed.presentations.find(p=>p.currency==='KWD').stats[0][1],/^\d\.\d{3}$/);
   if(process.env.OUTLOOK_WEB)await require('./forecast-web.cjs')(t,{url,token,branch,question,mixed});
+  const discovery=[];
+  const checkForecast=async visible=>{
+    for(const query of ['version=1','version=2','version=3','version=3&ids=report.salesForecast']){
+      const {reports}=await call(assistant+'capabilities?'+query);
+      const offered=reports.some(r=>r.name==='salesForecast');
+      assert.equal(offered,visible,query);
+      discovery.push({query,offered});
+    }
+  };
+  await checkForecast(true);
   await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
   await post('ask',{question},{status:403});
   const history=await call(assistant+'history/'+result.conversation_id);
   assert.ok(!JSON.stringify(history).includes('Mean absolute error'));
+  await checkForecast(false);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':false}});
+  await checkForecast(true);
+  const restored=await call(assistant+'history/'+result.conversation_id);
+  assert.deepEqual(restored.messages.at(-1).payload.presentation.projection,result.presentation.projection);
   if(process.env.FORECAST_PROOF)fs.writeFileSync(process.env.FORECAST_PROOF,JSON.stringify({
-    scope,question,records,excluded,incomplete,invalidBill,sparse,result,original,follow,filtered,foreign,mixed,history,natural,limited},null,2));
+    scope,question,discovery,records,excluded,incomplete,invalidBill,sparse,result,original,follow,filtered,foreign,mixed,history,natural,limited},null,2));
 });
 
 const recheckProfile=(r,options,extra)=>post('reports/customer-profile',{
