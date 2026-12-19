@@ -25,6 +25,7 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  /^(?:एक |हर )?औसत (?:बिल|रसीद) (?:में|पर) कितन[ाी] (?:खर्च|राशि|पैसा) (?:आया|था|हुआ|है|थी)$/u,
   // An explicit receipt is the unit of measure, even when described as a
   // customer's bill. Distinct-customer spend has no receipt denominator.
   /^(?:(?:what's|what is|what was|show me|show) )?(?:the )?(?:average|mean|avg) (?:customer )?(?:bill|receipt|ticket|invoice)(?: size| value| amount)?(?: per (?:customer|buyer|shopper))?$/,
@@ -43,9 +44,13 @@ const customerMean = [
   /^(?:cuál (?:es|fue) |muestra )?(?:el |la )?(?:promedio (?:del valor|de ventas)|gasto medio|valor promedio) por cliente$/,
   /^(?:quel (?:est|était) )?(?:le )?(?:montant moyen|chiffre d'affaires moyen) par client$/,
 ];
-function averageIntent(question) {
+function averageIntent(question, allowInclusive=true) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
+  // Inclusion of every buyer does not change an explicit bill denominator.
+  // Do not discard a named segment or reinterpret a per-customer request.
+  const inclusive=text.replace(/,? (?:वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर|(?:incluindo|contando) todos os clientes(?: que passaram no caixa)?|including all customers(?: and walk-ins)?)$/u,'');
+  if (allowInclusive && inclusive!==text && averageIntent(inclusive,false)==='receipt_average') return 'receipt_average';
   // A trailing measure qualifier can follow the date in spoken requests.
   if (/^.+ ticket(?: size| value| amount)? (?:today|yesterday),? just the sale amounts$/.test(text))
     return averageIntent(text.replace(/,? just the sale amounts$/,''));
@@ -69,6 +74,15 @@ function receiptAverage(question) {
 // entire qualifier so exclusions, splits and named operators stay scoped.
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
+  // Require a sale verb, a single calendar day and all tenders together.
+  const allMethods=/ (?:sab|sabhi|saare|sare) (?:payment )?(?:methods|modes)(?: (?:mein|me|ko|se))? mila (?:ke|kar)$/.exec(text);
+  if (allMethods) {
+    const measure=text.slice(0,allMethods.index);
+    const days=measure.match(/\b(?:aaj|kal)\b/g);
+    if (days?.length!==1) return false;
+    const body=measure.replace(/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?| (?:kal|aaj)$/,'');
+    return /^(?:kitn[ai] )?(?:(?:total|overall) )?(?:bika|biki|bikaa|bikri hui|sales hui|sales hua|turnover hua)$/.test(body);
+  }
   const inclusive=/,? (?:(?:encaissée?s? )?(?:par|avec) tous les (?:moyens|modes)(?: de paiement)?|tous (?:moyens|modes) de paiement confondus)$/.exec(text);
   if (inclusive) {
     const subject=text.slice(0,inclusive.index);

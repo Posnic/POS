@@ -40,7 +40,7 @@ function normalizeCalendarPhrases(question) {
 // Resolve explicit relative calendar phrases before falling back to a shop
 // default. Bare "kal" can refer to either yesterday or tomorrow.
 const ambiguousDay = /(?<![\p{L}\p{M}])(?:kal|कल)(?![\p{L}\p{M}])/u;
-const pastDay = /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue|(?:kitna|kitni|kitne) (?:raha|rahi|rahe)|(?:कितना|कितनी|कितने) (?:रहा|रही|रहे))(?![\p{L}\p{M}])/u;
+const pastDay = /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue|bika|biki|bikaa|(?:kitna|kitni|kitne) (?:raha|rahi|rahe)|(?:कितना|कितनी|कितने) (?:रहा|रही|रहे))(?![\p{L}\p{M}])/u;
 const translatedDay = /(?<![\p{L}\p{M}\p{N}_-])(?:ayer|gestern|hier|ontem|hoy|heute|aujourd['’]hui|hoje)(?![\p{L}\p{M}\p{N}_-])/gu;
 
 function localPeriod(question, standalone = false, units = new Set()) {
@@ -306,7 +306,7 @@ function intentFrom(question) {
   const average=reportLanguage.averageIntent(question);
   if (average) return average;
   if (receiptCountRequest(question)) return 'recorded_total';
-  if (reportLanguage.combinedSales(question)) return 'recorded_total';
+  if (reportLanguage.combinedSales(question) && (!/\bkal\b/i.test(question) || activityPeriod(question,null))) return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';
   if(require('./ai-assist-refund-trend').matches(question))return 'daily_refunds';
   if(require('./ai-assist-profit-opportunities').matches(question))return 'profit_opportunities';

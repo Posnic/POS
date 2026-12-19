@@ -48874,6 +48874,35 @@ test('barcode coverage is discovered as read-only and never assigns identifiers'
   await post('ask',{question},{status:403});
 });
 
+test('inclusive sales language preserves the measure and asks for ambiguous scope',async()=>{
+  const {averageIntent,combinedSales}=require('../../src/services/ai-assist-report-language');
+  assert.notEqual(averageIntent('Average receipt today including all customers except guests'),'receipt_average');
+  assert.notEqual(averageIntent('Average spend per customer today including all customers'),'receipt_average');
+  for(const question of ['Kal kitna bika aaj sab methods se mila ke','Kal kitna cash bika sab methods se mila ke','Aaj sab payment methods mila ke','Kal kitna bikega sab methods se mila ke'])
+    assert.equal(combinedSales(question),false,question);
+  for(const [q,intent,period] of [
+    ['Qual é a média do valor por cupom hoje, incluindo todos os clientes?', 'receipt_average','today'],
+    ['आज एक औसत बिल में कितना खर्च आया, वॉक-इन और पंजीकृत ग्राहक सभी मिलाकर?', 'receipt_average','today'],
+    ['Kitna total bika aaj sab payment modes mein mila ke?', 'recorded_total','today'],
+    ['Kal poore din mein kitna bika sabhi methods se mila kar?', 'recorded_total','yesterday']
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,intent,q+' '+r.answer);
+    assert.equal(r.period,period,q+' '+r.answer);
+  }
+  for (const [q,pattern] of [
+    ['Prepare a refund for everything on the last purchase',/customer sale.*supplier/i],
+    ['Process a complete refund for all products on the last purchase',/customer sale.*supplier/i],
+    ['Aaj tak kaun se items nahi bike hain?',/period.*no sales/i]
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,'clarification',q+' '+r.answer);
+    assert.match(r.answer,pattern);
+    assert.equal(r.refund_request,undefined);
+    assert.equal(r.purchase_return_token,undefined);
+  }
+});
+
 test('combined sales across tenders remain distinct from a payment breakdown',async()=>{
   const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
   assert.equal(activityPeriod('Kal ka turnover kitna raha?',null),'yesterday');

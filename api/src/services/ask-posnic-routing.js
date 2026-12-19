@@ -81,6 +81,12 @@ function cashbackRequest(text) {
   return /\bcash[ -]?back\b/i.test(text) && mostRecentCheckout(text) &&
     !guide.test(text) && !/\b(?:refund|return|reward|points|promotion|earned|redeemed)\b/i.test(text);
 }
+function ambiguousPurchaseRefund(text) {
+  return /\b(?:latest|last|previous|most recent) purchase\b/i.test(text) &&
+    /\b(?:refund|reimburse(?:ment)?|money back)\b/i.test(text) &&
+    !/\b(?:customer|supplier|vendor|receipt|invoice|purchase order|status|history|not|never)\b/i.test(text) &&
+    !guide.test(text) && !excludedReceiptRequest.test(text);
+}
 function ambiguousReversal(text) {
   return /\b(?:reverse|undo|roll back)\b/i.test(text) &&
     /\b(?:purchase|transaction|payment)s?\b/i.test(text) &&
@@ -150,7 +156,7 @@ function classifyGap(question, intent) {
   if (/\b(?:discontinu(?:e|ed)|withdraw|retire|stop offering|take .+ off (?:the )?(?:menu|till|sale))\b/i.test(text))
     return 'action';
   if (cashbackRequest(text)) return 'interpret';
-  if (ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
+  if (ambiguousPurchaseRefund(text) || ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
   if (
     commerceReports.some((key) => reportCapabilities[key].intent === intent) &&
     /\b(?:and (?:also |which |how |what |show )|as well as)\b/i.test(text)
@@ -704,6 +710,13 @@ async function clarify(question, kind, context, ask = ai.ask) {
     answer:'Do you mean a refund for returned goods, a cashback reward or cash withdrawn at checkout? Nothing has changed.',
     suggestions:['Show the latest sale'],
   };
+  if (kind === 'action' && ambiguousPurchaseRefund(question)) return {
+    mode:'clarification',
+    answer:'Do you want to refund a customer sale or return goods to a supplier? Nothing has changed.',
+    suggestions:/^(?:please )?(?:process|prepare|issue) a (?:full|complete) refund for all (?:items|products) on the (?:latest|last) purchase[.!?]*$/i.test(question.trim())
+      ? ['Prepare a full refund for the latest sale','Return all items from the latest purchase']
+      : [],
+  };
   if (kind === 'action' && ambiguousReversal(question)) return {
     mode:'clarification',
     answer:'Do you mean a customer refund, a supplier return or a payment correction? Please include the receipt or reference number.',
@@ -861,6 +874,16 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  // "Aaj tak" gives an end date only. Zero units sold is not zero inventory.
+  if (reportAllowed && Object.hasOwn(reports,'unsold') && /\baaj tak\b/i.test(question) &&
+      /\b(?:nahi|nahin|nhi) bik[aei]\b/i.test(question) &&
+      /\b(?:products?|items?|units?|samaan)\b/i.test(question)) {
+    return {
+      mode:'clarification',
+      answer:'Which period should I check for in-stock products with no sales?',
+      suggestions:['Show unsold products today','Show unsold products this week','Show unsold products this month'],
+    };
+  }
   // Reuse the payment report's subtotal logic only for standalone, scoped
   // queries. Leave other filters and multiple periods to the planner.
   if (reportAllowed && !context.lastReport && Object.hasOwn(reports,'salesByTender') &&
