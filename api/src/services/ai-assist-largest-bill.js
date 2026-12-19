@@ -621,7 +621,7 @@ async function read(
       users
         .find({ ...scopedUsers, ...predicate }, { projection: { username: 1 } })
         .collation({ locale: 'en', strength: 2 })
-        .limit(2)
+        .limit(4)
         .toArray();
     let hits = employee?.id
       ? await lookup({ _id: new ObjectId(employee.id) })
@@ -636,16 +636,29 @@ async function read(
         },
       });
     }
-    if (hits.length !== 1)
+    if (employee?.selection && (employee.selection !== String(branchId) ||
+        hits.length !== 1 || hits[0].username !== employee.name))
+      return {answer:'The employee assignment has changed. Run the staff report again.'};
+    if (hits.length > 1) {
+      const options = hits.map(row => ({name:row.username,id:String(row._id)}));
+      const distinct = new Set(options.map(o=>o.name.toLowerCase())).size === options.length;
+      if (options.length > 3 || !options.every(o=>/^[\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+$/iu.test(o.name)))
+        return {answer:'More than one employee matches that name. Ask again with the full username from Employees.'};
+      if (!distinct) return {answer:'More than one employee uses that username. Check Employees before running the report.'};
+      return {
+        period: range.period, employee_name: employeeName, employee_options: options,
+        scope:{...(tender ? {tender} : {}), period_label:range.label, branch_id:String(branchId),
+          from:start?.toISOString() ?? null, to:end.toISOString(), timezone},
+        answer:'More than one employee matches that name. Which cashier do you mean?',
+        suggestions:options.map(o=>o.name),
+      };
+    }
+    if (!hits.length)
       return {
         period: range.period,
         employee_name: employeeName,
         ...(employee?.id ? { employee_id: employee.id } : {}),
-        answer: hits.length
-          ? 'More than one employee matches that name. Ask again using a full username: ' +
-            hits.map((row) => row.username).join(' or ') +
-            '.'
-          : 'No employee with the username “' +
+        answer: 'No employee with the username “' +
             employeeName +
             '” was found in this outlet. Check the username in Employees.',
       };

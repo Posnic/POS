@@ -10114,6 +10114,8 @@ $(function () {
                     const buyerFilter=['customer_segments','repeat_buyers','returning_customers'].includes(r.intent) &&
                         ['All repeat buyers','Bought on separate days','Same day only'].includes(prompt);
                     const repeatList=r.intent==='customer_segments' && /^List repeat buyers (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(prompt);
+                    const cashierChoice=r.intent==='employee_sales' && /^[\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+$/iu.test(prompt) &&
+                        Array.isArray(r.employee_options) && r.employee_options.some(o=>o.name===prompt);
                     const mergeChoice=r.intent==='duplicate_products' && /^Keep SKU [\w.-]+$/.test(prompt);
                     const catalogFilter=r.intent==='incomplete_catalog' && r.gaps?.fields?.length>1 &&
                         /^Show products missing (?:product name|sku|selling price|purchase cost|product image)(?: (?:or|and) (?:product name|sku|selling price|purchase cost|product image))+$/.test(prompt);
@@ -10121,13 +10123,13 @@ $(function () {
                     $('<button type="button">').text(catalogFilter?filterLabel:label).appendTo(choices).on('click',()=>{
                         if(revision!==turn||conversation!==r.conversation_id||sending)return;
                         if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
-                        if((profileSwitch||contact) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if((profileSwitch||contact||cashierChoice) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
                         if(profileSwitch){
                             if(queue.length)return;
                             enqueue({text:prompt});renderQueue();drain();return;
                         }
                         input.val(prompt).trigger('input').trigger('focus');
-                        if(mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
+                        if(cashierChoice || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
                     });
                 }
             }

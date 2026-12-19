@@ -81,7 +81,9 @@ function relativeFollowup(question) {
   return ['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
 }
 
+const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
 function needsContext(question) {
+  if (staffReply.test(question.trim())) return true;
   const visits=require('./ai-assist-customer-visits');
   if(visits.repeatFollow.test(question.trim()) || visits.repeatGroup(question))return true;
   question = relativeFollowup(question);
@@ -113,6 +115,15 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if (previous?.intent === 'employee_sales' && previous.employee_options && previous.scope?.to) {
+    const name = staffReply.exec(question.trim())?.[1];
+    if (name) {
+      const selected = previous.employee_options.find(o=>o.name.toLowerCase()===name.toLowerCase());
+      if (!selected) return {clarification:'Run a new sales report with the full cashier username.'};
+      return {intent:'employee_sales',period:previous.period,reuseReportWindow:true,
+        employee:{...selected,selection:previous.scope.branch_id,filters:previous.scope.tender || ''}};
+    }
+  }
   question = relativeFollowup(question);
   // Carry the selected measure, never the previous result. Changing the
   // payment filter retains the exact previous window and vice versa.

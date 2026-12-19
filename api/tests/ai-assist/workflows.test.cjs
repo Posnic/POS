@@ -47549,3 +47549,104 @@ if(process.env.ASSIST_CONTACT_TRIAL)test('sealed customer trial verifies same-na
       rows:review.presentation.rows,pending,saved,after,replay,final,audits:audits.map(a=>a.detail)})+'\n');
   }
 });
+
+test('cashier clarification retains tender and period and verifies the selected account',async()=>{
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const staff=['sam@north.example','sam@south.example','sam@other.example'].map((username,i)=>({
+    _id:new ObjectId(),license,username,branch_access:[{branch_id:i===2?otherBranch:branch}]
+  }));
+  await users.insertMany(staff);
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const bill={...scope,date,sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',user_id:staff[1]._id,items_total:42};
+  await db.collection('sales').insertMany([bill,{...bill,user_id:staff[0]._id,items_total:333},
+    {...bill,payment_mode:'Card',items_total:101},{...bill,date:new Date(),items_total:444}]);
+  const question='Show cash sales by cashier Sam yesterday';
+  const rows=[];
+  for(const answer of ['sam@south.example','SAM@SOUTH.EXAMPLE','Just sam@south.example','Only sam@south.example','Cashier sam@south.example']){
+    const first=await ask(question);
+    assert.match(first.answer,/More than one employee/);
+    assert.ok(!first.answer.includes('sam@other.example'));
+    const reply=await post('ask',{question:answer,conversation_id:first.conversation_id});
+    rows.push({question,first:first.answer,answer,reply:reply.answer,id:reply.employee_id,scope:reply.scope});
+  }
+  if(process.env.ASSIST_STAFF_WORDS)fs.writeFileSync(process.env.ASSIST_STAFF_WORDS,JSON.stringify(rows,null,2));
+  for(const r of rows){
+    assert.equal(r.id,String(staff[1]._id),r.answer);
+    assert.match(r.reply,/cash-only receipts.*42\.00 across 1 bill/i);
+  }
+  const first=await ask(question);
+  await users.updateOne({_id:staff[1]._id},{$set:{username:'reassigned'}});
+  await users.insertOne({...staff[1],_id:new ObjectId()});
+  const stale=await post('ask',{question:staff[1].username,conversation_id:first.conversation_id});
+  assert.ok(!stale.employee_id && !stale.metrics);
+});
+
+if(process.env.ASSIST_STAFF_WEB)for(const width of [320,390,768,1440])test('cashier picker keeps the report filters at '+width,async t=>{
+  const dir=process.env.ASSIST_STAFF_WEB;
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const name='pat'+width;
+  const employees=['north','south'].map(site=>({_id:new ObjectId(),license,username:name+'@'+site+'.example',branch_access:[{branch_id:branch}]}));
+  await users.insertMany(employees);
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const bill={...scope,date,sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',user_id:employees[1]._id,items_total:42};
+  await db.collection('sales').insertMany([bill,{...bill,user_id:employees[0]._id,items_total:333},{...bill,payment_mode:'Card',items_total:101}]);
+  const question='Show cash sales by cashier '+name+' yesterday';
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,false);
+  const snap=async stage=>{
+    await audit('Cashier-'+stage);
+    await panel.screenshot({path:path.join(dir,'Cashier-'+width+'-'+stage+'.png')});
+  };
+  const selected=employees[1].username;
+  await waitText('#ai-assist-chat',selected);
+  await snap('choose');
+  const choice=await page.evaluateHandle(name=>[...document.querySelectorAll('#ai-assist-chat button')].find(b=>b.textContent===name),selected);
+  await choice.asElement().focus();
+  await page.keyboard.press('Enter');
+  await waitText('#ai-assist-chat','42.00 across 1 bill');
+  await snap('result');
+  const text=await panel.evaluate(el=>el.innerText);
+  assert.ok(text.includes('Sales recorded by '+selected+' for yesterday (cash-only receipts)'));
+  fs.writeFileSync(path.join(dir,'Cashier-'+width+'.json'),JSON.stringify({width,question,selected,text},null,2));
+});
+if(process.env.ASSIST_STAFF_TRIAL)test('sealed staff trial reconciles employees, tender and team totals',async()=>{
+  const folder=process.env.ASSIST_STAFF_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const sales=db.collection('sales');
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor,username:'manager'+c.id,access:{...template.access,user:{read:true},report:{read:true}}});
+    const staff=c.names.map(username=>({_id:new ObjectId(),license,username,branch_access:[{branch_id:branch}]}));
+    await users.insertMany(staff);
+    const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+    const bills=c.sales.map(({who,kind,mode,amount})=>{
+      const id=staff[who]._id;
+      if(kind==='legacy')return {license,branch,date,created_by:String(id),total:amount,payment_mode:mode};
+      return {...scope,branch_id:kind==='outside'?otherBranch:branch,date:kind==='today'?new Date():date,
+        sale_process:kind==='edited'?'Edit':'Add',user_id:who%2?String(id):id,
+        payment_status:kind==='cancelled'?'Cancelled':'Paid',payment_mode:mode,
+        items_total:kind==='edited'?900:Number(amount),sales_total:Number(amount)};
+    });
+    await sales.insertMany(bills);
+    const snapshot=()=>sales.find({license}).sort({_id:1}).toArray();
+    const before=await snapshot();
+    const askAs=(question,conversation_id)=>post('ask',{question,conversation_id},{bearer});
+    const first=await askAs(c.question);
+    const detail=await askAs(c.selector,first.conversation_id);
+    const all=await askAs('All payment methods',first.conversation_id);
+    const team=await askAs('Show employee sales performance yesterday');
+    const after=await snapshot();
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,staff,before,first,detail,all,team,after})+'\n');
+    await sales.deleteMany({_id:{$in:bills.map(b=>b._id)}});
+    await users.deleteMany({_id:{$in:[actor,...staff.map(u=>u._id)]}});
+  }
+});

@@ -2077,6 +2077,11 @@ class AskPosnicController {
           invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales) ? {...recent, customerInvoices:true, periodList:true} : recent,
           followup.measure
         );
+        if (report.employee_options && !preferences.store_conversations) {
+          report.answer='More than one employee matches that name. Ask again using a full username from Employees.';
+          delete report.employee_options;
+          delete report.suggestions;
+        }
         const data = {
           ...report,
           ...(report.customer_profile && report.presentation?.rows?.length ?
