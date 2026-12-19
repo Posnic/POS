@@ -40,7 +40,14 @@ function splitTender(text) {
   const parts = splitParts(text);
   if (parts.length < 2) return null;
   const split = [];
+  let remainder;
   for (const part of parts) {
+    const residual = /^(?:the\s+)?(?:rest|remainder|balance|remaining(?:\s+amount)?)\s+(?:(?:by|via|on|in|with|using)\s+)?([\p{L}][\p{L} -]*)$/iu.exec(part);
+    if (residual) {
+      if (remainder) fail('Choose one payment method for the remaining balance.');
+      remainder = {method:residual[1], remainder:true};
+      continue;
+    }
     let amount, method, currency;
     const first = /^(₹|INR|Rs\.?)?\s*(\d+(?:\.\d{1,4})?)\s+(?:by\s+|in\s+)?([\p{L}][\p{L} -]*)$/iu.exec(part);
     const last = /^([\p{L}][\p{L} -]*?)\s+(?:(₹|INR|Rs\.?)\s*)?(\d+(?:\.\d{1,4})?)$/iu.exec(part);
@@ -49,6 +56,8 @@ function splitTender(text) {
     else return null;
     split.push({amount,method,rupees:Boolean(currency)});
   }
+  // Resolve the balance only after all explicitly entered amounts.
+  if (remainder) split.push(remainder);
   return {split};
 }
 // A price supplied with a cart instruction is a constraint on an outlet item.
@@ -133,8 +142,10 @@ function checkoutCommand(question) {
 }
 function parse(question) {
   question = checkoutCommand(question);
+  const split = /(?:[.,;]\s*|\s+(?:and\s+)?)(?:split(?:\s+(?:the\s+)?payment)?|pay(?:ing)?)\s+(.+)$/iu.exec(question);
+  let tender = split ? splitTender(split[1]) || undefined : undefined, suffix;
   // Require an explicit method marker so "sell one gift card" stays an item.
-  const electronic=/(?:,\s*|\s+)(?:(?:and\s+)?(?:pay|paying|paid|payment)\s+(?:(?:in|by|via|using|with)\s+)?|(?:for|by|via|using|with)\s+)((?:(?:credit|debit)\s+)?card|upi)(?:\s+payment)?[.!?]?$/i.exec(question);
+  const electronic=!tender && /(?:,\s*|\s+)(?:(?:and\s+)?(?:pay|paying|paid|payment)\s+(?:(?:in|by|via|using|with)\s+)?|(?:for|by|via|using|with)\s+)((?:(?:credit|debit)\s+)?card|upi)(?:\s+payment)?[.!?]?$/i.exec(question);
   const method=electronic && require('./payment-methods').canonical(electronic[1]);
   if(method)question=question.slice(0,electronic.index)+' for cash';
   const priced=pricedBasket(question);
@@ -149,8 +160,6 @@ function parse(question) {
         !/\b(?:to|from|for|into|at|more|new|stock|inventory|catalog|items?|products?|orders?|purchases?|customers?|employees?|suppliers?|cash|payments?|sales?|if|or|not|without|discount|tax|gst|points?|credit|price|balance|expenses?)\b|[%@₹$]/i.test(line.text))
       return {orderText:line.text,addToCart:true};
   }
-  const split = /(?:[.,;]\s*|\s+(?:and\s+)?)(?:split(?:\s+(?:the\s+)?payment)?|pay(?:ing)?)\s+(.+)$/iu.exec(question);
-  let tender = split ? splitTender(split[1]) || undefined : undefined, suffix;
   if (tender) {
     suffix = split;
   } else {
@@ -399,7 +408,8 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
       if (Object.hasOwn(allocation, name)) fail('Enter one amount per payment method.');
       if (part.rupees && !/^(?:INR|Rs\.?|₹)$/iu.test(branch.currency || '')) fail('Check the currency of this outlet.');
       // Distribute any indivisible minor units in the operator's method order.
-      const minor = tender.even ? Math.floor(due/count) + (index<due%count ? 1 : 0) : tenderMinor(part.amount,currency);
+      const minor = tender.even ? Math.floor(due/count) + (index<due%count ? 1 : 0)
+        : part.remainder ? due-paidMinor : tenderMinor(part.amount,currency);
       if (!Number.isSafeInteger(minor) || minor <= 0) fail('Each payment must have a positive amount.');
       allocation[name] = minor / currency.factor;
       paidMinor += minor;
@@ -563,7 +573,7 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
   const bill = await snapshot(req, linesText, discountPercent, tender, discounts, choices, splitChoices, inheritedSplit, pricing);
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
-  if(tender?.even){
+  if(tender?.even || tender?.split?.some(part=>part.remainder)){
     if(original && (original.bill.currency!==bill.currency || original.bill.total!==bill.total ||
         original.bill.currencyDigits!==bill.currencyDigits))fail('The sale changed. Review the new total before splitting.',409);
     tender={split:Object.entries(bill.allocation).map(([method,value])=>({
@@ -677,8 +687,10 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
       ' ' +
       bill.total.toFixed(bill.currencyDigits ?? 2) +
       ' including tax ' +
-      bill.tax.toFixed(bill.currencyDigits ?? 2) +
-      '.',
+      bill.tax.toFixed(bill.currencyDigits ?? 2) + '.' +
+      (bill.allocation ? '\n' + Object.entries(bill.allocation).map(([name,value]) =>
+        (name === 'Upi' ? 'UPI' : name) + ': ' + bill.currency + ' ' + value.toFixed(bill.currencyDigits ?? 2)
+      ).join(' · ') : ''),
   };
   if (reviewId) {
     const lookup = { checkoutKey: 'assist-cash-' + reviewId };
@@ -881,7 +893,8 @@ async function reviseFromChat(req, question) {
   const priced=plan ? null : pricedBasket(question);
   const change=plan ? null : priced?.addToCart ? {adding:true,text:priced.product,quote:priced.quote}
     : !discount && !itemDeal && !priced && cartEdit(question);
-  const split =plan ? null :  /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across))?\s+(.+)$/iu.exec(question);
+  const split = plan ? null : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across))?\s+(.+)$/iu.exec(question)
+    || /^(?:please\s+)?pay(?:ing)?\s+((?=.*\b(?:rest|remainder|balance|remaining)\b).+)$/iu.exec(question);
   const switchMethod=plan ? null : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(question);
   if (!plan && !discount && !itemDeal && !change && !split && !switchMethod) return null;
   const previous = await platform.previousAnswer(req, req.body.conversation_id);

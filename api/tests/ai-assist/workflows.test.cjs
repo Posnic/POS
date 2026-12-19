@@ -13380,9 +13380,87 @@ test('single method checkout rechecks Card and UPI availability, changes method 
   if(process.env.SINGLE_PROOF)fs.writeFileSync(process.env.SINGLE_PROOF,JSON.stringify(records,null,2));
 });
 
+async function preserveCheckoutBranch(t){
+  const branches=db.collection('branches');
+  const previous=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+}
+
+test('remainder tender rejects ambiguous or exhausted balances and freezes amounts through edits',async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',
+    currencyCode:'INR',currencyDigits:2,roundOff:false,register:[]}});
+  const sku=await item('TEA',{selling_price:45});
+  for(const parts of ['45 cash and rest by UPI','46 cash and balance on card','5 cash and remainder in cash',
+    '1.001 card and rest cash','10 card, rest cash and balance via UPI','10 cash and remainder by unknown']){
+    await post('ask',{question:'Sell 1 TEA split '+parts},{status:400});
+  }
+  const draft=await ask('Sell 1 TEA pay 15 cash and the rest by card');
+  assert.deepEqual(draft.receipt_summary.allocation,{Cash:15,Card:30});
+  const stored=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(draft.cash_review)});
+  assert.deepEqual(stored.tender.split,[{method:'Cash',amount:'15.00'},{method:'Card',amount:'30.00'}]);
+  const changed=await post('ask',{conversation_id:draft.conversation_id,question:'Add 1 TEA to this bill'});
+  assert.deepEqual(changed.receipt_summary.split_draft,{Cash:15,Card:30});
+  assert.equal(changed.receipt_summary.total,90);
+  await post('cash-sales/'+draft.cash_review+'/confirm',{revision:changed.revision},{status:409});
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,10);
+});
+
+for(const [currency,digits,total,prompt,expected] of [
+  ['INR',2,19350,'Sell 1 TEA pay ₹100 in cash, 50 by card and the rest via UPI',{Cash:100,Card:50,Upi:43.5}],
+  ['KWD',3,15439,'Sell 1 TEA split the balance on card and 10.005 cash',{Cash:10.005,Card:5.434}],
+  ['JPY',0,701,'Sell 1 TEA split cash 700 and remaining by debit card',{Cash:700,Card:1}],
+  ['INR',2,50001,'Pay 500 cash and the remainder by UPI',{Cash:500,Upi:0.01}],
+])test('remainder tender reconciles '+currency+' '+total,async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId(),price=total/10**digits;
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency,currencyCode:currency,currencyDigits:digits,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:price});
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,multi_payment:1,payment_status:1,currencyCode:1,currencyDigits:1}}).toArray(),
+    movements:await db.collection('stocklogs').find({view_item_id:sku},{projection:{opening_balance:1,closing_balance:1}}).toArray(),
+    audit:await db.collection('audit_log').find({event:'assist_checkout',actor_user_id:owner},
+      {projection:{amount:1,entity_id:1,details:1}}).toArray()
+  });
+  const before=await snapshot();
+  const initial=prompt.startsWith('Pay')?await ask('Sell 1 TEA for cash'):null;
+  const result=await post('ask',{question:prompt,conversation_id:initial?.conversation_id});
+  assert.deepEqual(result.receipt_summary?.allocation,expected,result.answer);
+  for(const [method,value] of Object.entries(expected))
+    assert.ok(result.answer.includes((method==='Upi'?'UPI':method)+': '+currency+' '+value.toFixed(digits)));
+  assert.deepEqual(await snapshot(),before);
+  const route='cash-sales/'+result.cash_review+'/confirm',body={revision:result.revision};
+  const saved=await post(route,body);
+  const after=await snapshot();
+  assert.equal(after.sales.length,1);
+  assert.equal(after.audit.length,1);
+  const [sale]=after.sales;
+  assert.equal(String(sale._id),saved.sales_id);
+  assert.equal(after.audit[0].entity_id,saved.sales_id);
+  assert.equal(after.audit[0].amount,price);
+  assert.deepEqual(sale.multi_payment,expected);
+  assert.deepEqual([sale.payment_status,sale.sales_total,sale.currencyCode,sale.currencyDigits],['Paid',price,currency,digits]);
+  assert.equal(after.stock,before.stock-1);
+  assert.deepEqual(after.movements.map(m=>[m.opening_balance,m.closing_balance]),[[before.stock,after.stock]]);
+  const replay=await post(route,body);
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.sales_id,saved.sales_id);
+  assert.deepEqual(await snapshot(),after);
+  if(process.env.ASSIST_REMAINDER_DIR)fs.writeFileSync(path.join(process.env.ASSIST_REMAINDER_DIR,currency+total+'.json'),
+    JSON.stringify({currency,digits,total,prompt,expected,initial:initial?.answer,answer:result.answer,review:result.cash_review,
+      before,after,replay:replay.sales_id},null,2));
+});
+
 if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   ['JPY',0,98],['INR',2,9001],['KWD',3,29009],['CLF',4,380005]
-])test('equal payment previews persist exact minor units and stock for '+currency,async()=>{
+])test('equal payment previews persist exact minor units and stock for '+currency,async t=>{
+  await preserveCheckoutBranch(t);
   const customer=new ObjectId(), price=minor/10**currencyDigits;
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
@@ -18750,6 +18828,69 @@ if(process.env.REBALANCE_WEB_PROOF)for(const width of [320,390,768,1440])test('c
   assert.equal(repeat.duplicate,true);
   assert.deepEqual(await snapshot(),after);
   fs.writeFileSync(require('path').join(dir,'Rebalance-'+width+'.json'),JSON.stringify({width,before,events,after,rejected,pendingState,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
+});
+
+if(process.env.ASSIST_REMAINDER_WEB)for(const width of [320,390,768,1440])
+test('remainder tender web review and explicit correction at '+width,async t=>{
+  await preserveCheckoutBranch(t);
+  const dir=process.env.ASSIST_REMAINDER_WEB;
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:75.25});
+  const prompt='Sell 2 TEA pay 100 cash and the rest by card';
+  const {page}=await openReviewWidget(t,width,dir,prompt,false);
+  const capture=stage=>page.screenshot({path:path.join(dir,'Remainder-'+width+'-'+stage+'.png')});
+  const form='form.assist-split-payment',confirm='button[aria-label="Confirm split payments"]';
+  await page.waitForSelector(confirm,{visible:true});
+  await capture('preview');
+  await page.click('[data-edit-split]');
+  const fields=form+' input',allocate=form+' [data-allocate]',submit=form+' button[type=submit]';
+  const read=()=>page.$$eval(fields,els=>els.map(el=>el.value));
+  const edit=value=>page.$$eval(fields,(els,text)=>{
+    els[1].value=text;els[1].dispatchEvent(new Event('input',{bubbles:true}));
+  },value);
+  const initial=await read();
+  assert.deepEqual(initial.map(Number),[100,50.5]);
+  for(const invalid of ['0','50.51','50.499']){
+    await edit(invalid);
+    assert.ok(await page.$eval(submit,el=>el.disabled));
+    assert.ok(await page.$eval(allocate,el=>el.hidden));
+  }
+  await edit('50.49');
+  await page.waitForSelector(allocate,{visible:true});
+  const label=await page.$eval(allocate,el=>el.innerText);
+  assert.match(label,/50[.]49 → 50[.]50/);
+  await page.focus(allocate);
+  await capture('short');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await read(),[initial[0],'50.50']);
+  assert.ok(await page.$$eval(fields,els=>els[1]===document.activeElement));
+  await page.click(submit);
+  await page.waitForSelector(confirm,{visible:true});
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const geometry=await page.$eval(confirm,button=>{
+    const feed=button.closest('.assist-feed').getBoundingClientRect(), box=button.getBoundingClientRect();
+    return {top:box.top,bottom:box.bottom,feedTop:feed.top,feedBottom:feed.bottom,
+      focused:document.activeElement.matches('.assist-payment-question'),
+      reachable:button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))};
+  });
+  assert.ok(geometry.focused && geometry.reachable && geometry.top>=geometry.feedTop && geometry.bottom<=geometry.feedBottom,JSON.stringify(geometry));
+  await capture('review');
+  await page.click(confirm);
+  await page.waitForFunction(()=>document.body.innerText.includes('recorded'));
+  await capture('saved');
+  const events=await page.evaluate(()=>window.events);
+  assert.equal(events.filter(e=>e.route.endsWith('/confirm')).length,1);
+  const sales=await db.collection('sales').find(scope,{projection:{sales_id:1,multi_payment:1,sales_total:1,payment_status:1}}).toArray();
+  assert.equal(sales.length,1);
+  assert.deepEqual(sales[0].multi_payment,{Cash:100,Card:50.5});
+  assert.equal(sales[0].sales_total,150.5);
+  assert.equal(sales[0].payment_status,'Paid');
+  const stock=(await db.collection('items').findOne({_id:sku})).available_quantity;
+  assert.equal(stock,8);
+  fs.writeFileSync(path.join(dir,'Remainder-'+width+'.json'),JSON.stringify({prompt,initial,label,geometry,events,sales,stock},null,2));
 });
 
 if(process.env.METHOD_WEB_PROOF)for(const width of [320,390,768,1440])test('method selection rechecks custom tenders against a persisted bill at '+width,async t=>{

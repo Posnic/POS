@@ -8036,13 +8036,17 @@ $(function () {
                             blank.slice(0,extra).map(target=>split.methods[fields.indexOf(target)]).join(', ')));
                         blank[0].trigger('focus');
                     });
-                }else if(left>0 && blank.length===1){
-                    const target=blank[0],method=split.methods[fields.indexOf(target)];
-                    allocate.prop('hidden',false).text(i18n.t('lang_assist_allocate_balance','Apply {balance} to {method}')
-                        .replace('{balance}',remaining).replace('{method}',method==='Upi'?'UPI':method))
+                }else if(left>0 && blank.length<=1){
+                    const target=blank[0] || fields[fields.length-1];
+                    const index=fields.indexOf(target),method=split.methods[index];
+                    const current=amounts[index].minor || 0;
+                    const revised=display(current+left);
+                    const label=i18n.t('lang_assist_allocate_balance','Apply {balance} to {method}')
+                        .replace('{balance}',remaining).replace('{method}',method==='Upi'?'UPI':method);
+                    allocate.prop('hidden',false).text(current ? label+' · '+display(current)+' → '+revised : label)
                         .on('click',()=>{
-                            if(!form[0].isConnected || revision!==turn)return;
-                            target.val(display(left)).trigger('input').trigger('focus');
+                            if(busy || !form[0].isConnected || revision!==turn)return;
+                            target.val(revised).trigger('input').trigger('focus');
                         });
                 }
                 submit.prop('disabled',left!==0 || !form[0].checkValidity());
@@ -8097,8 +8101,11 @@ $(function () {
                         const next=receiptReview(host,result,true,previous);
                         if(!next)return;
                         cashConfirmation(host,id,revision,context?.onStart,context?.onFinish);
-                        next.attr('tabindex','-1').trigger('focus');
-                        next[0].scrollIntoView({block:'nearest'});
+                        // Keep the decision visible without focusing the commit button.
+                        const question=next.next('.assist-payment-question');
+                        question.attr('tabindex','-1').trigger('focus');
+                        const actions=host.children('.assist-cash-choices').last();
+                        (actions[0] || question[0] || next[0]).scrollIntoView({block:'nearest',behavior:'instant'});
                     } catch(error){
                         if(revision!==turn || !form[0].isConnected)return;
                         busy=false;
