@@ -552,6 +552,18 @@
 .modern-sale #hide-parked { border-color: currentColor; }
 
 .modern-sale #balance { overflow-wrap: anywhere; max-height: 95dvh; width: min(460px,95vw); }
+/* Keep the decision and retry warning visible while long receipts scroll.
+   Allow the whole dialog to scroll on short screens or at high zoom. */
+.modern-sale #balance[open] { display: flex; flex-direction: column; }
+.modern-sale #balance > :is(h2,form,p,footer) { flex: none; }
+.modern-sale #balance > div:not([hidden]) {
+    overflow: auto;
+    min-height: 9em;
+    padding: 6px;
+    margin-inline: -6px;
+    scroll-padding: 6px;
+    border-block: var(--edge);
+}
 .modern-sale #balance form { margin-block-start: 18px; }
 .modern-sale #balance input { display: block; width: 100%; margin-block: 6px; }
 .modern-sale #balance ul { list-style: none; padding: 0; max-height: 25dvh; overflow: auto; }

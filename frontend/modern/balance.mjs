@@ -14,8 +14,8 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         <h2 id="balance-title">Take payment</h2>
         <form>
             <label for="bill-number">Receipt number</label>
-            <input dir="ltr" id="bill-number" maxlength="128" required autocomplete="off" spellcheck="false">
-            <small>Enter the full number printed on the receipt.</small>
+            <input dir="ltr" aria-describedby="receipt-hint" id="bill-number" maxlength="128" required autocomplete="off" spellcheck="false">
+            <small id="receipt-hint"></small>
         </form>
         <div hidden>
             <h3 tabindex="-1"></h3>
@@ -40,12 +40,19 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     const form=get('form'),input=get('input'),summary=get('div'),title=get('h3');
     const back=get('footer button'),action=get('.primary'),error=get('[role=alert]');
     let recent='',attempt,loading=false,unknown=false;
-    const split=splitEditor(dialog,{on,amounts,scale,money,prefix:'balance-split',refresh});
+    const split=splitEditor(dialog,{t,on,amounts,scale,money,prefix:'balance-split',refresh});
     const received=get('#balance-received'),left=get('#balance-left');
     const remaining=t('lang_captain_remaining_balance','Remaining balance');
     get('label[for="balance-received"]').textContent=t('lang_amount_received','Amount received');
     on(received,'input',refresh);
-    const remainder=get('#balance-split-panel strong');
+    const panel=get('#balance-split-panel');
+    const remainder=panel.querySelector('strong');
+    on(panel,'input',()=>{
+        // Keep the focused field visible when a shop has many payment methods.
+        if(panel.offsetHeight+12<=summary.clientHeight)panel.scrollIntoView({block:'nearest'});
+    });
+    get('#receipt-hint').textContent=t('lang_modern_receipt_hint','Enter the full number printed on the receipt.');
+    get('dl dt').textContent=t('lang_modern_bill_total','Bill total');
     const cancel=t('lang_cancel','Cancel');
     const cashDue=t('lang_modern_cash_due','Cash due');
     get('label[for="bill-number"]').textContent=t('lang_rd_receipt_number','Receipt number');
@@ -68,14 +75,14 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         remainder.hidden=!valid || !manual?.allocation;
         remainder.textContent=manual?.allocation ? cashDue+' · '+money(manual.cash) : '';
         action.disabled=loading || !valid || !!(manual && !manual.allocation);
-        action.textContent=(manual ? 'Confirm payments' : t('lang_modern_confirm_cash','Confirm cash'))+(valid?' '+money(attempt.amount):'');
+        action.textContent=(manual ? t('lang_modern_confirm_payments','Confirm payments') : t('lang_modern_confirm_cash','Confirm cash'))+(valid?' '+money(attempt.amount):'');
     }
     function lookup() {
         attempt=null;
         summary.hidden=true;
         form.hidden=false;
         back.textContent=cancel;
-        action.textContent='Find receipt';
+        action.textContent=t('lang_modern_find_receipt','Find receipt');
         input.select();
         input.focus();
     }
@@ -116,6 +123,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         received.value=amounts.format(info.due);
         split.reset(info.manualRevision ? info.manualMethods : []);
         refresh();
+        summary.scrollTop=0;
         title.focus();
     }
     async function submit() {
@@ -137,17 +145,17 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
             unknown=false;
             dialog.close();
             const breakdown=Object.entries(allocation || {Cash:amount})
-                .map(([method,amount])=>'\u2068'+method+'\u2069 '+money(amount)).join(' · ');
-            const status=result.balance_changed ? 'Payment already saved. Reopen the receipt to check the latest balance.' :
-                attempt.remaining ? 'Partial payment saved · '+remaining+' '+money(attempt.remaining) : 'Balance paid';
+                .map(([method,amount])=>'\u2068'+(method==='Cash'?t('lang_cash','Cash'):method)+'\u2069 '+money(amount)).join(' · ');
+            const status=result.balance_changed ? t('lang_modern_balance_changed','Payment already saved. Reopen the receipt to check the latest balance.') :
+                attempt.remaining ? t('lang_modern_part_saved','Partial payment saved')+' · '+remaining+' '+money(attempt.remaining) : t('lang_modern_balance_paid','Balance paid');
             saved(status+' · \u2066#'+info.number+'\u2069 · '+breakdown+
-                (result.collection_review_required?' · Check the ledger and register. Do not collect again.':''));
+                (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):''));
         } catch(err) {
             // A failed read can always be repeated or cancelled. No payment was sent.
             unknown=!!attempt && (!!err.uncertain || (unknown && err.response?.data?.submission_outcome!=='not_saved'));
             if(unknown) {
-                error.textContent='Payment status unknown. Do not collect again. Check this payment or reload for recovery.';
-                action.textContent='Check same payment';
+                error.textContent=t('lang_modern_balance_unknown','Payment status unknown. Do not collect again. Check this payment or reload for recovery.');
+                action.textContent=t('lang_modern_check_payment','Check same payment');
             } else {
                 error.textContent=err.message;
                 lookup();
@@ -160,7 +168,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
             back.disabled=unknown;
             input.disabled=action.disabled=false;
             if(dialog.open && !attempt)input.focus();
-            if(unknown)action.focus();
+            if(unknown){
+                action.focus();
+                if(attempt.allocation)summary.scrollTop=summary.scrollHeight;
+            }
         }
     }
     on(form,'submit',event=>{event.preventDefault();if(!attempt)submit();});

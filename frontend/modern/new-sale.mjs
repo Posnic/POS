@@ -751,7 +751,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
     const walletButton=get('#use-wallet');
     const later=get('#pay-later'), creditPanel=get('#credit-review'), received=get('#credit-cash');
     const given=get('#cash-given'), changePanel=get('#change-panel'), feedback=get('#change-result');
-    const split=splitEditor(root,{on,amounts,scale:scaleMoney,money,refresh:()=>{
+    const split=splitEditor(root,{t,on,amounts,scale:scaleMoney,money,refresh:()=>{
         if(quote && !pending && !uncertain) showTender(!!quote.wallet);
     }});
     let cashEdited=false;
@@ -842,7 +842,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         confirm.textContent=zero?'Complete sale':selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
         if(manual){
             get('#cash-title').textContent='Record payments';
-            confirm.textContent='Confirm payments';
+            confirm.textContent=t('lang_modern_confirm_payments','Confirm payments');
             if(!manual.allocation){
                 confirm.disabled=true;
                 return;

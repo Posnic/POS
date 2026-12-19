@@ -41,7 +41,7 @@ export function allocateTender(rows, due, amounts, scale) {
     return {cash,allocation:Object.fromEntries(entries)};
 }
 
-export function splitEditor(root,{on,amounts,scale,money,refresh,prefix='split'}) {
+export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split'}) {
     const toggle=root.querySelector('#'+prefix+'-toggle');
     const panel=root.querySelector('#'+prefix+'-panel');
     const note=panel.querySelector('small');
@@ -79,15 +79,15 @@ export function splitEditor(root,{on,amounts,scale,money,refresh,prefix='split'}
                 panel.hidden=true;
                 toggle.setAttribute('aria-expanded','false');
             }
-            toggle.textContent=panel.hidden?'Other payment methods':due<=0?'Use wallet only':'Use cash instead';
+            toggle.textContent=panel.hidden?t('lang_modern_other_methods','Other payment methods'):due<=0?t('lang_modern_wallet_only','Use wallet only'):t('lang_modern_cash_instead','Use cash instead');
             if(panel.hidden) return null;
             const rows=Array.from(inputs,([method,input])=>[method,input.value]);
             const result=allocateTender(rows,due,amounts,scale);
             for(const [method,input] of inputs)
                 input.setAttribute('aria-invalid',String(method===result.invalid));
-            note.textContent=result.invalid ? 'Check the amount for '+result.invalid+'.' :
-                result.excess ? 'Reduce payments by '+money(result.excess)+'.' :
-                'Enter payments already taken. This screen won’t charge a card.';
+            note.textContent=result.invalid ? t('lang_modern_invalid_method','Check the amount for {method}.').replace('{method}',()=> '\u2068'+result.invalid+'\u2069') :
+                result.excess ? t('lang_modern_reduce_payments','Reduce payments by {amount}.').replace('{amount}',()=>money(result.excess)) :
+                t('lang_modern_record_only','Enter payments already taken. This screen won’t charge a card.');
             return result;
         },
         lock(value) {
