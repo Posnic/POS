@@ -1155,6 +1155,8 @@ class AskPosnicController {
           }
         }
       }
+      if (!op && req.assistAccess.cloud && req.body.conversation_id)
+        op = await require('../services/ai-assist-customer-contact').resume(req, question);
       let categoryPrior;
       if (!op && req.body.conversation_id && /^[\p{L}\p{M}\p{N}_&() -]{2,100}$/u.test(question) &&
           !/^(?:cancel|stop|no|forget|skip|show|check|list|open|how|what|why|who|sales|give|tell|remove|delete|edit|change|update|make|sell|buy|add|create)\b/i.test(question)) {

@@ -19,6 +19,22 @@ function parse(text){
   return {kind:'customer_contact',field,target,value};
 }
 
+// Resume only a live, uninterrupted clarification in this operator's chat.
+// Reparse the original request. Never accept the proposed value or target
+// from client history, or broaden a failed match to another name.
+async function resume(req,text){
+  const raw=text.trim().replace(/^(?:current\s+)?(?:phone|mobile|e-?mail)(?: number| address)?(?:\s*:\s*|\s+)/i,'');
+  const phone=raw.replace(/[ ()-]/g,'');
+  const match=VALIDATION_PATTERNS.PHONE.test(phone)?{phone}:
+    raw.length<=FIELD_LIMITS.EMAIL_MAX && /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/i.test(raw)?{email:raw.toLowerCase()}:null;
+  if(!match)return null;
+  const platform=require('./ask-posnic-platform.service');
+  const original=await platform.clarificationQuestion(req,req.body.conversation_id,'customer_contact');
+  const op=original && parse(original);
+  if(!op || VALIDATION_PATTERNS.PHONE.test(op.target.replace(/[ ()-]/g,'')))return null;
+  return {...op,match};
+}
+
 function validate(op){
   const {fail}=require('./ai-assist-catalog');
   if(op.field==='phone' && VALIDATION_PATTERNS.PHONE.test(op.value))return;
@@ -32,13 +48,19 @@ async function review(req,db,op){
   const {outlet,fail}=require('./ai-assist-catalog');
   const scope=outlet(req);
   const phone=op.target.replace(/[ ()-]/g,'');
-  const selector=VALIDATION_PATTERNS.PHONE.test(phone)?{phone}:{name:op.target};
+  const selector=VALIDATION_PATTERNS.PHONE.test(phone)?{phone}:{name:op.target,...op.match};
   const records=await db.collection('customers').find({...scope,...selector,is_deleted:{$ne:true},del_status:{$nin:[true,1,'1']}},
     {projection:{name:1,phone:1,email:1,allow_shared_phone:1,updated_date:1}})
     .collation({locale:'en',strength:2}).limit(2).toArray();
-  if(records.length!==1)return {changes:[],reason:records.length?
-    'Several customers match. Use the current phone number or open Customers to choose the right person.':
-    'No matching customer in this outlet. Check the full name or current phone number.'};
+  if(records.length!==1){
+    if(op.match || (records.length && selector.name))return {
+      changes:[],clarification:op.match?'retry':'start',
+      reason:(op.match?'I couldn’t identify one customer with that name and contact.':'Several customers match.')+
+        ' Enter their current phone number or email, or open Customers to choose the right person.'
+    };
+    return {changes:[],reason:records.length?'Several customers match. Open Customers to choose the right person.':
+      'No matching customer in this outlet. Check the full name or current phone number.'};
+  }
   const c=records[0];
   if(String(c[op.field]||'').toLowerCase()===op.value)return {changes:[],reason:'That contact detail is already saved.'};
   const existing=await db.collection('customers').findOne({license:scope.license,_id:{$ne:c._id},
@@ -48,7 +70,7 @@ async function review(req,db,op){
     allow_shared_phone:c.allow_shared_phone??null,updated_date:c.updated_date??null}]};
 }
 function preview(op,plan){
-  if(!plan.changes.length)return {answer:plan.reason};
+  if(!plan.changes.length)return {answer:plan.reason,...(plan.clarification?{clarification:plan.clarification}:{})};
   const c=plan.changes[0];
   const label=op.field==='phone'?'Phone':'Email';
   return {answer:'Update '+label.toLowerCase()+' for '+c.name+'?',presentation:{version:1,title:'Customer contact',
@@ -96,4 +118,4 @@ async function confirm(req,db,filter,row){
   return require('./ai-assist-catalog').completeReview(req,proposals,executing,row,data,
     {proposal:String(row._id),kind:op.kind,customerId:id,field:op.field});
 }
-module.exports={parse,review,preview,confirm,lockIndex};
+module.exports={parse,resume,review,preview,confirm,lockIndex};

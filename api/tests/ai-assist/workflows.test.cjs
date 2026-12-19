@@ -40230,11 +40230,11 @@ if(process.env.ASSIST_REFUND_REPLICA!=='1')test('standalone margin interruption 
   if(process.env.MARGIN_REVERSAL)fs.writeFileSync(process.env.MARGIN_REVERSAL,JSON.stringify(cases,null,2));
 });
 
-if(process.env.ASSIST_CONTACT_WEB)for(const width of [320,768,1440])test('customer card verifies identity before showing a saved contact at '+width,async t=>{
+if(process.env.ASSIST_CONTACT_WEB)for(const width of [320,390,768,1440])test('customer card verifies identity before showing a saved contact at '+width,async t=>{
   const dir=process.env.ASSIST_CONTACT_WEB;
   const customers=db.collection('customers');
   const phone='2025550'+String(width).padStart(4,'0');
-  const name='Mira '+({320:'Rose',768:'Jones',1440:'Shah'})[width];
+  const name='Mira '+({320:'Rose',390:'Rao',768:'Jones',1440:'Shah'})[width];
   const prompt='Create customer '+name+' '+phone;
   const {page,panel,audit}=await openReviewWidget(t,width,dir,prompt,false);
   const card='.assist-approval-card';
@@ -40279,7 +40279,13 @@ if(process.env.ASSIST_CONTACT_WEB)for(const width of [320,768,1440])test('custom
   const cancelled=await customers.findOne(filter);
   assert.deepEqual(cancelled,initial);
   await capture('cancelled');
-  await send(change);
+  await customers.insertOne({...scope,name,phone:'2025550199'});
+  await page.type('#ai-assist-chat textarea','Change the email for customer '+name+' to '+email);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Several customers match'));
+  await audit('Contact-choose');
+  await panel.screenshot({path:path.join(dir,'Contact-'+width+'-choose.png')});
+  await send(phone);
   await capture('review');
   const reviewed=await page.$$eval('.assist-approval-card[data-state="review"] dd',els=>els.map(el=>el.textContent));
   assert.deepEqual(reviewed,['Not set',email]);
@@ -47467,4 +47473,79 @@ test('new purchases keep the outlet currency and distinguish unpaid from unknown
   }
   const original=await db.collection('receivings').findOne({_id:pending._id});
   assert.deepEqual(original,pending);
+});
+
+test('customer contact clarification keeps the original name and proposed value',async()=>{
+  const customers=db.collection('customers');
+  const people=['Mira Roy','Mira Roy','Alex Hall'].map((name,i)=>({...scope,name,phone:'202555010'+i,email:'test'+i+'@example.com'}));
+  await customers.insertMany(people);
+  const initial=await customers.find(scope).toArray();
+  const results=[];
+  for(const answer of ['2025550101','Current phone: (202) 555-0101','mobile 202-555-0101','test1@example.com','Email: test1@example.com']){
+    const question='Update customer Mira Roy phone to 2025550144';
+    const first=await ask(question);
+    assert.match(first.answer,/Several customers/);
+    assert.equal(first.proposal,undefined);
+    const reply=await post('ask',{question:answer,conversation_id:first.conversation_id});
+    results.push({question,first:first.answer,answer,reply:reply.answer,review:reply.review_details,rows:reply.presentation?.rows});
+  }
+  if(process.env.ASSIST_CONTACT_WORDS)fs.writeFileSync(process.env.ASSIST_CONTACT_WORDS,JSON.stringify(results,null,2));
+  for(const result of results){
+    assert.equal(result.review?.customerId,String(people[1]._id),result.answer);
+    assert.deepEqual(result.rows,[['Phone','2025550101','2025550144']]);
+  }
+  const first=await ask('Change customer Mira Roy email to mira.roy.followup@example.com');
+  const wrong=await post('ask',{question:people[2].phone,conversation_id:first.conversation_id});
+  assert.equal(wrong.proposal,undefined);
+  assert.doesNotMatch(wrong.answer,/Alex Hall/);
+  const retry=await post('ask',{question:people[0].phone,conversation_id:first.conversation_id});
+  assert.equal(retry.review_details.customerId,String(people[0]._id));
+  const interrupted=await ask('Change customer Mira Roy email to mira.roy.followup@example.com');
+  await post('ask',{question:'Show sales today',conversation_id:interrupted.conversation_id});
+  assert.equal((await post('ask',{question:people[0].phone,conversation_id:interrupted.conversation_id})).proposal,undefined);
+  assert.deepEqual(await customers.find(scope).toArray(),initial);
+});
+if(process.env.ASSIST_CONTACT_TRIAL)test('sealed customer trial verifies same-name changes and loyalty balances',async()=>{
+  const folder=process.env.ASSIST_CONTACT_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const customers=db.collection('customers');
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor});
+    const askAs=(question,conversation_id)=>post('ask',{question,conversation_id},{bearer});
+    const confirm=r=>post('reviews/'+r.proposal+'/confirm',{},{bearer});
+    const prompt='Create customer '+c.name+' '+c.phone;
+    const create=await askAs(prompt);
+    const created=await confirm(create);
+    const repeat=await confirm(create);
+    const target=await customers.findOne({...scope,phone:c.phone});
+    assert.ok(target);
+    await customers.updateOne({_id:target._id},{$set:{email:c.email,loyalty:{points:c.points}}});
+    await customers.insertMany([{...scope,name:c.name,phone:c.other},{...scope,branch_id:new ObjectId(),name:c.name,phone:c.phone}]);
+    const snapshot=()=>customers.find({license,name:c.name},{projection:{name:1,phone:1,email:1,branch_id:1,loyalty:1}}).sort({_id:1}).toArray();
+    const before=await snapshot();
+    const first=await askAs(c.question);
+    assert.ok(!first.proposal);
+    const wrong=c.retry?await askAs(c.retry,first.conversation_id):null;
+    assert.ok(!wrong?.proposal);
+    const review=await askAs(c.selector,first.conversation_id);
+    assert.ok(review.proposal,review.answer);
+    const pending=await snapshot();
+    const saved=await confirm(review);
+    const after=await snapshot();
+    const replay=await confirm(review);
+    const final=await snapshot();
+    const audits=await db.collection('ask_posnic_audit').find({event:'assist_action_completed','detail.proposal':review.proposal}).toArray();
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,prompt,created,repeat,before,
+      first:first.answer,wrong:wrong?.answer,answer:review.answer,proposal:review.proposal,details:review.review_details,
+      rows:review.presentation.rows,pending,saved,after,replay,final,audits:audits.map(a=>a.detail)})+'\n');
+  }
 });

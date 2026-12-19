@@ -834,6 +834,33 @@ async function removeChat(req, res) {
   return res.json({ type: 'success', data: null });
 }
 
+// Read only consecutive question / clarification pairs for a single task.
+// A topic change, expiry, incomplete turn or disabled history ends the task.
+async function clarificationQuestion(req, conversationId, kind) {
+  if (!/^[a-f0-9]{24}$/i.test(String(conversationId || ''))) return null;
+  const prefs = await getPreferences(req);
+  if (!prefs.store_conversations) return null;
+  const s = scope(req);
+  const row = await (await collection('ask_posnic_conversations')).findOne(
+    { _id: new ObjectId(conversationId), ...s },
+    { projection: { messages: { $slice: -20 } } }
+  );
+  const messages = row?.messages || [];
+  const cutoff = retention.cutoffFor(prefs);
+  const start = Date.now() - 600000;
+  for (let i = messages.length - 1; i > 0; i -= 2) {
+    const reply = messages[i], request = messages[i - 1];
+    const p = reply.payload;
+    if (reply.role !== 'assistant' || request.role !== 'user' ||
+        p?.catalog_branch !== s.branch_id || p.catalog_kind !== kind ||
+        !retention.isCurrent(request, cutoff) || !retention.isCurrent(reply, cutoff) ||
+        !(new Date(request.at).getTime() >= start)) return null;
+    if (p.clarification === 'start') return request.payload?.question;
+    if (p.clarification !== 'retry') return null;
+  }
+  return null;
+}
+
 async function previousAnswer(req, conversationId, { receiptTopic = false, requireLastMessage = false } = {}) {
   if (!/^[a-f0-9]{24}$/i.test(String(conversationId || ''))) return null;
   const preferences = await getPreferences(req);
@@ -1415,6 +1442,7 @@ module.exports = {
   currentMatches,
   saveMessage,
   history,
+  clarificationQuestion,
   previousAnswer,
   deleteHistory,
   createDraft,
