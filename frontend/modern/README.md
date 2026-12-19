@@ -937,3 +937,24 @@ Classic leaves existing bills and their receipts intact.
 Run the authenticated harness with --hold-settle, --hold-change,
 --hold-change-write, --hold-settle-touch, --hold-settle-retry and
 --hold-settle-reload. Use run.cjs --resume for theme checks.
+
+### Quantity changes through Edit in Classic
+
+The existing hold reserves its stock when parked. Editing the on-screen
+quantity leaves that reservation alone until the cashier updates the sale.
+F4 is unavailable on the resumed route. The sale service compares the old
+and new sums in base units per product. For a tracked product without
+negative stock, the existing atomic inventory deduction must accept the
+increase before payment can be recorded. A shortage keeps the original
+sale unpaid. Reduce the quantity and review the new total before paying.
+Reductions return stock after the sale update.
+
+The existing inventory repository and sales outbox keep their sync roles.
+No new fields or collections are required. A lost database acknowledgement
+during save needs reconciliation before releasing stock. Do not assume an
+unknown result means a failed sale. Cross-installation conflicts and crash
+recovery during stock movement remain open.
+
+Run the authenticated harness with --hold-increase-classic,
+--hold-decrease-classic and --hold-short-classic. The last case simulates
+another counter taking stock while the payment dialog is open.

@@ -5441,6 +5441,10 @@ PosnicPro.sales.editSale = {
                 }
                 PosnicPro.alert(response.type, response.message);
 
+                if (response.data && response.data.code === 'held_stock_shortage') {
+                    PosnicPro.sales.itemsMenu.refreshStock();
+                }
+
                 // Reset payment-only flags and close tender appropriately on error
                 if (PosnicPro.sales.paymentOnlyMode === true) {
                     $('.infobar-settings-sidebar-overlay').css({ 'background': 'transparent', 'position': 'initial' });
@@ -7983,7 +7987,15 @@ PosnicPro.sales.categoryPicture = function (name, image) {
 
 PosnicPro.sales.itemsMenu = {
     /*sales Product Display*/
-    onlineProductList: function (categoryId, offset) {
+    refreshStock: function () {
+        var shelf = $('#sales_new_productList');
+        var page = shelf.find('#item-lists').data('tilePage');
+        PosnicPro.sales.itemCache.clear();
+        if (page && shelf.is(':visible')) {
+            PosnicPro.sales.itemsMenu.onlineProductList(page.categoryId, page.offset, shelf.scrollTop());
+        }
+    },
+    onlineProductList: function (categoryId, offset, restoreScroll) {
         categoryId = typeof categoryId === "string" ? categoryId : "";
         offset = offset || 0;
         /* crash-hunt probe gate: skippable render */
@@ -8002,6 +8014,7 @@ PosnicPro.sales.itemsMenu = {
                 PosnicPro.sales.itemsMenu.variantPop.close();
                 $('#item-lists').remove();
                 $('#sales_new_productList').append(' <div class="col-md-12" id="item-lists">');
+                $('#item-lists').data('tilePage', { categoryId: categoryId, offset: offset });
                 if (categoryId) $('<button type="button" class="btn btn-outline-primary mb-3"><lang class="lang_categories">Categories</lang></button>').appendTo('#item-lists').on('click', PosnicPro.sales.categoryMenu.listCategories);
                 var currency = PosnicPro.local.get('currencySign');
                 /*
@@ -8120,6 +8133,7 @@ PosnicPro.sales.itemsMenu = {
                 }
                 $('span.number').number(true, 2);
                 PosnicPro.sales.itemsMenu.clickEffect();
+                if (typeof restoreScroll === 'number') $('#sales_new_productList').scrollTop(restoreScroll);
             } else {
                 $('#item-lists .sale-tile-pages button').each(function () {
                     $(this).prop('disabled', $(this).data('was-disabled') === true);

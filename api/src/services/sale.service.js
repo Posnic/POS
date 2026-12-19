@@ -1,4 +1,5 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
+const heldStock = require('./held-stock');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
 const { ObjectId } = require('mongodb');
@@ -403,6 +404,7 @@ const processSale = async (
 
     // Inventory Change Tracking
     const changes_items = [];
+    let heldMovements;
     const existing_changes = [];
     const oldItemsData = {};
 
@@ -2056,8 +2058,15 @@ const processSale = async (
             'partial_check', 'payment_mode', 'multi_payment'].map(field => [field, updateData[field]])),
           hold_settlement_id: heldCash.receipt,
         });
-      } else doc.set(updateData);
-      result = await salesRepository.save(doc);
+      } else {
+        if (existingSale?.sale_process === 'Hold') {
+          heldMovements = heldStock.changes(existingSale.items || [], itemsale);
+        }
+        doc.set(updateData);
+      }
+      result = heldMovements
+        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc))
+        : await salesRepository.save(doc);
     }
 
     const saleId = id === '' ? result._id : new ObjectId(id);
@@ -2167,13 +2176,13 @@ const processSale = async (
       // If `process` is 'add' (qty increased), we subtract from stock.
       // If `process` is 'cancel' (qty decreased), we add to stock.
 
-      for (const change of changes_items) {
-        const doc = await itemRepository.findItemById(change.item_id);
+      for (const change of heldMovements || changes_items) {
+        const doc = change.reservation?.item || await itemRepository.findItemById(change.item_id);
         const isTracked = doc && (doc.track_inventory === true || doc.track_inventory === 'true');
         if (!isTracked) continue;
 
         const qtyChange = change.stock_quantity ?? change.item_quantity;
-        const opening = doc.available_quantity;
+        const opening = change.reservation?.opening ?? doc.available_quantity;
         let newAvailable = opening;
         let action = '';
         let count = '';
@@ -2183,8 +2192,8 @@ const processSale = async (
           newAvailable = opening - qtyChange;
           action = 'Subtract';
           count = `-${qtyChange}`;
-          // Apply the same numeric delta via repository
-          await itemRepository.updateStock(doc._id, -qtyChange);
+          // A held-sale increase was reserved before the conditional save.
+          if (!change.reservation) await itemRepository.updateStock(doc._id, -qtyChange);
         } else {
           // Cancelled/Reduced items -> Increase Stock
           newAvailable = opening + qtyChange;
@@ -2393,6 +2402,9 @@ const processSale = async (
     }
     return await savedAnswer(saleId, salePrefixedId);
   } catch (error) {
+    if (error instanceof heldStock.HeldStockShortage) {
+      return { status: false, message: error.message, data: { code: 'held_stock_shortage' } };
+    }
     // Conditional settlement filters contain the complete reviewed bill.
     console.error('processSale Error:', heldCash ? error.name : error);
     if (error.name === 'DocumentNotFoundError') {

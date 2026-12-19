@@ -29,6 +29,21 @@ exports.exercise=async options=>{
         await require('./loyalty.cjs').selectBuyer(options);
         await key('Escape');
         await page.focus('#sales_new_item_name');
+        const short=options.holdCase==='--hold-short-classic';
+        const increase=short||options.holdCase==='--hold-increase-classic';
+        const decrease=options.holdCase==='--hold-decrease-classic';
+        const initial=decrease?3:1;
+        let target=increase?3:1;
+        async function quantity(value){
+            const selector='#sales_new_items_table .cart-qty';
+            await page.click(selector,{clickCount:3});
+            await page.keyboard.type(String(value));
+            await key('Tab');
+            await page.waitForFunction(n=>Number(document.querySelector('#sales_new_items_table .cart-qty')?.value)===n &&
+                !window.jQuery.active,{},value);
+            await page.focus('#sales_new_item_name');
+        }
+        if(decrease)await quantity(initial);
         await park();
         const first=await state('First');
         assert.equal(first.docs.length,1);
@@ -38,35 +53,87 @@ exports.exercise=async options=>{
         await page.waitForSelector(link,{visible:true});
         await capture('parked');
         await page.click(link);
-        await page.waitForFunction(()=>Number(document.querySelector('#sales_new_items_table .cart-qty')?.value)===1 && !window.jQuery.active);
+        await page.waitForFunction(n=>Number(document.querySelector('#sales_new_items_table .cart-qty')?.value)===n && !window.jQuery.active,{},initial);
         await capture('resumed');
         await page.focus('#sales_new_item_name');
         console.log('Hold visible on resume',await page.$eval('#holdSaleButton',el=>!!el.offsetWidth));
-        await key('F9');
-        await page.waitForFunction(()=>document.querySelector('#save_btn:enabled')?.offsetWidth &&
-            !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
-        await capture('payment');
-        assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),40);
-        const paid=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/sales') &&
-            ['PUT','POST'].includes(r.request().method()));
-        await page.click('#save_btn');
-        const payment=await paid;
-        console.log('Payment',payment.request().method(),payment.status());
-        if(!payment.ok())console.log((await payment.json()).message);
+        if(increase||decrease){
+            assert.equal(sale.sales_total,initial*40);
+            assert.equal(first.stock,10-initial);
+            await quantity(target);
+            await capture('edited');
+            const holds=[];
+            page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/hold')holds.push(r.method());});
+            await key('F4');
+            await page.waitForFunction(()=>!window.jQuery.active);
+            assert.deepEqual(holds,[],'F4 must not create a second reservation when Hold is hidden');
+            const pending=await state('Before payment');
+            assert.equal(pending.stock,first.stock);
+            assert.deepEqual(pending.docs,first.docs);
+        }
+        async function pay(step,competingSale=false){
+            await key('F9');
+            await page.waitForFunction(()=>document.querySelector('#save_btn:enabled')?.offsetWidth &&
+                !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
+            await capture(step);
+            assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),target*40);
+            // Another till takes eight units after this cashier reviewed payment.
+            if(competingSale)await db.collection('items').updateOne({name:'Croissant'},{$inc:{available_quantity:-8}});
+            const paid=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/sales') &&
+                ['PUT','POST'].includes(r.request().method()));
+            await page.click('#save_btn');
+            const payment=await paid;
+            console.log('Payment',payment.request().method(),payment.status());
+            if(!payment.ok())console.log((await payment.json()).message);
+            return payment;
+        }
+        let payment=await pay('payment',short);
+        if(short){
+            const rejected=await state('Stock changed');
+            assert.equal(rejected.stock,1);
+            assert.deepEqual(rejected.docs,first.docs);
+            assert.equal(rejected.logs,first.logs);
+            assert.equal(rejected.ledger,0);
+            assert.equal(payment.status(),400);
+            assert.match((await payment.json()).message,/stock changed/i);
+            await page.waitForFunction(()=>!window.jQuery.active &&
+                document.body.innerText.includes('Stock changed') &&
+                document.querySelector('#infobar-settings-sidebar-tender-details').getBoundingClientRect().left>=innerWidth-1);
+            assert.equal((await payment.json()).data.code,'held_stock_shortage');
+            await page.waitForFunction(()=>[...document.querySelectorAll('#item-lists .wsk-cp-stock')]
+                .some(el=>el.textContent.trim()==='1 in stock'));
+            await capture('short');
+            assert.equal(await page.$eval('#sales_new_items_table .cart-qty',el=>Number(el.value)),target);
+            target=2;
+            await quantity(target);
+            await capture('corrected');
+            payment=await pay('recovery');
+        }
         assert.equal(payment.status(),200);
         const second=await state('Second');
         await capture('paid');
         assert.equal(second.docs.length,1);
         assert.equal(String(second.docs[0]._id),String(sale._id));
-        assert.equal(second.stock,first.stock);
+        assert.equal(second.stock,(short?2:10)-target);
+        if(increase||decrease){
+            assert.equal(second.logs,first.logs+1);
+            assert.equal(second.docs[0].items[0].item_quantity,target);
+            const {rows}=require('../../../api/src/helpers/sale-payment-summary');
+            assert.deepEqual(rows(sale),[]);
+            assert.deepEqual(rows(second.docs[0]),[{method:'Cash',amount:target*40}]);
+            const delta=await db.collection('stocklogs').findOne({process:'Edit Sale'});
+            assert.equal(delta.item_quantity,Math.abs(initial-target));
+            assert.equal(delta.opening_balance,short?1:first.stock);
+            assert.equal(delta.closing_balance,second.stock);
+        }
         assert.equal(first.ledger,0);
         assert.equal(sale.partial_balance,0);
-        assert.equal(first.stock,9);
+        assert.equal(first.stock,10-initial);
         assert.equal(second.ledger,0);
         assert.equal(second.docs[0].payment_status,'Paid');
         assert.notEqual(second.docs[0].sale_process,'Hold');
         assert.equal(second.docs[0].payment_pending,0);
-        assert.equal(second.docs[0].sales_total,40);
+        assert.equal(second.docs[0].sales_total,target*40);
         assert.deepEqual(errors,[]);
         console.log('PASS hold and resume without duplicated reservations');
     }catch(error){
