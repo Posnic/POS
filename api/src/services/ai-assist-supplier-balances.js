@@ -250,8 +250,11 @@ async function read(req, prefs, ageSummary = false) {
   }
   if (ageSummary)
     return { ageing, timezone, uncertain: unknown.length, outlet: branch.branch_name };
+  // Include settled invoices in the uniqueness check, even though they
+  // do not appear in the list of outstanding balances.
+  const unique = rows.map(row => numbers.get(row[0].toLowerCase()) === 1);
   for (let i = 0; i < rows.length; i++) {
-    if (numbers.get(rows[i][0].toLowerCase()) !== 1) eligible[i] = false;
+    if (!unique[i]) eligible[i] = false;
   }
   const stats = Array.from(totals.values(), ({ label, amount, policy }) => [
     'Due · ' + label,
@@ -261,12 +264,12 @@ async function read(req, prefs, ageSummary = false) {
     .createHash('sha256')
     .update(JSON.stringify([rows, ids, unknown, reviewIds, fingerprints, eligible]))
     .digest('hex');
-  return { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, fingerprints };
+  return { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, fingerprints, unique };
 }
 
 async function fromChat(req, question, prefs, payment) {
   if (payment) await authorize(req);
-  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible } = await read(
+  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique } = await read(
     req,
     prefs
   );
@@ -311,13 +314,27 @@ async function fromChat(req, question, prefs, payment) {
           (unknown.length > 50 ? ' Showing the first 50.' : ''),
       },
     ];
+  let reviewOnly = false;
   if (payment?.invoice) {
     const indexes = rows.flatMap((row, i) =>
       row[0].toLowerCase() === payment.invoice.toLowerCase() ? [i] : []
     );
     const [index] = indexes;
     const collision = unknown.some((row) => row[0].toLowerCase() === payment.invoice.toLowerCase());
-    if (indexes.length !== 1 || collision || !eligible[index]) {
+    if (indexes.length === 1 && !collision && unique[index] && !eligible[index] && Number(rows[index][5]) > 0) {
+      const [invoice, , currency, , , credit, due] = rows[index];
+      data.answer = data.summary =
+        'Purchase ' + invoice + ' has a return credit of ' + currency + ' ' + credit +
+        '. The remaining balance is ' + currency + ' ' + due +
+        '. AI Assist cannot record payments on credited purchases. No payment was recorded.';
+      view.rows = [rows[index]];
+      view.orderIds = [ids[index]];
+      view.note = 'Open the purchase number to review the return and payment history.';
+      delete view.stats;
+      data.scope.selected = ids[index];
+      // This is a single read-only result. Never reuse another row’s payment controls.
+      reviewOnly = true;
+    } else if (indexes.length !== 1 || collision || !eligible[index]) {
       data.answer = data.summary =
         'I couldn’t verify a single eligible outstanding purchase with that number. Check it in Purchases.';
       delete data.presentation;
@@ -355,16 +372,18 @@ async function fromChat(req, question, prefs, payment) {
     }
     delete data.presentations;
   } else if (payment) {
-    data.answer = data.summary = rows.length
-      ? 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.'
-      : summary;
+    if (rows.length) {
+      data.answer = data.summary = eligible.slice(0, view.rows.length).some(Boolean)
+        ? 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.'
+        : 'No purchase shown is eligible for payment in AI Assist. Open a purchase number to review its balance. No payment was recorded.';
+    }
   }
   data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
   await platform.saveMessage(req, data.conversation_id, 'assistant', data);
   // Never persist actionable controls. A reopened conversation is a historical snapshot.
-  if (data.presentation && mayRecord(req, prefs)) {
+  if (data.presentation && !reviewOnly && mayRecord(req, prefs)) {
     const presentation = data.scope.selected
       ? {
           ...view,

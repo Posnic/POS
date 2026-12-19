@@ -33042,6 +33042,134 @@ if(process.env.INVOICE_BINDING) test('supplier payment checks the original purch
   fs.writeFileSync(path.join(process.env.INVOICE_BINDING,'Binding.json'),JSON.stringify({question,preview,request,review,initial,result,recorded,checks,verified,after},null,2));
 });
 
+test('parallel supplier credits reconcile payments, stock and balances at each outlet',async t=>{
+  const stores=[],proof=[];
+  const companyB=new ObjectId();
+  for (const [i,tenant] of [license,license,companyB].entries()) {
+    const outlet=new ObjectId(),user=new ObjectId();
+    const local={license:tenant,branch_id:outlet};
+    const cost=[12.5,22.75,32.25][i],qty=6+i,opening=10+i;
+    const total=qty*cost,deposit=5+i,increment=10.25+i;
+    const sku=await item('TEA',{...local,name:'Tea',available_quantity:opening,company_price:99});
+    await db.collection('branches').insertOne({_id:outlet,license:tenant,branch_name:'Store '+i,currency:'INR',stock_management:true,stock_management_log:true});
+    await db.collection('users').insertOne({_id:user,license:tenant,role:'cashier',usertype:'cashier',
+      username:'buyer-'+i,isActive:true,status:'active',branch_access:[{branch_id:outlet}],
+      access:{item:{read:true,write:true},receiving:{read:true,write:true},dashboard:{financials:true}}});
+    t.after(async()=>{
+      await db.collection('users').deleteOne({_id:user});
+      await db.collection('branches').deleteOne({_id:outlet});
+    });
+    await db.collection('ask_posnic_preferences').updateOne({license:String(tenant)},
+      {$set:{allowed_actions:['supplier_payment','purchase_return']}},{upsert:true});
+    const {insertedId}=await db.collection('receivings').insertOne({...local,receiving_id:'BILL-TEA',
+      supplier_name:'Garden Supply',currencyCode:'INR',date:new Date(),receiving_status:'Received',
+      total_amount:total,items_total:total,paid_amount:deposit,balance:total-deposit,payment_status:'partial',
+      items:[{item_id:sku,item_name:'Tea',item_quantity:qty,item_price:cost,total_amount:total,tax:0}]});
+    const id=String(insertedId);
+    const auth={outlet,bearer:jwt.sign({id:String(user)},secret,{expiresIn:'1h'})};
+    const send=(route,body,status=200)=>post(route,body,{...auth,status});
+    const permit=value=>db.collection('users').updateOne({_id:user},{$set:{'access.receiving.write':value}});
+    const balances=async()=>{
+      const result=await send('ask',{question:'Show pending supplier payments'});
+      assert.equal(result.intent,'supplier_balances',result.answer);
+      assert.deepEqual(result.presentation.orderIds,[id]);
+      return result;
+    };
+    stores.push({i,id,send,permit,balances,cost,total,qty,deposit,increment,opening,local,sku});
+  }
+  const all=fn=>Promise.all(stores.map(fn));
+  const capture=()=>all(async s=>{
+    const result={};
+    for(const name of ['receivings','items','stocklogs','transaction'])
+      result[name]=await db.collection(name).find(s.local).sort({_id:1}).toArray();
+    return result;
+  });
+  async function verify(stage){
+    const snapshot=await capture();
+    assert.equal(await db.collection('receivings').countDocuments(),3);
+    await all(async s=>{
+      const {i,total,deposit,increment,cost,qty,opening}=s;
+      const posted=stage!=='opening',returned=stage==='returned'?2:0;
+      const {receivings,items,stocklogs}=snapshot[i];
+      assert.equal(receivings.length,1);
+      const [bill]=receivings;
+      const credit=returned*cost,paid=deposit+(posted?increment:0),due=total-credit-paid;
+      assert.equal(String(bill._id),s.id);
+      assert.equal(bill.paid_amount,paid);
+      assert.equal(bill.balance,due);
+      if(posted)assert.equal(bill.due_amount,due);
+      assert.deepEqual((bill.payment_history||[]).map(h=>[h.reference,h.paid]),posted?[['TX-TEA',paid]]:[]);
+      assert.deepEqual((bill.items_return||[]).map(h=>h.returnArray.applied_to_balance),returned?[credit]:[]);
+      assert.equal(bill.items[0].item_quantity,qty-returned);
+      assert.equal(bill.items_total,total-credit);
+      assert.deepEqual(items.map(x=>[x._id,x.available_quantity]),[[s.sku,opening-returned]]);
+      assert.deepEqual(stocklogs.map(x=>[x.opening_balance,x.closing_balance]),returned?[[opening,opening-returned]]:[]);
+      const report=await s.balances();
+      const amounts=report.presentation.rows[0].slice(3,7);
+      assert.deepEqual(amounts,[total,paid,credit,due].map(n=>n.toFixed(2)));
+      proof.push({stage,company:i===2?'B':'A',outlet:i,cost,qty,opening,deposit,increment,
+        stock:items[0].available_quantity,paid:bill.paid_amount,due:bill.balance,amounts});
+    });
+    return snapshot;
+  }
+  const before=await verify('opening');
+  await all(async s=>{
+    const report=await s.balances();
+    const review=await s.send('supplier-payments/review',{id:s.id,signature:report.scope.signature,
+      reference:'TX-TEA',amount:s.increment.toFixed(2)});
+    assert.equal(review.due,(s.total-s.deposit-s.increment).toFixed(2));
+    s.pay=status=>s.send('supplier-payments/confirm',{token:review.token},status);
+  });
+  await all(s=>s.permit(false));
+  await all(s=>s.pay(403));
+  assert.deepEqual(await capture(),before);
+  await all(s=>s.permit(true));
+  await all(s=>s.pay());
+  const paid=await verify('paid');
+  await all(s=>s.pay());
+  assert.deepEqual(await capture(),paid);
+  const reviewReturn=async s=>{
+    const result=await s.send('ask',{question:'Return two Tea from my last purchase'});
+    assert.ok(result.purchase_return_token,result.answer);
+    assert.deepEqual(result.presentation.rows,[['Tea',2,(2*s.cost).toFixed(2)]]);
+    s.confirm=status=>s.send('actions/confirm',{token:result.purchase_return_token},status);
+  };
+  await all(reviewReturn);
+  await all(s=>s.permit(false));
+  await all(s=>s.confirm(400));
+  assert.deepEqual(await capture(),paid);
+  await all(s=>s.permit(true));
+  await all(reviewReturn);
+  assert.deepEqual(await capture(),paid);
+  await all(async s=>assert.equal((await s.confirm()).status,'completed'));
+  const returned=await verify('returned');
+  await all(async s=>{
+    const blocked=await s.send('ask',{question:'Record a supplier payment of 5 for purchase BILL-TEA'});
+    const expected=proof.find(row=>row.stage==='returned' && row.outlet===s.i);
+    assert.ok(blocked.answer.includes('return credit of INR '+expected.amounts[2]),blocked.answer);
+    assert.ok(blocked.answer.includes('remaining balance is INR '+expected.amounts[3]),blocked.answer);
+    assert.deepEqual(blocked.presentation.orderIds,[s.id]);
+    assert.deepEqual(blocked.presentation.rows[0].slice(3,7),expected.amounts);
+    assert.equal(blocked.presentation.openPayment,undefined);
+    assert.equal(blocked.presentation.paymentRows,undefined);
+    assert.equal(blocked.presentation.stats,undefined);
+    expected.guidance=blocked.answer;
+    const list=await s.send('ask',{question:'Record a supplier payment'});
+    assert.match(list.answer,/No purchase shown is eligible/);
+    assert.deepEqual(list.presentation.paymentRows,[false]);
+    const dup=await db.collection('receivings').insertOne({...s.local,receiving_id:'bill-tea',date:new Date(),
+      supplier_name:'Other',currencyCode:'INR',receiving_status:'Received',paid_amount:100,total_amount:100,
+      items_total:100,balance:0,payment_status:'paid'});
+    const ambiguous=await s.send('ask',{question:'Record a supplier payment of 5 for purchase BILL-TEA'});
+    assert.equal(ambiguous.presentation,undefined);
+    assert.equal(ambiguous.scope.selected,undefined);
+    await db.collection('receivings').deleteOne({_id:dup.insertedId});
+  });
+  await all(s=>s.confirm(400));
+  assert.deepEqual(await capture(),returned);
+  if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof.sort((a,b)=>a.outlet-b.outlet),null,2));
+});
+
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);
