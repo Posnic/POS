@@ -21587,6 +21587,75 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('handse
   }
 });
 
+if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])
+test('mobile timed refund uses the original outlet and day at '+width,async t=>{
+  const key='TIME'+width;
+  const {snapshot,before,sku}=await prepareRefundTask(key);
+  const zone='Asia/Kolkata',sales=db.collection('sales');
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR',time_zone:zone}});
+  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day').hour(14).minute(30).toDate();
+  const filter={...scope,billing_transaction_id:'review-steps-'+key};
+  await sales.updateOne(filter,{$set:{date}});
+  const original=await sales.findOne(filter);
+  const later=await prepareRefundTask(key+'-later');
+  const trace=[],errors=[];
+  const {page,login,dir,btn}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    trace.push({pathname,status:res.status,question:body.question,answer:data?.answer,selection:body.selection,
+      receipt:data?.receipt_context,amount:data?.return_amount});
+    await route.fulfill({status:res.status,json});
+  },String(branch));
+  page.on('pageerror',err=>errors.push(err.message));
+  const capture=async(stage,control)=>{
+    await control.scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    assert.ok(await control.evaluate(e=>{
+      const r=e.getBoundingClientRect();
+      return [r.top+3,r.bottom-3].every(y=>e.contains(document.elementFromPoint(r.x+r.width/2,y)));
+    }),stage);
+    await page.screenshot({path:path.join(dir,'Day-'+width+'-'+stage+'.png')});
+  };
+  try{
+    await login();
+    const prompt=width===390?'Entre las 14:00 y 15:00, haz la devolución completa de todos los artículos del último comprobante':
+      width===768?'Faça o estorno completo de todos os itens da venda mais recente das 14h às 15h':
+      'Refund the latest receipt in full between 14:00 and 15:00';
+    await page.getByTestId('assist-question').fill(prompt);
+    await btn('Send').click();
+    const day=width===390?'Ayer':width===768?'Ontem':'Yesterday';
+    const choice=page.getByTestId('report-periods').getByRole('button',{name:day,exact:true});
+    await capture('choice',choice);
+    await choice.tap();
+    const confirm=page.getByRole('button',{name:/Confirm refund.*50/});
+    await confirm.waitFor();
+    assert.equal(await choice.count(),0);
+    assert.ok(await page.getByTestId('assist-refund').getByText('14:00–15:00 (Asia/Kolkata)',{exact:false}).isVisible());
+    await capture('preview',confirm);
+    assert.deepEqual(await snapshot(),before);
+    await confirm.tap();
+    const recorded=page.getByText('Refund recorded',{exact:true});
+    await recorded.waitFor();
+    await capture('saved',recorded);
+    const after=await snapshot();
+    assert.deepEqual(after,{...before,refunded:50,returns:1,payments:1,stock:8,audit:[50]});
+    assert.deepEqual(await later.snapshot(),later.before);
+    const calls=trace.filter(e=>e.question||e.pathname.includes('/receipts/'));
+    assert.deepEqual(calls.map(c=>c.pathname.split('/').at(-1)),['ask','ask','refund-preview','refund-confirm']);
+    assert.equal(calls[1].question,day);
+    assert.equal(calls[1].receipt,String(original._id));
+    assert.deepEqual(calls[2].selection,[{key:String(sku),quantity:3}]);
+    assert.equal(calls[2].amount,3*20-10);
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(dir,'Day-'+width+'.json'),JSON.stringify({width,before,after,calls,date,
+      original:String(original._id),laterBefore:later.before,laterAfter:await later.snapshot(),errors},null,2));
+  }catch(error){
+    console.log(JSON.stringify({errors,steps:trace.map(e=>[e.pathname,e.status]),screen:(await page.locator('body').innerText()).slice(-440)}));
+    throw error;
+  }
+});
+
 if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('mobile refund quantity correction retires the prior approval at '+width,async t=>{
   const {snapshot,before,sku}=await prepareRefundTask('CORR'+width);
   await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});

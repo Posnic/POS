@@ -769,7 +769,10 @@ async function propose(req, question, ref, prefs) {
       } else if (returning && sale && !['paid', 'completed'].includes(String(sale.payment_status).toLowerCase())) {
         result.answer = 'Bill ' + String(sale.sales_id || sale._id) + ' has no completed payment to refund.';
       } else if (sale) {
-        if (windowLabel) windowLabel=String(sale.sales_id || sale._id)+' · '+windowLabel;
+        if (windowLabel) {
+          result.receipt_window={outlet:String(filter.branch_id),receipt:String(sale._id),label:windowLabel};
+          windowLabel=String(sale.sales_id || sale._id)+' · '+windowLabel;
+        }
         result.intent = returning ? 'sale_return' : 'sale_editor';
         result.receipt_context = String(sale._id);
         if (returning) {
