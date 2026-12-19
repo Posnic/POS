@@ -6330,7 +6330,7 @@ test('receipt parity across sales history, summaries, comparisons and scheduled 
       await page.keyboard.press('Enter');
       const button=await page.waitForSelector('::-p-text(Download full CSV)',{visible:true,timeout:12000});
       await button.click();
-      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('CSV downloaded.'));
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('CSV download started.'));
       const prefix=process.env.RECEIPT_UI+'-'+width;
       await (await page.$('#ai-assist-chat')).screenshot({path:prefix+'.png'});
       for(let i=0;i<100&&!fs.readdirSync(dir).some(n=>n.endsWith('.csv'));i++)await new Promise(resolve=>setTimeout(resolve,50));
@@ -6753,7 +6753,7 @@ if(process.env.CSV_REVIEW) test('sales CSV verifies both pages against the origi
         assert.match(state.text,stage==='stale'?/changed/i:/receipt totals/i);
         assert.deepEqual(fs.readdirSync(dir),[]);
       }else{
-        assert.match(state.text,/CSV downloaded/);
+        assert.match(state.text,/CSV download started/);
         for(let i=0;i<120&&!fs.readdirSync(dir).some(n=>n.endsWith('.csv'));i++)await new Promise(resolve=>setTimeout(resolve,50));
         const files=fs.readdirSync(dir);
         assert.equal(files.length,1);
@@ -20878,7 +20878,7 @@ test('damaged return loss reconciles net profit with the receipt cost and return
         const button=await page.waitForSelector('#ai-assist-chat button::-p-text(Download full CSV)',{visible:true,timeout:5000});
         await button.focus();
         await page.keyboard.press('Enter');
-        await page.waitForFunction(()=>window.exported && document.querySelector('.assist-record-actions [role=status]')?.textContent==='CSV downloaded.',{timeout:5000});
+        await page.waitForFunction(()=>window.exported && document.querySelector('.assist-record-actions [role=status]')?.textContent==='CSV download started.',{timeout:5000});
         const csv=await page.evaluate(()=>window.exported.text());
         assert.match(csv,/"Damaged returns","Cash Book debits","Net profit"/);
         assert.match(csv,/"7.25","0.00","-7.25"/);
@@ -47990,7 +47990,7 @@ test('stock CSV on web verifies every page at '+width,async t=>{
   await waitText('.assist-record-actions','Download full CSV');
   await capture('preview');
   await clickText('Download full CSV');
-  await waitText('.assist-record-actions','CSV downloaded.');
+  await waitText('.assist-record-actions','CSV download started.');
   await page.waitForFunction(()=>!!window.exported);
   const csv=await page.evaluate(()=>window.exported);
   verify(csv);
@@ -48281,6 +48281,12 @@ if(process.env.ASSIST_REPORT_REVOCATION)for(const width of [320,390,768,1440]){
   });
 }
 
+if(process.env.ASSIST_DESKTOP_DIR)for(const kind of ['categoryUnits','revenue'])
+test('Electron verifies CSV cancellation, retry and stale data for '+kind,async()=>{
+  const ranking={kind,...await rankedFixture(kind)};
+  await require('./electron-checkout.cjs')({url,token,branch,ranking});
+});
+
 test('ranked CSV checks scoped totals before and after changes',async()=>{
   for(const kind of ['best','worst','margin','revenue','payments','categories']){
     const {question,expected,change}=await rankedFixture(kind);
@@ -48369,7 +48375,7 @@ test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
   });
   await capture('preview');
   await clickText('Download full CSV');
-  await waitText('.assist-ranking-download','CSV downloaded.');
+  await waitText('.assist-ranking-download','CSV download started.');
   await page.waitForFunction(()=>!!window.exported);
   const csv=await page.evaluate(()=>window.exported);
   verify(csv);
@@ -48444,7 +48450,7 @@ test('keyboard ranking download and stale recovery at '+width,async t=>{
       window.pendingExports.shift()();
     });
     await page.waitForFunction(msg=>[...document.querySelectorAll('.assist-ranking-download [role=status]')].at(-1)?.textContent.includes(msg),{},message);
-    if(message==='CSV downloaded.')await page.waitForFunction(()=>!!window.exported);
+    if(message==='CSV download started.')await page.waitForFunction(()=>!!window.exported);
     return page.evaluate(()=>window.exported);
   };
   // Keep each request in flight while the operator repeats Enter.
@@ -48458,14 +48464,14 @@ test('keyboard ranking download and stale recovery at '+width,async t=>{
   await press('Enter');
   await send(1);
   await capture('ready');
-  verify(await download('CSV downloaded.'));
+  verify(await download('CSV download started.'));
   await capture('saved');
   await change();
   assert.equal(await download('Product ranking changed'),null);
   await capture('changed');
   await send(2);
   expected.at(-1)[1]=0.5;
-  verify(await download('CSV downloaded.'));
+  verify(await download('CSV download started.'));
   await capture('recovered');
   log.trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access'));
   assert.equal(log.trace.filter(e=>e.route==='ask-posnic/ask').length,2);

@@ -9,6 +9,13 @@ window.addEventListener('unhandledrejection', event => {
 
 // Expose hardware and printer APIs to renderer
 contextBridge.exposeInMainWorld('electronAPI', {
+  watchCsv: (id, callback) => {
+    const receive = (_, key, state) => {
+      if (key === id) callback(state);
+    };
+    ipcRenderer.on('assist:csv-result', receive);
+    return () => ipcRenderer.removeListener('assist:csv-result', receive);
+  },
   dictate: () => navigator.userActivation.isActive ? ipcRenderer.invoke('assist:dictate') : Promise.resolve(''),
   cancelDictation: () => ipcRenderer.invoke('assist:cancel-dictation'),
   diagnostics: {

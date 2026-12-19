@@ -2224,7 +2224,7 @@ test('sales CSV rejects malformed pages and stale amounts and keeps the PDF acti
   await page.evaluate(v=>window.salesPages=[v],valid);
   const csv=await click('button:last-child');
   assert.equal(csv.error,undefined);
-  assert.match(csv.message,/CSV downloaded/);
+  assert.match(csv.message,/CSV download started/);
   assert.deepEqual(await page.evaluate(()=>window.files),['PDF','CSV']);
   assert.deepEqual(errors,[]);
 });

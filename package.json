@@ -88,6 +88,7 @@
     "files": [
       "src/main.js",
       "src/assist-dictation-ipc.js",
+      "src/assist-download.js",
       "src/ai-assist-dictation.html",
       "src/ai-assist-dictation.js",
       "frontend/static/script/js/core/ai-assist-capture.js",

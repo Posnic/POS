@@ -69,7 +69,7 @@ module.exports=async function checkProfile(t,{url,token,branch,question,who,reco
       await capture(stage,card);
       const button=await actions.$('button');
       await button.focus();await page.keyboard.press('Enter');
-      await page.waitForFunction(el=>el.innerText.includes('CSV downloaded.'),{},actions);
+      await page.waitForFunction(el=>el.innerText.includes('CSV download started.'),{},actions);
       await capture(stage+'-csv',actions);
       assert.equal(screens.at(-1).downloads.length,count);
     };

@@ -19,15 +19,25 @@ if(process.versions.electron){
       webPreferences:{offscreen:true,preload:path.join(root,'src/preload.js'),backgroundThrottling:false}});
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',e=>e.preventDefault());
+    if(process.env.ASSIST_TEST_CSV){
+      let attempt=0;
+      win.webContents.session.on('will-download',(_,item,sender)=>{
+        assert.equal(sender,win.webContents);
+        require(path.join(root,'src/assist-download.js'))(item,sender);
+        item.setSavePath(process.env.ASSIST_TEST_CSV);
+        if(++attempt===1)item.cancel();
+      });
+    }
     await win.loadURL(url.href);
   }).catch(()=>app.exit(1));
-}else module.exports=async function({url,token,branch,snapshot,revoke}){
-  const dir=path.join(process.env.ASSIST_DESKTOP_DIR,revoke?'denied':'retry');
+}else module.exports=async function({url,token,branch,snapshot,revoke,ranking}){
+  const dir=path.join(process.env.ASSIST_DESKTOP_DIR,ranking?ranking.kind:revoke?'denied':'retry');
   await fs.mkdir(dir,{recursive:true});
   const profile=await fs.mkdtemp(path.join(os.tmpdir(),'posnic-assist-checkout-'));
   const env={ASSIST_TEST_PROFILE:profile,ASSIST_DESKTOP_TILL:url+'/_till'};
   for(const key of ['PATH','SystemRoot','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','COMSPEC'])
     if(process.env[key])env[key]=process.env[key];
+  if(ranking)env.ASSIST_TEST_CSV=path.join(profile,"report.csv");
   let app;
   try{
     app=await require('playwright')._electron.launch({executablePath:require('electron'),args:[__filename],env,timeout:20000});
@@ -53,7 +63,7 @@ if(process.versions.electron){
       let drop=true;
       window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
         request:async(o,ok,fail)=>{
-          if(!['ask-posnic/access','ask-posnic/ask'].includes(o.url)&&!/^ask-posnic\/cash-sales\/[a-f0-9]{24}\/confirm$/.test(o.url))return ok({type:'success',data:{}});
+          if(!['ask-posnic/access','ask-posnic/ask','ask-posnic/reports/product-ranking'].includes(o.url)&&!/^ask-posnic\/cash-sales\/[a-f0-9]{24}\/confirm$/.test(o.url))return ok({type:'success',data:{}});
           if(drop&&o.url.endsWith('/confirm')){
             await new Promise(resolve=>{window.releaseConfirmation=resolve;});
           }
@@ -86,6 +96,39 @@ if(process.versions.electron){
       await fs.writeFile(path.join(dir,stage+'.png'),Buffer.from(png,'base64'));
     };
     const trace=()=>page.evaluate(()=>window.trace);
+    if(ranking){
+      const {question,verify,expected,change}=ranking;
+      await say(question);
+      const actions=panel.locator('.assist-ranking-download');
+      const save=actions.getByRole('button',{name:'Download full CSV'});
+      const status=actions.locator('[role=status]');
+      const check=async (phase,label)=>{
+        await save.click();
+        await status.filter({hasText:label}).waitFor();
+        assert.equal(await status.innerText(),label);
+        assert.equal(await status.getAttribute('data-error'),phase==='stale'?'true':null);
+        await actions.scrollIntoViewIfNeeded();
+        await shot(phase);
+      };
+      await save.waitFor();
+      await shot('preview');
+      await check('cancelled','CSV save cancelled.');
+      await assert.rejects(fs.stat(env.ASSIST_TEST_CSV),{code:'ENOENT'});
+      await check('saved','CSV saved.');
+      const contents=await fs.readFile(env.ASSIST_TEST_CSV,'utf8');
+      verify(contents);
+      await fs.writeFile(path.join(dir,'verified.csv'),contents);
+      await change();
+      await check('stale','Product ranking changed. Run the report again.');
+      assert.equal(await fs.readFile(env.ASSIST_TEST_CSV,'utf8'),contents);
+      const requests=await trace();
+      assert.deepEqual(requests.map(r=>r.status),[200,200,200,409]);
+      assert.equal(requests[0].body.client.surface,'desktop');
+      assert.deepEqual(requests[2].reply.rows,expected);
+      assert.deepEqual(errors,[]);
+      await fs.writeFile(path.join(dir,'report.json'),JSON.stringify({runtime,question,requests},null,2));
+      return;
+    }
     const before=await snapshot();
     await say('Sell one OATS for cash');
     await panel.locator('.assist-cash-tender input').waitFor();
