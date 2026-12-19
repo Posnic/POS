@@ -102,7 +102,7 @@ exports.start = async function ({
                 next();
             });
         }
-        if (['lost','reload'].includes(process.env.POSNIC_TEST_RETURN)) loseReply='refund';
+        if (['lost','reload','restart'].includes(process.env.POSNIC_TEST_RETURN)) loseReply='refund';
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
             host.post(loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {

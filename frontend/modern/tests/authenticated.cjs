@@ -51,12 +51,58 @@ async function run() {
     const { origin, db } = fixture;
     let browser;
     try {
-        browser = await puppeteer.launch(desktop ? {
+        const restartCase=process.env.POSNIC_TEST_RETURN==='restart';
+        if(restartCase)assert.ok(desktop && modes[0]==='--keyboard');
+        const profilePath=restartCase?require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(),'refund-profile-')):null;
+        const launch=()=>puppeteer.launch(desktop ? {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true, protocolTimeout:90000,
-            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(compact || scale || ['--retry','--keyboard','--touch','--discount-cap','--hold-settle-touch','--wallet-split','--wallet-debt-balance-split-touch-ar','--hold-shift-split-card'].includes(modes[0]) ?
+            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(profilePath?['--user-data-dir='+profilePath]:[]),...(compact || scale || ['--retry','--keyboard','--touch','--discount-cap','--hold-settle-touch','--wallet-split','--wallet-debt-balance-split-touch-ar','--hold-shift-split-card'].includes(modes[0]) ?
                 ['--controls','--drawer-case='+modes[0].slice(2)] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
         } : {headless:!interactive});
-        const page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
+        browser=await launch();
+        let page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
+        async function restart(onRequest){
+            assert.ok(restartCase);
+            const layoutKey=await page.evaluate(()=>Object.keys(localStorage).find(k=>
+                k.startsWith('posnic.layout.v1.')&&localStorage.getItem(k)==='modern'));
+            assert.ok(layoutKey);
+            const pid=browser.process().pid;
+            await browser.close();
+            browser=await launch();
+            assert.notEqual(browser.process().pid,pid);
+            page=await (await browser.waitForTarget(t=>t.type()==='page')).page();
+            page.setDefaultTimeout(20000);
+            await page.setViewport({width:1366,height:768});
+            await page.setRequestInterception(true);
+            page.on('request',request=>{
+                const url=new URL(request.url());
+                onRequest(request);
+                if(url.origin===origin||['blob:','data:'].includes(url.protocol))request.continue();
+                else request.abort();
+            });
+            await page.goto(origin+'/public/login.html');
+            await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')||
+                document.querySelector('#username')?.offsetWidth);
+            if(await page.evaluate(()=>location.pathname.endsWith('login.html'))){
+                await page.focus('#username');
+                await page.keyboard.sendCharacter('bakery');
+                await page.focus('#password');
+                await page.keyboard.sendCharacter(fixture.password);
+                await page.click('#login_button');
+            }
+            await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+            await page.waitForFunction(()=>document.readyState==='complete'&&window.jQuery?.isReady&&!window.jQuery.active,{timeout:60000});
+            await page.evaluate(()=>{location.hash='/sales/new';});
+            await page.waitForSelector('#modern-checkout',{visible:true});
+            await page.waitForFunction(()=>!window.jQuery.active);
+            assert.ok(await page.evaluate(key=>localStorage.getItem(key)==='modern'&&
+                document.querySelector('#modern-checkout').innerText.includes('Modern'),layoutKey));
+            await capture('restart-layout');
+            await page.click('#modern-checkout');
+            await page.waitForSelector('#find-return:enabled',{visible:true});
+            console.log('PASS Electron process restarted on isolated local profile');
+            return page;
+        }
         console.log(client, await browser.version());
         page.setDefaultTimeout(20000);
         await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
@@ -79,7 +125,7 @@ async function run() {
             const url = new URL(request.url());
             if(url.pathname.startsWith('/sales/modern/receipt/')) {
                 previewRequests++;
-                if(modes[0]==='--keyboard' && previewRequests===3)
+                if(!desktop && modes[0]==='--keyboard' && previewRequests===3)
                     return request.respond({status:403,contentType:'application/json',body:'{}'});
                 if(rejectPreview) {
                     rejectPreview=false;
@@ -891,7 +937,7 @@ async function run() {
                 console.log('PASS drawer claims and simulated pulses',JSON.stringify(log));
             }
             if (process.env.POSNIC_TEST_RETURN && process.env.POSNIC_TEST_RETURN!=='classic') {
-                await require('./refund.cjs')({page,db,recorded,capture,compact,fixture,key,
+                await require('./refund.cjs')({page,db,recorded,capture,compact,fixture,key,restart,
                     mode:process.env.POSNIC_TEST_RETURN});
                 assert.deepEqual(errors,[]);
                 return;

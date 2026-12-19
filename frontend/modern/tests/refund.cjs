@@ -1,11 +1,12 @@
 const assert=require('node:assert/strict');
-module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
+module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode})=>{
     const trigger=(compact?'#receipt-status':'#sale-cart > [role=status]')+' .return-items';
     const next='#refund .primary';
     const input='#refund input';
     const record='/sales/modern/return-record';
     let attempts=0;
-    page.on('request',request=>{if(new URL(request.url()).pathname===record) attempts++;});
+    const countAttempt=request=>{if(new URL(request.url()).pathname===record) attempts++;};
+    page.on('request',countAttempt);
     let prior;
     if(mode==='previous'){
         // Recreate a previously closed session for this bill. The open
@@ -167,10 +168,11 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
         await page.type(pin,mode==='card'?fixture.managerCard:fixture.managerPin);
         await key('Enter');
     }
-    if(mode==='reload'){
+    if(mode==='reload'||mode==='restart'){
         await page.waitForFunction(()=>document.querySelector('#refund p').textContent.includes('unconfirmed'),{timeout:8000});
         await capture('refund-unknown');
-        await page.reload();
+        if(mode==='restart')page=await restart(countAttempt);
+        else await page.reload();
         await page.waitForSelector('#find-return:enabled',{visible:true});
         await page.click('#find-return');
         await page.type('#refund-number',recorded.sales_id);
@@ -206,8 +208,9 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
     assert.equal(bill.items_return[0].returnArray.review_required,undefined);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,99);
     assert.equal(await db.collection('stocklogs').countDocuments({process:'Return Sale'}),1);
-    if(mode==='reload'){
-        console.log('PASS lost response, reload and lookup recovered history with one refund and stock movement');
+    if(mode==='reload'||mode==='restart'){
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        console.log('PASS lost response and lookup recovered history with one refund and stock movement',mode);
         return;
     }
     async function reopen(){

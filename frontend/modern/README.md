@@ -1325,6 +1325,14 @@ facts through existing lanes. Never replicate approval credentials or replay
 the refund on reconnect. Simultaneous offline returns remain unverified.
 
 Run authenticated.cjs with POSNIC_TEST_RETURN set to modern, manager, card,
-lost, reload, shift, previous or classic in isolated local fixtures. Use --keyboard for Chrome and
---electron --compact for the touch viewport. Manager and card scenarios first
-simulate a declined response, then use a local fixture manager.
+lost, reload, restart, shift, previous or classic in isolated local fixtures.
+Use --keyboard for Chrome and --electron --compact for the touch viewport.
+Manager and card scenarios first simulate a declined response, then use a
+local fixture manager.
+
+For restart, use --electron --keyboard. The test closes the Electron host
+after a lost refund confirmation and launches a second process with the
+same temporary profile. Reopen New Sale, choose Modern checkout and use
+Returns to check the saved receipt before deciding whether any action is
+needed. The synthetic local API stays running. This covers a desktop client
+restart only. It does not simulate a database crash or a power cut.
