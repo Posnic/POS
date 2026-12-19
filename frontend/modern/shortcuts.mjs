@@ -5,7 +5,7 @@ const standardActions = [
     ['Alt+C', 'Find customer', '#choose-customer, #sale-cart select:not([hidden])'],
     ['Alt+Y', 'Edit quantity', '.lines :is([role=spinbutton],.edit-weight,.edit-quantity)'],
     ['Alt+5', 'Order discount', '.discount input'],
-    ['F9', 'Review cash payment', '#review']
+    ['F9', 'Review sale', '#review']
 ];
 
 export function mountShortcuts(root, bindings, on, showCart, compact) {

@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 
+const fullyDiscounted=mode=>mode.startsWith('--coupon-zero');
 const buyerCase=mode=>['--coupon-buyer-classic','--coupon-buyer','--coupon-buyer-touch'].includes(mode);
 
 exports.seed = async (db,mode)=>{
-    await require('./barcode.cjs').seed(db,10);
+    if (mode.startsWith('--coupon-zero-charge')) await require('./charges.cjs').seed(db,'--charge-fixed');
+    else await require('./barcode.cjs').seed(db,10);
     if (mode==='--coupon-off') {
         await db.collection('branches').updateOne({},{$unset:{module_marketing_enable:''}});
         return;
@@ -12,7 +14,7 @@ exports.seed = async (db,mode)=>{
     await db.collection('branches').updateOne({_id:branch_id},{$set:{module_marketing_enable:true,custom_charges_enable:true}});
     const limited=buyerCase(mode);
     const {insertedId:coupon_id}=await db.collection('coupons').insertOne({
-        license,branch_id,code:'BAKE10',type:'percent',value:10,active:true,usage_limit:limited?0:1,
+        license,branch_id,code:'BAKE10',type:'percent',value:fullyDiscounted(mode)?100:10,active:true,usage_limit:limited?0:1,
         times_used:limited?1:0,per_customer_limit:limited?1:0
     });
     if (mode==='--coupon-bound') await db.collection('customers').insertOne({license,branch_id,name:'Mira Patel'});
@@ -31,6 +33,10 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
     await page.waitForSelector('#sales_coupon_code',{visible:true});
     await page.type('#sales_coupon_code','BAKE10');
     const limited=buyerCase(couponCase);
+    const zero=fullyDiscounted(couponCase);
+    const charged=couponCase==='--coupon-zero-charge-classic';
+    const due=charged?11:zero?0:36;
+    const saving=charged?30:40-due;
     await page.click('#sales_coupon_apply');
     if (limited) {
         await page.waitForFunction(()=>document.querySelector('#sales_coupon_status').textContent.includes('registered customer'));
@@ -54,9 +60,26 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
         }
     }
     await page.waitForSelector('#sales_coupon_applied',{visible:true});
-    assert.match(await page.$eval('#sales_coupon_applied',el=>el.innerText),/4.*BAKE10/);
+    assert.match(await page.$eval('#sales_coupon_applied',el=>el.innerText),zero?/40.*BAKE10/:/4.*BAKE10/);
     assert.equal(await db.collection('coupon_redemptions').countDocuments(),limited?1:0);
     await capture('applied');
+    if (charged) {
+        await page.click('#sale_add_discount');
+        const field='.editable-input input';
+        await page.waitForFunction(()=>document.activeElement.matches('.editable-input input'));
+        await page.click(field,{clickCount:3});
+        await page.keyboard.type('10');
+        await key('Enter');
+        await page.waitForFunction(()=>parseFloat(document.querySelector('#extraDisc').textContent)===10);
+        if (await page.$eval('#percentIcon',el=>!el.classList.contains('d-none'))) await page.click('#percentIcon');
+        await page.click('#sale_add_charge');
+        await page.type('#sale_charge_entry .sc-name','Delivery');
+        await page.type('#sale_charge_entry .sc-amt','10');
+        await key('Enter');
+        await page.waitForSelector('.sale-charge-tax',{visible:true});
+        await page.click('.sale-charge-tax');
+        await capture('combined');
+    }
     const openPayment=async ()=>{
         await key('F9');
         await page.waitForFunction(()=>{
@@ -126,10 +149,21 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     const [sale]=sales;
-    assert.equal(sale.sales_total,36);
+    if (!due) console.log('Zero total',JSON.stringify({status:sale.payment_status,mode:sale.payment_mode,
+        tender:sale.multi_payment,total:sale.sales_total,paid:sale.partial_balance,pending:sale.payment_pending}));
+    if (charged) {
+        assert.equal(sale.tax,1);
+        assert.equal(sale.charges[0].tax_amount,1);
+        assert.equal(sale.sale_extra_discount,10);
+    }
+    if (!due) {
+        assert.equal(sale.partial_balance,0);
+        assert.equal(sale.payment_pending,0);
+    }
+    assert.equal(sale.sales_total,due);
     assert.equal(sale.payment_status,'Paid');
     assert.equal(sale.coupon_code,'BAKE10');
-    assert.equal(sale.coupon_discount_value,4);
+    assert.equal(sale.coupon_discount_value,saving);
     const coupon=await db.collection('coupons').findOne({code:'BAKE10'});
     const uses=await db.collection('coupon_redemptions').find({sale_id:sale._id}).toArray();
     assert.equal(uses.length,1);
@@ -139,7 +173,7 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
         assert.equal(String(sale.customer_id),String(customer._id));
         assert.equal(String(uses[0].customer_id),String(customer._id));
     }
-    assert.equal(uses[0].discount,4);
+    assert.equal(uses[0].discount,saving);
     assert.equal(uses[0].voided,false);
     assert.equal(String(uses[0].sale_id),String(sale._id));
     assert.equal(String(uses[0].coupon_id),String(coupon._id));
@@ -148,14 +182,15 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.deepEqual(errors,[]);
-    console.log('PASS Classic 40 less 4, paid 36 once, one linked branch redemption, stock 10 to 9');
+    console.log('PASS Classic 40 coupon',saving,'paid',due,'once, one linked branch redemption, stock 10 to 9');
 };
 
 async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch}) {
     const bound=mode==='--coupon-bound';
     const race=mode==='--coupon-race';
-    const lost=mode==='--coupon-retry', changed=race || mode==='--coupon-changed', disabled=mode==='--coupon-disabled';
-    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent.endsWith(value),{},n+'.00');
+    const zero=fullyDiscounted(mode), charged=mode==='--coupon-zero-charge';
+    const lost=['--coupon-zero-retry','--coupon-retry'].includes(mode), changed=race || ['--coupon-zero-changed','--coupon-changed'].includes(mode), disabled=mode==='--coupon-disabled';
+    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent==='₹'+value,{},n+'.00');
     const activate=async selector=>{
         if (touch) return page.tap(selector);
         for (let i=0;i<50;i++) {
@@ -258,11 +293,12 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         assert.equal(writes(),0);
         await activate('#sale-coupon .primary');
     }
-    await page.waitForFunction(()=>document.querySelector('#coupon-result').textContent.includes('36.00'));
+    await page.waitForFunction(text=>document.querySelector('#coupon-result').textContent.includes(text),{},zero?'No payment due':'36.00');
     if (limited) assert.equal(await page.$eval('#coupon-name',el=>el.textContent),'Test customer');
     await capture('checked');
     await activate('#sale-coupon .primary');
-    await total(36);
+    await total(zero?0:36);
+    await page.waitForSelector('#review:enabled');
     await capture('applied');
     if (limited) {
         for (const [name,reason] of [['Mira Patel','coupon limit'],['Walk-in','saved customer']]) {
@@ -288,6 +324,34 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     await review();
     assert.match(await page.$eval('#cash dl',el=>el.textContent),/Coupon BAKE10/);
     await capture('payment');
+    if (zero) {
+        assert.equal(await page.$eval('#cash-title',e=>e.textContent),'No payment due');
+        assert.equal(await page.$eval('#confirm',e=>e.textContent),'Complete sale');
+        assert.match(await page.$eval('#cash dl',e=>e.textContent),/Total due₹0\.00/);
+        await key('Escape');
+        await page.waitForSelector('#cash:not([open])');
+        assert.equal(writes(),0);
+        if (charged) {
+            await page.type('.discount input','10');
+            await page.waitForFunction(()=>document.querySelector('#coupon bdi')?.textContent.includes('30.00'));
+            await activate('#charges');
+            await page.waitForSelector('#sale-charges .primary:enabled');
+            await page.type('#charge-name','Delivery');
+            await page.type('#charge-amount','10');
+            await page.click('.charge-tax input');
+            await activate('#charge-add');
+            await page.waitForFunction(()=>document.querySelector('#charge-result').textContent.includes('11.00'));
+            await capture('charge');
+            await activate('#sale-charges .primary');
+            await total(11);
+        }
+        await review();
+        if (charged) {
+            assert.equal(await page.$eval('#confirm',e=>e.textContent),'Confirm cash');
+            assert.match(await page.$eval('#cash dl',e=>e.textContent),/10\.00.*30\.00.*Delivery.*VAT.*1\.00.*11\.00/);
+            await capture('combined');
+        }
+    }
     if (bound) {
         await activate('#confirm');
         await page.waitForSelector('#cash:not([open])');
@@ -339,11 +403,16 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
             await total(40);
         } else await total(32);
         await review();
+        if (zero) assert.equal(await page.$eval('#confirm',e=>e.textContent),'Confirm cash');
         await capture('corrected');
     }
     await activate('#confirm');
     if (lost) {
         await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+        if (zero) {
+            assert.match(await page.$eval('#cash [role=alert]',e=>e.textContent),/Sale status unknown/);
+            assert.equal(await db.collection('sales').countDocuments(),1);
+        }
         await capture('interrupted');
         await activate('#confirm');
     }
@@ -351,17 +420,28 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     await capture('ready');
     assert.equal(writes(),lost || race || bound?2:1);
     const sales=await db.collection('sales').find().toArray();
-    const due=disabled?40:changed?32:36;
+    const due=disabled?40:changed?32:charged?11:zero?0:36;
+    const saving=charged?30:40-due;
+    if (charged) {
+        assert.equal(sales[0].tax,1);
+        assert.equal(sales[0].charges[0].tax_amount,1);
+        assert.equal(sales[0].charges[0].amount,10);
+    }
+    if (!due) {
+        assert.equal(sales[0].partial_balance,0);
+        assert.equal(sales[0].payment_pending,0);
+        assert.match(await page.$eval('#receipt-status',e=>e.textContent),/Sale recorded · No payment due/);
+    }
     assert.equal(sales.length,1);
     assert.equal(sales[0].sales_total,due);
     assert.equal(sales[0].payment_status,'Paid');
     assert.deepEqual(sales[0].multi_payment,{Cash:due});
-    assert.equal(sales[0].coupon_discount_value,40-due);
+    assert.equal(sales[0].coupon_discount_value,saving);
     const uses=await db.collection('coupon_redemptions').find().toArray();
     assert.equal(uses.length,disabled?0:limited?2:1);
     if (!disabled) {
         const use=uses.find(row=>String(row.sale_id)===String(sales[0]._id));
-        assert.equal(use.discount,40-due);
+        assert.equal(use.discount,saving);
         if (limited || bound) {
             const customer=await db.collection('customers').findOne({name:'Test customer'});
             assert.equal(String(sales[0].customer_id),String(customer._id));

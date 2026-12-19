@@ -294,6 +294,7 @@ async function total(req, res, next) {
       : undefined;
     return res.json({
       subtotal,
+      ...(result.data.zeroDueReview ? { zeroDueReview: result.data.zeroDueReview } : {}),
       ...(charges ? { charges: result.data.charges, chargeOptions: chargeOptions(quotedRate) } : {}),
       ...(coupon ? { coupon: { code: header.couponCode, discount: header.couponDiscountValue } } : {}),
       discountPolicy,
@@ -302,7 +303,8 @@ async function total(req, res, next) {
         salesExtraDiscount: header.salesExtraDiscount,
         roundOffForDoc: header.roundOffForDoc,
       },
-      items: lines.map(({ name, quantity, total, taxAmount, discountAmount, discountPercent }, index) => ({
+      items: lines.map(({ name, quantity, total, unitPrice, taxAmount, discountAmount, discountPercent }, index) => ({
+        ...(Number.isFinite(unitPrice) ? { unitPrice } : {}),
         ...(taxAmount > 0 ? { taxAmount } : {}),
         ...(discountAmount > 0 ? { discountAmount } : discountPercent > 0 ? { discountPercent } : {}),
         name,

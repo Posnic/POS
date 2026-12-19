@@ -213,7 +213,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         next.disabled=paging || page.next===null;
         pages.querySelector('span').textContent=paging ? 'Loading...' : page.offset+1+'–'+(page.offset+families(page.products).length);
     }
-    async function load(offset) {
+    async function load(offset, refresh=false) {
         if (paging || offset===null) return;
         variants.close();
         const token=++searchVersion;
@@ -224,6 +224,13 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const result=await loadTiles(offset);
             if (token!==searchVersion || life.signal.aborted) return;
             page=result;
+            if (refresh) {
+                paging=false;
+                pager();
+                // A new search or scan takes priority over refreshing the shelf.
+                if (!get('.shelf').contains(document.activeElement)) renderShelf(page.products);
+                return;
+            }
             shelf();
             get('.shelf').scrollTop=0;
             (get('.shelf button') || search).focus({preventScroll:true});
@@ -232,9 +239,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 get('#scan-notice').textContent=error.message+' Try the page again.';
                 paging=false;
                 pager();
-                (offset>page.offset ? next : previous).focus();
+                if (!refresh) (offset>page.offset ? next : previous).focus();
             }
         }
+    }
+    function refreshPrices() {
+        if (page && loadTiles && !search.value.trim() && !paging) load(page.offset,true);
     }
     on(previous,'click',()=>load(Math.max(0,page.offset-48)));
     on(next,'click',()=>load(page.next));
@@ -369,7 +379,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (editLine) {
                 const action = button('Discount for '+label,'Discount',()=>editLine({
                     summary:label+' · '+new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count)+
-                        ' × '+money(item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
+                        ' × '+money(line.price??item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
                     value:line.adjustment,
                     price:value=>preview(saleDraft(line,value)),
                     apply:value=>{
@@ -387,9 +397,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             }
             const amount = document.createElement('span');
             const unit = item.selectedUnit || item.baseUnit;
-            amount.textContent = money(item.price) + (promptQuantity && unit ? ' / '+unit : ' each');
+            line.showPrice=price=>{
+                line.price=price;
+                amount.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' each');
+            };
+            line.showPrice(item.price);
             if (item.weighed) {
-                amount.textContent = money(item.price) + ' / ' + item.selectedUnit;
                 const countText = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
                 const edit = button('Edit weight for ' + label, countText + ' ' + item.selectedUnit, async () => {
                     const value = await weigh(item,count);
@@ -519,7 +532,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const pricing = await preview(draft);
             if (version !== revision || life.signal.aborted) return;
             const total = pricing.header.salesTotalForDoc;
-            if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
+            if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
+            if (total===0) {
+                if (!pricing.zeroDueReview) throw Error('Reopen the register to check this zero total.');
+                draft.zero_due_review=pricing.zeroDueReview;
+                review.textContent='Review sale';
+            }
             if (draft.coupon_code) {
                 if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
                     throw Error('Check or remove the coupon.');
@@ -533,7 +551,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 renderCharges(charges,false);
             }
             amountDue(money(total));
-            [...cart.values()].forEach((line,i)=>describeDiscount(line,pricing.items[i]));
+            [...cart.values()].forEach((line,i)=>{
+                const priced=pricing.items[i];
+                if (Number.isFinite(priced?.unitPrice)) line.showPrice(priced.unitPrice);
+                describeDiscount(line,priced);
+            });
             const rule = pricing.discountPolicy;
             if (rule?.cap) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
@@ -607,7 +629,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
                 policy.textContent = 'Discount approved';
-                review.textContent = 'Review cash payment';
+                review.textContent = quote.total===0 ? 'Review sale' : 'Review cash payment';
                 review.focus();
             });
             return;
@@ -630,14 +652,17 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
             (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
-        if (quote.pricing.coupon) row('Coupon '+quote.pricing.coupon.code,-quote.pricing.coupon.discount);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
+        if (quote.pricing.coupon) row('Coupon '+quote.pricing.coupon.code,-quote.pricing.coupon.discount);
         for (const charge of quote.draft.charges || []) {
             row(charge.name,charge.amount);
             if (charge.taxed) row(charge.name+' · '+charge.tax_name,charge.tax_amount);
         }
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
-        row('Cash due', quote.total);
+        const noPayment=quote.total===0;
+        get('#cash-title').textContent=noPayment?'No payment due':'Cash payment';
+        confirm.textContent=noPayment?'Complete sale':'Confirm cash';
+        row(noPayment?'Total due':'Cash due', quote.total);
         get('[role=alert]').textContent = '';
         dialog.showModal();
     });
@@ -650,7 +675,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const {draft,total,key} = quote;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
-            if ((draft.charges || draft.coupon_code) && !uncertain) {
+            if ((total===0 || draft.charges || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
                     fresh=await preview(draft);
@@ -661,15 +686,17 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                         get('#coupon').focus();
                         return;
                     }
-                    throw Error('No payment submitted. '+cause.message);
+                    throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
                 }
                 if (fresh.header.salesTotalForDoc!==total ||
+                    fresh.zeroDueReview!==draft.zero_due_review ||
                     fresh.coupon?.discount!==draft.coupon_expected_discount ||
                     fresh.coupon?.code!==draft.coupon_code ||
                     JSON.stringify(fresh.charges)!==JSON.stringify(draft.charges)) {
                     dialog.close();
                     await update();
-                    status.textContent='Prices or discounts changed. Review the updated total before taking cash.';
+                    refreshPrices();
+                    status.textContent='Prices or discounts changed. Review the sale again.';
                     review.focus();
                     return;
                 }
@@ -689,19 +716,20 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 get('#choose-customer').setAttribute('aria-label', 'Choose customer');
             }
             mode(false);
-            status.textContent = 'Cash sale recorded';
-            get('#receipt-status').textContent = 'Cash sale recorded · ' + money(total);
+            status.textContent = total===0 ? 'Sale recorded · No payment due' : 'Cash sale recorded';
+            get('#receipt-status').textContent = status.textContent + ' · ' + money(total);
             showCart(false);
             shelf();
             search.focus();
         } catch (error) {
-            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && quote.draft.coupon_code) {
+            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
                 confirm.textContent='Confirm cash';
                 dialog.close();
                 await update();
+                refreshPrices();
                 status.textContent=error.message;
-                get('#coupon').focus();
+                (review.disabled ? get('#coupon') || discount : review).focus();
                 return;
             }
             if (!error.uncertain && error.status === 403 && quote.approval) {
@@ -715,7 +743,8 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             uncertain ||= !!error.uncertain;
             if (uncertain) confirm.textContent = 'Retry same sale';
             get('[role=alert]').textContent = uncertain
-                ? 'Payment status unknown. Retry this sale without taking cash again.'
+                ? quote.total===0 ? 'Sale status unknown. Retry the same sale. No payment due.'
+                    : 'Payment status unknown. Retry this sale without taking cash again.'
                 : error.message;
         } finally {
             pending = confirm.disabled = false;

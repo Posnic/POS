@@ -5,6 +5,7 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
+const zeroDue = process.argv.includes('--zero-due');
 const coupon = process.argv.includes('--coupon');
 const charges = coupon || process.argv.includes('--charges');
 const line = process.argv.includes('--line');
@@ -422,6 +423,29 @@ async function test(shop, origin) {
                         await page.waitForFunction(()=>document.activeElement.matches('#customer-picker input'));
                         await key('Escape');
                         await page.waitForFunction(()=>!document.querySelector('#customer-picker[open]'));
+                        await waitTotal('72.00');
+                    }
+                    if (zeroDue) {
+                        async function discountPercent(value) {
+                            await page.focus('.discount input');
+                            await page.keyboard.down('Control');
+                            await key('a');
+                            await page.keyboard.up('Control');
+                            await page.keyboard.type(value+'%');
+                        }
+                        await discountPercent('100');
+                        await waitTotal('₹0.00');
+                        await key('F9');
+                        await page.waitForSelector('#cash[open]');
+                        assert.equal(await page.$eval('#confirm',el=>el.textContent),'Complete sale');
+                        assert.ok(await contrast('#confirm')>=4.5,preset+' zero total contrast');
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#cash,#cash dl,#cash button')].every(el=>
+                            el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().bottom<=innerHeight+1)),preset+' zero bounds '+width);
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-zero-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await page.waitForSelector('#cash:not([open])');
+                        await discountPercent('10');
                         await waitTotal('72.00');
                     }
                     await page.tap('#open-guide');

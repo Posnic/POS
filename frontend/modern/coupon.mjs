@@ -66,9 +66,10 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
             const {coupon,header}=await price(code);
             if (signal.aborted || !dialog.open || id!==request) return;
             if (!coupon?.code || !(coupon.discount>0)) throw Error('Check the coupon and basket.');
-            if (!(header.salesTotalForDoc>0)) throw Error('Use Classic for a sale with no cash due.');
+            const due=header.salesTotalForDoc;
+            if (!Number.isFinite(due) || due<0) throw Error('Check the amount due.');
             checked={input:code,code:coupon.code};
-            result.textContent=money(coupon.discount)+' off · Cash due '+money(header.salesTotalForDoc);
+            result.textContent=money(coupon.discount)+' off · '+(due===0?'No payment due':'Cash due '+money(due));
             submit.textContent='Apply coupon';
             submit.disabled=false;
             submit.focus();

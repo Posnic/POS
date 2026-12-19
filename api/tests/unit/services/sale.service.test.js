@@ -892,6 +892,44 @@ describe('SalesService', () => {
     expect(salesRepository.create).not.toHaveBeenCalled();
     expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
   });
+  test('a zero due review covers the item price even when the payable amount stays zero', async () => {
+    mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
+    mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance: 0 });
+    const data = makeSaleData({
+      sales_total: 0,
+      extra_discount: 100,
+      extra_discount_type: 'percent',
+      multi_payment: { Cash: 0 },
+      // Modern requests catalog pricing. Classic also supports an explicit
+      // item_price_total, which exercises the separate price mismatch guard.
+      items: [{ item_id: ITEM_ID, item_quantity: 2 }],
+      idempotencyKey: 'zero-review',
+    });
+    const quote = await salesService.previewSale(structuredClone(data), makeContext());
+    expect(quote.data.header.salesTotalForDoc).toBe(0);
+    expect(quote.data.zeroDueReview).toEqual(expect.any(String));
+    data.zero_due_review = quote.data.zeroDueReview;
+    mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc({ selling_price: 110 }));
+    const stale = await salesService.processSale(structuredClone(data), '', 'Add', makeContext());
+    expect(stale).toMatchObject({
+      status: false,
+      data: { submission_outcome: 'not_saved', request_id: 'zero-review' },
+    });
+    expect(salesRepository.create).not.toHaveBeenCalled();
+    expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+    const revised = await salesService.previewSale(structuredClone(data), makeContext());
+    expect(revised.data.header.salesTotalForDoc).toBe(0);
+    expect(revised.data.zeroDueReview).not.toBe(data.zero_due_review);
+    data.zero_due_review = revised.data.zeroDueReview;
+    await salesService.processSale(data, '', 'Add', makeContext());
+    const stored = salesRepository.create.mock.calls[0][0];
+    expect(stored).toMatchObject({
+      sales_total: 0, sale_extra_discount: 220, payment_status: 'Paid',
+      partial_balance: 0, payment_pending: 0,
+    });
+    expect(stored).not.toHaveProperty('zero_due_review');
+  });
+
   test('retry fingerprints use the original request before charge normalization', async () => {
     mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
     mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance: 0 });

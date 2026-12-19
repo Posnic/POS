@@ -8,7 +8,10 @@ exports.seed = async (db,mode)=>{
     }
     await db.collection('branches').updateOne({},{$set:{sale_quick_edit_enable:mode!=='--line-off'}});
 };
-exports.exercise = async ({page,db,lineCase,classicScan:classic,mobileScan:touch,key,capture,errors,writes})=>{
+exports.exercise = async ({page,db,managerPin,lineCase,classicScan:classic,mobileScan:touch,key,capture,errors,writes})=>{
+    const duringSubmit=lineCase==='--line-zero-submit';
+    const reprice=duringSubmit || lineCase==='--line-zero-reprice';
+    const zero=lineCase.startsWith('--line-zero'),order=reprice || lineCase==='--line-zero-order';
     const taxed=lineCase==='--line-tax';
     const search = classic ? '#sales_new_item_name' : '#product-query';
     const total = value=>page.waitForFunction(value=>document.querySelector('output').textContent.endsWith(value),{},value);
@@ -38,6 +41,32 @@ exports.exercise = async ({page,db,lineCase,classicScan:classic,mobileScan:touch
         await capture('edit');
         await page.click('#le_save_sale');
         await page.waitForSelector('#sale_line_edit',{hidden:true});
+    } else if (zero) {
+        if (order) {
+            await page.type('.discount input','100%');
+        } else {
+            await page.click('.edit-discount');
+            await page.waitForSelector('#line-discount[open]');
+            await page.keyboard.type('40');
+            await page.waitForFunction(()=>document.querySelector('#line-result').textContent.includes('₹0.00') &&
+                !document.querySelector('#line-discount .primary').disabled);
+            await capture('edit');
+            await key('Enter');
+        }
+        await total('₹0.00');
+        await page.type('#discount-note','Sample for review');
+        if (lineCase==='--line-zero-cap') {
+            await key('F9');
+            await page.waitForSelector('#discount-approval[open]');
+            assert.equal(await page.$('#cash[open]'),null);
+            assert.equal(writes(),0);
+            await capture('approval');
+            await page.type('#discount-approval input',managerPin);
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#discount-policy').textContent.includes('approved'));
+            assert.equal(await db.collection('audit_log').countDocuments({event:'manager_approval'}),1);
+        }
+        assert.equal(await page.$eval('#review',el=>el.textContent),'Review sale');
     } else {
         if (lineCase==='--line-off') {
             assert.equal(await page.$('.edit-discount'),null);
@@ -118,12 +147,34 @@ exports.exercise = async ({page,db,lineCase,classicScan:classic,mobileScan:touch
         const r=b.getBoundingClientRect();
         return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
     },{},save);
+    if (zero) {
+        assert.equal(await page.$eval('#cash-title',el=>el.textContent),'No payment due');
+        assert.equal(await page.$eval('#confirm',el=>el.textContent),'Complete sale');
+        assert.match(await page.$eval('#cash-reason',el=>el.textContent),/Sample for review/);
+    }
     if (taxed) assert.match(await page.$eval('#cash dl',el=>el.innerText),/Includes ₹9.00 tax/);
     await capture('payment');
+    if (reprice) {
+        if (!duringSubmit) await db.collection('items').updateOne({name:'Croissant'},{$set:{selling_price:45}});
+        await page.click(save);
+        await page.waitForSelector('#cash:not([open])');
+        assert.equal(writes(),duringSubmit?1:0);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('changed'));
+        assert.match(await page.$eval('.lines',el=>el.innerText),/₹45[.]00/);
+        await page.waitForSelector('.shelf [aria-label="Croissant ₹45.00"]');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'review');
+        await capture('reprice');
+        await key('F9');
+        await page.waitForSelector('#cash[open]');
+        assert.match(await page.$eval('#cash dl',el=>el.textContent),/90\.00.*Order discount.*90\.00.*Total due₹0\.00/);
+        await capture('corrected');
+    }
     if (touch) await page.tap(save);
     else await page.click(save);
     await page.waitForSelector(classic?'.sale-done-primary':'#classic:enabled',{visible:true});
-    assert.equal(writes(),1);
+    assert.equal(writes(),duringSubmit?2:1);
     const sales = await db.collection('sales').find().toArray();
     const logs = await db.collection('stocklogs').find().toArray();
     assert.equal(sales.length,1);
@@ -131,10 +182,16 @@ exports.exercise = async ({page,db,lineCase,classicScan:classic,mobileScan:touch
     const [sale]=sales;
     console.log('Sale',sale.sales_sub_total,sale.sales_total,sale.items[0].item_discount,sale.items[0].item_discount_percentage);
     assert.equal(sale.payment_status,'Paid');
-    assert.equal(Number(sale.items[0].item_discount),touch?0:4);
+    assert.equal(Number(sale.items[0].item_discount),zero?(order?0:40):touch?0:4);
     assert.equal(Number(sale.items[0].item_discount_percentage),touch?10:0);
     assert.equal(Number(sale.items[0].item_quantity),2);
-    const due=taxed?73:72;
+    const due=zero?0:taxed?73:72;
+    if (zero) {
+        assert.equal(sale.partial_balance,0);
+        assert.equal(sale.payment_pending,0);
+        assert.equal(sale.discount_description,'Sample for review');
+        if (order) assert.equal(Number(sale.sale_extra_discount),reprice?90:80);
+    }
     if (!classic) assert.deepEqual(sale.multi_payment,{Cash:due});
     assert.equal(Number(sale.sales_total),due);
     if (taxed) {

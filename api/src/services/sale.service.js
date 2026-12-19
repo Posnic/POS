@@ -1060,8 +1060,9 @@ const processSale = async (
           };
       }
     }
+    const reviewingZero = !preview && id === '' && data.zero_due_review !== undefined;
     const decisionPricing =
-      preview || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1082,6 +1083,23 @@ const processSale = async (
             })),
           }
         : null;
+    // A 100% discount can hide a changed item price behind the same zero
+    // tender. Compare the priced lines and adjustments before allocating a
+    // bill number. Saved retries have already returned above.
+    if (reviewingZero || (preview && decisionPricing.header.salesTotalForDoc === 0)) {
+      const { header, items } = decisionPricing;
+      const review = require('../utils/order-request-fingerprint')({ header, items, charges: data.charges });
+      if (reviewingZero && (header.salesTotalForDoc !== 0 || data.zero_due_review !== review)) {
+        return {
+          status: false,
+          message: 'Prices or discounts changed. Review the sale again.',
+          data: typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+      if (preview) decisionPricing.zeroDueReview = review;
+    }
     if (preview) {
       if (quoteChargeTax) decisionPricing.charges = manualCharges;
       return { status: true, data: decisionPricing };

@@ -578,4 +578,51 @@ For rollout or source rollback, drain checkout, reconcile bound reservations
 and update all issuer workers together. Switching to Classic leaves the
 shared API behavior in place. Keep broader rollout gated on mixed online
 and till traffic, sale edits, interrupted reversals, refunds and independent
-offline use. Zero cash due still requires Classic.
+offline use.
+
+### Completing a sale with nothing due
+
+A fully discounted sale still needs an explicit checkout. F9 reviews the
+sale. Back keeps the basket. Complete sale confirms that no money is due.
+A charge or a changed offer can restore a positive balance, in which case
+the cashier reviews the revised amount before confirming cash. The cash
+review gate, manager approval and all other existing permissions still
+apply. A sale at zero remains a paid sale with zero collected and pending.
+
+[No-cost checkout](https://docs.stripe.com/payments/checkout/no-cost-orders)
+and [POS discount scopes](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/discount-management/overview)
+informed the distinction between completing an order and collecting cash.
+Posnic continues to use the existing sale header calculation. Order discounts
+precede the coupon, which is capped at the remaining merchandise value.
+Charges and their taxes are then added to the payable total.
+
+A zero total can hide changed item prices. The API returns a comparison
+value for the server-priced lines, header and charges. The client checks
+again before the first submission and the issuer compares again before
+allocating a bill number. A mismatch returns the cart for review. The
+catalog page refreshes without moving focus. Unit prices in the cart
+come from the scoped quote. An uncertain response retries the same journal
+entry, including its original comparison value. Never take money on a retry.
+
+Deploy compatible API support before using this view. The comparison value
+stays in the local request journal and is excluded from the sale document.
+Existing branch sales, stock and issuer redemption paths stay in place.
+Modern submits the existing cash tender with amount zero for validation.
+Classic may omit the split-payment object. Check physical drawer, register,
+receipt, returns and downstream reporting before broader use.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-charge-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-zero
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-touch
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-charge
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-changed
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-retry
+    node frontend/modern/tests/authenticated.cjs --line-zero
+    node frontend/modern/tests/authenticated.cjs --line-zero-order
+    node frontend/modern/tests/authenticated.cjs --line-zero-cap
+    node frontend/modern/tests/authenticated.cjs --line-zero-reprice
+    node frontend/modern/tests/authenticated.cjs --line-zero-submit
+    node frontend/modern/tests/run.cjs --zero-due
+
+Repeat with --electron for the desktop harness.
