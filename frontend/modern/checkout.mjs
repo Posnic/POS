@@ -122,6 +122,24 @@ export function checkout(client, session) {
             }
         } : {}),
         ...(session.canPreviewReceipt ? {
+            receiptShare:{
+                async templates() {
+                    const result=await request('get','whatsapp/getTemplates',{});
+                    verifyScope();
+                    return result.data.filter(item=>item.is_active!==false);
+                },
+                async render(id,template) {
+                    const result=await request('post','whatsapp/getSalesReceiptTemplate',{sale_id:id,template_id:template});
+                    verifyScope();
+                    return result.data.message;
+                },
+                async send(id,review) {
+                    const result=await request('post','sales/modern/share/'+encodeURIComponent(id),attachShift(review));
+                    verifyScope();
+                    if(result.type!=='success')throw Error('Unconfirmed');
+                    return result.data.queued;
+                }
+            },
             async readReceipt(id) {
                 const result=await request('get','sales/modern/receipt/'+encodeURIComponent(id),attachShift({}));
                 verifyScope();

@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Изтеглени артикули с изтекъл срок на",
   "Failed to delete category": "Неуспешно изтриване на категория",
   "Failed to fetch category options": "Неуспешно изтегляне на опции за категория",
-  "Failed to fetch template: ": "Неуспешно изтегляне на шаблон:",
+  "Failed to fetch template": "Неуспешно изтегляне на шаблон",
   "Failed to retrieve branch list": "Неуспешно извличане на списъка с клонове",
   "Failed to update category status": "Неуспешно актуализиране на състоянието на категорията",
   "Failed to update customer category": "Неуспешно актуализиране на категорията на клиента",

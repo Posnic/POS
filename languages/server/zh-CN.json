@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "已成功检索到期的库存商品",
   "Failed to delete category": "删除类别失败",
   "Failed to fetch category options": "无法获取类别选项",
-  "Failed to fetch template: ": "无法获取模板：",
+  "Failed to fetch template": "无法获取模板",
   "Failed to retrieve branch list": "无法检索分支列表",
   "Failed to update category status": "更新类别状态失败",
   "Failed to update customer category": "更新客户类别失败",

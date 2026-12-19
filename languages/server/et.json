@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Aegunud laoartiklid on edukalt leitud",
   "Failed to delete category": "Kategooria kustutamine ebaõnnestus",
   "Failed to fetch category options": "Kategooria valikuid ei õnnestunud alla laadida",
-  "Failed to fetch template: ": "Malli allalaadimine ebaõnnestus:",
+  "Failed to fetch template": "Malli allalaadimine ebaõnnestus",
   "Failed to retrieve branch list": "Filiaalide loendi allalaadimine ebaõnnestus",
   "Failed to update category status": "Kategooria olekut ei õnnestunud värskendada",
   "Failed to update customer category": "Kliendikategooriat ei õnnestunud värskendada",

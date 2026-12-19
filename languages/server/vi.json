@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Đã truy xuất thành công các mặt hàng đã hết hạn",
   "Failed to delete category": "Không thể xóa danh mục",
   "Failed to fetch category options": "Không thể tìm nạp các tùy chọn danh mục",
-  "Failed to fetch template: ": "Không thể tìm nạp mẫu:",
+  "Failed to fetch template": "Không thể tìm nạp mẫu",
   "Failed to retrieve branch list": "Không thể truy xuất danh sách chi nhánh",
   "Failed to update category status": "Không cập nhật trạng thái danh mục",
   "Failed to update customer category": "Không cập nhật danh mục khách hàng",

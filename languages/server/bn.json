@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "মেয়াদোত্তীর্ণ স্টক আইটেম",
   "Failed to delete category": "বিভাগ মুছে ফেলতে ব্যর্থ",
   "Failed to fetch category options": "বিভাগ বিকল্পগুলি আনতে ব্যর্থ",
-  "Failed to fetch template: ": "টেমপ্লেট আনতে ব্যর্থ হয়েছে:",
+  "Failed to fetch template": "টেমপ্লেট আনতে ব্যর্থ হয়েছে",
   "Failed to retrieve branch list": "শাখা তালিকা উদ্ধার করতে ব্যর্থ",
   "Failed to update category status": "বিভাগ স্থিতি আপডেট করতে ব্যর্থ",
   "Failed to update customer category": "গ্রাহক বিভাগ আপডেট করতে ব্যর্থ",

@@ -1255,3 +1255,28 @@ Use on with --electron --retry or --customer-touch for recovery and entry.
 The fixture replaces messaging settings and transmission with local test
 functions before enabling the synthetic shop. It captures PDF bytes in memory.
 No live provider, link publication or physical delivery is tested.
+
+### Manual WhatsApp receipt
+
+Open a saved sale's Receipt preview, then WhatsApp Receipt. Classic keeps its
+receipt action. This is an action within the reviewed sale, with no global
+send command or new setting. The Modern offer requires branch whatsapp_receipt,
+messaging enabled, an enabled sender, sales read/write, receipt reprinting and
+the explicit send_whatsapp grant or existing installation owner authority.
+Automatic receipts remain a separate preference. Enter an international number
+and review the message, including any edits after expanding a template.
+A linked phone uses the invoice PDF attachment. Cloud and connector senders
+require a shareable invoice link. Preview paper size does not change that PDF.
+The server rechecks scope, shift, snapshot and delivery mode before preparation.
+A changed receipt needs a fresh review. A lost reply never triggers a resend.
+Check the dispatching server's message history before any manual follow-up.
+
+Use the paired API before the web assets. Old API responses omit the action.
+Returning to Classic discards the ephemeral draft. No DB migration. Existing
+sales and branch flags keep their sync lanes. Templates are read from the
+connected API. Sender secrets, message history and connector commands stay
+with that authority. No new queued work on a second till or on reconnect.
+Live provider delivery and independent offline template availability remain
+unverified. Run authenticated.cjs with POSNIC_TEST_SHARE set to on, off,
+restricted, changed, queued or lost. These isolated runs use local PDFs and a
+test sender only. Do not combine this mode with POSNIC_TEST_RECEIPT.

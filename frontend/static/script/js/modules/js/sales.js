@@ -424,13 +424,22 @@ PosnicPro.sales = {
      * Add template selection to WhatsApp receipt modal
      */
     addTemplateSelectionToModal: function(saleId) {
+        $('#whatsapp_template_group').remove();
+        const field = $('#customer_sms_message').prop('readOnly', false);
+        const request = {};
+        field.data('template-request', request);
+        function active() {
+            return $('#sms_form').data('message-channel') === 'whatsapp' &&
+                PosnicPro.sales.currentSaleId === saleId &&
+                $('#customer_sms_message').data('template-request') === request;
+        }
         // Load WhatsApp templates
         const params = {
             url: 'whatsapp/getTemplates'
         };
 
         PosnicPro.get(params, (response) => {
-            if ($('#sms_form').data('message-channel') !== 'whatsapp' || PosnicPro.sales.currentSaleId !== saleId) return;
+            if (!active()) return;
             if (response.type === 'success' && response.data) {
                 // Add template dropdown to modal
                 const templateDropdown = `
@@ -451,7 +460,7 @@ PosnicPro.sales = {
                 
                 // Populate templates (all templates can be used for sales)
                 const select = $('#whatsapp_receipt_template');
-                response.data.forEach(template => {
+                response.data.filter(t => t.is_active !== false).forEach(template => {
                     // Show all templates, but indicate sales_receipt type in display
                     const displayName = template.template_type === 'sales_receipt' ? 
                         `${template.name} (Sales)` : template.name;
@@ -459,20 +468,25 @@ PosnicPro.sales = {
                 });
                 
                 // Add change event handler
-                select.off('change').on('change', () => {
-                    const templateId = select.val();
-                    if (templateId) {
-                        // Find template from loaded data
-                        const template = response.data.find(t => t._id === templateId);
-                        if (template) {
-                            $('#customer_sms_message').val(template.message);
+                let version = 0;
+                select.on('change', () => {
+                    const token = ++version;
+                    const template_id = select.val();
+                    field.val('').prop('readOnly', !!template_id);
+                    if (!template_id) return;
+                    function complete(result) {
+                        if (!active() || token !== version) return;
+                        field.prop('readOnly', false);
+                        if (result?.type === 'success' && result.data?.message) {
+                            field.val(result.data.message);
                         } else {
-                            $('#customer_sms_message').val('Template not found');
+                            select.val('');
+                            PosnicPro.alert('error', PosnicPro.i18n.t('lang_share_no_templates', 'Templates unavailable. Enter a message.'));
                         }
-                    } else {
-                        // Reset to default message
-                        $('#customer_sms_message').val('');
                     }
+                    PosnicPro.post({
+                        url: 'whatsapp/getSalesReceiptTemplate', data: { sale_id: saleId, template_id }
+                    }, complete, () => complete(null));
                 });
             }
         });
@@ -4851,7 +4865,7 @@ PosnicPro.sales.addSale = {
         
         // Get form data using jQuery val() directly
         const phoneNumber = $('#customer_sms_fullphone').val();
-        const selectedTemplate = $('#whatsapp_receipt_template').val();
+        if ($('#customer_sms_message').prop('readOnly')) return;
         const message = $('#customer_sms_message').val();
         
                 
@@ -4870,13 +4884,8 @@ PosnicPro.sales.addSale = {
             }
         };
         
-        // Use template_id if template is selected, otherwise use message
-        if (selectedTemplate && selectedTemplate !== '') {
-            params.data.template_id = selectedTemplate;
-            // Add sale_id for template variable replacement
-            params.data.sale_id = PosnicPro.sales.currentSaleId || '';
-
-        } else if (message && message.trim() !== '') {
+        // Submit exactly what was reviewed, including edits after template expansion.
+        if (message && message.trim() !== '') {
             params.data.message = message;
         } else {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_please_select_a_template_or_enter_a_messag', 'Please select a template or enter a message'));

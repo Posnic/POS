@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "สินค้าสต็อกที่หมดอายุได้รับการดึงข้อมูลเรียบร้อย",
   "Failed to delete category": "ลบหมวดหมู่ล้มเหลว",
   "Failed to fetch category options": "ล้มเหลวในการดึงตัวเลือกหมวดหมู่",
-  "Failed to fetch template: ": "ล้มเหลวในการดึงเทมเพลต:",
+  "Failed to fetch template": "ล้มเหลวในการดึงเทมเพลต",
   "Failed to retrieve branch list": "ล้มเหลวในการดึงรายการสาขา",
   "Failed to update category status": "ไม่สามารถอัปเดตสถานะหมวดหมู่ได้",
   "Failed to update customer category": "ไม่สามารถอัปเดตหมวดหมู่ลูกค้าได้",

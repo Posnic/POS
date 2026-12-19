@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Vervallen voorraadartikelen zijn succesvol opgehaald",
   "Failed to delete category": "Kon de categorie niet verwijderen",
   "Failed to fetch category options": "Kon de categorie-opties niet ophalen",
-  "Failed to fetch template: ": "Het ophalen van het sjabloon is mislukt:",
+  "Failed to fetch template": "Het ophalen van het sjabloon is mislukt",
   "Failed to retrieve branch list": "Kon de lijst met filialen niet ophalen",
   "Failed to update category status": "Het bijwerken van de categoriestatus is mislukt",
   "Failed to update customer category": "Het bijwerken van de klantcategorie is mislukt",

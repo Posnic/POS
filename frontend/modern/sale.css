@@ -646,3 +646,23 @@
     flex:1 0 100%; display:flex; align-items:center; justify-content:space-between;
     gap:8px; border-top:var(--edge); padding-top:6px; overflow-wrap:anywhere;
 }
+
+.modern-sale #receipt-message[open] {
+    width:min(30rem,96vw); max-height:94dvh; display:grid; gap:12px; overflow:auto;
+    overflow-wrap:anywhere; color:var(--theme-text-primary); background:var(--theme-card-bg);
+}
+.modern-sale #receipt-message :is(label,input,textarea,select) { display:block; width:100%; min-width:0; }
+.modern-sale #receipt-message :is(input,textarea,select) {
+    margin-block-start:5px; border:var(--edge); border-radius:10px; padding:10px; font:inherit;
+    color:inherit; background:var(--theme-card-bg); min-height:44px;
+}
+.modern-sale #receipt-message footer { display:flex; flex-wrap:wrap; gap:10px; justify-content:end; }
+.modern-sale #receipt-message :is(p,h2) { margin:0; }
+.modern-sale #receipt-message textarea:focus-visible { outline:3px solid currentColor; outline-offset:2px; }
+
+.modern-sale #receipt-message .verify-phone:not([hidden]) { display:flex; align-items:center; gap:10px; min-height:44px; }
+.modern-sale #receipt-message input[type=checkbox] { width:22px; height:22px; flex:none; margin:0; accent-color:var(--theme-primary-color); }
+
+.modern-sale #receipt-message [hidden] { display:none; }
+.modern-sale #receipt-message [role=status]:not(:empty) { border-inline-start:3px solid var(--theme-primary-color); padding-inline-start:10px; }
+.modern-sale #receipt-message h2 { font-size:1.15rem; }

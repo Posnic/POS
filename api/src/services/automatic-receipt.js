@@ -30,7 +30,7 @@ async function deliver(branchId, saleId, number, phone) {
   const settings = await service.getSettings(branchId);
   if (!settings.whatsapp_enabled) return;
   const document = await require('./receipt-document.service').prepare(saleId, branchId, {
-    publish: settings.whatsapp_mode === 'cloud' || settings.whatsapp_transport === 'connector',
+    publish: require('./receipt-message').needsLink(settings),
     recipient: phone,
   });
   let text = 'Receipt ' + number;

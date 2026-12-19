@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Itens de estoque expirados recuperados com sucesso",
   "Failed to delete category": "Falha ao excluir a categoria",
   "Failed to fetch category options": "Falha ao buscar opções de categoria",
-  "Failed to fetch template: ": "Falha ao buscar o modelo:",
+  "Failed to fetch template": "Falha ao buscar o modelo",
   "Failed to retrieve branch list": "Falha ao recuperar a lista de filiais",
   "Failed to update category status": "Falha ao atualizar o status da categoria",
   "Failed to update customer category": "Falha ao atualizar a categoria do cliente",

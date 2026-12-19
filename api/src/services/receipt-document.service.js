@@ -2,7 +2,7 @@
 
 // Receipt files are generated from the current tenant's sale. Never accept a
 // caller-supplied file URL or filesystem path for a customer document.
-async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
+async function prepare(saleId, branchId, { publish = true, recipient, revision } = {}) {
   const sales = require('./sale.service');
   const sale = await sales.getSaleForPdf(saleId);
   const saleBranch = sale && (sale.branch_id || sale.branch || sale.branchId);
@@ -16,6 +16,8 @@ async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
   ) {
     throw new Error('The receipt recipient or payment status changed.');
   }
+  if (revision && revision !== require('./receipt-message').revision(sale))
+    throw new Error('Review this receipt again before sharing.');
   const branch = await sales.getBranchById(branchId);
   if (recipient) {
     // A second customer can opt into sharing an existing number without

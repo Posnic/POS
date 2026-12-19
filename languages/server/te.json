@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "గడువు ముగిసిన స్టాక్ వస్తువులను విజయవంతంగా తిరిగి",
   "Failed to delete category": "వర్గాన్ని తొలగించడంలో విఫలమైంది",
   "Failed to fetch category options": "వర్గం ఎంపికలను పొందడంలో విఫలమైంది",
-  "Failed to fetch template: ": "టెంప్లేట్ను పొందడంలో విఫలమైంది:",
+  "Failed to fetch template": "టెంప్లేట్ను పొందడంలో విఫలమైంది",
   "Failed to retrieve branch list": "బ్రాంచ్ జాబితాను తిరిగి పొందడంలో విఫలమైంది",
   "Failed to update category status": "వర్గం స్థితిని నవీకరించడంలో విఫలమైంది",
   "Failed to update customer category": "కస్టమర్ వర్గాన్ని నవీకరించడంలో విఫలమైంది",

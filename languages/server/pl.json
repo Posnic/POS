@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Wygasłe pozycje magazynowe pobrane pomyślnie",
   "Failed to delete category": "Nie udało się usunąć kategorii",
   "Failed to fetch category options": "Pobieranie opcji kategorii nie powiodło się",
-  "Failed to fetch template: ": "Nie udało się pobrać szablonu:",
+  "Failed to fetch template": "Nie udało się pobrać szablonu",
   "Failed to retrieve branch list": "Nie udało się pobrać listy gałęzi",
   "Failed to update category status": "Aktualizacja statusu kategorii nie powiodła się",
   "Failed to update customer category": "Nie udało się zaktualizować kategorii klienta",

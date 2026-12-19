@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "اقلام سهام منقضی شده با موفقیت بازیابی شدند",
   "Failed to delete category": "حذف دسته بندی شکست خورد",
   "Failed to fetch category options": "نتوانست گزینه های دسته بندی را بازیابی کند",
-  "Failed to fetch template: ": "بازیابی قالب شکست خورد:",
+  "Failed to fetch template": "بازیابی قالب شکست خورد",
   "Failed to retrieve branch list": "بازیابی لیست شاخه ها ناموفق بود",
   "Failed to update category status": "نتوانست وضعیت دسته را به روز کنید",
   "Failed to update customer category": "به روز رسانی دسته مشتری شکست خورد",

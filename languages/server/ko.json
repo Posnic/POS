@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "만료된 재고 품목이 성공적으로 검색되었습니다.",
   "Failed to delete category": "카테고리 삭제 실패",
   "Failed to fetch category options": "카테고리 옵션을 가져오지 못했습니다.",
-  "Failed to fetch template: ": "템플릿을 가져오지 못했습니다.",
+  "Failed to fetch template": "템플릿을 가져오지 못했습니다.",
   "Failed to retrieve branch list": "브랜치 목록을 검색하지 못했습니다.",
   "Failed to update category status": "카테고리 상태를 업데이트하지 못했습니다.",
   "Failed to update customer category": "고객 범주를 업데이트하지 못했습니다.",

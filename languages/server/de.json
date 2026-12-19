@@ -201,7 +201,7 @@
   "Expired stock items retrieved successfully": "Abgelaufene Bestandsartikel erfolgreich abgerufen",
   "Failed to delete category": "Kategorie konnte nicht gelöscht werden",
   "Failed to fetch category options": "Kategorieoptionen konnten nicht geladen werden",
-  "Failed to fetch template: ": "Vorlage konnte nicht geladen werden: ",
+  "Failed to fetch template": "Vorlage konnte nicht geladen werden",
   "Failed to retrieve branch list": "Filialliste konnte nicht abgerufen werden",
   "Failed to update category status": "Kategoriestatus konnte nicht aktualisiert werden",
   "Failed to update customer category": "Kundenkategorie konnte nicht aktualisiert werden",

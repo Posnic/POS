@@ -108,3 +108,12 @@ test.each(['missing', 'shared', 'changed', 'another owner', 'disabled'])(
     expect(s3.getS3Client).not.toHaveBeenCalled();
   }
 );
+
+test('manual sharing refuses a changed sale before rendering or publishing', async () => {
+  const revision = require('../../../src/services/receipt-message').revision;
+  const sale = { _id: 'sale', branch_id: 'outlet', sales_total: 10 };
+  sales.getSaleForPdf.mockResolvedValue({ ...sale, sales_total: 12 });
+  await expect(receipt.prepare('sale', 'outlet', { revision: revision(sale) })).rejects.toThrow('Review');
+  expect(require('../../../src/utils/pdfGenerator').generateInvoicePDF).not.toHaveBeenCalled();
+  expect(s3.getS3Client).not.toHaveBeenCalled();
+});

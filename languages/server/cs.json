@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Skladové položky s vypršením platnosti byly úspěšně načten",
   "Failed to delete category": "Nepodařilo se odstranit kategorii",
   "Failed to fetch category options": "Nepodařilo se načíst možnosti kategorie",
-  "Failed to fetch template: ": "Nepodařilo se načíst šablonu:",
+  "Failed to fetch template": "Nepodařilo se načíst šablonu",
   "Failed to retrieve branch list": "Nepodařilo se načíst seznam větví",
   "Failed to update category status": "Nepodařilo se aktualizovat stav kategorie",
   "Failed to update customer category": "Nepodařilo se aktualizovat kategorii zákazníků",

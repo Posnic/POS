@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "कालबाह्य होणारे स्टॉक",
   "Failed to delete category": "श्रेणी हटविण्यात अ",
   "Failed to fetch category options": "श्रेणी पर्याय मिळविण्यात अय",
-  "Failed to fetch template: ": "टेम्पलेट घेण्यात अयशस्वी",
+  "Failed to fetch template": "टेम्पलेट घेण्यात अयशस्वी",
   "Failed to retrieve branch list": "शाखा यादी प्राप्त करण्यात",
   "Failed to update category status": "वर्ग स्थिती अद्यतनित करण्यात",
   "Failed to update customer category": "ग्राहक वर्ग अद्यतनित करण्या",

@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Istekle zalihe uspješno su preuzete",
   "Failed to delete category": "Nije uspjelo izbrisati kategoriju",
   "Failed to fetch category options": "Nije uspjelo preuzeti opcije kategorije",
-  "Failed to fetch template: ": "Nije uspjelo preuzeti predložak:",
+  "Failed to fetch template": "Nije uspjelo preuzeti predložak",
   "Failed to retrieve branch list": "Nije uspjelo dohvatiti popis grana",
   "Failed to update category status": "Ažuriranje statusa kategorije nije uspjelo",
   "Failed to update customer category": "Ažuriranje kategorije korisnika nije uspjelo",

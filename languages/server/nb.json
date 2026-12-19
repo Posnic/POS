@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Utløpte lagervarer hentet",
   "Failed to delete category": "Kunne ikke slette kategori",
   "Failed to fetch category options": "Kan ikke hente kategorialternativer",
-  "Failed to fetch template: ": "Kan ikke hente mal:",
+  "Failed to fetch template": "Kan ikke hente mal",
   "Failed to retrieve branch list": "Kunne ikke hente grenlisten",
   "Failed to update category status": "Kan ikke oppdatere kategoristatus",
   "Failed to update customer category": "Kunne ikke oppdatere kundekategori",

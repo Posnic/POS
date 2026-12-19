@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Товары с истекшим сроком годности успешно возвращены",
   "Failed to delete category": "Не удалось удалить категорию",
   "Failed to fetch category options": "Не удалось получить параметры категории",
-  "Failed to fetch template: ": "Не удалось получить шаблон:",
+  "Failed to fetch template": "Не удалось получить шаблон",
   "Failed to retrieve branch list": "Не удалось получить список филиалов",
   "Failed to update category status": "Не удалось обновить статус категории",
   "Failed to update customer category": "Не удалось обновить категорию клиентов",

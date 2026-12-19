@@ -1,3 +1,4 @@
+import { mountShare } from './receipt-share.mjs';
 import { mountOutput } from './receipt-output.mjs';
 
 // Load the existing saved-sale renderer only when a cashier asks for a receipt.
@@ -20,7 +21,7 @@ async function renderer() {
     return client.receiptDesigner;
 }
 
-export function mountReceipt(root,{on,t,currency,readReceipt,onBusy}) {
+export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -59,7 +60,9 @@ export function mountReceipt(root,{on,t,currency,readReceipt,onBusy}) {
         if(!updated.currency_type)updated.currency_type=currency;
         return designer.render(updated,paper.value,false)===current.html;
     }});
+    const share=receiptShare && mountShare(dialog,{on,t,client:receiptShare});
     function clear() {
+        share?.clear();
         output.clear();
         observer.disconnect();
         preview.replaceChildren();
@@ -115,6 +118,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,onBusy}) {
             paper.disabled=false;
             message.textContent='';
             show(changed===true);
+            if(data && result.share)share?.offer(selected,result.share);
         } catch {
             if(version===generation && dialog.open)failed();
         }

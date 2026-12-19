@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Τα αποθέματα που έχουν λήξει ανακτήθηκαν με επιτυχία",
   "Failed to delete category": "Αποτυχία διαγραφής κατηγορίας",
   "Failed to fetch category options": "Αποτυχία ανάκτησης επιλογών κατηγορίας",
-  "Failed to fetch template: ": "Αποτυχία ανάκτησης προτύπου:",
+  "Failed to fetch template": "Αποτυχία ανάκτησης προτύπου",
   "Failed to retrieve branch list": "Αποτυχία ανάκτησης λίστας υποκαταστημάτων",
   "Failed to update category status": "Αποτυχία ενημέρωσης κατάστασης κατηγορίας",
   "Failed to update customer category": "Αποτυχία ενημέρωσης της κατηγορίας πελατών",

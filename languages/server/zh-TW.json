@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "已過期的庫存項目成功擷取",
   "Failed to delete category": "刪除類別失敗",
   "Failed to fetch category options": "擷取類別選項失敗",
-  "Failed to fetch template: ": "擷取範本失敗：",
+  "Failed to fetch template": "擷取範本失敗",
   "Failed to retrieve branch list": "無法擷取分支清單",
   "Failed to update category status": "無法更新類別狀態",
   "Failed to update customer category": "無法更新客戶類別",

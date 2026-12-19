@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Veiksmīgi izgūtas noliktavas preces, kurām",
   "Failed to delete category": "Izdzēst kategoriju neizdevās",
   "Failed to fetch category options": "Neizdevās iegūt kategorijas opcijas",
-  "Failed to fetch template: ": "Neizdevās iegūt veidni:",
+  "Failed to fetch template": "Neizdevās iegūt veidni",
   "Failed to retrieve branch list": "Neizdevās izgūt filiāļu sarakstu",
   "Failed to update category status": "Neizdevās atjaunināt kategorijas statusu",
   "Failed to update customer category": "Neizdevās atjaunināt klientu kategoriju",

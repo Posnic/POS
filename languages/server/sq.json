@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Artikujt e skaduar të aksioneve të ri",
   "Failed to delete category": "Dështoi për të fshirë kategorinë",
   "Failed to fetch category options": "Dështoi për të marrë opsionet e kategorisë",
-  "Failed to fetch template: ": "Dështoi për të marrë shabllonin:",
+  "Failed to fetch template": "Dështoi për të marrë shabllonin",
   "Failed to retrieve branch list": "Dështoi të rimarrë listën e degëve",
   "Failed to update category status": "Dështoi të azhurnohet statusi i kategor",
   "Failed to update customer category": "Dështoi për të përditësuar kategorinë e",

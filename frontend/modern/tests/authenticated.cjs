@@ -235,6 +235,8 @@ async function run() {
         else if (weight) await require('./weight.cjs').seed(db,scale);
         else if (units) await require('./units.cjs').seed(db);
         else if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
+        const checkSharing=process.env.POSNIC_TEST_SHARE ?
+            await require('./receipt-share.cjs').install(db,process.env.POSNIC_TEST_SHARE) : null;
         const verifyReceipt = process.env.POSNIC_TEST_RECEIPT ?
             await require('./automatic-receipt.cjs').install(db,process.env.POSNIC_TEST_RECEIPT,customerCase) : null;
         if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
@@ -837,6 +839,7 @@ async function run() {
                     await page.click('#saved-receipt .retry');
                 }
                 await page.waitForSelector('#saved-receipt iframe',{timeout:6000});
+                if(checkSharing)await checkSharing({page,capture,recorded});
                 for(const size of ['58','80','a4']) {
                     await page.select('#saved-receipt select',size);
                     const frame=await (await page.$('#saved-receipt iframe')).contentFrame();

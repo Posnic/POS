@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Истечените акции беа успешно преземени",
   "Failed to delete category": "Не успеа да се избрише категоријата",
   "Failed to fetch category options": "Не успеа да се преземат опциите за категорија",
-  "Failed to fetch template: ": "Не успеа да се преземе шаблонот:",
+  "Failed to fetch template": "Не успеа да се преземе шаблонот",
   "Failed to retrieve branch list": "Не успеа да се добие листата на гранки",
   "Failed to update category status": "Не успеа да се ажурира статусот на категоријата",
   "Failed to update customer category": "Не успеа да се ажурира категоријата на клиенти",

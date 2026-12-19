@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Süresi dolmuş stok öğeleri başarıyla alındı",
   "Failed to delete category": "Kategori silinemedi",
   "Failed to fetch category options": "Kategori seçenekleri getirilemedi",
-  "Failed to fetch template: ": "Şablon getirilemedi:",
+  "Failed to fetch template": "Şablon getirilemedi",
   "Failed to retrieve branch list": "Şube listesi alınamadı",
   "Failed to update category status": "Kategori durumu güncellenemedi",
   "Failed to update customer category": "Müşteri kategorisi güncellenemedi",

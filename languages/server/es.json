@@ -201,7 +201,7 @@
   "Expired stock items retrieved successfully": "Artículos con stock vencido obtenidos correctamente",
   "Failed to delete category": "No se pudo eliminar la categoría",
   "Failed to fetch category options": "No se pudieron obtener las opciones de categoría",
-  "Failed to fetch template: ": "No se pudo obtener la plantilla: ",
+  "Failed to fetch template": "No se pudo obtener la plantilla",
   "Failed to retrieve branch list": "No se pudo obtener la lista de sucursales",
   "Failed to update category status": "No se pudo actualizar el estado de la categoría",
   "Failed to update customer category": "No se pudo actualizar la categoría de cliente",

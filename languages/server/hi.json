@@ -201,7 +201,7 @@
   "Expired stock items retrieved successfully": "एक्सपायर हो चुकी स्टॉक वस्तुएं सफलतापूर्वक मिल गईं",
   "Failed to delete category": "श्रेणी हटाई नहीं जा सकी",
   "Failed to fetch category options": "श्रेणी के विकल्प नहीं मिल सके",
-  "Failed to fetch template: ": "टेम्पलेट नहीं मिल सका: ",
+  "Failed to fetch template": "टेम्पलेट नहीं मिल सका",
   "Failed to retrieve branch list": "शाखाओं की सूची नहीं मिल सकी",
   "Failed to update category status": "श्रेणी की स्थिति अपडेट नहीं हो सकी",
   "Failed to update customer category": "ग्राहक श्रेणी अपडेट नहीं हो सकी",

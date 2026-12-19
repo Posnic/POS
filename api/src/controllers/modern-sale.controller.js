@@ -454,7 +454,23 @@ function canPreviewReceipt(user) {
     require('../utils/pos-permission.util').canPos(user, 'reprint_receipt');
 }
 
-async function receipt(req, res, next) {
+// Never expose sender configuration or secrets in the receipt response.
+async function shareOption(user, scope, snapshot) {
+  const branch = scope.branchSettings;
+  if (branch.whatsapp_receipt !== true || branch.module_messaging_enable === false ||
+      !require('../utils/messaging-access').allowed(user, 'send_whatsapp')) return null;
+  const MessagingService = require('../services/messaging.service');
+  const settings = await new MessagingService().getSettings(scope.branchId);
+  if (!settings.whatsapp_enabled) return null;
+  const link = require('../services/receipt-message').needsLink(settings);
+  return {
+    link,
+    automatic: branch.whatsapp_auto_receipt === true,
+    revision: require('../services/receipt-message').revision(snapshot),
+  };
+}
+
+async function receipt(req, res, next, sharing = false) {
   try {
     const scope = await context(req);
     if (!scope || !canPreviewReceipt(req.user))
@@ -470,6 +486,20 @@ async function receipt(req, res, next) {
       sale_process: { $in: ['Add', 'Edit'] },
     });
     if (!snapshot) return missing();
+    const offer = await shareOption(req.user, scope, snapshot).catch(() => null);
+    if (sharing) {
+      if (!offer) return res.status(403).json({ message: 'Receipt sharing unavailable.' });
+      const { revision, link, message, phone } = req.body;
+      if (revision !== offer.revision || link !== offer.link)
+        return res.status(409).json({ message: 'Review this receipt again before sharing.' });
+      if (typeof phone !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phone) ||
+          typeof message !== 'string' || !message.trim() || message.length > 1024)
+        return res.status(422).json({ message: 'Check the receipt number and message.' });
+      // Only the reviewed plain text goes to the existing sender. Do not
+      // reapply a template after the cashier has edited or confirmed it.
+      req.body = { sale_id: req.params.id, phone_number: phone.slice(1), message: message.trim() };
+      return require('./whatsapp.controller').sendMessage(req, res, { link, revision });
+    }
     // Use the same saved receipt projection as Classic, without recycle-bin fallback.
     const result = await require('../repositories/sale.repository').getLegacyDetails(req.params.id, { snapshot });
     if (!result.status || !result.data) return missing();
@@ -483,7 +513,7 @@ async function receipt(req, res, next) {
       'bill_print_session', 'bill_print_fssai', 'bill_print_source', 'bill_print_hsn', 'bill_print_total_qty',
     ]) presentation[key] = branch[key];
     res.set('Cache-Control', 'no-store');
-    return res.json({ data: result.data, presentation });
+    return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}) });
   } catch (error) {
     return next(error);
   }
@@ -491,6 +521,7 @@ async function receipt(req, res, next) {
 
 module.exports = {
   receipt,
+  share: (req, res, next) => receipt(req, res, next, true),
   open, total, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),

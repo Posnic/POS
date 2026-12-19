@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "期限切れの在庫品が正常に取得されました",
   "Failed to delete category": "カテゴリを削除できませんでした。",
   "Failed to fetch category options": "カテゴリオプションを取得できませんでした",
-  "Failed to fetch template: ": "テンプレートを取得できませんでした:",
+  "Failed to fetch template": "テンプレートを取得できませんでした",
   "Failed to retrieve branch list": "ブランチリストを取得できませんでした",
   "Failed to update category status": "カテゴリステータスの更新に失敗しました。",
   "Failed to update customer category": "顧客カテゴリを更新できませんでした。",

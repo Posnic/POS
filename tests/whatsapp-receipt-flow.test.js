@@ -47,3 +47,34 @@ test('real sales modal gets a visible WhatsApp message field and SMS switch remo
  assert.equal($('#customer_sms_message').length,0);assert.equal($('#sms_form').data('message-channel'),'sms');
  dom.window.close();
 });
+
+test('Classic expands the saved template, discards stale replies and sends the last edit once',()=>{
+ const {dom,w,$,requests}=setup();
+ $('#whatsapp_receipt_template').remove();
+ $('#customer_sms_fullphone').wrap('<div></div>');
+ $('#sms_form').data('message-channel','whatsapp');
+ const start=source.indexOf('    addTemplateSelectionToModal: function');
+ const end=source.indexOf('    showReturnPrint:',start);
+ w.eval('PosnicPro.sales.addTemplateSelectionToModal=({'+source.slice(start,end)+'}).addTemplateSelectionToModal;');
+ w.PosnicPro.get=(_,cb)=>cb({type:'success',data:[
+  {_id:'old',name:'First'}, {_id:'new',name:'Second'}, {_id:'hidden',name:'Disabled',is_active:false}
+ ]});
+ w.PosnicPro.sales.addTemplateSelectionToModal('sale-1');
+ const select=$('#whatsapp_receipt_template'),message=$('#customer_sms_message');
+ assert.equal(select.children().length,3);
+ select.val('old').trigger('change');
+ select.val('new').trigger('change');
+ w.sendReceipt();
+ assert.equal(requests.length,2);
+ assert.equal(requests[1][0].url,'whatsapp/getSalesReceiptTemplate');
+ assert.equal(requests[1][0].data.sale_id,'sale-1');
+ requests[1][1]({type:'success',data:{message:'Latest 72.00'}});
+ requests[0][1]({type:'success',data:{message:'Earlier 40.00'}});
+ assert.equal(message.val(),'Latest 72.00');
+ message.val('Latest 72.00!').trigger('input');
+ w.sendReceipt();w.sendReceipt();
+ assert.equal(requests.length,3);
+ assert.equal(requests[2][0].data.message,'Latest 72.00!');
+ assert.equal(requests[2][0].data.template_id,undefined);
+ dom.window.close();
+});

@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Vanhentuneet varastotuotteet haettu onnistuneesti",
   "Failed to delete category": "Luokan poistaminen epäonnistui",
   "Failed to fetch category options": "Luokka-asetusten hakeminen epäonnistui",
-  "Failed to fetch template: ": "Mallin hakeminen epäonnistui:",
+  "Failed to fetch template": "Mallin hakeminen epäonnistui",
   "Failed to retrieve branch list": "Haaraluettelon hakeminen epäonnistui",
   "Failed to update category status": "Luokan tilan päivittäminen epäonnistui",
   "Failed to update customer category": "Asiakasluokan päivittäminen epäonnistui",

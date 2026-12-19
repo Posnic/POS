@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Item stok yang telah tamat tempoh berjaya diambil",
   "Failed to delete category": "Gagal memadam kategori",
   "Failed to fetch category options": "Gagal mengambil pilihan kategori",
-  "Failed to fetch template: ": "Gagal untuk mengambil template:",
+  "Failed to fetch template": "Gagal untuk mengambil template",
   "Failed to retrieve branch list": "Gagal mendapatkan senarai cawangan",
   "Failed to update category status": "Gagal mengemas kini status kategori",
   "Failed to update customer category": "Gagal mengemas kini kategori pelanggan",

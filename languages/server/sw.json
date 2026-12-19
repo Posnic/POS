@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Vitu vya hisa zilizomalizika vilivyo",
   "Failed to delete category": "Imeshindwa kufuta jamii",
   "Failed to fetch category options": "Imeshindwa kupata chaguzi za kitengo",
-  "Failed to fetch template: ": "Imeshindwa kupata template:",
+  "Failed to fetch template": "Imeshindwa kupata template",
   "Failed to retrieve branch list": "Imeshindwa kurejesha orodha ya tawi",
   "Failed to update category status": "Imeshindwa kusasisha hali ya kitengo",
   "Failed to update customer category": "Imeshindwa kusasisha kitengo cha wateja",

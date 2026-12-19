@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Utgångna lagerartiklar hämtade framgångsrikt",
   "Failed to delete category": "Det gick inte att ta bort kategori",
   "Failed to fetch category options": "Det gick inte att hämta kategorialternativ",
-  "Failed to fetch template: ": "Det gick inte att hämta mallen:",
+  "Failed to fetch template": "Det gick inte att hämta mallen",
   "Failed to retrieve branch list": "Det gick inte att hämta filiallista",
   "Failed to update category status": "Det gick inte att uppdatera kategoristatus",
   "Failed to update customer category": "Det gick inte att uppdatera kundkategori",

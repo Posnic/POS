@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Articoli in magazzino scaduti recuperati con successo",
   "Failed to delete category": "Eliminazione della categoria non riuscita",
   "Failed to fetch category options": "Impossibile recuperare le opzioni di categoria",
-  "Failed to fetch template: ": "Recupero del modello non riuscito:",
+  "Failed to fetch template": "Recupero del modello non riuscito",
   "Failed to retrieve branch list": "Impossibile recuperare l'elenco delle filiali",
   "Failed to update category status": "Impossibile aggiornare lo stato della categoria",
   "Failed to update customer category": "Aggiornamento della categoria di clienti non riuscito",

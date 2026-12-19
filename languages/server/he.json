@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "פריטי מלאי שפג תוקפם הוחזרו בהצלחה",
   "Failed to delete category": "מחיקת הקטגוריה נכשלה",
   "Failed to fetch category options": "נכשל באחזור אפשרויות הקטגוריה",
-  "Failed to fetch template: ": "נכשל באחזור התבנית:",
+  "Failed to fetch template": "נכשל באחזור התבנית",
   "Failed to retrieve branch list": "נכשל באחזור רשימת הסניפים",
   "Failed to update category status": "לא הצליח לעדכן את מצב הקטגוריה",
   "Failed to update customer category": "עדכון קטגוריית הלקוחות נכשל",

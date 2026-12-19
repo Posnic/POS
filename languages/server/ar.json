@@ -201,7 +201,7 @@
   "Expired stock items retrieved successfully": "تم جلب أصناف المخزون منتهية الصلاحية بنجاح",
   "Failed to delete category": "فشل حذف الفئة",
   "Failed to fetch category options": "فشل جلب خيارات الفئة",
-  "Failed to fetch template: ": "فشل جلب القالب: ",
+  "Failed to fetch template": "فشل جلب القالب",
   "Failed to retrieve branch list": "فشل جلب قائمة الفروع",
   "Failed to update category status": "فشل تحديث حالة الفئة",
   "Failed to update customer category": "فشل تحديث فئة العملاء",

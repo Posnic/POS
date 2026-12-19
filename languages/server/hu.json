@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Sikeresen visszakeresett lejárt készlet",
   "Failed to delete category": "Nem sikerült törölni a kategóriát",
   "Failed to fetch category options": "Nem sikerült letölteni a kategóriabeállításokat",
-  "Failed to fetch template: ": "Nem sikerült letölteni a sablont:",
+  "Failed to fetch template": "Nem sikerült letölteni a sablont",
   "Failed to retrieve branch list": "Nem sikerült lekérni az áglistát",
   "Failed to update category status": "Nem sikerült frissíteni a kategória állapotát",
   "Failed to update customer category": "Nem sikerült frissíteni az ügyfélkategóriát",

@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Sėkmingai gautos prekės, kurių galiojimo laikas pasibaigęs",
   "Failed to delete category": "Nepavyko ištrinti kategorijos",
   "Failed to fetch category options": "Nepavyko gauti kategorijos parinkčių",
-  "Failed to fetch template: ": "Nepavyko gauti šablono:",
+  "Failed to fetch template": "Nepavyko gauti šablono",
   "Failed to retrieve branch list": "Nepavyko atkurti šakų sąrašo",
   "Failed to update category status": "Nepavyko atnaujinti kategorijos būsenos",
   "Failed to update customer category": "Nepavyko atnaujinti klientų kategorijos",

@@ -479,6 +479,9 @@
   "Check the quantity and decimal places.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Check the receipt number and message.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Check the register session and existing sale entry.": [
     "src/repositories/register.repository.js"
   ],
@@ -1019,7 +1022,7 @@
   "Failed to fetch category options": [
     "src/routes/categories.routes.js"
   ],
-  "Failed to fetch template: ": [
+  "Failed to fetch template": [
     "src/controllers/whatsapp.controller.js"
   ],
   "Failed to retrieve branch list": [
@@ -2049,6 +2052,9 @@
   "Receipt sharing is unavailable. Configure receipt file storage before sending an SMS bill.": [
     "src/models/setting.model.js"
   ],
+  "Receipt sharing unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Receiving Data Exported": [
     "src/models/receiving.model.js"
   ],
@@ -2150,6 +2156,10 @@
   ],
   "Review this draft before confirming.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review this receipt again before sharing.": [
+    "src/controllers/modern-sale.controller.js",
+    "src/controllers/whatsapp.controller.js"
   ],
   "Review wallet payment on a new sale.": [
     "src/services/sale.service.js"
@@ -3109,6 +3119,9 @@
   ],
   "WhatsApp is not connected. Please go to Settings → WhatsApp Connection and connect your WhatsApp first.": [
     "src/services/whatsapp.service.js"
+  ],
+  "WhatsApp is not enabled for this branch": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": [
     "src/services/whatsapp.service.js"

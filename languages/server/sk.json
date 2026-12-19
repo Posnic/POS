@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Úspešne získané skladové položky vypršané",
   "Failed to delete category": "Nepodarilo sa odstrániť kategóriu",
   "Failed to fetch category options": "Nepodarilo sa načítať možnosti kategórie",
-  "Failed to fetch template: ": "Nepodarilo sa načítať šablónu:",
+  "Failed to fetch template": "Nepodarilo sa načítať šablónu",
   "Failed to retrieve branch list": "Nepodarilo sa načítať zoznam pobočiek",
   "Failed to update category status": "Aktualizácia stavu kategórie zlyhala",
   "Failed to update customer category": "Nepodarilo sa aktualizovať kategóriu zákazníka",

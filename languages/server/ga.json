@@ -268,7 +268,7 @@
   "Expired stock items retrieved successfully": "Míreanna stoc in éag a aisghabháil",
   "Failed to delete category": "Theip ar chatagóir a scriosadh",
   "Failed to fetch category options": "Theip ar roghanna catagóire a fháil",
-  "Failed to fetch template: ": "Theip ar an teimpléad a fháil:",
+  "Failed to fetch template": "Theip ar an teimpléad a fháil",
   "Failed to retrieve branch list": "Theip ar liosta brainse a aisghabháil",
   "Failed to update category status": "Theip ar stádas catagóir a nuashonrú",
   "Failed to update customer category": "Theip ar an gcatagóir custaiméirí a",
