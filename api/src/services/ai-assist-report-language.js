@@ -25,6 +25,7 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  /^(?:(?:what's|what is|show me|show) )?(?:the )?(?:average|mean|avg) ticket(?: size| value| amount)?(?:,? just the sale amounts)?$/,
   /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média (?:do valor|dos valores)|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
   /^(?:cuál (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|ticket (?:medio|promedio))$/,
   /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'un )(?:tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|(?:ticket|panier) moyen)$/,
@@ -33,6 +34,9 @@ const transactionMean = [
 function receiptAverage(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
+  // A trailing measure qualifier can follow the date in spoken requests.
+  if (/^.+ ticket(?: size| value| amount)? (?:today|yesterday),? just the sale amounts$/.test(text))
+    return receiptAverage(text.replace(/,? just the sale amounts$/,''));
   const dates=[...text.matchAll(calendarWords),...text.matchAll(/\b(?:hoje|ontem|hoy|ayer|hier|aujourd'hui|heute|gestern|today|yesterday)\b/g)];
   if (dates.length>1) return false;
   let body=text;
@@ -45,4 +49,11 @@ function receiptAverage(question) {
   }
   return transactionMean.some(pattern=>pattern.test(body));
 }
-module.exports={periods,standalone,receiptAverage};
+// Match the complete subject and measure. Stock below reorder and stocked
+// products without sales require different data and permissions.
+function inventoryIntent(question) {
+  const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
+  if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'low_stock';
+  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u.test(text)) return 'no_sale_items';
+}
+module.exports={periods,standalone,receiptAverage,inventoryIntent};

@@ -301,6 +301,8 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  const inventory=reportLanguage.inventoryIntent(question);
+  if (inventory) return inventory;
   if (reportLanguage.receiptAverage(question)) return 'receipt_average';
   if (receiptCountRequest(question)) return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';

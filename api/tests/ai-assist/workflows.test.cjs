@@ -48964,6 +48964,7 @@ test('localized receipt averages and calendar follow-ups use the signed-in outle
     assert.equal(result.scope.branch_id,String(branch));
     events.push({question,period,answer:result.answer,intent:result.intent,scope:result.scope,receipts:expected.map(b=>b.sales_id)});
   };
+  await check('What’s the average ticket size today, just the sale amounts?','today');
   await check('Qual é a média do valor dos cupons de hoje?','today');
   for(const q of ['E o mês passado?','¿Y el mes pasado?','Et le mois dernier ?','Und letzten Monat?']) {
     await check(q,'last_month');
@@ -49034,4 +49035,26 @@ test('resolve conflicting availability and sales measures before showing stock r
   if(process.env.STOCK_CHOICE_PROOF)fs.writeFileSync(process.env.STOCK_CHOICE_PROOF,JSON.stringify({
     examples,plannerCalls:planner.mock.callCount(),stock:before.map(x=>[x.name,x.available_quantity])
   },null,2));
+});
+
+test('stock quantity and sales activity remain separate across Tamil and Hinglish',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
+    toolUse:{name:'report',input:{report:'expiredStock'}}
+  })}}));
+  await item('LOW',{available_quantity:2,reorder_point:5});
+  await item('HIGH',{available_quantity:20,reorder_point:5});
+  const unsold=await ask('இன்றைக்கு ஒண்ணும் விற்காத, ஆனா ஸ்டாக்ல இருக்கிற பொருட்கள் எவை?');
+  assert.equal(unsold.intent,'no_sale_items',unsold.answer);
+  assert.equal(unsold.period,'today');
+  assert.deepEqual(unsold.metrics.map(x=>x.label).sort(),['Drink HIGH','Drink LOW']);
+  const low=await ask('தற்போது ரீஆர்டர் லெவலை விட குறைவா இருக்கிற பொருட்கள் எவை?');
+  assert.equal(low.intent,'low_stock',low.answer);
+  assert.deepEqual(low.metrics.map(x=>x.label),['Drink LOW']);
+  const choice=await ask('Aaj tak konsi cheezein stock me hai par ek bhi nahi bechi?');
+  assert.equal(choice.pending_calendar,'unsold',choice.answer);
+  const chosen=await post('ask',{question:'this month',conversation_id:choice.conversation_id});
+  assert.equal(chosen.intent,'no_sale_items',chosen.answer);
+  assert.equal(chosen.period,'month');
+  assert.equal(model.mock.callCount(),0);
 });
