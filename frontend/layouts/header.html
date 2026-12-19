@@ -371,11 +371,20 @@
                                                     <lang class="lang_password_title">Password</lang>
                                                 </a>
                                             </li>
+                                            <li class="media dropdown-item align-items-center">
+                                                <button type="button" class="btn btn-link p-0 text-left text-wrap flex-grow-1" data-key-guide>
+                                                    <lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd>Alt+/</kbd>
+                                                </button>
+                                                <button type="button" class="btn btn-link btn-sm p-2 ml-1 flex-shrink-0" data-key-settings
+                                                    aria-label="Edit shortcuts" data-t-aria-label="lang_edit_shortcuts"
+                                                    title="Edit shortcuts" data-t-title="lang_edit_shortcuts">
+                                                    <i class="feather icon-settings" aria-hidden="true"></i>
+                                                </button>
+                                            </li>
                                             <!--
                                                 Hidden until the lock is known to work here: it is desktop only, and
                                                 only when the shop has switched it on. lock-screen.js reveals it.
                                             -->
-                                            <li class="media dropdown-item"><button type="button" class="btn btn-link p-0" data-key-guide><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd>Alt+/</kbd></button></li>
                                             <li class="media dropdown-item" id="lock_screen_item" style="display:none;">
                                                 <a href="javascript:void(0)" id="lock_screen" class="profile-icon"><img
                                                         src="static/images/svg-icon/logout.svg" class="img-fluid"
