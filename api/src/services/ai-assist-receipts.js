@@ -33,6 +33,8 @@ function wholeReceipt(question) {
 
 const receiptRequest = require('./ai-assist-receipt-request');
 function reference(question) {
+  const timed = require('./ai-assist-receipt-window').parse(question);
+  if (timed) return timed;
   const localized = require('./ai-assist-receipt-language').operation(question);
   if (localized === 'editor') return {field:'editor'};
   // An explicitly scoped whole-bill review takes precedence over a generic
@@ -661,7 +663,7 @@ async function propose(req, question, ref, prefs) {
   if (ref.field === 'editor' || ref.field === 'return') {
     const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
-    let keepSummary,quantitySummary;
+    let keepSummary,quantitySummary,windowLabel;
     if (!req.assistAccess.cloud) {
       if (!platform.capabilityAllowed(prefs, 'help', req.user))
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
@@ -690,6 +692,16 @@ async function propose(req, question, ref, prefs) {
         );
       const db = await Base.getDb();
       const filter = await saleFilter(req, db, { includeFullyReturned: returning });
+      if (returning && ref.window) {
+        const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window);
+        if (window.answer) {
+          const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+          Object.assign(result,window,{mode:'clarification'});
+          await platform.saveMessage(req,conversation_id,'assistant',result);
+          return {...result,conversation_id};
+        }
+        windowLabel=window.label;
+      }
       const previous = ref.current
         ? await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: ref.receiptTopic })
         : null;
@@ -739,7 +751,9 @@ async function propose(req, question, ref, prefs) {
       const remaining = returning && Array.isArray(sale?.items)
         ? sale.items.filter(line => Number(line?.item_quantity) > 0)
         : [];
-      if (ref.mine && !sale) {
+      if (windowLabel && !sale) {
+        result.answer='No recorded sale was found in your available history for '+windowLabel+'.';
+      } else if (ref.mine && !sale) {
         result.answer = 'There are no recorded sales under your account in the available history for this outlet.';
       } else if (candidates.length > 1) {
         result.answer = 'More than one bill has that number. Open the intended receipt in Sales History.';
@@ -755,6 +769,7 @@ async function propose(req, question, ref, prefs) {
       } else if (returning && sale && !['paid', 'completed'].includes(String(sale.payment_status).toLowerCase())) {
         result.answer = 'Bill ' + String(sale.sales_id || sale._id) + ' has no completed payment to refund.';
       } else if (sale) {
+        if (windowLabel) windowLabel=String(sale.sales_id || sale._id)+' · '+windowLabel;
         result.intent = returning ? 'sale_return' : 'sale_editor';
         result.receipt_context = String(sale._id);
         if (returning) {
@@ -829,6 +844,13 @@ async function propose(req, question, ref, prefs) {
         : ref.fromModel && !ref.goods
           ? 'Which items should I refund? Choose the quantities on this bill to preview the amount. This preview does not issue a refund.'
           : 'I couldn’t match every requested item and quantity on this bill. Choose the receipt lines and quantities to return.';
+    }
+    if (windowLabel && result.intent==='sale_return') {
+      const messages={
+        es:'Último comprobante · '+windowLabel+'. Revisa los artículos y las cantidades antes de confirmar el reembolso.',
+        pt:'Última venda · '+windowLabel+'. Confira os itens e as quantidades antes de confirmar o estorno.',
+      };
+      result.answer=messages[ref.window.locale] || 'Latest matching receipt · '+windowLabel+'. '+result.answer;
     }
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,

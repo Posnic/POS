@@ -1135,6 +1135,11 @@ class AskPosnicController {
       }
       const receipts = require('../services/ai-assist-receipts');
       let receiptReference = receipts.reference(question);
+      const receiptWindow = require('../services/ai-assist-receipt-window');
+      if (!receiptReference && req.body.conversation_id && req.assistAccess.cloud && receiptWindow.isDay(question)) {
+        const previous = await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+        receiptReference = receiptWindow.reply(question,previous);
+      }
       // Short requests such as "return one more tea" can be adjustments.
       // Never reinterpret an explicit receipt reference as a previous bill.
       const shortReturn=receiptReference?.field==='return' && receiptReference.current &&

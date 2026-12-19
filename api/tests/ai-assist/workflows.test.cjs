@@ -8862,6 +8862,66 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('receipt windows resolve a missing day and never widen a timed refund',async()=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  const clock=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
+  const at=(h,m)=>clock.clone().hour(h).minute(m).toDate();
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const extra={...rows[1],_id:new ObjectId(),date:at(18,0),sales_id:'END-004'};
+  await sales.insertOne(extra);
+  for(const [i,date] of [at(14,0),at(15,0),at(14,59)].entries())
+    await sales.updateOne({_id:rows[i]._id},{$set:{date}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot(),proof=[];
+  for(const [question,day,index,expected] of [
+    ['Mira, entre las 14:00 y 15:00, haz la devolución completa de todos los artículos del último comprobante, por favor.','Ayer',0,[1,2]],
+    ['Desculpe o movimento aqui, mas consegue fazer o estorno completo de todos os itens da venda mais recente antes das 18h?','Ontem',1,[3,2]],
+    ['Full refund for the last sale between 14:00 and 15:00','Yesterday',0,[1,2]]
+  ]){
+    const picker=await ask(question);
+    assert.equal(picker.mode,'clarification',JSON.stringify(picker));
+    assert.equal(picker.refund_request,undefined);
+    assert.equal(picker.receipt_context,undefined);
+    const reply=await post('ask',{conversation_id:picker.conversation_id,question:day});
+    assert.equal(reply.receipt_context,String(rows[index]._id),JSON.stringify(reply));
+    assert.ok(reply.answer.includes(rows[index].sales_id));
+    assert.ok(picker.answer.includes({Ayer:'hoy o ayer',Ontem:'hoje ou ontem',Yesterday:'today or yesterday'}[day]));
+    assert.match(reply.answer,/Asia\/Kolkata/);
+    assert.deepEqual(reply.refund_request.selection.map(line=>line.quantity),expected);
+    proof.push({question,clarification:picker.answer,day,answer:reply.answer,receipt:reply.receipt_context,
+      expectedReceipt:String(rows[index]._id),expected,selection:reply.refund_request.selection});
+  }
+  const empty=await ask('Refund the latest receipt in full between 16:00 and 17:00 yesterday');
+  assert.match(empty.answer,/No recorded sale/);
+  assert.equal(empty.refund_request,undefined);
+  const reversed=await ask('Refund the latest receipt in full between 17:00 and 16:00 yesterday');
+  assert.match(reversed.answer,/start time before/);
+  assert.equal(reversed.receipt_context,undefined);
+  const parse=require('../../src/services/ai-assist-receipt-window').parse;
+  for(const qualifier of [' except milk',' if paid',' at another branch',' and print it',' and before 17:00'])
+    assert.equal(parse('Full refund for the latest sale before 18h'+qualifier),undefined);
+  const pending=await ask('Refund the latest receipt in full before 18h');
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Tokyo'}});
+  const changed=await post('ask',{conversation_id:pending.conversation_id,question:'Yesterday'});
+  assert.match(changed.answer,/time zone changed/);
+  assert.equal(changed.refund_request,undefined);
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  const restricted='Refund the latest receipt in full before 18h yesterday';
+  await post('ask',{question:restricted},{status:403});
+  await db.collection('user_sessions').insertOne({...scope,user_id:owner,is_active:true,logout_time:null,login_time:at(15,1)});
+  const outside=await ask(restricted);
+  assert.match(outside.answer,/No recorded sale/);
+  assert.equal(outside.receipt_context,undefined);
+  const after=await snapshot(),finalEffects=await effects();
+  assert.deepEqual(after,before);
+  assert.deepEqual(finalEffects,originalEffects);
+  if(process.env.ASSIST_WINDOW_PROOF)fs.writeFileSync(process.env.ASSIST_WINDOW_PROOF,JSON.stringify({
+    zone,proof,empty:empty.answer,reversed:reversed.answer,changed:changed.answer,outside:outside.answer,before,after,originalEffects,finalEffects
+  },null,2));
+});
+
 test('whole basket language previews complete sales slips without committing returns',async()=>{
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {reference}=require('../../src/services/ai-assist-receipts');
