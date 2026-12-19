@@ -665,9 +665,19 @@ class AskPosnicController {
         const previous=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
         if (previous?.intent==='clarification' && previous.pending_full_return===true) {
           await require('../services/ai-assist-access').requireMode(req,'write');
+          const id=previous.return_candidates?.[party];
+          // Never reinterpret a missing source as the newest transaction.
+          if (!/^[a-f0-9]{24}$/i.test(id || '')) {
+            const data={intent:'clarification',conversation_id:req.body.conversation_id,
+              answer:party==='sale' ? 'Enter the customer receipt number to review the refund.'
+                : 'Enter the supplier invoice number to review the return.'};
+            await platform.saveMessage(req,data.conversation_id,'user',{question});
+            await platform.saveMessage(req,data.conversation_id,'assistant',data);
+            return res.json({type:'success',data});
+          }
           const data=party==='sale'
-            ? await require('../services/ai-assist-receipts').propose(req,question,{field:'return',selectAll:true},preferences)
-            : await purchaseReturn.review(req,question,preferences,{all:true});
+            ? await require('../services/ai-assist-receipts').propose(req,question,{field:'return',selectAll:true,id},preferences)
+            : await purchaseReturn.review(req,question,preferences,{all:true,receipt:id});
           return res.json({type:'success',data});
         }
       }
@@ -1776,7 +1786,16 @@ class AskPosnicController {
       }
       if (clarification) {
         const data = { ...clarification, intent: 'clarification', conversation_id: conversationId };
-        await platform.saveMessage(req, conversationId, 'assistant', data);
+        // Bind both authorised candidates before another till can change what
+        // "latest" means. The selected workflow rechecks access and quantities.
+        let saved = data;
+        if (data.pending_full_return && preferences.store_conversations && req.assistAccess.cloud) {
+          const [sale,supplier] = await Promise.all([
+            receipts.latestReturnId(req,preferences), purchaseReturn.latestReturnId(req,preferences),
+          ]);
+          saved = {...data,return_candidates:{sale,supplier}};
+        }
+        await platform.saveMessage(req, conversationId, 'assistant', saved);
         return res.json({ type: 'success', data });
       }
       if (intent === 'unknown' || help) {

@@ -745,6 +745,8 @@ async function propose(req, question, ref, prefs) {
         result.answer = 'More than one bill has that number. Open the intended receipt in Sales History.';
       } else if (ref.number && !sale) {
         result.answer = 'That bill number was not found in your available sales history.';
+      } else if (returning && ref.id && !sale) {
+        result.answer = 'The selected sale is no longer available in this outlet. Check the receipt number in Sales History.';
       } else if (returning && req.assistAccess.restaurant) {
         result.answer =
           'This outlet uses restaurant checkout. Open Sales History to review the bill with your manager.';
@@ -1031,7 +1033,19 @@ async function dispatch(req, res) {
   }
   res.json({ type: 'success', data: { id: String(sale._id), confirmationRequired: confirm } });
 }
+async function latestReturnId(req, prefs) {
+  if (!platform.capabilityAllowed(prefs, 'insights', req.user) ||
+      !allowed(req.user, 'sales', 'read') || !allowed(req.user, 'sales', 'write')) return null;
+  const db = await Base.getDb();
+  const filter = await saleFilter(req, db, { includeFullyReturned: true });
+  const row = await db.collection('sales').findOne(filter, {
+    sort: { date: -1, _id: -1 }, projection: { _id: 1 },
+  });
+  return row ? String(row._id) : null;
+}
+
 module.exports = {
+  latestReturnId,
   reference,
   previewRefund,
   confirmRefund,

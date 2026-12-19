@@ -29322,6 +29322,49 @@ test('conversational return replies select only the requested party for review',
   if(process.env.REPLY_PROOF)fs.writeFileSync(process.env.REPLY_PROOF,JSON.stringify(proof,null,2));
 });
 
+test('changing tills during return clarification keeps the original sale and supplier invoice or asks again',async()=>{
+  const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
+  const purchases=db.collection('receivings');
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
+  const choose=async()=>{
+    const initial=await ask('Process a full refund for the latest purchase');
+    assert.equal(initial.pending_full_return,true);
+    assert.equal(initial.return_candidates,undefined);
+    return question=>post('ask',{question,conversation_id:initial.conversation_id});
+  };
+  const missing=await choose();
+  const purchase={...scope,_id:new ObjectId(),date:new Date(),receiving_id:'PUR-EARLY',
+    receiving_status:'Received',balance:10,
+    items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:5,total_amount:10}]};
+  await purchases.insertOne(purchase);
+  const noSource=await missing('Supplier purchase');
+  assert.equal(noSource.purchase_return_token,undefined);
+  assert.match(noSource.answer,/supplier invoice number/);
+  const saleChoice=await choose(),supplierChoice=await choose();
+  const deletedSale=await choose(),deletedPurchase=await choose();
+  const laterSale={...rows[1],_id:new ObjectId(),date:new Date(),sales_id:'SHOP-004'};
+  const laterPurchase={...purchase,_id:new ObjectId(),date:new Date(),receiving_id:'PUR-LATER'};
+  await sales.insertOne(laterSale);
+  await purchases.insertOne(laterPurchase);
+  const sale=await saleChoice('Customer sale');
+  assert.equal(sale.receipt_context,String(rows[1]._id));
+  assert.deepEqual(sale.refund_request.selection.map(x=>x.quantity),[3,2]);
+  const supplier=await supplierChoice('Supplier purchase');
+  assert.ok(supplier.purchase_return_token,supplier.answer);
+  assert.equal(supplier.link,'#/receivings/'+purchase._id+'/return');
+  await sales.deleteOne({_id:rows[1]._id});
+  await purchases.deleteOne({_id:purchase._id});
+  const gone=await deletedSale('Customer sale');
+  assert.equal(gone.refund_request,undefined);
+  assert.match(gone.answer,/no longer available/);
+  const removed=await deletedPurchase('Supplier purchase');
+  assert.equal(removed.purchase_return_token,undefined);
+  assert.match(removed.answer,/no longer available/);
+  assert.deepEqual(await sales.findOne({_id:laterSale._id}),laterSale);
+  assert.deepEqual(await purchases.findOne({_id:laterPurchase._id}),laterPurchase);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('purchase refund clarification remembers the party only on the next turn and previews eligible units',async()=>{
   const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
   const receipts=db.collection('receivings');
