@@ -915,6 +915,13 @@ class InvoiceRepository extends BaseModel {
       if (doc.status === 'cancelled') {
         return { status: false, data: null, message: 'This invoice was cancelled' };
       }
+      const reviewed = context.reviewedInvoice;
+      if (reviewed && (String(doc.sale_id) !== String(reviewed.sale_id) ||
+          new Date(doc.updated_date ?? 0).getTime() !== new Date(reviewed.updated_date ?? 0).getTime() ||
+          doc.status !== reviewed.status || doc.balance !== reviewed.balance ||
+          doc.paid_amount !== reviewed.paid_amount || doc.pending_receipt || doc.issue_pending)) {
+        return { status: false, message: 'Reload the invoice to check its sale.' };
+      }
       /* One invoice, one sale. A different sale arriving is refused, not
          merged - two tills booking the same invoice is a mistake to surface. */
       if (doc.sale_id && String(doc.sale_id) !== String(saleId)) {
@@ -940,7 +947,7 @@ class InvoiceRepository extends BaseModel {
       );
       const balance = docMath.round2(Math.max(0, saleTotal - paid));
       const status = balance <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
-      const now = new Date();
+      const now = new Date(Math.max(Date.now(), (new Date(doc.updated_date ?? 0).getTime() || 0) + 1));
       const set = {
         status,
         sale_id: saleId,
@@ -960,6 +967,7 @@ class InvoiceRepository extends BaseModel {
           _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null,
           sale_id: doc.sale_id || null, issue_pending: { $in: [null, saleId] },
           'pending_receipt._id': context.receiptId || null,
+          ...(reviewed ? { balance: doc.balance ?? null, paid_amount: doc.paid_amount ?? null } : {}),
         },
         { $set: set, $unset: { issue_pending: '' } }
       );

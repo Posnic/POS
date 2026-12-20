@@ -2102,3 +2102,24 @@ the preview and switching layouts. Run the invoice link integration test
 and --invoices-paper, --invoices-limited and --document-issue-classic with
 isolated fixtures. Real storage availability, retention, device clipboard,
 WhatsApp delivery and separate installation sync need independent checks.
+
+### Refresh an issued invoice and inspect its sale
+
+Classic Refresh from sale maps to Cart > Invoices > select invoice >
+Linked sale. Search for refresh invoice or linked invoice sale. The invoice and sale
+must refer to each other in the current shop and branch. An identified
+difference shows the previous balance and current sale separately. Payment
+and document sharing wait for the refresh. A permitted cashier can open the
+original receipt, close it and continue without printing or touching the cart.
+An issued invoice can owe money before the first partial tender. The shared
+receipt shows its saved credits and amount due when both are present.
+
+Both layouts reread the authoritative sale. Refresh uses the existing invoice
+snapshot and quote conversion path. A conflicting invoice update, pending
+receipt or issue in progress prevents the reviewed write. After uncertainty
+reload the document before acting. Refresh cannot settle a sale or post a
+ledger entry. Independent database replication remains unverified. Deploy the
+API before enabling the controls. Close the panel to switch back to Classic.
+Run api/tests/invoice-refresh.integration.cjs and the authenticated --invoices,
+--invoices-limited, --electron --invoices-touch and --document-issue-classic
+flows. Receipt coverage lives in tests/receipt-designer.test.js.

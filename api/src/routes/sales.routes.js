@@ -487,6 +487,7 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   router.post('/modern/invoice-draft', review.draftInvoice);
   router.post('/modern/quotation-invoice', review.quotationInvoice);
   router.post('/modern/invoices', review.savedInvoices);
+  router.post('/modern/invoice-refresh', review.refreshInvoice);
   router.post('/modern/invoice-email', review.emailInvoice);
   router.post('/modern/invoice-link', require('../middleware/auth-rate-limit').invoiceLimiter, review.shareInvoice);
   router.post('/modern/invoice-payment', review.invoicePayment);

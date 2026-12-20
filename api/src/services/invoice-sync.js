@@ -89,14 +89,48 @@ const contextOfSale = (sale) => ({
   userName: String(sale.updated_by || sale.created_by || ''),
 });
 
+// An explicit refresh is a read of an existing booking, never a way
+// to attach an unrelated sale. Retain legacy string invoice references.
+async function linkedSale(invoice, context) {
+  if (!invoice?.sale_id || String(invoice.branch_id) !== String(context.branchId) ||
+      String(invoice.license) !== String(context.licenseId) || invoice.issue_pending || invoice.pending_receipt ||
+      !['unpaid', 'partial', 'paid'].includes(invoice.status) ||
+      ![invoice._id, invoice.sale_id, context.branchId, context.licenseId].every(id => ObjectId.isValid(String(id)))) return null;
+  const db = await BaseModel.getDb();
+  const sale = await db.collection('sales').findOne({
+    _id: new ObjectId(String(invoice.sale_id)),
+    license: new ObjectId(String(context.licenseId)),
+    branch_id: new ObjectId(String(context.branchId)),
+    source_invoice_id: { $in: [String(invoice._id), new ObjectId(String(invoice._id))] },
+    is_deleted: { $ne: true }, sale_process: { $in: ['Add', 'Edit', null] },
+    ...await require('./demo-data').filterFor('sales', context),
+  }, { projection: {
+    branch_id: 1, license: 1, sales_id: 1, source_invoice_id: 1, sale_process: 1, sales_total: 1,
+    payment_status: 1, payment_pending: 1, partial_balance: 1,
+  } });
+  if (!sale || !Number.isFinite(sale.sales_total) || sale.sales_total <= 0 ||
+      !/^(paid|unpaid|partial(?:l?y)? paid)$/i.test(String(sale.payment_status || '').trim())) return null;
+  if (/^partial/i.test(sale.payment_status)) {
+    const pending = sale.payment_pending;
+    if (!Number.isFinite(pending) || pending < 0 || pending > sale.sales_total) return null;
+  }
+  return sale;
+}
+
+async function refreshInvoice(invoice, context) {
+  const sale = await linkedSale(invoice, context);
+  if (!sale) return { synced: false, message: 'Check the sale linked to this invoice.' };
+  return syncSale(sale._id, { invoiceId: String(invoice._id), reviewed: { invoice, sale } });
+}
+
 /*
  * Mirror one sale onto its invoice. `invoiceId` may be given (the invoice
  * page asking for a refresh) or read off the sale (the sale-side hooks).
  * Closes the quote chain too: an invoice born from a quote stamps that quote
  * converted with the same sale, so quote -> invoice -> sale reads end to end.
  */
-async function syncSale(saleId, { invoiceId, receiptId } = {}) {
-  const sale = await loadSale(saleId);
+async function syncSale(saleId, { invoiceId, receiptId, reviewed } = {}) {
+  const sale = reviewed?.sale || await loadSale(saleId);
   if (!sale) return { synced: false, message: 'Sale not found' };
   const invId = invoiceId || sale.source_invoice_id;
   if (!invId || !ObjectId.isValid(String(invId))) {
@@ -109,6 +143,7 @@ async function syncSale(saleId, { invoiceId, receiptId } = {}) {
   const repo = new InvoiceRepository();
   const ctx = contextOfSale(sale);
   if (receiptId) ctx.receiptId = receiptId;
+  if (reviewed) ctx.reviewedInvoice = reviewed.invoice;
   const r = await repo.applySaleSnapshot(String(invId), snapshot, ctx);
   if (!r.status) return { synced: false, message: r.message };
 
@@ -377,6 +412,8 @@ async function recordPayment(invoice, payment = {}, context = {}) {
 
 module.exports = {
   snapshotFromSale,
+  linkedSale,
+  refreshInvoice,
   validAmount,
   syncSale,
   afterSaleSaved,

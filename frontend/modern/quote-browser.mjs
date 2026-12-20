@@ -2,7 +2,7 @@ import { offerInvoiceDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
 // A historical quote number can identify multiple documents.
-export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amounts,locale,signal}) {
+export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amounts,locale,signal,receipt}) {
     const open=document.createElement('button');
     const kind=invoices?'invoice':'quote';
     open.id='saved-'+kind+'s';
@@ -327,6 +327,62 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             back.disabled=close.disabled=false;
         }
     }
+    function offerLinkedSale(q){
+        const sale=q.linkedSale;
+        const group=node('div','');
+        group.className='invoice-linked-sale';
+        const title=node('strong',t('lang_invoice_linked_sale','Linked sale'));
+        if(sale.number)title.append(' ',node('bdi',sale.number));
+        group.append(title);
+        if(sale.changed){
+            const note=node('p',t('lang_invoice_refresh_needed','The sale has changed. Refresh the invoice before collecting payment or sharing it.'));
+            note.id='invoice-refresh-needed';
+            const figures=node('dl','');
+            for(const [label,value] of [
+                [t('lang_sale_total','Sale total'),sale.total],
+                [t('lang_paid','Paid'),sale.paid],
+                [t('lang_balance_due_2','Balance due'),sale.balance]
+            ])figures.append(node('dt',label),node('dd',amount(value)));
+            group.append(note,figures);
+        }
+        const actions=node('div','');
+        actions.className='invoice-previews';
+        if(sale.refresh){
+            const button=node('button',t('lang_invoice_refresh_sale','Refresh from sale'));
+            button.id='invoice-refresh-sale';
+            button.onclick=async()=>{
+                if(back.disabled || !panel.open)return;
+                refresh=true;
+                back.disabled=close.disabled=true;
+                const request=begin();
+                detail.hidden=true;
+                try{
+                    await client.refreshSale(q.id);
+                    if(!live(request))return;
+                    await showDocument(q.id);
+                    if(panel.open && !detail.hidden && retry.hidden && !get('#invoice-refresh-needed')){
+                        status.textContent=t('lang_invoice_refreshed','Invoice refreshed from sale.');
+                        heading.focus();
+                    }
+                }catch(error){
+                    if(!live(request))return;
+                    // Reload only. Never repeat a command after a lost response.
+                    failed(error,()=>showDocument(q.id));
+                    retry.textContent=t('lang_reload','Reload');
+                    alert.textContent=t('lang_invoice_refresh_failed','Refresh not confirmed. Reload and check the sale before continuing.');
+                }finally{back.disabled=close.disabled=false;}
+            };
+            actions.append(button);
+        }
+        if(receipt && sale.receiptId){
+            receipt.offer({_id:sale.receiptId,sale_number:sale.number},actions);
+            const view=actions.lastElementChild;
+            view.id='invoice-sale-receipt';
+            view.textContent=t('lang_invoice_view_sale','View sale receipt');
+        }
+        group.append(actions);
+        detail.append(group);
+    }
     async function showDocument(id,linked=false){
         parentQuote=linked?id:undefined;
         detail.replaceChildren();
@@ -366,10 +422,11 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             else if(Number.isFinite(q.balance)){
                 if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
                 row(t('lang_paid','Paid'),q.paid);
-                row(t('lang_balance_due_2','Balance due'),q.balance);
+                row(q.linkedSale?.changed?t('lang_invoice_saved_balance','Previous invoice balance'):t('lang_balance_due_2','Balance due'),q.balance);
                 if(q.due && q.balance>0)detail.append(node('p',
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
+            if(invoices && q.linkedSale)offerLinkedSale(q);
             if(invoices && q.paperRevision){
                 const paper=node('button',t('lang_invoice_preview_pdf','Preview invoice PDF'));
                 paper.id='invoice-preview-pdf';

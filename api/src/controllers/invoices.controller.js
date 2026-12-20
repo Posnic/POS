@@ -231,10 +231,11 @@ module.exports = {
       const ctx = contextOf(req);
       const action = String(req.body?.action || '');
       if (action === 'sync') {
+        ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
         const found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         if (!found.data.sale_id) return fail(res, 'This invoice has not been issued yet');
-        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id });
+        const r = await invoiceSync.refreshInvoice(found.data, ctx);
         return r.synced ? ok(res, r.data, r.message) : fail(res, r.message);
       }
       const r = await repository.transition(req.params.id, action, req.body || {}, ctx);

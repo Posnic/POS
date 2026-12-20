@@ -1652,6 +1652,22 @@ test('tax line display is a per-format print choice and never changes the payabl
     dom.window.close();
 });
 
+test('invoice receipts show recorded outstanding amounts even without a partial tender', () => {
+    const { dom, engine, sale, $ } = setup();
+    const totals = before => $('<div>').html(engine.render(sale, '80', before)).find('.rd-totals').text();
+    Object.assign(sale, { partial_check: 'false', payment_status: 'Unpaid', partial_balance: 0, payment_pending: 26 });
+    assert.doesNotMatch(totals(false), /Balance due/);
+    sale.source_invoice_id = 'issued';
+    assert.match(totals(false), /Balance due.*26\.00/s);
+    assert.doesNotMatch(totals(true), /Balance due/);
+    delete sale.source_invoice_id;
+    Object.assign(sale, { invoice_sale: true, payment_status: 'Partialy Paid', partial_balance: 10, payment_pending: 16 });
+    assert.match(totals(false), /Payments \/ credits.*10\.00.*Balance due.*16\.00/s);
+    delete sale.payment_pending;
+    assert.doesNotMatch(totals(false), /Balance due/);
+    dom.window.close();
+});
+
 test('hiding payment method removes cash and card without hiding totals or balance due', () => {
     const { dom, engine, design, sale, $ } = setup();
     Object.assign(sale, { payment_mode: 'Card', partial_check: true, partial_balance: 10, payment_pending: 16 });

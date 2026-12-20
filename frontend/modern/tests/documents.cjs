@@ -478,6 +478,19 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         assert.match(drafts[0],/Balance due.*50\.00/);
         assert.match(drafts[1],/Cancelled/i);
         assert.doesNotMatch(drafts[1],/balance|due|private reason|80\.00/i);
+        const invoiceBefore=await lookup();
+        const saleBefore=await db.collection('sales').findOne({_id:invoiceBefore.sale_id});
+        const ledgerCount=await db.collection('transaction').countDocuments();
+        await db.collection('invoices').updateOne({_id:invoiceBefore._id},{$set:{status:'unpaid',paid_amount:0,balance:80}});
+        const refreshed=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/transition'),{timeout:10000});
+        await page.evaluate(()=>PosnicPro.invoices.sync());
+        assert.equal((await refreshed).status(),200);
+        await page.waitForFunction(previous=>PosnicPro.invoices._current.updated_date!==previous &&
+            PosnicPro.invoices._current.balance===50,{timeout:9000},invoiceBefore.updated_date.toISOString());
+        assert.deepEqual(await db.collection('sales').findOne({_id:invoiceBefore.sale_id}),saleBefore);
+        assert.equal(await db.collection('transaction').countDocuments(),ledgerCount);
+        await capture('refreshed');
+        console.log('PASS Classic refresh after sale settlement restored balance 50, sale and ledger unchanged');
         const files=require('./invoice-link.cjs').intercept();
         try{
             await page.evaluate(()=>{

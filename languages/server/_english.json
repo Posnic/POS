@@ -521,6 +521,9 @@
   "Check the required customer details.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Check the sale linked to this invoice.": [
+    "src/services/invoice-sync.js"
+  ],
   "Check the sales linked to this invoice before continuing.": [
     "src/repositories/invoice.repository.js"
   ],

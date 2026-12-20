@@ -855,6 +855,8 @@
 .modern-sale #invoice-line-review:focus { outline:2px solid currentColor; outline-offset:2px; }
 .modern-sale #invoice-details [role=alert]:empty { display:none; }
 
+.modern-sale .invoice-linked-sale { border-block:var(--edge); padding-block:10px 2px; overflow-wrap:anywhere; }
+.modern-sale .invoice-linked-sale p { margin:6px 0; }
 .modern-sale .invoice-previews { display:flex; flex-wrap:wrap; gap:8px; padding-block:8px; }
 .modern-sale .invoice-previews button { min-height:46px; white-space:normal; }
 .modern-sale #invoice-message { width:min(32rem,96vw); max-height:94dvh; padding:14px; }

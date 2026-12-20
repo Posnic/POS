@@ -603,7 +603,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
     }
     const browseInvoices=invoiceClient && mountDocumentBrowser(root,{
-        invoices:true,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal
+        invoices:true,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt
     });
     const browseQuotes=quotationClient && mountDocumentBrowser(root,{
         client:quotationClient,on,t,money,locale,signal:life.signal

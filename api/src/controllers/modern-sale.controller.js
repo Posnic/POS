@@ -663,6 +663,10 @@ function emailInvoice(req, res, next) {
   return savedDocuments(req, res, next, true, 'email');
 }
 
+function refreshInvoice(req, res, next) {
+  return savedDocuments(req, res, next, true, 'refresh');
+}
+
 function shareInvoice(req, res, next) {
   return savedDocuments(req, res, next, true, 'link');
 }
@@ -680,7 +684,10 @@ async function savedDocuments(req, res, next, invoices, action) {
     const body = req.body || {};
     // Only the dedicated command routes may send or publish a document.
     const shareAllowed = invoices && includeBuyer && canRecordInvoice(scope, req.user);
-    if (action) {
+    if (action === 'refresh') {
+      if (!canRecordInvoice(scope, req.user)) return res.status(403).json(unavailable());
+      if (!body.id) return res.status(400).json(unavailable());
+    } else if (action) {
       if (!includeBuyer || !(action === 'link' ? shareAllowed : documentEmail.canEmail(req.user))) {
         return res.status(403).json(unavailable());
       }
@@ -740,7 +747,13 @@ async function savedDocuments(req, res, next, invoices, action) {
         !doc.paid_amount && canRecordInvoice(scope, req.user);
       const pending = invoices && doc.status === 'draft' &&
         (doc.issue_pending || await repository.hasBooking(doc._id, ctx));
-      const printable = invoices && includeBuyer && !doc.pending_receipt && !doc.issue_pending && !pending &&
+      const sync = require('../services/invoice-sync');
+      const sale = invoices && doc.sale_id ? await sync.linkedSale(doc, ctx) : null;
+      const snapshot = sale && sync.snapshotFromSale(sale);
+      const mismatch = snapshot && (snapshot.balance !== doc.balance || snapshot.paid_amount !== doc.paid_amount ||
+        snapshot.total !== (doc.sale_total ?? doc.total) || (snapshot.sale_number && snapshot.sale_number.slice(0, 40) !== doc.sale_number) ||
+        doc.status !== (snapshot.balance <= 0 ? 'paid' : snapshot.paid_amount > 0 ? 'partial' : 'unpaid'));
+      const printable = !mismatch && invoices && includeBuyer && !doc.pending_receipt && !doc.issue_pending && !pending &&
         ((doc.status === 'draft' && !doc.sale_id && !doc.paid_amount) || doc.status === 'cancelled' ||
           (doc.sale_id && ['unpaid','partial','paid'].includes(doc.status)));
       const paper = printable && paperOf(doc);
@@ -749,6 +762,12 @@ async function savedDocuments(req, res, next, invoices, action) {
       });
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
+        ...(snapshot ? { linkedSale: {
+          number: snapshot.sale_number, paid: snapshot.paid_amount, balance: snapshot.balance, total: snapshot.total,
+          changed: !!mismatch, refresh: canRecordInvoice(scope, req.user),
+          ...(includeBuyer && canPreviewReceipt(req.user) && sale.sale_process && snapshot.sale_number
+            ? { receiptId: String(sale._id) } : {}),
+        } } : {}),
         ...(revision && shareAllowed && require('../services/invoice-link').configured() ? { canLink: true } : {}),
         ...(revision ? { paperRevision:revision, ...(body.paperRevision === revision ? { paper } : {}) } : {}),
         ...(doc.status === 'cancelled' && includeBuyer && doc.cancel_reason ? { reason: doc.cancel_reason } : {}),
@@ -777,7 +796,7 @@ async function savedDocuments(req, res, next, invoices, action) {
         ...(invoices && doc.sale_id && canRecordInvoice(scope, req.user) ? {
           ...(doc.pending_receipt ? { check: { request_id: doc.pending_receipt.request_id,
             amount: doc.pending_receipt.amount, method: doc.pending_receipt.method } } :
-            { collectible: ['unpaid', 'partial'].includes(doc.status) && doc.balance > 0 }),
+            { collectible: !mismatch && ['unpaid', 'partial'].includes(doc.status) && doc.balance > 0 }),
         } : {}),
         ...(!doc.pending_receipt && ['unpaid', 'partial', 'paid'].includes(doc.status) ? {
           paid: doc.paid_amount ?? (doc.status === 'paid' ? doc.total : 0),
@@ -792,6 +811,11 @@ async function savedDocuments(req, res, next, invoices, action) {
         const found = await repository.getInvoice(body.id, ctx);
         if (found.unavailable) return res.status(503).json(unavailable());
         if (!found.status) return missing();
+        if (action === 'refresh') {
+          const result = await require('../services/invoice-sync').refreshInvoice(found.data, ctx);
+          if (!result.synced) return res.status(409).json(unavailable());
+          return res.json({ refreshed: true });
+        }
         const detail = await invoiceDetail(found.data);
         if (Object.hasOwn(body, 'paperRevision')) {
           if (!includeBuyer) return res.status(403).json(unavailable());
@@ -1042,7 +1066,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, shareInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

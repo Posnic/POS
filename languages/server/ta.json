@@ -286,6 +286,7 @@
   "Invoice issued - booked as sale ": "விலைப்பட்டியல் வெளியிடப்பட்டது - விற்பனையாகப் பதிவானது ",
   "Invoice link ready": "விலைப்பட்டியல் இணைப்பு தயார்",
   "Invoice links are not configured on this server - PDF, Email and WhatsApp text still work": "இந்தச் சேவையகத்தில் விலைப்பட்டியல் இணைப்புகள் அமைக்கப்படவில்லை. PDF, மின்னஞ்சல் மற்றும் WhatsApp உரையைப் பயன்படுத்தலாம்.",
+  "Check the sale linked to this invoice.": "இந்த விலைப்பட்டியலுடன் இணைக்கப்பட்ட விற்பனையைச் சரிபார்க்கவும்.",
   "Invoice not found": "விலைப்பட்டியல் கிடைக்கவில்லை",
   "Invoice saved": "விலைப்பட்டியல் சேமிக்கப்பட்டது",
   "Invoice updated": "விலைப்பட்டியல் புதுப்பிக்கப்பட்டது",

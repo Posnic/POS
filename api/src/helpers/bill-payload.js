@@ -842,6 +842,7 @@ function receiptDocument(sale, branch, bill) {
   ]) {
     if (sale[key] !== undefined) doc[key] = sale[key];
   }
+  if (sale.source_invoice_id) doc.invoice_sale = true;
   doc.branch_name = bill.storeName;
   doc.printing_address = doc.printing_address || bill.storeAddress;
   doc.created_date = bill.date;

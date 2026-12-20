@@ -156,10 +156,16 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         const customer=await db.collection('customers').findOne({});
         const id=docs[1]._id;
         const sale_id=new branch_id.constructor();
-        await invoices.updateOne({_id:id},{$set:{sale_id,customer_id:customer._id}});
+        await invoices.updateOne({_id:id},{$set:{sale_id,customer_id:customer._id,
+            customer_name:customer.name,items:[{item_name:item.name,qty:2,unit_price:5,line_total:10}],
+            status:'partial',paid_amount:2,balance:8,sale_total:10,sale_number:'Sale-17',updated_date:new Date()}});
         await db.collection('sales').insertOne({_id:sale_id,branch_id,license,
             source_invoice_id:id,customer_id:customer._id,sales_total:10,
-            payment_status:'Unpaid',partial_balance:0,payment_pending:10,wallet_amount:0});
+            sale_process:'Add',sales_id:'Sale-17',items_total:10,items_subtotal:10,
+            created_date:new Date(),number_of_items:2,items:[{
+                item_id:item._id,item_name:item.name,item_quantity:2,item_price:5,item_price_total:5,total_amount:10,
+            }],
+            unpaid:'true',partial_check:'false',payment_status:'Unpaid',partial_balance:0,payment_pending:10,wallet_amount:0});
         const commands=[];
         page.on('request',req=>{
             if(req.url().endsWith('/modern/invoice-payment'))commands.push(JSON.parse(req.postData()));
@@ -169,7 +175,58 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         await search('INV-000001');
         await rows(1);
         await press(row);
-        await visible('#invoice-receive');
+        await visible('#invoice-refresh-needed');
+        const sync='#invoice-refresh-sale',receipt='#invoice-sale-receipt';
+        await visible(sync);
+        assert.equal(await page.$('#invoice-receive'),null);
+        assert.equal(await page.$('#invoice-preview-pdf'),null);
+        const saleBefore=await db.collection('sales').findOne({_id:sale_id});
+        const transactions=await db.collection('transaction').countDocuments();
+        await page.$eval(sync,el=>el.scrollIntoView({block:'center'}));
+        await capture('refresh-needed');
+        if(touch)await themes('refresh',[sync,'#invoice-refresh-needed',receipt]);
+        if(limited)assert.equal(await page.$(receipt),null);
+        else{
+            await visible(receipt);
+            if(touch)await press(receipt);
+            else{await page.focus(receipt);await key('Enter');}
+            await visible('#saved-receipt iframe');
+            const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+            await frame.waitForSelector('[data-receipt-design]',{timeout:6000});
+            const paper=await frame.evaluate(()=>document.body.innerText);
+            assert.ok(paper.includes('Sale-17') && paper.includes('10.00') && paper.includes(item.name) &&
+                paper.includes('5.00') && /Balance due\s*[^0-9]*10\.00/.test(paper),paper);
+            await capture('linked-receipt');
+            await key('Escape');
+            await page.waitForFunction(()=>document.activeElement?.id==='invoice-sale-receipt',{timeout:6000});
+        }
+        const service=require('../../../api/src/services/invoice-sync');
+        const refresh=service.refreshInvoice;
+        let refreshCalls=0;
+        try{
+            service.refreshInvoice=async(...args)=>{
+                refreshCalls++;
+                const result=await refresh(...args);
+                assert.equal(result.synced,true);
+                return limited?{synced:false}:result;
+            };
+            if(touch)await press(sync);
+            else await page.$eval(sync,el=>{el.click();el.click();});
+            if(limited){
+                await visible('#invoice-retry');
+                await capture('refresh-interrupted');
+                await press('#invoice-retry');
+            }
+            await visible('#invoice-receive');
+        }finally{service.refreshInvoice=refresh;}
+        assert.equal(refreshCalls,1);
+        assert.equal(await page.$('#invoice-refresh-needed'),null);
+        assert.equal((await invoices.findOne({_id:id})).balance,10);
+        assert.deepEqual(await db.collection('sales').findOne({_id:sale_id}),saleBefore);
+        assert.equal(await db.collection('transaction').countDocuments(),transactions);
+        assert.equal(commands.length,0);
+        await capture('refreshed');
+        console.log('PASS invoice balance 8 to 10, single refresh, unchanged sale, no receipt or ledger write, restricted',limited);
         await press('#invoice-receive');
         const enter=async text=>{
             await page.focus('#invoice-received');
@@ -204,6 +261,8 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         await press('#invoice-review');
         await key('Escape');
         assert.equal(commands.length,0);
+        await visible(row);
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),String(id));
         await press(row);
         await visible('#invoice-receive');
         await press('#invoice-receive');

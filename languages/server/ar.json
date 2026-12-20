@@ -288,6 +288,7 @@
   "Invoice issued - booked as sale ": "تم إصدار الفاتورة - سُجّلت كعملية بيع ",
   "Invoice link ready": "رابط الفاتورة جاهز",
   "Invoice links are not configured on this server - PDF, Email and WhatsApp text still work": "روابط الفواتير غير مهيأة على هذا الخادم. لا يزال بإمكانك استخدام PDF والبريد الإلكتروني ورسائل واتساب النصية.",
+  "Check the sale linked to this invoice.": "تحقّق من عملية البيع المرتبطة بهذه الفاتورة.",
   "Invoice not found": "لم يتم العثور على الفاتورة",
   "Invoice saved": "تم حفظ الفاتورة",
   "Invoice updated": "تم تحديث الفاتورة",

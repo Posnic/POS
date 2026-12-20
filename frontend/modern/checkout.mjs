@@ -229,6 +229,11 @@ export function checkout(client, session) {
             invoiceClient: {
                 ...(session.canDraftInvoice ? cartDocument(true) : {}),
                 buyers:session.invoiceBuyers === true,
+                async refreshSale(id){
+                    const result=await request('post','sales/modern/invoice-refresh',attachShift({id}));
+                    verifyScope();
+                    if(result?.refreshed!==true)throw Error();
+                },
                 async createLink(id,paperRevision,pdf_base64){
                     const result=await request('post','sales/modern/invoice-link',
                         attachShift({id,paperRevision,pdf_base64}));

@@ -346,7 +346,12 @@
                     var paymentRows = PosnicSalePayments.receiptRows(data);
                     if (b.showPaymentMethod !== false && paymentRows.length) paymentRows.forEach(function (row) { content += pair(row.method, money(row.amount)); });
                     else if (b.showPaymentMethod !== false && data.payment_mode) content += pair('Payment', esc(data.payment_mode));
-                    if (data.partial_check === true || data.partial_check === 'true') content += pair('Payments / credits', money(data.partial_balance)) + pair('Balance due', money(data.payment_pending));
+                    // Issuing an invoice sets partial_check to false even while money is owed.
+                    var invoiceDue = (data.invoice_sale === true || data.source_invoice_id) &&
+                        /^(unpaid|partial(?:l?y)? paid)$/i.test(data.payment_status) &&
+                        Number.isFinite(data.payment_pending) && data.payment_pending > 0 &&
+                        Number.isFinite(data.partial_balance) && data.partial_balance >= 0;
+                    if (invoiceDue || data.partial_check === true || data.partial_check === 'true') content += pair('Payments / credits', money(data.partial_balance)) + pair('Balance due', money(data.payment_pending));
                 }
                 if (!beforePayment && data.receipt_returns) {
                     var returns = data.receipt_returns;
