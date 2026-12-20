@@ -11,7 +11,7 @@ async function review(db, scope, selection, replacement) {
   if (!selection?.id || !selection.revision || !Array.isArray(selection.lines) ||
       !scope.userId || scope.registerUnavailable) return stale;
   const { id, revision, lines } = selection;
-  const result = await returns.review(db, scope, { id, revision, lines, cash: selection.cash }, false);
+  const result = await returns.review(db, scope, { id, revision, lines, forExchange: true, cash: selection.cash }, false);
   if (result.status !== 200) return result;
   const original = result.body;
   // The cashier must explicitly request the saved manual channel. A Card
@@ -19,9 +19,10 @@ async function review(db, scope, selection, replacement) {
   const allocated = !!original.allocation;
   const method = original.wallet ? 'Wallet' : allocated ? 'Cash, Card' : original.manualCard ? 'Card' : 'Cash';
   if (!original.confirm || !original.canExchange ||
+      (original.exchangeBuyer?.id || '') !== (replacement.customer_id || '') ||
       (original.wallet ? !original.walletBuyer || replacement.customer_id !== original.walletBuyer ||
         typeof selection.useWallet !== 'boolean' || selection.replacementCash !== undefined :
-        !!replacement.customer_id || selection.useWallet !== undefined) ||
+        selection.useWallet !== undefined) ||
       original.limits || original.unavailable || (selection.method ?? 'Cash') !== method ||
       (!allocated && (selection.cash !== undefined || selection.replacementCash !== undefined))) return stale;
   const policy = money.policy(scope.branchSettings);
@@ -52,10 +53,12 @@ async function review(db, scope, selection, replacement) {
   return {
     status: 200,
     returnConfirmation: original.confirm,
+    customerSnapshot: result.customerSnapshot,
     body: {
       id: original.id,
       number: original.number,
       selected: original.selected,
+      ...(original.exchangeBuyer ? { exchangeBuyer: original.exchangeBuyer } : {}),
       ...(original.wallet ? { walletAvailable: original.walletAvailable } : {}),
       ...(split ? { split } : {}),
       ...(original.manualCard || split?.payment.Card > 0 ? { manualCard: true } : {}),
@@ -67,7 +70,7 @@ async function review(db, scope, selection, replacement) {
       currencyDigits: policy.currencyDigits,
       revision: fingerprint({
         branch: String(scope.branchId), shop: String(scope.licenseId),
-        receipt: original.confirm, policy, replacement, ...(split ? { split } : {}),
+        receipt: original.confirm, policy, replacement, buyer: result.customerSnapshot, ...(split ? { split } : {}),
       }),
     },
   };

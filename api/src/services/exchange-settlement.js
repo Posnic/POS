@@ -78,6 +78,8 @@ async function open(db, scope, input) {
     if (review.revision !== input.exchangeRevision || !reviewed.returnConfirmation ||
         !scope.register || !scope.deviceId || review.price <= 0)
       return refuse('Review the return, replacement and current register again.');
+    if (review.exchangeBuyer && (!scope.customerAccess || !reviewed.customerSnapshot ||
+        review.exchangeBuyer.id !== payload.customer_id)) return refuse('Check the original customer.');
     const card = review.manualCard === true;
     const { split } = review;
     const wallet = !!split?.wallet;
@@ -92,7 +94,7 @@ async function open(db, scope, input) {
         input.cardPaymentConfirmed !== (paymentCard ? true : undefined))
       return refuse('Verify the original refund and the replacement payment separately.', 422);
     const original = await returns.review(db, scope, {
-      id: review.id, lines: input.exchangeReturn.lines, revision: input.exchangeReturn.revision,
+      id: review.id, forExchange: true, lines: input.exchangeReturn.lines, revision: input.exchangeReturn.revision,
       cash: input.exchangeReturn.cash, confirm: reviewed.returnConfirmation, cardRefundConfirmed: input.cardRefundConfirmed,
     }, true);
     if (!original.command || original.command.refund_preview !== review.credit ||
@@ -120,8 +122,9 @@ async function open(db, scope, input) {
             document.payment_status !== 'Paid' || document.cashregister_id !== scope.register.id ||
             fingerprint(document.multi_payment || {}) !== fingerprint(payment) || document.payment_mode !== method ||
             (document.manual_card_amount ?? 0) !== (payment.Card ?? 0) ||
-            (wallet && (String(document.customer_id) !== payload.customer_id ||
-              (document.wallet_amount ?? 0) !== (payment.Wallet ?? 0))))
+            (review.exchangeBuyer && (String(document.customer_id) !== review.exchangeBuyer.id ||
+              document.customer_name !== review.exchangeBuyer.name.trim())) ||
+            (wallet && (document.wallet_amount ?? 0) !== (payment.Wallet ?? 0)))
           throw new Error('Replacement pricing changed.');
         reserving = true;
       },
@@ -149,7 +152,7 @@ async function open(db, scope, input) {
       },
     };
     const answer = await service.processSale({
-      ...payload, register_id: scope.register.id, payment_mode: method,
+      ...payload, ...reviewed.customerSnapshot, register_id: scope.register.id, payment_mode: method,
       ...(paymentCard ? { modern_split: true } : {}),
       ...(walletTransfer ? { wallet_check: true, partial_check: true, partial_balance: review.price } : {}),
       multi_payment: payment, sales_total: review.price,

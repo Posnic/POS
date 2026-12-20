@@ -7,6 +7,8 @@ const Money = require('../utils/currency');
 // one-sided reference is never enough to identify another customer's bill.
 function verified(original, replacement) {
   const source = replacement.exchange_origin;
+  if (replacement.hasBuyer || (replacement.customer_id &&
+      String(replacement.customer_id) !== String(original.customer_id))) return false;
   if (!source || source.completed !== true || source.sale_id !== String(original._id) ||
       source.number !== original.sales_id || !source.return_id || !source.return_object_id ||
       !original.sales_id || !replacement.sales_id || String(original._id) === String(replacement._id) ||
@@ -56,7 +58,8 @@ async function related(sales, filter, current) {
   if (!refs.length) return;
   const ids = refs.map(([, id]) => id).filter(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id));
   const projection = { sales_id: 1, sales_total: 1, exchange_origin: 1,
-    payment_mode: 1, ...(current.customer_id ? { customer_id: 1 } : {}), wallet_amount: 1, manual_card_amount: 1, multi_payment: 1 };
+    payment_mode: 1, ...(current.customer_id ? { customer_id: 1 } :
+      { hasBuyer: { $toBool: '$customer_id' } }), wallet_amount: 1, manual_card_amount: 1, multi_payment: 1 };
   for (const key of ['exchange', 'refund_allocation', 'manual_refund_method', 'returnObjId', 'returnId', 'itemsTotalAmount', 'review_required'])
     projection['items_return.returnArray.' + key] = 1;
   const records = ids.length ? await sales.find({ ...filter, _id: { $in: ids.map(id => new ObjectId(id)) } },

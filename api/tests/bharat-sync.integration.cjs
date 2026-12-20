@@ -558,9 +558,10 @@ test(
       // Linked exchange facts arrive independently. No local exchange
       // execution state is needed to find the other receipt on a second till.
       const originalId = new ApiId(), replacementId = new ApiId(), returnObject = new ApiId();
+      const customerFields = { customer_id: new ApiId(), customer_name: 'Exchange test buyer' };
       const commonExchange = { ...scopeFields, payment_status: 'Paid', date: new Date(), updated_date: new Date() };
       await source.collection('sales').insertOne({
-        ...commonExchange, _id: originalId, sales_id: 'X-ORIGINAL', sales_total: 20, sale_process: 'FullReturn',
+        ...commonExchange, ...customerFields, _id: originalId, sales_id: 'X-ORIGINAL', sales_total: 20, sale_process: 'FullReturn',
         items: [], items_return_total: 20, items_return: [{ returnArray: {
           returnId: 'RET-X', returnObjId: returnObject, itemsTotalAmount: 20,
           exchange: { replacement_id: String(replacementId), completed: true, price: 30, difference: 10, direction: 'collect' },
@@ -569,9 +570,9 @@ test(
       await source.collection('sale_exchange_commands').insertOne({ ...scopeFields, state: 'started' });
       await pushCollection(a, sa, cfg('a'), 'sales');
       await source.collection('sales').insertOne({
-        ...commonExchange, updated_date: new Date(), _id: replacementId, sales_id: 'X-REPLACEMENT',
+        ...commonExchange, ...customerFields, updated_date: new Date(), _id: replacementId, sales_id: 'X-REPLACEMENT',
         sale_process: 'Add', sales_total: 30, items: [unit],
-        exchange_origin: { sale_id: String(originalId), return_id: 'RET-X', return_object_id: String(returnObject),
+        exchange_origin: { sale_id: String(originalId), number: 'X-ORIGINAL', return_id: 'RET-X', return_object_id: String(returnObject),
           direction: 'collect', difference: 10, credit: 20, price: 30, completed: true },
       });
       await pushCollection(a, sa, cfg('a'), 'sales');
@@ -588,10 +589,15 @@ test(
         assert.equal(linked.exchange_origin.sale_id, String(originalId));
         assert.equal(linked.exchange_origin.return_object_id, String(block.returnObjId));
         assert.equal(linked.exchange_origin.completed, true);
+        assert.equal(String(linked.customer_id), String(customerFields.customer_id));
+        assert.equal(linked.customer_name, customerFields.customer_name);
+        assert.equal(require('../src/services/exchange-receipts').verified(originals[0], linked), true);
+        const mismatch = { ...linked, customer_id: new ObjectId() };
+        assert.equal(require('../src/services/exchange-receipts').verified(originals[0], mismatch), false);
         assert.equal(await database.collection('sale_exchange_commands').countDocuments(), 0);
       }
       assert.equal(await foreign.collection('sales').countDocuments({ sales_id: /^X-/ }), 0);
-      console.log('PASS exchange links on cloud and reconnected till after replay, foreign branch excluded');
+      console.log('PASS exchange customer and links on cloud and reconnected till after replay, foreign branch excluded');
 
       // The wallet ledger stays local even when both halves of the exchange
       // are readable at the other till after an interrupted pull.

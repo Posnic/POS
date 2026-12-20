@@ -215,10 +215,12 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
     if (exchange && (documentType || req.body.fromQuotation !== undefined || !scope.userId ||
         !sales.checkPermission('sales', 'read', req.user)))
       return res.status(403).json({ message: 'Exchange review unavailable.' });
-    if (exchange && req.body.exchangeReturn?.method === 'Wallet') {
-      scope.walletAccess = sales.checkPermission('customer', 'read', req.user);
-      if (!scope.walletAccess || !validId(req.body.customer_id))
-        return res.status(403).json({ message: 'Customer wallet unavailable.' });
+    if (exchange) {
+      scope.customerAccess = sales.checkPermission('customer', 'read', req.user);
+      scope.walletAccess = scope.customerAccess;
+      if ((req.body.customer_id || req.body.exchangeReturn?.method === 'Wallet') &&
+          (!scope.customerAccess || !validId(req.body.customer_id)))
+        return res.status(403).json({ message: 'Original customer unavailable.' });
     }
     let coordinator;
     if (settleExchange) {
@@ -229,8 +231,8 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
         return res.status(coordinator.response.status).json(coordinator.response.body);
       if (settleExchange === 'status')
         return res.status(409).json({ message: 'Check the original till before continuing.' });
-      // The return review checks the original wallet owner before any write.
-      if ((!scope.walletAccess && req.body.customer_id !== '') || req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
+      // The return review checks the original customer before any write.
+      if (req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
           req.body.charges !== undefined || req.body.coupon_code !== undefined || req.body.tip_amount !== undefined)
         return res.status(422).json({ message: 'Check the original customer and remove extra charges.' });
     }
@@ -354,7 +356,7 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
       { projection: canRead ? { ...documentFields, 'loyalty.points': 1, balance: 1, partial_balance: 1 } : { _id: 1 } }
     );
     if (customer_id && !buyer)
-      return res.status(422).json({ message: 'Choose a customer from this branch.' });
+      return rejectPreview(422, { message: 'Choose a customer from this branch.' });
     const rules = canRead && await new LoyaltyService().getConfig(branch);
     const balance = Math.max(0, Math.floor(Number(buyer?.loyalty?.points) || 0));
     if (requested !== undefined && (!rules?.enabled || !Number.isSafeInteger(requested) || requested < 1))
@@ -1247,7 +1249,8 @@ async function refund(req, res, next, record) {
       return res.status(403).json({ message: 'Return unavailable.' });
     if (record && (req.body?.exchangeReview !== undefined || req.body?.exchangeReturn !== undefined))
       return res.status(409).json({ message: 'An exchange review cannot be submitted as a refund.' });
-    scope.walletAccess = sales.checkPermission('customer', 'read', req.user);
+    scope.customerAccess = sales.checkPermission('customer', 'read', req.user);
+    scope.walletAccess = scope.customerAccess;
     const result = await require('../services/modern-return').review(
       await BaseModel.getDb(), scope, req.body, record
     );

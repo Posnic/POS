@@ -455,7 +455,9 @@ test('wallet exchanges require issuer access, same customer, live funds and an e
   });
   scope.userId = new ObjectId();
   scope.deviceId = 'test-wallet';
-  const db = { collection: () => ({ findOne }) };
+  const db = { collection: name => name === 'sales' ? { findOne } : {
+    findOne: async () => name === 'customers' ? { _id: customer, name: 'Wallet customer' } : null,
+  } };
   const issuer = jest.spyOn(require('../../../src/services/wallet-return'), 'inspect');
   let amount = 1200;
   issuer.mockImplementation(async () => ({ identity: { customer_id: customer }, amount, version: String(amount) }));
@@ -464,8 +466,8 @@ test('wallet exchanges require issuer access, same customer, live funds and an e
     expect(unavailable.walletRestricted).toBe(true);
     expect(unavailable.walletBuyer).toBeUndefined();
     expect(issuer).not.toHaveBeenCalled();
-    scope.walletAccess = true;
-    const { body } = await call();
+    scope.walletAccess = scope.customerAccess = true;
+    const { body } = await review(db, scope, { id: unavailable.id }, false);
     const input = { id: body.id, revision: body.revision, method: 'Wallet', cash: 8, useWallet: true,
       lines: [{ key: body.lines[0].key, quantity: 1 }] };
     const preview = (patch, buyer = String(customer)) => require('../../../src/services/exchange-review').review(
@@ -496,4 +498,57 @@ test('wallet exchanges require issuer access, same customer, live funds and an e
   } finally {
     issuer.mockRestore();
   }
+});
+
+test.each(['Cash', 'Card'])('%s replacement must retain its scoped customer and recheck linked rewards', async method => {
+  const id = new ObjectId();
+  const buyer = { _id: id, name: 'Original customer', phone: 'private-phone', address: 'private-address' };
+  const { scope, sale, findOne } = fixture({
+    customer_id: id, payment_mode: method, multi_payment: { [method]: 72 },
+    ...(method === 'Card' ? { manual_card_amount: 72 } : {}),
+  });
+  scope.userId = new ObjectId();
+  scope.manualMethods = ['Card'];
+  const customer = jest.fn(async filter => {
+    expect(filter).toEqual({ _id: id, license: scope.licenseId, branch_id: scope.branchId, is_deleted: { $ne: true } });
+    return buyer;
+  });
+  const records = {};
+  const db = { collection: name => name === 'sales' ? { findOne } :
+    { findOne: name === 'customers' ? customer : async () => records[name] } };
+  const lookup = () => review(db, scope, { id: String(sale._id) }, false);
+  const denied = (await lookup()).body;
+  expect(denied.canExchange).toBeUndefined();
+  expect(denied.exchangeIssue).toBeUndefined();
+  expect(customer).not.toHaveBeenCalled();
+  const input = { id: denied.id, revision: denied.revision, method, lines: [{ key: denied.lines[0].key, quantity: 1 }] };
+  const preview = customer_id => require('../../../src/services/exchange-review').review(
+    db, scope, input, { customer_id, header: { salesTotalForDoc: 45 } }
+  );
+  expect((await preview(String(id))).status).toBe(409);
+  scope.customerAccess = true;
+  const visible = (await lookup()).body;
+  expect(visible.canExchange).toBe(true);
+  expect(visible.exchangeBuyer).toBeUndefined();
+  expect((await review(db, scope, input, false)).body.exchangeBuyer).toBeUndefined();
+  for (const other of ['', String(new ObjectId())]) expect((await preview(other)).status).toBe(409);
+  const priced = await preview(String(id));
+  expect(priced.body.exchangeBuyer).toEqual({ id: String(id), name: buyer.name });
+  expect(JSON.stringify(priced.body)).not.toContain('private-');
+  expect(priced.customerSnapshot.customer_phone).toBe(buyer.phone);
+  const record = () => review(db, scope, { ...input, forExchange: true, confirm: priced.returnConfirmation,
+    ...(method === 'Card' ? { cardRefundConfirmed: true } : {}) }, true);
+  expect((await record()).command).toBeDefined();
+  buyer.phone = 'updated-phone';
+  expect((await record()).status).toBe(409);
+  expect((await preview(String(id))).body.revision).not.toBe(priced.body.revision);
+  for (const name of ['loyalty_ledger', 'cashback_issues', 'loyalty_config', 'cashback_settings']) {
+    records[name] = { enabled: true };
+    expect((await lookup()).body.exchangeIssue).toBe('rewards');
+    expect((await preview(String(id))).status).toBe(409);
+    delete records[name];
+  }
+  customer.mockResolvedValue(null);
+  expect((await lookup()).body.exchangeIssue).toBe('account');
+  expect((await preview(String(id))).status).toBe(409);
 });

@@ -125,6 +125,9 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         show('select',t('lang_modern_choose_return','Enter the quantity to return for each item.'),
             t('lang_modern_review_return','Review refund'));
         history(review);
+        if(review.exchangeIssue)add(area,'p',review.exchangeIssue==='rewards'?
+            t('lang_exchange_rewards_review','Check rewards in Sales history before exchanging items.'):
+            t('lang_exchange_account_review','Check the original customer account before exchanging items.'));
         for(const line of review.lines) {
             const row=add(area,'div','');
             row.className='refund-line';
@@ -248,7 +251,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     async function confirm(lines,cash,swapping=false) {
         lock(true);
         try {
-            const input={id:saved._id,revision:review.revision,lines,cash};
+            const input={id:saved._id,revision:review.revision,lines,cash,...(swapping?{forExchange:true}:{})};
             const result=await client.review(input);
             if(result.limits){allocate(result,lines,swapping);return;}
             if(swapping){

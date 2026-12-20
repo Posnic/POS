@@ -2947,6 +2947,8 @@
   "lang_exchange_wallet_more": "Wallet balance increases",
   "lang_exchange_wallet_even": "No wallet balance change",
   "lang_exchange_wallet_use": "Use up to {amount} from the original wallet after the refund. Pay any remainder in cash.",
+  "lang_exchange_rewards_review": "Check rewards in Sales history before exchanging items.",
+  "lang_exchange_account_review": "Check the original customer account before exchanging items.",
   "lang_exchange_add_weight": "Add to exchange",
   "lang_exchange_weight": "Edit weight",
   "lang_exchange_stock": "No more available",

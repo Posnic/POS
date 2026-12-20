@@ -6008,6 +6008,8 @@
   "lang_exchange_wallet_more": "زيادة رصيد المحفظة",
   "lang_exchange_wallet_even": "لا تغيير في رصيد المحفظة",
   "lang_exchange_wallet_use": "استخدم ما يصل إلى {amount} من المحفظة الأصلية بعد الاسترداد. ادفع أي مبلغ متبقٍ نقدًا.",
+  "lang_exchange_rewards_review": "تحقق من المكافآت في سجل المبيعات قبل استبدال الأصناف.",
+  "lang_exchange_account_review": "تحقق من حساب العميل الأصلي قبل استبدال الأصناف.",
   "lang_exchange_add_weight": "إضافة إلى الاستبدال",
   "lang_exchange_weight": "تعديل الوزن",
   "lang_exchange_stock": "لا تتوفر كمية إضافية",

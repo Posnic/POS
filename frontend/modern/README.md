@@ -1679,7 +1679,7 @@ New Sale and exchanges share the selling unit picker and weight dialog.
 The exchange tracks one line per product and unit, using the combined base
 stock for all units of a product. Select a weight to correct it or remove
 the line. Re-selecting a measured item edits the current weight. Pricing
-uses the selected receipt and walk-in terms except for wallet exchanges.
+uses the selected receipt and its original customer when present.
 The existing sale unit snapshot and stock log carry the conversion through
 the same branch sync lanes. No new stored fields or device preferences.
 
@@ -1690,6 +1690,28 @@ to 0.5 kg before confirming. Check ₹402.50 less ₹36 credit and the three
 recorded unit conversions. For the simulated desktop scale add
 POSNIC_TEST_EXCHANGE_SCALE=1 with --electron --compact and manager card
 approval. Let 0.305 kg expire, request a new reading and edit to 0.5 kg.
+
+A registered buyer stays on the replacement. Check the name on the
+exchange before confirming. A walk-in remains a walk-in. The API requires
+customer read access for a registered buyer and checks the live record
+in the original shop and branch. The server supplies the new receipt's
+customer fields. Contact details stay out of the exchange request and
+pending command. A change after pricing invalidates confirmation. A
+missing or inaccessible customer cannot become a walk-in by retrying.
+
+A customer receipt with active loyalty, referral or cashback rules, a
+linked points or cashback entry, or a coupon needs separate review. Do
+not run a whole-bill points reversal on selected lines or issue another
+reward on the replacement. The ordinary return path retains its existing
+eligibility. Partial reward adjustments and cross-installation reward
+authority remain open. Switching layouts does not change the recorded
+buyer. Keep compatible API and clients together. Existing branch sales
+carry the customer ID and receipt snapshot. No contact or points command
+is sent to another installation.
+
+Run authenticated.cjs with POSNIC_TEST_EXCHANGE_CUSTOMER=1 and
+--hold-shift-change or --electron --hold-shift-split-card to exercise
+the account and rewards checks before the exchange.
 
 On an explicitly enabled manual Card method, a paid card-only sale with
 a matching manual_card_amount can be exchanged on the same tender. Record
@@ -1749,7 +1771,7 @@ POSNIC_TEST_WALLET_PAYMENT=cash for a cash replacement or less to spend
 less than the credit. Use POSNIC_TEST_RETURN=manager and
 POSNIC_TEST_EXCHANGE_LOST=1 to test a denied PIN and restart after commit.
 
-Provider-controlled card payments, credit, other customer, charge
+Provider-controlled card payments, credit, reward-linked, charge
 and coupon exchanges require separate settlement decisions. An interrupted confirmation is
 checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check

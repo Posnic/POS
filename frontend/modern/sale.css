@@ -1138,6 +1138,7 @@
 .modern-sale #exchange :is(h2,h3,p) { margin: 0; }
 .modern-sale #exchange h2 { font-size: 1.25rem; }
 .modern-sale #exchange h3 { margin-block: 16px 6px; font-size: 1rem; }
+.modern-sale #exchange .exchange-buyer { display: block; margin-block-start: 4px; font-weight: 600; }
 .modern-sale #exchange .origin { margin-block: 6px 18px; }
 .modern-sale #exchange label { display: grid; gap: 5px; }
 .modern-sale #exchange input { min-width: 0; width: 100%; }

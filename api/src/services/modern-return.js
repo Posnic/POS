@@ -208,8 +208,12 @@ async function review(db, scope, input, record) {
   }));
   const body = { ...receipt, lines, revision: version, ...(manualCard ? { manualCard: true } : {}) };
   if (wallet) body.wallet = true;
-  if (scope.register && (wallet || split?.method === 'Card' || manualCard || tender.Cash > 0))
-    body.canExchange = true;
+  let customer;
+  if ((!record || input.forExchange === true) && scope.register && (wallet || split?.method === 'Card' || manualCard || tender.Cash > 0)) {
+    customer = await require('./exchange-customer').resolve(db, scope, sale);
+    if (!customer.issue) body.canExchange = true;
+    else if (scope.customerAccess) body.exchangeIssue = customer.issue;
+  }
   if (!input.lines) return record ? stale : { status: 200, body };
   if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > lines.length)
     return stale;
@@ -241,13 +245,16 @@ async function review(db, scope, input, record) {
       return { status: 200, body: { ...body, amount: quote.amount, limits: { min, max } } };
     allocation = allocate(split, quote.amount, input.cash ?? (min === max ? min : undefined));
     if (!allocation) return stale;
-    if (wallet && scope.register) {
+    if (wallet && body.canExchange) {
       body.walletBuyer = String(wallet.identity.customer_id);
       body.walletAvailable = Money.fromMinor(wallet.amount + Money.toMinor(allocation.Wallet, policy), policy);
     }
     body.allocation = allocation;
     body.manualCard = allocation.Card > 0;
   }
+  if (record && input.forExchange === true && !body.canExchange) return stale;
+  if (input.forExchange === true && customer?.id)
+    body.exchangeBuyer = { id: customer.id, name: customer.snapshot.customer_name };
   const confirm = fingerprint({
     version,
     lines: input.lines,
@@ -257,11 +264,13 @@ async function review(db, scope, input, record) {
     method,
     allocation,
     wallet: wallet?.version,
+    buyer: input.forExchange === true ? customer?.snapshot : undefined,
     register: scope.register?.id,
   });
   if (!record)
     return {
       status: 200,
+      ...(input.forExchange === true && customer?.id ? { customerSnapshot: customer.snapshot } : {}),
       body: {
         ...body,
         confirm,

@@ -109,6 +109,7 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
     assert.equal(original.items_return[0].returnArray.exchange.completed,true);
     assert.equal(replacement.exchange_origin.completed,true);
     assert.equal(String(replacement.customer_id),String(buyer._id));
+    assert.equal(replacement.customer_name,buyer.name);
     assert.deepEqual(replacement.multi_payment,{...(cash?{Cash:cash}:{}),...(debit?{Wallet:debit}:{})});
     assert.equal(customers.find(row=>String(row._id)===String(buyer._id)).balance,balance-debit);
     assert.deepEqual(ledger.filter(row=>String(row.sale_id)===String(original._id)&&row.type==='in').map(row=>row.amount),[sale.wallet_amount]);

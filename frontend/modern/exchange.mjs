@@ -110,7 +110,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         const value=await measure(item,before,{
             stock,addLabel:t('lang_exchange_add_weight','Add to exchange'),
             async quote(product,count){
-                const quote=await client.previewExchange(original.wallet?{...selection,useWallet:false}:selection,{customer_id:original.walletBuyer||'',extra_discount:0,
+                const quote=await client.previewExchange(original.wallet?{...selection,useWallet:false}:selection,{customer_id:original.exchangeBuyer?.id||'',extra_discount:0,
                     extra_discount_type:'price',items:[entry({item:product,count,lineId:'weight_preview'})]});
                 return quote.items[0].total;
             }
@@ -205,6 +205,12 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             else find(0);
         }
     });
+    function showBuyer(info){
+        if(info.exchangeBuyer){
+            const who=add(get('.origin'),'bdi',info.exchangeBuyer.name);
+            who.className='exchange-buyer';
+        }
+    }
     function reveal(){
         get('.exchange-scroll').scrollTop=0;
     }
@@ -269,7 +275,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             discount.focus();
             return;
         }
-        const draft={customer_id:original.walletBuyer||'',extra_discount:amount,extra_discount_type:'price',
+        const draft={customer_id:original.exchangeBuyer?.id||'',extra_discount:amount,extra_discount_type:'price',
             items:[...lines.values()].map(entry)};
         lock(true);
         alert.textContent='';
@@ -277,6 +283,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             const request={...selection,replacementCash,...(original.wallet?{useWallet:useWallet.checked}:{})};
             const priced=await client.previewExchange(request,draft);
             const info=priced.exchangeReview;
+            if(!info.needsPayment&&(info.exchangeBuyer?.id!==original.exchangeBuyer?.id||
+                info.exchangeBuyer?.name!==original.exchangeBuyer?.name))throw Error();
             if(info.credit!==original.amount||!(info.price>0))throw Error();
             if(info.needsPayment&&original.allocation){
                 price=priced;
@@ -343,6 +351,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             state='done';
             heading.textContent=t('lang_exchange_done','Exchange recorded');
             get('.origin').textContent=reference(original.number)+' → '+reference(result.sale_number);
+            showBuyer(original);
             if(split()){
                 get('.exchange-terminal')?.remove();
                 if(check)alert.textContent=caution();
@@ -449,6 +458,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         search.value=discount.value=status.textContent='';
         list.replaceChildren();
         get('.origin').textContent=reference(info.number)+' · '+(info.allocation?'':card()?t('lang_card','Card')+' · ':'')+credit+' '+money(info.amount);
+        showBuyer(info);
         dialog.showModal();
         edit();
     }};

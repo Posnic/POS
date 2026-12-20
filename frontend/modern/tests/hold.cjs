@@ -366,6 +366,17 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await page.waitForSelector('#open-cart',{visible:true});
         await page.tap('#open-cart');
     }
+    if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER){
+        const pick=async selector=>{
+            await page.waitForSelector(selector,{visible:true,timeout:6000});
+            if(touch)await page.tap(selector);
+            else{await page.focus(selector);await key('Enter');}
+        };
+        await pick('#choose-customer');
+        await page.type('#customer-picker input','Test');
+        await pick('#customer-picker [aria-label="Test customer"]');
+        await page.waitForSelector('#review:enabled');
+    }
     if(down || change){
         for(let i=2;i<=3;i++){
             if(touch)await page.tap('[aria-label="Increase Croissant"]');
@@ -529,6 +540,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
         await capture('paid');
+        if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER)
+            return require('./exchange-customer.cjs')({page,db,key,capture,verifyFloat,fixture,touch,sale:result.docs[0],errors,cardOnly});
         if(['--hold-shift-split','--hold-shift-split-touch'].includes(mode)){
             if(process.env.POSNIC_TEST_SPLIT_EXCHANGE)
                 return require('./card-exchange.cjs')({page,db,key,capture,verifyFloat,fixture,touch,sale:result.docs[0],errors});
