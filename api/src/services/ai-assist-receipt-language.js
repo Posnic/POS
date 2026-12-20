@@ -263,4 +263,5 @@ function operation(question) {
   return patterns.find(([kind, pattern]) => pattern.test(kind === 'view' ? lookup : text))?.[0];
 }
 
-module.exports = { operation, hasTarget, printedLookup, printedReturn };
+const { conversational } = require('./ai-assist-request-prefix');
+module.exports = { operation:conversational(operation), hasTarget, printedLookup, printedReturn:conversational(printedReturn) };

@@ -9524,6 +9524,44 @@ test('whole basket language previews complete sales slips without committing ret
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('conversational envelopes retain full constraints across receipts and reports',async()=>{
+  const language=require('../../src/services/ai-assist-report-language');
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  const tasks=[
+    [operation,'Please prepare a complete refund for all products on the latest sales receipt','refund'],
+    [operation,'Show the details of the latest sales receipt','view'],
+    [operation,'Öffne den letzten Kassenbon um den Fehler zu korrigieren','editor'],
+    [language.combinedSales,'Total sales today, all payment methods combined',true],
+    [language.inventoryIntent,'Which items in stock had zero sales today','no_sale_items'],
+    [language.unitsLeader,'Which item had the highest number of units sold yesterday',true],
+  ];
+  for(const [fn,question,expected] of tasks){
+    for(const intro of ['Hello, a quick question: ','Good afternoon! Just wondering, ','Hi! Out of curiosity, ','Hey there, ']){
+      const request=intro+question+', thanks!';
+      assert.equal(fn(request),expected,request);
+      for(const extra of [' except coffee',' at the other outlet',' only for Mira',' on credit',' before 9 am'])
+        assert.notEqual(fn(intro+question+extra+', thanks!'),expected,question+extra);
+    }
+  }
+  for(const head of ['Never','Do not','If approved','Yesterday','For Station Road','Only if paid'])
+    assert.notEqual(operation(head+', prepare a full refund for all items on the last sale'),'refund');
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  for(const question of [
+    'Bonjour ! Un instant, s’il vous plaît, prépare un remboursement complet pour tous les articles du dernier reçu, merci.',
+    'Hallo! Kurze Frage: Bitte erstelle eine vollständige Rückerstattung für alle Artikel auf dem letzten Kassenbon, danke.',
+    'Hola, una pregunta: por favor, prepara la devolución completa de todos los productos del último recibo, gracias.',
+    'नमस्ते, एक मिनट, कृपया आखिरी बिल का पूरा रिफंड तैयार करो, सभी आइटम्स के लिए, धन्यवाद।',
+    'Good afternoon, just a quick one: please process a full refund for everything listed on the last receipt, thanks.',
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'sale_return',question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('whole basket language handles polite introductions and explicit full returns',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
