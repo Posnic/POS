@@ -2173,6 +2173,8 @@
   "lang_invoice_cancel_draft": "Cancel invoice",
   "lang_invoice_cancel_effect": "The cancelled draft stays in your records. This cannot be undone.",
   "lang_invoice_cancel_note": "Reason saved on the invoice (optional)",
+  "lang_invoice_cancel_reason": "Cancellation reason",
+  "lang_invoice_cancel_reload": "Cancellation not confirmed. Reload to check the invoice status.",
   "lang_invoice_change_buyer": "Change invoice customer",
   "lang_invoice_charge_type": "Charge type",
   "lang_invoice_check_amounts": "Check quantities, prices and discounts. Discounts cannot exceed their base and the total must be positive.",

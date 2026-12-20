@@ -29,6 +29,7 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
+      if (name === 'sales') return { findOne: async () => null };
       if (name === 'counters') {
         let seq;
         return {

@@ -251,6 +251,8 @@ class InvoiceRepository extends BaseModel {
         if (!ObjectId.isValid(String(id))) {
           return { status: false, data: null, message: 'Invalid invoice id' };
         }
+        if (await this.hasBooking(id, context))
+          return { status: false, message: 'Check invoice status before trying to issue again.' };
         /* An edit keeps the balance honest: nothing is owed on a draft, so
            the balance IS the total until a sale says otherwise. */
         doc.balance = money.total;
@@ -275,7 +277,7 @@ class InvoiceRepository extends BaseModel {
         }
         const result = await collection.updateOne(
           { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE }, sale_id: null,
-            issue_pending: null, updated_date: reviewed },
+            issue_pending: null, pending_receipt: null, paid_amount: { $in: [null, 0] }, updated_date: reviewed },
           { $set: doc }
         );
         if (!result.matchedCount) {
@@ -455,7 +457,7 @@ class InvoiceRepository extends BaseModel {
     const filter = { _id: new ObjectId(id), ...wall, ...context.invoiceVisibility,
       status: 'draft', issue_pending: null, sale_id: null, pending_receipt: null, paid_amount: 0 };
     const doc = await collection.findOne(filter);
-    if (!doc) return conflict;
+    if (!doc || await this.hasBooking(id, context)) return conflict;
     const changeBuyer = Object.hasOwn(data, 'buyerId');
     const rows = changeBuyer ? doc.items.map(item => ({ qty: item.qty, description: item.description || '' })) : data.lines;
     if (!Array.isArray(rows) || !rows.length) return invalid;
@@ -641,7 +643,8 @@ class InvoiceRepository extends BaseModel {
     }
     const collection = await this.getCollection(this.collectionName);
     const filter = { _id: new ObjectId(id), ...wall, ...context.invoiceVisibility,
-      status: 'draft', issue_pending: null, sale_id: null };
+      status: 'draft', issue_pending: null, sale_id: null, pending_receipt: null, paid_amount: { $in: [null, 0] } };
+    if (await this.hasBooking(id, context)) return conflict;
     const result = await collection.updateOne({ ...filter, updated_date: reviewed }, {
       $set: { ...fields, updated_by: context.userName, updated_date: new Date(Math.max(Date.now(), reviewed.getTime() + 1)) },
     });
@@ -837,6 +840,15 @@ class InvoiceRepository extends BaseModel {
     }
   }
 
+  // A legacy sale can predate the issue reservation and still be waiting
+  // for its invoice snapshot. Keep the draft intact for recovery.
+  async hasBooking(id, context) {
+    const wall = this._wall(context);
+    if (!wall) return true;
+    const sales = await this.getCollection('sales');
+    return !!await sales.findOne({ ...wall, source_invoice_id: new ObjectId(String(id)) }, { projection: { _id: 1 } });
+  }
+
   // Reserve the future sale ID on the authoritative invoice before any
   // instant item or stock work. Never expire an uncertain booking on a timer.
   async reserveIssue(invoice, context) {
@@ -859,7 +871,8 @@ class InvoiceRepository extends BaseModel {
     const invoices = await this.getCollection(this.collectionName);
     const saleId = new ObjectId();
     const result = await invoices.updateOne(
-      { ...key, status: 'draft', sale_id: null, issue_pending: null, updated_date: invoice.updated_date ?? null },
+      { ...key, status: 'draft', sale_id: null, issue_pending: null, pending_receipt: null,
+        paid_amount: { $in: [null, 0] }, updated_date: invoice.updated_date ?? null },
       { $set: { issue_pending: saleId } }
     );
     return result.matchedCount ? { status: true, saleId } : pending;
@@ -976,7 +989,7 @@ class InvoiceRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid invoice id' };
       }
       const collection = await this.getCollection(this.collectionName);
-      const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
+      const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility });
       if (!doc) return { status: false, data: null, message: 'Invoice not found' };
 
       if (action === 'cancel') {
@@ -996,12 +1009,15 @@ class InvoiceRepository extends BaseModel {
         const changed = { status: false, data: null, message: 'Invoice changed. Reload before cancelling.' };
         if (data.reviewedAt && Date.parse(data.reviewedAt) !== doc.updated_date?.getTime())
           return changed;
+        if (await this.hasBooking(id, context)) return changed;
         const result = await collection.updateOne(
-          { _id: doc._id, ...wall, status: 'draft', sale_id: null, issue_pending: null, updated_date: doc.updated_date ?? null },
+          { _id: doc._id, ...wall, ...context.invoiceVisibility, status: 'draft', sale_id: null, issue_pending: null,
+            pending_receipt: null, paid_amount: { $in: [null, 0] }, updated_date: doc.updated_date ?? null },
           {
             $set: {
               status: 'cancelled',
               cancelled_date: new Date(),
+              updated_by: String(context.userName || ''),
               cancel_reason: String(data.reason || '')
                 .trim()
                 .slice(0, 200),
@@ -1131,7 +1147,11 @@ class InvoiceRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid invoice id' };
       }
       const collection = await this.getCollection(this.collectionName);
+      if (await this.hasBooking(id, context))
+        return { status: false, message: 'Check invoice status before trying to issue again.' };
       const result = await collection.deleteOne({
+        pending_receipt: null,
+        paid_amount: { $in: [null, 0] },
         _id: new ObjectId(String(id)),
         ...wall,
         status: { $in: EDITABLE },

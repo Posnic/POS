@@ -1936,3 +1936,31 @@ with --invoices-issue, --electron --invoices-issue-touch,
 --invoices-limited and --invoices-issue-cap, plus invoice-edit integration
 and cart-quotation tests. Shared cross-branch selections, independent
 offline writers, sync propagation and fiscal review remain unverified.
+
+### Cancel a draft and recover an earlier booking
+
+Cart → Invoices → draft → Cancel invoice. Search terms include “cancel
+invoice” and “cancel draft invoice”. Write access is required. Check
+the invoice number and amount, then keep the draft or confirm with an
+optional reason of up to 200 characters. Keep draft receives focus.
+Escape returns to the document. Cancelled drafts stay in history and
+retain the quote link. The reason is shown in Modern to customer readers.
+If confirmation is lost, Reload reads the invoice without replaying the
+command. Stale drafts require a new review.
+
+An older sale may reference an invoice before the invoice reflects the
+sale. Classic and Modern now check for a linked sale before draft edits,
+cancellation and deletion. Modern offers Check sale status on opening
+such a draft. It uses the existing booking recovery path. A pending
+receipt or a nonzero paid amount blocks cancellation, deletion and new
+issue reservations. The current reservation protects concurrent issue
+on one authoritative database. This check cannot serialize disconnected
+installations or other writers that bypass reservations.
+
+The cancellation changes the existing invoice status, reason, timestamps
+and operator only. It leaves quotes, payments, sales and stock untouched.
+No new storage or sync lane. After checking status the same API supports
+Classic rollback. Independent till delivery and offline conflicts still
+require verification. Run quote-link integration, invoice repository
+and Modern controller tests, plus --document-classic, --invoices-issue
+and --electron --invoices-issue-touch in the authenticated harness.

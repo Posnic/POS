@@ -736,7 +736,7 @@ test.each([false, undefined, 'true', true])('invoice reads require explicit opt-
 });
 
 test('invoice payments recheck feature, register, both sales permissions and amount before recording', async () => {
-  const { invoicePayment, invoiceIssue, draftInvoice, editInvoice } = require('../../../src/controllers/modern-sale.controller');
+  const { invoicePayment, invoiceIssue, draftInvoice, editInvoice, cancelInvoice } = require('../../../src/controllers/modern-sale.controller');
   const settings = { _id: branch, license, cash_register_enable: false, invoices_enable: true };
   sales.buildSaleContext.mockResolvedValue({
     branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
@@ -762,6 +762,16 @@ test('invoice payments recheck feature, register, both sales permissions and amo
   await editInvoice({ user:{access:{sale:{write:false}}}, body }, res, next);
   expect(res.status).toHaveBeenLastCalledWith(403);
   res.status.mockClear();
+  const cancellation = { id: body.id, reason: '', reviewedAt: new Date().toISOString() };
+  const cancel = async (access, data, expected) => {
+    await cancelInvoice({ user:{access}, body:data }, res, next);
+    expect(res.status).toHaveBeenLastCalledWith(expected);
+    res.status.mockClear();
+  };
+  for (const access of [{sale:{write:false}}, {sales:{write:false}}, {sale:{read:false}}])
+    await cancel(access, cancellation, 403);
+  for (const patch of [{reviewedAt:''},{id:'invalid'},{reason:'a'.repeat(201)},{reason:{}}])
+    await cancel({}, {...cancellation,...patch}, 422);
   await issue({sale:{write:false}}, body, 403);
   await issue({sales:{write:false}}, body, 403);
   await issue({}, {id: body.id, checkOnly:false}, 422);
@@ -770,6 +780,7 @@ test('invoice payments recheck feature, register, both sales permissions and amo
   await reject({sales:{write:false}}, body, 403);
   await reject({sale:{read:false}}, body, 403);
   settings.invoices_enable = false;
+  await cancel({}, cancellation, 403);
   await draftInvoice({ user:{access:{}}, body }, res, next);
   expect(res.status).toHaveBeenLastCalledWith(403);
   res.status.mockClear();

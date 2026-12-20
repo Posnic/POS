@@ -569,6 +569,27 @@ async function editInvoice(req, res, next) {
   }
 }
 
+async function cancelInvoice(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canRecordInvoice(scope, req.user))
+      return res.status(403).json({ message: 'Invoices unavailable.' });
+    const { id, reviewedAt, reason } = req.body || {};
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id) ||
+        typeof reviewedAt !== 'string' || !Number.isFinite(Date.parse(reviewedAt)) ||
+        typeof reason !== 'string' || reason.length > 200)
+      return res.status(422).json({ message: 'Check the invoice before continuing.' });
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId, userName: req.user.username || req.user.email || '' };
+    ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    const result = await new InvoiceRepository().transition(id, 'cancel', { reviewedAt, reason }, ctx);
+    if (!result.status) return res.status(409).json({ message: 'Check the invoice before continuing.' });
+    return res.json({ cancelled: true });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function invoiceIssue(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -676,12 +697,17 @@ async function savedDocuments(req, res, next, invoices) {
     }
     async function invoiceDetail(doc) {
       const rights = invoicePricing(req, scope.branchSettings);
+      const draft = invoices && !doc.sale_id && doc.status === 'draft' && !doc.pending_receipt &&
+        !doc.paid_amount && canRecordInvoice(scope, req.user);
+      const pending = draft && (doc.issue_pending || await repository.hasBooking(doc._id, ctx));
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
-        ...(invoices && !doc.sale_id && doc.status === 'draft' && canRecordInvoice(scope, req.user) ? {
-          ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
+        ...(doc.status === 'cancelled' && includeBuyer && doc.cancel_reason ? { reason: doc.cancel_reason } : {}),
+        ...(draft ? {
+          ...(pending ? { checkIssue: true, status: 'pending' } :
+            { reviewedAt: doc.updated_date, linkedQuote: !!doc.source_quote_id }),
           due: doc.due_date,
-          ...(includeBuyer && doc.updated_date && !doc.issue_pending ? {
+          ...(includeBuyer && doc.updated_date && !pending ? {
             ...(rights.editCustom ? {
               customTaxes: await invoiceTaxes(scope),
               customLines: doc.items.map(line => line.kind === 'custom' ? {
@@ -946,7 +972,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, editInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

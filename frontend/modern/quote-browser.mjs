@@ -203,6 +203,62 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             }
         };
     }
+    function offerCancellation(q){
+        const title=t('lang_invoice_cancel_draft','Cancel invoice');
+        const openCancel=node('button',title);
+        openCancel.id='invoice-cancel-draft';
+        detail.append(openCancel);
+        openCancel.onclick=()=>{
+            const review=node('div','');
+            review.className='invoice-payment';
+            const keep=node('button',t('lang_invoice_keep','Keep draft'));
+            const confirm=node('button',title);
+            keep.id='invoice-keep-draft';
+            confirm.id='invoice-confirm-cancel';
+            const hint=node('p',q.linkedQuote?
+                t('lang_invoice_keep_link','The cancelled draft stays linked to the quote. This cannot be undone.'):
+                t('lang_invoice_cancel_effect','The cancelled draft stays in your records. This cannot be undone.'));
+            hint.id='invoice-cancel-effect';
+            confirm.setAttribute('aria-describedby',hint.id);
+            const reason=node('input','');
+            reason.id='invoice-cancel-note';
+            reason.maxLength=200;
+            reason.dir='auto';
+            const label=node('label',t('lang_invoice_cancel_note','Reason saved on the invoice (optional)'));
+            label.append(reason);
+            review.append(node('strong',title+' · '+amount(q.total)),hint,label,keep,confirm);
+            detail.replaceChildren(detail.firstElementChild,review);
+            const leave=async()=>{
+                await showDocument(q.id);
+                get('#invoice-cancel-draft')?.focus();
+            };
+            keep.onclick=leave;
+            confirm.onclick=async()=>{
+                if(back.disabled || !panel.open)return;
+                back.disabled=close.disabled=true;
+                const request=begin();
+                refresh=true;
+                detail.replaceChildren();
+                try{
+                    await client.cancelDraft(q.id,q.reviewedAt,reason.value);
+                    if(!live(request))return;
+                    await showDocument(q.id);
+                    if(panel.open && !detail.hidden && retry.hidden)heading.focus();
+                }catch{
+                    if(!live(request))return;
+                    status.textContent='';
+                    alert.textContent=t('lang_invoice_cancel_reload','Cancellation not confirmed. Reload to check the invoice status.');
+                    retry.textContent=t('lang_reload','Reload');
+                    again=()=>showDocument(q.id);
+                    retry.hidden=false;
+                    retry.focus();
+                }finally{
+                    back.disabled=close.disabled=false;
+                }
+            };
+            keep.focus();
+        };
+    }
     function offerIssue(q){
         const action=node('button',q.checkIssue?t('lang_invoice_check_sale','Check sale status'):
             t('lang_issue_invoice','Issue invoice'));
@@ -325,6 +381,12 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 }
             });
             if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);
+            if(invoices && q.reviewedAt)offerCancellation(q);
+            if(q.reason){
+                const reason=node('p',q.reason);
+                reason.dir='auto';
+                detail.append(node('strong',t('lang_invoice_cancel_reason','Cancellation reason')),reason);
+            }
             if(invoices && (q.collectible || q.check))offerInvoicePayment({
                 q,detail,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
             });
@@ -415,7 +477,11 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
     on(panel,'keydown',event=>{
         if(event.key!=='Escape' || event.defaultPrevented || back.hidden)return;
         event.preventDefault();
-        if(!back.disabled && !event.repeat)returnToList();
+        if(!back.disabled && !event.repeat){
+            const keep=get('#invoice-keep-draft');
+            if(keep)keep.click();
+            else returnToList();
+        }
     });
     on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();returnToList();}});
     on(panel,'close',()=>{

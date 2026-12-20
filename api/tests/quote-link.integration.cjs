@@ -86,6 +86,32 @@ test('two cashiers converting the same quote retain one linked draft', async (t)
   const free = await drafts.insertOne({ ...standalone });
   assert.equal((await repo.deleteInvoice(free.insertedId, ctx)).status, true);
 
+  // Older sales can exist without the reservation or the invoice mirror.
+  const legacy = await drafts.insertOne({ ...standalone, paid_amount: 0, updated_date: new Date() });
+  await db.collection('sales').insertOne({ branch_id: quote.branch_id, license: quote.license,
+    source_invoice_id: legacy.insertedId });
+  assert.equal((await repo.transition(legacy.insertedId, 'cancel', {}, ctx)).status, false,
+    'unmirrored booking must block cancellation');
+  assert.equal((await repo.deleteInvoice(legacy.insertedId, ctx)).status, false);
+  const stale = await drafts.findOne({ _id: legacy.insertedId });
+  const reviewedAt = stale.updated_date.toISOString();
+  assert.equal((await repo.editDetails(legacy.insertedId, {
+    reviewedAt, due_date: '', reference: 'Changed', terms: '', notes: '',
+  }, ctx)).code, 409);
+  assert.equal((await repo.editLines(legacy.insertedId, { reviewedAt, lines: [] }, ctx)).code, 409);
+  assert.deepEqual(await drafts.findOne({ _id: legacy.insertedId }), stale);
+  for (const pending of [{ pending_receipt: { amount: 1 } }, { paid_amount: 5 }, { issue_pending: new ObjectId() }]) {
+    const record = { ...standalone, ...pending, updated_date: stale.updated_date };
+    await drafts.insertOne(record);
+    assert.equal((await repo.transition(record._id, 'cancel', { reviewedAt }, ctx)).status, false);
+    assert.equal((await repo.deleteInvoice(record._id, ctx)).status, false);
+    assert.equal((await repo.reserveIssue(record, ctx)).status, false);
+    assert.deepEqual(await drafts.findOne({ _id: record._id }), record);
+    await drafts.deleteOne({ _id: record._id });
+  }
+  assert.equal((await drafts.findOne({ _id: legacy.insertedId })).status, 'draft');
+  await drafts.deleteOne({ _id: legacy.insertedId });
+
   // A stale cancellation cannot overwrite another operator's completed issue.
   const racing = await drafts.insertOne({ ...standalone, updated_date: new Date() });
   const write = drafts.updateOne.bind(drafts);

@@ -237,6 +237,11 @@ export function checkout(client, session) {
                     if(fields.confirm===null && result?.preview?.revision)return result.preview;
                     if(result?.saved!==true)throw Error();
                 },
+                async cancelDraft(id,reviewedAt,reason) {
+                    const result=await request('post','sales/modern/invoice-cancel',attachShift({id,reviewedAt,reason}));
+                    verifyScope();
+                    if(result?.cancelled!==true)throw Error();
+                },
                 async issue(id,review) {
                     const result=await request('post','sales/modern/invoice-issue',attachShift({id,...review}));
                     verifyScope();
