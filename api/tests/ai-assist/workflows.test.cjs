@@ -84,6 +84,10 @@ before(async()=>{
             body={};
           }
         }
+        if(process.env.ASSIST_ANDROID_ORDER_HISTORY==='1' && route.startsWith('/ask-posnic/actions')){
+          log.method=req.method;
+          if(req.method==='GET' && body.data?.review_blocked)log.progress=body.data;
+        }
         if(route==='/ask-posnic/access' && req.query.check==='revision'){
           log.recheck=true;
           log.revisionOnly=Object.keys(body.data||{}).join(',')==='accessRevision';
@@ -50932,6 +50936,55 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_ORDER_HISTORY==='1'){
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving':{read:true,write:true}}});
+    const {question,snapshot}=await twoSupplierOrder(t);
+    const review=await ask(question);
+    await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+    try{await post('actions/confirm',{token:review.purchase_review},{status:400});}
+    finally{await db.command({collMod:'purchase_orders',validator:{}});}
+    const pending=await ask(question);
+    assert.ok(pending.purchase_action_id && pending.purchase_action_id!==review.purchase_action_id);
+    const drafts=db.collection('ask_posnic_action_drafts');
+    const before=await snapshot();
+    assert.deepEqual(before,{orders:[[0,'Tea supplier',2,16]],stock:[10,10]});
+    const trace=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const start=trace().length;
+    const wait=async name=>{
+      const end=Date.now()+900000;
+      while(!fs.existsSync(path.join(dir,name)) && Date.now()<end){
+        assert.ok(!fs.existsSync(path.join(dir,'abort')),'native test aborted');
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      assert.ok(fs.existsSync(path.join(dir,name)),name);
+    };
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
+    await wait('list.png');
+    await drafts.updateOne({_id:new ObjectId(pending.purchase_action_id)},{$set:{expires_at:new Date(0)}});
+    const records=()=>drafts.find({_id:{$in:[pending,review].map(r=>new ObjectId(r.purchase_action_id))}}).sort({_id:1}).toArray();
+    const original=await records();
+    assert.equal(original.length,2);
+    fs.writeFileSync(path.join(dir,'changed'),'1');
+    const stages=[];
+    for(const name of ['expired','partial','repeat']){
+      await wait(name+'.png');
+      const state=await snapshot();
+      assert.deepEqual(state,before);
+      assert.deepEqual(await records(),original);
+      stages.push({name,state});
+    }
+    const calls=trace().slice(start).filter(c=>c.route.startsWith('/ask-posnic/actions'));
+    assert.ok(calls.every(c=>c.status===200 && c.method==='GET'));
+    const checks=calls.filter(c=>c.progress).map(c=>c.progress);
+    assert.deepEqual(checks.map(c=>c.review_blocked),['expired','read_only','read_only']);
+    assert.equal(checks[0].id,pending.purchase_action_id);
+    assert.equal(checks[1].id,review.purchase_action_id);
+    assert.deepEqual(checks[1],checks[2]);
+    assert.deepEqual(checks[1].saved.map(r=>[r.step,r.po_id]),[[0,'PO-000001']]);
+    assert.ok(checks.every(c=>!c.reopenable && !c.resumable));
+    fs.writeFileSync(path.join(dir,'orders.json'),JSON.stringify({question,calls,before,stages}));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_TIMED_RETURN==='1'){
     const zone='Asia/Kolkata',sales=db.collection('sales');
     await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR',time_zone:zone}});
