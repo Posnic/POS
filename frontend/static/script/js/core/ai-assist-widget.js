@@ -1975,6 +1975,11 @@ $(function () {
     }
     // Check the entire estimate before exposing any text, export or editor.
     // The server separately recomputes the signed plan on draft and approval.
+    function allowedPurchaseQuantity(n,need,lot){
+        const {minimum,multiple}=lot || {minimum:1,multiple:1};
+        const max=Math.ceil(Math.max(need,minimum)/multiple)*multiple;
+        return Number.isSafeInteger(n) && (n===0 || (n>=minimum && n<=max && n%multiple===0));
+    }
     function budgetReportValid(reply){
         if(reply.intent!=='purchase_budget')return reply.budget_review===undefined;
         const {presentation:view,scope,budget_review:review}=reply;
@@ -1982,6 +1987,7 @@ $(function () {
         if(budget?.supplier!==undefined && (typeof budget.supplier!=='string' || !budget.supplier.trim() ||
             budget.supplier.length>120 || (view && !view.title?.endsWith?.(' · '+budget.supplier))))return false;
         if(!budget || !Number.isSafeInteger(budget.limit) || budget.limit<=0 ||
+            (budget.lot!==undefined && (!budget.lot || ![budget.lot.minimum,budget.lot.multiple].every(n=>Number.isSafeInteger(n) && n>0 && n<=1000000))) ||
             typeof budget.fast!=='boolean' || typeof budget.currency!=='string' || !/^[A-Z]{3}$/.test(budget.currency) ||
             scope.branch_id!==String(branch) || reply.link!=='#/purchaseorders' ||
             Object.keys(reply).some(k=>k!=='budget_review' && (/_review$|_snapshot$|_token$|_action_id$/.test(k) ||
@@ -2008,12 +2014,12 @@ $(function () {
         for(const [item,need,buy,cost,total,status] of view.rows){
             const unit=cost==='—'?0:minor(cost);
             if(typeof item!=='string' || !item.trim() || !Number.isSafeInteger(need) || need<=0 ||
-                !Number.isSafeInteger(buy) || buy<0 || buy>need || (!unit && (buy || cost!=='—')) ||
+                !allowedPurchaseQuantity(buy,need,budget.lot) || (!unit && (buy || cost!=='—')) ||
                 !Number.isSafeInteger(need*unit) || minor(total)!==buy*unit ||
                 status!==(!unit?'Check cost':!buy?'Deferred':buy<need?'Partial':'Covered'))return false;
             spent+=buy*unit;
             if(spent>budget.limit)return false;
-            if(buy===need)covered++;
+            if(buy>=need)covered++;
         }
         if(minor(view.stats[1][1])!==spent || minor(view.stats[2][1])!==budget.limit-spent ||
             view.stats[3][1]!==covered+' / '+view.rows.length)return false;
@@ -7678,6 +7684,7 @@ $(function () {
         $('<strong>').text(budget.supplier || 'Adjust purchase quantities').appendTo(card);
         if(budget.supplier)card.attr('aria-label','Purchase quantities for '+budget.supplier);
         $('<small>').text('Whole units · Before tax and shipping · Set to zero to skip').appendTo(card);
+        if(budget.lot)$('<small>').text('Per product · Minimum '+budget.lot.minimum+' · Multiples of '+budget.lot.multiple).appendTo(card);
         if(products.some((p,i)=>!p.supplier.trim() && view.rows[i][2]>0))
             $('<small>').text('The estimate includes items without a supplier. These are skipped below. Assign a supplier in Items and refresh the plan to include them.').appendTo(card);
         const list=$('<div class="assist-budget-lines">').appendTo(card);
@@ -7700,13 +7707,13 @@ $(function () {
             let spend=0;
             const quantities=fields.map(({field,unit,need,enabled,amount})=>{
                 const raw=field.val().trim(),n=Number(raw);
-                const ok=/^\d+$/.test(raw) && n<=need && (enabled || !n);
+                const ok=/^\d+$/.test(raw) && allowedPurchaseQuantity(n,need,budget.lot) && (enabled || !n);
                 field.attr('aria-invalid',String(!ok));
                 amount.text(!enabled?'':!ok?'Check quantity':n?money(n*unit):'Skipped');
                 if(ok)spend+=n*unit;
                 return ok?n:null;
             });
-            const problem=quantities.includes(null)?'Use whole quantities up to the amount needed.':
+            const problem=quantities.includes(null)?(budget.lot?'Use the minimum and pack size shown, or enter zero.':'Use whole quantities up to the amount needed.'):
                 !spend?'Choose at least one product.':!Number.isSafeInteger(spend)?'Check order totals.':
                 spend>budget.limit?'Over budget by '+money(spend-budget.limit):'';
             const over=!quantities.includes(null) && Number.isSafeInteger(spend) && spend>budget.limit;
@@ -7724,7 +7731,7 @@ $(function () {
         const button=approvalButton(controls,'Review orders',revision,async()=>{
             const quantities=update();
             if(!quantities || scope.branch_id!==String(branch))throw Error('Refresh the purchase plan.');
-            const selection={version:1,snapshot:review.snapshot,limit:budget.limit,currency:budget.currency,fast:budget.fast,quantities,
+            const selection={version:1,snapshot:review.snapshot,limit:budget.limit,currency:budget.currency,fast:budget.fast,quantities,...(budget.lot?{lot:budget.lot}:{}),
                 ...(budget.supplier?{supplier:budget.supplier}:{})};
             alert.empty().prop('hidden',true);
             const estimate=status.text();
@@ -7777,7 +7784,9 @@ $(function () {
                 });
                 fields.forEach(({field,unit},i)=>{
                     if(!chosen[i] && unit){
-                        chosen[i]=Math.min(Number(previous[i]),Math.floor(left/unit));
+                        const {minimum,multiple}=budget.lot || {minimum:1,multiple:1};
+                        chosen[i]=Math.min(Number(previous[i]),Math.floor(Math.floor(left/unit)/multiple)*multiple);
+                        if(chosen[i]<minimum)chosen[i]=0;
                         left-=chosen[i]*unit;
                     }
                     field.val(chosen[i]);

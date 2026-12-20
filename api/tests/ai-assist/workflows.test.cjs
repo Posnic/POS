@@ -44478,6 +44478,109 @@ async function budgetFixture(t){
   return {products,question:'Prepare purchase orders for fast-moving products within ₹350.'};
 }
 
+test('purchase allocation respects whole packs, minimums and available funds for every line',()=>{
+  const {allocate}=require('../../src/services/ai-assist-purchase-budget');
+  const currency=require('../../src/utils/currency').policy('INR');
+  const rows=[1,2,5,9].map((qty_ordered,i)=>({item_id:String(i),qty_ordered,unit_cost:(i+1)*10,current_quantity:i,incoming:0}));
+  for(const multiple of [1,2,3,6])for(const minimum of [1,3,5,8])for(let limit=1;limit<=100000;limit+=337){
+    const {lines,left}=allocate(rows,limit,currency,{minimum,multiple});
+    let total=0;
+    for(const {r,buy} of lines){
+      if(!buy)continue;
+      assert.ok(buy>=minimum && buy%multiple===0);
+      assert.ok(buy-multiple<Math.max(minimum,r.qty_ordered));
+      total+=buy*r.unit_cost*100;
+    }
+    assert.ok(total<=limit);
+    assert.equal(limit-total,left);
+  }
+});
+
+test('purchase lot rules apply to demand, affordable quantities, revised limits and signed approvals',async t=>{
+  await budgetFixture(t);
+  const question='Restock from Tea Supply within ₹240, packs of 2, minimum 3 per item';
+  const report=await ask(question);
+  assert.equal(report.intent,'purchase_budget',JSON.stringify(report).slice(0,400));
+  assert.deepEqual(report.scope.budget.lot,{minimum:3,multiple:2});
+  assert.deepEqual(report.presentation.rows[0].slice(1),[5,6,'40.00','240.00','Covered']);
+  const follow=question=>post('ask',{conversation_id:report.conversation_id,question});
+  const partial=await follow('Under ₹240');
+  assert.deepEqual(partial.presentation.rows[0].slice(1),[5,4,'40.00','160.00','Partial']);
+  const deferred=await follow('Within ₹159');
+  assert.equal(deferred.presentation.rows[0][2],0);
+  const changed=await follow('Use packs of 3');
+  assert.deepEqual(changed.scope.budget.lot,{minimum:3,multiple:3});
+  assert.equal(changed.scope.budget.limit,15900);
+  assert.equal(changed.presentation.rows[0][2],3);
+  const revised=await follow('Minimum 4 per item');
+  assert.deepEqual(revised.scope.budget.lot,{minimum:4,multiple:3});
+  assert.equal(revised.presentation.rows[0][2],0);
+  for(const invalid of ['minimum 0','packs of 2.5','packs of 2 and packs of 4','minimum 5 per supplier']){
+    const rejected=await ask('Restock from Tea Supply within ₹240, '+invalid);
+    assert.equal(rejected.intent,'clarification',invalid);
+    assert.equal(rejected.budget_review,undefined);
+  }
+  const budget={...report.scope.budget,version:1,snapshot:report.budget_review.snapshot,quantities:[6]};
+  const draft=(budget,status)=>post('actions/draft',{type:'purchase_order',payload:{source:'demand',budget}},{status});
+  for(const n of [2,3,5,7])await draft({...budget,quantities:[n]},400);
+  await draft({...budget,lot:undefined,quantities:[5]},400);
+  await draft({...budget,lot:{minimum:1,multiple:1},quantities:[5]},400);
+  const preview=await draft(budget,201);
+  const orders=db.collection('purchase_orders');
+  assert.equal(await orders.countDocuments(scope),0);
+  await post('actions/confirm',{token:preview.token});
+  const saved=await orders.findOne(scope);
+  assert.equal(saved.items[0].qty_ordered,6);
+  assert.equal(saved.grand_total,240);
+  assert.equal(saved.status,'draft');
+});
+
+if(process.env.LOT_UI)for(const width of [320,768,1440])
+test('purchase lot editor prevents fractional packs and saves one reviewed draft at '+width,async t=>{
+  const dir=process.env.LOT_UI;
+  await budgetFixture(t);
+  const question='Restock from Tea Supply within ₹240, packs of 2, minimum 3 per item';
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,question,false);
+  const input='.assist-budget input';
+  await waitText('.assist-budget','Minimum 3');
+  assert.equal(await page.$eval(input,e=>e.value),'6');
+  const change=async n=>{
+    await page.focus(input);
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type(n);
+    await page.$eval('.assist-budget',e=>e.scrollIntoView({block:'end'}));
+    assert.ok(await page.$eval('.assist-budget input',e=>{
+      const box=e.getBoundingClientRect(),feed=e.closest('.assist-feed').getBoundingClientRect();
+      return box.top>=feed.top && box.bottom<=feed.bottom;
+    }));
+  };
+  await change('5');
+  await waitText('.assist-budget','Use the minimum');
+  assert.equal(await page.$eval(input,e=>e.getAttribute('aria-invalid')),'true');
+  assert.ok(await page.$eval('.assist-budget button',e=>e.disabled));
+  await panel.screenshot({path:path.join(dir,width+'-invalid.png')});
+  await change('4');
+  await waitText('.assist-budget','INR 160.00 of INR 240.00');
+  await audit('lot');
+  await panel.screenshot({path:path.join(dir,width+'-valid.png')});
+  await page.click('.assist-budget button');
+  const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
+  await page.waitForSelector(save,{timeout:5000});
+  const orders=db.collection('purchase_orders');
+  assert.equal(await orders.countDocuments(scope),0);
+  await page.click(save);
+  await waitText('.assist-feed','Purchase order draft saved.');
+  assert.equal(await orders.countDocuments(scope),1);
+  const saved=await orders.findOne(scope);
+  assert.equal(saved.grand_total,160);
+  assert.equal(saved.items[0].qty_ordered,4);
+  await panel.screenshot({path:path.join(dir,width+'-saved.png')});
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.startsWith('ask-posnic/actions/'))
+    .map(e=>({route:e.route,status:e.status,answer:e.response.answer,lot:e.body?.payload?.budget?.lot,quantities:e.body?.payload?.budget?.quantities})));
+  fs.writeFileSync(path.join(dir,width+'-lot.json'),JSON.stringify({question,calls,total:saved.grand_total,qty:saved.items[0].qty_ordered,status:saved.status}));
+});
+
 test('purchase limits respect strict and inclusive comparisons through supplier changes and draft edits',async t=>{
   await budgetFixture(t);
   const question='Restock from Tea Supply under ₹200';
