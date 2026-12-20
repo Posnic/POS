@@ -3564,7 +3564,7 @@
   "lang_print_directly_to_the_selected_printer_at": "Print directly to the selected printer at the label size shown above.",
   "lang_print_exact_route": "Thermal paper: HTML layout rendered as an image, sent directly using ESC/POS. Preserves logos, QR codes, barcodes and alignment. No PDF conversion.",
   "lang_print_failed": "Print failed",
-  "lang_print_fast_route": "Thermal paper: standard text sent directly using ESC/POS, without image or PDF rendering. Graphics or unsupported characters automatically use Exact design instead.",
+  "lang_print_fast_design_route": "Thermal paper: uses receipt design font sizes and spacing. Short text receipts print directly from the till. Longer or complex receipts use Exact design automatically.",
   "lang_print_flow": "Print flow",
   "lang_print_labels": "Print labels",
   "lang_print_load_failed": "Could not read printers. Refresh to try again.",

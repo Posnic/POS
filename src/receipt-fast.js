@@ -33,4 +33,23 @@ function renderFastReceipt(lines, paper, boldRows = []) {
   receipt.cut(); // Includes one line of clearance for the cutter.
   return receipt.build();
 }
-module.exports = { renderFastReceipt };
+// Only accept bounded monochrome pixels. The renderer never supplies
+// ESC/POS control sequences, strip lengths or cutter commands.
+function renderFastDesign(image, paper, options = {}) {
+  const width = paper === '80' && options.rollDots === 512 ? 512 : require('./escpos-logo').DOTS[paper];
+  if (!width || !image || image.width !== width || !Number.isInteger(image.height) ||
+      image.height < 1 || image.height > 4096 || typeof image.data !== 'string') return null;
+  const stride = width / 8;
+  const length = stride * image.height;
+  if (image.data.length !== 4 * Math.ceil(length / 3)) return null;
+  const bytes = Buffer.from(image.data, 'base64');
+  if (bytes.length !== length || !bytes.some(byte => byte)) return null;
+  const receipt = new Receipt(paper, { glyphs:false });
+  for (let y = 0; y < image.height; y += 256) {
+    const height = Math.min(256, image.height - y);
+    receipt.raster({width, height, data:bytes.subarray(y * stride, (y + height) * stride).toString('base64')});
+  }
+  if (options.cut !== false) receipt.cut();
+  return receipt.build();
+}
+module.exports = { renderFastReceipt, renderFastDesign };

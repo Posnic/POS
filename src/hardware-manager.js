@@ -496,9 +496,12 @@ class HardwareManager {
         const deviceName = await this._resolvePrinterName(options.printerName) || (await this.getDefaultPrinter())?.name;
         if (!deviceName) throw new Error('No default printer is available. Choose a sales receipt printer in Printer Settings.');
         receiptPrinter = deviceName;
-        const bytes = options.fastReceiptLines
-          ? require('./receipt-fast').renderFastReceipt(options.fastReceiptLines, options.pageSize.replace('mm', ''), options.fastReceiptBoldRows)
-          : await require('./escpos-unicode').renderDesignedReceipt(htmlContent, options.pageSize.replace('mm', ''), undefined, { cut: options.cut !== false, rollDots: options.rollDots });
+        const paper = options.pageSize.replace('mm', '');
+        const fast = require('./receipt-fast');
+        const prepared = options.fastReceiptDesign !== undefined
+          ? fast.renderFastDesign(options.fastReceiptDesign, paper, options)
+          : options.fastReceiptLines && fast.renderFastReceipt(options.fastReceiptLines, paper, options.fastReceiptBoldRows);
+        const bytes = prepared || await require('./escpos-unicode').renderDesignedReceipt(htmlContent, paper, undefined, { cut: options.cut !== false, rollDots: options.rollDots });
         diagnostics?.record('print.rendered', { trace, bytes: bytes.length, durationMs: Date.now() - started });
         if (diagnostics?.holdPrint()) {
           capturedOnly = true;

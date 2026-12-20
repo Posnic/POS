@@ -1817,6 +1817,38 @@ test('fast rolls align headers, numbers and totals without dropping long descrip
     } finally { dom.window.close(); }
 });
 
+test('Fast preserves designer typography and requires ink and an end marker before dispatch', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        const calls = [];
+        const pixels = new Uint8Array(384 * 4 * 4).fill(255);
+        let svg;
+        w.Image = class { async decode() { svg = decodeURIComponent(this.src); } };
+        w.HTMLCanvasElement.prototype.getContext = () => ({
+            drawImage() {}, fillRect() {}, getImageData: () => ({data:pixels})
+        });
+        w.electronAPI = { printer: { print: async (_, options) => { calls.push(options); return {success:true}; } } };
+        const html = '<style>.rd-document{font:16px/1.25 monospace}</style>' +
+            '<article class="rd-document" data-receipt-design="58"><p style="font-size:14px">Cash</p></article>';
+        const print = () => engine.print(html, '58', {sample:true,target:{name:'Till',copies:1,printMode:'fast'}});
+        for (const x of [0,192,383]) pixels[(384*2+x)*4+1] = 0;
+        await print();
+        assert.equal(calls[0].fastReceiptDesign,null);
+        pixels.fill(0,0,3);
+        await print();
+        assert.match(svg,/16px\/1\.25 monospace/);
+        assert.match(svg,/font-size:14px/);
+        const slip = calls[1].fastReceiptDesign;
+        assert.equal(slip.width,384);
+        assert.equal(slip.height,2);
+        assert.equal(Buffer.from(slip.data,'base64')[0],128);
+        pixels[384*2*4+1] = 255;
+        await print();
+        assert.equal(calls[2].fastReceiptDesign,null);
+        assert.equal(calls.length,3);
+    } finally { dom.window.close(); }
+});
+
 test('fast emphasis follows the design and never guesses from the product name', async () => {
     const { dom, w, engine } = setup();
     try {
