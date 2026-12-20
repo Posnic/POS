@@ -92,7 +92,7 @@ register(/(?:கடைசி|முந்தைய|கடைசியா(?:க)?
   view: /@லை (?:(?:விவரம்|விவரங்களுடன்) )?(?:உடனே )?(?:காட்டு|காட்டுங்கள்|காட்டுங்க|காண்பி|காண்பிக்கவும்)/,
   refund: /@லுக்கு (?:முழு (?:தொகையையும்|தொகையும்) ரீஃபண்ட் செய்ய|(?:முழுசா|முழுமையாக) ரீஃபண்ட் (?:கொடுக்க|செய்ய|தர)) தயார் (?:செய்|செய்யவும்|பண்ணு|பண்ணுங்க)/,
 });
-register(/(?:கடைசில (?:எடுத்த|ஆன|நடந்த|பதிவான)|கடைசியா(?:க)? (?:எடுத்த|பதிவான|நடந்த|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் (?:ஆன|பண்ணின|செய்த))|கடைசி|முந்தைய|சமீபத்திய(?: அடிப்படையிலான)?) (?:(?:சேல்ஸ்|விற்பனை|விற்பனையோட|விற்பனையின்) )?(?:ரசீது|ரசீதை(?:த்)?|ரசீட்டை|ரசீத்டை|ரசீத்தை|ரசீத்)/, {
+register(/(?:கடைசில (?:எடுத்த|ஆன|நடந்த|பதிவான)|கடைசியா(?:க)? (?:எடுத்த|பதிவான|நடந்த|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் (?:ஆன|பண்ணின|செய்த))|கடைசி|முந்தைய|சமீபத்திய(?: அடிப்படையிலான)?) (?:(?:சேல்ஸ்|விற்பனை|விற்பனையோட|விற்பனையின்) )?(?:பில்|பில்லை|ரசீது|ரசீதை(?:த்)?|ரசீட்டை|ரசீத்டை|ரசீத்தை|ரசீத்)/, {
   editor: phrase`@ (?:${tamilCorrection}|(?:திருத்த|மாற்ற) (?:முடியும்படி )?திறந்து (?:வைக்கவும்|வைங்க))`,
   view: /@ (?:(?:எப்படி இருக்கு,? )?(?:அதோட )?(?:விவரம்|விவரமா(?:க)?|விவரங்கள்|விவரங்களை|விவரங்களுடன்|விவரங்களோடு) )?(?:காட்டு|காட்டுங்கள்|காட்டுங்க|காண்பி)(?:,? (?:அதுல (?:(?:இருக்க|இருக்கிற|இருக்குற) )?எல்லா விவரமும் (?:இருக்கணும்|சொல்லு|சேர்த்து)|(?:அதோட )?விவரங்களும் சேர்த்து))?/,
 });
@@ -169,6 +169,7 @@ register(/(?:último (?:ticket|recibo|comprobante)|(?:ticket|recibo|comprobante)
   refund:/(?:hazme|haz|prepara|procesa) (?:(?:la|una) devolución (?:completa|total)|(?:el|un) reembolso (?:completo|total)) de (?:todo lo|todos los artículos|todos los productos) del @/,
 });
 register(/(?:latest|last|pichle|pichhli|sabse naye) (?:bill|receipt|sale)/,{
+  editor:/@ (?:ko )?(?:sahi|theek|thik|correct|edit) karna hai,? (?:use |usse |usko )?(?:kholo|khol do)(?: jaldi(?: se)?)?/,
   refund:/(?:sabhi|saari|sari|saare|sare) (?:cheezein|cheezon|items|samaan|saman) @ (?:ki|ke|ka) (?:wapas|vaapas) karke (?:pure|poore|saare|sare) paise (?:lautao|wapas karo|lauta do)/,
 });
 
@@ -186,7 +187,10 @@ function operation(question) {
   const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ').replace(/[.!?।]+$/u, '').trimEnd();
   // A social greeting may introduce a lookup. Keep the full input for changes.
   if (repeatedRefund.test(text)) return 'refund';
-  const lookup = text.replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!—.–-]\s*/u, '');
+  const lookup = text
+    .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')
+    .replace(/ (?:like )?(?:right |just )?now$/,'')
+    .replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!—.–-]\s*/u, '');
   return patterns.find(([kind, pattern]) => pattern.test(kind === 'view' ? lookup : text))?.[0];
 }
 
