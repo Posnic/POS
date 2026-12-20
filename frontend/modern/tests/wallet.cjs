@@ -794,11 +794,29 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     }
     if(mode.startsWith('--wallet-debt-collect')){
         const profile=process.env.PROFILE_HANDOFF==='1' && await require('./handoff-profile.cjs')(page);
+        const clickStart=Date.now();
         await page.click('#classic');
         const handoff=Date.now();
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
         console.log('Classic handoff ms',Date.now()-handoff);
+        console.log('Classic click to visible ms',Date.now()-clickStart);
         if(profile) await profile();
+        if(process.env.CHECK_HANDOFF_SEARCH==='1'){
+            const input='#sales_new_item_name';
+            console.log('Classic initial focus',await page.$eval(input,el=>document.activeElement===el));
+            await page.click(input);
+            await page.keyboard.type('Croiss',{delay:100});
+            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                .some(el=>el.getClientRects().length && el.textContent.includes('Croissant')));
+            console.log('Classic click to product result ms',Date.now()-clickStart);
+            await capture('first-search');
+            await page.keyboard.press('Escape');
+            await page.keyboard.down('Control');
+            await page.keyboard.press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.press('Backspace');
+            assert.equal(await page.$eval(input,el=>el.value),'');
+        }
         await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';
         await page.waitForSelector(pay,{visible:true,timeout:10000});

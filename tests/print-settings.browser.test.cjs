@@ -24,6 +24,46 @@ test('organized printing settings route samples, save PDF and fit narrow screens
       PosnicPro.printSettings.configureExtensions([{id:'posnic.hktvmall-gogox',displayName:'HKTVmall & GOGOX',enabled:true,printProfiles}]);
       await PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true});
     },declarations);
+    // A background registry refresh is never a Save, even if the form
+    // contains valid edits. A partially entered number must survive it too.
+    const refresh=profiles=>page.evaluate(printProfiles=>PosnicPro.printSettings.configureExtensions([{
+      id:'posnic.hktvmall-gogox',displayName:'HKTVmall & GOGOX',enabled:true,printProfiles
+    }]),profiles);
+    const copies=page.locator('[data-profile=sales] [data-setting=copies]');
+    await copies.fill('3');
+    await refresh(declarations);
+    assert.equal(await page.evaluate(()=>PosnicPro.printSettings.get('sales')[0].copies),1);
+    assert.equal(await copies.inputValue(),'3');
+    assert.ok(await copies.evaluate(el=>el===document.activeElement));
+    await copies.fill('');
+    await refresh(declarations.slice(0,2));
+    assert.equal(await copies.inputValue(),'');
+    assert.equal(await page.locator('[data-doc-profile$=":gogox-handover"]').count(),0);
+    assert.equal(await page.evaluate(()=>PosnicPro.printSettings.resolveDocument({
+      printProfileId:'posnic.hktvmall-gogox:gogox-handover'})),null);
+    await copies.fill('2');
+    const oldCopies=await copies.elementHandle();
+    await page.evaluate(()=>document.querySelector('[data-print-refresh]').click());
+    await page.waitForFunction(el=>!el.isConnected,oldCopies);
+    assert.equal(await page.locator('[data-print-status]').textContent(),'Unsaved changes');
+    assert.equal(await copies.inputValue(),'2');
+    assert.equal(await page.evaluate(()=>PosnicPro.printSettings.get('sales')[0].copies),1);
+    await page.evaluate(()=>document.querySelector('[data-print-add]').click());
+    assert.equal(await copies.count(),2);
+    assert.deepEqual(await page.evaluate(()=>PosnicPro.printSettings.get('sales').map(v=>v.copies)),[1]);
+    await page.locator('[data-reset-print]').click();
+    await page.waitForFunction(()=>document.querySelectorAll('[data-profile=sales]').length===1);
+    assert.equal(await copies.inputValue(),'1');
+    await refresh(declarations);
+    assert.equal(await page.locator('[data-doc-profile$=":gogox-handover"]').count(),1);
+    const handover=page.locator('[data-print-tab$=":gogox-handover"]');
+    await handover.click();
+    await page.locator('[data-doc-profile$=":gogox-handover"] [data-doc-setting=copies]').focus();
+    await refresh([]);
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.printTab),'sales');
+    assert.equal(await page.locator('[data-document-picker]').inputValue(),'sales');
+    await refresh(declarations);
+    assert.equal(await handover.count(),1);
     await page.locator('[data-print-tab="posnic.hktvmall-gogox:shipping-label"]').click();
     const panel=page.locator('[data-doc-profile="posnic.hktvmall-gogox:shipping-label"]');
     await panel.locator('[data-doc-setting=printerName]').selectOption('HKTVMALL LABEL PRINTER');
@@ -31,6 +71,14 @@ test('organized printing settings route samples, save PDF and fit narrow screens
     await panel.locator('[data-doc-setting=paperSize]').selectOption('custom');
     await panel.locator('[data-doc-setting=widthMm]').fill('80');
     await panel.locator('[data-doc-setting=heightMm]').fill('130');
+    await refresh(declarations.slice(0,2));
+    assert.equal(await panel.locator('[data-doc-setting=heightMm]').inputValue(),'130');
+    assert.equal(await page.evaluate(()=>PosnicPro.printSettings.documentProfile('posnic.hktvmall-gogox:shipping-label')),null);
+    await refresh(declarations);
+    await refresh([declarations[2],declarations[0],declarations[1]]);
+    assert.deepEqual((await page.locator('[data-print-tab]').allTextContents()).slice(-3),
+      ['GOGOX handover','Shipping labels','Order slips']);
+    assert.equal(await panel.locator('[data-doc-setting=heightMm]').inputValue(),'130');
     await panel.locator('summary').click();
     await page.locator('[data-print-save]').click();
     await page.getByText('Print settings saved.',{exact:true}).waitFor();

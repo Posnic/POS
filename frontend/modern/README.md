@@ -215,6 +215,16 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+Use CHECK_HANDOFF_SEARCH=1 with --wallet-debt-collect to check initial
+focus, look up Croissant and clear the lookup before collecting payment.
+Click-to-result includes six simulated keystrokes at 100 ms intervals.
+Use the same profiling and typing options for baseline and retest.
+
+Classic printer settings keep edits separate from active device preferences.
+Refreshing queues, adding a destination and updating extension profiles must
+leave live jobs on the last saved configuration. Run
+tests/print-settings.browser.test.cjs to exercise this during a draft.
+
 ### Selling units
 
 For configured products the shelf and scan queue open the same chooser.
