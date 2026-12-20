@@ -30,6 +30,22 @@ function setup() {
     return { dom, w, $: w.$, branch, design, sale, engine: w.PosnicPro.receiptDesigner };
 }
 
+test('first receipt design respects stored thermal printer widths and the sheet override', () => {
+    const { dom, engine } = setup();
+    try {
+        for (const width of ['58', '80', '112']) {
+            for (const print_width of [width+'mm', width, Number(width)]) {
+                const design = engine.defaults({ print_type: 'standard', print_width });
+                assert.equal(design.defaultFormat, width);
+                assert.ok(design.layouts[width]);
+                assert.equal(engine.defaults({ print_type: 'a4', print_width }).defaultFormat, 'a4');
+            }
+        }
+        for (const print_width of ['158mm','58cm','58mmx', null, undefined])
+            assert.equal(engine.defaults({ print_width }).defaultFormat, '80');
+    } finally { dom.window.close(); }
+});
+
 test('receipt formats show the collected tip once and preserve billed revenue', () => {
     const { dom, $, sale, engine } = setup();
     for (const format of ['58','80','a4']) {

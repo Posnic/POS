@@ -508,7 +508,13 @@
         list.set('branch-number-format', { hash: 'branches/' + activeBranch + '/edit', control: 'number_format',
           name: 'Number format', group: 'Settings', keywords: 'regional branch number grouping thousands separator receipt dashboard' });
       }
-      list.set('settings/print', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
+      const receiptDesign = PosnicPro.i18n.t('lang_receipt_design', 'Receipt Design');
+      list.set('settings/print', { hash: 'settings/print', name: receiptDesign, group: 'Settings',
+        phrases: ['receipt designer', 'edit receipt layout', 'receipt template'], keywords: 'thermal roll logo footer barcode default paper' });
+      list.set('settings/print@rd-text-size', { hash: 'settings/print', control: 'rd-text-size',
+        name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_rd_default_text_size', 'Default text size'),
+        group: 'Settings', phrases: ['receipt font size', 'receipt text size'] });
+      list.set('settings/printers', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
       for (const [id,name] of Object.entries({
         'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',
         'receipt-paper':'Custom receipt paper size and margins','receipt-orientation':'Receipt orientation portrait landscape',

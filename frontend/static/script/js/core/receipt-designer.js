@@ -17,7 +17,9 @@
             .concat([block('items', sheet ? {} : { itemLayout: 'columns', nameMaxChars: 20, lineStyle: 'dotted', fontSize: format === '58' ? 9 : 11 })].concat(sheet ? [] : [block('field', { field: 'total_quantity' })]).concat([block('totals'), block('text', { text: 'Thank you! Visit again.', align: 'center' })])) };
     }
     function defaults(branch) {
-        var result = { version: 1, defaultFormat: branch.print_type === 'a4' ? 'a4' : ['58', '80', '112'].indexOf(branch.print_width) !== -1 ? branch.print_width : '80', layouts: {} };
+        // Hardware Manager stores e.g. "58mm", older branches store "58" or 58.
+        var roll = /^(58|80|112)(?:mm)?$/.exec(String(branch.print_width));
+        var result = { version: 1, defaultFormat: branch.print_type === 'a4' ? 'a4' : roll ? roll[1] : '80', layouts: {} };
         Object.keys(contract.formats).forEach(function (format) {
             var sheet = !!contract.formats[format].height;
             var blocks = [];

@@ -1,7 +1,7 @@
 # Receipt designer
 
-Open **Core Settings → Receipt Print**. Each paper format has its own saved
-layout: 58 mm thermal, 80 mm thermal, A4, A5 and US Letter. Switching the editor tab
+Open **Core Settings → Print → Receipt Design** or search for **receipt designer**. Search for **receipt font size** to focus the size control. Each paper format has its own saved
+layout: 58 mm, 80 mm and 112 mm thermal, A4, A5 and US Letter. Switching the editor tab
 does not change the default receipt format. Each format card has **Set as default**.
 The blue outline marks the format being edited; a green check and **Default**
 label mark the default for receipts. Choose the default, then **Save designs**
@@ -24,7 +24,7 @@ Select a divider to choose solid, dashed or dotted lines, 1–4 px thickness,
 dividers keep their full-width, 1 px dashed appearance until edited.
 
 Thermal designs have a printable width of 48 mm on a 58 mm roll and
-72 mm on an 80 mm roll. Sheet designs have 12 mm margins and a wider item table.
+72 mm on an 80 mm roll and 104 mm on a 112 mm roll. Sheet designs have 12 mm margins and a wider item table.
 Item names wrap instead of being cut off.
 
 A4, A5 and US Letter use an invoice composition: adjacent logo, store and receipt
@@ -48,11 +48,11 @@ WebP files up to 5 MB and are resized before saving. The store logo comes from
 Branches / Outlet. Dynamic fields with no value are omitted. Restaurant fields
 are offered and printed only while Restaurant is enabled.
 
-Save designs stores all five layouts for the current branch. The initial
+Save designs stores all six layouts for the current branch. The initial
 layouts import the existing logo, customer settings, header, footer and QR.
 Existing receipt templates remain active until the designs are first saved.
 For an existing four-format design, A5 starts with a copy of the A4 content
-and an 11 px font on a 148 × 210 mm sheet. Editing it does not change A4.
+and an 11 px font on a 148 × 210 mm sheet. Editing it does not change A4. For designs without a 112 mm layout, the editor starts with an independent copy of the 80 mm layout.
 The saved designer applies to sale receipts and their pre-payment preview;
 returns, purchase documents and queued floor bills retain their existing paths.
 
