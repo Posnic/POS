@@ -12592,6 +12592,20 @@ test('combined tender subtotal counts split portions once and excludes other pay
   }
   for(const suffix of ['excluding card','including cash only','including UPI yesterday','including cash or card but not UPI'])
     assert.equal(language.combinedSales('Total sales today across all payment types, '+suffix),false);
+  const {combinedSales}=require('../../src/services/ai-assist-report-language');
+  for (const verb of ['rung up','sold','made','taken in','collected','received']) {
+    const prompt='How much have we '+verb+' in total today, across all payment methods?';
+    assert.equal(combinedSales(prompt),true,prompt);
+    assert.equal(combinedSales(prompt.replace('all payment methods','cash and card')),false);
+    assert.equal(combinedSales(prompt.replace('today','today versus yesterday')),false);
+    assert.equal(combinedSales(prompt.replace('in total','in tips')),false);
+  }
+  for (const [period,amount] of [['today','62.00'],['yesterday','50.00']]) {
+    const result=await ask('How much have we rung up in total '+period+', across all payment methods?');
+    assert.equal(result.intent,'recorded_total',result.answer);
+    assert.equal(result.period,period);
+    assert.equal(result.sales_export.totals[0].amount,amount);
+  }
   const allMethods=await ask('How much did we ring up yesterday overall, across all payment methods?');
   assert.equal(allMethods.intent,'recorded_total');
   assert.equal(allMethods.period,'yesterday');
@@ -53871,6 +53885,9 @@ test('report dimensions preserve transaction units, total tender scope and expen
   assert.equal(intentFrom('Qual é a média do valor por cupom hoje, incluindo todos os clientes que entraram na loja?'),'receipt_average');
   assert.equal(lang.inventoryIntent('இன்றைக்கு எந்த ப்ரொடக்ட்ல ஒரு யூனிட் கூட விற்கப்படல?'),'no_sale_items');
   for (const [q,period] of [
+    ['Welche Produkte auf Lager haben heute null Verkaufseinheiten erzielt?', 'today'],
+    ['Welche Waren im Bestand hatten gestern keine verkauften Einheiten?', 'yesterday'],
+    ['Welche Artikel im Lager haben gestern 0 Verkäufe verzeichnet?', 'yesterday'],
     ['Welche Produkte, die vorrätig sind, wurden heute gar nicht verkauft?', 'today'],
     ['Welche Artikel, die wir auf Lager haben, wurden gestern kein einziges Mal verkauft?', 'yesterday']]) {
     const reply=await ask(q);
@@ -53878,6 +53895,9 @@ test('report dimensions preserve transaction units, total tender scope and expen
     assert.equal(reply.period,period);
   }
   for(const q of ['Welche Produkte, die vorrätig sind, wurden heute wenig verkauft?',
+    'Welche Produkte auf Lager haben heute wenige Verkaufseinheiten erzielt?',
+    'Welche Artikel im Bestand haben heute null Verkäufe außer Milch?',
+    'Welche Waren auf Lager haben gestern null Euro Umsatz erzielt?',
     'Welche Produkte, die vorrätig sind, wurden heute gar nicht verkauft außer Milch?'])
     assert.equal(lang.inventoryIntent(q),undefined);
   assert.equal(lang.tradingWindow("Quels produits en stock n'ont eu aucune vente depuis l'ouverture ce matin ?")?.key,'unsold');
