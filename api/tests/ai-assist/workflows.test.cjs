@@ -6319,9 +6319,11 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   assert.match(named.answer,/3 × Meal and Two Sides/);
   assert.equal(await db.collection('sales').countDocuments(scope),2);
   const typed=await post('restaurant/tickets/'+proposed.kitchen_review+'/confirm',{});
+  const kitchenChecks=[];
   const ticketsInHistory=async restricted=>{
     for(const request of [previewOnly,proposed]){
       const saved=(await call(assistant+'history/'+request.conversation_id)).messages.at(-1).payload;
+      kitchenChecks.push({restricted,intent:saved.intent,answer:saved.answer});
       assert.equal(saved.intent,restricted?'restricted':request.intent);
       if(restricted) assert.doesNotMatch(JSON.stringify(saved),/Salt and Vinegar|Drink TEA|checkoutKey|table B3/);
       else assert.match(saved.answer,/Salt and Vinegar/);
@@ -6338,7 +6340,15 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
     const {insertedId}=await sessions.insertOne({...scope,user_id:owner,is_active:true,login_time:new Date()});
     await post(repeatTicket,{},{status:403});
     await sessions.updateOne({_id:insertedId},{$set:{login_time:new Date(Date.now()-60000)}});
-    assert.equal((await post(repeatTicket,{})).sale_id,typed.sale_id);
+    const replay=await post(repeatTicket,{});
+    assert.equal(replay.sale_id,typed.sale_id);
+    const orders=await db.collection('sales').find({...scope,idempotency_key:'assist-kot-'+proposed.kitchen_review},
+      {projection:{sales_id:1,payment_status:1,table_number:1,sale_process:1}}).toArray();
+    assert.equal(orders.length,1);
+    assert.equal(String(orders[0]._id),typed.sale_id);
+    assert.equal(orders[0].payment_status,'Unpaid');
+    accessProof('kitchen',{question:spoken,answer:proposed.answer,kitchenChecks,denial:blocked.message,
+      submitted:typed.sale_id,replayed:replay.sale_id,orders});
     assert.equal(await db.collection('sales').countDocuments(scope),3);
   }
   finally { await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':false}}); }
@@ -26630,7 +26640,7 @@ for (const fault of ['before','after','outage']) test('checkout stock posting ha
       body:JSON.stringify(payment)});
     return {status:response.status,body:await response.json()};
   };
-  const proof={question,fault,payment,before:await snapshot(),attempts:0};
+  const proof={question,answer:draft.answer,fault,payment,before:await snapshot(),attempts:0};
   const proto=Object.getPrototypeOf(db.collection('stocklogs')), insert=proto.insertOne;
   try{
     proto.insertOne=async function(doc,...args){
@@ -26654,7 +26664,6 @@ for (const fault of ['before','after','outage']) test('checkout stock posting ha
   proof.reviewNumber=status.review_number;
   proof.retry=await submit();
   proof.replay=await snapshot();
-  if(process.env.ASSIST_MOVEMENT_PROOF)fs.writeFileSync(process.env.ASSIST_MOVEMENT_PROOF+fault+'.json',JSON.stringify(proof,null,2));
   const blocked=fault==='outage';
   assert.deepEqual(proof.during,{state:'processing',hasReceipt:false});
   assert.equal(proof.submit.status,blocked?503:200);
@@ -26744,8 +26753,12 @@ for (const fault of ['before','after','outage']) test('checkout stock posting ha
     assert.equal(events[0].details.checkout_review_id,draft.cash_review);
     assert.equal(events[0].amount,bill.sales_total);
     assert.deepEqual(await snapshot(),restored);
-    if(process.env.ASSIST_MOVEMENT_PROOF)fs.writeFileSync(process.env.ASSIST_MOVEMENT_PROOF+fault+'.json',JSON.stringify(proof,null,2));
+  } else {
+    proof.audit=await audit();
+    assert.equal(proof.audit.length,1);
+    assert.equal(proof.audit[0].amount,bill.sales_total);
   }
+  if(process.env.ASSIST_MOVEMENT_PROOF)fs.writeFileSync(process.env.ASSIST_MOVEMENT_PROOF+fault+'.json',JSON.stringify(proof,null,2));
 });
 
 for(const fault of ['lost','overlap','unrelated','unavailable']) test('checkout deduction acknowledgement '+fault,async()=>{
@@ -57375,6 +57388,11 @@ test('provider delivery dates must match the operator window and missing stock n
   }
 });
 
+function accessProof(name, observations){
+  if(process.env.ASSIST_ACCESS_PROOF)
+    fs.writeFileSync(path.join(process.env.ASSIST_ACCESS_PROOF,name+'.json'),JSON.stringify(observations,null,2));
+}
+
 test('implicit editor follows only the single receipt just shown in this conversation',async()=>{
   const {sales,rows,effects}=await seedReceiptReview();
   const question='Still time to tweak the last one—can you open it up?';
@@ -57382,7 +57400,8 @@ test('implicit editor follows only the single receipt just shown in this convers
   assert.equal(previous.receipt_context,String(rows[1]._id));
   const newer={...rows[1],_id:new ObjectId(),sales_id:'SHOP-004',date:new Date()};
   await sales.insertOne(newer);
-  const before=await effects();
+  const snapshot=async()=>({...await effects(),sales:await sales.find(scope).sort({_id:1}).toArray()});
+  const before=await snapshot(),clarifications=[];
   const follow=(conversation_id,q=question)=>post('ask',{conversation_id,question:q,receipt_context:String(newer._id)});
   const result=await follow(previous.conversation_id);
   assert.equal(result.intent,'sale_editor',result.answer);
@@ -57394,13 +57413,17 @@ test('implicit editor follows only the single receipt just shown in this convers
     assert.equal(reply.intent,'receipt_help',reply.answer);
     assert.equal(reply.receipt_context,undefined);
     assert.match(reply.answer,/which record/i);
+    clarifications.push(reply.answer);
   }
-  assert.deepEqual(await effects(),before);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
   const stale=await ask('Show last sale');
   await sales.updateOne({_id:newer._id},{$set:{branch_id:otherBranch}});
   const denied=await follow(stale.conversation_id);
   assert.equal(denied.intent,'receipt_help',denied.answer);
   assert.equal(denied.receipt_context,undefined);
+  accessProof('editor',{question,answer:result.answer,intent:result.intent,selected:previous.receipt_context,
+    newer:newer._id,opened:result.receipt_context,clarifications,unavailable:denied.answer,before,after});
 });
 
 test('checkout history enforces current receipt read access even when sale creation remains enabled',async()=>{
@@ -57425,30 +57448,41 @@ test('checkout history enforces current receipt read access even when sale creat
     payments:await db.collection('transaction').find({}).toArray(),
     stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
   });
-  const posted=await snapshot();
-  const deniedRecovery=async()=>{
+  const posted=await snapshot(),denials=[],historyChecks=[];
+  assert.equal(posted.receipts.length,1);
+  assert.equal(posted.movements.length,1);
+  const receipt=posted.receipts[0];
+  assert.deepEqual([receipt.sales_total,receipt.cash_received,receipt.change_due,receipt.payment_status],[2*45,100,100-2*45,'Paid']);
+  const audit=async()=>db.collection('audit_log').find({...scope,event:'assist_checkout',entity_id:paid.sales_id},
+    {projection:{event:1,amount:1,entity_id:1}}).toArray();
+  const audits=await audit();
+  assert.equal(audits.length,1);
+  assert.equal(audits[0].amount,2*45);
+  const deniedRecovery=async reason=>{
     for(const action of ['status','confirm','repair-stock']){
       const response=await post(endpoint+action,{revision:0},{status:403,envelope:true});
       assert.doesNotMatch(JSON.stringify(response),/receipt_summary|cash_received|change_due|sale_number|sales_id|review_number/);
+      denials.push({reason,action,message:response.message});
       assert.ok(!JSON.stringify(response).includes(paid.sales_id));
     }
   };
-  const checkHidden=async()=>{
-    await deniedRecovery();
+  const checkHidden=async reason=>{
+    await deniedRecovery(reason);
     const list=await call(assistant+'history');
     const page=await call(assistant+'history?page=1');
     const last=rows=>rows.find(row=>row._id===draft.conversation_id).messages.at(-1).payload;
     for(const hidden of [await history(),last(list),last(page.chats)]){
+      historyChecks.push(hidden.intent);
       assert.equal(hidden.intent,'restricted');
       assert.doesNotMatch(JSON.stringify(hidden),/receipt_summary|receipt_context|checkoutKey|cash_received|change_due|sale_number/);
     }
   };
-  await checkHidden();
+  await checkHidden('Read access revoked');
   await grant({'access.sales.read':true,'access.sales.session_filter':true});
-  await checkHidden();
+  await checkHidden('No open shift');
   const sessions=db.collection('user_sessions');
   const {insertedId}=await sessions.insertOne({...scope,user_id:owner,is_active:true,login_time:new Date()});
-  await checkHidden();
+  await checkHidden('New shift');
   await sessions.updateOne({_id:insertedId},{$set:{login_time:new Date(Date.now()-60000)}});
   assert.deepEqual(await history(),before);
   const recovery=await post(endpoint+'status',{revision:0});
@@ -57458,11 +57492,21 @@ test('checkout history enforces current receipt read access even when sale creat
   const date=posted.receipts[0].date;
   for(const invalid of [null,new Date(Date.now()-3600000),new Date(Date.now()+3600000)]){
     await db.collection('sales').updateOne(sale,{$set:{date:invalid}});
-    await deniedRecovery();
+    await deniedRecovery(!invalid?'Missing date':invalid>new Date()?'Future date':'Prior shift');
   }
   await db.collection('sales').updateOne(sale,{$set:{date}});
   assert.equal((await post(endpoint+'confirm',{revision:0})).sales_id,paid.sales_id);
-  assert.deepEqual(await snapshot(),posted);
+  const restored=await snapshot();
+  assert.deepEqual(restored,posted);
+  assert.deepEqual(await audit(),audits);
+  const summary=state=>({
+    stock:state.stock,transactions:state.payments.length,
+    bills:state.receipts.map(({_id,sales_id,sales_total,cash_received,change_due,payment_status,payment_mode})=>
+      ({_id,sales_id,sales_total,cash_received,change_due,payment_status,payment_mode})),
+    movements:state.movements.map(({_id,opening_balance,closing_balance,count})=>({_id,opening_balance,closing_balance,count})),
+  });
+  accessProof('cash',{question:'Sell 2 TEA for cash',answer:draft.answer,historyChecks,denials,
+    recovered:recovery.receipt,posted:summary(posted),restored:summary(restored),audits});
   await grant({'access.sales.session_filter':false});
   assert.deepEqual(await history(),before);
   assert.equal(await db.collection('sales').countDocuments(scope),1);
