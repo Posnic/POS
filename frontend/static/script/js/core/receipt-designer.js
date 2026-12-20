@@ -403,7 +403,9 @@
         }
         return '<style>' + css(format, layout.fontSize) + (fixedItems ? '.rd-fixed-columns .rd-number{white-space:nowrap;}.rd-fixed-columns td{border-bottom:0;padding-top:2px;padding-bottom:2px;}.rd-fixed-columns th,.rd-total-quantity td,.rd-grand-total{border-color:#333;border-top-style:' + (fixedItems.lineStyle || 'dotted') + ';border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-transaction{border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-total-quantity td{border-top:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-top:6px;}.rd-grand-total{border-top-width:1px;border-bottom:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-bottom:6px;}' : '') + '</style><article class="rd-document' + (sheet ? ' rd-sheet' : '') + '" data-receipt-design="' + format + '">' + html + '</article>';
     }
-    var activeSale = false;
+    // Serialize receipt batches, but suppress double clicks only for the same ticket.
+    const pendingReceipts = new Set();
+    let receiptTail = Promise.resolve();
     var printCount = 0;
     function printProgress() {
         printCount++;
@@ -530,10 +532,18 @@
         }).catch(failure);
     }
     async function printSale(data, requested, kitchenBill, options) {
+        const key = data.sales_id ? JSON.stringify([data.sales_id, !!kitchenBill]) : data;
+        if (pendingReceipts.has(key)) return;
+        pendingReceipts.add(key);
+        const job = receiptTail.then(() => printSaleBatch(data, requested, kitchenBill, options));
+        // Preserve the original rejection for its caller without stalling later sales.
+        receiptTail = job.catch(() => {});
+        try { return await job; }
+        finally { pendingReceipts.delete(key); }
+    }
+    async function printSaleBatch(data, requested, kitchenBill, options) {
         options = options || {};
         var diagnostic = function (fields) { window.electronAPI?.diagnostics?.event('renderer', fields).catch(function () {}); };
-        if (activeSale) return;
-        activeSale = true;
         var finish = printProgress();
         diagnostic({ stage: 'sale-print-start', format: requested || 'configured' });
         try {
@@ -574,7 +584,7 @@
             if (!options.preserveWorkspace) PosnicPro.afterPrint();
             return { success: true };
         } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
-        finally { activeSale = false; finish(); }
+        finally { finish(); }
     }
     PosnicPro.receiptDesigner = { contract: contract, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());

@@ -1768,3 +1768,25 @@ test('saved bill-level discount prints as Discount in thermal and sheet layouts'
     }
     dom.window.close();
 });
+
+test('rapid checkouts queue distinct receipts, skip duplicate clicks and survive a failed job', async () => {
+    const { dom, w, engine, sale } = setup();
+    const ids = [], options = { propagateFailure: true, preserveWorkspace: true };
+    let release;
+    w.PosnicPro.resolveReceiptPrinter = () => 'Counter';
+    w.electronAPI = { printer: { print: async (_, opts) => {
+        ids.push(opts.receiptLog.saleId);
+        if (ids.length === 1) await new Promise(resolve => { release = resolve; });
+        if (ids.length === 2) throw new Error('Paper out');
+        return { success: true };
+    } } };
+    const send = id => engine.printSale({ ...sale, sales_id: id }, '80', false, options);
+    const first = send('A'), second = assert.rejects(send('B'), /Paper out/);
+    const duplicate = send('B'), third = send('C');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(ids, ['A']);
+    release();
+    await Promise.all([first, second, duplicate, third]);
+    assert.deepEqual(ids, ['A', 'B', 'C']);
+    dom.window.close();
+});

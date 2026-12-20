@@ -78,3 +78,25 @@ test('Hardware Manager renders power guidance and discovery states as text', asy
     assert.equal(w.document.getElementById('windowsRecovery').style.display,'block');
   } finally {dom.window.close();}
 });
+
+test('fresh CIM lookups use a literal printer key, filter USB devices and discard stale results', {skip:!windows}, () => {
+  const helpers = script.slice(script.indexOf('function Read-PrinterQueue'), script.indexOf('function Invoke-QueueInspection'));
+  const got = ps(helpers + `
+function Get-CimInstance {
+  param($ClassName, $InputObject, $Property, $Filter)
+  if ($InputObject) { return [pscustomobject]@{Name=$InputObject.DeviceID;PortName='USB004'} }
+  if ($ClassName -ne 'Win32_PnPEntity' -or $Filter -notmatch 'Present') { throw 'unexpected scan' }
+  [pscustomobject]@{DeviceID='USBPRINT\\A';Present=$true}
+  [pscustomobject]@{DeviceID='USBPRINT\\B';Present=$false}
+  [pscustomobject]@{DeviceID='SWD\\C';Present=$true}
+}
+function Get-PnpDevice { throw 'unexpected fallback' }
+$queue = Read-PrinterQueue "Till 'West'"
+$first = @(Read-PresentUsbIds)
+function Get-CimInstance { @() }
+function Get-PnpDevice { [pscustomobject]@{InstanceId='USBPRINT\\D'} }
+@{printer=$queue.Name;first=$first;second=@(Read-PresentUsbIds)} | ConvertTo-Json -Compress`, {});
+  assert.equal(got.printer, "Till 'West'");
+  assert.deepEqual(got.first, ['USBPRINT\\A']);
+  assert.deepEqual(got.second, ['USBPRINT\\D']);
+});
