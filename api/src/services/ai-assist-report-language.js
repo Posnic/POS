@@ -328,8 +328,16 @@ function combinedSales(question) {
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
   // Require an explicit all-methods ending and consume the entire
   // subject so a date, exclusion or outlet qualifier cannot be lost.
-  const inclusiveTail=text.match(/^(.+?)(?:, | *[—–-] *)(?:cash|card|upi)(?:(?:, |,? and )(?:cash|card|upi)){0,3}(?:, |,? and )(?:everything (?:else|rolled in|included)|all other (?:methods|tenders))$/);
-  if (inclusiveTail && (dailySum.test(inclusiveTail[1]) || dayToDateSubject.test(inclusiveTail[1]))) return true;
+  const inclusiveTail=text.match(/^(.+?)(?:, | *[—–-] *)(?:cash|card|upi)(?:(?:, |,? and )(?:cash|card|upi)){0,3}(?:, |,? and )(?:everything(?: else| rolled in| included)?|the whole lot|all (?:other )?(?:payment methods|methods|tenders))$/);
+  if (inclusiveTail) {
+    // Normalize spoken framing only on the amount clause, after proving
+    // the entire trailing list is inclusive. Preserve date and actor.
+    const subject=inclusiveTail[1]
+      .replace(/^(?:(?:yo|hey|so),? )?(?:(?:uh|um),? )?/,'')
+      .replace(/^(?:what'd|what did) (we|the register) /,'how much did $1 ')
+      .replace(/^(how much did (?:we|the register) (?:take in|pull in|collect|ring up)) total /,'$1 in total ');
+    if (dailySum.test(subject) || dayToDateSubject.test(subject)) return true;
+  }
   if (/^kitn[ai] total (?:bika|biki|hua|hui) (?:aaj|today|yesterday) (?:sab|sabhi|saare) payment (?:methods|modes) (?:mein|me|milakar)$/.test(text)) return true;
   const exampleList = inclusiveExamples.exec(text);
   if (exampleList && dailySum.test(exampleList[1])) return true;

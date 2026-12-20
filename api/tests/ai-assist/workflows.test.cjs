@@ -13060,6 +13060,34 @@ test('spoken payment scope reports all methods or sums only the requested portio
   }
 });
 
+test('spoken totals treat payment examples as inclusive only with an explicit whole scope',async()=>{
+  const sales=db.collection('sales');
+  const bill={...scope,sale_process:'Add',payment_status:'Paid',payment_mode:'UPI'};
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  await sales.insertMany([
+    {...bill,date:new Date(),sales_total:72,items_total:72,multi_payment:{UPI:72}},
+    {...bill,date,sales_total:95,items_total:95,multi_payment:{UPI:95}},
+    {...bill,date,branch_id:otherBranch,sales_total:500,items_total:500,multi_payment:{UPI:500}},
+  ]);
+  for(const [question,period,amount] of [
+    ['So, uh, what’d we ring up total yesterday—cash, card, the whole lot?', 'yesterday','95.00'],
+    ['Yo, what’s the total takings for today—cash, card, everything?', 'today','72.00'],
+    ['What did we pull in overall yesterday, card, cash and everything else?', 'yesterday','95.00'],
+    ['How much did we take in altogether today, cash, card, all methods?', 'today','72.00'],
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'recorded_total',question+' '+result.answer);
+    assert.equal(result.period,period);
+    assert.equal(result.sales_export.tender,null);
+    assert.equal(result.sales_export.totals[0].amount,amount);
+  }
+  const language=require('../../src/services/ai-assist-report-language');
+  for(const tail of ['cash, card','cash, card, everything except UPI','cash, card, everything by Sam',
+    'card only','cash and card both','cash, card, everything before noon']){
+    assert.equal(!!language.combinedSales('What did we collect in total yesterday, '+tail),false,tail);
+  }
+});
+
 test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
   const ai=require('../../src/services/ai.service');
   const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
