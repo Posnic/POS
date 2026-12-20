@@ -42,6 +42,13 @@ module.exports=async function correct({page,db,touch,lost,key,capture,errors,sta
     };
     await changeTo(3);
     await capture('review');
+    await key('F1');
+    await capture('keytips');
+    assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(el=>[el.closest('dialog')?.id,el.textContent])),
+        [['bill-correction','Esc']]);
+    await key('Escape');
+    assert.ok(await page.$('#bill-correction[open]'));
+    assert.equal(await page.$('.sale-keytip'),null);
     if(touch){
         const contrast=require('./contrast.cjs');
         const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));

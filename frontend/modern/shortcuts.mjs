@@ -64,7 +64,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     }
     function showTips() {
         clear();
-        const modal = get('#resume-register[open]') || get('#clear-parked-confirm[open]') || get('#customer-entry[open]') || get('dialog[open]');
+        // Several dialogs can stay open to preserve the picker and receipt.
+        // The focused dialog owns Escape, regardless of DOM insertion order.
+        const modal = get('dialog[open]:focus-within') ||
+            get('#resume-register[open]') || get('#clear-parked-confirm[open]') || get('#customer-entry[open]') || get('dialog[open]');
         const map = keys();
         const targets = modal ? [['Esc',modal.querySelector('#held-quantities:not([hidden]) #cancel-held-edit, #leave-hold') || modal.querySelector('#cancel-tip, #cancel-coupon, #cancel-charges, #cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, #cancel-balance') || modal.querySelector('button:not([hidden])')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
