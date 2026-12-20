@@ -117,7 +117,55 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
         console.log('PASS updated 2, confirmed delete, reloaded empty 0.00 and Save available');
         return;
     }
-    if(mode==='previous'||mode==='shift'){
+    const fromReceipt=process.env.POSNIC_TEST_RECEIPT_RETURN==='1';
+    const row='#receipt-picker li button',action='#return-from-receipt';
+    async function press(selector){
+        await page.waitForSelector(selector,{visible:true,timeout:6500});
+        if(compact)await page.click(selector);
+        else{await page.focus(selector);await key('Enter');}
+    }
+    if(fromReceipt){
+        if(compact)await press('#open-cart');
+        await press('#find-receipt');
+        await press('#browse-receipts');
+        await press(row);
+        await page.waitForSelector(action,{visible:true});
+        const frame=await (await page.waitForSelector('#saved-receipt iframe')).contentFrame();
+        await frame.waitForSelector('.rd-totals');
+        assert.ok((await frame.evaluate(()=>document.body.innerText)).includes(recorded.sales_id));
+        await capture('from-receipt');
+        if(compact){
+            const contrast=require('./contrast.cjs');
+            const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+            for(const preset of [...presets,'custom']){
+                await page.evaluate(async name=>{
+                    document.documentElement.dir=name==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset:name,overrides:name==='custom'?
+                        {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                    await document.fonts.ready;
+                },preset);
+                assert.ok(await contrast(page,action)>=4.5,preset);
+                assert.ok(await page.$eval('#saved-receipt label select',el=>[...el.options].every(o=>
+                    o.text.startsWith('\u2068') && o.text.endsWith('\u2069'))));
+                assert.ok(await page.$eval('#saved-receipt',el=>el.scrollWidth<=el.clientWidth+1 &&
+                    [...el.querySelectorAll('.receipt-actions button:not([hidden])')].every(b=>
+                        b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth+1)),preset);
+                if(['dark','custom'].includes(preset))await capture('from-'+preset);
+            }
+            await page.evaluate(()=>{
+                document.documentElement.dir='ltr';
+                PosnicPro.themeManager.applyTheme({preset:'default'});
+            });
+            console.log('PASS receipt return controls across',presets.length,'themes and custom RTL');
+        }
+        await press(action);
+        await page.waitForSelector('#refund .refund-line input',{visible:true});
+        await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#refund').open);
+        assert.equal(attempts,0);
+        assert.ok(await page.$('#saved-receipt[open]'));
+        await press(action);
+    }else if(mode==='previous'||mode==='shift'){
         await page.reload();
         await page.waitForSelector('#find-return',{timeout:7000});
         if(compact)await page.tap('#open-cart');
@@ -211,6 +259,29 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     if(mode==='reload'||mode==='restart'){
         assert.equal(await db.collection('sales').countDocuments(),1);
         console.log('PASS lost response and lookup recovered history with one refund and stock movement',mode);
+        return;
+    }
+    if(fromReceipt){
+        await key('Escape');
+        await page.waitForFunction(()=>document.activeElement.matches('#saved-receipt > button:first-of-type') &&
+            !!document.querySelector('#saved-receipt iframe'),{timeout:6000});
+        const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+        await frame.waitForSelector('.rd-returns',{timeout:6000});
+        await frame.evaluate(()=>document.querySelector('.rd-returns').scrollIntoView({block:'center'}));
+        assert.equal(await page.$('#correct-bill:not([hidden])'),null);
+        await capture('revised-receipt');
+        await key('Escape');
+        await page.waitForFunction(()=>document.activeElement.matches('#receipt-picker li button') &&
+            document.activeElement.innerText.includes('36.00'),{timeout:7000});
+        await capture('remaining');
+        await press(row);
+        await press(action);
+        await page.waitForSelector('#refund .refund-line input',{visible:true});
+        assert.equal(await page.$eval(input,el=>el.max),'1');
+        assert.equal(await page.$('#refund .return-reprint'),null);
+        assert.equal(attempts,1);
+        await capture('remaining-items');
+        console.log('PASS receipt return retained one item, focus and net amount after a single refund',mode);
         return;
     }
     async function reopen(){

@@ -1614,6 +1614,28 @@ Run authenticated.cjs --wallet-debt-balance-split-part or --electron
 --wallet-debt-balance-split-part-touch for the end-to-end sequence.
 --discount-cap checks denial by ID and number.
 
+### Return from receipt
+
+From Cart > Receipts > Browse receipts, use the customer, number or date
+filters to select a sale. **Return items** in the preview opens the existing
+return review by sale ID. It requires receipt access as well as return
+review access. **Correct quantities** is for correcting the original bill.
+Returns record a separate refund against that bill. Review the quantity,
+tender and manager decision before confirming. Canceling leaves the preview
+open. After a submission, closing the return review reloads the receipt.
+Closing the receipt updates the filtered list and the paid total. If the
+confirmation was lost, check the recorded refund and tender before acting.
+A receipt opened from inside the return dialog cannot start another return.
+
+All search maps “return from receipt” and “refund from receipt” to Sales
+History with sales read, write and receipt permission. It never submits a
+return. The existing direct Returns lookup and Classic routes remain.
+The same return endpoint, approval, inventory, register and sync rules apply.
+No new stored fields or payment commands. For local tests set
+`POSNIC_TEST_RECEIPT_RETURN=1` alongside `POSNIC_TEST_RETURN=manager` for
+`authenticated.cjs --keyboard`, `card` for `--electron --compact`, or `lost`
+for `--electron --keyboard`.
+
 ### Reprints after returns
 
 After a return, open **Returns** by receipt number and choose **Receipt

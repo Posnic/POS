@@ -84,7 +84,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     }
     function history(info) {
         if (!info.history.length) return;
-        if(info.canReprint&&receipt){
+        if(info.canReprint&&receipt&&!receipt.dialog.open){
             const controls=add(area,'div','');
             controls.className='return-reprint';
             receipt.offer({_id:info.id,sale_number:info.number},controls);
@@ -254,8 +254,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             show('error',t('lang_modern_stale_return','Check the receipt and quantities again.'),t('lang_retry','Retry'));
         } finally { lock(false); (get('#refund-cash')||back).focus(); }
     }
+    let attempted=false;
     async function record(token) {
         if(busy || state!=='confirm')return;
+        attempted=true;
         lock(true);
         try {
             const result=await client.record({...command,approval_token:token});
@@ -334,19 +336,25 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         }else if(['confirm','allocate'].includes(state)){select(command.lines);get('input')?.focus();}
         else dialog.close();
     });
-    return {dialog,find,get pending(){return busy;},offer(sale,...targets){
+    function open(sale,afterAttempt){
+        if(busy || dialog.open)return;
+        saved=sale;
+        attempted=false;
+        get('h2').textContent=title+' · ';
+        add(get('h2'),'bdi','#'+sale.sale_number).dir='ltr';
+        dialog.showModal();
+        if(afterAttempt)dialog.addEventListener('close',()=>{
+            if(attempted)afterAttempt();
+        },{once:true});
+        load();
+    }
+    return {dialog,find,open,get pending(){return busy;},offer(sale,...targets){
         for(const target of targets){
             const button=add(target,'button',title);
             button.type='button';
             button.className='return-items';
             button.setAttribute('aria-haspopup','dialog');
-            button.onclick=()=>{
-                saved=sale;
-                get('h2').textContent=title+' · ';
-                add(get('h2'),'bdi','#'+sale.sale_number).dir='ltr';
-                dialog.showModal();
-                load();
-            };
+            button.onclick=()=>open(sale);
         }
     }};
 }

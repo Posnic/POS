@@ -1102,6 +1102,11 @@
 }
 
 .modern-sale #correct-bill { grid-column:1/-1; }
+.modern-sale #saved-receipt .receipt-actions {
+    grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px;
+}
+.modern-sale #saved-receipt .receipt-actions button { flex:1 1 9em; overflow-wrap:anywhere; }
+.modern-sale #saved-receipt .receipt-actions:not(:has(button:not([hidden]))) { display:none; }
 .modern-sale #bill-correction { width:min(490px,96vw); max-height:94dvh; padding:clamp(14px,3vw,24px); }
 .modern-sale #bill-correction form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
 .modern-sale #bill-correction :is(dl,p) { margin:0; }

@@ -430,7 +430,7 @@
         'find receipt', 'reprint receipt', 'payment receipt'];
       // The matcher also indexes word prefixes. Keep "returned" out of
       // the read-only index so "return by receipt number" cannot match it.
-      if (aclCan('sales','write')) history.phrases.push('reprint returned sale',
+      if (aclCan('sales','write')) history.phrases.push('reprint returned sale', 'return from receipt', 'refund from receipt',
         PosnicPro.i18n.t('lang_retail_correct','Correct quantities'), 'correct paid bill', 'change receipt quantity');
     }
     const invoices = list.get('invoices');
