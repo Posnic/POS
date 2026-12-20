@@ -493,9 +493,23 @@ const zeroSalesQueries=[
     /(?:tiveram|registraram|têm) (?:zero|0|nenhuma) (?:vendas?|unidades? vendidas?)/),
 ];
 
+// Present-tense replenishment questions use the outlet's current watchlist.
+// Consume the entire request to keep forecasts, changes over time, purchase
+// instructions and store-specific qualifiers out of this snapshot.
+const restockQuestions = [
+  /^(?:what needs|(?:which|what) (?:items|products|goods) need) (?:replenishing|restocking|to be (?:replenished|restocked))(?: today| right now| now)?$/,
+  /^(?:was braucht|welche (?:artikel|produkte|waren) brauchen) (?:heute |jetzt |aktuell )?nachschub$/,
+  /^(?:(?:tá|está) faltando repor o qu[eê]|(?:quais (?:itens|produtos)|o que) (?:precisamos|devemos) repor)(?: aqui)?(?: no estoque)?(?: hoje| agora)?$/,
+  /^¿?qué (?:productos|artículos) (?:necesitamos|debemos) reponer(?: hoy| ahora)?$/,
+  /^quels (?:articles|produits) faut-il réapprovisionner(?: aujourd['’]hui| maintenant)?$/,
+  /^(?:आज |अभी )?कौन से (?:सामान|उत्पाद|आइटम) का स्टॉक (?:फिर से )?भरना है$/,
+  /^(?:இன்று |இப்போது )?எந்த (?:பொருட்களின்|தயாரிப்புகளின்) இருப்பை (?:மீண்டும் )?நிரப்ப வேண்டும்$/,
+];
 function inventoryIntent(question) {
   // Keep availability and an exact zero sold quantity in the same clause.
   const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
+  const restockText=inventoryText.trim().toLowerCase();
+  if (restockQuestions.some(pattern=>pattern.test(restockText))) return 'low_stock';
   if (/^(?:இன்று|நேற்று) (?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:அலகுகள்|யூனிட்கள்) (?:விற்பனையான|விற்ற) (?:ஸ்டாக்கில்|கையிருப்பில்) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(inventoryText)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது )?(?:மறுஆர்டர்|மறு ஆர்டர்|மீள்பதிவு) அளவுக்குக் கீழே உள்ள (?:பொருட்களின்|தயாரிப்புகளின்) பட்டியலை (?:கொடுக்க|கொடு|காட்டவும்|கொடுங்கள்)$/u.test(inventoryText)) return 'low_stock';
   if (/^welche (?:artikel|produkte|waren) (?:im lager|auf lager|im bestand) (?:hatten|haben) (?:heute|gestern) (?:keine|null|0) (?:verkäufe|verkaufseinheiten|verkauften einheiten)(?: erzielt| verzeichnet)?[?!.]*$/u.test(inventoryText.toLowerCase())) return 'no_sale_items';

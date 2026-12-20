@@ -30322,6 +30322,24 @@ test('running out reports match the native outlet watchlist at each reorder poin
     assert.deepEqual(reply.presentation.rows.map(r=>r[0]),expected.map(k=>'Drink '+k));
     const native=await call('/api/items/itemLowStockTable');
     assert.deepEqual(native.list.map(i=>i.itemid),expected);
+    const language=require('../../src/services/ai-assist-report-language');
+    for(const prompt of [
+      'Which items need restocking today?', 'What needs replenishing right now?',
+      'Was braucht heute Nachschub?', 'Welche Artikel brauchen jetzt Nachschub?',
+      'Tá faltando repor o que aqui no estoque hoje?', 'Quais produtos precisamos repor hoje?',
+      '¿Qué productos necesitamos reponer hoy?', 'Quels articles faut-il réapprovisionner aujourd’hui ?',
+      'आज कौन से सामान का स्टॉक भरना है?', 'இன்று எந்த பொருட்களின் இருப்பை நிரப்ப வேண்டும்?',
+    ]){
+      const snapshot=await ask(prompt);
+      assert.equal(snapshot.intent,'low_stock',prompt+' '+snapshot.answer);
+      assert.deepEqual(snapshot.presentation.rows,reply.presentation.rows,prompt);
+      assert.deepEqual(snapshot.presentation.stats,reply.presentation.stats,prompt);
+    }
+    for(const prompt of ['What needs replenishing tomorrow?', 'Which items needed restocking yesterday?',
+      'Welche Artikel brauchen jetzt Nachschub in Berlin?', 'Quais produtos precisamos repor hoje exceto leite?',
+      'Which products went out of stock today?', 'Order everything we need to restock today']){
+      assert.notEqual(language.inventoryIntent(prompt),'low_stock',prompt);
+    }
     assert.deepEqual(reply.presentation.stats,[['Low-stock products',3]]);
     await db.collection('items').updateOne({...scope,itemid:'ZERO'},{$set:{available_quantity:1}});
     const refreshed=await ask('list low stock items');
