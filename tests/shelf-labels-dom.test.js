@@ -47,6 +47,23 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
     return { dom, w, $, requests, release: () => releaseBulk(), next: () => $('#sl-next-step').trigger('click'), selectAll: async () => { $('#sl-all').prop('checked', true).trigger('change'); await tick(); }, getPrint: () => printed };
 }
 
+test('currency symbols stay with all label prices while text codes retain a separator', () => {
+    const { dom, w } = setup();
+    try {
+        const item = { name: 'Hat', label_price: 40, mrp_price: 50, label_currency_digits: 2 };
+        for (const [currency, prefix] of [[' $ ', '$'], ['US$', 'US$'], ['₹', '₹'], ['USD', 'USD '], ['', '']]) {
+            const render = extra => w.PosnicShelfLabels.label(w.document, item, { currency, ...extra });
+            const regular = render({ mrp: true, discount: true });
+            assert.equal(regular.querySelector('.sl-price').textContent, prefix + '40.00');
+            assert.equal(regular.querySelector('.sl-mrp').textContent, 'MRP ' + prefix + '50.00');
+            assert.equal(regular.querySelector('.sl-saving').textContent, 'Save ' + prefix + '10.00');
+            const offer = render({ percent: 10, offerStyle: 'compare' });
+            assert.equal(offer.querySelector('.sl-original').textContent, prefix + '40.00');
+            assert.equal(offer.querySelector('.sl-price').textContent, prefix + '36.00');
+        }
+    } finally { dom.window.close(); }
+});
+
 test('no-MRP percentage styles handle currency precision and reject ineffective offers', () => {
     const { dom, w } = setup();
     try {
@@ -55,12 +72,12 @@ test('no-MRP percentage styles handle currency precision and reject ineffective 
                 { currency:'$', percent, offerStyle });
         }
         const compact = render(100, 0, 12.5, 'compact');
-        assert.equal(compact.querySelector('.sl-price').textContent, '$ 88');
+        assert.equal(compact.querySelector('.sl-price').textContent, '$88');
         assert.equal(compact.querySelector('.sl-mrp'), null);
         const saving = render(4.125, 3, 10, 'saving');
-        assert.equal(saving.querySelector('.sl-saving').textContent, 'Save $ 0.412');
-        assert.equal(saving.querySelector('.sl-price').textContent, '$ 3.713');
-        assert.equal(render(10, 2, 100, 'compact').querySelector('.sl-price').textContent, '$ 0.00');
+        assert.equal(saving.querySelector('.sl-saving').textContent, 'Save $0.412');
+        assert.equal(saving.querySelector('.sl-price').textContent, '$3.713');
+        assert.equal(render(10, 2, 100, 'compact').querySelector('.sl-price').textContent, '$0.00');
         assert.throws(() => render(0.01, 2, 10, 'compare'), /does not reduce/);
     } finally { dom.window.close(); }
 });
@@ -78,18 +95,18 @@ for (const paper of ['a4', 'roll']) {
             }
             $('#sl-message').val('Christmas offer').trigger('input');
             $('#sl-percent').val('10').trigger('input');
-            assert.equal($('#sl-sample .sl-price').first().text(), '£ 1.58');
-            assert.equal($('#sl-sample .sl-original').first().text(), '£ 1.75');
+            assert.equal($('#sl-sample .sl-price').first().text(), '£1.58');
+            assert.equal($('#sl-sample .sl-original').first().text(), '£1.75');
             assert.doesNotMatch($('#sl-sample').text(), /MRP/);
             next(); next(); await w.PosnicShelfLabels.print(false);
             const html = getPrint().printable;
             assert.match(html, /10% OFF/);
             assert.match(html, /Christmas offer/);
-            assert.match(html, /£ 1.58/);
+            assert.match(html, /£1.58/);
             assert.doesNotMatch(html, /MRP|<svg/);
             await w.PosnicShelfLabels.open('0'); await tick(); next();
             assert.equal($('#sl-promo').prop('checked'), false);
-            assert.equal($('#sl-sample .sl-price').first().text(), '£ 1.75');
+            assert.equal($('#sl-sample .sl-price').first().text(), '£1.75');
         } finally { dom.window.close(); }
     });
 
@@ -126,17 +143,17 @@ for (const paper of ['a4', 'roll']) {
             assert.equal($('#sl-mrp').is(':checked'), false);
             assert.doesNotMatch($('#sl-sample').text(), /MRP/);
             $('#sl-mrp').prop('checked', true).trigger('change');
-            assert.match($('#sl-sample').text(), /MRP £ 2.50/);
+            assert.match($('#sl-sample').text(), /MRP £2.50/);
             next();
-            assert.match($('#sl-preview').text(), /MRP £ 2.50/);
+            assert.match($('#sl-preview').text(), /MRP £2.50/);
             next(); await w.PosnicShelfLabels.print(false);
             const output = new JSDOM(getPrint().printable);
-            assert.match(output.window.document.querySelector('.sl-label').textContent, /MRP £ 2.50/);
-            assert.equal(output.window.document.querySelector('.sl-price').textContent, '£ 1.75');
+            assert.match(output.window.document.querySelector('.sl-label').textContent, /MRP £2.50/);
+            assert.equal(output.window.document.querySelector('.sl-price').textContent, '£1.75');
             output.window.close();
             await w.PosnicShelfLabels.open('0'); await tick(); next();
             assert.equal($('#sl-mrp').is(':checked'), true);
-            assert.match($('#sl-sample').text(), /MRP £ 2.50/);
+            assert.match($('#sl-sample').text(), /MRP £2.50/);
             $('#sl-mrp').prop('checked', false).trigger('change');
             assert.doesNotMatch($('#sl-sample').text(), /MRP/);
         } finally { dom.window.close(); }
@@ -153,7 +170,7 @@ test('MRP omits absent or invalid values and uses the item currency precision', 
             assert.doesNotMatch(node.textContent, /MRP|Infinity|NaN/);
         }
         const node = w.PosnicShelfLabels.label(w.document, { ...item, mrp_price: '150' }, s, () => {});
-        assert.match(node.textContent, /MRP ¥ 150$/);
+        assert.match(node.textContent, /MRP ¥150$/);
     } finally { dom.window.close(); }
 });
 
@@ -183,7 +200,7 @@ test('the real designer previews A4, prints the same sheets and restores its lay
     assert.equal($('#sl-sample .sl-label').length, 1);
     next();
     assert.equal($('#sl-preview .sl-label').length, 24, $('#sl-status').text());
-    assert.match($('#sl-preview').text(), /£ 1.75/);
+    assert.match($('#sl-preview').text(), /£1.75/);
     assert.match($('#sl-preview').text(), /Test Shop/);
     assert.equal($('#sl-preview svg').length, 24);
     assert.ok(!$('#sl-preview style').text().includes('@page'));

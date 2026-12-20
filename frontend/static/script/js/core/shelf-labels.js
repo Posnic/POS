@@ -110,19 +110,22 @@
                 path.setAttribute('d', pixels); path.setAttribute('fill', '#000'); qr.appendChild(path); div.appendChild(qr);
             }
         }
+        // Symbols stay attached to the amount. Keep text codes such as USD readable.
+        var currency = String(s.currency || '').trim();
+        var prefix = currency && !/\p{Sc}$/u.test(currency) ? currency + ' ' : currency;
         var offer = s.percent ? offerPrice(item, s.percent) : null;
         if (offer) {
             text(s.percent + '% ' + t('lang_sl_off', 'OFF'), 'sl-offer');
             div.lastElementChild.style.cssText = 'font-weight:700;border:1px solid currentColor;align-self:center;padding:0 5px';
             if (s.offerStyle === 'compare') {
-                text(s.currency + ' ' + item.label_price.toFixed(item.label_currency_digits ?? 2), 'sl-original sl-foot');
+                text(prefix + item.label_price.toFixed(item.label_currency_digits ?? 2), 'sl-original sl-foot');
                 div.lastElementChild.style.textDecoration = 'line-through';
             }
         }
-        text(s.currency + ' ' + (offer ? offer.price : item.label_price.toFixed(item.label_currency_digits ?? 2)), 'sl-price');
-        if (offer && s.offerStyle === 'saving') text(t('lang_sl_save', 'Save') + ' ' + s.currency + ' ' + offer.saving, 'sl-foot sl-saving');
+        text(prefix + (offer ? offer.price : item.label_price.toFixed(item.label_currency_digits ?? 2)), 'sl-price');
+        if (offer && s.offerStyle === 'saving') text(t('lang_sl_save', 'Save') + ' ' + prefix + offer.saving, 'sl-foot sl-saving');
         var mrp = Number(item.mrp_price);
-        if (!offer && s.mrp && Number.isFinite(mrp) && mrp > 0) text('MRP ' + s.currency + ' ' + mrp.toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-mrp');
+        if (!offer && s.mrp && Number.isFinite(mrp) && mrp > 0) text('MRP ' + prefix + mrp.toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-mrp');
         if (s.mfg && item.items_mfg_date) text('MFG ' + String(item.items_mfg_date).split(' ')[0], 'sl-foot');
         if (s.exp && item.items_expiry_date) text('EXP ' + String(item.items_expiry_date).split(' ')[0], 'sl-foot');
         if (s.shop) text(s.shop, 'sl-shop');
@@ -133,7 +136,7 @@
             div.querySelector('.sl-mrp').style.textDecoration = 'line-through';
             var price = div.querySelector('.sl-price');
             price.style.fontWeight = '700'; price.style.border = '1px solid currentColor';
-            text(t('lang_sl_save', 'Save') + ' ' + s.currency + ' ' + (mrp - item.label_price).toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-saving');
+            text(t('lang_sl_save', 'Save') + ' ' + prefix + (mrp - item.label_price).toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-saving');
         }
         var parts = Array.from(div.children);
         labelOrder(s.contentOrder).forEach(function (key) {
