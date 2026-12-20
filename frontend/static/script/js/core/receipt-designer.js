@@ -439,23 +439,94 @@
         var receipt = doc.querySelector('.rd-document');
         if (!receipt || receipt.querySelector('img,svg,canvas')) return null;
         receipt.querySelectorAll('style,script,[hidden]').forEach(function (el) { el.remove(); });
-        var text = '';
-        function walk(node) {
-            if (node.nodeType === 3) { text += node.textContent + ' '; return; }
-            if (node.nodeType !== 1) return;
-            if (node.style.display === 'none') return;
-            var tag = node.tagName;
-            if (tag === 'BR' || tag === 'HR') { text += '\n'; return; }
-            var boundary = /^(DIV|P|H[1-6]|SECTION|TR|DL|DT|DD)$/.test(tag);
-            if (boundary) text += '\n';
-            Array.from(node.childNodes).forEach(walk);
-            if (tag === 'TD' || tag === 'TH') text += ' | ';
-            if (boundary) text += '\n';
+        receipt.querySelectorAll('*').forEach(function (el) {
+            if (el.style.display === 'none') el.remove();
+        });
+        // Font A columns. Keep the same safe 80 mm limit as renderFastReceipt.
+        const width = ({58:32, 80:45, 112:69})[receipt.dataset.receiptDesign] || 45;
+        const lines = [];
+        const clean = s => s.replace(/\u00a3/g, 'GBP ').replace(/\u20ac/g, 'EUR ').replace(/₹/g, 'Rs. ').replace(/×/g, 'x').replace(/−/g, '-').replace(/…/g, '...').replace(/[\u00a0\t ]+/g, ' ').replace(/\u00b7/g, '-').replace(/\$ +(?=\d)/g, '$').trim();
+        receipt.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        const value = el => clean(el.textContent).replace(/\s+/g, ' ');
+        function emit(text, align) {
+            for (let part of clean(text).split(/\r?\n/)) {
+                part = part.trim();
+                while (part) {
+                    const cut = part.length <= width ? part.length : part.lastIndexOf(' ', width);
+                    const line = part.slice(0, cut > 0 ? cut : width).trim();
+                    const pad = width - line.length;
+                    lines.push(' '.repeat(align === 'right' ? pad : align === 'center' ? Math.floor(pad / 2) : 0) + line);
+                    part = part.slice(line.length).trimStart();
+                }
+            }
         }
-        walk(receipt);
-        text = text.replace(/\u00a3/g, 'GBP ').replace(/\u20ac/g, 'EUR ').replace(/₹/g, 'Rs. ').replace(/×/g, 'x').replace(/−/g, '-').replace(/…/g, '...').replace(/\u00a0/g, ' ').replace(/\u00b7/g, '-');
-        if (/[^\x09\x0a\x0d\x20-\x7e]/.test(text)) return null;
-        var lines = text.split(/\r?\n/).map(function (line) { return line.replace(/\s+/g, ' ').trim().replace(/ \|$/, ''); }).filter(Boolean);
+        function pair(left, right) {
+            if (left.length + right.length < width) lines.push(left + right.padStart(width - left.length));
+            else { emit(left, 'left'); emit(right, 'right'); }
+        }
+        function table(el) {
+            const rows = Array.from(el.rows);
+            const head = rows[0];
+            if (!head || !head.cells.length) return true;
+            const item = head.cells[0].classList.contains('rd-row-number') ? 1 : 0;
+            const widths = Array(head.cells.length).fill(0);
+            const body = rows.filter(r => !r.classList.contains('rd-total-quantity'));
+            for (const row of body) {
+                if (row.cells.length !== widths.length) return false;
+                Array.from(row.cells).forEach((cell, i) => {
+                    if (i !== item) widths[i] = Math.max(widths[i], value(cell).length);
+                });
+            }
+            widths[item] = width - widths.length + 1 - widths.reduce((n, w) => n + w, 0);
+            if (widths[item] < 6) return false;
+            for (const row of rows) {
+                if (row.classList.contains('rd-total-quantity')) {
+                    const values = Array.from(row.cells, value).filter(Boolean);
+                    const qty = row.querySelector('.rd-quantity');
+                    const index = qty ? row.cells[0].colSpan : -1;
+                    if (index < 1 || index >= widths.length || values.length !== 2) return false;
+                    const end = widths.slice(0, index + 1).reduce((n, w) => n + w, index);
+                    if (values[0].length + values[1].length >= end) return false;
+                    lines.push(values[0] + values[1].padStart(end - values[0].length));
+                    continue;
+                }
+                const name = row.cells[item];
+                const details = Array.from(name.querySelectorAll('.rd-line-detail'));
+                details.forEach(d => d.remove());
+                const title = value(name);
+                // Never split an amount, truncate a product, or push a price onto another paper line.
+                if (title.length > widths[item]) emit(title, 'left');
+                lines.push(Array.from(row.cells, (cell, i) => i === item
+                    ? (title.length > widths[i] ? '' : title).padEnd(widths[i])
+                    : value(cell).padStart(widths[i])).join(' ').trimEnd());
+                if (row.parentElement.tagName === 'THEAD') lines.push('-'.repeat(width));
+                details.forEach(d => emit(value(d), 'left'));
+            }
+            return true;
+        }
+        function walk(el, align) {
+            align = el.style.textAlign || align;
+            if (el.tagName === 'TABLE') return table(el);
+            if (el.tagName === 'HR') { lines.push('-'.repeat(width)); return true; }
+            if (el.matches('.rd-total-row,.rd-transaction') && el.children.length === 2) {
+                pair(value(el.children[0]), value(el.children[1]));
+                return true;
+            }
+            let text = '';
+            for (const child of el.childNodes) {
+                if (child.nodeType === 3) text += child.textContent;
+                else if (child.nodeType === 1) {
+                    if (child.matches('div,p,h1,h2,h3,h4,h5,h6,section,table,hr,dl,dt,dd')) {
+                        emit(text, align);
+                        text = '';
+                        if (!walk(child, align)) return false;
+                    } else text += child.textContent;
+                }
+            }
+            emit(text, align);
+            return true;
+        }
+        if (!walk(receipt, 'left') || lines.some(line => /[^\x20-\x7e]/.test(line))) return null;
         return lines.length ? lines : null;
     }
     function printDocument(html, format, options) {
