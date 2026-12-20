@@ -29,7 +29,7 @@ Press **F1** for on-screen key hints or **Alt+/** for the shortcut list and **Ed
 
 ### Make receipts and labels larger
 
-In **Settings → Core Settings → Print**, match the paper width in **Printers & paper** and **Receipt Design**. Choose **Exact design** to preserve the HTML layout. Fast receipt uses the printer's native lettering.
+In **Settings → Core Settings → Print**, match the paper width in **Printers & paper** and **Receipt Design**. Choose **Exact design** to preserve the HTML layout. Earlier Fast receipt builds use native printer lettering. If your Fast receipt help mentions designer sizes, you can also use Fast with the same font controls. Test one receipt before running a batch.
 
 In **Receipt Design**, choose the paper size, change **Default text size** (8–18 px) and inspect **Block text size** for Items and Receipt details. Choose **Use default** for those blocks to follow the overall setting, or set individual sizes. Save designs, reopen and test the longest item name and largest total you expect. The 80 mm test used 16 px default, 14 px Items and 12 px Receipt details.
 
