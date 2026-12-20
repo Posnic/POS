@@ -1,5 +1,5 @@
 const accountAuthority = require('../utils/account-authority');
-const { reportableSales } = require('../helpers/reportable-sales');
+const { reportableSales, saleDayFilter } = require('../helpers/reportable-sales');
 // src/controllers/sales_controller.js
 const BaseController = require('./base.controller');
 const { clientIp } = require('../utils/client-ip');
@@ -3682,7 +3682,7 @@ class SalesController extends BaseController {
       const { branchIds, error: branchError } = this.extractBranchObjectIds(req);
       if (branchError) return this.error(res, branchError, 400);
       const matchConditions = [{ branch_id: { $in: branchIds } }, reportableSales()];
-      if (Object.keys(dateFilter).length) matchConditions.push({ updated_date: dateFilter });
+      if (Object.keys(dateFilter).length) matchConditions.push(saleDayFilter(dateFilter));
 
       const { rows } = await salesService.getTaxSummaryReportData(
         { match: { $and: matchConditions } },
@@ -4058,14 +4058,7 @@ class SalesController extends BaseController {
       ];
 
       if (Object.keys(dateFilter).length) {
-        matchConditions.push({
-          $or: [
-            { updatedAt: dateFilter },
-            { createdAt: dateFilter },
-            { updated_date: dateFilter },
-            { date: dateFilter },
-          ],
-        });
+        matchConditions.push(saleDayFilter(dateFilter));
       }
 
       const requestedCategoryIdInput = normalizeToMongooseId(
@@ -4223,7 +4216,7 @@ class SalesController extends BaseController {
       const matchConditions = [{ branch_id: { $in: branchIds } }, reportableSales()];
 
       if (Object.keys(dateFilter).length) {
-        matchConditions.push({ updated_date: dateFilter });
+        matchConditions.push(saleDayFilter(dateFilter));
       }
 
       const licenseId = req.user?.license || req.user?.licenseId;
@@ -4401,14 +4394,7 @@ class SalesController extends BaseController {
       ];
 
       if (Object.keys(dateFilter).length) {
-        matchConditions.push({
-          $or: [
-            { updatedAt: dateFilter },
-            { createdAt: dateFilter },
-            { updated_date: dateFilter },
-            { date: dateFilter },
-          ],
-        });
+        matchConditions.push(saleDayFilter(dateFilter));
       }
 
       const requestedCustomerId = normalizeToMongooseId(
@@ -4545,14 +4531,7 @@ class SalesController extends BaseController {
       ];
 
       if (Object.keys(dateFilter).length) {
-        matchConditions.push({
-          $or: [
-            { updatedAt: dateFilter },
-            { createdAt: dateFilter },
-            { updated_date: dateFilter },
-            { date: dateFilter },
-          ],
-        });
+        matchConditions.push(saleDayFilter(dateFilter));
       }
 
       const match = matchConditions.length > 1 ? { $and: matchConditions } : matchConditions[0];
@@ -8544,7 +8523,7 @@ class SalesController extends BaseController {
       if (response.status === true) {
         if (response.data && Array.isArray(response.data.list)) {
           response.data.list = response.data.list.map((item) => ({
-            string_date: item.updated_date || item.date || '',
+            string_date: item.date || item.created_date || item.updated_date || '',
             kiosks_id: item.sales_id || '',
             ...item,
           }));

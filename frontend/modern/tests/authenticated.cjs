@@ -277,6 +277,10 @@ async function run() {
             await db.collection('branches').updateOne({},{$set:{print_width:'58mm',print_type:'standard',
                 ...(modes[0]==='--receipt-design'?{country:'IN',branch_fssai_number:'01234567890123'}:{})}});
         }
+        if (process.env.CHECK_HISTORICAL_SYNC==='wall' &&
+            ['--hold-paid-discount-sync','--hold-paid-history-peer'].includes(holdCase)) {
+            await db.collection('branches').updateOne({},{$set:{time_zone:'Asia/Kathmandu'}});
+        }
         if (modes.includes('--branch-reference')) {
             // An installed branch has a supplier. With no pointer the settings
             // API intentionally provisions one on first read.

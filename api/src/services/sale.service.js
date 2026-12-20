@@ -1,4 +1,5 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
+const { saleInstant } = require('../helpers/sale-instant');
 const heldStock = require('./held-stock');
 const holdReservation = require('./hold-reservation');
 const pricingAuthority = require('./pricing-authority');
@@ -1105,8 +1106,13 @@ const processSale = async (
     );
 
     // Date
-    const dateInput = data.date || new Date();
-    let mongo_date = new Date(dateInput);
+    let mongo_date = saleInstant(
+      data.date,
+      pricingBranch.time_zone,
+      paidRetailEdit && data.date && existingSale.date ? new Date(existingSale.date) : undefined
+    );
+    if (!mongo_date || !Number.isFinite(mongo_date.getTime()))
+      return { status: false, message: 'Check the sale date and shop time zone.' };
     // Classic's minute picker cannot round-trip the original seconds.
     if (paidRetailEdit && data.date && existingSale.date && mongo_date.getTime() % 60000 === 0) {
       const original = new Date(existingSale.date);

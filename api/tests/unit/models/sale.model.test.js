@@ -729,6 +729,21 @@ describe('saleSchema pre-save hook', () => {
     expect(ctx.license).toBe('license-xyz-001');
   });
 
+  test.each(['2020-01-01T08:00Z', '2099-01-01T08:00Z'])(
+    'new sales keep business time %s separate from their sync revision',
+    async (date) => {
+      const business = new Date(date);
+      const ctx = makeDoc({ isNew: true, sales_id: 'INV000001', date: business,
+        created_date: null, updated_date: business });
+      const before = Date.now();
+      await getPreSaveFn().call(ctx);
+      expect(ctx.date).toEqual(business);
+      expect(ctx.created_date).toEqual(business);
+      expect(ctx.updated_date.getTime()).toBeGreaterThanOrEqual(before);
+      expect(ctx.updated_date.getTime()).toBeLessThanOrEqual(Date.now());
+    }
+  );
+
   test('syncs created_date and updated_date when updated_date is missing', async () => {
     const fn = getPreSaveFn();
     const saleDate = new Date('2024-06-01');

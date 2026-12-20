@@ -83,4 +83,23 @@ function reportSaleTax() {
   };
 }
 
-module.exports = { reportableSales, reportSaleTotal, reportSaleTax, remainingSaleTotal };
+// updated_date advances on syncable writes. Choose the business date once,
+// using audit timestamps only for older receipts without a date. Matching
+// any timestamp would double-count a correction on its upload day.
+function saleDayFilter(range) {
+  return {
+    $or: [
+      { date: range },
+      { date: null, created_date: range },
+      { date: null, created_date: null, updated_date: range },
+      { date: null, created_date: null, updated_date: null, createdAt: range },
+      { date: null, created_date: null, updated_date: null, createdAt: null, updatedAt: range },
+    ],
+  };
+}
+
+function saleDayExpression() {
+  return { $ifNull: ['$date', '$created_date', '$updated_date', '$createdAt', '$updatedAt', null] };
+}
+
+module.exports = { saleDayFilter, saleDayExpression, reportableSales, reportSaleTotal, reportSaleTax, remainingSaleTotal };

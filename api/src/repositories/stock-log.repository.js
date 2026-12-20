@@ -171,7 +171,7 @@ class StockLogsRepository extends BaseModel {
       const openingBalance = stockLogStatus === true ? logData.opening_balance : 'N/A';
       const closingBalance = stockLogStatus === true ? logData.closing_balance : 'N/A';
 
-      // PHP uses passed date for created_date and updated_date, not current time
+      // Keep the movement on its business day. Sync follows insertion time.
       const logDate = logData.date || new Date();
 
       // Build new log entry matching PHP insertOne exactly (no is_deleted field!)
@@ -189,7 +189,7 @@ class StockLogsRepository extends BaseModel {
         note: logData.note || '',
         date: logDate,
         created_date: logDate,
-        updated_date: logDate,
+        updated_date: new Date(),
         action: logData.action,
         stocklog: stockLogStatus,
         opening_balance: openingBalance,

@@ -991,8 +991,12 @@ saleSchema.pre('save', async function () {
     this.payment_pending = balance > 0 ? balance : 0;
   }
 
-  // Sync PHP-style created_date/updated_date audit fields
-  if (!this.isNew && this.$locals.retailRevision) {
+  // The agent checkpoints updated_date. A historical business date must
+  // never put a new receipt behind an already acknowledged checkpoint.
+  if (this.isNew) {
+    this.updated_date = new Date();
+    if (!this.created_date) this.created_date = this.date || this.updated_date;
+  } else if (this.$locals.retailRevision) {
     // A paid edit may also intentionally change the business date.
     this.updated_date = this.$locals.retailRevision;
   } else if (this.isModified('date') || !this.updated_date) {

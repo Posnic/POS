@@ -26,6 +26,10 @@ exports.source=async options=>{
     const a=client.db(),cloud=client.db('history_cloud'),state=new SyncState(a);
     const deviceA=randomUUID(),deviceB=randomUUID();
     let server,child,finished,config;
+    const historical=['1','wall'].includes(process.env.CHECK_HISTORICAL_SYNC);
+    const checkpoint=new Date(Date.now()-60000);
+    const issued=new Date(checkpoint.getTime()-36*3600000);
+    issued.setUTCSeconds(0,0);
     async function sync(sale){
         await cloud.collection('branches').insertOne({_id:new ObjectId(String(sale.branch_id))});
         const app=express();
@@ -40,8 +44,23 @@ exports.source=async options=>{
         server=app.listen(0,'127.0.0.1');
         await once(server,'listening');
         config={deviceToken:deviceA,gatewayUrl:'http://127.0.0.1:'+server.address().port};
+        if(historical){
+            assert.equal(+sale.date,+issued);
+            console.log('Business date before checkpoint',sale.date<checkpoint,'revision after checkpoint',sale.updated_date>checkpoint);
+        }
         await pushCollection(a,state,config,'sales');
-        assert.equal((await cloud.collection('sales').findOne({})).sales_total,74);
+        const initial=await cloud.collection('sales').findOne({});
+        assert.ok(initial,'a newly written sale must cross the previous sales checkpoint');
+        assert.equal(initial.sales_total,74);
+        if(historical){
+            assert.ok(initial.updated_date>checkpoint);
+            assert.equal(+initial.date,+issued);
+            await pushCollection(a,state,config,'stocklogs');
+            const log=await cloud.collection('stocklogs').findOne({});
+            assert.ok(log,'the matching stock movement must cross its checkpoint');
+            assert.equal(+log.date,+issued);
+            assert.ok(log.updated_date>checkpoint);
+        }
         child=fork(path.join(__dirname,'authenticated.cjs'),['--electron','--hold-paid-history-peer'],{
             windowsHide:true,env:{...process.env,TEST_HISTORY_BRANCH:String(sale.branch_id),
                 TEST_HISTORY_LICENSE:String(sale.license)}
@@ -52,8 +71,32 @@ exports.source=async options=>{
         assert.equal(await Promise.race([waitMessage(child),finished]),'disconnected');
     }
     try{
+        if(historical){
+            // Synthetic date input at the transport boundary. Keep the real
+            // billing flow, sale service, database and sync agent in the test.
+            for(const name of ['sales','stocklogs'])await state.setPushSince(name,{ts:checkpoint,id:new ObjectId()});
+            const {time_zone}=await a.collection('branches').findOne({});
+            const input=process.env.CHECK_HISTORICAL_SYNC==='wall'
+                ? api('moment-timezone')(issued).tz(time_zone).format('YYYY/MM/DD hh:mm A')
+                : new Date(+issued + 345*60000).toISOString().slice(0,-1)+'+05:45';
+            console.log('Historical test clock',process.env.CHECK_HISTORICAL_SYNC,time_zone,Intl.DateTimeFormat().resolvedOptions().timeZone);
+            await options.page.evaluate(date=>{
+                const post=PosnicPro.post;
+                PosnicPro.post=function(params,...rest){
+                    if(params.url==='sales'){
+                        PosnicPro.post=post;
+                        params={...params,data:JSON.stringify({...JSON.parse(params.data),date})};
+                    }
+                    return post.call(this,params,...rest);
+                };
+            },input);
+        }
         await require('./discount-correction.cjs')({...options,sync});
         await pushCollection(a,state,config,'sales');
+        if(historical){
+            await pushCollection(a,state,config,'stocklogs');
+            assert.equal(await cloud.collection('stocklogs').countDocuments(),2);
+        }
         assert.equal((await cloud.collection('sales').findOne({})).sales_total,34);
         assert.equal(await cloud.collection('sales').countDocuments(),1);
         child.send('reconnect');
@@ -73,7 +116,11 @@ exports.peer=async({page,db,key,capture})=>{
     const config=await settings;
     const client=await MongoClient.connect(process.env.MONGODB_URI);
     const b=client.db(),state=new SyncState(b);
-    const pull=()=>pullCollection(b,state,config,'sales');
+    const historical=['1','wall'].includes(process.env.CHECK_HISTORICAL_SYNC);
+    const pull=async()=>{
+        await pullCollection(b,state,config,'sales');
+        if(historical)await pullCollection(b,state,config,'stocklogs');
+    };
     const button='#receipt-picker li button';
     async function press(selector){
         await page.waitForSelector(selector,{visible:true});
@@ -112,6 +159,7 @@ exports.peer=async({page,db,key,capture})=>{
         await pull();
         const before=await db.collection('sales').findOne({});
         assert.equal(before.items[0].pricing.currency.currencyCode,'INR');
+        if(historical)assert.ok(+before.updated_date-Number(before.date)>35*3600000);
         await press('#find-receipt');
         await check(74,'initial');
         const reconnect=waitMessage(process);
@@ -137,8 +185,15 @@ exports.peer=async({page,db,key,capture})=>{
         assert.deepEqual(after.date,before.date);
         assert.ok(after.updated_date>before.updated_date);
         await state.setPullSince('sales',null);
+        if(historical)await state.setPullSince('stocklogs',null);
         await pull();
         await check(34,'replayed');
+        if(historical){
+            const logs=await db.collection('stocklogs').find({}).toArray();
+            assert.equal(logs.length,2);
+            assert.deepEqual(logs.map(row=>row.action).sort(),['Add','subtract']);
+            console.log('PASS historical receipt and both movements after reconnect');
+        }
         assert.equal(await db.collection('sales').countDocuments(),1);
     }finally{await client.close();}
 };

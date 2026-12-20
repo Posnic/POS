@@ -1,5 +1,5 @@
 const { recordedUserName } = require('../utils/recorded-user-name');
-const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
+const { reportableSales, reportSaleTotal, saleDayFilter, saleDayExpression } = require('../helpers/reportable-sales');
 const pricingAuthority = require('../services/pricing-authority');
 const Money = require('../utils/currency');
 const serviceLine = require('../utils/service-line');
@@ -2279,7 +2279,7 @@ class SalesRepository {
 
       const andConditions = [
         { branch_id: { $in: branchObjectIds } },
-        { updated_date: { $gte: fromDate, $lte: toDate } },
+        saleDayFilter({ $gte: fromDate, $lte: toDate }),
       ];
       if (BaseModel.license) {
         andConditions.push({ license: BaseModel.license });
@@ -2415,7 +2415,7 @@ class SalesRepository {
           ...reportableSales(),
         },
         {
-          updated_date: { $gte: fromDate, $lte: toDate },
+          ...saleDayFilter({ $gte: fromDate, $lte: toDate }),
           ...(BaseModel.license ? { license: BaseModel.license } : {}),
         },
       ];
@@ -2435,7 +2435,7 @@ class SalesRepository {
             items_total: reportSaleTotal(),
             h: {
               $dayOfWeek: {
-                date: '$updated_date',
+                date: saleDayExpression(),
                 timezone: timeZone,
               },
             },
@@ -2803,8 +2803,8 @@ class SalesRepository {
       }
       andConditions.push({ sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] } });
 
+      andConditions.push(saleDayFilter({ $gte: fromDate, $lte: toDate }));
       const dateAndPayment = {
-        updated_date: { $gte: fromDate, $lte: toDate },
         $or: [
           { payment_status: 'Partialy Paid' },
           { payment_status: PAYMENT_STATUS.PENDING },
@@ -2830,7 +2830,7 @@ class SalesRepository {
         {
           $group: {
             _id: {
-              date: '$updated_date',
+              date: saleDayExpression(),
               id: '$_id',
               sales_id: '$sales_id',
               user_name: '$user_name',
@@ -2921,8 +2921,8 @@ class SalesRepository {
       }
       andConditions.push({ sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] } });
 
+      andConditions.push(saleDayFilter({ $gte: fromDate, $lte: toDate }));
       const dateAndPayment = {
-        updated_date: { $gte: fromDate, $lte: toDate },
         $or: [
           { payment_status: 'Partialy Paid' },
           { payment_status: PAYMENT_STATUS.PENDING },
@@ -3050,7 +3050,7 @@ class SalesRepository {
       };
 
       const secondClause = {
-        updated_date: { $gte: fromDate, $lte: toDate },
+        ...saleDayFilter({ $gte: fromDate, $lte: toDate }),
         'items.tax_amount': { $gt: 0 },
         ...(BaseModel.license ? { license: BaseModel.license } : {}),
       };
@@ -12998,7 +12998,7 @@ class SalesRepository {
           { branch_id: { $in: branchObjectIds } },
           reportableSales(),
           { was_kot_proceeded: true },
-          { updated_date: { $gte: FromDate, $lte: ToDate } },
+          saleDayFilter({ $gte: FromDate, $lte: ToDate }),
           { license: BaseModel.license },
           discountFilter,
         ],
@@ -13049,7 +13049,7 @@ class SalesRepository {
             _id: {
               id: '$_id',
               sales_id: '$sales_id',
-              date: '$date',
+              date: saleDayExpression(),
               updated_date: '$updated_date',
               table_number: '$table_number',
             },
@@ -13162,7 +13162,7 @@ class SalesRepository {
             },
           },
         },
-        { $sort: { '_id.updated_date': -1, '_id.sales_id': -1 } },
+        { $sort: { '_id.date': -1, '_id.sales_id': -1 } },
         { $skip: skip },
         { $limit: limit },
       ];
@@ -13179,7 +13179,7 @@ class SalesRepository {
       let totalNetAmount = 0;
 
       for (const c of results) {
-        const updatedDate = c._id?.updated_date || c._id?.date || null;
+        const updatedDate = c._id?.date || c._id?.updated_date || null;
         const itemDisc = c.item_discount_total || 0;
         const extraDisc = c.extra_discount_total || 0;
         const netAmount = c.net_amount || 0;
@@ -13340,7 +13340,7 @@ class SalesRepository {
             _id: {
               id: '$_id',
               sales_id: '$sales_id',
-              date: '$date',
+              date: saleDayExpression(),
               updated_date: '$updated_date',
               table_number: '$table_number',
               dine_type: '$dine_type',
@@ -13519,7 +13519,7 @@ class SalesRepository {
         {
           $sort: {
             '_id.table_number': 1,
-            '_id.updated_date': 1,
+            '_id.date': 1,
             '_id.sales_id': 1,
             '_id.item_name': 1,
           },
@@ -13534,7 +13534,7 @@ class SalesRepository {
 
       const list = results.map((row) => {
         const id = row._id || {};
-        const updatedDate = id.updated_date || id.date || null;
+        const updatedDate = id.date || id.updated_date || null;
         const personCount = parseInt(id.person_count) || 0;
 
         let qty = row.qty || 0;
@@ -13628,9 +13628,7 @@ class SalesRepository {
       if (branchObjectIds.length) {
         andConditions.push({ branch_id: { $in: branchObjectIds } });
       }
-      andConditions.push({
-        updated_date: { $gte: fromDate, $lte: toDate },
-      });
+      andConditions.push(saleDayFilter({ $gte: fromDate, $lte: toDate }));
       andConditions.push({ category_id: { $ne: '' } });
       andConditions.push({
         $or: [
@@ -13766,7 +13764,7 @@ class SalesRepository {
           reportableSales(),
           methodFilter,
           {
-            updated_date: { $gte: new Date(FromDate), $lte: new Date(ToDate) },
+            ...saleDayFilter({ $gte: new Date(FromDate), $lte: new Date(ToDate) }),
             license: BaseModel.license,
           },
         ],
@@ -13782,7 +13780,7 @@ class SalesRepository {
       const pageOptions = {
         limit: parseInt(options.limit, 10) || 5,
         page: parseInt(options.page, 10) || 1,
-        sort: { updated_date: -1 },
+        sort: { date: -1, _id: -1 },
       };
 
       const response = await baseModel.page('sales', limitCheck, filters, pageOptions, fields);
@@ -14038,7 +14036,7 @@ class SalesRepository {
             datetime: {
               $dateToString: {
                 format: '%Y-%m-%d %H:00',
-                date: { $toDate: '$updated_date' },
+                date: { $toDate: '$date' },
                 timezone: BaseModel.currentTimeZone || 'Asia/Kolkata',
               },
             },

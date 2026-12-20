@@ -1748,6 +1748,22 @@ with the local assets built. It starts Chrome and hidden Electron with two
 disposable databases, pauses the sales transfer, then pulls and replays the
 correction through a loopback Gateway. It never starts an installed agent.
 
+Set CHECK_HISTORICAL_SYNC=wall and run the same fixture with TZ=UTC
+to submit the Classic minute format for a Kathmandu branch. The test injects
+the date at the transport boundary. This does not test a Modern date editor.
+CHECK_HISTORICAL_SYNC=1 instead exercises an explicit offset. Both runs
+advance the sales and stocklogs checkpoints before the historical write,
+verify the initial receipt, correct it, reconnect and replay both pulls.
+
+The agent orders branch sales and stocklogs by updated_date and ID. New
+receipts and stock movements use write time for that checkpoint. The business
+date still belongs to the transaction. Report filters use the sale date first,
+with legacy timestamps only when that date is absent. Deploy matching POS API
+and report changes together across writers and readers. The existing Gateway
+and agent lanes suffice. This change does not recover earlier missed records.
+Reconcile by branch and stable ID before a separately reviewed repair. Never
+replay a payment or stock command to recover a missing replica.
+
 The cart and customer selection stay intact. All search maps “find
 receipt”, “browse receipts”, “find receipt by customer”, “reprint receipt”
 and “payment receipt” to Sales History with reprint access.
