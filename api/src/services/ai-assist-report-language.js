@@ -151,7 +151,31 @@ function rankingHours(question) {
   return {...times,period,category:scope?.category,locale};
 }
 
+// Parse the measure and both endpoints together. A named opening time
+// is not midnight and bare clock numbers have no reliable meridiem.
+function receiptHours(question) {
+  const text=question.toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
+    .replace(/^(?:hey|hi)[, ]+/,'').replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'')
+    .replace(/^(?:can|could|would) you (?:please )?(?:tell me |show me )?/,'');
+  const range=/^(.+?) (today|yesterday),? (between|from|since) (.+)$/.exec(text);
+  if(!range)return;
+  const [,subject,period,operator,interval]=range;
+  const measure=subject.replace(/^(?:what(?:'s| is| was)?|how much(?:'s| is| was)?|show(?: me)?) (?:the |our )?/,'')
+    .replace(/^(?:the |our )?/,'').replace(/ (?:has )?been(?: runnin[g']?)?$/,'');
+  if(!/^(?:average|mean|avg) (?:sale|transaction|bill|receipt|ticket|checkout|invoice)(?: amount| value| size)?$/.test(measure))return;
+  const parts=operator==='since'?[interval]:interval.split(operator==='between'?/ and /:/ (?:to|until|till) /);
+  if(parts.length===(operator==='since'?1:2) && /^(?:opening|open|when we opened)$/.test(parts[0]) &&
+      (parts.length===1 || /^(?:now|closing|close)$/.test(parts[1])))return {period,opening:true,closing:parts[1]==='close' || parts[1]==='closing'};
+  if(!parts.every(t=>/^\d{1,2}(?::\d\d)?(?:\s*[ap]\.?m\.?)?$/.test(t)))return;
+  const clock=require('./ai-assist-stock-window');
+  const bounds=operator==='since' ? clock.reply(interval) : clock.bounds(parts);
+  return bounds ? {...bounds,period} : {period,clarify:true};
+}
+
 function tradingWindow(question) {
+  const average=receiptHours(question);
+  if(average?.opening || average?.clarify)
+    return {key:'averageTransactionValue',period:average.period,locale:'en',invalidHours:!!average.clarify || !!average.closing};
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
   const stock=require('./ai-assist-stock-window');
   const morning=stock.morning(text);
@@ -248,6 +272,7 @@ function combinedSales(question) {
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
+    .replace(/\b(total|overall|combined) (?:amount|money|sum) (?:we (?:took in|collected|received)|we(?:'ve| have) (?:taken in|collected|received))$/,'$1 takings')
     .replace(/ recorded$/,'')
     .replace(/\btotal (?:amount|value|sum) of (?:the )?(sales|revenue|turnover)$/,'total $1');
   return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total| total| overall| altogether)?$/.test(measure) ||
@@ -311,4 +336,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

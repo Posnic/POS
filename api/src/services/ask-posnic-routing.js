@@ -128,6 +128,7 @@ function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
+  if (intent==='receipt_average' && require('./ai-assist-report-language').receiptHours(question)) return null;
   if (intent==='no_sale_items' && require('./ai-assist-stock-window').parse(question)) return null;
   if (intent==='top_items' && (require('./ai-assist-report-language').quantityLeaderScope(question) ||
       require('./ai-assist-report-language').rankingHours(question))) return null;
@@ -791,6 +792,14 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const windowRequest=kind==='report' && context.reportAllowed===true && require('./ai-assist-report-language').tradingWindow(question);
   if (windowRequest && Object.hasOwn(available,windowRequest.key)) {
     const {key,period,locale}=windowRequest;
+    if(key==='averageTransactionValue'){
+      if(windowRequest.invalidHours)return {mode:'clarification',
+        answer:'Which hours should I use for the average bill? Include AM or PM, or use a 24-hour range.',
+        suggestions:['Average bill '+period+' between 09:00 and 17:00']};
+      return {mode:'clarification',period_selection:true,pending_calendar:key,
+        answer:'What time did the outlet open '+period+'? Reply with a local start time such as 09:00 for the average bill since then, or choose the full day, which can include sales outside trading hours.',
+        suggestions:[period]};
+    }
     if(windowRequest.invalidHours){
       const answer={
         en:'Which hours should I use for best sellers? Use one day and a start before the end, for example 08:00 to 10:00.',

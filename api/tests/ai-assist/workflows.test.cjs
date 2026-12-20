@@ -52640,6 +52640,74 @@ test('clock ranges stay explicit and receipt detail requests keep their exact sc
   if(process.env.ASSIST_CLOCK_PROOF)fs.writeFileSync(process.env.ASSIST_CLOCK_PROOF,JSON.stringify({before,proof,after}));
 });
 
+test('receipt averages respect outlet hours and distinguish combined takings from tender splits',async()=>{
+  const language=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Show the total amount we collected yesterday by payment method',
+    'Compare the total amount we received today across all tenders except cash',
+    'Total money we took in yesterday and today across all payment methods'])
+    assert.equal(language.combinedSales(q),false,q);
+  for(const q of ['Average bill today between 8 and 10 am for Ben','Average sale yesterday from 8 am to 10 am excluding cash',
+    'Mean receipt yesterday from 09:00 to 17:00 today','Average product price yesterday between 09:00 and 17:00'])
+    assert.equal(language.receiptHours(q),undefined,q);
+  const sales=db.collection('sales'),scope={branch_id:branch,license};
+  const sku=await item('PAD',{name:'Pad',selling_price:40,tax_type:'inclusive',available_quantity:25});
+  const day=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day');
+  for(const [qty,time] of [[1,540],[3,600],[5,1020],[6,539]]){
+    const id='window-'+qty;
+    await call('/api/sales',{method:'POST',body:{sales_total:40*qty,payment_mode:'Cash',multi_payment:{Cash:40*qty},
+      billing_transaction_id:id,items:[{item_id:String(sku),item_name:'Pad',item_quantity:qty,
+      item_price_total:40*qty,sale_inline_item_price:40,tax:0,tax_type:'inclusive'}]}});
+    await sales.updateOne({...scope,billing_transaction_id:id},{$set:{date:day.clone().add(time,'minutes').toDate()}});
+  }
+  const bill=await sales.findOne({...scope,billing_transaction_id:'window-1'});
+  await sales.insertOne({...bill,_id:new ObjectId(),branch_id:otherBranch,sales_id:'OTHER',billing_transaction_id:'remote'});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot(),rows=[];
+  for(const question of ['What was the total amount we took in yesterday, across all payment methods?',
+    'Show our combined money we collected yesterday across all tenders']){
+    const r=await ask(question);
+    assert.equal(r.intent,'recorded_total',r.answer);
+    assert.match(r.answer,/600\.00/);
+    rows.push({question,r});
+  }
+  for(const question of ['Average bill yesterday between 09:00 and 17:00','Show the mean receipt amount yesterday from 9 am to 5 pm']){
+    const r=await ask(question);
+    assert.equal(r.intent,'receipt_average',r.answer);
+    assert.equal(r.period,'custom');
+    assert.equal(r.scope.from,day.clone().hour(9).toISOString());
+    assert.equal(r.scope.to,day.clone().hour(17).subtract(1,'ms').toISOString());
+    assert.match(r.answer,/80\.00/);
+    assert.match(r.answer,/2 sales/);
+    rows.push({question,r});
+  }
+  for(const question of ['Hey, just wondering—could you tell me what the average transaction amount has been today between opening and now?',
+    'hey quick q—how much’s the average sale been runnin today between 9 and 5?',
+    'Average invoice yesterday between 15:00 and 09:00']){
+    const r=await ask(question);
+    assert.equal(r.intent,'clarification',r.answer);
+    assert.match(r.answer,/average bill/i);
+    rows.push({question,r});
+  }
+  const opening='Average transaction yesterday since opening';
+  const original=await ask(opening);
+  const since=await post('ask',{question:'09:00',conversation_id:original.conversation_id});
+  assert.equal(since.intent,'receipt_average',since.answer);
+  assert.equal(since.scope.from,day.clone().hour(9).toISOString());
+  assert.match(since.answer,/120\.00/);
+  rows.push({question:opening,prompt:original,reply:'09:00',r:since});
+  const question='Average receipt yesterday since opening';
+  const prompt=await ask(question);
+  const r=await post('ask',{question:'yesterday',conversation_id:prompt.conversation_id});
+  assert.equal(r.intent,'receipt_average',r.answer);
+  assert.match(r.answer,/150\.00/);
+  rows.push({question,prompt,r});
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  const project=bills=>bills.map(({date,sales_total,branch_id})=>({date,sales_total,local:String(branch_id)===String(branch)}));
+  if(process.env.RECEIPT_HOURS_PROOF)require('node:fs').writeFileSync(process.env.RECEIPT_HOURS_PROOF,
+    JSON.stringify({before:project(before),after:project(after),rows},null,2));
+});
+
 test('trading hours preserve day and metric until the operator confirms calendar scope',async()=>{
   const {tradingWindow}=require('../../src/services/ai-assist-report-language');
   for(const q of ['Show total revenue yesterday for all tenders except cash from opening to closing',

@@ -130,6 +130,12 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if(previous?.intent==='clarification' && previous.pending_calendar==='averageTransactionValue' &&
+      previous.suggestions?.length===1 && ['today','yesterday'].includes(previous.suggestions[0])){
+    const period=previous.suggestions[0];
+    const clock=require('./ai-assist-stock-window').reply(question);
+    if(clock)return {intent:'receipt_average',period,receiptHours:{start:clock.start,period}};
+  }
   if(previous?.intent==='clarification' && previous.pending_calendar==='unsold' &&
       previous.suggestions?.length===1 && previous.suggestions[0]==='today'){
     const stockHours=require('./ai-assist-stock-window').reply(question);
