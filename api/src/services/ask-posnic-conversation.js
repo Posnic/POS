@@ -421,6 +421,14 @@ function resolve(question, previous) {
     )
       return { intent: 'recent_sales' };
     if (previous && REPORTS.has(previous.intent)) {
+      if (previous.ranking_hours && ['top_items','no_sale_items'].includes(previous.intent)) {
+        const period=assistant.periodFrom(question);
+        if (!['today','yesterday'].includes(period))
+          return {clarification:'The previous report used specific hours. Choose today or yesterday to keep those hours, or ask for a new full-period report.',
+            suggestions:['today','yesterday']};
+        const {start,end}=previous.ranking_hours;
+        return {intent:previous.intent,period,stockHours:{start,end,period}};
+      }
       // These reports have no period filter; don't relabel current balances/stock.
       if (['receivables', 'low_stock'].includes(previous.intent))
         return {

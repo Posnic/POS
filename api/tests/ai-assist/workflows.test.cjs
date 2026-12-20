@@ -51831,8 +51831,6 @@ test('trading hours preserve day and metric until the operator confirms calendar
     assert.equal(tradingWindow(q),undefined,q);
   for(const [question,period,intent,copy] of [
     ['What was the total sales amount yesterday, counting every payment method from start to close?', 'yesterday','recorded_total',/trading hours/],
-    ['Dá uma olhada aí, por favor: qual foi o produto que mais saiu entre 8h e 18h hoje?', 'today','top_items',/dia inteiro/],
-    ['Qual item mais vendido das 9h às 17h ontem?', 'yesterday','top_items',/dia inteiro/],
     ['What was the total sales amount yesterday using all payment methods, from open to close?', 'yesterday','recorded_total',/trading hours/],
     ['Show total revenue yesterday across all tenders from opening to closing','yesterday','recorded_total',/trading hours/],
     ["What's the total sales for today, all payment types included, from when we opened this morning until now?",'today','recorded_total',/trading hours/],
@@ -52767,4 +52765,86 @@ test('unsold hours ask for the local morning start and accept a clock reply',asy
   const invalid=await ask('List unsold products between 20:00 and 11:00');
   assert.equal(invalid.intent,'clarification',invalid.answer);
   assert.ok(!invalid.ranking_export);
+});
+
+test('hourly best sellers rank posted units in the requested outlet interval and preserve category exports',async t=>{
+  const zone='Asia/Kolkata';
+  const branches=db.collection('branches');
+  const previous=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:zone}});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+  const day=require('moment-timezone').tz(zone).subtract(1,'day').format('YYYY-MM-DD');
+  const at=time=>new Date(day+'T'+time+'+05:30');
+  const sales=db.collection('sales');
+  const bill=(time,name,qty,extra={})=>({...scope,date:at(time),sale_process:'Add',payment_status:'Paid',
+    items:[{item_name:name,item_quantity:qty,category_name:name==='Pen'?'Office':'Books',total_amount:qty}],...extra});
+  await sales.insertMany([
+    bill('07:59:59.999','Early',100),bill('08:00:00','Novel',3),bill('09:59:59.999','Novel',4),
+    bill('09:30:00','Poems',5),bill('09:00:00','Pen',9),bill('10:00:00','Later',90),
+    bill('08:30:00','Cancelled',40,{payment_status:'Cancelled'}),
+    bill('08:30:00','Elsewhere',70,{branch_id:otherBranch}),bill('08:30:00','Outside',80,{license:new ObjectId()})
+  ]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const results=[];
+  for(const question of [
+    'Hey, just checking—what sold the most between 8 and 10 a.m. yesterday?',
+    'Qual item mais vendido das 8h às 10h ontem?',
+    'Dá uma olhada aí, por favor: qual foi o produto que mais saiu entre 8h e 10h ontem?',
+    'Welches Produkt kam gestern zwischen 8 und 10 Uhr am häufigsten raus?',
+    '¿Qué producto se vendió más entre 8 y 10 horas ayer?',
+    'Produits les plus vendus entre 8h et 10h hier',
+    'Quel article s’est le plus vendu entre 08:00 et 10:00 hier ?',
+    'Show top products in category Books yesterday from 08:00 to 10:00',
+  ]){
+    const report=await ask(question);
+    assert.equal(report.intent,'top_items',question+' '+report.answer);
+    const {from,to}=report.scope;
+    assert.equal(from,at('08:00:00').toISOString());
+    assert.equal(to,at('09:59:59.999').toISOString());
+    assert.match(report.answer,/08:00.*10:00.*Asia\/Kolkata/);
+    const category=question.includes('Books')?'books':undefined;
+    assert.equal(report.ranking_category,category);
+    assert.deepEqual(report.ranking_hours,{start:480,end:600});
+    if(category){
+      const again=await post('ask',{conversation_id:report.conversation_id,question:'yesterday'});
+      assert.equal(again.ranking_category,category);
+      assert.deepEqual(again.scope,report.scope);
+      assert.deepEqual(again.presentation.rows,report.presentation.rows);
+      const broad=await post('ask',{conversation_id:report.conversation_id,question:'last week'});
+      assert.equal(broad.intent,'clarification',broad.answer);
+      assert.match(broad.answer,/specific hours/);
+      assert.ok(!broad.ranking_export);
+    }
+    const expected=[['Novel',7],['Poems',5]];
+    if(!category)expected.unshift(['Pen',9]);
+    assert.deepEqual(report.presentation.rows,expected,question);
+    const body={intent:report.intent,from,to,category,report_branch:String(branch),check:report.ranking_export.check};
+    const file=await post('reports/product-ranking',body);
+    assert.deepEqual(file.rows,category?expected.map(row=>[category,...row]):expected);
+    await post('reports/product-ranking',body,{bearer:staffToken,status:403});
+    await post('reports/product-ranking',{...body,to:at('10:00:00').toISOString()},{status:409});
+    results.push({question,answer:report.answer,from,to,rows:file.rows});
+  }
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  const empty=await ask('Show top products in category Furniture yesterday from 08:00 to 10:00');
+  assert.deepEqual(empty.presentation.rows,[]);
+  assert.match(empty.answer,/08:00.*10:00/);
+  assert.ok(!empty.ranking_export && !empty.suggestions?.length);
+  if(process.env.ASSIST_RANK_WINDOW)fs.writeFileSync(process.env.ASSIST_RANK_WINDOW,JSON.stringify(results));
+});
+
+test('hourly best sellers require usable clock boundaries and keep unsupported filters out of ranking',async()=>{
+  const {rankingHours}=require('../../src/services/ai-assist-report-language');
+  assert.deepEqual(rankingHours('Qual item mais vendido das 9h às 17h ontem?'),
+    {period:'yesterday',start:540,end:1020,locale:'pt',category:undefined});
+  assert.deepEqual(rankingHours('Dá uma olhada aí, por favor: qual foi o produto que mais saiu entre 8h e 18h hoje?'),
+    {period:'today',start:480,end:1080,locale:'pt',category:undefined});
+  for(const q of ['Show top products by revenue yesterday between 08:00 and 10:00',
+    'Top products for Sam from 07:00 to 08:00','Which products sold most in London between 1 and 4 pm?'])
+    assert.equal(rankingHours(q),undefined,q);
+  for(const q of ['Top items yesterday between 12:00 and 10:00','Top items between 8 and 10',
+    'Qual item mais vendido das 25h às 27h ontem?','Top items today between 08:00 and 10:00 yesterday']){
+    const reply=await ask(q);
+    assert.equal(reply.intent,'clarification',q+' '+reply.answer);
+    assert.ok(!reply.ranking_export);
+  }
 });

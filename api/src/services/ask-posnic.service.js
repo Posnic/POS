@@ -314,7 +314,7 @@ function intentFrom(question) {
   if (reportLanguage.tradingWindow(question)) return 'unknown';
   if (require('./ai-assist-stock-window').parse(question)) return 'no_sale_items';
   if (reportLanguage.revenueRanking(question)) return 'product_revenue';
-  if (reportLanguage.unitsLeader(question)) return 'top_items';
+  if (reportLanguage.rankingHours(question) || reportLanguage.unitsLeader(question)) return 'top_items';
   const inventory=reportLanguage.inventoryIntent(question);
   if (inventory) return inventory;
   const average=reportLanguage.averageIntent(question);

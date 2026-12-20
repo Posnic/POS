@@ -9,6 +9,19 @@ function minutes(input) {
   return hour*60+Number(m[2]||0);
 }
 
+// A trailing unit may qualify both clocks ("8 and 10 am", "10 und 14 Uhr").
+// Never infer a meridiem across noon or roll an end time into the next day.
+function bounds(parts) {
+  if(parts.length!==2)return;
+  const [left,right]=parts;
+  const unit=/(\s*[ap]\.?m\.?| uhr| horas?)$/u.exec(right)?.[1];
+  const normalize=value=>value.replace(/^(\d{1,2})h(\d{2})?$/,(_,h,m)=>h+':'+(m||'00'))
+    .replace(/^(\d{1,2})(?::(\d\d))? (?:uhr|horas?)$/,(_,h,m)=>h+':'+(m||'00'));
+  const start=minutes(normalize(unit && /^\d{1,2}(?::\d\d)?$/.test(left)?left+unit:left));
+  const end=minutes(normalize(right));
+  if(start!==null && end!==null && start<end)return {start,end};
+}
+
 // Consume the entire subject so extra product, staff or outlet filters never
 // disappear while extracting a time. A missing clock is not midnight.
 function parse(question) {
@@ -28,10 +41,9 @@ function parse(question) {
   let interval=match[3].replace(/ (?:today|yesterday)$/,'').replace(/^(?:we opened|opening) at /,'');
   if(match[2]==='since')interval=interval.replace(/ (?:until|to|till) now$/,'');
   const times=interval.split(match[2]==='between'?/ and /:/ (?:until|to|till) /);
-  const [start,end]=times.map(minutes);
-  if(start===null || end===null || times.length>2 || (end===undefined && match[2]!=='since') ||
-     (end!==undefined && end<=start))return unclear;
-  return {period:days[0]||'today',start,end};
+  const clock=times.length===1 && match[2]==='since'?{start:minutes(times[0]),end:undefined}:bounds(times);
+  if(!clock || clock.start===null)return unclear;
+  return {period:days[0]||'today',...clock};
 }
 
 // Resolve local wall times on the requested date. Reject missing or repeated
@@ -75,4 +87,4 @@ function morning(text) {
     if(pattern.test(text))return {key:'unsold',period:'today',locale,morning:true};
   }
 }
-module.exports={parse,resolve,label,reply,morning};
+module.exports={bounds,parse,resolve,label,reply,morning};

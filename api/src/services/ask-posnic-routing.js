@@ -129,7 +129,8 @@ function classifyGap(question, intent) {
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
   if (intent==='no_sale_items' && require('./ai-assist-stock-window').parse(question)) return null;
-  if (intent==='top_items' && require('./ai-assist-report-language').quantityLeaderScope(question)) return null;
+  if (intent==='top_items' && (require('./ai-assist-report-language').quantityLeaderScope(question) ||
+      require('./ai-assist-report-language').rankingHours(question))) return null;
   if (availabilityScope(question)) return 'action';
   if (intent!=='business_health' && require('./ai-assist-business-health').composite(text))return 'report';
   if (intent!=='expiry_pricing' && require('./ai-assist-expiry-pricing').discovery(text)) return 'report';
@@ -790,6 +791,16 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const windowRequest=kind==='report' && context.reportAllowed===true && require('./ai-assist-report-language').tradingWindow(question);
   if (windowRequest && Object.hasOwn(available,windowRequest.key)) {
     const {key,period,locale}=windowRequest;
+    if(windowRequest.invalidHours){
+      const answer={
+        en:'Which hours should I use for best sellers? Use one day and a start before the end, for example 08:00 to 10:00.',
+        pt:'Qual horário devo usar para os mais vendidos? Escolha um intervalo no mesmo dia, por exemplo das 08:00 às 10:00.',
+        es:'¿Qué horario uso para los productos más vendidos? Elige un intervalo del mismo día, por ejemplo de 08:00 a 10:00.',
+        fr:'Quelle plage horaire pour les meilleures ventes ? Choisissez un intervalle le même jour, par exemple de 08:00 à 10:00.',
+        de:'Für welchen Zeitraum soll ich die Bestseller ermitteln? Bitte wähle einen Zeitraum am selben Tag, etwa 08:00 bis 10:00.',
+      }[locale];
+      return {mode:'clarification',answer,suggestions:[]};
+    }
     if(windowRequest.morning){
       const answer={
         es:'¿Desde qué hora de hoy busco productos en stock sin ventas? Indica la hora local (por ejemplo, 08:00).',

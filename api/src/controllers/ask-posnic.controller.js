@@ -1412,10 +1412,12 @@ class AskPosnicController {
           : customerName
             ? 'customer_revenue'
             : followup.intent || questionIntent;
-      const rankingScope=intent==='top_items' && require('../services/ai-assist-report-language').quantityLeaderScope(question);
+      const language=require('../services/ai-assist-report-language');
+      const rankingHours=intent==='top_items' && language.rankingHours(question);
+      const rankingScope=intent==='top_items' && (rankingHours || language.quantityLeaderScope(question));
       const stockWindow=require('../services/ai-assist-stock-window');
-      const requestedHours=followup.stockHours || stockWindow.parse(question);
-      const stockHours=intent==='no_sale_items' && !requestedHours?.clarify && requestedHours;
+      const requestedHours=followup.stockHours || rankingHours || (intent==='no_sale_items' && stockWindow.parse(question));
+      const stockHours=requestedHours && !requestedHours.clarify && requestedHours;
       let period =
         stockHours?.period || rankingScope?.period || followup.period ||
         assistant.periodFrom(intent === 'recent_sales' && recent?.period ? recent.period : question, req.body?.period, preferences.default_period);
@@ -2299,12 +2301,12 @@ class AskPosnicController {
       if(stockHistory && req.user.access?.sales?.session_filter===true)
         return res.status(403).json({type:'error',message:'All recorded stock history requires access beyond the current session.'});
       let range = lifetime || stockHistory ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
-      if (stockHours) {
+      if (stockHours && ['no_sale_items','top_items'].includes(intent)) {
         range=stockWindow.resolve(stockHours,range,model.timeZone);
         if (!range) {
           const data={intent:'clarification',mode:'direct',conversation_id:conversationId,
             answer:'Choose elapsed hours with unambiguous local times at this outlet ('+model.timeZone+').',
-            suggestions:['Show unsold stock yesterday between 08:00 and 10:00']};
+            suggestions:rankingScope?.category || followup.stockHours?[]:[intent==='top_items'?'Show top products yesterday between 08:00 and 10:00':'Show unsold stock yesterday between 08:00 and 10:00']};
           await platform.saveMessage(req,conversationId,'assistant',data);
           return res.json({type:'success',data});
         }
@@ -2411,8 +2413,9 @@ class AskPosnicController {
           (followup.intent==='top_items' && followup.period && previous?.scope?.branch_id===String(model.branchId)
             ? previous.ranking_category : undefined) : undefined;
         const selectedPeriod=stockHours ? stockWindow.label(filtered,model.timeZone) : period;
-        const {answer}=await ranking.read(model,filtered,intent,selectedPeriod,category);
+        const {answer}=await ranking.read(model,filtered,intent,selectedPeriod,category,Boolean(stockHours));
         const data={intent,period,...answer,mode:'direct',conversation_id:conversationId,
+          ...(stockHours ? {ranking_hours:{start:stockHours.start,end:stockHours.end}} : {}),
           ...(modelTool ? { interpreted_by:'model' } : {}),
           ...(sessionWindow ? {answer:'Current session only · '+sessionWindow+'\n\n'+answer.answer} : {}),
           scope:{branch_id:String(model.branchId),outlet:req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',

@@ -109,6 +109,40 @@ function clockFilter(text) {
   return /(?<![\p{L}\p{N}])(?:[01]?\d|2[0-3])(?::[0-5]\d|h(?:[0-5]\d)?|\s*[ap]\.?m\.?)(?![\p{L}\p{N}])|(?:^|\s)(?:entre|zwischen|between|from|de|das|von)\s+(?:[01]?\d|2[0-3])\s+(?:e|y|und|and|to|at[eé]|às|bis)\s+(?:[01]?\d|2[0-3])\s+(?:horas?|uhr|heures?|[ap]\.?m\.?)(?!\p{L})/iu.test(text);
 }
 
+// Parse clock bounds separately from the requested measure. Keep only complete
+// product-ranking subjects, so revenue, channel and employee qualifiers cannot
+// silently become a ranking of all products by units.
+function rankingHours(question) {
+  if(!/\d/.test(question))return;
+  const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim()
+    .replace(/^(?:hey|hi|oye|mira|also)[, ]+/,'')
+    .replace(/^(?:just checking|hier ist ganz schön was los|dá uma olhada(?: aí)?(?:, por favor)?|por favor)[,: —–-]+/,'')
+    .replace(/^¿/,'');
+  const match=/^(.+?) (between|from|entre|das|zwischen|de) (.+?)(?: (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui))?$/u.exec(text);
+  if(!match)return;
+  const [,phrase,operator,interval,after]=match;
+  const before=/ (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui)$/u.exec(phrase);
+  const subject=before?phrase.slice(0,before.index):phrase;
+  const period=/^(?:yesterday|ontem|ayer|gestern|hier)$/.test(after||before?.[1])?'yesterday':'today';
+  const scope=quantityLeaderScope(subject+' '+period);
+  let locale;
+  if(scope || unitsLeader(subject+' '+period) ||
+     /^(?:(?:please )?(?:show|list)(?: me)? (?:the )?)?(?:top|best[- ]selling) (?:items|products|skus)(?: by (?:units|quantity))?$/.test(subject) ||
+     /^(?:what|which (?:product|item|sku)) sold (?:the )?most(?: units)?$/.test(subject))locale='en';
+  else if(/^(?:qual (?:foi )?o (?:produto|item) que mais (?:saiu|vendeu)|qual (?:produto|item) (?:foi )?mais vendido)$/.test(subject))locale='pt';
+  else if(/^(?:qué (?:producto|artículo) (?:se vendió más|fue el más vendido)|productos más vendidos)$/.test(subject))locale='es';
+  else if(/^(?:quel (?:produit|article) (?:s'est le plus vendu|a été le plus vendu)|produits les plus vendus)$/.test(subject))locale='fr';
+  else if(/^welche[rs] (?:produkt|artikel) (?:wurde|kam)$/.test(subject) && / (?:am häufigsten raus|am meisten verkauft)$/.test(interval))locale='de';
+  else return;
+  const range=locale!=='de'?interval:interval.replace(/ (?:am häufigsten raus|am meisten verkauft)$/,'');
+  if(!/(?:\d|[ap]\.?m\.?|h|uhr|horas?)$/.test(range))return;
+  const parts=range.split(operator==='between'?/ and /:operator==='from'?/ (?:to|until) /:
+    operator==='zwischen'?/ und /:operator==='entre'?/ (?:e|et|y) /:/ (?:às|a|à) /);
+  const times=require('./ai-assist-stock-window').bounds(parts);
+  if(!times || before && after)return {clarify:true,period,locale};
+  return {...times,period,category:scope?.category,locale};
+}
+
 function tradingWindow(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
   const stock=require('./ai-assist-stock-window');
@@ -116,11 +150,8 @@ function tradingWindow(question) {
   if(morning)return morning;
   const request=stock.parse(text);
   if(request?.clarify)return {key:'unsold',period:request.period,locale:'en',morning:true};
-  if(clockFilter(text)){
-    const subject=text.replace(/^(?:(?:dá uma olhada|olha)(?: aí)?(?:,? por favor)?|por favor)[,: —-]+/u,'');
-    const match=/^(?:qual (?:foi )?o (?:produto|item) que mais (?:saiu|vendeu)|qual (?:produto|item) (?:foi )?mais vendido) (?:entre \d{1,2}h(?:\d\d)? e \d{1,2}h(?:\d\d)?|das \d{1,2}h(?:\d\d)? às \d{1,2}h(?:\d\d)?) (hoje|ontem)$/u.exec(subject);
-    if(match)return {key:'items',period:match[1]==='hoje'?'today':'yesterday',locale:'pt'};
-  }
+  const ranking=rankingHours(text);
+  if(ranking?.clarify)return {key:'items',period:ranking.period,locale:ranking.locale,invalidHours:true};
   const hours=/,? (?:from (?:start|open(?:ing)?|when we opened)(?: this morning)? (?:until|to|till) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
   if (hours) {
     const subject=text.slice(0,hours.index);
@@ -272,4 +303,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

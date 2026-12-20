@@ -43,7 +43,7 @@ function breakdown(model,range,intent,answer) {
   return snapshot(model,range,intent,answer,columns,ids,rows);
 }
 
-async function read(model, range, intent, period, category) {
+async function read(model, range, intent, period, category, hourly=false) {
   if (category!==undefined && (intent!=='top_items' || !require('./ai-assist-report-language').validRankingCategory(category)))
     throw new TypeError('Invalid ranking category');
   let answer, rows, ids, columns;
@@ -69,7 +69,7 @@ async function read(model, range, intent, period, category) {
       answer.source='Sale line category';
       answer.answer=rows.length ? 'Receipt category “'+category+'”\n'+answer.answer :
         'No matching sales under receipt category “'+category+'” for '+period+'. Check the category spelling or choose all products.';
-      if (!rows.length) answer.suggestions=['Show top products '+period.replace('_',' ')];
+      if (!rows.length && !hourly) answer.suggestions=['Show top products '+period.replace('_',' ')];
       columns=['Receipt category',...answer.presentation.columns];
       rows=rows.map(row=>[category,...row]);
     }
