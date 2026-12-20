@@ -33,6 +33,9 @@ function wholeReceipt(question) {
 
 const receiptRequest = require('./ai-assist-receipt-request');
 function reference(question) {
+  // Print chronology and sale chronology can disagree after a reprint.
+  const printed = require('./ai-assist-receipt-language').printedReturn(question);
+  if (printed) return printed;
   const timed = require('./ai-assist-receipt-window').parse(question);
   if (timed) return timed;
   const localized = require('./ai-assist-receipt-language').operation(question);
@@ -760,7 +763,7 @@ async function propose(req, question, ref, prefs) {
   if (ref.field === 'editor' || ref.field === 'return') {
     const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
-    let keepSummary,quantitySummary,windowLabel;
+    let keepSummary,quantitySummary,windowLabel,printedNumber;
     if (!req.assistAccess.cloud) {
       if (!platform.capabilityAllowed(prefs, 'help', req.user))
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
@@ -790,6 +793,17 @@ async function propose(req, question, ref, prefs) {
       const db = await Base.getDb();
       const filter = await saleFilter(req, db, { includeFullyReturned: returning });
       if (customerMatch) filter.customer_id = customerMatch;
+      if (ref.printed) {
+        // Resolve one confirmed job first. Never skip an unavailable or
+        // already refunded bill to propose a refund against an older one.
+        const job = await db.collection('printjobs').findOne({
+          branch_id:filter.branch_id, kind:'bill', status:'done',
+          printed_at:{ $type:'date', $lte:new Date(), ...filter.date },
+        }, {sort:{printed_at:-1,_id:-1},projection:{sale_id:1}});
+        if (!(job?.sale_id instanceof ObjectId)) {
+          filter._id = { $in:[] };
+        } else filter._id = job.sale_id;
+      }
       if (ref.window) {
         const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window,prefs.store_conversations!==false,ref.field);
         if (window.answer) {
@@ -849,7 +863,10 @@ async function propose(req, question, ref, prefs) {
       const remaining = returning && Array.isArray(sale?.items)
         ? sale.items.filter(line => Number(line?.item_quantity) > 0)
         : [];
-      if (windowLabel && !sale) {
+      if (ref.printed && !sale) {
+        result.mode='clarification';
+        result.answer='I couldn’t verify the last confirmed bill print at this outlet. Open Sales History to check the number, then ask to refund that receipt by number.';
+      } else if (windowLabel && !sale) {
         result.answer='No recorded sale was found in your available history for '+windowLabel+'.';
       } else if (ref.mine && !sale) {
         result.answer = 'There are no recorded sales under your account in the available history for this outlet.';
@@ -872,6 +889,7 @@ async function propose(req, question, ref, prefs) {
           windowLabel=String(sale.sales_id || sale._id)+' · '+windowLabel;
         }
         result.intent = returning ? 'sale_return' : 'sale_editor';
+        if (ref.printed) printedNumber=String(sale.sales_id || sale._id);
         result.receipt_context = String(sale._id);
         if (returning) {
           result.presentation = returnReview(remaining);
@@ -948,6 +966,9 @@ async function propose(req, question, ref, prefs) {
         : ref.fromModel && !ref.goods
           ? 'Which items should I refund? Choose the quantities on this bill to preview the amount. This preview does not issue a refund.'
           : 'I couldn’t match every requested item and quantity on this bill. Choose the receipt lines and quantities to return.';
+    }
+    if (ref.printed && result.intent==='sale_return') {
+      result.answer='Last confirmed bill in the print queue · '+printedNumber+'. Direct prints may be missing. Check the receipt before confirming. '+result.answer;
     }
     if (windowLabel && result.intent==='sale_return') {
       const messages={

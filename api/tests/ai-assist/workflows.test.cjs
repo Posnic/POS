@@ -8951,6 +8951,8 @@ for (const [intent,questions] of [
       'Can I get a look at the latest receipt, showing everything that was bought?',
       'सबसे आखिरी बिक्री का बिल दिखाओ, सारी जानकारी के साथ',
       'Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
+      'Désolée de vous déranger, pourriez-vous montrer le plus récent ticket de caisse avec tous ses détails ?',
+      'Pourrais-tu afficher le plus récent reçu de vente avec tous ses détails ?',
       'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
       'Sabse recent bill dikha do',
       'Open the latest invoice regardless of print status',
@@ -8997,6 +8999,8 @@ for (const [intent,questions] of [
       'கடைசி பில்லை பிழையைச் சரி செய்ய திறந்து வைங்க',
       'சமீபத்திய விற்பனை ரசீதை தவறைச் சரி செய்ய திறந்து வையுங்கள்',
       'கடைசி பில்லை திறந்து, பிழை இருந்தால் சரி செய்யலாம்',
+      'Abhi abhi ki sale ka receipt edit karne ke liye kholo',
+      'Abhi ki sale ki invoice ko theek karne ke liye khol do',
       'Jo abhi abhi ki hui sale hai uska receipt sahi karne ke liye khol do',
       'சமீபத்திய விற்பனை ரசீதைத் திறந்து, பிழையைச் சரி செய்ய ஏற்பாடு செய்யவும்',
       'Mach den letzten Verkaufsbeleg zum Bearbeiten auf',
@@ -53204,6 +53208,39 @@ test('calendar and expense qualifiers preserve the requested sales basis across 
   const result=await ask('நேத்து முழுக்க எல்லா முறையிலும் சேர்த்து மொத்த விற்பனை எவ்வளவு?');
   assert.equal(result.period,'yesterday',result.answer);
   assert.match(result.answer,/INR 33\.00/);
+});
+
+test('printed refund review binds to the last completed job even when a newer sale exists',async t=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const jobs=db.collection('printjobs'), now=Date.now();
+  const job=(i,age,extra={})=>({_id:new ObjectId(),branch_id:branch,sale_id:rows[i]._id,kind:'bill',
+    status:'done',printed_at:new Date(now-age),...extra});
+  const batch=[job(1,1800),job(0,1200),job(1,900,{status:'failed'}),job(2,500,{branch_id:otherBranch}),job(1,-60000)];
+  const filter={_id:{$in:batch.map(x=>x._id)}};
+  t.after(()=>jobs.deleteMany(filter));
+  const request='Process a full refund for everything on the last printed receipt.';
+  await jobs.insertMany(batch);
+  const result=await ask(request);
+  assert.equal(result.intent,'sale_return',result.answer);
+  assert.equal(result.receipt_context,String(rows[0]._id));
+  assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[1,2]);
+  assert.match(result.answer,/print queue.*MINE-001/);
+  const {printedReturn}=require('../../src/services/ai-assist-receipt-language');
+  for (const q of ['Return everything on the last printed bill except milk','Refund my latest printed receipt',
+    'Refund the last printed bill yesterday','Return the latest printed receipt from till 2'])
+    assert.equal(printedReturn(q),undefined,q);
+  const partial=await ask('Refund the last printed bill');
+  assert.equal(partial.receipt_context,String(rows[0]._id),partial.answer);
+  assert.ok(!partial.refund_request?.selection?.length);
+  await post('ask',{question:request},{bearer:staffToken,status:403,envelope:true});
+  assert.deepEqual(await jobs.find(filter).sort({_id:1}).toArray(),batch);
+  await jobs.updateOne({_id:batch[1]._id},{$set:{sale_id:rows[2]._id}});
+  const missing=await ask('Return all items from the latest invoice that was printed');
+  assert.match(missing.answer,/couldn’t verify/,missing.answer);
+  assert.equal(missing.receipt_context,undefined);
+  assert.equal(missing.refund_request,undefined);
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
 });
 
 test('last confirmed queue bill uses print order, current receipt data and outlet permissions without printing',async t=>{

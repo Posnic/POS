@@ -197,7 +197,7 @@ function recentRequest(question) {
   // unqualified outlet lookups can use this queue (no "my" or named till).
   const request = question.trim().toLowerCase().replace(/\s+/g,' ')
     .replace(/^(?:please )?(?:(?:can|could|would) you )?(?:show(?: me)?|view|open|find|pull up|which was|what was) /,'');
-  const printed = /^(?:the |our )?(?:last|latest|most recent) (?:printed (?:sales? )?(?:receipt|bill|invoice)|(?:sales? )?(?:receipt|bill|invoice) (?:that was |was )?printed)(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?:,? please)?[?.!]*$/.exec(request);
+  const printed = require('./ai-assist-receipt-language').printedLookup.exec(request);
   if (printed) return {count:'1',single:true,printed:true,period:printed[1]};
   if (require('./ai-assist-receipt-language').operation(question) === 'view') return {count:'1',single:true};
   // The short possessive asks for a figure. Keep explicit lists and reports.

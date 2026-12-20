@@ -58,8 +58,8 @@ register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की|का)|(?
 register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|banaya gaya) (?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do)(?:,? (?:saare |sabhi )?details ke saath)?/,
 });
-register(/(?:jo )?abhi(?: abhi)? (?:ki hui|hui) sales?(?: hai)? (?:uska|uski|ka|ki) (?:bill|receipt|invoice)/, {
-  editor: /@ (?:ko )?(?:sahi|theek|thik|correct) karne ke liye (?:kholo|khol do)/,
+register(/(?:jo )?abhi(?: abhi)? (?:ki hui|hui|ki) sales?(?: hai)? (?:uska|uski|ka|ki) (?:bill|receipt|invoice)/, {
+  editor: /@ (?:ko )?(?:sahi|theek|thik|correct|edit) karne ke liye (?:kholo|khol do)/,
 });
 register(/abhi(?: abhi)? (?:ki hui|hui) (?:poori |puri )?sale/, {
   refund: /@ ka (?:poora|pura|full) refund (?:tayar|taiyar|taiyaar|tayyar|ready) (?:karo|kar do)/,
@@ -103,9 +103,9 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
 register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/, {
   refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
 });
-register(/(?:(?:tout )?dernier (?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/, {
+register(/(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
-  view: /(?:affiche|montre|présente|ouvrez|ouvre) le @(?: (?:avec|accompagné de) (?:(?:tous )?les détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
+  view: /(?:(?:désolé[e]? de (?:te|vous) déranger[, ]+)?(?:(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:afficher|montrer|présenter|ouvrir)|affiche|montre|présente|ouvrez|ouvre)) le @(?: (?:avec|accompagné de) (?:(?:tous )?(?:les|ses) détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
   refund: /(?:(?:prépare|effectue|préparez|effectuez|organise|organisez|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est )?sur le) @/,
 });
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
@@ -202,6 +202,16 @@ const byBill=phrase`(?:(?:we|i) (?:gotta|need to|want to) )?(?:return|refund) ${
 const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?:wants|needs|would like) to return ${goods}`;
 const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[—–-] ?|, |[.] )(?:so )?${fullInstruction}$`;
 
+// Print order can differ from checkout order. Date filters apply to reads only.
+const printedTarget = /(?:last|latest|most recent) (?:printed (?:sales? )?(?:receipt|bill|invoice)|(?:sales? )?(?:receipt|bill|invoice) (?:that was |was )?printed)/;
+const printedLookup = phrase`^(?:the |our )?${printedTarget}(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?:,? please)?[?.!]*$`;
+const refundVerb = /(?:(?:prepare|process|start|issue) (?:a )?(?:(full|complete) )?(?:refund|return) (?:for|of)|refund|return)/;
+const refundPrinted = phrase`^(?:(?:can|could|would) you )?(?:please )?${refundVerb} (?:(${goods}) (?:on|from|in) )?(?:the |our )?${printedTarget}(?:,? please)?[.!?]*$`;
+function printedReturn(question) {
+  const match = refundPrinted.exec(question.trim().toLowerCase().replace(/\s+/gu,' '));
+  if (match) return {field:'return',printed:true,selectAll:!!(match[1] || match[2])};
+}
+
 function operation(question) {
   let text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ').replace(/[.!?।]+$/u, '').trimEnd();
   for(const intro of introductions){
@@ -215,4 +225,4 @@ function operation(question) {
   return patterns.find(([kind, pattern]) => pattern.test(kind === 'view' ? lookup : text))?.[0];
 }
 
-module.exports = { operation, hasTarget };
+module.exports = { operation, hasTarget, printedLookup, printedReturn };
