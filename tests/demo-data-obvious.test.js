@@ -190,6 +190,12 @@ test('the complete English warning survives translation extraction and cancel ma
   require('node:vm').runInNewContext(samples, {PosnicPro:app,$:()=>({prop(){}}),
     swal:opts=>{prompt=opts;return {then(ok,cancel){accept=ok;cancel();}};}});
   app.demoSamples.remove();
+  assert.equal(prompt.customClass, 'demo-start-fresh');
+  assert.equal(prompt.focusCancel, true);
+  assert.equal(prompt.reverseButtons, true);
+  assert.equal(prompt.buttonsStyling, false);
+  assert.equal((prompt.html.match(/<p>/g) || []).length, 4);
+  assert.match(prompt.html, /including mixed sales/);
   assert.match(prompt.text,/including mixed sales/);
   assert.match(prompt.text,/only your own products stay/);
   assert.match(prompt.text,/cannot undo/);
