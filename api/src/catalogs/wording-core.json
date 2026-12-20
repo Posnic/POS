@@ -3080,6 +3080,7 @@
     "lang_modern_more_return": "Return more",
     "lang_modern_no_collection": "Sale status unknown. Do not collect any payment.",
     "lang_modern_no_credit": "No credit available. Choose Pay in full for {amount}.",
+    "lang_modern_no_payment_due": "No payment due",
     "lang_modern_order_discount": "Order discount",
     "lang_modern_other_methods": "Other payment methods",
     "lang_modern_part_saved": "Partial payment saved",

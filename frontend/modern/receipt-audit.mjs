@@ -1,3 +1,4 @@
+import { tenderLabel } from './tender.mjs';
 import { receiptAmount } from './receipt-picker.mjs';
 
 // Translate only the built-in labels. Keep shop-defined names and free
@@ -11,14 +12,8 @@ export function correctionLabels(t){
         'Mixed payment missed':t('lang_pc_mixed_payment_missed','Mixed payment missed'),
         'Split amounts entered wrongly':t('lang_pc_split_amounts_entered_wrongly','Split amounts entered wrongly')
     };
-    const methods={
-        Cash:t('lang_cash','Cash'),
-        Card:t('lang_card','Card'),
-        UPI:t('lang_upi','UPI'),
-        Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'')
-    };
     return {
-        method:value=>Object.hasOwn(methods,value)?methods[value]:value,
+        method:value=>tenderLabel(t,value),
         reason:value=>Object.hasOwn(labels,value)?labels[value]:value
     };
 }

@@ -1,4 +1,4 @@
-import { tenderAmounts, splitEditor } from './tender.mjs';
+import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
 import { mountDocumentBrowser } from './quote-browser.mjs';
@@ -925,8 +925,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         confirm.disabled=invalid || !!saleTime?.rejected;
         feedback.textContent=change===null
             ? (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
-            : change<0 ? money(-change)+' still to pay'
-            : change>0 ? 'Change to give back · '+money(change) : 'Exact amount';
+            : change<0 ? t('lang_balance_due_2','Balance due')+' · '+money(-change)
+            : change>0 ? t('lang_captain_change_to_return','Change to return')+' · '+money(change) : t('lang_exact_amount','Exact amount');
         return !invalid;
     }
     on(given,'focus',()=>given.select());
@@ -1000,7 +1000,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             return;
         }
         const zero=quote.total===0;
-        get('#cash-title').textContent=zero?'No payment due':selected?'Wallet payment':t('lang_modern_cash_payment', 'Cash payment');
+        get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':t('lang_modern_cash_payment', 'Cash payment');
         confirm.textContent=zero?'Complete sale':selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
         if(manual){
             get('#cash-title').textContent='Record payments';
@@ -1241,18 +1241,19 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             confirm.textContent = t('lang_modern_confirm_cash', 'Confirm cash');
             dialog.close();
             resetCart();
-            status.textContent = total===0 ? 'Sale recorded · No payment due' : 'Cash sale recorded';
-            if (wallet) status.textContent='Sale recorded · Wallet '+money(wallet.amount)+' · Cash '+money(wallet.remaining);
-            if (allocation) status.textContent='Sale recorded'+(wallet?' · Wallet '+money(wallet.amount):'')+
-                Object.entries(allocation).map(([name,amount])=>' · '+name+' '+money(amount)).join('');
-            if (credit) status.textContent=t('lang_modern_recorded', 'Sale recorded')+' · '+t('lang_paid', 'Paid')+' '+money(credit.paid)+' · '+t('lang_balance_due_2', 'Balance due')+' '+money(credit.due);
             if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
-            if (change>0) status.textContent+=' · Change to give back '+money(change);
-            if (quoteCustomer) status.textContent+=outcome(saved,locale);
-            if (saved?.register_review_required) status.textContent+=' · Check the register entry. Do not charge again.';
-            status.textContent+=' · '+t('lang_sale_total','Sale total')+' '+money(total);
             const mobileStatus=get('#receipt-status');
-            mobileStatus.textContent=status.textContent;
+            const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,
+                points:quoteCustomer ? outcome(saved,locale) : ''});
+            for(const target of [status,mobileStatus]) {
+                target.textContent=summary;
+                if(saved?.register_review_required) {
+                    const warning=document.createElement('strong');
+                    warning.className='register-warning';
+                    warning.textContent=t('lang_register_sale_review','Sale saved. Check the Cash Register entry before closing the shift. Do not charge again.');
+                    target.prepend(warning);
+                }
+            }
             if (saved?.sale_number) {
                 appendNumber(saved.sale_number,status,mobileStatus);
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);

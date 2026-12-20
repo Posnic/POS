@@ -309,7 +309,7 @@ const processSale = async (
       return { status: false, message: ERROR_MESSAGES.BRANCH_LICENSE_REQUIRED };
     }
 
-    const savedAnswer = async (saleId, saleNumber, duplicate = false) => {
+    const savedAnswer = async (saleId, saleNumber, duplicate = null) => {
       if (duplicate && data.source_quote_id) {
         await require('./quote-booking').recover(await BaseModel.getDb(), {
           _id: new ObjectId(data.source_quote_id), branch_id: branchId, license: licenseId,
@@ -352,6 +352,8 @@ const processSale = async (
           customer_balance: walletBalance ?? (duplicate ? 0 : customer ? customer.balance || 0 : 0),
           country_sort: context.branchSettings?.sortname || 'in',
           ...(duplicate ? { duplicate: true } : {}),
+          ...(duplicate && await require('./sale-register-review')(duplicate, branchId, licenseId)
+            ? { register_review_required: true } : {}),
         },
         message: 'Sale saved successfully',
       };
@@ -366,7 +368,7 @@ const processSale = async (
         String(userId || ''),
         extensionSubmission || submittedPayload
       );
-      if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+      if (existing) return await savedAnswer(existing._id, existing.sales_id, existing);
       if (process === 'Hold' && data.hold_request === true) {
         try {
           const refusal = await holdReservation.recoverRelease(
@@ -1955,7 +1957,7 @@ const processSale = async (
         extensionSubmission || submittedPayload,
         finalSaleData
       );
-      if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+      if (existing) return await savedAnswer(existing._id, existing.sales_id, existing);
     }
 
     let seatingAttempt = null;
@@ -1973,7 +1975,7 @@ const processSale = async (
         { branchId, license: licenseId },
         { actor: String(userId || ''), request_id: data.idempotencyKey, payload: data }
       );
-      if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+      if (existing) return await savedAnswer(existing._id, existing.sales_id, existing);
     }
 
     // A retry may already own the last unit. The atomic deduction below
@@ -2223,7 +2225,7 @@ const processSale = async (
             return await savedAnswer(
               seatingAttempt.existing._id,
               seatingAttempt.existing.sales_id,
-              true
+              seatingAttempt.existing
             );
           }
         }
@@ -2313,7 +2315,7 @@ const processSale = async (
               String(userId || ''),
               extensionSubmission || submittedPayload
             );
-            if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+            if (existing) return await savedAnswer(existing._id, existing.sales_id, existing);
           }
           if (holdCommand) return holdReservation.refused(data.idempotencyKey, 'rejected');
           if (seatingAttempt && error.code === 11000) {
@@ -2323,7 +2325,7 @@ const processSale = async (
               license: licenseId,
               seating_request_id: seatingAttempt.claim.id,
             });
-            if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+            if (existing) return await savedAnswer(existing._id, existing.sales_id, existing);
           }
           throw error;
         }

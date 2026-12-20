@@ -192,7 +192,7 @@ async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,err
             await capture('uncertain');
             await activate('#confirm');
         }
-        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Cash sale recorded'));
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Sale recorded · Cash'));
         await capture('ready');
         const message=await page.$eval('[role=status]',el=>el.textContent);
         console.log('Confirmation',message);

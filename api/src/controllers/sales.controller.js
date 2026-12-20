@@ -492,6 +492,11 @@ class SalesController extends BaseController {
 
   async duplicateBillingData(req, sale) {
     const data = duplicateSaleData(sale);
+    if (sale.cashregister_id || sale.register_review_required) {
+      const { branchId } = this.buildLoyaltyCtx(req);
+      if (await require('../services/sale-register-review')(sale, branchId, BaseModel.license))
+        data.register_review_required = true;
+    }
     if (sale.wallet_amount > 0) {
       const { branchId } = this.buildLoyaltyCtx(req);
       if (branchId && BaseModel.license && String(sale.license) === String(BaseModel.license) &&

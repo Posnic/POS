@@ -350,7 +350,7 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
         assert.match(await page.$eval('#change-result',el=>el.textContent),/₹5[.]00/);
         await activate('#use-wallet');
         assert.ok(await page.$eval('#confirm',el=>el.disabled));
-        assert.match(await page.$eval('#change-result',el=>el.textContent),/₹10[.]00 still to pay/);
+        assert.match(await page.$eval('#change-result',el=>el.textContent),/Balance due · ₹10[.]00/);
         await activate('#use-wallet');
     }
     await capture('wallet');
@@ -467,7 +467,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.equal(await page.$eval('#cash-given',el=>el.value),'40.00');
             await capture('full');
             await activate('#confirm');
-            await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Cash sale recorded'));
+            await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Sale recorded · Cash'));
             assert.equal(await db.collection('transaction').countDocuments({type:'out'}),0);
             assert.equal(await db.collection('stocklogs').countDocuments(),1);
             await capture('saved');

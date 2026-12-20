@@ -3494,3 +3494,22 @@ Use CHECK_DATE_POLICY=gap instead to enter the missing 02:30 minute on
 10 March 2024 in America/New_York. Cancelling the editor must leave the
 payment blocked until the cashier chooses a valid time or Now. Both tests
 continue through receipt correction, reconnect and replay.
+
+### Sale confirmation after a lost response
+
+When a sale is already saved, repeat the original request with the same key.
+Classic and Modern use the same API warning. A retry reads only the original
+shop, branch and drawer, even after the shift closes. A missing, unreadable
+or ambiguous register link calls for review. Keep the receipt number and
+change visible. Never collect a second payment or insert another register row
+on replay. Link presence alone does not validate an existing row's amounts.
+
+Deploy the API before the assets and keep the API check during a return to
+Classic. The warning is derived at response time. It adds no persisted field,
+command, sync lane or change to till authority. An offline till checks its
+local drawer. Reconcile incomplete records at the originating register.
+
+With isolated test data, set CHECK_SALE_CONFIRMATION to closed, linked or
+linked-closed and run node frontend/modern/tests/authenticated.cjs --hold-paid-edit
+or use --electron --hold-paid-edit-touch. The fixture drops the successful
+reply, compares requests and checks the saved bill, stock and register.

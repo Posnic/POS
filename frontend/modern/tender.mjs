@@ -41,6 +41,34 @@ export function allocateTender(rows, due, amounts, scale) {
     return {cash,allocation:Object.fromEntries(entries)};
 }
 
+export function tenderLabel(t,value) {
+    const methods={
+        Cash:t('lang_cash','Cash'),
+        Card:t('lang_card','Card'),
+        UPI:t('lang_upi','UPI'),
+        Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'')
+    };
+    return Object.hasOwn(methods,value)?methods[value]:value;
+}
+
+export function saleConfirmation(t,money,{total,wallet,allocation,credit,change,points}) {
+    const parts=[t('lang_modern_recorded','Sale recorded')];
+    if (credit) {
+        parts.push(t('lang_paid','Paid')+' '+money(credit.paid),t('lang_balance_due_2','Balance due')+' '+money(credit.due));
+    } else if (total===0) {
+        parts.push(t('lang_modern_no_payment_due','No payment due'));
+    } else {
+        if(wallet) parts.push(tenderLabel(t,'Wallet')+' '+money(wallet.amount));
+        const payments=allocation ?? {Cash:wallet?.remaining ?? total};
+        for(const [name,amount] of Object.entries(payments)) {
+            const label=tenderLabel(t,name);
+            parts.push(label+' '+money(amount));
+        }
+    }
+    if(change>0) parts.push(t('lang_captain_change_to_return','Change to return')+' '+money(change));
+    return parts.join(' · ')+(points||'')+' · '+t('lang_sale_total','Sale total')+' '+money(total);
+}
+
 export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split'}) {
     const toggle=root.querySelector('#'+prefix+'-toggle');
     const panel=root.querySelector('#'+prefix+'-panel');
@@ -67,7 +95,7 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
                 input.autocomplete='off';
                 input.placeholder=amounts.format(0);
                 input.setAttribute('aria-describedby',note.id);
-                label.append(method,input);
+                label.append(tenderLabel(t,method),input);
                 fields.append(label);
                 inputs.set(method,input);
             }

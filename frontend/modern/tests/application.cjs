@@ -80,6 +80,20 @@ exports.start = async function ({
                 return original.call(this,filter,update,...args);
             };
         }
+        if (process.env.CHECK_SALE_CONFIRMATION==='closed') {
+            // Isolated test process. Close the real synthetic drawer between
+            // the sale insert and its register projection.
+            const proto=api('./src/repositories/register.repository').prototype;
+            const add=proto.addSaleRegisterEntry;
+            proto.addSaleRegisterEntry=async function(options){
+                proto.addSaleRegisterEntry=add;
+                const shift=await db.collection('cashregister').updateOne({
+                    _id:new ObjectId(options.registerId),register_status:'Opened'
+                },{$set:{register_status:'Closed'}});
+                console.log('Simulated closed register after sale insert',shift.modifiedCount);
+                return add.call(this,options);
+            };
+        }
         if (interruptBalanceSave) {
             // Test process only. Interrupt after the real Mongo save, before
             // either projection is written. Do not mock the recovery code.
@@ -186,6 +200,7 @@ exports.start = async function ({
                 return result;
             };
         }
+        if(['closed','linked','linked-closed'].includes(process.env.CHECK_SALE_CONFIRMATION))loseReply='sale';
         if(process.env.CHECK_SPLIT_CORRECTION==='lost')loseReply='payment-method';
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
@@ -197,6 +212,7 @@ exports.start = async function ({
                             skipFirstBalance=false;
                             return send(result);
                         }
+                        if(loseReply==='sale')console.log('First reply, register review',!!result.data?.register_review_required);
                         loseReply = false;
                         res.status(503);
                         return send({message:'Confirmation unavailable'});

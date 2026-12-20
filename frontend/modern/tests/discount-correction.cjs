@@ -20,7 +20,8 @@ module.exports=async function discountCorrection({page,db,touch,key,capture,fixt
     await page.waitForSelector('#confirm:enabled',{visible:true,timeout:6000});
     await beforePayment?.();
     await page.click('#confirm');
-    await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Cash sale recorded'));
+    const recorded=require('../../../languages/'+(process.env.POSNIC_TEST_HOLD_LANG||'_english')+'.json').lang_modern_recorded;
+    await page.waitForFunction(text=>document.querySelector('#receipt-status').textContent.includes(text),{},recorded);
     const [sale]=(await state('Original')).docs;
     if(sync)await sync(sale);
     const buyers=await db.collection('customers').countDocuments();

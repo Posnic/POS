@@ -468,8 +468,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 else assert.equal(await page.$eval('#cash-given',el=>el.value),'50.00');
                 await key('Tab');
             }else assert.ok(await page.$eval('#split-toggle',el=>el.hidden));
-            for(const [value,msg,invalid] of redeemExchange?[['200','90.00',false]]:cardOnly?[]:split?[['40','10.00 still to pay',true],['100','50.00',false]]:
-                [['200','80.00',false],['100','20.00 still to pay',true],
+            for(const [value,msg,invalid] of redeemExchange?[['200','90.00',false]]:cardOnly?[]:split?[['40','Balance due · ₹10.00',true],['100','50.00',false]]:
+                [['200','80.00',false],['100','Balance due · ₹20.00',true],
                 ['120','Exact amount',false],['200','80.00',false]]){
                 if(touch)await page.tap('#cash-given');
                 await page.keyboard.down('Control');
@@ -530,9 +530,9 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             await db.collection('payment_method').updateOne({payment_field:'Card'},{$set:{enabled:false}});
             await page.click('#confirm');
         }
-        await page.waitForFunction(split=>document.querySelector('#receipt-status').textContent.includes(split?'Sale recorded':'Cash sale recorded'),{},split);
+        await page.waitForFunction(split=>document.querySelector('#receipt-status').textContent.includes(split?'Sale recorded':'Sale recorded · Cash'),{},split);
         if(change){
-            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to give back .*50[.]00 · Sale total .*120[.]00/:redeemExchange?/Change to give back .*90[.]00 · 10 points used · 11 earned · 21 points left/:process.env.POSNIC_TEST_LOYALTY_RETURN?/Change to give back .*80[.]00 · 12 earned · 32 points left · Sale total .*120[.]00/:/Change to give back .*80[.]00 · Sale total .*120[.]00/);
+            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to return .*50[.]00 · Sale total .*120[.]00/:redeemExchange?/Change to return .*90[.]00 · 10 points used · 11 earned · 21 points left/:process.env.POSNIC_TEST_LOYALTY_RETURN?/Change to return .*80[.]00 · 12 earned · 32 points left · Sale total .*120[.]00/:/Change to return .*80[.]00 · Sale total .*120[.]00/);
             assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
             console.log('Confirm to next scan ms',Math.round(performance.now()-submitted),'sale POSTs',posted.length);
         }

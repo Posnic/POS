@@ -2,10 +2,13 @@
 const assert=require('node:assert/strict');
 
 module.exports=async function correct({page,db,touch,lost,key,capture,errors,state,verifyFloat}){
+    if(process.env.CHECK_SALE_CONFIRMATION)
+        return require('./sale-confirmation.cjs')({page,db,touch,key,capture,state});
     await key('F9');
     await page.waitForSelector('#confirm:enabled',{visible:true});
     await page.click('#confirm');
-    await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Cash sale recorded'));
+    const recorded=require('../../../languages/'+(process.env.POSNIC_TEST_HOLD_LANG||'_english')+'.json').lang_modern_recorded;
+    await page.waitForFunction(text=>document.querySelector('#receipt-status').textContent.includes(text),{},recorded);
     const [sale]=(await state('Original')).docs;
     const call=(path,data)=>page.evaluate(({path,data})=>new Promise(resolve=>{
         PosnicPro.post({url:'sales/modern/'+path,data:JSON.stringify({...data,register_id:PosnicPro.local.get('cash_register_id')}),quietStatuses:[409,422,500]},

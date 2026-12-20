@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateTender, tenderAmounts } from '../tender.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { allocateTender, tenderAmounts, saleConfirmation, tenderLabel } from '../tender.mjs';
 
 test('cash change uses integer minor units, including the one-cent short boundary',()=>{
     const amounts=tenderAmounts('en-IN',2);
@@ -35,4 +36,29 @@ test('manual amounts leave only the unallocated amount for cash',()=>{
     assert.deepEqual(allocate('0'),{empty:true});
     assert.deepEqual(allocate('-1'),{invalid:'Card'});
     assert.deepEqual(allocate('120,001'),{invalid:'Card'});
+});
+
+test('checkout outcomes use the active language and preserve shop payment names',()=>{
+    const root=new URL('../../../languages/',import.meta.url);
+    const files=readdirSync(root).filter(file=>/^(?:_english|[a-z]{2}(?:-[A-Z]{2})?)[.]json$/.test(file));
+    assert.ok(files.length>=58);
+    for(const file of files) {
+        const pack=JSON.parse(readFileSync(new URL(file,root),'utf8'));
+        const t=key=>{
+            assert.ok(pack[key]?.trim(),file+' '+key);
+            return pack[key];
+        };
+        t('lang_register_sale_review');
+        const summary=data=>saleConfirmation(t,String,data);
+        const allocation=Object.freeze({Cash:15,Card:10,'Shop voucher':5});
+        const split=summary({total:40,allocation,wallet:{amount:10},change:2});
+        for(const part of [pack.lang_modern_recorded,pack.lang_cash+' 15',pack.lang_card+' 10',
+            'Shop voucher 5',pack.lang_captain_change_to_return+' 2',pack.lang_sale_total+' 40'])
+            assert.ok(split.includes(part),file+' '+part);
+        assert.equal(tenderLabel(t,'constructor'),'constructor');
+        assert.ok(summary({total:0}).includes(pack.lang_modern_no_payment_due));
+        const credit=summary({total:40,credit:{paid:10,due:30}});
+        assert.ok(credit.includes(pack.lang_balance_due_2+' 30'));
+        assert.ok(credit.includes(pack.lang_paid+' 10'));
+    }
 });
