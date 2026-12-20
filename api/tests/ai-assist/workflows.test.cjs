@@ -54404,6 +54404,10 @@ test('report measures distinguish units, money, costs and tender scope',async()=
     ["Show yesterday's combined revenue including all tenders",'recorded_total'],
     ['Which product recorded the highest number of units sold yesterday?','top_items'],
     ['Which item achieved the highest number of unit sales today?','top_items'],
+    ['¿Qué artículo ha vendido el mayor número de piezas hoy hasta ahora?', 'top_items'],
+    ['¿Qué producto vendió más unidades hasta ahora hoy?', 'top_items'],
+    ['தற்போது மறு ஆர்டர் மட்டத்துக்குக் கீழே உள்ள பொருட்களைப் பட்டியலிடு','low_stock'],
+    ['இப்போது மறுஆர்டர் நிலைக்கு கீழே உள்ள தயாரிப்புகள் எவை?', 'low_stock'],
     ["What was today’s sales revenue minus the cost of goods sold, before accounting for operating expenses?",'gross_profit'],
     ["Calculate yesterday's turnover less COGS",'gross_profit'],
     ['இப்போ மறுஆர்டர் அளவுக்கு கீழே உள்ள பொருட்கள் எவை?','low_stock'],
@@ -54420,6 +54424,8 @@ test('report measures distinguish units, money, costs and tender scope',async()=
   assert.equal(language.unitsLeader('Which item had the highest unit sales by cashier?'),false);
   assert.equal(language.unitsLeader('Which item had the highest revenue today?'),false);
   assert.equal(language.inventoryIntent('இப்போ மறுஆர்டர் அளவுக்கு கீழே உள்ள பொருட்கள் எவை கடை 2'),undefined);
+  assert.equal(language.unitsLeader('¿Qué producto vendió más unidades hoy en Madrid?'),false);
+  assert.equal(language.inventoryIntent('மறு ஆர்டர் மட்டத்துக்குக் கீழே உள்ள பொருட்கள் எவை கடை 2'),undefined);
 });
 
 test('unsold hours preserve exact stock predicates across wording and reject additional constraints',()=>{
