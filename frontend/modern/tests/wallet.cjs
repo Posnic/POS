@@ -823,6 +823,65 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.type('5011397027414', {delay:65});
             await page.keyboard.press('Enter');
             await page.waitForSelector(qty, {visible:true});
+            if (process.env.CHECK_DOCUMENT_DATE === '1') {
+                const date = '#time-format';
+                const initial = await page.$eval(date, el => el.value);
+                assert.ok(initial);
+                assert.equal(await page.evaluate(() => Boolean($('#time-format').data('datepicker'))), false);
+                await page.click(date);
+                const calendar = '.datepicker.active:has([data-date-close])';
+                await page.waitForSelector(calendar, {visible:true});
+                await page.waitForFunction(selector => {
+                    const el = document.querySelector(selector);
+                    return el && Number(getComputedStyle(el).opacity) === 1;
+                }, {}, calendar);
+                const contrast = require('./contrast.cjs');
+                const presets = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
+                for (const preset of [...presets,'custom','default']) {
+                    await page.evaluate(async preset => {
+                        PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                            ? {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17} : {}});
+                        await document.fonts.ready;
+                        const calendar = document.querySelector('[data-document-calendar]');
+                        await Promise.allSettled(calendar.getAnimations({subtree:true})
+                            .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
+                    }, preset);
+                    const controls = ['.datepicker--nav-title','.datepicker--nav-title i','.datepicker--cell-day.-selected-',
+                        '.datepicker--cell-day:not(.-selected-):not(.-disabled-)', '[data-date-close]'];
+                    for (const control of controls) {
+                        // On the first day there may be no earlier day in the grid.
+                        const previous = control.startsWith('.datepicker--cell-day:not') && !await page.$(calendar+' '+control);
+                        if (previous) await page.click(calendar+' [data-action="prev"]');
+                        const ratio = await contrast(page,calendar+' '+control);
+                        if (previous) await page.click(calendar+' [data-action="next"]');
+                        assert.ok(ratio>=4.5,preset+' '+control+' contrast '+ratio);
+                    }
+                    assert.ok(await page.$eval(calendar, el => {
+                        const box = el.getBoundingClientRect();
+                        return box.left>=0 && box.right<=innerWidth && box.top>=0 && box.bottom<=innerHeight &&
+                            el.querySelector('[data-date-close]').offsetHeight>=44;
+                    }), preset+' calendar bounds');
+                    if (['dark','custom'].includes(preset)) await capture('calendar-'+preset);
+                }
+                console.log('PASS calendar bounds and contrast',presets.length,'presets plus custom');
+                await capture('calendar');
+                const bounds = await page.$eval(calendar, el => {
+                    const r = el.getBoundingClientRect();
+                    return [r.left, r.top, innerWidth-r.right, innerHeight-r.bottom].map(Math.floor);
+                });
+                console.log('Calendar margins', JSON.stringify(bounds));
+                assert.ok(bounds.every(n => n >= 0));
+                await page.click(calendar + ' .datepicker--nav-action[data-action="prev"]');
+                await page.click(calendar + ' .datepicker--cell-day:not(.-other-month-):not(.-disabled-)');
+                const chosen = await page.$eval(date, el => el.value);
+                assert.notEqual(chosen.slice(0,10), initial.slice(0,10));
+                await page.click(calendar + ' [data-date-close]');
+                await page.waitForSelector(calendar, {hidden:true});
+                await page.evaluate(() => PosnicPro.commonDate());
+                assert.equal(await page.$eval(date, el => el.value), chosen);
+                await capture('chosen-date');
+                console.log('Manual date survived clock', chosen);
+            }
             const line = await page.$eval(qty, el => [el.id, el.value]);
             assert.equal(line[1], '1');
             await page.waitForSelector('#profile-tab-justified', {visible:true, timeout:10000});
@@ -862,6 +921,11 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await capture('shelf-restored');
             await page.click('#sales_new_items_table .sale-line-del');
             await page.waitForFunction(selector => !document.querySelector(selector), {}, qty);
+            if (process.env.CHECK_DOCUMENT_DATE === '1') {
+                assert.ok(await page.evaluate(() => $('#time-format').val() ===
+                    moment().tz(PosnicPro.timeZone()).format('YYYY/MM/DD hh:mm A')));
+                await capture('reset-date');
+            }
         }
         await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';

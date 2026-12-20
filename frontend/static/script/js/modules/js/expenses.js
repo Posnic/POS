@@ -19,6 +19,7 @@ PosnicPro.expenses = {
         $('#expenses_id').val('');
         $('#expenses_date').addClass('commonDate');
         $('#expenses_date').removeClass('commonEditDate');
+        PosnicPro.commonDate('#expenses_date');
         if (PosnicPro.expenses.expenseAction === 'edit') {
             PosnicPro.expenses.expenseClearForm();
         }
@@ -185,7 +186,7 @@ PosnicPro.expenses = {
                     var expenseId = (typeof response.data === 'object' && response.data.id) ? response.data.id : response.data;
                     var path = '#/expenses/' + expenseId;
                     $('#last_created_expense').attr('href', path);
-                    PosnicPro.commonDate();
+                    PosnicPro.commonDate('#expenses_date');
                     /* ONE reload, not two (saves patch): setHash fires the
                        route's own table load, so the direct call is only for
                        saves that keep the current hash. */
@@ -274,7 +275,7 @@ PosnicPro.expenses = {
                 $('#expenses_new').modal('show');
                 var data = response.data;
                 PosnicPro.record_id = id;
-                PosnicPro.commonEditDate(data.date);
+                PosnicPro.commonEditDate(data.date, '#expenses_date');
                 $('#expenses_id').val(PosnicPro.record_id);
                 PosnicPro.expenseFiles.load(id, true);
                 $('#expenses_amount').val(data.amount);
@@ -314,7 +315,7 @@ PosnicPro.expenses = {
         $('#expenses_new .alert').remove();
         $('#expenses_date').addClass('commonDate');
         $('#expenses_date').removeClass('commonEditDate');
-        PosnicPro.commonDate();
+        PosnicPro.commonDate('#expenses_date');
         $('#show_last_created_expense').hide();
     },
     exportExpense: function () {
@@ -329,7 +330,7 @@ PosnicPro.expenses = {
         $('#expenses_add_list_form')[0].reset();
         $('#expenses_expensesnote').html('');
         $('.error_expense').css('display', 'none');
-        PosnicPro.commonDate();
+        PosnicPro.commonDate('#expenses_date');
     },
     validForm: function () {
         // validate signup form on keyup and submit

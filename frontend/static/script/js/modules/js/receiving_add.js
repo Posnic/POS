@@ -80,7 +80,7 @@ PosnicPro.receivings = {
         });
         $('#receiving_add_date').addClass('commonDate');
         $('#receiving_add_date').removeClass('commonEditDate');
-        PosnicPro.commonDate();
+        PosnicPro.commonDate('#receiving_add_date');
         $('#receiving_image_upload').attr('src', 'static/images/default/receiving.png');
         //$('#receiving_logo').val('receiving.png');
         $('.fileupload-preview').html(PosnicPro.i18n.t('lang_upload_file', 'Upload file'));
@@ -1001,7 +1001,7 @@ PosnicPro.receivings = {
                 unlock();
                 if (response.type === 'success') {
                     PosnicPro.receivings.clearReceivingForm();
-                    PosnicPro.commonDate();
+                    PosnicPro.commonDate('#receiving_add_date');
                     if (response.data.print === true) {
                         PosnicPro.receivings.view.printReceivings(response.data.receiving_id, 'receiving');
                     }
@@ -1052,7 +1052,7 @@ PosnicPro.receivings = {
             loader.find(".loadingSpinner:first").remove();
             var result = response.data;
             var receivingItems = result.items;
-            PosnicPro.commonEditDate(result.date);
+            PosnicPro.commonEditDate(result.date, '#receiving_add_date');
             var itemDetails = [];
             if (response.type === 'success') {
                 PosnicPro.receivings.receivingAddAction = true;

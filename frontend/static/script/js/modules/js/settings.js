@@ -1011,6 +1011,7 @@ PosnicPro.settings = {
                 $('#sale_hard_delete_setting').toggle(PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')));
                 PosnicPro.local.set('allow_sale_hard_delete', saleHardDelete ? 'true' : 'false');
                 PosnicPro.local.set('allow_sale_date_edit', (data.allow_sale_date_edit === 'false' || data.allow_sale_date_edit === false) ? 'false' : 'true');
+                if ($('#time-format').hasClass('commonDate')) PosnicPro.sales.applySaleDateLock();
                 const dbValue = data.sms_auto_send_time; // Replace with your actual database value
                 let [time, period] = dbValue.split(' '); // Split into time and AM/PM
                 let [hour, minute] = time.split(':'); // Split into hour and minute

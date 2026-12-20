@@ -1095,6 +1095,65 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
 #dashboard_branch_style{
     color: #9fb1f4; border: 1px solid;padding: 5px;padding-left: 20px;padding-right: 20px;
 }
+/* The sale, purchase and expense clocks share one calendar style. */
+.datepicker[data-document-calendar] {
+    font-family: inherit;
+    max-width: calc(100vw - 16px);
+    border: 1px solid var(--theme-border-color);
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+}
+.datepicker[data-document-calendar] .datepicker--pointer {
+    background: var(--theme-card-bg);
+}
+.datepicker[data-document-calendar] :is(.datepicker--nav-title, .datepicker--nav-title i, .datepicker--day-name,
+    .datepicker--time-current-ampm, .datepicker--time-current-hours, .datepicker--time-current-minutes, .datepicker--button) {
+    color: var(--theme-text-primary);
+}
+.datepicker[data-document-calendar] .datepicker--nav-action path {
+    stroke: var(--theme-text-primary);
+}
+.datepicker[data-document-calendar] :is(.datepicker--nav, .datepicker--buttons, .datepicker--time) {
+    border-color: var(--theme-border-color);
+}
+.datepicker[data-document-calendar] .datepicker--cell:is(.-other-month-, .-other-decade-, .-disabled-) {
+    color: var(--theme-text-secondary);
+}
+.datepicker[data-document-calendar] .datepicker--cell:is(.-other-month-, .-other-decade-) {
+    font-style: italic;
+}
+.datepicker[data-document-calendar] .datepicker--cell.-disabled- {
+    opacity: .6;
+    cursor: not-allowed;
+}
+.datepicker[data-document-calendar] .datepicker--cell.-focus-:not(.-disabled-),
+.datepicker[data-document-calendar] .datepicker--button:hover {
+    color: var(--theme-text-primary);
+    background: var(--theme-body-bg);
+    outline: 2px solid var(--theme-primary-color);
+    outline-offset: -2px;
+}
+.datepicker[data-document-calendar] .datepicker--cell.-selected-:not(.-disabled-),
+.datepicker[data-document-calendar] [data-date-close] {
+    background: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+}
+.datepicker[data-document-calendar] [data-date-close] {
+    width: 100%;
+    min-height: 44px;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 4px;
+    border: none;
+    cursor: pointer;
+}
+.datepicker[data-document-calendar] [data-date-close]:focus-visible {
+    outline: 2px solid var(--theme-card-bg);
+    outline-offset: -4px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .datepicker[data-document-calendar] { transition: none; }
+}
 /*date picker for sale*/
 .datepicker>div{
     display:block !important;

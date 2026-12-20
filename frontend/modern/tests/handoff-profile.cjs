@@ -7,6 +7,23 @@ module.exports = async function start(page) {
     await session.send('Performance.enable');
     await session.send('Profiler.enable');
     await session.send('Profiler.setSamplingInterval', {interval: 5000});
+    const trace = process.env.PROFILE_STYLES === '1';
+    const styles = [];
+    if (trace) {
+        session.on('Tracing.dataCollected', ({value}) => {
+            for (const event of value) {
+                if (event.name !== 'UpdateLayoutTree' || !event.dur) continue;
+                const frames = event.args.beginData?.stackTrace || [];
+                const caller = frames.filter(f => /dashboard\.[\da-f]+\.js(?:\?|$)/.test(f.url) && f.lineNumber > 10)
+                    .slice(0,4).map(f => [f.functionName, f.lineNumber, f.columnNumber].join(':')).join(' > ');
+                styles.push({ms: Math.round(event.dur / 1000), nodes: event.args.elementCount, caller});
+            }
+        });
+        await session.send('Tracing.start', {
+            categories:'-*,devtools.timeline,disabled-by-default-devtools.timeline.stack',
+            transferMode:'ReportEvents'
+        });
+    }
     await session.send('Profiler.start');
     const start = Date.now();
     return async function report() {
@@ -17,6 +34,12 @@ module.exports = async function start(page) {
             .filter(m=>['LayoutCount','RecalcStyleCount','LayoutDuration','RecalcStyleDuration',
                 'ScriptDuration','TaskDuration','Nodes','JSEventListeners'].includes(m.name))
             .map(m=>[m.name,m.value]))));
+        if (trace) {
+            const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve));
+            await session.send('Tracing.end');
+            await complete;
+            console.log('Style recalculations', JSON.stringify(styles.sort((a,b) => b.ms-a.ms).slice(0,30)));
+        }
         await session.detach();
         const nodes = new Map(profile.nodes.map(node => [node.id, node]));
         for (const node of nodes.values()) {

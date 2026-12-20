@@ -192,7 +192,7 @@ PosnicPro.sales = {
         });
         $('#time-format').addClass('commonDate');
         $('#time-format').removeClass('commonEditDate');
-        PosnicPro.commonDate();
+        PosnicPro.commonDate('#time-format');
         if (PosnicPro.sales.applySaleDateLock) { PosnicPro.sales.applySaleDateLock(); }
         $('#v-pills-dashboard-tab,.sales_new_shortcut').addClass('active');
         $('#v-pills-dashboard').addClass('show active');
@@ -7834,7 +7834,8 @@ PosnicPro.sales.setSaleDefaults = function () {
 PosnicPro.sales.setDefaults = function () {
 
     // Successful checkout calls this directly, without clear.cartItems.
-    // A fresh cart must not inherit a previous customer's tip or charges.
+    // A fresh cart must not inherit a previous customer's date, tip or charges.
+    if ($('#time-format').hasClass('commonDate')) PosnicPro.commonDate('#time-format');
     $('#sale_tip_input').val('');
     $('#sale_tip_in_total').prop('checked', false);
     PosnicPro.sales.seller?.reset();
@@ -9270,7 +9271,7 @@ PosnicPro.sales.recentMenu = {
         var lineItem = [];
         PosnicPro.sales.SaleAction = sale;
         if (sale === 'return') {
-            PosnicPro.commonDate();
+            PosnicPro.commonDate('#time-format');
             /*For checking Recent Sale action in addline items*/
             PosnicPro.sales.refundSaleAction = true;
             /* recent Sale Document Id store in array recentSaleId*/
@@ -9307,7 +9308,7 @@ PosnicPro.sales.recentMenu = {
                 PosnicPro.sales.addSalesLineItems(lineItem);
             });
         } else {
-            PosnicPro.commonEditDate(result.date);
+            PosnicPro.commonEditDate(result.date, '#time-format');
             /*For checking Edit Sale action in addline items*/
             PosnicPro.sales.editSaleAction = true;
             /* Edit Sale Document Id store in array editSaleId*/
@@ -9432,7 +9433,7 @@ PosnicPro.sales.recentMenu = {
                 $('#time-format').addClass('commonDate');
                 $('#time-format').removeClass('commonEditDate');
                 if (typeof PosnicPro.commonDate === 'function') {
-                    PosnicPro.commonDate();
+                    PosnicPro.commonDate('#time-format');
                 }
             } else if (!PosnicPro.sales.paymentOnlyMode &&
                 PosnicPro.sales.EditRecentSaleParams &&
@@ -9464,7 +9465,7 @@ PosnicPro.sales.recentMenu = {
             PosnicPro.collapseMenuForWorkspace();
             $('#time-format').addClass('commonDate');
             $('#time-format').removeClass('commonEditDate');
-            PosnicPro.commonDate();
+            PosnicPro.commonDate('#time-format');
         }
 
         if (PosnicPro.sales && typeof PosnicPro.sales.ensureKotEditButtonLabel === 'function') {
@@ -12975,20 +12976,16 @@ PosnicPro.sales.updateCustomerChip = function () {
 };
 // Super-admin "lock sale date": when the setting is off, the New Sale date is
 // pinned to the current date/time and the picker is disabled, so cashiers can't
-// backdate a sale. The value is set explicitly so it is never blank on submit;
-// this fails open (stays editable) on any error or if the setting is unset.
+// backdate a sale. Keep the automatic clock running while editing is locked.
 PosnicPro.sales.applySaleDateLock = function () {
-    if (PosnicPro.local.get('allow_sale_date_edit') !== 'false') { return; }
-    try {
-        var tz = PosnicPro.timeZone();
-        var now = moment(new Date()).tz(tz).format('YYYY/MM/DD hh:mm A');
-        var $d = $('#time-format');
-        if ($d.data('datepicker') && typeof $d.data('datepicker').destroy === 'function') {
-            $d.data('datepicker').destroy();
-        }
-        $d.removeClass('commonDate').off('click').val(now)
-            .attr('readonly', true).css({ 'pointer-events': 'none' });
-    } catch (e) { /* fail open: leave the date editable */ }
+    var field = $('#time-format');
+    var locked = PosnicPro.local.get('allow_sale_date_edit') === 'false';
+    field.data('dateLocked', locked).css('pointer-events', locked ? 'none' : '');
+    if (!locked) return;
+    var picker = field.data('datepicker');
+    if (picker) picker.destroy();
+    field.attr('readonly', true);
+    PosnicPro.commonDate('#time-format');
 };
 PosnicPro.sales.customerGstStates = [];
 PosnicPro.sales.updateCustomerGst = function (tax) {

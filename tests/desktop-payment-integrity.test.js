@@ -452,12 +452,16 @@ test('successful-sale reset clears charges before the next customer is billed', 
   const start=source.indexOf('PosnicPro.sales.setDefaults = function');
   const end=source.indexOf('\n};',start)+3;
   win.eval(source.slice(start,end));
+  $('#time-format').remove();
+  $('body').append('<input id="time-format" class="commonDate" value="previous date">');
+  win.PosnicPro.commonDate = selector => $(selector).val('current time');
   sales.charges=[{name:'Previous service',amount:20,taxed:true,tax_amount:.05}];
   sales._chargeTaxShown=true;
   sales.customerViewDisplay=()=>{};
   sales.chargesTotal=()=>sales.charges.reduce((n,c)=>n+c.amount,0);
   sales.chargesTax=()=>sales.charges.reduce((n,c)=>n+c.tax_amount,0);
   sales.setDefaults();
+  assert.equal($('#time-format').val(),'current time');
   assert.equal(sales.charges.length,0);
   assert.equal($('#sale_charges_list').text(),'');
   assert.equal($('#sale_charge_entry').length,0);

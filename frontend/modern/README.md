@@ -226,6 +226,14 @@ checks for leftover spinners, returns to Items, verifies the original line
 and removes it before opening the existing bill. Run tests/sale-shelf-races.test.js
 for offline, stock refresh and pagination interruptions.
 
+Add CHECK_DOCUMENT_DATE=1 to the shelf scenario to pick an earlier sale
+date, run the minute clock, verify the draft keeps its date and remove the
+last item to check the next sale starts at the shop time. The calendar must
+fit inside the viewport. tests/document-date-clock.test.js uses the shipped
+calendar and timezone scripts for midnight, lock, receiving and expense cases.
+PROFILE_STYLES=1 with PROFILE_HANDOFF=1 aggregates the slowest style
+recalculations in the isolated fixture. Tracing adds overhead to the timing.
+
 Classic printer settings keep edits separate from active device preferences.
 Refreshing queues, adding a destination and updating extension profiles must
 leave live jobs on the last saved configuration. Run

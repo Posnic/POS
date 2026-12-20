@@ -3972,96 +3972,72 @@ PosnicPro = {
         try { return moment.tz.guess(); } catch (e) { return 'Asia/Kolkata'; }
     },
 
-    commonDate: function () {
-        let timeZone = PosnicPro.timeZone();
-        let dateTime = new Date();
-        let currentDateTimeCentralTimeZone = moment(dateTime).tz(timeZone).format('YYYY/MM/DD hh:mm A');
-        let currentDate = new Date(currentDateTimeCentralTimeZone);
-        currentDate.toLocaleString('en', { timeZone: timeZone });
-        $('.commonDate').datepicker({
-            language: 'en',
-            dateFormat: 'yyyy/mm/dd',
-            maxDate: currentDate,
-            startDate: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            timeFormat: 'h:ii AA',
-            timepicker: true,
-            autoClose: false,
-            dateTimeSeparator: ' ',
-            todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            toggleSelected: false,
-            onShow: function () {
-                var currentDate = currentDate = new Date();
-                var jsDate = $('#time-format').val();
-                if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                    $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-                }
-            }
+    // The minute timer updates untouched drafts only. A specific input means
+    // the owning form has started a fresh document.
+    commonDate: function (reset) {
+        var now = moment().tz(PosnicPro.timeZone()).format('YYYY/MM/DD hh:mm A');
+        $(reset || '.commonDate').filter('.commonDate').each(function () {
+            var field = $(this);
+            PosnicPro.bindDocumentDate(field);
+            if (reset) field.removeData('dateChosen');
+            var picker = field.data('datepicker');
+            if (!reset && (field.data('dateChosen') || (picker && picker.visible))) return;
+            field.val(now);
         });
-        $('.commonDate').click(function () {
-            $(".datepicker").show();
-            var currentDate = new Date();
-            var jsDate = $('#time-format').val();
-            if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-            }
-        });
-
-        $('.field:last-child').remove();
-        var r = $('<input/>').attr({
-            type: "button",
-            class: "field",
-            value: "OK",
-            onclick: "PosnicPro.okButtonClickListener()"
-        });
-        $(".datepicker").append(r);
-        $('.field').css({
-            'margin-left': '210px',
-            'border-radius': '4px',
-            'color': '#4EB5E6',
-            'display': 'inline-flex',
-            'justify-content': 'center',
-            'align-items': 'center',
-            'height': '25px',
-            'cursor': 'pointer',
-            'border': 'none',
-            'background-color': '#fff',
-            'font-weight': '350'
-        });
-        $('.field').mouseenter(function () {
-            $('.field').css({ 'background-color': '#E7E7E7', 'color': '#4A4A4A' });
-        });
-        $('.field').mouseleave(function () {
-            $('.field').css({ 'background-color': '#fff', 'color': '#4EB5E6' });
-        });
-        $(".commonDate").val(currentDateTimeCentralTimeZone);
     },
 
-    okButtonClickListener: function () {
-        $(".datepicker").hide();
+    commonEditDate: function (date, selector) {
+        var field = $(selector).removeClass('commonDate').addClass('commonEditDate');
+        PosnicPro.bindDocumentDate(field);
+        field.data('dateChosen', true).val(moment(date).format('YYYY/MM/DD hh:mm A'));
     },
 
-    commonEditDate: function (date) {
-        $('#receiving_add_date,#time-format,#expenses_date').removeClass('commonDate');
-        $('#receiving_add_date,#time-format,#expenses_date').addClass('commonEditDate');
-        var currentDateTimeCentralTimeZone = moment(date).format('YYYY/MM/DD hh:mm A');
-
-        var timeZone = PosnicPro.timeZone();
-        $('.commonEditDate').datepicker({
-            language: 'en',
-            dateFormat: 'yyyy/mm/dd',
-            startDate: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            timeFormat: 'h:ii AA',
-            timepicker: true,
-            dateTimeSeparator: ' ',
-            autoClose: true,
-            todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            toggleSelected: false,
-            onSelect: function (selectedDate, selectedtime, inst) {
-                $(inst.el).trigger('change');
+    bindDocumentDate: function (field) {
+        if (field.data('dateBound')) return;
+        field.data('dateBound', true).on('input.documentDate change.documentDate', function () {
+            field.data('dateChosen', true);
+        }).on('focus.documentDate click.documentDate', function () {
+            if (this.disabled || field.data('dateLocked')) return;
+            var picker = field.data('datepicker');
+            if (picker && picker.visible) return;
+            // Air Datepicker reads local wall time. Transfer the shop's clock
+            // components without parsing a locale-dependent date string.
+            var shop = moment().tz(PosnicPro.timeZone());
+            var now = new Date(shop.year(), shop.month(), shop.date(), shop.hour(), shop.minute());
+            var value = field.val();
+            var selected = moment(value, 'YYYY/MM/DD h:mm A');
+            var edit = field.hasClass('commonEditDate');
+            var rect = this.getBoundingClientRect();
+            var side = rect.left + rect.width / 2 > window.innerWidth / 2 ? 'right' : 'left';
+            var edge = rect.top > window.innerHeight - rect.bottom ? 'top' : 'bottom';
+            var options = {position: edge + ' ' + side, startDate: selected.isValid() ? selected.toDate() : now,
+                maxDate: edit ? false : now, todayButton: now, autoClose: false};
+            if (!picker) {
+                field.datepicker(Object.assign(options, {
+                    language: 'en', dateFormat: 'yyyy/mm/dd', timeFormat: 'h:ii AA',
+                    timepicker: true, dateTimeSeparator: ' ', toggleSelected: false,
+                    showEvent: 'openDocumentCalendar',
+                    onSelect: function () {
+                        if (!field.data('dateSync')) field.trigger('change');
+                    }
+                }));
+                picker = field.data('datepicker');
+                $('<button type="button" data-date-close></button>')
+                    .text(PosnicPro.i18n.t('lang_close_title', 'Close'))
+                    .on('click', function () { picker.hide(); }).appendTo(picker.$datepicker);
             }
+            field.data('dateSync', true);
+            try {
+                picker.update(options);
+                // The plugin replaces its class list when positioning the popup.
+                picker.$datepicker.attr('data-document-calendar', '');
+                picker.selectDate(options.startDate);
+                picker.opts.autoClose = edit;
+            } finally {
+                field.val(value).removeData('dateSync');
+            }
+            picker.show();
         });
-
-        $("#receiving_add_date,#time-format,#expenses_date").val(currentDateTimeCentralTimeZone);
     },
 
     convertDate: function (date) {
