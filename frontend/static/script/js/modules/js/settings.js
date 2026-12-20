@@ -2149,32 +2149,54 @@ if ($wrapper.length) {
         return v && String(v) !== String(sessionBranch) ? v : null;
     },
     modulesBranchChanged: function () {
-        var remote = PosnicPro.settings._modulesRemoteBranch();
-        if (!remote) {
-            $('#modules_remote_note').hide();
-            // Back home: the server is the truth for this till's switches.
-            PosnicPro.settings.viewSettings();
-            return;
+        var settings = PosnicPro.settings;
+        var remote = settings._modulesRemoteBranch();
+        var target = remote || PosnicPro.local.get('branch_id_set');
+        var request = settings._moduleRequest = (settings._moduleRequest || 0) + 1;
+        var $panel = $('#v-pills-modules');
+        var $save = $panel.find('button[onclick*="saveModulesTab"]');
+        var $cards = $panel.find('.module-card');
+        settings._modulesPending = true;
+        $panel.attr('aria-busy', 'true');
+        $save.prop('disabled', true);
+        $cards.attr('inert', '');
+        $('#modules_remote_note').hide();
+        function current() {
+            return settings._moduleRequest === request && settings._modulesRemoteBranch() === remote;
         }
-        PosnicPro.get('setting/branchModules?branch_id=' + encodeURIComponent(remote), function (response) {
+        function failed() {
+            if (!current()) return;
+            $panel.removeAttr('aria-busy');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch'));
+        }
+        PosnicPro.get('setting/branchModules?branch_id=' + encodeURIComponent(target), function (response) {
+            if (!current()) return;
             var d = response && response.data;
-            if (!d || !d.modules) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch')); return; }
-            PosnicPro.settings._moduleToggleIds.forEach(function (key) {
+            if (!d || !d.modules || String(d.branch_id) !== String(target)) { failed(); return; }
+            settings._moduleToggleIds.forEach(function (key) {
                 if (d.modules[key] !== undefined) {
                     $('#' + key).prop('checked', d.modules[key] === true);
                 }
             });
-            PosnicPro.settings.refreshModuleCards();
-            $('#modules_remote_note span').text(
-                'Editing ' + (d.branch_name || 'another branch') + ' - saving here changes THAT branch only; this till is untouched.'
-            );
-            $('#modules_remote_note').show();
-        }, function () {
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch'));
-        });
+            settings._demoWasOn = d.modules.module_demo_data_enable !== false;
+            settings._featuresDirty = false;
+            settings._modulesPending = false;
+            $panel.removeAttr('aria-busy');
+            $cards.removeAttr('inert');
+            $save.prop('disabled', false);
+            settings.refreshModuleCards();
+            if (remote) {
+                $('#modules_remote_note span').text(
+                    'Editing ' + (d.branch_name || 'another branch') + '. Changes apply only to this branch.'
+                );
+                $('#modules_remote_note').show();
+            }
+        }, failed);
     },
     saveModulesTab: function () {
+        if (PosnicPro.settings._modulesPending) return;
         var remote = PosnicPro.settings._modulesRemoteBranch();
+        var request = PosnicPro.settings._moduleRequest;
         // Features never submits hidden Core Settings fields or receipt data.
         var payload = { modules_only: true };
         if (remote) payload.target_branch_id = remote;
@@ -2190,7 +2212,7 @@ if ($wrapper.length) {
             data: JSON.stringify(payload)
         }, function (response) {
             if (response.type === 'success') {
-                PosnicPro.settings._featuresDirty = false;
+                if (request === PosnicPro.settings._moduleRequest) PosnicPro.settings._featuresDirty = false;
                 if (!remote) {
                     var general = {};
                     try { general = JSON.parse(PosnicPro.local.get('general_settings') || '{}'); } catch (e) { /* empty cache */ }
@@ -2205,10 +2227,14 @@ if ($wrapper.length) {
                     PosnicPro.applyKotVisibility(general.table_options);
                     PosnicPro.shiftWidget.applyEnabled();
                     PosnicPro.settings.applyModuleNav();
+                    if (PosnicPro.items) PosnicPro.items._aiAvailable = null;
+                    if (PosnicPro.askposnic && typeof PosnicPro.askposnic.setEnabled === 'function') {
+                        PosnicPro.askposnic.setEnabled(general.module_ai_assist_enable !== false);
+                    }
                     $('.cashRegisterModule').toggle(general.cash_register_enable);
                     if (general.cash_register_enable) PosnicPro.local.set('branch_has_no_registers', '');
                 }
-                PosnicPro.settings.syncDemoDataAfterSave();
+                if (!remote && request === PosnicPro.settings._moduleRequest) PosnicPro.settings.syncDemoDataAfterSave();
                 PosnicPro.alert('success', remote ? 'Features saved for ' + branchLabel : 'Feature switches saved');
             } else {
                 PosnicPro.alert(response.type, response.message);

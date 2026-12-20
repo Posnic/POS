@@ -128,6 +128,8 @@ before(async()=>{
   app.use('/api/receivings',require('../../src/routes/receivings.routes'));
   app.use('/api/coupons',require('../../src/routes/coupon.routes'));
   app.use('/api/settings/group',require('../../src/routes/settings-groups.routes'));
+  app.use('/api/setting',require('../../src/routes/settings.routes'));
+  app.use('/api/branches',require('../../src/routes/branches.routes'));
   app.use('/api/loyalty',require('../../src/routes/loyalty.routes'));
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
@@ -2215,6 +2217,61 @@ test('feature setup follows the previous topic and checks current outlet setting
   assert.match(reply.answer,/Settings → Mobile POS/);
   assert.equal((await ask('How do I enable it?')).feature,undefined);
 });
+test('Features saves reconcile first-run AI settings and preserve other outlets and inherited defaults',async t=>{
+  const flags=db.collection('branch_features'),branches=db.collection('branches');
+  const other=new ObjectId(),foreign=new ObjectId(),otherLicense=new ObjectId();
+  const base=await branches.findOne({_id:branch});
+  const prior=await flags.find({license}).toArray();
+  t.after(async()=>{
+    await branches.deleteMany({_id:{$in:[other,foreign]}});
+    await branches.replaceOne({_id:branch},base);
+    await flags.deleteMany({license});
+    if(prior.length)await flags.insertMany(prior);
+  });
+  const switches=value=>({module_ai_assist_enable:value,ask_posnic_enabled:value,ai_enabled:value});
+  await branches.insertMany([{_id:other,license,branch_name:'Second',...switches(true)},
+    {_id:foreign,license:otherLicense,branch_name:'Elsewhere'}]);
+  await flags.updateOne({license,branch_id:null},{$set:switches(false)},{upsert:true});
+  const group='/api/settings/group/features';
+  await call(group,{method:'PUT',body:{...switches(true),first_run_done:true}});
+  const read=async id=>(await call('/api/setting/branchModules?branch_id='+id)).modules;
+  const save=(id,value,opts={})=>call('/api/setting/updateCommonSettings',{method:'PUT',body:{
+    modules_only:true,...(id?{target_branch_id:String(id)}:{}),...switches(String(value))},...opts});
+  const checks=[];
+  async function verify(stage,here,there){
+    const local=await read(branch),remote=await read(other);
+    const current=await call('/api/branches/getOneStore?id='+branch);
+    const actual=await require('../../src/services/ai-assist-beta').enabled(other,license);
+    assert.equal(actual,there);
+    for(const key of Object.keys(switches(true))){
+      assert.equal(current[key],here,stage+' session '+key);
+      assert.equal(local[key],here,stage+' local '+key);
+      assert.equal(remote[key],there,stage+' remote '+key);
+    }
+    await call(assistant+'access',{status:here?200:403});
+    const inherited=await flags.findOne({license,branch_id:null});
+    assert.equal(inherited.module_ai_assist_enable,false);
+    assert.equal((await flags.findOne(scope)).first_run_done,true);
+    checks.push({stage,session:local.module_ai_assist_enable,remote:actual,account:inherited.module_ai_assist_enable});
+  }
+  await verify('first run',true,false);
+  await save(null,false,{bearer:staffToken,status:403,envelope:true});
+  await save('missing-outlet',false,{status:400,envelope:true});
+  await save(foreign,true,{status:404,envelope:true});
+  assert.equal(await flags.countDocuments({branch_id:foreign}),0);
+  await verify('denied writes',true,false);
+  await save(null,false);
+  await verify('session off',false,false);
+  await save(other,true);
+  await verify('second on',false,true);
+  await save(null,true);
+  await verify('session on',true,true);
+  await save(other,false);
+  await verify('second off',true,false);
+  if(process.env.ASSIST_OUTLET_SETTINGS)fs.writeFileSync(process.env.ASSIST_OUTLET_SETTINGS,
+    JSON.stringify(checks,null,2),{flag:'wx'});
+});
+
 test('scheduled Assist reports honor the current outlet switch before preparation and delivery',async t=>{
   const flags=db.collection('branch_features'),rows=db.collection('ask_posnic_schedules');
   const prior=await flags.findOne(scope);
