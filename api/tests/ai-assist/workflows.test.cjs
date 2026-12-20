@@ -54204,6 +54204,18 @@ test('customer spending formats combined segment totals beyond safe integers and
   }
 });
 
+test('customer purchase denominator preserves supplier and named buyer filters',()=>{
+  const {averageIntent}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Qual foi a média do valor por compra dos fornecedores hoje?',
+    'Qual foi a média do valor por compra dos clientes de Lisboa hoje?',
+    'Average spend per customer purchase in store B today','Average spend per customer purchase today and yesterday',
+    'Quel est le montant moyen par achat du client Pierre aujourd’hui ?',
+    '¿Cuál es el valor promedio por compra de los clientes de Madrid hoy?'])
+    assert.notEqual(averageIntent(q),'receipt_average',q);
+  assert.equal(averageIntent('Ontem qual foi o valor médio por compra dos clientes?'),'receipt_average');
+  assert.equal(averageIntent('Average spend per customer today'),'customer_average');
+});
+
 test('distinct customer spending separates receipt value, guest sales and calendar windows',async t=>{
   const ai=require('../../src/services/ai.service');
   const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
@@ -54230,6 +54242,10 @@ test('distinct customer spending separates receipt value, guest sales and calend
     assert.ok(!averageIntent(qualified),qualified);
   let conversation_id;
   for(const [question,intent,expected] of [
+    ['Qual foi a média do valor por compra dos clientes hoje?', 'receipt_average','INR 140.20'],
+    ['¿Cuál fue el importe medio por compra de los clientes hoy?', 'receipt_average','INR 140.20'],
+    ['Quel était le montant moyen par achat des clients aujourd’hui ?', 'receipt_average','INR 140.20'],
+    ['Average spend per customer purchase today', 'receipt_average','INR 140.20'],
     ['Qual foi a média do valor por cliente hoje?','customer_average','INR 50.51'],
     ['E ontem?','customer_average','INR 45.00'],
     ['Average spend per distinct customer today','customer_average','INR 50.51'],

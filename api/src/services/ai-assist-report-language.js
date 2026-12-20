@@ -120,7 +120,14 @@ function averageMeasure(text) {
       .replace(/ (?:for|de|no|na|do|da|el|la|a|o|le|im|para|pour|en|del|du|des) $/,'').trim();
     else return false;
   }
-  if (transactionMean.some(pattern=>pattern.test(body))) return 'receipt_average';
+  // Only a purchase explicitly made by shoppers is a checkout. Resolve
+  // the complete unit after removing the date, before testing buyer spend.
+  const checkoutMeasure=body
+    .replace(/ (per|for each) (?:customer|buyer|shopper) purchase$/u,' $1 transaction')
+    .replace(/ por compra (?:dos|de todos os) clientes$/u,' por venda')
+    .replace(/ por compra (?:de los|de todos los) clientes$/u,' por venta')
+    .replace(/ par achat (?:des|de tous les) clients$/u,' par vente');
+  if (transactionMean.some(pattern=>pattern.test(checkoutMeasure))) return 'receipt_average';
   // In "per buyer across receipts" the receipts are the source. Keep
   // the buyer as denominator, and leave any filtered subset to the planner.
   const buyerMeasure=body.replace(/ (?:on|across) (?:all )?(?:their )?(?:receipts|bills|invoices|transactions|purchases)$/,'');
