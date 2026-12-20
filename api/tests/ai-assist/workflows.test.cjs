@@ -11639,6 +11639,20 @@ test('partial return history preserves a selection only until the bill changes',
   const final=await sales.findOne({_id:insertedId});
   assert.equal(final.items_return_total,20);
   assert.equal(final.items_return.length,1);
+  const statusTrace=[];
+  async function verifyReturnStatus(question,expected) {
+    const before=await sales.findOne({_id:insertedId});
+    const response=await ask(question);
+    assert.equal(response.intent,'return_status');
+    assert.equal(response.receipt_context,String(insertedId));
+    assert.match(response.answer,expected);
+    assert.equal(response.refund_request,undefined);
+    const after=await sales.findOne({_id:insertedId});
+    assert.deepEqual(after,before);
+    statusTrace.push({question,answer:response.answer,intent:response.intent,receipt:response.receipt_context,
+      before:before.sale_process,after:after.sale_process,entries:after.items_return.length});
+  }
+  await verifyReturnStatus('Has the return on the latest receipt been recorded?',/Partial return recorded/);
   const balanceReview=[];
   for(const [question,qty] of [
     ['Could you refund all remaining updated teas on bill RET-77, please?',2],
@@ -11666,6 +11680,7 @@ test('partial return history preserves a selection only until the bill changes',
   assert.equal(refund.return_amount,40);
   const closed=await sales.findOne({_id:insertedId});
   assert.equal(closed.sale_process,'FullReturn');
+  await verifyReturnStatus('Was the last bill returned?',/Full return recorded/);
   assert.equal(closed.items_return_total,60);
   assert.equal(closed.items_return.length,2);
   const finalStock=await stockNow();
@@ -11681,7 +11696,7 @@ test('partial return history preserves a selection only until the bill changes',
   assert.equal(audit.length,1);
   assert.equal(audit[0].details.return_id,refund.return_id);
   if(process.env.RETURN_BALANCE_FILE)fs.writeFileSync(process.env.RETURN_BALANCE_FILE,JSON.stringify({
-    before:final,checks:balanceReview,follow:remainingFollow.refund_request,after:unchanged,priorStock,refund,closed,finalStock,replay,afterRetry,retryStock,audit
+    statusTrace,before:final,checks:balanceReview,follow:remainingFollow.refund_request,after:unchanged,priorStock,refund,closed,finalStock,replay,afterRetry,retryStock,audit
   },null,2));
   if(process.env.RETURN_HISTORY_FILE)fs.writeFileSync(process.env.RETURN_HISTORY_FILE,JSON.stringify({
     prompt:'Return two tea from the previous sale',saved:saved.answer,selection:saved.refund_request.selection,amount:preview.return_amount,
@@ -30892,6 +30907,42 @@ test('archive from chat withdraws an exact outlet SKU and preserves refunds, sto
     nativeRestore:restore.status},null,2));
 });
 
+test('recorded return status includes final returns and enforces receipt history scope',async()=>{
+  const sales=db.collection('sales');
+  const bill={...scope,sales_id:'LOCAL-123',payment_status:'Paid',sale_process:'Add',date:new Date(Date.now()-3000)};
+  const {insertedId}=await sales.insertOne({...bill});
+  await sales.insertMany([{...bill,sales_id:'REMOTE',branch_id:otherBranch,date:new Date()},
+    {...bill,sales_id:'OTHER',license:new ObjectId(),date:new Date()}]);
+  const question='Was the last sale refunded?';
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.sales.write':false}});
+  let reply;
+  for(const [process,pending,expected] of [['Add',false,/No return recorded/],['PartialReturn',false,/Partial return recorded/],
+    ['FullReturn',true,/unresolved/],['FullReturn',false,/Full return recorded/]]){
+    await sales.updateOne({_id:insertedId},{$set:{sale_process:process,refund_reconciliation_pending:pending}});
+    const before=await sales.find().toArray();
+    reply=await ask(question);
+    assert.equal(reply.intent,'return_status');
+    assert.equal(reply.receipt_context,String(insertedId));
+    assert.match(reply.answer,/LOCAL-123/);
+    assert.match(reply.answer,expected);
+    assert.equal(reply.refund_request,undefined);
+    assert.deepEqual(await sales.find().toArray(),before);
+  }
+  const path=assistant+'history/'+reply.conversation_id;
+  assert.equal((await call(path)).messages.at(-1).payload.intent,'return_status');
+  const scoped=await ask('Was the last sale at West refunded?');
+  assert.equal(scoped.receipt_context,undefined);
+  assert.doesNotMatch(scoped.answer,/LOCAL-123/);
+  await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question},{status:403});
+  assert.equal((await call(path)).messages.at(-1).payload.intent,'restricted');
+  await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':false}});
+  await users.updateOne({_id:owner},{$set:{'access.sales.read':false}});
+  await post('ask',{question},{status:403});
+  assert.equal((await call(path)).messages.at(-1).payload.intent,'restricted');
+});
+
 test('operation choice distinguishes stock demand and return status from thresholds and commands',async()=>{
   const {operationChoice}=require('../../src/services/ask-posnic-conversation');
   for(const q of ['Is current stock enough for demand?', 'Kaunsa stock maang se kam hai?', 'Which supplies are below expected demand?']){
@@ -30902,9 +30953,8 @@ test('operation choice distinguishes stock demand and return status from thresho
   }
   for(const q of ['Has someone prepared the return on the last bill?', 'கடைசி பில் ரிட்டர்ன் பதிவு பண்ணிட்டாங்களா?']){
     const result=await ask(q);
-    assert.equal(result.mode,'clarification',q);
-    assert.equal(result.intent,'help');
-    assert.deepEqual(result.suggestions,['Show latest sale']);
+    assert.equal(result.intent,'return_status');
+    assert.match(result.answer,/No recorded sale|விற்பனை இல்லை/);
     assert.equal(result.selection,undefined);
   }
   for(const q of ['Return everything from the last sale','Show low stock','Prepare a purchase order to cover demand','Show stock below the reorder level'])

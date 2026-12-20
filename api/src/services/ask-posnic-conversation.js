@@ -596,7 +596,15 @@ function operationChoice(question) {
     /(?:தயார்|பதிவு|திருப்பி|ரிட்டர்ன்).{0,42}(?:ட்டாங்களா|ட்டார்களா|யாச்சா|ப்பட்டதா|ச்சா)/u.test(text);
   const status = /\b(?:returns?|refunds?)\b/.test(text) && /\b(?:bill|receipt|sale|invoice)\b/.test(text) &&
     /\b(?:has|have|was|were|did|is)\b.{0,90}\b(?:prepared|started|processed|completed|drafted|issued|submitted|recorded)\b/.test(text);
-  if (tamil || status) return {
+  // Only a complete, unqualified latest-receipt request may select a bill.
+  // Keep dates, customer names, outlet qualifiers and ownership out of this lookup.
+  const latest = /^(?:has|have|did|was|were|is) (?:(?:someone|anyone|we|you|already|been|a|the|full|partial|return|refund|for|on|from|against|started|prepared|processed|completed|issued|submitted|recorded) )*(?:last|latest|most recent) (?:sale|bill|receipt|invoice)(?: (?:already|been|started|prepared|processed|completed|issued|submitted|recorded|returned|refunded))*[?.! ]*$/.test(text);
+  const tamilBill = tamil && /^(?:(?:ஏங்கோ|வணக்கம்|சார்)[, ]+)?(?:கடைசி|சமீபத்திய) (?:பில்(?:லில்|லுக்கு)?|ரசீது|விற்பனை) (.+)$/u.exec(text);
+  const lastTamil = tamilBill && tamilBill[1].split(/\s+/)
+      .every(word=>/^(?:இருக்குற|உள்ள|எல்லா|அனைத்து|பொருளையும்|பொருட்களையும்|முழுசா|முழுமையாக|திரும்பக்?|திருப்பி|கொடுக்க|யாராவது|ஒருத்தரும்|ரிட்டர்ன்|பதிவு|தயார்|பண்ணிட்டா(?:ங்களா|ர்களா)|செய்யப்பட்டதா|செய்தாச்சா)[?.!]*$/u.test(word));
+  if ((latest && (status || /\b(?:returned|refunded)\b/.test(text))) || (tamil && lastTamil))
+    return {lookup:'return_status', tamil};
+  if (tamil || status || /\b(?:was|has|is)\b.*\b(?:sale|bill|receipt|invoice)\b.*\b(?:returned|refunded)\b/.test(text)) return {
     answer: tamil
       ? 'ரிட்டர்ன் நிலையை இங்கே உறுதிப்படுத்த முடியவில்லை. விற்பனை வரலாற்றில் பில்லைத் திறந்து பதிவான ரிட்டர்னைச் சரிபார்க்கவும். புதிய ரிட்டர்ன் தொடங்கவில்லை.'
       : 'I can’t verify a pending return here. Open the receipt in Sales History to check recorded returns. No new return was started.',

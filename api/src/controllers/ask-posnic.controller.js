@@ -641,7 +641,14 @@ class AskPosnicController {
         const resumed=await outletReports.resume(req,question,preferences,plannerReports(req,preferences));
         if(resumed)return res.json({type:'success',data:resumed});
       }
+      const receipts = require('../services/ai-assist-receipts');
       const choice = req.assistAccess.cloud && conversation.operationChoice(question);
+      if (choice?.lookup === 'return_status') {
+        const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type:'success', data });
+      }
       if (choice) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res.status(403).json({type:'error',message:'AI Assist help is disabled for your role.'});
@@ -1158,7 +1165,6 @@ class AskPosnicController {
         await platform.saveMessage(req,conversationId,'assistant',{intent:data.intent==='order_number_input'?data.intent:'receipt_help',answer:conversion.orderMatch?data.answer:'Requested quotation conversion.',quote_conversion_context:data.quote_conversion_context});
         return res.json({type:'success',data:{...data,conversation_id:conversationId,branch_id:String(req.tenantContext.branchId)}});
       }
-      const receipts = require('../services/ai-assist-receipts');
       let receiptReference = receipts.reference(question);
       const receiptWindow = require('../services/ai-assist-receipt-window');
       if (!receiptReference && req.body.conversation_id && req.assistAccess.cloud && receiptWindow.isReply(question)) {
@@ -3192,7 +3198,7 @@ class AskPosnicController {
                 ? req.assistAccess.restaurant &&
                   req.user.access?.sales?.session_filter !== true &&
                   require('../services/ai-assist-workflows').canOpenKot(req.user)
-                : ['receipt_tax', 'receipt_print_action', 'refund_print', 'sale_editor', 'sale_return'].includes(
+                : ['return_status', 'receipt_tax', 'receipt_print_action', 'refund_print', 'sale_editor', 'sale_return'].includes(
                       intent
                     )
                   ? (['sale_editor', 'sale_return'].includes(intent)
@@ -3201,7 +3207,7 @@ class AskPosnicController {
                           'sales',
                           'write'
                         )
-                      : intent === 'receipt_tax' || receipts.canPrintReceipt(req, preferences))
+                      : intent === 'return_status' || intent === 'receipt_tax' || receipts.canPrintReceipt(req, preferences))
                   : action
                     ? canReadActionHistory(req, preferences, message.payload)
                     : intent === 'purchase_receive' ? require('../services/ai-assist-delivery').permitted(req,preferences) &&

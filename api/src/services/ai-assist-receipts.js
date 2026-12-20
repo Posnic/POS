@@ -219,7 +219,7 @@ function reportReceipts(payload) {
 // History is a snapshot, but a receipt link still opens a live record.
 // Recheck all referenced IDs in one outlet-scoped query, even for admins.
 async function savedReceiptAccess(req, rows) {
-  const actions = new Set(['receipt_print_action', 'refund_print', 'receipt_tax', 'sale_editor', 'sale_return']);
+  const actions = new Set(['return_status', 'receipt_print_action', 'refund_print', 'receipt_tax', 'sale_editor', 'sale_return']);
   const ids = new Set();
   const visible = new Map();
   let refunds = false;
@@ -269,7 +269,7 @@ async function savedReceiptAccess(req, rows) {
       return Boolean(payload.refund_print_id) && Array.isArray(sale.items_return) &&
         sale.items_return.some(row => String(row?.returnArray?.returnObjId || '') === payload.refund_print_id);
     // refreshReturnHistory replaces a completed review with the current balance.
-    return payload.intent === 'sale_return' || sale.sale_process !== 'FullReturn';
+    return ['return_status','sale_return'].includes(payload.intent) || sale.sale_process !== 'FullReturn';
   };
 }
 function handsetJobId(req, saleId, requestId) {
@@ -1241,7 +1241,42 @@ async function latestReturnCandidate(req, prefs) {
   return row ? {id:String(row._id), number:row.sales_id} : null;
 }
 
+// Read the posted receipt, including a fully returned latest sale. A return
+// review in another conversation is neither a posted return nor a payment.
+async function recordedReturnStatus(req, prefs, tamil) {
+  if (!req.assistAccess.cloud || !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+      !allowed(req.user, 'sales', 'read'))
+    throw Object.assign(new Error('Sales read and AI Assist insights access required.'), {statusCode:403});
+  const db = await Base.getDb();
+  const filter = await saleFilter(req, db, {includeFullyReturned:true});
+  const sale = await db.collection('sales').findOne(filter, {
+    sort:{date:-1, _id:-1},
+    projection:{sales_id:1, sale_process:1, 'items_return._id':1,
+      'return_refund_lock.token':1, refund_reconciliation_pending:1},
+  });
+  if (!sale) return {intent:'return_status', answer:tamil
+    ? 'இந்தக் கடையில் பார்க்கக்கூடிய விற்பனை இல்லை.' : 'No recorded sale is visible in this outlet.'};
+  const pending = sale.return_refund_lock?.token || sale.refund_reconciliation_pending;
+  const state = pending ? 'pending' : sale.sale_process === 'FullReturn' ? 'full'
+    : sale.sale_process === 'PartialReturn' ? 'partial' : sale.items_return?.length ? 'unknown' : 'none';
+  const label = tamil ? {
+    pending:'ரிட்டர்ன் முடிவை உறுதிப்படுத்த முடியவில்லை. மீண்டும் பணம் கொடுக்க வேண்டாம்.',
+    full:'முழு ரிட்டர்ன் பதிவாகியுள்ளது.', partial:'பகுதி ரிட்டர்ன் பதிவாகியுள்ளது.',
+    unknown:'விற்பனை வரலாற்றில் ரிட்டர்ன் விவரங்களைச் சரிபார்க்கவும்.', none:'ரிட்டர்ன் பதிவாகவில்லை.',
+  } : {
+    pending:'Return processing is unresolved. Check Sales History before issuing any payment.',
+    full:'Full return recorded.', partial:'Partial return recorded.',
+    unknown:'Check the return entries in Sales History to confirm the status.', none:'No return recorded.',
+  };
+  const prefix = tamil ? 'கடைசி பில்' : 'Latest bill';
+  return {intent:'return_status', receipt_context:String(sale._id),
+    answer:prefix+' '+String(sale.sales_id || sale._id)+' · '+label[state]+(tamil
+      ? ' வரைவு அல்லது பணம் திருப்பிய நிலையை இது உறுதிப்படுத்தாது.'
+      : ' I can’t confirm a draft or whether payment reached the customer.')};
+}
+
 module.exports = {
+  recordedReturnStatus,
   latestReturnCandidate,
   reference,
   previewRefund,
