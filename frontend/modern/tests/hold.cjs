@@ -1135,6 +1135,23 @@ async function closeRegister({page,db,capture,holdCase,fixture}) {
 }
 
 async function countThemes(page,capture){
+    const empty='#print_tills_body td[colspan] bdi';
+    await page.waitForSelector(empty,{visible:true});
+    async function direction(expected){
+        const result=await page.$eval(empty,node=>{
+            const text=document.createTreeWalker(node,NodeFilter.SHOW_TEXT).nextNode();
+            const glyph=i=>{
+                const range=document.createRange();
+                range.setStart(text,i);
+                range.setEnd(text,i+1);
+                return range.getBoundingClientRect().left;
+            };
+            const last=text.length-1;
+            if(text.data[last]!=='.')throw Error('Expected terminal period');
+            return [getComputedStyle(node).direction,glyph(last)>glyph(last-1)?'ltr':'rtl'];
+        });
+        assert.deepEqual(result,[expected,expected]);
+    }
     const themes=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
     for(const preset of [...themes,'custom']){
         const ratio=await page.evaluate(async preset=>{
@@ -1165,9 +1182,22 @@ async function countThemes(page,capture){
                 return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
             }));
         },preset);
+        await direction('ltr');
         console.log('Count recovery',preset,ratio.toFixed(2));
         assert.ok(ratio>=4.5,preset+' focus, fit, contrast and target');
         if(['github','dark','custom'].includes(preset))await capture('count-'+preset);
+        if(preset==='custom'){
+            const english=await page.$eval(empty,node=>node.textContent);
+            const setLabel=value=>page.$eval(empty,(node,label)=>{
+                document.createTreeWalker(node,NodeFilter.SHOW_TEXT).nextNode().data=label;
+            },value);
+            await setLabel(require('../../../languages/ar.json').lang_print_tills_none);
+            await direction('rtl');
+            await capture('count-arabic');
+            await setLabel(english);
+            await direction('ltr');
+            console.log('PASS print till punctuation in RTL with Arabic and English labels');
+        }
     }
     await page.evaluate(()=>{
         document.documentElement.dir='ltr';
