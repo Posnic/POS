@@ -47,7 +47,7 @@ async function open(db, scope, input, resumePoints = false) {
     if (saved.state === 'points' || saved.state === 'points_applied') {
       if (!scope.customerAccess || scope.registerUnavailable || !scope.register ||
           String(saved.plan.customer) !== input.customer_id) return uncertain();
-      return resumePoints ? finishPoints(saved) : pending();
+      return resumePoints ? finishPoints(saved) : pending(saved.result.points);
     }
     if (saved.state === 'started') {
       // The sale may be complete even if the last journal update failed.
@@ -189,9 +189,9 @@ async function open(db, scope, input, resumePoints = false) {
     return completePair(replacement, refund.sale_id, data, 'started');
   }
 
-  function pending() {
+  function pending(movements) {
     return { status: 409, body: { message: 'Finish the points update on the issuing till.',
-      data: { submission_outcome: 'points_pending' } } };
+      data: { submission_outcome: 'points_pending', points: movements } } };
   }
 
   async function finishPoints({ plan, replacement, returnId, result: data, state }) {
@@ -205,7 +205,7 @@ async function open(db, scope, input, resumePoints = false) {
       return uncertain();
     try {
       if (state === 'points') {
-        if (!await points.post(db, branch, plan, original, bill, row)) return pending();
+        if (!await points.post(db, branch, plan, original, bill, row)) return pending(data.points);
         const checkpoint = await commands.updateOne({ ...identity, state },
           { $set: { state: 'points_applied' } });
         if (!checkpoint.matchedCount) return uncertain();
@@ -215,7 +215,7 @@ async function open(db, scope, input, resumePoints = false) {
       await points.release(db, branch, plan);
       return await completePair(replacement, returnId, data, 'points_applied');
     } catch {
-      return pending();
+      return pending(data.points);
     }
   }
 

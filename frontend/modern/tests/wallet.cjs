@@ -10,6 +10,11 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
+    if(process.env.POSNIC_WALLET_POINTS){
+        await db.collection('customers').updateOne({_id:customer._id},{$set:{'loyalty.points':20}});
+        await db.collection('loyalty_config').insertOne({license:customer.license,branch_id:customer.branch_id,
+            enabled:true,earn_points:1,earn_amount:10});
+    }
     if(mode.startsWith('--wallet-debt-replica')){
         // This is the post-sync state verified in bharat-sync.integration.cjs.
         await db.collection('sales').insertOne({

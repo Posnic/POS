@@ -27,8 +27,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     const credit=t('lang_exchange_credit','Return credit'),replacement=t('lang_exchange_new','Replacement items');
     const amountLabel={collect:t('lang_exchange_collect','Collect cash'),refund:t('lang_exchange_refund','Give cash back'),
         even:t('lang_exchange_even','Even exchange')};
-    const recordedLabel={collect:t('lang_exchange_due_from','Cash due from customer'),
-        refund:t('lang_exchange_due_to','Cash due to customer'),even:amountLabel.even};
+    const recordedLabel={collect:t('lang_exchange_due_from','Net cash in'),
+        refund:t('lang_exchange_due_to','Net cash out'),even:amountLabel.even};
     const cardLabel={collect:t('lang_exchange_card_more','Net card increase'),
         refund:t('lang_exchange_card_less','Net card decrease'),even:t('lang_exchange_card_even','No net card change')};
     const terminalWarning=t('lang_exchange_terminal_check','Check both terminal records. Do not repeat the refund or payment.');
@@ -76,6 +76,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(restored)row(summary,t('lang_exchange_points_restore','Redeemed points returned'),format.format(restored)).className='exchange-points';
         if(removed)row(summary,t('lang_exchange_points_remove','Points from returned items'),format.format(-removed)).className='exchange-points';
         row(summary,t('lang_exchange_points_earn','Replacement points'),format.format(earned)).className='exchange-points';
+        const total=get('.difference');
+        if(total)total.before(...summary.querySelectorAll('.exchange-points'));
     }
     function verified(){
         return (!split()||split().refund.Card>0?get('#exchange-card-refund')?.checked:true) &&
@@ -222,6 +224,35 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     function reveal(){
         get('.exchange-scroll').scrollTop=0;
     }
+    function walletOffer(info){
+        get('.exchange-wallet').hidden=!info.wallet||!(info.walletAvailable>0);
+        get('.exchange-wallet span').textContent=info.wallet?walletPrompt.replace('{amount}',money(info.walletAvailable)):'';
+        useWallet.checked=false;
+    }
+    function changedBalance(available){
+        if(!Number.isFinite(available)||available<0||available===original.walletAvailable)return false;
+        original={...original,walletAvailable:available};
+        walletOffer(original);
+        alert.textContent=t('lang_exchange_wallet_changed','Wallet balance changed. Review the new amount and choose how to pay again.');
+        lock(false);
+        (available>0?useWallet:next).focus();
+        return true;
+    }
+    async function refreshWallet(){
+        lock(true);
+        useWallet.checked=false;
+        try{
+            const fresh=await client.review(selection);
+            if(fresh.canExchange&&fresh.wallet&&fresh.id===selection.id&&fresh.amount===original.amount&&
+                fresh.walletBuyer===original.walletBuyer&&fresh.exchangeBuyer?.id===original.exchangeBuyer?.id&&
+                fresh.exchangeBuyer?.name===original.exchangeBuyer?.name&&
+                fresh.allocation?.Wallet===original.allocation.Wallet&&fresh.allocation.Cash===original.allocation.Cash)
+                return changedBalance(fresh.walletAvailable);
+        }catch{
+            // A fresh preview still validates the receipt before another confirmation.
+        }
+        return false;
+    }
     function edit(){
         reveal();
         state='edit';
@@ -300,8 +331,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
             if(!amountLabel[info.direction]||!!info.split!==!!original.allocation)throw Error();
             if(original.wallet){
-                if(info.walletAvailable!==original.walletAvailable||!info.split?.wallet||info.split.refund.Wallet!==original.allocation.Wallet||
-                    info.split.refund.Cash!==original.allocation.Cash||useWallet.checked!==(info.split.payment.Wallet>0))throw Error();
+                if(!info.split?.wallet||info.split.refund.Wallet!==original.allocation.Wallet||
+                    info.split.refund.Cash!==original.allocation.Cash)throw Error();
+                if(changedBalance(info.walletAvailable))return;
+                if(info.walletAvailable!==original.walletAvailable||useWallet.checked!==(info.split.payment.Wallet>0))throw Error();
             }else if(info.split){
                 if(info.price!==price.exchangeReview.price||info.split.refund.Cash!==original.allocation.Cash||
                     info.split.refund.Card!==original.allocation.Card||info.split.payment.Cash!==replacementCash)throw Error();
@@ -384,13 +417,17 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 if(split()&&split().cash.direction!=='even')
                     get('.cash-change bdi').textContent=recordedLabel[split().cash.direction];
                 const pending=error.response?.data?.submission_outcome==='points_pending';
+                if(pending)rewards(error.response.data);
                 if(pending)heading.textContent=t('lang_exchange_points_heading','Points update pending');
                 if(pending && !split() && !card())get('.difference bdi').textContent=recordedLabel[command.direction];
                 alert.textContent=pending?t('lang_exchange_points_pending','Both receipts saved. Finish the points update only. Do not repeat either payment.'):caution();
                 next.textContent=pending?t('lang_points_finish','Finish points update'):retry;
                 next.dataset.points=pending?'yes':'no';
             }else{
-                if(selection)edit();
+                if(selection){
+                    edit();
+                    if(original.wallet&&await refreshWallet())return;
+                }
                 else{
                     state='refused';
                     next.hidden=true;
@@ -454,7 +491,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(card()||split())row(summary,credit,money(payload.exchangeCredit));
         row(summary,replacement,money(payload.sales_total));
         if(split())differences(true);
-        else row(summary,(card()?cardLabel:amountLabel)[payload.direction],money(payload.difference)).className='difference';
+        else row(summary,(card()?cardLabel:recordedLabel)[payload.direction],money(payload.difference)).className='difference';
         alert.textContent=caution();
         next.textContent=retry;
         back.textContent=close;
@@ -465,9 +502,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(dialog.open||busy)return;
         selection=value;
         original=info;
-        get('.exchange-wallet').hidden=!info.wallet||!(info.walletAvailable>0);
-        get('.exchange-wallet span').textContent=info.wallet?walletPrompt.replace('{amount}',money(info.walletAvailable)):'';
-        useWallet.checked=false;
+        walletOffer(info);
         result=command=price=null;
         lines.clear();
         search.value=discount.value=status.textContent='';

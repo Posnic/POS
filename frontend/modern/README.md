@@ -3011,3 +3011,20 @@ POSNIC_TEST_LOYALTY_RETURN=1. Use POSNIC_TEST_EXCHANGE_POINTS=redeem with
 `node frontend/modern/tests/authenticated.cjs --hold-shift-change`, retry
 with `--electron --hold-shift-change-touch` and the value retry, or use
 the value earn with `--hold-shift-split-card` for a manual card example.
+
+### Wallet and points together
+
+A change to available wallet funds clears the cashier's payment choice.
+Check the updated amount and choose the tender again. The replacement
+basket stays open. After a lost reply, check the net cash movement and
+wallet before handling money. If only points remain pending, verify the
+movements and finish that step on the issuing till. No new sync lane is
+required. Wallet and points execution records stay on the issuer.
+
+For synthetic tests set POSNIC_TEST_EXCHANGE_SETTLE=wallet and
+POSNIC_TEST_RETURN=modern. Set both POSNIC_WALLET_POINTS and
+POSNIC_TEST_WALLET_PAYMENT to changed for a balance change at confirmation
+or early for a change before review. Run
+`node frontend/modern/tests/authenticated.cjs --wallet-full`.
+Use interrupt with `--electron --wallet-touch` to exercise ledger recovery
+in the isolated test database.

@@ -604,12 +604,16 @@ test(
       const owner = new ApiId(), from = new ApiId(), to = new ApiId(), creditId = new ApiId();
       const movement = { direction: 'collect', difference: 10, completed: true, price: 30 };
       const receiptBase = { ...commonExchange, customer_id: owner, updated_date: new Date() };
+      const ownerKey = new ObjectId(String(owner));
+      await source.collection('customers').insertOne({ ...scopeFields, _id: owner, name: 'Wallet points fixture',
+        balance: 0, loyalty: { points: 23 }, updated_date: new Date() });
       await source.collection('sales').insertMany([
         { ...receiptBase, _id: from, sales_id: 'WX-1', sales_total: 20, sale_process: 'FullReturn', items: [],
           payment_mode: 'Wallet', multi_payment: { Wallet: 20 }, wallet_amount: 20, items_return_total: 20,
           items_return: [{ returnArray: { returnId: 'RET-WX', returnObjId: creditId, itemsTotalAmount: 20,
-            refund_allocation: { Cash: 0, Wallet: 20 }, exchange: { ...movement, replacement_id: String(to) } } }] },
-        { ...receiptBase, _id: to, sales_id: 'WX-2', sales_total: 30, sale_process: 'Add', items: [unit],
+            refund_allocation: { Cash: 0, Wallet: 20 }, points_reversed: 2, exchange: { ...movement,
+              replacement_id: String(to), points: { restored: 0, removed: 2, earned: 3 } } } }] },
+        { ...receiptBase, _id: to, sales_id: 'WX-2', loyalty_award: { points: 3 }, sales_total: 30, sale_process: 'Add', items: [unit],
           payment_mode: 'Cash, Wallet', multi_payment: { Cash: 5, Wallet: 25 }, wallet_amount: 25,
           exchange_origin: { ...movement, sale_id: String(from), number: 'WX-1', return_id: 'RET-WX',
             credit: 20, return_object_id: String(creditId) } },
@@ -618,20 +622,29 @@ test(
         { ...scopeFields, _id: creditId, customer_id: owner, sale_id: from, type: 'in', amount: 20 },
         { ...scopeFields, customer_id: owner, sale_id: to, type: 'out', amount: 25 },
       ]);
-      await pushCollection(a, sa, cfg('a'), 'sales');
-      for (const [target, state, device] of [[b, sb, 'b'], [foreign, sf, 'foreign']]) {
-        await pullCollection(target, state, cfg(device), 'sales');
-        await state.setPullSince('sales', null);
-        await pullCollection(target, state, cfg(device), 'sales');
+      for (const lane of ['customers', 'sales']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        for (const [target, state, device] of [[b, sb, 'b'], [foreign, sf, 'foreign']]) {
+          await pullCollection(target, state, cfg(device), lane);
+          await state.setPullSince(lane, null);
+          await pullCollection(target, state, cfg(device), lane);
+        }
       }
       for (const database of [cloud, b]) {
         const receipts = await database.collection('sales').find({ sales_id: /^WX-/ }).sort({ sales_id: 1 }).toArray();
         assert.equal(receipts.length, 2);
         assert.equal(require('../src/services/exchange-receipts').verified(...receipts), true);
-        assert.equal(await database.collection('transaction').countDocuments({ customer_id: new ObjectId(String(owner)) }), 0);
+        assert.deepEqual(receipts[0].items_return[0].returnArray.exchange.points, { restored: 0, removed: 2, earned: 3 });
+        assert.equal(receipts[1].loyalty_award.points, 3);
+        const holder = await database.collection('customers').findOne({ _id: ownerKey });
+        assert.equal(holder.balance, 0);
+        assert.equal(holder.loyalty.points, 23);
+        assert.equal(await database.collection('transaction').countDocuments({ customer_id: ownerKey }), 0);
+        assert.equal(await database.collection('loyalty_ledger').countDocuments({ customer_id: ownerKey }), 0);
       }
       assert.equal(await foreign.collection('sales').countDocuments({ sales_id: /^WX-/ }), 0);
-      console.log('PASS wallet exchange pair and tenders match after replay without copying debit or credit');
+      assert.equal(await foreign.collection('customers').countDocuments({ _id: ownerKey }), 0);
+      console.log('PASS wallet exchange pair, points and tenders match after replay without copying debit or credit');
 
       // The register can be idle for an entire count. Sync must pick up
       // edits without relying on a later sale, cash movement or close.

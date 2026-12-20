@@ -4,12 +4,18 @@ const assert=require('node:assert/strict');
 module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,errors})=>{
     const use=process.env.POSNIC_TEST_WALLET_PAYMENT!=='cash';
     const price=process.env.POSNIC_TEST_WALLET_PAYMENT==='less'?10:70;
+    const points=process.env.POSNIC_WALLET_POINTS;
     const balance=buyer.balance+sale.wallet_amount;
-    const debit=use?Math.min(balance,price):0;
-    const cash=price-debit;
-    const snapshot=()=>Promise.all(['sales','transaction','customers','items','stocklogs','cashregister','wallet_checkouts']
+    let debit=use?Math.min(balance,price):0;
+    let cash=price-debit;
+    let available=balance;
+    const snapshot=()=>Promise.all(['sales','transaction','customers','items','stocklogs','cashregister','wallet_checkouts','loyalty_ledger','loyalty_checkouts']
         .map(name=>db.collection(name).find().sort({_id:1}).toArray()));
     const before=await snapshot();
+    if(points){
+        assert.equal(buyer.loyalty.points,24);
+        assert.equal(sale.loyalty_award?.points,4);
+    }
     const calls=[];
     page.on('request',r=>{
         const path=new URL(r.url()).pathname;
@@ -62,18 +68,79 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
     if(use){
         await press(back);
         await press(choice,'Space');
-        await press(next);
-        await page.waitForSelector('#exchange .cash-change',{visible:true,timeout:6500});
+        if(points!=='early'){
+            await press(next);
+            await page.waitForSelector('#exchange .cash-change',{visible:true,timeout:6500});
+        }
     }
-    const text=await page.$eval('#exchange .summary',el=>el.innerText);
-    assert.ok(text.includes(debit>sale.wallet_amount?'Wallet balance decreases':
-        debit===sale.wallet_amount?'No wallet balance change':'Wallet balance increases'),text);
-    assert.ok(text.includes(Math.abs(cash-(40-sale.wallet_amount)).toFixed(2)),text);
-    assert.equal(await page.$('#exchange-card-refund'),null);
-    assert.deepEqual(await snapshot(),before);
-    assert.equal(calls.length,0);
-    await capture('wallet-review');
+    if(points!=='early'){
+        const text=await page.$eval('#exchange .summary',el=>el.innerText);
+        assert.ok(text.includes(debit>sale.wallet_amount?'Wallet balance decreases':
+            debit===sale.wallet_amount?'No wallet balance change':'Wallet balance increases'),text);
+        assert.ok(text.includes(Math.abs(cash-(40-sale.wallet_amount)).toFixed(2)),text);
+        assert.equal(await page.$('#exchange-card-refund'),null);
+        assert.deepEqual(await snapshot(),before);
+        assert.equal(calls.length,0);
+        if(points)assert.deepEqual(await page.$$eval('.exchange-points bdi:last-child',els=>els.map(el=>el.textContent)),['-4','+'+Math.floor(price/10)]);
+        await capture('wallet-review');
+    }
+    if(points==='changed'||points==='early'){
+        await db.collection('transaction').insertOne({customer_id:buyer._id,customer_name:buyer.name,
+            license:buyer.license,branch_id:buyer.branch_id,type:'in',amount:5,pending:0,updated_date:new Date()});
+        await db.collection('customers').updateOne({_id:buyer._id},{$inc:{balance:5}});
+        available+=5;
+        debit=Math.min(available,price);
+        cash=price-debit;
+        const changed=await snapshot();
+        if(points==='changed')await page.evaluate(()=>{
+            const dialog=document.querySelector('#exchange');
+            const monitor=new MutationObserver(()=>{
+                if(dialog.querySelector('.basket').hidden)return;
+                dialog.dataset.refreshLocked=String(dialog.getAttribute('aria-busy')==='true'&&
+                    dialog.querySelector('.primary').disabled&&dialog.querySelector('.basket').inert);
+                monitor.disconnect();
+            });
+            monitor.observe(dialog.querySelector('.basket'),{attributes:true,attributeFilter:['hidden']});
+        });
+        await press(next);
+        await page.waitForSelector('#exchange .basket:not([hidden])',{visible:true,timeout:6000});
+        await page.waitForFunction(()=>document.querySelector('#exchange [role=alert]').textContent.includes('Wallet balance changed'),{timeout:5000});
+        if(points==='changed')assert.equal(await page.$eval('#exchange',el=>el.dataset.refreshLocked),'true');
+        await capture('changed');
+        assert.deepEqual(await snapshot(),changed);
+        assert.equal(await page.$eval(choice,el=>el.checked),false);
+        assert.ok((await page.$eval('.exchange-wallet',el=>el.innerText)).includes(available.toFixed(2)));
+        await press(choice,'Space');
+        await press(next);
+        await page.waitForSelector('#exchange .cash-change',{visible:true,timeout:6000});
+        assert.ok((await page.$eval('#exchange .cash-change',el=>el.textContent)).includes(
+            Math.abs(cash-(40-sale.wallet_amount)).toFixed(2)));
+        await capture('revised');
+    }
+    if(points==='interrupt')await db.command({collMod:'loyalty_ledger',validator:{type:{$ne:'earn'}}});
     await press(next);
+    if(points==='interrupt'){
+        await page.waitForFunction(()=>document.querySelector('#exchange .primary').textContent==='Finish points update',{timeout:9000});
+        await capture('pending');
+        const paid=await snapshot();
+        assert.equal(paid[0].length,2);
+        assert.equal(paid[6].length,0);
+        assert.equal(paid[8].length,1);
+        await db.command({collMod:'loyalty_ledger',validator:{}});
+        await page.reload();
+        await page.waitForFunction(()=>document.querySelector('#exchange[open] .primary')?.innerText==='Check exchange',{timeout:10000});
+        await press(next);
+        await page.waitForFunction(()=>document.querySelector('#exchange .primary').textContent==='Finish points update',{timeout:6500});
+        assert.equal(await page.$eval('#exchange .cash-change bdi',el=>el.textContent),'Net cash in');
+        await capture('resumed');
+        assert.deepEqual(await page.$$eval('.exchange-points bdi:last-child',els=>els.map(el=>el.textContent)),['-4','+7']);
+        assert.deepEqual(await snapshot(),paid);
+        await press(next);
+        await page.waitForSelector('#exchange .primary[hidden]',{timeout:8500});
+        const repaired=await snapshot();
+        for(const index of [1,2,3,4,5,6])assert.deepEqual(repaired[index],paid[index]);
+        assert.deepEqual(calls.slice(1),[['/sales/modern/exchange-status',calls[0][1]],['/sales/modern/exchange-points',calls[0][1]]]);
+    }
     if(process.env.POSNIC_TEST_RETURN==='manager'){
         const pin='#refund-approval input';
         await page.waitForSelector(pin,{visible:true,timeout:5000});
@@ -102,7 +169,7 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
     await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange recorded',{timeout:8000});
     await capture('saved');
     const [bills,ledger,customers,items,logs,registers,claims]=await snapshot();
-    assert.equal(calls.filter(([path])=>path.endsWith('exchange-confirm')).length,1);
+    assert.equal(calls.filter(([path])=>path.endsWith('exchange-confirm')).length,points==='changed'?2:1);
     assert.equal(bills.length,2);
     const original=bills.find(row=>String(row._id)===String(sale._id));
     const replacement=bills.find(row=>row.exchange_origin);
@@ -111,7 +178,17 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
     assert.equal(String(replacement.customer_id),String(buyer._id));
     assert.equal(replacement.customer_name,buyer.name);
     assert.deepEqual(replacement.multi_payment,{...(cash?{Cash:cash}:{}),...(debit?{Wallet:debit}:{})});
-    assert.equal(customers.find(row=>String(row._id)===String(buyer._id)).balance,balance-debit);
+    const account=customers.find(row=>String(row._id)===String(buyer._id));
+    assert.equal(account.balance,available-debit);
+    if(points){
+        const earned=Math.floor(price/10);
+        assert.equal(account.loyalty.points,20+earned);
+        assert.equal(account.loyalty.pointsEarned,earned);
+        assert.equal(replacement.loyalty_award.points,earned);
+        assert.deepEqual((await db.collection('loyalty_ledger').find().sort({date:1}).toArray()).map(entry=>entry.points),[4,-4,earned]);
+        assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+        console.log('PASS combined points',points,account.loyalty.points,'wallet',account.balance);
+    }
     assert.deepEqual(ledger.filter(row=>String(row.sale_id)===String(original._id)&&row.type==='in').map(row=>row.amount),[sale.wallet_amount]);
     assert.deepEqual(ledger.filter(row=>String(row.sale_id)===String(replacement._id)).map(row=>[row.type,row.amount]),debit?[['out',debit]]:[]);
     assert.equal(claims.length,0);
@@ -127,5 +204,5 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
     },String(replacement._id));
     assert.deepEqual(linked,{incomplete:false,links:[{kind:'original',number:sale.sales_id,id:String(sale._id)}]});
     assert.deepEqual(errors,[]);
-    console.log('PASS original wallet credit',sale.wallet_amount,'debit',debit,'balance',balance-debit,'drawer',25+cash);
+    console.log('PASS original wallet credit',sale.wallet_amount,'debit',debit,'balance',available-debit,'drawer',25+cash);
 };

@@ -153,7 +153,7 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press,re
     if(lost){
         assert.ok((await page.$eval('#exchange [role=alert]',el=>el.innerText)).includes('Already recorded'));
         assert.equal(await page.$eval('#exchange .difference bdi',el=>el.textContent),
-            {collect:'Cash due from customer',refund:'Cash due to customer',even:'Even exchange'}[kind]);
+            {collect:'Net cash in',refund:'Net cash out',even:'Even exchange'}[kind]);
     }
     await capture('exchange-saved');
     assert.equal(requests.length,lost?2:1);
