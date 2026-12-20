@@ -42,7 +42,7 @@ const transactionMean = [
   /^(?:ka |ki )?(?:average|avg) (?:bill|receipt)(?: kitna (?:hai|tha))?(?: har customer ka)?$/u,
   /^(?:(?:what's|what is|show me|show) )?(?:the )?(?:average|mean|avg) ticket(?: size| value| amount)?(?:,? just the sale amounts)?$/,
   /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média(?: do valor| dos valores)?|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
-  /^(?:cuál (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|promedio del valor de cada cuenta de cliente|ticket (?:medio|promedio))$/,
+  /^(?:(?:cuál|cuánto) (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:promedio por (?:tickets?|recibos?|ventas?|facturas?)|(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|promedio del valor de cada cuenta de cliente|ticket (?:medio|promedio))$/,
   /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'une? )(?:factures?|tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|moyenne des (?:tickets|ventes|reçus) par transaction|(?:ticket|panier) moyen)$/,
   /^(?:wie (?:hoch|groß) (?:ist|war) |zeige (?:mir )?)?(?:der |den )?(?:durchschnittliche[nr]? (?:bonwert|kassenbon|rechnungsbetrag)|durchschnittsbon)$/,
 ];
@@ -94,7 +94,9 @@ function averageIntent(question) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
   // Keep the calendar unit. Only absorb progress wording attached to it.
-  const scoped=text.replace(/\b(today|this (?:week|month|year)) so far\b/g,'$1')
+  const scoped=text.replace(/, (?:che|por favor)$/u,'')
+    .replace(/ (?:hoy )?hasta ahora$/u,' hoy')
+    .replace(/\b(today|this (?:week|month|year)) so far\b/g,'$1')
     .replace(/\baaj ab tak\b/g,'aaj');
   // The explicit denominator distinguishes a purchase average from
   // lifetime or period spending per identified customer.

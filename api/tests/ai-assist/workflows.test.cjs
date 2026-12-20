@@ -56974,3 +56974,51 @@ test('stock ledger with invalid or unrepresentable balances withholds change tot
     assert.deepEqual(page.presentation.rows[0].slice(3),['—',0.3,'—']);
   }
 });
+
+test('Spanish receipt averages preserve the time window and reject unhandled filters',async()=>{
+  const now=require('moment-timezone').tz('Asia/Kolkata');
+  const bill={...scope,sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',date:now.toDate()};
+  await db.collection('sales').insertMany([
+    {...bill,items_total:19},{...bill,items_total:43},
+    {...bill,date:now.clone().subtract(1,'day').hour(12).toDate(),items_total:71},
+  ]);
+  for(const [question,period,value] of [
+    ['¿Cuánto fue el promedio por ticket hasta ahora, che?','today',31],
+    ['¿Cuál es el promedio por recibo hoy hasta ahora?','today',31],
+    ['Muéstrame el promedio por factura ayer','yesterday',71],
+    ['¿Cuánto es el monto promedio por venta hoy?','today',31],
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'receipt_average',question+' '+result.answer);
+    assert.equal(result.period,period,question);
+    assert.ok(result.answer.includes(value+'.00'),result.answer);
+  }
+  const {averageIntent}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['promedio por ticket de Madrid','promedio por factura de Pedro','promedio por venta hasta ahora en caja 2','promedio por ticket ayer hasta ahora','promedio por ticket hoy y ayer'])
+    assert.notEqual(averageIntent(q),'receipt_average',q);
+});
+
+test('Tamil profit questions distinguish overhead deductions using actual expenses',async()=>{
+  const date=new Date();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
+  await db.collection('expenses').insertOne({...scope,date,amount:35});
+  for(const [q,intent,amount] of [
+    ['இன்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?', 'gross_profit',170],
+    ['இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?', 'profit',135],
+    ['இன்றைக்கு இயக்கச் செலவுகளை கழிப்பதற்கு முன்பு இலாபம் எவ்வளவு?', 'gross_profit',170],
+    ['மொத்த விற்பனையிலிருந்து ஓவர்ஹெட் கழிச்சுட்டு, இன்றைக்கு நாம சம்பாதிச்ச லாபம் எவ்வளவு?', 'profit',135],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,intent,q+' '+result.answer);
+    assert.equal(result.period,'today');
+    assert.ok(result.answer.includes(amount+'.00'),result.answer);
+  }
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  await db.collection('sales').insertOne({...scope,date:yesterday,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:100,items_total:100,total_companyprice:30});
+  const prior=await ask('நேற்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?');
+  assert.equal(prior.period,'yesterday');
+  assert.ok(prior.answer.includes('70.00'),prior.answer);
+  const {expenseBasis}=require('../../src/services/ai-assist-income-language');
+  for(const q of ['இன்று ஓவர்ஹெட் கழித்த பிறகு நேற்று லாபம் எவ்வளவு?', 'சென்னை கிளையில் இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?'])
+    assert.equal(expenseBasis(q),undefined,q);
+});
