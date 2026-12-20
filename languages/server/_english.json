@@ -953,6 +953,9 @@
   "Enter a valid customer email.": [
     "src/services/sale-customer.js"
   ],
+  "Enter a valid due date.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Enter a valid email address": [
     "app.js"
   ],
@@ -2785,6 +2788,9 @@
   ],
   "This details already exist in our system": [
     "src/models/setting.model.js"
+  ],
+  "This draft changed. Reload the invoice before editing.": [
+    "src/repositories/invoice.repository.js"
   ],
   "This email belongs to a saved customer. Select that customer.": [
     "src/services/sale-customer.js"

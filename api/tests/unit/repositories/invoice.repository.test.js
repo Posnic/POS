@@ -99,7 +99,7 @@ describe('InvoiceRepository', () => {
       invoice_terms: 'Payment within 15 days.',
       quote_default_bank_details: 'HDFC0001234 / 50100234567890',
     });
-    const before = Date.now();
+    const before = InvoiceRepository.calendarDay({});
     const r = await repo.upsertInvoice(
       { items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] },
       '',
@@ -118,9 +118,7 @@ describe('InvoiceRepository', () => {
     expect(doc.sale_id).toBeNull();
     expect(doc.terms).toBe('Payment within 15 days.');
     expect(doc.bank_details).toBe('HDFC0001234 / 50100234567890');
-    const days = (doc.due_date.getTime() - before) / 86400000;
-    expect(days).toBeGreaterThan(14.9);
-    expect(days).toBeLessThan(15.1);
+    expect(doc.due_date.getTime()).toBe(before.getTime() + 15 * 86400000);
     expect(String(doc.branch_id)).toBe(BRANCH);
     expect(String(doc.license)).toBe(LICENSE);
   });

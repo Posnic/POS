@@ -250,10 +250,11 @@ exports.modern = async ({page,db,capture,key,errors,mode}) => {
 exports.issue=async ({page,db,capture,errors,interrupted})=>{
     const Repository=require('../../../api/src/repositories/invoice.repository');
     const repo=new Repository();
+    await page.emulateTimezone('America/Los_Angeles');
     const item=await db.collection('items').findOne({name:'Croissant'});
     const customer=await db.collection('customers').findOne({});
     const ctx={branchId:item.branch_id,licenseId:item.license,userName:'bakery'};
-    const draft=await repo.upsertInvoice({
+    const draft=await repo.upsertInvoice({due_date:'2028-02-29',
         customer_id:customer._id,customer_name:customer.name,
         items:[{item_id:item._id,item_name:item.name,qty:2,unit_price:40}],total:80,
     },'',ctx);
@@ -267,7 +268,30 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         await page.evaluate(id=>{ location.hash='/invoices/'+id; },id);
         const issue='#invoices_view_card [onclick*="invoices.issue()"]';
         await visible(issue);
+        const dateField='#invoices_view_body [data-f="due_date"]';
+        assert.match(await page.$eval(dateField,el=>el.innerText),/29.0?2.2028/);
+        const edit=async date=>{
+            await page.$eval(dateField,(el,date)=>{
+                el.textContent=date;
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+            },date);
+            await visible('#inv_save_edits');
+            const response=page.waitForResponse(r=>r.request().method()==='PUT' && r.url().includes('/invoices/'+id));
+            await page.click('#inv_save_edits');
+            return (await response).json();
+        };
+        assert.equal((await edit('12/03/2028')).type,'success');
+        await page.waitForFunction(()=>window.jQuery.active===0);
+        assert.equal((await lookup()).due_date.toISOString(),'2028-03-12T00:00:00.000Z');
+        await db.collection('invoices').updateOne({},{$set:{updated_date:new Date(),reference:'Other register'}});
+        assert.equal((await edit('13/03/2028')).type,'error');
+        assert.equal((await lookup()).reference,'Other register');
+        assert.equal((await lookup()).due_date.toISOString(),'2028-03-12T00:00:00.000Z');
+        await capture('conflict');
+        await page.reload();
+        await visible(issue);
         await capture('before');
+        console.log('PASS Classic calendar day and stale edit protection');
         await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
         page.once('dialog',dialog=>dialog.accept());
         const blocked=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/issue'));

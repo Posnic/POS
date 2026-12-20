@@ -595,6 +595,8 @@
   "This endpoint is not available to API keys.": "نقطة النهاية هذه غير متاحة لمفاتيح API.",
   "This field details already exist in our system": "تفاصيل هذا الحقل موجودة بالفعل في نظامنا",
   "This group is used by ": "هذه المجموعة مستخدمة من قِبل ",
+  "Enter a valid due date.": "أدخل تاريخ استحقاق صالحًا.",
+  "This draft changed. Reload the invoice before editing.": "تغيّرت المسودة. أعد تحميل الفاتورة قبل تعديلها.",
   "This invoice can no longer be edited - it has been issued, or it is closed": "لم يعد بالإمكان تعديل هذه الفاتورة - فقد تم إصدارها أو أنها مغلقة",
   "This invoice has been issued - reverse it with a return on sale ": "تم إصدار هذه الفاتورة - اعكسها بإرجاع على عملية البيع ",
   "This invoice is already cancelled": "هذه الفاتورة ملغاة بالفعل",

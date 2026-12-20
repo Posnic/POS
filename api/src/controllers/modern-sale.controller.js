@@ -477,6 +477,26 @@ function canRecordInvoice(scope, user) {
   return canInvoice(scope, user) && user.access?.sale?.write !== false && user.access?.sales?.write !== false;
 }
 
+async function editInvoice(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canRecordInvoice(scope, req.user) || !sales.checkPermission('customer', 'read', req.user))
+      return res.status(403).json({ message: 'Invoices unavailable.' });
+    const body = req.body || {};
+    if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id) || typeof body.reviewedAt !== 'string')
+      return res.status(422).json({ message: 'Check the invoice before continuing.' });
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
+      userName: req.user.username || req.user.email || '' };
+    ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    const result = await new InvoiceRepository().editDetails(body.id, body, ctx);
+    if (!result.status) return res.status(result.code).json({ message: 'Check the invoice before continuing.' });
+    return res.json({ saved: true });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function invoiceIssue(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -587,6 +607,9 @@ async function savedDocuments(req, res, next, invoices) {
         ...(invoices && !doc.sale_id && doc.status === 'draft' && canRecordInvoice(scope, req.user) ? {
           ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
           due: doc.due_date,
+          ...(includeBuyer && doc.updated_date && !doc.issue_pending ? { details: {
+            reference: doc.reference || '', terms: doc.terms || '', notes: doc.notes || '',
+          } } : {}),
         } : {}),
         ...(invoices && doc.sale_id && canRecordInvoice(scope, req.user) ? {
           ...(doc.pending_receipt ? { check: { request_id: doc.pending_receipt.request_id,
@@ -835,7 +858,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, editInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

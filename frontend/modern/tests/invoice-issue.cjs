@@ -6,9 +6,10 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
     const item=await db.collection('items').findOne({name:'Croissant'});
     const customer=await db.collection('customers').findOne({});
     const ctx={branchId:item.branch_id,licenseId:item.license,userName:'bakery'};
+    await page.emulateTimezone('America/Los_Angeles');
     const repo=new Repository();
     const draft=await repo.upsertInvoice({
-        customer_id:customer._id,customer_name:customer.name,
+        customer_id:customer._id,customer_name:customer.name,due_date:'2028-02-29',
         items:[{item_id:item._id,item_name:item.name,qty:2,unit_price:40}],total:80,
     },'',ctx);
     assert.equal(draft.status,true,draft.message);
@@ -53,6 +54,63 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         await press(row);
         await visible('#invoice-issue');
         await capture('draft');
+        const edit='#edit-invoice-details', form='#invoice-details';
+        const due=form+' [name=due_date]', ref=form+' [name=reference]';
+        const setDate=async value=>page.$eval(due,(el,value)=>{
+            el.value=value;
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+        },value);
+        const original=await lookup();
+        await press(edit);
+        await visible(due);
+        assert.equal(await page.$eval(due,el=>el.value),'2028-02-29');
+        await setDate('2028-03-12');
+        await page.type(ref,'PO-42');
+        await key('Escape');
+        await visible('#invoice-edit-keep');
+        await capture('discard');
+        await press('#invoice-edit-keep');
+        assert.equal(await page.$eval(ref,el=>el.value),'PO-42');
+        await invoices.updateOne({},{$set:{updated_date:new Date(),reference:'Other register'}});
+        await press('#invoice-edit-save');
+        await visible('#invoice-edit-save:enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/draft changed/);
+        assert.equal((await lookup()).reference,'Other register');
+        assert.equal(await page.$eval(ref,el=>el.value),'PO-42');
+        await capture('conflict');
+        await press('#invoice-edit-cancel');
+        await press('#invoice-edit-discard');
+        await visible(edit);
+        await press(edit);
+        await visible(due);
+        assert.equal(await page.$eval(ref,el=>el.value),'Other register');
+        await setDate('2028-03-12');
+        await page.type(form+' [name=terms]','Net 10');
+        await page.type(form+' [name=notes]','Deliver to door 2');
+        if(touch)await themes('editor',['#invoice-details h2','#invoice-details label','#invoice-details textarea','#invoice-edit-save']);
+        await capture('edit');
+        const save=Repository.prototype.editDetails;
+        try{
+            Repository.prototype.editDetails=async function(...args){
+                const saved=await save.apply(this,args);
+                return saved.status?{status:false,code:503}:saved;
+            };
+            await press('#invoice-edit-save');
+            await visible('#invoice-edit-save:enabled');
+            await capture('uncertain');
+        }finally{Repository.prototype.editDetails=save;}
+        const committed=await lookup();
+        assert.equal(committed.due_date.toISOString(),'2028-03-12T00:00:00.000Z');
+        assert.equal(committed.notes,'Deliver to door 2');
+        assert.deepEqual(committed.items,original.items);
+        await press('#invoice-edit-save');
+        await page.waitForFunction(()=>document.querySelector('#invoice-browser [role=status]').innerText.includes('details saved'),{timeout:6500});
+        assert.deepEqual(await lookup(),committed);
+        await untouched();
+        assert.match(await page.$eval(panel,el=>el.innerText),/12 Mar 2028|Mar 12, 2028/);
+        await capture('edited');
+        console.log('PASS west of UTC leap date, edit, discard, stale refusal, retry after save with stable revision, same items');
+
         await review();
         await evaluateBounds();
         if(touch)await themes('issue',['#invoice-issue-effect','#invoice-cancel-issue','#invoice-confirm-issue']);
@@ -108,6 +166,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.equal(commands.at(-1).reviewedTotal,undefined);
         const saved=await lookup();
         assert.deepEqual(await numbers(),bookedNumbers);
+        assert.equal(await page.$(edit),null);
         assert.equal(saved.balance,80);
         assert.equal(saved.status,'unpaid');
         assert.equal(saved.issue_pending,undefined);

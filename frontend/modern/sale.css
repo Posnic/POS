@@ -812,3 +812,20 @@
 .modern-sale #invoice-browser .invoice-payment form { grid-template-columns:repeat(auto-fit,minmax(min(13em,100%),1fr)); }
 .modern-sale #invoice-browser .invoice-payment form :is(span,label:last-of-type) { grid-column:1/-1; }
 .modern-sale #invoice-browser .invoice-payment :is(input,select,button) { min-height:46px; max-width:100%; }
+
+.modern-sale #invoice-browser .qb-detail p { overflow-wrap:anywhere; white-space:pre-line; }
+.modern-sale #invoice-details { width:min(34rem,95vw); max-height:92dvh; overflow:auto; }
+.modern-sale #invoice-details form { grid-template-columns:minmax(0,1fr); margin-block-start:12px; gap:12px; }
+.modern-sale #invoice-details :is(input,textarea) {
+    color:var(--ink); background:var(--paper); border:var(--edge); border-radius:10px;
+    min-height:46px; min-width:0; width:100%; font:inherit; padding:10px;
+}
+.modern-sale #invoice-details textarea { resize:vertical; min-height:5em; }
+.modern-sale #invoice-details textarea:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.modern-sale #invoice-browser #invoice-details footer button { flex:1 1 7em; padding-inline:8px; }
+@media (max-width:480px) {
+    .modern-sale #invoice-details { padding:14px; }
+    .modern-sale #invoice-details form { gap:8px; }
+    .modern-sale #invoice-details textarea { min-height:4em; }
+}
+.modern-sale #invoice-details [role=alert]:empty { display:none; }

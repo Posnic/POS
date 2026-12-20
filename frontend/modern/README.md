@@ -1701,3 +1701,33 @@ Use authenticated.cjs with --invoices-cart-buyer, --invoices-cart-reload
 and --electron --invoices-cart-touch. Repeat the reload case in Electron.
 The test creates a same-number historical fixture after checking that
 only one draft was saved, then checks exact document navigation.
+
+### Edit invoice details and due dates
+
+Cart > Invoices > draft > Edit invoice details changes the due date,
+customer reference, terms and printed notes. Search All for edit invoice
+or invoice due date to open the list. The Modern editor requires sales
+write and customer read access because these fields can identify a buyer.
+Use Classic for item, customer, pricing and layout edits. The quote-linked
+view remains read-only. Escape offers to keep or discard changed fields.
+After a conflict, copy needed text and discard to load the current draft.
+
+Modern updates just those four fields. Both Classic editors now pass the
+reviewed update timestamp, so a newer draft or a booking blocks the save.
+Older clients without that timestamp must reload the updated frontend
+before editing an existing timestamped invoice. An identical Modern retry
+after lost confirmation can acknowledge the stored values without another
+write. There is no new journal, sync collection or field. Switch layouts
+after resolving unsaved changes. Use the issuing installation for edits.
+Independent offline edits and invoice replication remain unverified.
+
+The existing due_date stores a calendar label. New defaults use the
+branch calendar plus configured credit days, encoded at UTC midnight.
+Existing values keep their UTC calendar label, matching the Classic date
+input. No historical records are rewritten. An unpaid or partial invoice
+is overdue only after that date ends at the branch. The list, summary,
+filter, PDF date and invoice details use the same calendar convention.
+The configured branch time zone falls back to the POS date preference.
+
+Run node --test api/tests/invoice-edit.integration.cjs plus the authenticated
+invoice issue and Classic regression modes above and --invoices-limited.

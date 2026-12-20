@@ -1,3 +1,4 @@
+import { offerInvoiceDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
 // A historical quote number can identify multiple documents.
@@ -210,7 +211,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         hint.id='invoice-issue-effect';
         action.setAttribute('aria-describedby',hint.id);
         action.id=q.checkIssue?'invoice-check-sale':'invoice-issue';
-        if(q.due)detail.append(node('p',t('lang_due_date','Due date')+' · '+when(q.due)));
+        if(q.due)detail.append(node('p',t('lang_due_date','Due date')+' · '+when(q.due,validity)));
         detail.append(hint,action);
         action.onclick=()=>{
             if(q.checkIssue)return recordInvoice(q.id,{checkOnly:true},true);
@@ -308,8 +309,17 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 row(t('lang_paid','Paid'),q.paid);
                 row(t('lang_balance_due_2','Balance due'),q.balance);
                 if(q.due && q.balance>0)detail.append(node('p',
-                    (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due)));
+                    (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
+            if(invoices && q.reviewedAt && q.details)offerInvoiceDetails({
+                q,t,node,detail,signal,save:client.edit,refresh:async saved=>{
+                    refresh=true;
+                    await showDocument(id);
+                    if(!panel.open || !retry.hidden)return;
+                    if(saved)status.textContent=t('lang_invoice_details_saved','Invoice details saved');
+                    get('#edit-invoice-details')?.focus();
+                }
+            });
             if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);
             if(invoices && (q.collectible || q.check))offerInvoicePayment({
                 q,detail,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
@@ -333,7 +343,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             node('small',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
         if(invoices && q.balance>0){
             button.append(node('b',t('lang_balance_due_2','Balance due')+' · '+amount(q.balance)),
-                node('small',q.due?t('lang_due_date','Due date')+' · '+when(q.due):''));
+                node('small',q.due?t('lang_due_date','Due date')+' · '+when(q.due,validity):''));
         }
         button.dataset.id=q.id;
         return button;

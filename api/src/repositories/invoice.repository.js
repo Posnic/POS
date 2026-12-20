@@ -91,6 +91,7 @@ class InvoiceRepository extends BaseModel {
           projection: {
             invoice_prefix: 1,
             invoice_due_days: 1,
+            time_zone: 1,
             invoice_terms: 1,
             quote_default_payment_method: 1,
             quote_default_bank_details: 1,
@@ -106,6 +107,16 @@ class InvoiceRepository extends BaseModel {
   static _prefixOf(defaults) {
     const raw = String((defaults && defaults.invoice_prefix) || '').trim();
     return (raw || DEFAULT_PREFIX).slice(0, 12);
+  }
+
+  // A due date is a calendar label. Store it at UTC midnight and compare
+  // against the branch's current calendar label, including DST changes.
+  static calendarDay(branch, at = Date.now()) {
+    const moment = require('moment-timezone');
+    const { branchTimezone, DEFAULT_TIMEZONE } = require('../utils/date-preference');
+    const zone = branchTimezone(branch);
+    const local = moment.tz(at, moment.tz.zone(zone) ? zone : DEFAULT_TIMEZONE);
+    return new Date(Date.UTC(local.year(), local.month(), local.date()));
   }
 
   static _dueDaysOf(defaults) {
@@ -154,7 +165,7 @@ class InvoiceRepository extends BaseModel {
   static isOverdue(doc, now = new Date()) {
     if (!doc || doc.pending_receipt || !OWED.includes(doc.status)) return false;
     const due = doc.due_date ? new Date(doc.due_date) : null;
-    return !!(due && !Number.isNaN(due.getTime()) && due < now);
+    return !!(due && !Number.isNaN(due.getTime()) && due < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   }
 
   static _decorate(doc, now = new Date()) {
@@ -231,6 +242,9 @@ class InvoiceRepository extends BaseModel {
         updated_date: now,
         updated_by: String(context.userName || ''),
       };
+      if (data.due_date && (!doc.due_date || (typeof data.due_date === 'string' &&
+          data.due_date.slice(0, 10) !== doc.due_date.toISOString().slice(0, 10))))
+        return { status: false, message: 'Enter a valid due date.' };
       if (wall.license) doc.license = wall.license;
 
       if (id) {
@@ -241,11 +255,19 @@ class InvoiceRepository extends BaseModel {
            the balance IS the total until a sale says otherwise. */
         doc.balance = money.total;
         doc.paid_amount = 0;
+        const reviewed = docMath.dateOrNull(data.reviewedAt);
+        if (reviewed) doc.updated_date = new Date(Math.max(now.getTime(), reviewed.getTime() + 1));
         const result = await collection.updateOne(
-          { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE }, sale_id: null, issue_pending: null },
+          { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE }, sale_id: null,
+            issue_pending: null, updated_date: reviewed },
           { $set: doc }
         );
         if (!result.matchedCount) {
+          const current = await collection.findOne(
+            { _id: new ObjectId(String(id)), ...wall }, { projection: { status: 1, sale_id: 1 } }
+          );
+          if (current?.status === 'draft' && !current.sale_id)
+            return { status: false, data: null, message: 'This draft changed. Reload the invoice before editing.' };
           return {
             status: false,
             data: null,
@@ -274,7 +296,8 @@ class InvoiceRepository extends BaseModel {
           .slice(0, 1500);
       if (!doc.due_date) {
         const days = InvoiceRepository._dueDaysOf(defaults);
-        doc.due_date = new Date(now.getTime() + days * 86400000);
+        doc.due_date = InvoiceRepository.calendarDay(defaults, now.getTime());
+        doc.due_date.setUTCDate(doc.due_date.getUTCDate() + days);
       }
 
       doc.status = 'draft';
@@ -403,12 +426,39 @@ class InvoiceRepository extends BaseModel {
     });
   }
 
+  // A details edit never replaces line prices, totals, layout or sale links.
+  async editDetails(id, data, context) {
+    const wall = this._wall(context);
+    const reviewed = docMath.dateOrNull(data.reviewedAt);
+    const conflict = { status: false, code: 409 };
+    if (!wall || !ObjectId.isValid(id) || !reviewed) return conflict;
+    const due = docMath.dateOrNull(data.due_date);
+    if (data.due_date !== '' && (!due || due.toISOString().slice(0, 10) !== data.due_date))
+      return { status: false, code: 422 };
+    const fields = { due_date: due };
+    for (const [key, limit] of [['reference', 60], ['terms', 1500], ['notes', 2000]]) {
+      if (typeof data[key] !== 'string' || data[key].length > limit) return { status: false, code: 422 };
+      fields[key] = data[key].trim();
+    }
+    const collection = await this.getCollection(this.collectionName);
+    const filter = { _id: new ObjectId(id), ...wall, ...context.invoiceVisibility,
+      status: 'draft', issue_pending: null, sale_id: null };
+    const result = await collection.updateOne({ ...filter, updated_date: reviewed }, {
+      $set: { ...fields, updated_by: context.userName, updated_date: new Date(Math.max(Date.now(), reviewed.getTime() + 1)) },
+    });
+    if (result.matchedCount) return { status: true };
+    // A retry after a lost reply can acknowledge the same values, never
+    // overwrite a later edit or report success on a booked invoice.
+    return await collection.findOne({ ...filter, ...fields }, { projection: { _id: 1 } })
+      ? { status: true } : conflict;
+  }
+
   async listInvoices(params = {}, context = {}) {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       const filter = { ...wall, ...context.invoiceVisibility };
-      const now = new Date();
+      const now = InvoiceRepository.calendarDay(await this._defaults(wall));
       if (params.customerId) {
         if (!ObjectId.isValid(String(params.customerId))) throw new Error('Invalid customer');
         filter.customer_id = {
@@ -523,11 +573,12 @@ class InvoiceRepository extends BaseModel {
   /* What the shop is owed, for the list's header strip: count and sum of
      every owed invoice, and of the overdue subset. Two cheap aggregations
      down the list index. */
-  async summary(context = {}, selection = {}, now = new Date()) {
+  async summary(context = {}, selection = {}, cutoff) {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       const collection = await this.getCollection(this.collectionName);
+      const now = cutoff || InvoiceRepository.calendarDay(await this._defaults(wall));
       const overdue = { $and: [
         { $eq: [{ $type: '$due_date' }, 'date'] }, { $lt: ['$due_date', now] },
       ] };
@@ -578,7 +629,9 @@ class InvoiceRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility });
       if (!doc) return { status: false, data: null, message: 'Invoice not found' };
-      return { status: true, data: InvoiceRepository._decorate(doc), message: 'success' };
+      const today = doc.due_date && OWED.includes(doc.status)
+        ? InvoiceRepository.calendarDay(await this._defaults(wall)) : undefined;
+      return { status: true, data: InvoiceRepository._decorate(doc, today), message: 'success' };
     } catch (error) {
       console.error('Error in InvoiceRepository.getInvoice:', error);
       return { status: false, unavailable: true, data: null, message: error.message };

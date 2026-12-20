@@ -18,6 +18,7 @@ PosnicPro.invoices = {
     _esc: function (v) { return PosnicPro.quotes._esc(v); },
     _money: function (n) { return PosnicPro.quotes._money(n); },
     _d: function (v) { return v ? new Date(v).toLocaleDateString('en-IN') : ''; },
+    _due: function (v) { return v ? new Date(v).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : ''; },
     _iso: function (v) { return v ? new Date(v).toISOString().slice(0, 10) : ''; },
     _on: function () {
         try {
@@ -134,6 +135,7 @@ PosnicPro.invoices = {
             }
             var ed = PosnicPro.invoices._edBlank();
             ed.id = String(inv._id);
+            ed.reviewedAt = inv.updated_date;
             ed.invoice_id = inv.invoice_id || '';
             ed.customer_id = inv.customer_id ? String(inv.customer_id) : '';
             ed.lines = (inv.items || []).map(function (l) {
@@ -418,6 +420,7 @@ PosnicPro.invoices = {
             bank_details: $.trim($('#ie_bank').val()),
             terms: $.trim($('#ie_terms').val()),
             notes: $.trim($('#ie_notes').val()),
+            reviewedAt: ed.reviewedAt,
             reference: $.trim($('#ie_reference').val()),
             due_date: $('#ie_due_date').val() || '',
             total: PosnicPro.invoices.edRecalc()
@@ -508,7 +511,7 @@ PosnicPro.invoices = {
                 + '<td>' + esc(inv.invoice_id) + '</td>'
                 + '<td>' + esc(inv.customer_name || 'Walk-in') + '</td>'
                 + '<td class="i-col-date">' + d(inv.issue_date || inv.created_date) + '</td>'
-                + '<td class="i-col-due">' + (inv.is_overdue ? '<span class="i-overdue">' + d(inv.due_date) + '</span>' : d(inv.due_date)) + '</td>'
+                + '<td class="i-col-due">' + (inv.is_overdue ? '<span class="i-overdue">' + PosnicPro.invoices._due(inv.due_date) + '</span>' : (PosnicPro.invoices._due(inv.due_date) || '-')) + '</td>'
                 + '<td class="text-right">' + PosnicPro.invoices._money(inv.total) + '</td>'
                 + '<td class="text-right i-col-balance">' + (owed ? PosnicPro.invoices._money(balance) : '<span class="text-muted">-</span>') + '</td>'
                 + '<td class="text-center">' + PosnicPro.invoices._pill(inv) + '</td>'
@@ -628,7 +631,7 @@ PosnicPro.invoices = {
             + '<div class="q-doc-title">' + PosnicPro.invoices._title(inv) + '</div>'
             + '<div class="q-num">' + esc(inv.invoice_id) + '</div>'
             + '<div class="q-muted">Date: ' + d(inv.issue_date || inv.created_date) + '</div>'
-            + '<div class="q-muted">Due: ' + ed('due_date', d(inv.due_date), 'dd/mm/yyyy') + '</div>'
+            + '<div class="q-muted">Due: ' + ed('due_date', PosnicPro.invoices._due(inv.due_date), 'dd/mm/yyyy') + '</div>'
             + (open || inv.reference ? '<div class="q-muted">Ref: ' + ed('reference', inv.reference, 'customer PO / job no.') + '</div>' : '')
             + (inv.source_quote_number ? '<div class="q-muted">From quote ' + esc(inv.source_quote_number) + '</div>' : '')
             + (stamp ? '<div class="q-status' + (inv.status === 'paid' ? ' is-paid' : '') + '" data-status="' + esc(inv.status !== 'paid' && inv.status !== 'cancelled' && inv.is_overdue ? 'overdue' : inv.status) + '">' + esc(stamp) + '</div>' : '')
@@ -834,8 +837,13 @@ PosnicPro.invoices = {
         var read = function (f) { return $.trim($('#invoices_view_body .q-edit[data-f="' + f + '"]').text() || ''); };
         var due = read('due_date');
         var m = due.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-        var dueIso = m ? (m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2)) : PosnicPro.invoices._iso(inv.due_date);
+        var dueIso = m ? (m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2)) : '';
+        if (due && (!dueIso || !Number.isFinite(Date.parse(dueIso)) || PosnicPro.invoices._iso(dueIso) !== dueIso)) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_invoice_bad_date','Enter a valid due date.'));
+            return;
+        }
         var payload = {
+            reviewedAt: inv.updated_date,
             items: (inv.items || []).map(function (l) {
                 return {
                     kind: l.kind, item_id: l.item_id ? String(l.item_id) : '',
@@ -896,7 +904,7 @@ PosnicPro.invoices = {
             number: inv.invoice_id,
             headLines: [
                 'Date: ' + dmy(inv.issue_date || inv.created_date),
-                inv.due_date ? 'Due: ' + dmy(inv.due_date) : '',
+                inv.due_date ? 'Due: ' + PosnicPro.invoices._iso(inv.due_date).split('-').reverse().join('/') : '',
                 inv.reference ? 'Ref: ' + inv.reference : '',
                 inv.source_quote_number ? 'Quote: ' + inv.source_quote_number : '',
                 booked && inv.sale_number ? 'Sale: ' + inv.sale_number : ''
@@ -998,7 +1006,7 @@ PosnicPro.invoices = {
         var head = (inv.status === 'draft' ? PosnicPro.i18n.t('lang_proforma_invoice', 'Proforma invoice ') : PosnicPro.i18n.t('lang_invoice_3', 'Invoice ')) + (inv.invoice_id || '') + ' from ' + shop
             + '\nTotal: ' + Number(inv.total || 0).toFixed(2)
             + (inv.status === 'paid' ? '\nPaid - thank you' : '\nBalance due: ' + owed.toFixed(2)
-                + (inv.due_date ? ' by ' + new Date(inv.due_date).toLocaleDateString('en-IN') : ''));
+                + (inv.due_date ? ' by ' + PosnicPro.invoices._due(inv.due_date) : ''));
         PosnicPro.invoices.shareLink(function (url) {
             if (url) {
                 openWa(head + '\n\nView or download the invoice:\n' + url);
@@ -1357,8 +1365,8 @@ $(document).on('click', '#ie_charges .qe-c-del', function () {
 });
 $(document).on('click', '.ie-due-chip', function () {
     var days = Number($(this).data('days')) || 0;
-    var dt = new Date(Date.now() + days * 86400000);
-    $('#ie_due_date').val(dt.toISOString().slice(0, 10));
+    var day = moment().tz(PosnicPro.timeZone()).add(days, 'days').locale('en').format('YYYY-MM-DD');
+    $('#ie_due_date').val(day);
     $('.ie-due-chip').removeClass('btn-primary').addClass('btn-secondary-rgba');
     $(this).removeClass('btn-secondary-rgba').addClass('btn-primary');
     PosnicPro.invoices.edRecalc();

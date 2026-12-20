@@ -70,6 +70,12 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         assert.equal((await check({status:'draft'})).data.rows.length,1);
         assert.equal((await check({from:'2026-02-01',to:'2026-02-01T23:59:59.999Z'})).data.meta.totals.owed_total,40);
         if(limited){
+            const selected=(await check({id:String(docs[25]._id)})).data;
+            assert.equal(selected.details,undefined);
+            const denied=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({
+                url:'sales/modern/invoice-edit',data:JSON.stringify({id}),quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),String(docs[25]._id));
+            assert.equal(denied,403);
             assert.equal((await check({search:'Maple'})).data.rows.length,0);
             const found=await check({id:String(docs[0]._id)});
             assert.doesNotMatch(JSON.stringify(found),/Maple|Private fixture|buyer/i);

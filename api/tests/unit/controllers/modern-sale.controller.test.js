@@ -736,7 +736,7 @@ test.each([false, undefined, 'true', true])('invoice reads require explicit opt-
 });
 
 test('invoice payments recheck feature, register, both sales permissions and amount before recording', async () => {
-  const { invoicePayment, invoiceIssue, draftInvoice } = require('../../../src/controllers/modern-sale.controller');
+  const { invoicePayment, invoiceIssue, draftInvoice, editInvoice } = require('../../../src/controllers/modern-sale.controller');
   const settings = { _id: branch, license, cash_register_enable: false, invoices_enable: true };
   sales.buildSaleContext.mockResolvedValue({
     branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
@@ -757,6 +757,9 @@ test('invoice payments recheck feature, register, both sales permissions and amo
     res.status.mockClear();
   };
   await draftInvoice({ user:{access:{sale:{write:false}}}, body }, res, next);
+  expect(res.status).toHaveBeenLastCalledWith(403);
+  res.status.mockClear();
+  await editInvoice({ user:{access:{sale:{write:false}}}, body }, res, next);
   expect(res.status).toHaveBeenLastCalledWith(403);
   res.status.mockClear();
   await issue({sale:{write:false}}, body, 403);

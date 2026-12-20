@@ -224,6 +224,11 @@ export function checkout(client, session) {
             invoiceClient: {
                 ...(session.canDraftInvoice ? cartDocument(true) : {}),
                 buyers:session.invoiceBuyers === true,
+                async edit(id,reviewedAt,fields) {
+                    const result=await request('post','sales/modern/invoice-edit',attachShift({...fields,id,reviewedAt}));
+                    verifyScope();
+                    if(result?.saved!==true)throw Error();
+                },
                 async issue(id,review) {
                     const result=await request('post','sales/modern/invoice-issue',attachShift({id,...review}));
                     verifyScope();
