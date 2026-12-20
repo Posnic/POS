@@ -140,8 +140,8 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
-    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,refresh:refreshPrices});
     const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt,receiptShare,onBusy:controls});
+    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,refresh:refreshPrices});
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();

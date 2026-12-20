@@ -650,6 +650,11 @@ test(
       for (const database of [a, cloud, b]) {
         const receipt = await database.collection('sales').findOne({ _id: mixedKey });
         assert.deepEqual(receipt.items_return[0].returnArray.refund_allocation, allocation);
+        const copy = require('../src/services/return-receipt').project(receipt);
+        assert.equal(copy.items[0].item_quantity, 2);
+        assert.equal(copy.receipt_returns.net, 20);
+        assert.deepEqual(copy.receipt_returns.refunds[0].methods,
+          [{ method: 'Cash', amount: 5.25 }, { method: 'Card', amount: 14.75 }]);
         assert.equal(receipt.return_refund_transactions.length, 1);
         assert.deepEqual(receipt.return_refund_transactions[0].refund_allocation, allocation);
         const session = await database.collection('cashregister').findOne({ _id: activeKey });
@@ -708,6 +713,8 @@ test(
       for (const database of [a, cloud, b]) {
         const receipt = await database.collection('sales').findOne({ _id: billId });
         assert.deepEqual(receipt.items_return[0].returnArray.refund_allocation, { Cash: 0, Wallet: 20 });
+        const returned = require('../src/services/return-receipt').project(receipt);
+        assert.deepEqual(returned.receipt_returns.refunds[0].methods, [{ method: 'Wallet', amount: 20 }]);
         const session = await database.collection('cashregister').findOne({ _id: activeKey });
         assert.deepEqual(session.register_sales[4].multi_payment, { Wallet: 20 });
         assert.equal(repository._expectedCashAtClose(session), 19.75);

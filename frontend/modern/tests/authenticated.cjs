@@ -842,14 +842,14 @@ async function run() {
             assert.ok(confirmation.text.includes(Number(recorded.sales_total).toFixed(2)),confirmation.text);
             console.log('PASS visible receipt number and total match saved sale');
             if(modes[0]==='--touch'){
-                await page.waitForSelector('#receipt-status button:enabled');
+                await page.waitForSelector('#receipt-status button[aria-haspopup=dialog]:not(.return-items):enabled');
                 if(desktop){
                     const jobs=await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs'));
                     assert.deepEqual(jobs.map(job=>job.options.printerName),['Counter']);
                     assert.ok(jobs[0].content);
                     assert.ok(await page.$eval('.receipt-warning',el=>!el.hidden));
-                    assert.ok(await page.$eval('#review',el=>el.getBoundingClientRect().bottom<=innerHeight));
                     await capture('auto-failed');
+                    assert.ok(await page.$eval('#review',el=>el.getBoundingClientRect().bottom<=innerHeight));
                     await page.click('.receipt-warning button');
                 } else {
                     const dialogs=await page.evaluate(()=>window.testAutoDialogs);

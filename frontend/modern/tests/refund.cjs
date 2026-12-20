@@ -226,6 +226,9 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     assert.equal(await page.$eval(input,el=>el.max),'1');
     await capture('refund-history');
     if(mode==='modern'||mode==='shift'){
+        const paper=require('./return-paper.cjs');
+        await paper({page,db,key,capture,bill,net:36});
+        await page.focus(input);
         await key('ArrowUp');
         await page.click(next);
         await page.waitForFunction(()=>document.querySelector('#refund p').textContent.includes('before recording'));
@@ -241,6 +244,7 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
         assert.equal(final.sale_process,'FullReturn');
         assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,100);
         await capture('refund-full');
+        await paper({page,db,key,capture,bill:final,net:0});
         if(mode==='shift')await drawer(25,72);
         console.log('PASS second explicit return, full 72, stock 100, read-only review');
     }

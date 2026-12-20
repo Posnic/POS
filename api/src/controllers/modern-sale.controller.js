@@ -464,6 +464,7 @@ async function refund(req, res, next, record) {
       req.body = result.command;
       return sales.returnSales(req, res, true);
     }
+    if (result.body?.canReprint && !canPreviewReceipt(req.user)) delete result.body.canReprint;
     if (result.status === 200)
       result.body.approval = !require('../utils/pos-permission.util').canPos(req.user, 'refund');
     return res.status(result.status).json(result.body);
@@ -507,10 +508,12 @@ async function receipt(req, res, next, sharing = false) {
       license: new ObjectId(scope.licenseId),
       branch_id: new ObjectId(scope.branchId),
       is_deleted: { $ne: true },
-      sale_process: { $in: ['Add', 'Edit'] },
+      sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
     });
     if (!snapshot) return missing();
-    const offer = await shareOption(req.user, scope, snapshot).catch(() => null);
+    const projected = require('../services/return-receipt').project(snapshot);
+    if (!projected) return missing();
+    const offer = projected.receipt_returns ? null : await shareOption(req.user, scope, snapshot).catch(() => null);
     if (sharing) {
       if (!offer) return res.status(403).json({ message: 'Receipt sharing unavailable.' });
       const { revision, link, message, phone } = req.body;
@@ -525,8 +528,9 @@ async function receipt(req, res, next, sharing = false) {
       return require('./whatsapp.controller').sendMessage(req, res, { link, revision });
     }
     // Use the same saved receipt projection as Classic, without recycle-bin fallback.
-    const result = await require('../repositories/sale.repository').getLegacyDetails(req.params.id, { snapshot });
+    const result = await require('../repositories/sale.repository').getLegacyDetails(req.params.id, { snapshot: projected });
     if (!result.status || !result.data) return missing();
+    if (projected.receipt_returns) result.data.receipt_returns = projected.receipt_returns;
     const branch = scope.branchSettings;
     const presentation = {};
     for (const key of [

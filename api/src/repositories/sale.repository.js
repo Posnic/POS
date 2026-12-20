@@ -371,6 +371,7 @@ class SalesRepository {
       }
 
       const doc = { ...saleDoc };
+      delete doc.return_receipt_origin;
       doc.receipt_discount = require('../helpers/bill-payload').receiptDiscount(doc, doc);
       // Preserve exact transferred amounts before legacy display normalization
       // changes line aliases or derives totals from unit prices.
@@ -5045,6 +5046,7 @@ class SalesRepository {
         await releaseReturnLock();
         return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
       }
+      const receiptOrigin = require('../services/return-receipt').capture(saleDocument);
       const manualCard = payload.manual_refund_method === 'Card';
       const { remaining, allocate } = require('../services/return-allocation');
       const pair = payload.refund_allocation;
@@ -5696,6 +5698,7 @@ class SalesRepository {
           {
             $set: {
               ...updateData,
+              ...(receiptOrigin ? { return_receipt_origin: receiptOrigin } : {}),
               ...(saleDocument.salesperson_credit &&
               !saleDocument.salesperson_origin &&
               !saleDocument.items_return?.length

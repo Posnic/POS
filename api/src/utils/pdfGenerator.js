@@ -175,7 +175,7 @@ function generateInvoicePDF(options) {
   // Helvetica has no rupee glyph - without DejaVu a non-ASCII currency
   // renders as garbage, and "Rs." beats garbage on a customer's bill.
   const cur = hasDejavu || /^[\x20-\x7E]*$/.test(currency) ? currency : 'Rs.';
-  const money = (n) => `${cur} ${(Number(n) || 0).toFixed(2)}`;
+  const money = (n) => `${cur} ${(Number(n) || 0).toFixed(data.receipt_returns?.digits ?? 2)}`;
 
   const INK = '#1f2328';
   const MUTED = '#57606a';
@@ -259,7 +259,8 @@ function generateInvoicePDF(options) {
   }
 
   // status pill - outline, so it stays legible on any printer
-  const statusRaw = String(data.payment_status || 'Paid');
+  const statusRaw = data.receipt_returns
+    ? wording('lang_refund_return', 'Refund / return') : String(data.payment_status || 'Paid');
   const isPaidPill = statusRaw.toLowerCase() === 'paid';
   const pillColor = isPaidPill ? '#1a7f37' : '#c0392b';
   doc.font(FB).fontSize(8);
@@ -459,6 +460,28 @@ function generateInvoicePDF(options) {
       { width: 220 }
     );
   y = Math.max(y, doc.y) + 10;
+
+  if (data.receipt_returns) {
+    const line = (value, bold = false) => {
+      doc.font(bold ? FB : F).fontSize(9).fillColor(INK);
+      const options = { width: W };
+      if (y + doc.heightOfString(value, options) > doc.page.height - 105) {
+        doc.addPage();
+        y = 50;
+      }
+      doc.text(value, xL, y, options);
+      y = doc.y + 4;
+    };
+    line(wording('lang_refund', 'Refunds'), true);
+    for (const entry of data.receipt_returns.refunds) {
+      line(entry.reference + '   ' + money(entry.amount), true);
+      for (const item of entry.lines) line(item.quantity + ' x ' + item.name);
+      for (const method of entry.methods) line(method.method + '   ' + money(method.amount));
+      if (entry.review) line(wording('lang_return_pending_review', 'Check refund status'), true);
+    }
+    totalRow(wording('lang_modern_total_refunded', 'Total refunded'), money(data.receipt_returns.refunded));
+    totalRow(wording('lang_after_returns', 'Total after returns'), money(data.receipt_returns.net), { bold: true });
+  }
 
   // ---- footer ----
   const pageHeight = doc.page.height;

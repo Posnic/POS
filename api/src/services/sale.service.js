@@ -4820,14 +4820,14 @@ module.exports = {
     });
 
     if (sale) {
-      return sale;
+      return require('./return-receipt').project(sale);
     }
 
     // Backward-compatible fallback: allow legacy string-based sales_id
     // values that may be passed from older frontends.
     sale = await salesRepository.findOne({ sales_id: id }, null, { SaleModel: Model });
 
-    return sale;
+    return require('./return-receipt').project(sale);
   },
   // Thin wrappers around additional legacy static helpers used by
   // the controller outside of the main reporting endpoints.

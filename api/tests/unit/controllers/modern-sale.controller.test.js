@@ -535,7 +535,7 @@ describe('saved receipt preview', () => {
   test('excludes deleted, parked and other outlet sales without a recycle-bin fallback', async () => {
     const { res, findOne } = await read(true, null);
     expect(findOne).toHaveBeenCalledWith({
-      _id: id, license, branch_id: branch, is_deleted: { $ne: true }, sale_process: { $in: ['Add', 'Edit'] },
+      _id: id, license, branch_id: branch, is_deleted: { $ne: true }, sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
     });
     expect(res.status).toHaveBeenCalledWith(404);
   });

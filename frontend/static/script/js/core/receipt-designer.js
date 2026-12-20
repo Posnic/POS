@@ -176,6 +176,7 @@
             '.rd-row-number{white-space:nowrap;vertical-align:top;text-align:left;}.rd-item-fixed{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.rd-total-quantity{font-weight:bold;}' +
             '.rd-document:not(.rd-sheet) .rd-amount{padding-right:0;}.rd-unit{padding-left:6px!important;}' +
             '.rd-number{text-align:right!important;white-space:normal;}.rd-line-detail{font-size:.88em;color:#444;}' +
+            '.rd-returns .rd-total-row{flex-wrap:wrap;gap:1px 6px;}.rd-returns .rd-total-row>span:last-child{margin-inline-start:auto;max-width:100%;text-align:end;}' +
             '.rd-total-row{display:flex;justify-content:space-between;gap:12px;margin:3px 0;}.rd-grand-total{font-size:1.3em;font-weight:bold;border-top:2px solid #111;padding-top:7px;margin-top:8px;}' +
             '.rd-totals{width:' + (sheet ? '48%' : '100%') + ';margin-left:auto;}.rd-transaction{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;border-bottom:1px solid #bbb;padding-bottom:8px;}' +
             '.rd-transaction>strong,.rd-transaction-date{flex:0 0 auto;min-width:0;max-width:100%;}.rd-transaction-date{margin-left:auto;text-align:right;}' +
@@ -211,10 +212,11 @@
         var sheet = !!contract.formats[format].height;
         var currency = (typeof data.currency_type === 'string' ? data.currency_type : '') || PosnicPro.local.get('currencySign') || '';
         var numberLocale = contract.numberLocale(data, PosnicPro.local.get('country_setting'));
+        var digits = data.receipt_returns ? data.receipt_returns.digits : 2;
         var columnAmount = function (v) {
-            return numberLocale ? Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Number(v || 0).toFixed(2);
+            return numberLocale ? Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits }) : Number(v || 0).toFixed(digits);
         };
-        var money = function (v) { return esc(currency) + ' ' + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
+        var money = function (v) { return esc(currency) + ' ' + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits })); };
         var pair = function (name, value, total) { return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"><span>' + esc(label(name)) + '</span><span>' + value + '</span></div>'; };
         var items = data.items || [];
         // Saved/reprinted receipts can supply canonical lines without legacy items.
@@ -345,6 +347,23 @@
                     if (b.showPaymentMethod !== false && paymentRows.length) paymentRows.forEach(function (row) { content += pair(row.method, money(row.amount)); });
                     else if (b.showPaymentMethod !== false && data.payment_mode) content += pair('Payment', esc(data.payment_mode));
                     if (data.partial_check === true || data.partial_check === 'true') content += pair('Payments / credits', money(data.partial_balance)) + pair('Balance due', money(data.payment_pending));
+                }
+                if (!beforePayment && data.receipt_returns) {
+                    var returns = data.receipt_returns;
+                    content += '<div class="rd-returns" style="border-top:1px dashed currentColor;margin-top:6px;padding-top:4px;overflow-wrap:anywhere">';
+                    content += '<strong>' + esc(text('lang_refund', 'Refunds')) + '</strong>';
+                    returns.refunds.forEach(function (entry) {
+                        content += pair(entry.reference, money(entry.amount));
+                        entry.lines.forEach(function (line) {
+                            content += '<div>' + esc(line.quantity + ' × ' + line.name) + '</div>';
+                        });
+                        if (b.showPaymentMethod !== false) entry.methods.forEach(function (row) {
+                            content += pair(row.method, money(row.amount));
+                        });
+                        if (entry.review) content += '<strong>' + esc(text('lang_return_pending_review', 'Check refund status')) + '</strong>';
+                    });
+                    content += pair(text('lang_modern_total_refunded', 'Total refunded'), money(returns.refunded));
+                    content += pair(text('lang_after_returns', 'Total after returns'), money(returns.net), true) + '</div>';
                 }
                 content += '</div>';
             } else if (b.type === 'field') {

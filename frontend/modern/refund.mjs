@@ -1,7 +1,7 @@
 import { decimalValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
-export function mountRefund(root,{on,t,money,locale,digits=2,client,refresh}) {
+export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh}) {
     const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
     const dialog=document.createElement('dialog');
     dialog.id='refund';
@@ -84,6 +84,11 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,refresh}) {
     }
     function history(info) {
         if (!info.history.length) return;
+        if(info.canReprint&&receipt){
+            const controls=add(area,'div','');
+            controls.className='return-reprint';
+            receipt.offer({_id:info.id,sale_number:info.number},controls);
+        }
         add(area,'strong',t('lang_modern_prior_returns','Previous refunds'));
         for(const row of info.history) {
             summary(row.manualCard&&!row.allocation?t('lang_card','Card')+' · '+row.reference:row.reference,row.amount);
@@ -114,8 +119,6 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,refresh}) {
             input.setAttribute('aria-label',title+' · '+line.name);
             input.max=String(line.quantity);
             input.inputMode='decimal';
-        input.setAttribute('aria-describedby','refund-cash-alert');
-        alert.id='refund-cash-alert';
             input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
         }
     }
@@ -126,7 +129,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,refresh}) {
         input.select();
     }
     on(area,'click',event=>{
-        if(!busy && event.target.matches('button'))
+        if(!busy && event.target.matches('.refund-line button'))
             step(event.target.parentElement.querySelector('input'),event.target.textContent==='+'?1:-1);
     });
     on(area,'keydown',event=>{
@@ -200,6 +203,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,refresh}) {
         add(label,'span',range);
         const input=add(label,'input','');
         input.id='refund-cash';
+        input.setAttribute('aria-describedby','refund-cash-alert');
+        alert.id='refund-cash-alert';
         input.inputMode='decimal';
         input.required=true;
         input.autocomplete='off';

@@ -627,6 +627,14 @@
     .modern-sale #saved-receipt section { height:clamp(135px,100dvh - 425px,48dvh); }
 }
 .modern-sale .receipt-number + button { margin-top:6px; }
+.modern-sale #sale-cart > [role=status] button[aria-haspopup=dialog] {
+    display:inline-block;
+    max-width:100%;
+    vertical-align:top;
+}
+@media (min-width:761px) and (max-height:800px) {
+    .modern-sale #sale-cart:has(.lines:empty) { gap:10px; padding-block:14px; }
+}
 
 .modern-sale #saved-receipt .receipt-output:not([hidden]) {
     grid-column:1/-1; display:flex; flex-wrap:wrap; justify-content:end; gap:8px;

@@ -89,7 +89,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy
             // The saved receipt language can differ from the current cashier's UI.
             const documentHtml=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'"><body dir="auto">`+html;
             const format=designer.contract.formats[paper.value];
-            frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;width:'+format.width+'mm;'+
+            frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;max-width:100%;width:'+format.width+'mm;'+
                 (format.height?'padding:12mm!important;':'')+'}</style>';
             zoom.hidden=false;
             preview.replaceChildren(frame);
@@ -177,6 +177,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy
         }
         for(const target of targets) {
             const button=document.createElement('button');
+            button.type='button';
             button.textContent=title;
             if(job){
                 button.disabled=true;

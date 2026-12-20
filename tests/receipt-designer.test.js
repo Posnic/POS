@@ -1783,3 +1783,22 @@ test('saved bill-level discount prints as Discount in thermal and sheet layouts'
     }
     dom.window.close();
 });
+
+test('refund history preserves original totals, precision and escaped references across paper sizes', () => {
+    const { dom, $, sale, engine } = setup();
+    const receipt_returns = { digits: 3, net: 12.875, refunded: 13.125, refunds: [
+        { reference: '<b>R1</b>', amount: 13.125, lines: [{ quantity: 1, name: '<img src=x>' }],
+            methods: [{ method: 'Wallet', amount: 13.125 }], review: true }
+    ] };
+    for (const format of ['58','80','a4']) {
+        const doc = $('<div>').html(engine.render({ ...sale, receipt_returns },format,false));
+        const returns = doc.find('.rd-returns');
+        assert.equal(returns.length,1);
+        assert.equal(returns.find('img,b').length,0);
+        assert.match(returns.text(),/Wallet.*13[.]125/);
+        assert.match(returns.text(),/Check refund status/);
+        assert.match(returns.find('.rd-grand-total').text(),/12[.]875/);
+        assert.match(doc.find('.rd-grand-total').first().text(),/26[.]000/);
+    }
+    dom.window.close();
+});

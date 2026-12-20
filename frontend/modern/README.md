@@ -1370,6 +1370,32 @@ and wallet_checkouts locally. No Gateway or agent change is required.
 Use authenticated.cjs --wallet-full with POSNIC_TEST_RETURN=changed,
 --wallet-part with replica, or --electron --wallet-touch with lost.
 
+### Reprints after returns
+
+After a return, open **Returns** by receipt number and choose **Receipt
+preview** in the refund history. The previous sale confirmation also
+opens the saved receipt. All search includes “reprint returned sale” on
+Sales history. The original sale, individual returns, recorded tender
+allocations and total after returns appear together. A return marked for
+review stays visibly flagged. Reprints require the existing sale read
+and reprint permissions. Printing rechecks the current document. Modern
+sharing stays unavailable for these receipts.
+
+The first return records return_receipt_origin on the same sales document
+as the return. It retains original items and pricing inputs, limited to
+512 KiB and skipped on documents already 14 MiB or larger. The existing
+branch sales lane transports this information. No new job or payment
+runs on other tills. The live remaining lines stay separate for further
+returns. Older or inconsistent records without a usable original remain
+available for history review. Modern reprint and the invoice PDF service
+decline to generate an inconsistent copy. Switching layouts preserves
+the stored facts. Older software may only display the remaining items.
+
+Run authenticated.cjs with POSNIC_TEST_RETURN=modern and --keyboard or
+--electron --compact. The fixture compares both returns on 58 mm, 80 mm
+and A4, checks the browser print dialog or Electron PDF submission, and
+generates server PDFs from the same isolated sale.
+
 ### Register effects
 
 Cash refunds reduce both net sales and cash in the verified open drawer.

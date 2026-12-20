@@ -122,6 +122,8 @@ async function review(db, scope, input, record) {
     review: !!row.review_required?.length,
   }));
   const receipt = { id: String(sale._id), number: sale.sales_id, history };
+  if (history.length && sale.return_receipt_origin && require('./return-receipt').project(sale))
+    receipt.canReprint = true;
   // Manual terminal refunds only record an action completed separately.
   // Never infer this from a Card label or dispatch a provider request.
   const tender = sale.multi_payment || {};
