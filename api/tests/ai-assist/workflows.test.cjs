@@ -17140,6 +17140,41 @@ test('workflow history recovers interrupted purchase after reopening at '+width,
     await page.click('.assist-recent-actions');
     await page.waitForSelector('.assist-workflow-row button');
     await capture('list','.assist-workflow-row');
+    const saved=await db.collection('purchase_orders').findOne(scope);
+    const action={_id:new ObjectId(review.purchase_action_id)};
+    const drafts=db.collection('ask_posnic_action_drafts');
+    t.after(()=>setMode('ask'));
+    await setMode('read');
+    for(let attempt=0;attempt<3;attempt++){
+      // A second review can be pending while the first order remains saved.
+      if(attempt===2){
+        await setMode('ask');
+        const resume=await post('actions/'+review.purchase_action_id+'/resume',{},{status:201});
+        assert.deepEqual(resume.payload.orders.map(order=>order.supplier_name),['Cup supplier']);
+        await setMode('read');
+      }
+      const interrupted=await drafts.findOne(action);
+      await page.focus('.assist-workflow-row button');
+      const response=page.waitForResponse(r=>r.url().endsWith('/actions/'+review.purchase_action_id));
+      await page.keyboard.press('Enter');
+      const outcome=(await (await response).json()).data;
+      assert.equal(outcome.review_blocked,'read_only');
+      assert.equal(outcome.status,attempt===2?'pending':'partial');
+      await waitText('.assist-workflow-result','1 of 2 saved');
+      await waitText('.assist-workflow-row small','Partial');
+      const view=await page.$eval('.assist-workflow-result',el=>({
+        links:[...el.querySelectorAll('a')].map(a=>[a.getAttribute('href'),a.textContent]),
+        buttons:el.querySelectorAll('button').length,text:el.innerText,overflow:el.scrollWidth-el.clientWidth
+      }));
+      assert.deepEqual(view.links,[['#/purchaseorders/'+saved._id,saved.po_id]]);
+      assert.equal(view.buttons,0);
+      assert.ok(view.overflow<=1);
+      assert.match(view.text,/Switch out of read-only/);
+      assert.deepEqual(await drafts.findOne(action),interrupted);
+      await capture('readonly'+attempt,'.assist-workflow-result');
+      Object.assign(stages.at(-1),{view,outcome});
+    }
+    await setMode('ask');
     await page.click('.assist-workflow-row button');
     await waitText('.assist-task','Interrupted');
     await page.click('button::-p-text(Review remaining orders)');

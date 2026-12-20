@@ -8066,7 +8066,9 @@ $(function () {
                         throw Error('The action could not be verified.');
                     const expired=outcome.status==='pending' && (outcome.review_blocked==='expired' ||
                         (row.status==='expired' && !outcome.review_blocked && !outcome.reopenable && !outcome.resumable));
-                    const latest=expired?'expired':outcome.status;
+                    const partialOrder=row.type==='purchase_order' && outcome.status==='pending' &&
+                        outcome.saved.length>0 && outcome.remaining>0;
+                    const latest=expired?'expired':partialOrder?'partial':outcome.status;
                     const updateState=()=>state.text(created+' · '+(latest==='partial'?
                         i18n.t('lang_partial', 'Partial'):workflowStates[latest]));
                     if(latest!=='completed' && (latest==='partial' || Object.hasOwn(workflowStates,latest)))updateState();
@@ -8075,9 +8077,8 @@ $(function () {
                         return;
                     }
                     if(outcome.review_blocked==='read_only'){
-                        details.text(row.type==='purchase_order'?
-                            i18n.t('lang_switch_out_of_read_only_mode_to_review_rem', 'Switch out of read-only mode to review remaining orders.'):
-                            i18n.t('lang_switch_out_of_read_only_mode_to_review_thi', 'Switch out of read-only mode to review this draft.'));
+                        if(row.type==='purchase_order')readOnlyOrders(details,outcome);
+                        else details.text(i18n.t('lang_switch_out_of_read_only_mode_to_review_thi', 'Switch out of read-only mode to review this draft.'));
                         return;
                     }
                     if(outcome.status==='cancelled' && !outcome.saved.length && outcome.resumable===false){
@@ -8098,7 +8099,7 @@ $(function () {
                     }
                     if(row.type==='purchase_order' && (outcome.status==='completed' || outcome.resumable===true || reopen)){
                         if(access.mode==='read' && outcome.status!=='completed'){
-                            details.text(i18n.t('lang_switch_out_of_read_only_mode_to_review_rem', 'Switch out of read-only mode to review remaining orders.'));
+                            readOnlyOrders(details,outcome);
                             return;
                         }
                         const host=$('<div class="assist-purchase-approval">').appendTo(feed);
@@ -8135,6 +8136,23 @@ $(function () {
         card[0].scrollIntoView({block:'start'});
     }
 
+    function verifiedOrderSteps(rows,count){
+        return Array.isArray(rows) && rows.length<=count && (!rows.length || savedOrders(rows,rows.length)) &&
+            rows.every((row,i)=>Number.isInteger(row.step) && row.step>=0 && row.step<count &&
+                (!i || row.step>rows[i-1].step));
+    }
+    function readOnlyOrders(details,outcome){
+        const {saved,expected,remaining,status}=outcome;
+        if(!verifiedOrderSteps(saved,expected) || !orderCount(remaining) ||
+            !['partial','pending','needs_review'].includes(status))throw Error('The saved record could not be verified.');
+        const message=i18n.t('lang_switch_out_of_read_only_mode_to_review_rem', 'Switch out of read-only mode to review remaining orders.');
+        if(!saved.length){
+            details.text(message);
+            return;
+        }
+        taskTimeline(details,'Purchase order drafts',expected)(message,saved.length);
+        draftLinks(details,{purchase_orders:saved});
+    }
     function purchaseApproval(host,reply,revision,historyOutcome){
         const count=reply.purchase_order_count;
         const label=count>1?'Save '+count+' purchase order drafts':'Save purchase order draft';
@@ -8163,10 +8181,7 @@ $(function () {
             const rows=outcome?.saved;
             const reopen=outcome?.reopenable===true && outcome.status==='pending' && rows?.length===0;
             if(outcome?.id!==reply.purchase_action_id || outcome.type!=='purchase_order' || outcome.expected!==count ||
-                !Array.isArray(rows) || outcome.remaining!==count-rows.length ||
-                (rows.length && !savedOrders(rows,rows.length)) ||
-                !rows.every((row,i)=>Number.isInteger(row.step) && row.step>=0 && row.step<count &&
-                    (!i || row.step>rows[i-1].step)) ||
+                !verifiedOrderSteps(rows,count) || outcome.remaining!==count-rows.length ||
                 [...linked].some(([id,po])=>!rows.some(row=>row.id===id && row.po_id===po)) ||
                 (complete ? outcome.remaining!==0 || outcome.resumable!==false :
                     !['partial','needs_review','pending'].includes(outcome.status) || (!reopen && outcome.resumable!==true) || !orderCount(outcome.remaining)))
