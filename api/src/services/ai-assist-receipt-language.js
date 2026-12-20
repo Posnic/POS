@@ -115,13 +115,15 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
   view: /(?:muéstrame|muestra|abre|ver|preséntame|¿?(?:puedes|podrías|puede|podría) (?:mostrarme|enseñarme)) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?(?:detalles|datos)(?: completos)?|toda la información(?: detallada)?))?/,
   editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)/,
 });
-register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/, {
+const spanishSlip = /(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/;
+register(spanishSlip, {
   refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados|que aparecen|que figuran) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
 });
 register(/dernière (?:facture(?: de vente)?|vente)/, {
   refund: /(?:(?:tu (?:peux|pourrais)|vous (?:pouvez|pourriez)) )?(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) tous les (?:articles|produits) (?:de la|(?:(?:figurant|indiqués|listés) )?sur la) @/,
 });
-register(/(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse| d['’]achat)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/, {
+const frenchSlip = /(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse| d['’]achat)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/;
+register(frenchSlip, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
   view: /(?:(?:désolé[e]? de (?:te|vous) déranger[, ]+)?(?:(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:afficher|montrer|présenter|ouvrir)|affiche|montre|présente|ouvrez|ouvre)) le @(?: (?:avec|accompagné de) (?:(?:tous )?(?:les|ses) détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
   refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|organiser|préparer|effectuer|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est )?sur le) @/,
@@ -186,7 +188,8 @@ register(/(?:última venda(?: registrada| efetuada| feita| constante do registro
   view: /(?:(?:ah|oi|olá),? )?(?:dá uma olhada(?: aí)?(?: rápido)?,? (?:por favor)?[:,—] )?(?:preciso ver|quero ver|mostre|mostra|abra|exiba) o (?:comprovante|recibo|cupom(?: fiscal)?) da @(?:,? com (?:todos )?os detalhes)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
 });
-register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/, {
+const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/;
+register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
   editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre) o @(?: aí| aqui)?(?:,? por favor,?)? (?:para|pra) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:um|o) (?:erro|equívoco|engano)(?: rápido| rapidamente)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo no|do) @`,
@@ -202,6 +205,25 @@ const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|mess
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u|ya)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
 const wholeAction=/(?:prepare|start|issue|process|run|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
+// Compose a complete receipt reference with a complete basket command.
+// Neither side may consume free text. Reordering never removes an exception,
+// a second action, a named receipt, or a cashier restriction.
+function basketOrder(target, preposition, command) {
+  const receipt=phrase`${preposition} @`;
+  const pause=/(?:[,.:] | ?[—–] ?)/;
+  register(target,{
+    refund:phrase`${receipt}${pause}${command}|${command} ${receipt}`,
+  });
+}
+basketOrder(wholeTarget, /on|for|against|from/,
+  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} for ${entireBasket})`);
+basketOrder(spanishSlip, /en el|para el/,
+  /(?:reembolsa|devuelve) todos los (?:artículos|productos)/);
+basketOrder(frenchSlip, /sur le|pour le/,
+  /(?:rembourse|remboursez) tous les (?:articles|produits)/);
+basketOrder(portugueseSlip, /no|para o/, phrase`${portugueseRefund} ${portugueseBasket}`);
+basketOrder(germanReceipt, /auf dem|vom/,
+  /(?:bitte )?(?:erstatte|erstatten sie) (?:alle|sämtliche) (?:artikel|positionen|waren|produkte)/);
 // A statement of need alone can be descriptive. Bind the follow-up
 // instruction only when it explicitly asks to prepare that entire return.
 register(wholeTarget,{

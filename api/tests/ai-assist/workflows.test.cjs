@@ -9562,6 +9562,44 @@ test('conversational envelopes retain full constraints across receipts and repor
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('whole basket language resolves reordered receipt and quantity clauses before pricing',async()=>{
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  for(const [target,command,except] of [
+    ['On the latest receipt','please refund everything','except milk'],
+    ['For the previous sales invoice','could you prepare a full refund for all items','if paid'],
+    ['Against the last bill','take back every product','from yesterday'],
+    ['En el último comprobante','reembolsa todos los artículos','excepto leche'],
+    ['Sur le dernier ticket de caisse','rembourse tous les produits','sauf le lait'],
+    ['No último recibo','faça o reembolso completo de todos os itens','exceto leite'],
+    ['Auf dem letzten Kassenbon','bitte erstatte alle Artikel','außer Milch']
+  ]){
+    for(const separator of [', ',': ',' — ']){
+      const text=target+separator+command;
+      assert.equal(reference(text)?.selectAll,true,text);
+      assert.equal(literalGoods(text,undefined,[],new Map()),entireReceipt,text);
+      for(const extra of [except,'only 1','50%','and print','at branch two']){
+        for(const qualified of [text+' '+extra,target+' '+extra+separator+command]){
+          assert.ok(!reference(qualified)?.selectAll,qualified);
+          assert.notEqual(literalGoods(qualified,undefined,[],new Map()),entireReceipt,qualified);
+        }
+      }
+    }
+    const question=target+', '+command;
+    const result=await ask(question);
+    assert.equal(result.intent,'sale_return',question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+    const quote=await post('receipts/'+result.receipt_context+'/refund-preview',
+      {...result.refund_request,refund_turn:result.refund_turn});
+    assert.ok(quote.review_id,question);
+    assert.equal(quote.return_amount,3*10+2*20);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('whole basket language handles polite introductions and explicit full returns',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
