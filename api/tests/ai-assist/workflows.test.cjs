@@ -34750,6 +34750,88 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   if(process.env.AGEING_PROOF)fs.writeFileSync(process.env.AGEING_PROOF,JSON.stringify(statements,null,2));
 });
 
+test('supplier payment follow-ups bind the displayed position and require a fresh choice after changes',async()=>{
+  const invoices=db.collection('receivings');
+  await invoices.deleteMany(scope);
+  const row={...scope,supplier_name:'Paper Supply',currencyCode:'INR',receiving_status:'Received',
+    date:new Date(),total_amount:170,items_total:170,paid_amount:20,balance:150,payment_status:'partial'};
+  const a=new ObjectId(),b=new ObjectId();
+  await invoices.insertMany([{...row,_id:a,receiving_id:'P-100'},{...row,_id:b,receiving_id:'P-200'}]);
+  const permit=enabled=>db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{allowed_actions:enabled?['supplier_payment']:[]}},{upsert:true});
+  await permit(true);
+  const snapshot=()=>invoices.find(scope).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const prompt='Show pending supplier payments';
+  const list=await ask(prompt);
+  assert.deepEqual(list.presentation.orderIds,[String(a),String(b)]);
+  const follow=(question,prior=list,options)=>post('ask',{question,conversation_id:prior.conversation_id},options);
+  const select='I paid ₹45.50 against the second one, ref BANK-12';
+  const selected=await follow(select);
+  assert.equal(selected.intent,'supplier_balances',selected.answer);
+  assert.deepEqual(selected.presentation.orderIds,[String(b)]);
+  assert.equal(selected.presentation.openPayment,true);
+  assert.equal(selected.presentation.amount,'45.50');
+  assert.equal(selected.presentation.reference,'BANK-12');
+  const again=await follow('Record a payment of INR 12 for it',selected);
+  assert.deepEqual(again.presentation.orderIds,[String(b)]);
+  assert.equal(again.presentation.amount,'12');
+  assert.equal(again.presentation.reference,undefined);
+  const history=(await call(assistant+'history/'+list.conversation_id)).messages.at(-1).payload;
+  assert.equal(history.presentation.openPayment,undefined);
+  assert.equal(history.presentation.paymentRows,undefined);
+  const ambiguous=await follow('Paid 40 for that invoice',await ask(prompt));
+  const absent=await follow('Log payment of 25 for the third purchase',await ask(prompt));
+  const wrong=await follow('Paid USD 20 for the first bill',await ask(prompt));
+  assert.match(wrong.answer,/currency/i);
+  const prior=await ask(prompt);
+  await permit(false);
+  await follow(select,prior,{status:403});
+  await permit(true);
+  assert.deepEqual(await snapshot(),before);
+  const staleList=await ask(prompt);
+  await invoices.updateOne({_id:a},{$set:{paid_amount:170,balance:0,payment_status:'paid'}});
+  const updated=await snapshot();
+  const stale=await follow('Paid 30 for the first one',staleList);
+  assert.match(stale.answer,/changed/i);
+  for(const reply of [ambiguous,absent,wrong,stale]){
+    assert.equal(reply.intent,'supplier_balances',reply.answer);
+    assert.equal(reply.presentation?.openPayment,undefined);
+    assert.equal(reply.presentation?.paymentRows,undefined);
+    assert.equal(reply.scope.selected,undefined);
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,updated);
+  const pending=await invoices.insertOne({...row,receiving_id:'UNCERTAIN',invoice_total_mismatch:true});
+  const mixed=await ask(prompt);
+  assert.equal(mixed.presentations.length,2);
+  const unclear=await follow('Paid 45 for the first one',mixed);
+  assert.equal(unclear.presentation.openPayment,undefined);
+  assert.equal(unclear.scope.selected,undefined);
+  await invoices.deleteOne({_id:pending.insertedId});
+  const refreshed=await ask(prompt);
+  const request='Paid 45.50 for the first purchase, ref BANK-12';
+  const ready=await follow(request,refreshed);
+  const {orderIds:[id],amount,reference}=ready.presentation;
+  assert.equal(id,String(b));
+  const review=await post('supplier-payments/review',{id,amount,reference,signature:ready.scope.signature});
+  assert.deepEqual(await snapshot(),updated);
+  const approval={token:review.token};
+  await post('supplier-payments/confirm',approval);
+  const recorded=await snapshot();
+  await post('supplier-payments/confirm',approval);
+  const replayed=await snapshot();
+  assert.deepEqual(recorded,replayed);
+  assert.deepEqual(recorded[0],updated[0]);
+  assert.equal(recorded[1].payment_history.length,1);
+  assert.equal(recorded[1].payment_history[0].reference,'BANK-12');
+  const verified=await post('supplier-payments/status',approval);
+  assert.deepEqual(verified,{verified:true,paid:65.5,due:104.5});
+  if(process.env.ASSIST_PAY_POSITION_PROOF)fs.writeFileSync(process.env.ASSIST_PAY_POSITION_PROOF,
+    JSON.stringify({before,prompt,list,select,selected,again,history,ambiguous,absent,wrong,updated,stale,after,
+      unclear,refreshed,request,ready,recorded,replayed,verified},null,2));
+});
+
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);

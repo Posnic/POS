@@ -44,7 +44,7 @@ function matches(question) {
   );
 }
 
-function paymentRequest(question) {
+function paymentRequest(question, allowPosition = false) {
   const text = question
     .trim()
     .replace(/[.!?]$/, '')
@@ -63,8 +63,9 @@ function paymentRequest(question) {
   const record = /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i;
   const paid = /^(?:(?:i|we) )?(?:already )?paid (.+)$/i;
   const parts = /^(.*?) (?:for|on|against|towards?) (.+)$/i.exec(body);
+  const relative = allowPosition && parts && /^(?:it|(?:this|that) (?:one|bill|purchase|invoice)|(?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th)) (?:one|bill|purchase|invoice))$/i.exec(parts[2]);
   let bill, input;
-  if (parts && invoice.test(parts[2])) {
+  if (parts && (relative || invoice.test(parts[2]))) {
     const command = record.exec(parts[1]) || paid.exec(parts[1]);
     if (!command) return;
     bill = parts[2];
@@ -80,8 +81,13 @@ function paymentRequest(question) {
     if (!input) return;
   }
   const target = invoice.exec(bill);
-  if (!target) return;
-  const result = { invoice: target[1], ...(reference ? { reference: reference[1] } : {}) };
+  if (!target && !relative) return;
+  const result = reference ? { reference: reference[1] } : {};
+  if (relative) {
+    const word = relative[1]?.toLowerCase();
+    result.position = !word ? null : /^\d/.test(word) ? parseInt(word, 10)
+      : 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(word) + 1;
+  } else result.invoice = target[1];
   if (!input) return result;
   const amount = /^(?:(₹|rs\.?|[a-z]{3}) *)?([\d,]{1,19}(?:\.\d{1,4})?)(?: ([a-z]{3}))?$/i.exec(input);
   if (!amount || (amount[1] && amount[3])) return;
@@ -267,6 +273,20 @@ async function read(req, prefs, ageSummary = false) {
   return { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, fingerprints, unique };
 }
 
+async function chatPayment(req, question) {
+  const payment = paymentRequest(question, Boolean(req.body.conversation_id));
+  if (!payment || !Object.hasOwn(payment, 'position')) return payment;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true });
+  if (prior?.intent !== 'supplier_balances' || prior.scope?.branch_id !== platform.scope(req).branch_id)
+    return;
+  // A second table contains unverified purchases. A bare ordinal cannot
+  // tell us which table the operator is reading.
+  const displayed = prior.presentations?.length > 1 ? undefined : prior.presentation?.orderIds;
+  const position = payment.position ?? (displayed?.length === 1 ? 1 : 0);
+  return { ...payment, priorSignature: prior.scope.signature,
+    selectedId: Array.isArray(displayed) && position > 0 ? displayed[position - 1] : undefined };
+}
+
 async function fromChat(req, question, prefs, payment) {
   if (payment) await authorize(req);
   const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique } = await read(
@@ -315,6 +335,20 @@ async function fromChat(req, question, prefs, payment) {
       },
     ];
   let reviewOnly = false;
+  // A list can change between turns. Never apply an old position to a new
+  // list, even if the new invoice has the same number or amount.
+  if (payment && Object.hasOwn(payment, 'position')) {
+    const index = ids.indexOf(payment.selectedId);
+    if (payment.priorSignature !== signature || index < 0) {
+      data.answer = data.summary = (payment.priorSignature !== signature
+        ? 'Supplier balances have changed. '
+        : 'I couldn’t identify one purchase from that selection. ') +
+        'Check the updated list and specify the purchase number. No payment was recorded.';
+      reviewOnly = true;
+    } else {
+      payment = { ...payment, invoice: rows[index][0] };
+    }
+  }
   if (payment?.invoice) {
     const indexes = rows.flatMap((row, i) =>
       row[0].toLowerCase() === payment.invoice.toLowerCase() ? [i] : []
@@ -374,7 +408,7 @@ async function fromChat(req, question, prefs, payment) {
       data.scope.selected = ids[index];
     }
     delete data.presentations;
-  } else if (payment) {
+  } else if (payment && !reviewOnly) {
     if (rows.length) {
       data.answer = data.summary = eligible.slice(0, view.rows.length).some(Boolean)
         ? 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.'
@@ -705,6 +739,7 @@ module.exports = {
   reconcile,
   read,
   paymentRequest,
+  chatPayment,
   matches,
   fromChat,
   exportRows,

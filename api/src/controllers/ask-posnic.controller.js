@@ -649,7 +649,7 @@ class AskPosnicController {
         if(supplier||deliveryService.matches(question))
           return res.json({type:'success',data:await deliveryService.fromChat(req,question,supplier)});
       }
-      const supplierPayment = supplierBalances.paymentRequest(question);
+      const supplierPayment = req.assistAccess.cloud && await supplierBalances.chatPayment(req, question);
       if (req.assistAccess.cloud && (supplierPayment || supplierBalances.matches(question)))
         return res.json({type:'success',data:await supplierBalances.fromChat(req,question,preferences,supplierPayment)});
       const purchaseCheck = req.assistAccess.cloud && orderCheck.intent(question);
