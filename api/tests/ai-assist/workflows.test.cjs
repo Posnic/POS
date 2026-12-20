@@ -53154,6 +53154,41 @@ test('report measures distinguish units, money, costs and tender scope',async()=
   assert.equal(language.inventoryIntent('இப்போ மறுஆர்டர் அளவுக்கு கீழே உள்ள பொருட்கள் எவை கடை 2'),undefined);
 });
 
+test('spoken sales measures distinguish sentence breaks and zero sales from slow sellers',async()=>{
+  const language=require('../../src/services/ai-assist-report-language');
+  const moving=await item('Sold');
+  await item('Unsold');
+  const sales=db.collection('sales');
+  for(const [age,amount] of [[0,20],[1,30]]){
+    const date=require('moment-timezone').tz('Asia/Kolkata').subtract(age,'day').toDate();
+    for(const [payment_mode,total] of [['Cash',amount],['Card',amount+5]]){
+      await sales.insertOne({...scope,date,sale_process:'Add',payment_status:'Paid',payment_mode,
+        items_total:total,sales_total:total,items:[{item_id:moving,item_quantity:1}]});
+    }
+  }
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  for(const question of ['Hey just checking, what’s the total sales amount today. All payment methods combined.',
+    'What was the total revenue yesterday? All payment types combined.']){
+    assert.equal(language.combinedSales(question),true,question);
+    const result=await ask(question);
+    assert.equal(result.intent,'recorded_total',result.answer);
+    assert.equal(result.period,question.includes('yesterday')?'yesterday':'today');
+    assert.match(result.answer,question.includes('yesterday')?/\b65\.00\b/:/\b45\.00\b/);
+  }
+  for(const q of ['Sales today. All payment methods separately','Total sales today. All payment types combined except cash'])
+    assert.equal(language.combinedSales(q),false,q);
+  for(const question of ['Na, wie sieht’s aus – welche Lagerartikel hatten heute null Verkäufe?',
+    'Welche Produkte auf Lager hatten gestern keine Verkäufe?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'no_sale_items',result.answer);
+    assert.equal(result.period,question.includes('gestern')?'yesterday':'today');
+    assert.deepEqual(result.presentation.rows.map(row=>row[0]),['Drink Unsold']);
+  }
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  for(const q of ['Welche Lagerartikel hatten heute wenige Verkäufe?', 'Welche Lagerartikel hatten heute null Verkäufe außer Milch?'])
+    assert.notEqual(language.inventoryIntent(q),'no_sale_items',q);
+});
+
 test('combined sales across tenders remain distinct from a payment breakdown',async()=>{
   const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
   assert.equal(activityPeriod('Kal ka turnover kitna raha?',null),'yesterday');

@@ -320,7 +320,10 @@ function combinedSales(question) {
   }
   // A leading all-tender clause can also qualify a single amount in Spanish.
   if (/^(?:(?:a ver|oye|mira),? )?(?:entre|con) tod(?:as las formas|os los (?:métodos|medios)) de pago,? ¿?cuánto (?:llevamos|tenemos|sumamos) en ventas(?: totales)? (?:hoy(?: hasta ahora)?|ayer)$/.test(text)) return true;
+  // Voice dictation can split a trailing all-method qualifier into
+  // another sentence. Preserve the anchored amount and tender checks.
   const inclusiveText=text.replace(tenderExamples,'')
+    .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:just checking|just wondering|quick question|just a quick one)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
@@ -383,6 +386,10 @@ function unitsLeader(question) {
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
 }
 function inventoryIntent(question) {
+  // A zero-sales predicate excludes slow movers with any posted units.
+  const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
+    .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :—–-]+/u,'');
+  if (/^welche (?:lagerartikel|lagerprodukte|(?:artikel|produkte) auf lager) hatten (?:heute|gestern) (?:null|0|keine) verkäufe[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
   if (/^(?:hey,? )?(?:what(?:['’]s| is)|which (?:items|products) are) (?:sitting )?(?:on hand|in stock) but (?:didn['’]t|did not) (?:move|sell) (?:a single unit|even one unit|any units|at all) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any(?: units?)?| at all)?|(?:move|shift) (?:at all|any units?|a single unit))|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
