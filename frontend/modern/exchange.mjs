@@ -41,6 +41,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     const walletCheck=t('lang_exchange_wallet_check','Check cash and the original wallet. Do not repeat the exchange.');
     const walletLabel={collect:t('lang_exchange_wallet_less','Wallet balance decreases'),
         refund:t('lang_exchange_wallet_more','Wallet balance increases'),even:t('lang_exchange_wallet_even','No wallet balance change')};
+    let cashReview;
     const useWallet=get('#exchange-use-wallet');
     const walletPrompt=t('lang_exchange_wallet_use','Use up to {amount} from the original wallet after the refund. Pay any remainder in cash.');
     const split=()=>command?.exchangeSplit;
@@ -402,6 +403,18 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             result=await client.exchange(command,credentials,check);
             state='done';
             proposed(false);
+            if(result.return_only){
+                heading.textContent=t('lang_exchange_kept','Return kept. No replacement sale.');
+                summary.replaceChildren();
+                row(summary,credit,money(result.credit));
+                get('.origin').textContent=reference(result.sale_number)+' · '+result.return_id;
+                alert.textContent=t('lang_exchange_cash_done','Cash refund recorded. Do not pay again.');
+                next.hidden=true;
+                back.textContent=close;
+                lock(false);
+                back.focus();
+                return;
+            }
             rewards(result);
             heading.textContent=t('lang_exchange_done','Exchange recorded');
             get('.origin').textContent=reference(original.number)+' → '+reference(result.sale_number);
@@ -430,8 +443,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 const detail=error.response?.data;
                 const pending=detail?.submission_outcome==='points_pending';
                 const links=detail?.submission_outcome==='links_pending';
-                if(!split()&&!card())get('.difference bdi').textContent=recordedLabel[command.direction];
-                proposed(!pending&&!links);
+                if(!split()&&!card()&&!get('.recorded-refund'))get('.difference bdi').textContent=recordedLabel[command.direction];
+                proposed(!pending&&!links&&!get('.recorded-refund'));
                 if(pending)rewards(error.response.data);
                 if(pending)heading.textContent=t('lang_exchange_points_heading','Points update pending');
                 alert.textContent=pending?t('lang_exchange_points_pending','Both receipts saved. Finish the points update only. Do not repeat either payment.'):caution();
@@ -441,6 +454,16 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                     alert.textContent=(links?t('lang_exchange_link_note','Return {number} and replacement {bill} are saved. Finish linking the receipts. Do not repeat either payment.'):t('lang_exchange_return_only','Return {number} is recorded. The exchange is unconfirmed. Ask a manager to check both receipts, stock and the drawer before moving money. Do not repeat the exchange.'))
                         .replace('{number}',()=>detail.return_id).replace('{bill}',()=>detail.sale_number);
                     if(links)next.textContent=t('lang_exchange_finish_links','Finish linking receipts');
+                }
+                cashReview=detail?.submission_outcome==='cash_review'&&detail.credit===command.exchangeCredit&&
+                    detail.return_object_id&&detail.return_id?detail:null;
+                if(cashReview){
+                    summary.replaceChildren();
+                    row(summary,t('lang_exchange_recorded_cash','Cash refund recorded'),money(detail.credit)).className='difference recorded-refund';
+                    alert.textContent=t('lang_exchange_cash_check','Return {number} is recorded for {amount}. No replacement was sold. Check the cash handed over and the returned stock with a manager.')
+                        .replace('{number}',()=>detail.return_id).replace('{amount}',money(detail.credit));
+                    if(check==='return-only')alert.textContent=t('lang_modern_approval_declined','Approval declined. Check the manager and try again.')+' '+alert.textContent;
+                    next.textContent=t('lang_exchange_keep','Keep return only');
                 }
                 next.dataset.recovery=pending?'points':links?'links':'';
             }else{
@@ -474,6 +497,12 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
             return review(cash);
         }
+        if(state==='unknown'&&cashReview){
+            const detail=cashReview;
+            const label=reference(command.originalNumber)+' · '+detail.return_id+' · '+
+                t('lang_exchange_cash_approve','Confirm the customer received {amount} in cash and no replacement. Keep this return and close the exchange. This does not pay cash again.').replace('{amount}',money(detail.credit));
+            return approve(label,refundApproval=>settle({refundApproval},'return-only'),detail.return_object_id,t('lang_exchange_keep','Keep return only'));
+        }
         if(state==='unknown')return settle({},next.dataset.recovery||true);
         if(state!=='review')return;
         if(card()&&!verified())return;
@@ -501,6 +530,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     });
     return {dialog,get pending(){return busy;},recover(payload){
         state='unknown';
+        cashReview=null;
         command=payload;
         delete next.dataset.recovery;
         original={number:payload.originalNumber,manualCard:payload.exchangeReturn.method==='Card'};
@@ -521,6 +551,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         next.focus();
     },open(value,info){
         if(dialog.open||busy)return;
+        cashReview=null;
         selection=value;
         original=info;
         walletOffer(info);

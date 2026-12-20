@@ -168,3 +168,19 @@ test('balance recovery preserves the receipt, amount and original request',()=>{
  assert.deepEqual(JSON.parse(a.calls[0][0].data),payment.payload);
  a.dom.window.close();
 });
+
+test('Classic confirms a retained cash refund only for the original receipt and request',()=>{
+ const a=app();
+ const command=a.journal.save({idempotencyKey:'retain-exchange',exchangeReturn:{id:'bill'},
+    originalNumber:'B1',exchangeCredit:36,sales_total:34.99,direction:'refund',difference:1.01});
+ const data={return_only:true,_id:'bill',original_id:'bill',sale_number:'B1',credit:36,
+    request_id:command.id,return_id:'R1'};
+ for(const [i,change] of [{credit:35},{_id:'other'},{request_id:'other'},{return_id:''},{sale_number:'B2'},{}].entries()){
+    a.recovery.retry(command);
+    assert.equal(a.calls[i][0].url,'sales/modern/exchange-status');
+    a.calls[i][1]({type:'success',data:{...data,...change}});
+    assert.equal(a.journal.pending().length,i===5?1:2);
+ }
+ assert.equal(a.journal.matchesExchange({...command.payload,exchangeReturn:{id:'bill',method:'Wallet'}},data),false);
+ a.dom.window.close();
+});

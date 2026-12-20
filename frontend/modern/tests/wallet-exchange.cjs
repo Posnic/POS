@@ -117,8 +117,36 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
             Math.abs(cash-(40-sale.wallet_amount)).toFixed(2)));
         await capture('revised');
     }
+    if(points==='rejected')await db.command({collMod:'sales',validator:{exchange_origin:{$exists:false}}});
     if(points==='interrupt')await db.command({collMod:'loyalty_ledger',validator:{type:{$ne:'earn'}}});
     await press(next);
+    if(points==='rejected'){
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:10000});
+        await db.command({collMod:'sales',validator:{}});
+        const frozen=await snapshot();
+        console.log('Rejected replacement','sales',frozen[0].length,'wallet rows',frozen[1].length,
+            'wallet balance',frozen[2].find(c=>String(c._id)===String(buyer._id)).balance,
+            'wallet claims',frozen[6].length,'points claims',frozen[8].length);
+        assert.equal(frozen[0].length,1);
+        assert.equal(frozen[3].find(i=>i.name==='Danish Pastry').available_quantity,10);
+        assert.equal(frozen[6].length,1);
+        assert.equal(frozen[8].length,1);
+        assert.equal(frozen[7].length,1);
+        assert.equal(frozen[1].length,before[1].length+1);
+        assert.equal(frozen[2].find(c=>String(c._id)===String(buyer._id)).balance,balance);
+        assert.equal(await page.$eval(next,el=>el.innerText),'Check exchange');
+        assert.equal(await page.$eval(back,el=>el.disabled),true);
+        await capture('review-required');
+        await page.reload();
+        await page.waitForSelector('#exchange[open] .primary',{visible:true,timeout:10000});
+        await press(next);
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:8000});
+        assert.equal(await page.$eval(next,el=>el.innerText),'Check exchange');
+        assert.deepEqual(calls.slice(1),[['/sales/modern/exchange-status',calls[0][1]]]);
+        assert.deepEqual(await snapshot(),frozen);
+        console.log('PASS pending wallet and loyalty reservations excluded from cash-only review');
+        return;
+    }
     if(points==='interrupt'){
         await page.waitForFunction(()=>document.querySelector('#exchange .primary').textContent==='Finish points update',{timeout:9000});
         await capture('pending');

@@ -229,7 +229,7 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
       coordinator = await require('../services/exchange-settlement').open(await BaseModel.getDb(), scope, req.body || {}, settleExchange);
       if (coordinator.response)
         return res.status(coordinator.response.status).json(coordinator.response.body);
-      if (['status', 'points', 'links'].includes(settleExchange))
+      if (['status', 'points', 'links', 'return-only'].includes(settleExchange))
         return res.status(409).json({ message: 'Check the original till before continuing.' });
       // The return review checks the original customer before any write.
       if (req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
@@ -1400,6 +1400,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
 
 module.exports = {
   exchangePoints: (req, res, next) => total(req, res, next, '', 'points'),
+  exchangeReturnOnly: (req, res, next) => total(req, res, next, '', 'return-only'),
   exchangeLinks: (req, res, next) => total(req, res, next, '', 'links'),
   exchangeStatus: (req, res, next) => total(req, res, next, '', 'status'),
   settleExchange: (req, res, next) => total(req, res, next, '', true),

@@ -85,6 +85,13 @@
             return true;
         }
         function matchesExchange(payload, data) {
+            if (data && data.return_only === true) {
+                return !!payload.idempotencyKey && data.request_id === payload.idempotencyKey &&
+                    !payload.exchangeSplit && (!payload.exchangeReturn.method || payload.exchangeReturn.method === 'Cash') &&
+                    data._id === payload.exchangeReturn.id && data.original_id === data._id && !!data.return_id &&
+                    !!data.sale_number && data.sale_number === payload.originalNumber &&
+                    Number.isFinite(payload.exchangeCredit) && payload.exchangeCredit > 0 && data.credit === payload.exchangeCredit;
+            }
             var split = payload.exchangeSplit;
             var wallet = payload.exchangeReturn.method === 'Wallet';
             var card = split ? split.refund.Card > 0 || split.payment.Card > 0 : payload.exchangeReturn.method === 'Card';

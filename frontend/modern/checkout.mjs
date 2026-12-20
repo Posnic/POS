@@ -240,7 +240,8 @@ export function checkout(client, session) {
                         const entry=session.journal.save(attachShift(payload));
                         if(entry.state!=='pending')throw Error('Check the previous exchange.');
                         try{
-                            const route=checkOnly==='points'?'sales/modern/exchange-points':
+                            const route=checkOnly==='return-only'?'sales/modern/exchange-return-only':
+                                checkOnly==='points'?'sales/modern/exchange-points':
                                 checkOnly==='links'?'sales/modern/exchange-links':
                                 checkOnly?'sales/modern/exchange-status':'sales/modern/exchange-confirm';
                             const result=await request('post',route,{...entry.payload,...credentials},entry.id);

@@ -49,6 +49,8 @@ async function open(db, scope, input, operation) {
           String(saved.plan.customer) !== input.customer_id) return uncertain();
       return operation === 'points' ? finishPoints(saved) : pending(saved.result.points);
     }
+    if (saved.state === 'cash_review' || saved.state === 'returned')
+      return require('./exchange-return-only')({ db, branch, identity, scope, saved, input, operation, uncertain });
     if (saved.state === 'linking') return checkLinks(saved);
     if (saved.state === 'started') {
       // The sale may be complete even if the last journal update failed.
@@ -133,7 +135,7 @@ async function open(db, scope, input, operation) {
       if (error.code !== 11000) throw error;
       return (await recover()) || uncertain();
     }
-    let refund, inserting = false, reserving = false;
+    let refund, inserting = false, reserving = false, rejectedInsert = false;
     const walletTransfer = payment.Wallet > 0 ? { customer: payload.customer_id, saleId: replacement,
       amount: payment.Wallet, total: review.price } : undefined;
     const exchange = {
@@ -171,10 +173,22 @@ async function open(db, scope, input, operation) {
           'exchange_origin.return_object_id': refund.sale_id });
         // A server validation rejection identifies the exact failed insert.
         // Only then let the sale writer release the unused stock reservation.
-        if (!row && error?.code === 121 && String(error.errInfo?.failingDocumentId) === String(replacement))
+        if (!row && error?.code === 121 && String(error.errInfo?.failingDocumentId) === String(replacement)) {
+          rejectedInsert = true;
           return null;
+        }
         if (!row) throw error;
         return row;
+      },
+      async stockReleased() {
+        // The existing return is final. Only a positively rejected cash
+        // replacement with all its reservations restored can be abandoned.
+        if (!rejectedInsert || !refund || card || split || plan || refund.review_required?.length ||
+            input.exchangeCredit !== refund.return_amount || (input.exchangeReturn.method ?? 'Cash') !== 'Cash') return;
+        await commands.updateOne({ ...identity, state: 'started' }, { $set: {
+          state: 'cash_review', returnId: refund.sale_id, returnNumber: refund.return_id,
+          credit: refund.return_amount, originalNumber: review.number,
+        } });
       },
     };
     const answer = await service.processSale({

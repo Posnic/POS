@@ -58,7 +58,7 @@ exports.start = async function ({
         const app = api('./app');
         const managerPin = String(require('node:crypto').randomInt(100000,1000000));
         const managerCard = randomBytes(8).toString('hex');
-        if (discountCap || refundManager) {
+        if (discountCap || refundManager || process.env.POSNIC_TEST_EXCHANGE_STOP==='insert') {
             const id = new ObjectId();
             await db.collection('users').insertOne({_id:id,license,activate:true,username:'Manager fixture',
                 usertype:'manager',branch_access:[{branch_id:branch}],access:{pos:{discount_apply:true,refund:true}}});
@@ -109,11 +109,12 @@ exports.start = async function ({
         }
         if (['lost','reload','restart'].includes(process.env.POSNIC_TEST_RETURN)) loseReply='refund';
         if(process.env.POSNIC_TEST_EXCHANGE_LOST)loseReply='exchange';
+        if(process.env.POSNIC_TEST_KEEP_LOST)loseReply='retain';
         let skipFirstBalance=process.env.POSNIC_TEST_LINKED_PAYMENT==='lost';
         if(skipFirstBalance)loseReply='balance';
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
-            host.post(loseReply==='exchange'?'/sales/modern/exchange-confirm':loseReply==='retail'?'/sales/modern/retail-confirm':loseReply==='invoice'?'/sales/modern/invoice-draft':loseReply==='draft'?'/sales/modern/quotation-invoice':loseReply==='quotation'?'/sales/modern/quotation':loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
+            host.post(loseReply==='retain'?'/sales/modern/exchange-return-only':loseReply==='exchange'?'/sales/modern/exchange-confirm':loseReply==='retail'?'/sales/modern/retail-confirm':loseReply==='invoice'?'/sales/modern/invoice-draft':loseReply==='draft'?'/sales/modern/quotation-invoice':loseReply==='quotation'?'/sales/modern/quotation':loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
                 const send = res.json.bind(res);
                 res.json = result => {
                     if (loseReply && (loseReply==='retail'?result.saved:['quotation','invoice'].includes(loseReply) ? result.number : result.type === 'success')) {

@@ -68,7 +68,8 @@ export function mountApproval(root, on, authorize, purpose = 'discount', title =
             entry.focus();
         }
     });
-    return (summary, approved)=>{
+    return (summary, approved, heading=title)=>{
+        get('h2').textContent=heading;
         method.value = 'pin';
         reset();
         get('p').textContent = summary;

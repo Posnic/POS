@@ -555,6 +555,59 @@ test(
       assert.equal(await foreign.collection('cashregister').countDocuments({_id:activeKey}),0);
       console.log('PASS cash refund in current and prior shifts, net 25 after replay, closed shift unchanged');
 
+      // A failed replacement leaves the previous shift's cash refund on
+      // this drawer. Only its audit outcome travels to other tills.
+      {
+        const sales = source.collection('sales');
+        const sale = await sales.findOne({ _id: olderSale });
+        const row = sale.items_return[0].returnArray;
+        const replacement = new ApiId(), actor = String(shift.userId);
+        const register = String(activeId), original = String(olderSale), returnId = String(row.returnObjId);
+        const requestId = 'review-cash-exchange';
+        const fingerprint = require('../src/utils/order-request-fingerprint');
+        const request = { exchangeReturn: { id: original }, exchangeRevision: 'review',
+          originalNumber: sale.sales_id, exchangeCredit: 20, sales_total: 30 };
+        await sales.updateOne({ _id: olderSale }, { $set: { updated_date: new Date(),
+          'items_return.0.returnArray.exchange': { replacement_id: String(replacement), currencyDigits: 2,
+            price: 30, direction: 'collect', difference: 10 } } });
+        await source.collection('sale_exchange_commands').insertOne({ ...scopeFields, actor, register,
+          _id: fingerprint({ shop: String(license), branch: String(branch), actor, requestId }),
+          state: 'cash_review', replacement, returnId, original, originalNumber: sale.sales_id,
+          returnNumber: row.returnId, credit: 20,
+          hash: fingerprint({ request, device: shift.deviceId, shift: register }) });
+        const perform = (mode, refundApproval) => require('../src/services/exchange-settlement').open(source,
+          { ...shift, register: { id: register } }, { ...request, idempotencyKey: requestId, refundApproval }, mode);
+        const sync = async () => {
+          await pushCollection(a, sa, cfg('a'), 'sales');
+          await pullCollection(b, sb, cfg('b'), 'sales');
+        };
+        await sync();
+        const key = { _id: new ObjectId(original) };
+        assert.ok((await b.collection('sales').findOne(key)).items_return[0].returnArray.exchange);
+        const approved = require('../src/utils/approval-token.util').signApproval({
+          action: 'refund', cashier_user_id: actor, entity_id: returnId, approved_by_user_id: String(new ApiId()) });
+        assert.equal((await perform('return-only')).response.status, 409);
+        assert.equal((await perform('return-only', approved)).response.body.data.return_only, true);
+        assert.equal((await perform('status')).response.body.data.return_only, true);
+        await sync();
+        await sb.setPullSince('sales', null);
+        await pullCollection(b, sb, cfg('b'), 'sales');
+        await pullCollection(foreign, sf, cfg('foreign'), 'sales');
+        for (const database of [a, cloud, b]) {
+          const retained = (await database.collection('sales').findOne(key)).items_return[0].returnArray;
+          assert.equal(retained.exchange, undefined);
+          assert.equal(retained.exchange_resolution.outcome, 'return_only');
+          assert.equal(retained.exchange_resolution.replacement_id, String(replacement));
+          assert.equal(retained.itemsTotalAmount, 20);
+          assert.equal(await database.collection('sales').countDocuments({ _id: new ObjectId(String(replacement)) }), 0);
+          assert.equal(repository._expectedCashAtClose(await database.collection('cashregister').findOne({ _id: activeKey })), 25);
+          assert.equal(await database.collection('stocklogs').countDocuments({ view_item_id: itemKey }), 3);
+          if (database !== a) assert.equal(await database.collection('sale_exchange_commands').countDocuments(), 0);
+        }
+        assert.equal(await foreign.collection('sales').countDocuments(key), 0);
+        console.log('PASS retained cash refund on previous sale after sync and replay, no second stock or drawer entry');
+      }
+
       // Linked exchange facts arrive independently. No local exchange
       // execution state is needed to find the other receipt on a second till.
       const originalId = new ApiId(), replacementId = new ApiId(), returnObject = new ApiId();

@@ -45,8 +45,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         lookup();
     });
     let saved, state, review, command, splitQuote, busy=false;
-    const approve=mountApproval(root,on,(method,value)=>client.authorize(saved._id,method,value),
+    let approvalTarget;
+    const approvalDialog=mountApproval(root,on,(method,value)=>client.authorize(approvalTarget,method,value),
         'refund',t('lang_modern_approve_return','Approve refund'),t);
+    function approve(label,accepted,target=saved._id,heading){
+        approvalTarget=target;
+        approvalDialog(label,accepted,heading);
+    }
     const exchange=client.exchange && mountExchange(root,{on,t,money,locale,digits,client,approve,pickUnit,measure,
         finished(result){
             attempted=true;

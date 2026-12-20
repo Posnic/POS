@@ -3040,6 +3040,21 @@ before acting. Proposed amounts are not evidence that cash changed hands.
   to repair this one. The sale writer releases replacement stock after a
   confirmed validation rejection for that exact missing document. An
   ambiguous write still needs investigation.
+* Keep return only requires positive proof of a cash replacement rejection,
+  restored reservations, a fully recorded return, an open matching drawer
+  and no replacement. A manager checks the cash actually handed over,
+  returned inventory and absence of replacement goods, then approves that
+  specific return by PIN or card. The full refund is already recorded.
+  Do not hand over cash twice. Cancel if any part is uncertain.
+* The issuer atomically archives the proposed link as exchange_resolution
+  on the original return with the approving user, cashier and timestamp.
+  The existing branch sales lane shares the outcome. Only the issuing
+  journal holds the cash_review and returned states. The request is never
+  re-executed at another till. Classic can recognize an already completed
+  resolution by checking the original request. Keep compatible API and UI
+  versions on the issuing device until reconciliation is complete.
+* Card, wallet and loyalty reservations are excluded from cash-only
+  resolution. Never delete their claims to release a blocked exchange.
 * Finish linking receipts is available only after the issuing API has
   checkpointed both writers and the register and verified the pair. The
   action updates receipt links and the local journal only. Check exchange
@@ -3056,4 +3071,7 @@ POSNIC_TEST_EXCHANGE_UI=1, POSNIC_TEST_EXCHANGE_SETTLE=refund and
 POSNIC_TEST_EXCHANGE_STOP=insert or link. Run
 `node frontend/modern/tests/authenticated.cjs --keyboard` or replace
 `--keyboard` with `--electron --compact`. These tests temporarily set a
-validation rule in the disposable sales collection.
+validation rule in the disposable sales collection. Set
+POSNIC_TEST_KEEP_LOST=1 with insert to lose the manager response. To verify
+the wallet and points exclusion, use the wallet fixture above with both
+payment and points set to rejected and run --wallet-part.

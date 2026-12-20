@@ -166,7 +166,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         },
         exchanged(result){
             for(const target of [status,get('#receipt-status')]){
-                target.textContent=t('lang_exchange_done','Exchange recorded')+' · ';
+                target.textContent=(result.return_only?t('lang_exchange_kept','Return kept. No replacement sale.'):t('lang_exchange_done','Exchange recorded'))+' · ';
                 appendNumber(result.sale_number,target);
                 receipt?.offer(result,target);
                 refund.offer(result,target);

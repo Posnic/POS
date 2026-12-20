@@ -2187,9 +2187,12 @@ const processSale = async (
         // Prove absence before compensating stock or opening another attempt.
         result = exchange ? await exchange.checkInsert(error) : await quoteBooking?.checkInsert(error);
         if (!result) {
+          let released = true;
           for (const reservation of stockReservations.values()) {
-            await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+            const restored = await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+            if (restored?.matchedCount !== 1) released = false;
           }
+          if (released) await exchange?.stockReleased?.();
           await wallet?.insertFailed(error, finalSaleData._id);
           await redemption?.insertFailed(error);
           await couponReservation?.insertFailed(error);
