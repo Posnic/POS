@@ -35,9 +35,12 @@ async function start() {
     const journal = window.PosnicOrderJournal.create(localStorage, () => ({
         server:location.origin + '/', branch:client.local.get('branch_id_set'), user:client.local.get('userid')
     }));
-    if (journal.pending().length) return goClassic();
+    const pending=journal.pending();
+    const pendingExchange=pending.length===1 && pending[0].payload.exchangeReturn &&
+        session.canExchange && pending[0].payload.register_id===session.register?.id ? pending[0].payload : null;
+    if (pending.length && !pendingExchange) return goClassic();
     const api = checkout(client, {
-        journal,
+        journal,pendingExchange,
         ...session, previewRoute:'sales/modern/total',
         image: name => {
             const url = new URL(name, location.href);

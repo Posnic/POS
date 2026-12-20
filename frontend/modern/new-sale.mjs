@@ -153,7 +153,16 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
                 receipt.offer(sale,target);
             }
         },receiptShare,receiptDesign,previewReceiptQr,onBusy:controls});
-    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,refresh:refreshPrices});
+    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,refresh:refreshPrices,
+        exchanged(result){
+            for(const target of [status,get('#receipt-status')]){
+                target.textContent=t('lang_exchange_done','Exchange recorded')+' · ';
+                appendNumber(result.sale_number,target);
+                receipt?.offer(result,target);
+                refund.offer(result,target);
+            }
+        }
+    });
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();

@@ -1,7 +1,8 @@
+import { mountExchange } from './exchange.mjs';
 import { decimalValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
-export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh}) {
+export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,exchanged}) {
     const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
     const dialog=document.createElement('dialog');
     dialog.id='refund';
@@ -46,6 +47,24 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     let saved, state, review, command, splitQuote, busy=false;
     const approve=mountApproval(root,on,(method,value)=>client.authorize(saved._id,method,value),
         'refund',t('lang_modern_approve_return','Approve refund'),t);
+    const exchange=client.exchange && mountExchange(root,{on,t,money,locale,digits,client,approve,
+        finished(result){
+            attempted=true;
+            refresh();
+            exchanged?.(result);
+            if(dialog.open)dialog.close();
+        }
+    });
+    if(exchange && client.pendingExchange)queueMicrotask(()=>{
+        if(dialog.isConnected)exchange.recover(client.pendingExchange);
+    });
+    const swap=exchange && add(get('footer'),'button',t('lang_exchange_items','Exchange items'));
+    if(swap){
+        swap.id='start-exchange';
+        swap.type='submit';
+        swap.hidden=true;
+        swap.setAttribute('aria-haspopup','dialog');
+    }
     function add(parent,tag,text) {
         const node=document.createElement(tag);
         node.textContent=text;
@@ -55,12 +74,14 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     function lock(value) {
         busy=value;
         back.disabled=value;
+        if(swap)swap.disabled=value;
         submit.disabled=value || !!get('#terminal-refund:not(:checked)');
         for(const input of area.querySelectorAll('input,button')) input.disabled=value;
         dialog.setAttribute('aria-busy',String(value));
     }
     function show(step,message,action) {
         state=step;
+        if(swap)swap.hidden=step!=='select'||!review?.canExchange;
         area.replaceChildren();
         alert.textContent='';
         note.textContent=message;
@@ -123,6 +144,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         }
     }
     function step(input,delta){
+        alert.textContent='';
         const value=decimalValue(input.value,locale,3)||0;
         input.value=number(Math.max(0,Math.min(Number(input.max),value+delta)));
         input.focus();
@@ -132,6 +154,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         if(!busy && event.target.matches('.refund-line button'))
             step(event.target.parentElement.querySelector('input'),event.target.textContent==='+'?1:-1);
     });
+    on(area,'input',()=>{if(state==='select')alert.textContent='';});
     on(area,'keydown',event=>{
         if(state==='select' && event.target.matches('input') && ['ArrowUp','ArrowDown'].includes(event.key)){
             event.preventDefault();
@@ -219,11 +242,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             rest.textContent=amount>=min&&amount<=max?money(result.amount-amount):'—';
         };
     }
-    async function confirm(lines,cash) {
+    async function confirm(lines,cash,swapping=false) {
         lock(true);
         try {
             const input={id:saved._id,revision:review.revision,lines,cash};
             const result=await client.review(input);
+            if(swapping){
+                if(!result.canExchange||!result.confirm) {await load();return;}
+                exchange.open(input,result);
+                return;
+            }
             if(result.limits){allocate(result,lines);return;}
             if(!result.confirm) { await load(); return; }
             command={...input,confirm:result.confirm};
@@ -299,7 +327,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 get('input')?.focus();
                 return;
             }
-            confirm(lines);
+            confirm(lines,undefined,!!swap && !swap.hidden && event.submitter===swap);
         } else if(state==='allocate'){
             const input=get('#refund-cash');
             const cash=decimalValue(input.value,locale,digits);
@@ -355,7 +383,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         refreshReceipt=afterAttempt;
         load();
     }
-    return {dialog,find,open,get pending(){return busy;},offer(sale,...targets){
+    return {dialog,find,open,get pending(){return busy||!!exchange?.pending;},offer(sale,...targets){
         for(const target of targets){
             const button=add(target,'button',title);
             button.type='button';

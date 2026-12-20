@@ -1121,3 +1121,29 @@
 .modern-sale #bill-correction :is(dt,dd):last-of-type { font-size:1.18em; font-weight:700; }
 .modern-sale #bill-correction footer { display:flex; gap:10px; flex-wrap:wrap; }
 .modern-sale #bill-correction footer button { flex:auto; }
+
+.modern-sale #refund #start-exchange { flex: 1 1 100%; }
+.modern-sale #exchange { width: min(520px,95vw); overflow-wrap: anywhere; }
+.modern-sale #exchange :is(h2,h3,p) { margin: 0; }
+.modern-sale #exchange h2 { font-size: 1.25rem; }
+.modern-sale #exchange h3 { margin-block: 16px 6px; font-size: 1rem; }
+.modern-sale #exchange .origin { margin-block: 6px 18px; }
+.modern-sale #exchange label { display: grid; gap: 5px; }
+.modern-sale #exchange input { min-width: 0; width: 100%; }
+.modern-sale #exchange .matches { max-height: 25dvh; overflow: auto; }
+.modern-sale #exchange .matches button { width: 100%; margin-block-start: 4px; text-align: start; }
+.modern-sale #exchange :is(.matches button,.replacements>div,.summary>div,.reduction) {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+}
+.modern-sale #exchange .replacements>div { padding-block: 6px; border-block-start: var(--edge); }
+.modern-sale #exchange .replacements span { display: flex; align-items: center; gap: 10px; }
+.modern-sale #exchange .replacements button { padding: 0; width: 46px; }
+.modern-sale #exchange .reduction { margin-block-start: 12px; }
+.modern-sale #exchange .reduction input { width: 8em; text-align: end; }
+.modern-sale #exchange .summary>div { padding-block: 5px; }
+.modern-sale #exchange .subtotal { font-weight: 650; }
+.modern-sale #exchange .difference { margin-block-start: 12px; border-block-start: var(--edge); font-size: 1.2em; font-weight: 700; }
+.modern-sale #exchange [role=alert]:not(:empty) { margin-block-start: 12px; font-weight: 600; }
+.modern-sale #exchange footer { margin-block-start: 18px; }
+.modern-sale #exchange footer .primary { flex: 1 1 11em; }
+.modern-sale #exchange-discount-approval form { display: grid; gap: 16px; }

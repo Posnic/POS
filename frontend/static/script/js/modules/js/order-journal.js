@@ -16,6 +16,8 @@
             // Approval credentials must be obtained again when retrying later.
             delete result.approval_token;
             delete result.approval_tokens;
+            delete result.refundApproval;
+            delete result.discountApproval;
             return result;
         }
         function canonical(value) {

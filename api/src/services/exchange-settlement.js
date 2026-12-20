@@ -36,7 +36,12 @@ async function open(db, scope, input) {
     const saved = await commands.findOne(identity);
     if (!saved) return null;
     if (saved.hash !== hash) return uncertain();
-    if (saved.state === 'refused') return refuse('Review the exchange again.');
+    if (saved.state === 'refused') {
+      const rejected = refuse('Review the exchange again.');
+      rejected.body.type = 'error';
+      rejected.body.data.request_id = idempotencyKey;
+      return rejected;
+    }
     if (saved.state === 'started') {
       // The sale may be complete even if the last journal update failed.
       // Confirm both links and the post-register marker. No effect replay.
@@ -153,7 +158,14 @@ async function open(db, scope, input) {
       { $set: { state: 'done', result: data, finished_at: new Date() } });
     return { status: 200, body: { type: 'success', data } };
   }
-  return { settle };
+  return { async settle(options) {
+    const outcome = await settle(options);
+    if (outcome.body?.data?.submission_outcome === 'not_saved') {
+      outcome.body.type = 'error';
+      outcome.body.data.request_id = idempotencyKey;
+    }
+    return outcome;
+  } };
 }
 
 module.exports = { open };

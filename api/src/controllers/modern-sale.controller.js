@@ -141,6 +141,8 @@ async function open(req, res, next) {
       canPreviewReceipt: canPreviewReceipt(req.user),
       ...(canDesign(req.user) ? { canDesignReceipt: true } : {}),
       canReviewReturn: sales.checkPermission('sales', 'read', req.user),
+      canExchange: !!scope.register && !scope.registerUnavailable && req.user?.access?.sales?.write === true &&
+        sales.checkPermission('sales', 'read', req.user),
       canOpenDrawer: require('../utils/pos-permission.util').canPos(req.user, 'no_sale_open_drawer'),
       canCollect: sales.checkPermission('sales', 'read', req.user) && money.currencyDigits === 2,
       canResume: sales.checkPermission('sales', 'read', req.user),
@@ -219,11 +221,22 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
       coordinator = await require('../services/exchange-settlement').open(await BaseModel.getDb(), scope, req.body || {});
       if (coordinator.response)
         return res.status(coordinator.response.status).json(coordinator.response.body);
+      if (settleExchange === 'status')
+        return res.status(409).json({ message: 'Check the original till before continuing.' });
       // Only an ordinary walk-in cash basket is supported by this writer.
       if (req.body.customer_id !== '' || req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
           req.body.charges !== undefined || req.body.coupon_code !== undefined || req.body.tip_amount !== undefined)
         return res.status(422).json({ message: 'Use a walk-in cash replacement without additional charges.' });
     }
+    // Only explicit pre-write refusals may release this till's pending
+    // exchange. A status lookup never enters the pricing or write path.
+    const rejectPreview = (status, body) => {
+      if (coordinator) return res.status(status).json({
+        ...body, type: 'error', data: { ...body.data, submission_outcome: 'not_saved',
+          request_id: req.body.idempotencyKey },
+      });
+      return res.status(status).json(body);
+    };
     const quotations = canQuote(scope, req.user);
     const invoices = canRecordInvoice(scope, req.user);
     let conversion;
@@ -326,7 +339,7 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
     const visible = conversion || exchange ? await require('../services/demo-data').filterFor('items', scope) : {};
     const products = await saleProducts(db, license, branch, ids, visible);
     if (products.length !== ids.length)
-      return res.status(422).json({ message: 'An item is unavailable for this sale.' });
+      return rejectPreview(422, { message: 'An item is unavailable for this sale.' });
     const requested = inputDraft.redeem_points;
     const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
     const documentFields = (quotations || invoices) && canRead
@@ -345,7 +358,7 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
     const choices = new Set();
     const linesToPrice = [];
     const quantities = [];
-    const invalidUnits = (data) => res.status(422).json({
+    const invalidUnits = (data) => rejectPreview(422, {
       message: 'Check the selling units and quantities. Refresh the product and try again.',
       ...(data ? { data } : {}),
     });
@@ -433,7 +446,7 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
       }
     );
     if (!result.status)
-      return res.status(422).json({
+      return rejectPreview(422, {
         message: result.message,
         ...(coupon && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });
@@ -469,7 +482,7 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
         items: linesToPrice, prices: lines, header, customer_id, charges: result.data.charges,
         extra_discount, extra_discount_type, discountPolicy,
       });
-      if (reviewed.status !== 200) return res.status(reviewed.status).json(reviewed.body);
+      if (reviewed.status !== 200) return rejectPreview(reviewed.status, reviewed.body);
       if (settleExchange) {
         const outcome = await coordinator.settle({
           reviewed, pricing: result.data,
@@ -1356,6 +1369,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
 }
 
 module.exports = {
+  exchangeStatus: (req, res, next) => total(req, res, next, '', 'status'),
   settleExchange: (req, res, next) => total(req, res, next, '', true),
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),

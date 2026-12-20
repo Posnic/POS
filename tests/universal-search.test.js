@@ -117,7 +117,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   w.PosnicPro.userACL.sales.read=true;
   w.PosnicPro.posCan = action => action === 'reprint_receipt';
-  for (const phrase of ['take payment from receipt','collect receipt balance','return from receipt','refund from receipt','correct quantities','correct paid bill','change receipt quantity','return items','refund sale','cash refund','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale', 'browse receipts', 'find receipt by customer', 'find receipt', 'reprint receipt', 'payment receipt','view sales','show sale','list the sales','sales view','open sales history']) {
+  for (const phrase of ['take payment from receipt','collect receipt balance','return from receipt','refund from receipt','correct quantities','correct paid bill','change receipt quantity','exchange items','swap an item','return items','refund sale','cash refund','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale', 'browse receipts', 'find receipt by customer', 'find receipt', 'reprint receipt', 'payment receipt','view sales','show sale','list the sales','sales view','open sales history']) {
     const rows = matches(phrase);
     assert.equal(rows.length,1,phrase);
     assert.match(rows[0].textContent,/Sales History/i);
@@ -190,7 +190,7 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.palette.close();
   assert.equal(matches('new sales').length, 0);
   w.PosnicPro.palette.close();
-  for (const phrase of ['take payment from receipt','collect receipt balance','return from receipt','refund from receipt','correct quantities','correct paid bill','change receipt quantity','refund sale','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund']) {
+  for (const phrase of ['take payment from receipt','collect receipt balance','return from receipt','refund from receipt','correct quantities','correct paid bill','change receipt quantity','exchange items','swap an item','refund sale','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund']) {
     assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')),phrase);
   }
   // Viewing existing receipts does not grant permission to change a sale.

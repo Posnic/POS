@@ -34,8 +34,9 @@
         if (busy.has(key) || PosnicPro.sales.submissionInProgress) return;
         try {
             if (!current(entry)) throw new Error(t('lang_submission_original_account','Sign in to the original account and branch to retry this order.'));
-            var params = {url:entry.payload.settle_balance ? 'sales/modern/balance-settle' : entry.payload.settle_hold ? 'sales/modern/hold-settle' : entry.payload.hold_request === true ? 'sales/hold' : 'sales', data:JSON.stringify(entry.payload)};
-            PosnicPro.sales.guardDiscountApproval(params, function () {
+            var params = {url:entry.payload.exchangeReturn ? 'sales/modern/exchange-status' : entry.payload.settle_balance ? 'sales/modern/balance-settle' : entry.payload.settle_hold ? 'sales/modern/hold-settle' : entry.payload.hold_request === true ? 'sales/hold' : 'sales', data:JSON.stringify(entry.payload)};
+            var review = entry.payload.exchangeReturn ? function (_, check) { check(); } : PosnicPro.sales.guardDiscountApproval.bind(PosnicPro.sales);
+            review(params, function () {
                 try {
                     // The account may have changed while approval was open.
                     if (!current(entry) || busy.has(key)) return;
@@ -44,6 +45,10 @@
                     PosnicPro.post(params, function (response) {
                         try {
                             if (response.type !== 'success') throw new Error(response.message || t('lang_submission_save_failed','Could not save the order.'));
+                            if (entry.payload.exchangeReturn && (!response.data || !response.data.return_id ||
+                                response.data.original_id !== entry.payload.exchangeReturn.id ||
+                                response.data.price !== entry.payload.sales_total))
+                                throw new Error(t('lang_exchange_check','Check exchange'));
                             PosnicPro.sales.submissionJournal().confirm(entry, response);
                             PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
                         } catch (error) { PosnicPro.alert('error', error.message); }
@@ -72,14 +77,14 @@
             if (!saved.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
-                section.appendChild(node('h5',entry.payload.settle_balance ? t('lang_payment','Payment')+' #'+entry.payload.sale_number : entry.payload.settle_hold ? t('lang_payment','Payment') : entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
+                section.appendChild(node('h5',entry.payload.exchangeReturn ? t('lang_exchange_items','Exchange items')+' #'+entry.payload.originalNumber : entry.payload.settle_balance ? t('lang_payment','Payment')+' #'+entry.payload.sale_number : entry.payload.settle_hold ? t('lang_payment','Payment') : entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
                 section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
                 var list=node('ul');
                 (entry.payload.items||[]).forEach(function(item){
                     list.appendChild(node('li',String(item.item_quantity||item.quantity||1)+' × '+String(item.item_name||item.name||item.item_id||'')+(item.item_description||item.item_note ? ' · '+String(item.item_description||item.item_note) : '')));
                 });section.appendChild(list);
                 section.appendChild(node('p',t('lang_total','Total')+': '+String(entry.payload.sales_total)));
-                var send=node('button',t('lang_retry','Retry'),'btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
+                var send=node('button',entry.payload.exchangeReturn ? t('lang_exchange_check','Check exchange') : t('lang_retry','Retry'),'btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
                 send.addEventListener('click',function(){retry(entry);});section.appendChild(send);dialog.appendChild(section);
             });
         } catch(error) { dialog.appendChild(node('p',error.message,'text-danger')); }

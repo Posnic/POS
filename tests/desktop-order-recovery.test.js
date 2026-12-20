@@ -15,6 +15,23 @@ function app(header=false){
  w.$=fn=>fn();w.eval(source);
  return {dom,w,scope,journal,entry,calls,alerts,recovery:w.PosnicPro.orderRecovery};
 }
+test('exchange recovery reads status only and drops both approval credentials',()=>{
+ const a=app();
+ const command=a.journal.save({idempotencyKey:'exchange-id',exchangeReturn:{id:'bill'},sales_total:60,
+   originalNumber:'B1',refundApproval:'one-use',discountApproval:'single-use'});
+ assert.equal(command.payload.refundApproval,undefined);
+ assert.equal(command.payload.discountApproval,undefined);
+ a.w.PosnicPro.sales.guardDiscountApproval=()=>assert.fail('No approval for checking status');
+ a.recovery.retry(command);
+ assert.equal(a.calls[0][0].url,'sales/modern/exchange-status');
+ a.calls[0][1]({type:'success',data:{_id:'wrong',original_id:'other',price:60,return_id:'r'}});
+ assert.equal(a.journal.pending().length,2);
+ a.recovery.retry(command);
+ a.calls[1][1]({type:'success',data:{_id:'new',original_id:'bill',price:60,return_id:'r'}});
+ assert.equal(a.journal.pending().length,1);
+ a.dom.window.close();
+});
+
 test('review renders stored values as text and retries the exact payload only once',()=>{
  const a=app();a.recovery.show();
  assert.equal(a.w.document.querySelectorAll('img').length,0);

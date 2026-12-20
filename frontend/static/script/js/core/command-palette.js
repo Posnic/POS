@@ -422,6 +422,7 @@
     if (history && aclCan('sales','read') && aclCan('sales','write')) {
       history.phrases = [...(history.phrases || []),
         PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund',
+        PosnicPro.i18n.t('lang_exchange_items','Exchange items'), 'exchange a product', 'swap an item',
         'return by receipt number', 'find receipt for refund', 'record card refund', 'wallet refund'];
     }
     if (history && aclCan('sales','read') && PosnicPro.posCan?.('reprint_receipt')) {

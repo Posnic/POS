@@ -223,6 +223,44 @@ export function checkout(client, session) {
         } : {}),
         ...(session.canReviewReturn ? {
             refundClient: {
+                ...(session.canExchange && register ? {
+                    pendingExchange:session.pendingExchange,
+                    replacements: query => items(query,'normal'),
+                    async approveDiscount(method,value){
+                        const card=method==='card';
+                        const reply=await request('post',card?'authorizations/verify-card':'authorizations/verify-pin',{
+                            action:'discount_apply',sale_id:null,[card?'card_uid':'pin']:value
+                        });
+                        verifyScope();
+                        if(!reply.data?.approval_token)throw Error('Approval unavailable.');
+                        return reply.data.approval_token;
+                    },
+                    async exchange(payload,credentials,checkOnly=false){
+                        verifyScope();
+                        const entry=session.journal.save(attachShift(payload));
+                        if(entry.state!=='pending')throw Error('Check the previous exchange.');
+                        try{
+                            const route=checkOnly?'sales/modern/exchange-status':'sales/modern/exchange-confirm';
+                            const result=await request('post',route,{...entry.payload,...credentials},entry.id);
+                            verifyScope();
+                            const data=result?.data;
+                            if(!data?._id || !data.sale_number || !data.return_id ||
+                                data.original_id!==payload.exchangeReturn.id || data.price!==payload.sales_total ||
+                                data.direction!==payload.direction || data.difference!==payload.difference)
+                                throw Error('Check the exchange receipts.');
+                            session.journal.confirm(entry,result);
+                            return data;
+                        }catch(error){
+                            const refused=error.response?.data?.submission_outcome==='not_saved';
+                            let released=false;
+                            if(refused){
+                                try{released=session.journal.reject(entry,error.response);}catch{}
+                            }
+                            error.uncertain=!released;
+                            throw error;
+                        }
+                    }
+                } : {}),
                 async previewExchange({id,revision,lines},draft){
                     const response=await request('post',session.previewRoute,
                         attachShift({...draft,exchangeReturn:{id,revision,lines}}));

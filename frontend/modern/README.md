@@ -1659,9 +1659,21 @@ server is an error. Discard the response on a branch or shift change.
 The internal modern/exchange-confirm API accepts a reviewed walk-in cash
 basket and the original selection on an open register. It requires sales
 read and write access, discount approval when applicable and the same
-refund permission or manager approval as a return. No cashier entry is
-enabled yet. Card, split, credit, wallet, customer, charge and coupon
-handling require separate settlement decisions.
+refund permission or manager approval as a return. From a paid cash
+receipt, choose Return items, set the quantity and choose Exchange items.
+Alternatively open Returns and enter the receipt number. The exchange
+basket is separate from New Sale. Search by name or code, add replacements,
+check quantities and any amount discount, then review the cash difference.
+Cancel before confirmation to keep the original sale unchanged. The
+classic Sales History search index includes exchange items and swap an item.
+
+Replacement items with multiple units or a scale require separate selection
+support. Card, split, credit, wallet, customer, charge and coupon handling
+require separate settlement decisions. An interrupted confirmation is
+checked through modern/exchange-status. The original register can reopen
+the pending review after a reload. Classic pending submissions also check
+status without reissuing a command. Neither path stores approval tokens.
+Verify any cash already handed over before acting on a recovered receipt.
 
 The normal sale writer checks live prices and reserves replacement stock.
 Before inserting the sale it uses the refund writer to restore only the
