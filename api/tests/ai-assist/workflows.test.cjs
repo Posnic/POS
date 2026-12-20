@@ -6329,7 +6329,18 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   };
   await ticketsInHistory(false);
   await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
-  try { await ticketsInHistory(true); }
+  const repeatTicket='restaurant/tickets/'+proposed.kitchen_review+'/confirm';
+  try {
+    await ticketsInHistory(true);
+    const blocked=await post(repeatTicket,{},{status:403,envelope:true});
+    assert.doesNotMatch(JSON.stringify(blocked),/sale_id|sales_id|table_number/);
+    const sessions=db.collection('user_sessions');
+    const {insertedId}=await sessions.insertOne({...scope,user_id:owner,is_active:true,login_time:new Date()});
+    await post(repeatTicket,{},{status:403});
+    await sessions.updateOne({_id:insertedId},{$set:{login_time:new Date(Date.now()-60000)}});
+    assert.equal((await post(repeatTicket,{})).sale_id,typed.sale_id);
+    assert.equal(await db.collection('sales').countDocuments(scope),3);
+  }
   finally { await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':false}}); }
   await ticketsInHistory(false);
   assert.equal((await db.collection('sales').findOne({_id:new ObjectId(typed.sale_id)})).payment_status,'Unpaid');
@@ -26670,7 +26681,15 @@ for (const fault of ['before','after','outage']) test('checkout stock posting ha
     const repair=(expected=200,bearer=token,body={revision:0})=>call(assistant+route+'/repair-stock',{
       method:'POST',body,bearer,status:expected,envelope:true
     });
-    proof.denied={
+    const grant=fields=>db.collection('users').updateOne({_id:owner},{$set:fields});
+    await grant({'access.sales.read':false});
+    const noRead=await repair(403);
+    await grant({'access.sales.read':true,'access.sales.session_filter':true});
+    const noShift=await repair(403);
+    assert.deepEqual(await snapshot(),proof.after);
+    assert.equal((await audit()).length,0);
+    await grant({'access.sales.session_filter':false});
+    proof.denied={noRead:noRead.message,noShift:noShift.message,
       otherOperator:(await repair(403,staffToken)).message,
       wrongRevision:(await repair(403,token,{revision:7})).message,
       changedAmount:(await repair(400,token,{revision:0,quantity:200})).message,
@@ -57399,7 +57418,23 @@ test('checkout history enforces current receipt read access even when sale creat
   assert.equal(before.change_due,10);
   const grant=fields=>db.collection('users').updateOne({_id:owner},{$set:fields});
   await grant({'access.sales.read':false,'access.sales.write':true});
+  const endpoint='cash-sales/'+draft.cash_review+'/';
+  const snapshot=async()=>({
+    receipts:await db.collection('sales').find(scope).toArray(),
+    movements:await db.collection('stocklogs').find({}).toArray(),
+    payments:await db.collection('transaction').find({}).toArray(),
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+  });
+  const posted=await snapshot();
+  const deniedRecovery=async()=>{
+    for(const action of ['status','confirm','repair-stock']){
+      const response=await post(endpoint+action,{revision:0},{status:403,envelope:true});
+      assert.doesNotMatch(JSON.stringify(response),/receipt_summary|cash_received|change_due|sale_number|sales_id|review_number/);
+      assert.ok(!JSON.stringify(response).includes(paid.sales_id));
+    }
+  };
   const checkHidden=async()=>{
+    await deniedRecovery();
     const list=await call(assistant+'history');
     const page=await call(assistant+'history?page=1');
     const last=rows=>rows.find(row=>row._id===draft.conversation_id).messages.at(-1).payload;
@@ -57416,6 +57451,18 @@ test('checkout history enforces current receipt read access even when sale creat
   await checkHidden();
   await sessions.updateOne({_id:insertedId},{$set:{login_time:new Date(Date.now()-60000)}});
   assert.deepEqual(await history(),before);
+  const recovery=await post(endpoint+'status',{revision:0});
+  assert.equal(recovery.receipt.sales_id,paid.sales_id);
+  assert.equal(recovery.receipt.change_due,10);
+  const sale={_id:new ObjectId(paid.sales_id)};
+  const date=posted.receipts[0].date;
+  for(const invalid of [null,new Date(Date.now()-3600000),new Date(Date.now()+3600000)]){
+    await db.collection('sales').updateOne(sale,{$set:{date:invalid}});
+    await deniedRecovery();
+  }
+  await db.collection('sales').updateOne(sale,{$set:{date}});
+  assert.equal((await post(endpoint+'confirm',{revision:0})).sales_id,paid.sales_id);
+  assert.deepEqual(await snapshot(),posted);
   await grant({'access.sales.session_filter':false});
   assert.deepEqual(await history(),before);
   assert.equal(await db.collection('sales').countDocuments(scope),1);

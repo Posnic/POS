@@ -102,4 +102,16 @@ async function receiptSessionDates(req, db) {
     now = new Date();
   return from && Number.isFinite(+from) && from <= now ? { $gte: from, $lte: now } : null;
 }
-module.exports = { recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
+
+// Replays identify the original transaction first. Never mask it as missing
+// because a shift changed, which could turn a retry into another submission.
+async function recoveryWindow(req, db, timestamps) {
+  if (req.user.access?.sales?.session_filter !== true) return { allowed: true };
+  const dates = await receiptSessionDates(req, db);
+  const allowed = Boolean(dates) && timestamps.length > 0 && timestamps.every(
+    value => value instanceof Date && value >= dates.$gte && value <= dates.$lte
+  );
+  return { allowed, dates };
+}
+
+module.exports = { recoveryWindow, recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };

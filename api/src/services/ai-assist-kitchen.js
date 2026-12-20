@@ -203,9 +203,12 @@ async function confirm(req, res) {
     .collection('sales')
     .findOne(
       { ...catalog.outlet(req), idempotency_key: key },
-      { projection: { sales_id: 1, table_number: 1 } }
+      { projection: { sales_id: 1, table_number: 1, date: 1 } }
     );
-  if (saved)
+  if (saved) {
+    const window = await require('./ai-assist-recorded-sales').recoveryWindow(req, db, [saved.date]);
+    if (!window.allowed)
+      catalog.fail('Ticket access changed. Ask a manager to check the order before sending it again.', 403);
     return res.json({
       type: 'success',
       data: {
@@ -214,6 +217,7 @@ async function confirm(req, res) {
         table_number: saved.table_number,
       },
     });
+  }
   const order = await snapshot(req, review.order.destination, review.linesText);
   if (!isDeepStrictEqual(order, review.order))
     catalog.fail('The table or menu changed. Review the order again.');

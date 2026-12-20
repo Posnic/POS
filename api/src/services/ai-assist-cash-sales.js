@@ -1110,11 +1110,19 @@ async function lookupCheckout(req,hold) {
       branch_id: req.tenantContext.branchId,
       billing_transaction_id: transaction,
     },
-    { projection: record.projection }
+    { projection: { ...record.projection, date: 1 } }
   );
+  let dates;
+  if (review.started || existing) {
+    const times = existing ? [review.started, existing.date] : [review.started];
+    const window = await require('./ai-assist-recorded-sales').recoveryWindow(req, db, times);
+    if (!allowed(req.user, 'sales', 'read') || !window.allowed)
+      fail('Receipt access changed. Ask a manager to verify the sale before taking payment again.', 403);
+    dates = window.dates;
+  }
   if (existing?.assist_posting_pending) {
     if (!review.started) fail('Check Sales History before retrying checkout.',409);
-    return { receipt:null, reviews, key, review, transaction, pending:true };
+    return { receipt:null, reviews, key, review, transaction, dates, pending:true };
   }
   if (existing && (!review.started ||
       !record.matches(existing, review.bill, platform.scope(req).user_id, hold) ||
@@ -1130,7 +1138,7 @@ async function lookupCheckout(req,hold) {
       license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId, _id: existing._id,
     });
   }
-  return {receipt,reviews,key,review,transaction};
+  return {receipt,reviews,key,review,transaction,dates};
 }
 // Only replay server-captured movement records. This endpoint cannot submit
 // a sale, charge a customer, or apply a second stock deduction.
@@ -1139,7 +1147,7 @@ async function repairStock(req,res) {
       (req.body.hold !== undefined && typeof req.body.hold !== 'boolean') ||
       Object.keys(req.body).some(k=>!['revision','hold'].includes(k))) fail('Invalid stock review.');
   const hold = req.body.hold === true;
-  const {receipt,review,reviews,key,transaction} = await lookupCheckout(req,hold);
+  const {receipt,review,reviews,key,transaction,dates} = await lookupCheckout(req,hold);
   if (receipt) return res.json({type:'success',data:receipt});
   const plan = review.repair;
   if (!review.verifyStock || !review.started || !plan?.movements?.length)
@@ -1148,7 +1156,7 @@ async function repairStock(req,res) {
   const scope = {license:req.tenantContext.licenseId,branch_id:req.tenantContext.branchId,
     billing_transaction_id:transaction};
   const record = require('./ai-assist-checkout-record');
-  const sale = await db.collection('sales').findOne({...scope,_id:plan.saleId,
+  const sale = await db.collection('sales').findOne({...scope,_id:plan.saleId,...(dates ? { date:dates } : {}),
     sales_id:review.reviewNumber,is_deleted:{$nin:[true,1,'1']}},
     {projection:{...record.projection,assist_stock_repaired_at:1}});
   const actor = platform.scope(req).user_id;
