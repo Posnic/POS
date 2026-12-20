@@ -538,7 +538,13 @@ const processSale = async (
       data.outlet_revision
     );
     let customerPlan;
-    if (data.create_customer_on_save === true) {
+    // Classic also sends its inline-create flag for an unchanged walk-in
+    // label. Editing the quantity must not create or attach a namesake.
+    const retainedBuyer = paidRetailEdit && !existingSale.customer_id && !data.customer_id &&
+      data.customer_new_only !== true &&
+      ['customer_name', 'customer_phone', 'customer_email', 'customer_address'].every(field =>
+        String(data[field] || '').trim() === String(existingSale[field] || '').trim());
+    if (data.create_customer_on_save === true && !retainedBuyer) {
       try {
         customerPlan = await require('./sale-customer').plan(
           await BaseModel.getDb(),
@@ -1083,6 +1089,17 @@ const processSale = async (
     // Date
     const dateInput = data.date || new Date();
     let mongo_date = new Date(dateInput);
+    // Classic's minute picker cannot round-trip the original seconds.
+    if (paidRetailEdit && data.date && existingSale.date && mongo_date.getTime() % 60000 === 0) {
+      const original = new Date(existingSale.date);
+      if (Math.floor(original.getTime() / 60000) === mongo_date.getTime() / 60000) mongo_date = original;
+    }
+
+    // A correction needs a fresh sync checkpoint even when the business
+    // date is unchanged or the till clock has fallen behind the last edit.
+    const revisionDate = paidRetailEdit
+      ? new Date(Math.max(Date.now(), (new Date(existingSale.updated_date).getTime() || 0) + 1))
+      : mongo_date;
 
     // Cancelled Items (Remaining in oldItemsData)
     if (id !== '' && Object.keys(oldItemsData).length > 0) {
@@ -1107,7 +1124,7 @@ const processSale = async (
 
     if (changes_items.length > 0) {
       existing_changes.push({
-        timestamp: mongo_date, // Node Date object
+        timestamp: revisionDate,
         items: changes_items,
       });
     }
@@ -1219,8 +1236,10 @@ const processSale = async (
       }
     }
     const reviewingZero = !preview && id === '' && data.zero_due_review !== undefined;
+    const reviewDiscount = paidRetailEdit && (retailCash || changes_items.length) &&
+      (sale_discount_amount > 0 || Number(data.extra_discount) > 0);
     const decisionPricing =
-      preview || heldCash?.pricing || retailCash || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || heldCash?.pricing || retailCash || reviewDiscount || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1245,11 +1264,21 @@ const processSale = async (
         decisionPricing.items.some((line, i) => {
           const original = retailCash.snapshot.items[i];
           return line.itemId !== String(original.item_id) || line.unitPrice !== original.item_price ||
-            line.quantity !== data.items[i].item_quantity || line.discountAmount ||
+            line.quantity !== data.items[i].item_quantity ||
+            line.discountAmount !== (original.sale_inline_discount_value || 0) ||
+            line.discountPercent !== (original.sale_inline_discount_pervalue || 0) ||
             line.taxRate !== original.tax || line.taxType !== original.tax_type;
         }) || (!preview && (decisionPricing.header.salesTotalForDoc !== retailCash.total ||
           require('../utils/order-request-fingerprint')(decisionPricing) !== retailCash.pricing))))
       return { status: false, message: 'Review the bill again.', data: { code: 'retail_price_changed' } };
+    if (reviewDiscount && (retailCash || context.reviewRetailDiscount)) {
+      const approved = context.reviewRetailDiscount?.({
+        ...decisionPricing, orderDiscountType: data.extra_discount_type || 'price',
+      });
+      if (!preview && !approved)
+        return { status: false, message: ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL,
+          data: { code: 'retail_discount_approval' } };
+    }
     if (heldCash?.pricing &&
         require('../utils/order-request-fingerprint')(decisionPricing) !== heldCash.pricing)
       return { status: false, message: 'Held sale pricing changed.' };
@@ -1717,7 +1746,7 @@ const processSale = async (
       return_tax: 0.0,
       discount: sale_discount_amount,
       return_discount: 0.0,
-      updated_date: mongo_date,
+      updated_date: paidRetailEdit ? revisionDate : mongo_date,
       // PHP stores username/email in updated_by; mirror that while
       // keeping the ObjectId in updated_by_id.
       updated_by: userName,
@@ -2256,6 +2285,7 @@ const processSale = async (
           line.name = line.item_name;
         }
       }
+      if (paidRetailEdit && doc.$locals) doc.$locals.retailRevision = revisionDate;
       const repricedFields = ['items', 'changes', 'total', 'sales_total', 'sales_round_off', 'round_off',
         'subtotal', 'sales_sub_total', 'items_total', 'items_subtotal', 'total_companyprice',
         'tax', 'gst', 'discount', 'sale_extra_discount', 'extra_discount', 'number_of_items'];

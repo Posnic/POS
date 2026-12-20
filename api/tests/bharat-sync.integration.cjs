@@ -896,58 +896,76 @@ test(
 
       // The retail editor persists snapshots. Remote tills must never execute
       // the audit delta or append a second collection while applying them.
-      const editedId = new ObjectId(), productId = new ObjectId(), shiftId = new ObjectId();
-      const lanes = ['sales', 'items', 'cashregister'];
-      async function retailSnapshot(quantity, revision) {
-        const updated_date = new Date(Date.now() + revision * 10000);
-        const common = { license, branch_id: branch, updated_date };
-        const total = quantity * 40;
-        await a.collection('sales').replaceOne({ _id: editedId }, {
-          ...common, _id: editedId, sale_process: revision === 1 ? 'Add' : 'Edit',
-          sales_id: 'RETAIL-EDIT', sales_total: total, payment_status: 'Paid', payment_mode: 'Cash',
-          partial_balance: total, payment_pending: 0, cashregister_id: String(shiftId),
-          items: [{ item_id: String(productId), item_quantity: quantity, track_inventory: true }],
-          changes: revision === 1 ? [] : [{ timestamp: updated_date, items: [
-            { item_id: String(productId), process: 'cancel', item_quantity: 2, stock_quantity: 2 },
-          ] }],
-        }, { upsert: true });
-        await a.collection('items').replaceOne({ _id: productId }, {
-          ...common, _id: productId, available_quantity: 10 - quantity, track_inventory: true,
-        }, { upsert: true });
-        await a.collection('cashregister').replaceOne({ _id: shiftId }, {
-          ...common, _id: shiftId, register_status: 'Opened', opening_float: 25,
-          register_sales: [{ sales_id: editedId, register_amount: total, register_paymentmode: 'Cash' }],
-        }, { upsert: true });
-      }
-      async function checkRetail(db, qty) {
-        const sale = await db.collection('sales').findOne({ _id: editedId });
-        assert.equal(sale?.sales_total, qty * 40, db.databaseName);
-        assert.equal(sale.items[0].item_quantity, qty);
-        assert.equal(sale.changes.length, qty === 3 ? 0 : 1);
-        assert.equal((await db.collection('items').findOne({ _id: productId }))?.available_quantity, 10 - qty);
-        const drawer = await db.collection('cashregister').findOne({ _id: shiftId });
-        assert.equal(drawer?.register_sales.length, 1);
-        assert.equal(String(drawer.register_sales[0].sales_id), String(editedId));
-        assert.equal(drawer.register_sales[0].register_amount, qty * 40);
-      }
-      for (const revision of [1, 2]) {
-        const qty = revision === 1 ? 3 : 1;
-        await retailSnapshot(qty, revision);
-        if (revision === 2) await checkRetail(b, 3);
-        for (const name of lanes) {
-          await pushCollection(a, sa, cfg('a'), name);
-          await pullCollection(b, sb, cfg('b'), name);
+      for (const discount of [0, 6]) {
+        const editedId = new ObjectId(), productId = new ObjectId(), shiftId = new ObjectId();
+        const activity = new ObjectId();
+        const lanes = ['sales', 'items', 'cashregister', ...(discount ? ['activitylogs'] : [])];
+        async function retailSnapshot(quantity, revision) {
+          const updated_date = new Date(Date.now() + (discount + revision) * 10000);
+          const common = { license, branch_id: branch, updated_date };
+          const total = quantity * 40 - discount;
+          if (discount && revision === 2) {
+            await a.collection('activitylogs').insertOne({
+              _id: activity, license, branch, createdAt: updated_date, updatedAt: updated_date, updated_date,
+              entity: 'sale', action: 'discount', entityId: 'RETAIL-DISCOUNT',
+              details: { changes: [{ type: 'discounted_quantity_change', order_discount: discount, revised_total: total }] },
+            });
+          }
+          await a.collection('sales').replaceOne({ _id: editedId }, {
+            ...common, _id: editedId, sale_process: revision === 1 ? 'Add' : 'Edit',
+            ...(discount ? { extra_discount: discount, sale_extra_discount: discount, discount_description: 'Damaged box' } : {}),
+            sales_id: discount ? 'RETAIL-DISCOUNT' : 'RETAIL-EDIT', sales_total: total, payment_status: 'Paid', payment_mode: 'Cash',
+            partial_balance: total, payment_pending: 0, cashregister_id: String(shiftId),
+            items: [{ item_id: String(productId), item_quantity: quantity, track_inventory: true }],
+            changes: revision === 1 ? [] : [{ timestamp: updated_date, items: [
+              { item_id: String(productId), process: 'cancel', item_quantity: 2, stock_quantity: 2 },
+            ] }],
+          }, { upsert: true });
+          await a.collection('items').replaceOne({ _id: productId }, {
+            ...common, _id: productId, available_quantity: 10 - quantity, track_inventory: true,
+          }, { upsert: true });
+          await a.collection('cashregister').replaceOne({ _id: shiftId }, {
+            ...common, _id: shiftId, register_id: String(shiftId), register_status: 'Opened', opening_float: 25,
+            register_sales: [{ sales_id: editedId, register_amount: total, register_paymentmode: 'Cash' }],
+          }, { upsert: true });
         }
-        for (const db of [a, cloud, b]) await checkRetail(db, qty);
+        async function checkRetail(db, qty) {
+          const sale = await db.collection('sales').findOne({ _id: editedId });
+          assert.equal(sale?.sales_total, qty * 40 - discount, db.databaseName);
+          assert.equal(sale.items[0].item_quantity, qty);
+          if (discount) {
+            assert.equal(sale.discount_description, 'Damaged box');
+            assert.equal(sale.sale_extra_discount, discount);
+            const events = await db.collection('activitylogs').find({ _id: activity }).toArray();
+            assert.equal(events.length, qty === 1 ? 1 : 0, db.databaseName);
+            if (events.length) assert.equal(events[0].details.changes[0].revised_total, 34);
+          }
+          assert.equal(sale.changes.length, qty === 3 ? 0 : 1);
+          assert.equal((await db.collection('items').findOne({ _id: productId }))?.available_quantity, 10 - qty);
+          const drawer = await db.collection('cashregister').findOne({ _id: shiftId });
+          assert.equal(drawer?.register_sales.length, 1);
+          assert.equal(String(drawer.register_sales[0].sales_id), String(editedId));
+          assert.equal(drawer.register_sales[0].register_amount, qty * 40 - discount);
+        }
+        for (const revision of [1, 2]) {
+          const qty = revision === 1 ? 3 : 1;
+          await retailSnapshot(qty, revision);
+          if (revision === 2) await checkRetail(b, 3);
+          for (const name of lanes) {
+            await pushCollection(a, sa, cfg('a'), name);
+            await pullCollection(b, sb, cfg('b'), name);
+          }
+          for (const db of [a, cloud, b]) await checkRetail(db, qty);
+        }
+        for (const name of lanes) {
+          await sb.setPullSince(name, null);
+          await pullCollection(b, sb, cfg('b'), name);
+          await pullCollection(foreign, sf, cfg('foreign'), name);
+          assert.equal(await foreign.collection(name).countDocuments({ _id: { $in: [editedId, productId, shiftId, activity] } }), 0);
+        }
+        await checkRetail(b, 1);
+        console.log(discount ? 'PASS retail discount and activity 114 to 34' : 'PASS paid retail edit 120 to 40', ' offline B, one drawer row, nine in stock after replay, other branch excluded');
       }
-      for (const name of lanes) {
-        await sb.setPullSince(name, null);
-        await pullCollection(b, sb, cfg('b'), name);
-        await pullCollection(foreign, sf, cfg('foreign'), name);
-        assert.equal(await foreign.collection(name).countDocuments({ _id: { $in: [editedId, productId, shiftId] } }), 0);
-      }
-      await checkRetail(b, 1);
-      console.log('PASS paid retail edit 120 to 40, offline B, one drawer row, nine in stock after replay, other branch excluded');
 
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));

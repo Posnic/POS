@@ -8,6 +8,24 @@ const savedSaleInput = require('./saved-sale-input');
 // The receipt supplies every commercial term. This editor can change quantities
 // on a direct cash bill only. Returns, collections and provider payments have
 // separate authorizations, reconciliation and audit requirements.
+function hasDiscountTerms(sale) {
+  const amount = sale.extra_discount ?? 0;
+  if (!Number.isFinite(amount) || amount < 0 ||
+      (amount && !['price', 'percent'].includes(sale.extra_discount_type)) ||
+      (sale.sale_extra_discount && !amount)) return false;
+  let discounted = false;
+  for (const line of sale.items) {
+    const fixed = line.sale_inline_discount_value ?? 0;
+    const rate = line.sale_inline_discount_pervalue ?? 0;
+    // Never infer a per-unit amount from an old extended line total.
+    if (!Number.isFinite(fixed) || !Number.isFinite(rate) || fixed < 0 || rate < 0 || rate > 100 ||
+        (fixed && rate) || (line.item_discount ?? fixed) !== fixed ||
+        (line.item_discount_percentage ?? rate) !== rate) return false;
+    if (fixed || rate) discounted = true;
+  }
+  return discounted || !sale.discount;
+}
+
 async function offer(db, sale, scope) {
   const total = sale.sales_total;
   const methods = Object.entries(sale.multi_payment || {});
@@ -24,11 +42,10 @@ async function offer(db, sale, scope) {
       sale.outlet_id || sale.source_quote_id || sale.source_invoice_id || sale.billing_transaction_id ||
       sale.tip_amount || sale.wallet_amount || sale.loyalty_redeem_points || sale.loyalty_redeem_value ||
       sale.coupon_code || sale.coupon_discount_value || sale.channel_commission || sale.delivery_fee ||
-      sale.charges?.length || sale.extra_discount || sale.discount || sale.sale_extra_discount ||
+      sale.charges?.length ||
       sale.customer_creation_pending || sale.items_return?.length ||
       !Array.isArray(sale.items) || !sale.items.length || sale.items.length > 100 ||
-      sale.items.some(item => item.return || item.modifiers?.length || item.item_discount ||
-        item.sale_inline_discount_value || item.sale_inline_discount_pervalue ||
+      !hasDiscountTerms(sale) || sale.items.some(item => item.return || item.modifiers?.length ||
         !(item.item_quantity > 0) || !ObjectId.isValid(String(item.item_id)))) return null;
   const filter = { license: new ObjectId(scope.licenseId), sale_id: sale._id };
   const options = { projection: { _id: 1 } };
@@ -37,8 +54,11 @@ async function offer(db, sale, scope) {
   return {
     revision: fingerprint({ snapshot: JSON.stringify(sale) }),
     total,
+    ...(sale.extra_discount ? { order: { value: sale.extra_discount, type: sale.extra_discount_type } } : {}),
     lines: sale.items.map(item => ({
       name: item.item_name, unit: item.item_unit, quantity: item.item_quantity,
+      ...(item.sale_inline_discount_value ? { fixed: item.sale_inline_discount_value } : {}),
+      ...(item.sale_inline_discount_pervalue ? { percent: item.sale_inline_discount_pervalue } : {}),
       whole: item.unit_conversion?.whole_units === true,
     })),
   };
@@ -70,15 +90,19 @@ async function correct(db, scope, input, save, processSale) {
   });
   if (!result.status) {
     const code = result.data?.code;
+    if (code === 'retail_discount_approval') return fail(403, code);
     if (['retail_stock_shortage', 'retail_tracking_changed', 'retail_bill_changed', 'retail_price_changed'].includes(code))
       return fail(409, code);
     return fail(save ? 500 : 409, 'check');
   }
-  if (save) return { status: 200, body: { saved: true, registerReview: !!result.data?.register_review_required } };
+  if (save) return { status: 200, saleNumber: sale.sales_id, body: { saved: true, registerReview: !!result.data?.register_review_required } };
   const amount = result.data.header.salesTotalForDoc;
   if (!Number.isFinite(amount) || amount <= 0 || result.data.items.length !== quantities.length)
     return fail(409, 'check');
   return { status: 200, body: {
+    ...(result.data.lineDiscount || result.data.header.salesExtraDiscount ? {
+      discounts: { lines: result.data.lineDiscount || 0, order: result.data.header.salesExtraDiscount || 0 },
+    } : {}),
     pricing: fingerprint(result.data), total: amount, amounts: result.data.items.map(line => line.total),
   } };
 }

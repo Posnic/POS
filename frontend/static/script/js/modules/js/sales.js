@@ -5373,7 +5373,8 @@ PosnicPro.sales.editSale = {
             var paramsEdit = {
                 method: 'PUT',
                 url: 'sales/' + SalesDocumentId + (dataEdit.collect_balance !== undefined ? '/collect' : ''),
-                data: JSON.stringify(dataEdit)
+                data: JSON.stringify(dataEdit),
+                quietStatuses: [403]
             };
 
             PosnicPro.sales._editDiscountRetried = false;
@@ -5557,12 +5558,13 @@ PosnicPro.sales.editSale = {
                 // A discount added while editing needs a manager: prompt for the
                 // PIN/card, attach the token, and resubmit once.
                 if (xhr.status === 403 && response
-                        && /discount needs manager approval/i.test(response.message || '')
+                        && (response.data?.code === 'retail_discount_approval' ||
+                            /discount needs manager approval/i.test(response.message || ''))
                         && !PosnicPro.sales._editDiscountRetried) {
                     PosnicPro.sales._editDiscountRetried = true;
                     loader.find(".loadingSpinner:first").remove();
                     PosnicPro.requireManagerApproval('discount_apply',
-                        { prompt: "This discount needs a manager's approval." },
+                        { prompt: "This discount needs a manager's approval.", force: true },
                         function (approval) {
                             try {
                                 var d = JSON.parse(paramsEdit.data);
@@ -5570,6 +5572,9 @@ PosnicPro.sales.editSale = {
                                 paramsEdit.data = JSON.stringify(d);
                             } catch (e) { /* resubmit unchanged; server decides */ }
                             submitEditSale();
+                        }, function () {
+                            PosnicPro.sales.submissionInProgress = false;
+                            $('#save_btn').prop('disabled', false).trigger('focus');
                         });
                     return;
                 }

@@ -1154,9 +1154,15 @@ async function retail(req, res, next, save) {
   try {
     const scope = await context(req);
     if (!scope?.userId || !canCorrect(req.user)) return res.status(403).json({ code: 'unavailable' });
+    const discount = sales.retailDiscountReview(req, save ? req.body?.approval_token : undefined);
+    scope.reviewRetailDiscount = discount.check;
     const result = await require('../services/retail-correction').correct(
       await BaseModel.getDb(), scope, req.body || {}, save, service.processSale
     );
+    if (discount.change && result.status === 200) {
+      if (save) await discount.record(result.saleNumber);
+      else result.body.discountPolicy = discount.policy;
+    }
     return res.status(result.status).json(result.body);
   } catch (error) {
     return next(error);

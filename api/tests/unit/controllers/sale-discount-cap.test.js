@@ -120,6 +120,20 @@ describe('cashier guidance and final sale approval', () => {
   });
 });
 
+test('the original fixed discount can cross the cap when quantity is reduced', () => {
+  const sales = require('../../../src/controllers/sales.controller');
+  const user = { usertype: 'cashier', access: { pos: { discount_apply: true, discount_max_percent: 10 } } };
+  const review = sales.retailDiscountReview({ user });
+  const priced = {
+    header: { extraDiscount: 6, salesExtraDiscount: 6, salesTotalForDoc: 34 },
+    items: [{ quantity: 1 }], lineDiscount: 0, orderDiscountType: 'price', subtotal: 40,
+  };
+  expect(review.check(priced)).toBe(false);
+  expect(review.policy).toEqual({ needsApproval: true, cap: 10, percent: 15 });
+  expect(review.check({ ...priced, subtotal: 80, items: [{ quantity: 2 }] })).toBe(true);
+  expect(review.check({ ...priced, orderDiscountType: 'percent' })).toBe(true);
+});
+
 test('count all fixed selling-unit discounts together with a fixed order discount', () => {
   expect(estimate({
     sales_sub_total: 80,

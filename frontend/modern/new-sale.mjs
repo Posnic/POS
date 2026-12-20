@@ -142,7 +142,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
-    const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,digits,readReceipt,findReceipt,browseReceipts,correctBill,money,
+    const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,digits,readReceipt,findReceipt,browseReceipts,correctBill,requestApproval,money,
         corrected(sale,result){
             refreshPrices();
             if(cart.size)return;

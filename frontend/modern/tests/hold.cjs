@@ -349,6 +349,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     await page.keyboard.type('5011397027414');
     await key('Enter');
     await page.waitForSelector('#hold-sale:enabled');
+    if(mode.startsWith('--hold-paid-discount'))
+        return require('./discount-correction.cjs')({page,db,touch,key,capture,fixture,state,verifyFloat,mode});
     if(mode.startsWith('--hold-paid-edit'))
         return require('./retail-correction.cjs')({page,db,touch,lost:mode.endsWith('-lost'),key,capture,errors,state,verifyFloat});
     const split=mode.startsWith('--hold-shift-split');

@@ -225,7 +225,8 @@ const collectSaleAuditChanges = async (payload, existingSale = null) => {
 
   const oldExtra = auditNumber(existingSale?.extra_discount);
   const newExtra = auditNumber(payload?.extra_discount);
-  if (newExtra > 0 && newExtra !== oldExtra) {
+  if (newExtra > 0 && (newExtra !== oldExtra ||
+      (payload.extra_discount_type || 'price') !== (existingSale?.extra_discount_type || 'price'))) {
     discounts.push({
       type: 'extra_discount',
       old_value: oldExtra,
@@ -637,6 +638,33 @@ class SalesController extends BaseController {
     return { cap, needsApproval: estimateManualDiscountPct(payload) > cap };
   }
 
+  // A fixed discount can cross a role cap after a quantity reduction even
+  // when the input value has not changed. Use the server-priced selling units.
+  retailDiscountReview(req, token) {
+    const review = {
+      check: (pricing) => {
+        const { items, header, subtotal, lineDiscount } = pricing;
+        const payload = {
+          items: items.map(line => ({
+            item_quantity: line.quantity, sale_inline_discount_value: line.discountAmount,
+            sale_inline_discount_pervalue: line.discountPercent,
+          })),
+          extra_discount: header.extraDiscount, extra_discount_type: pricing.orderDiscountType,
+          sales_sub_total: subtotal, sales_total: header.salesTotalForDoc,
+        };
+        review.policy = this.manualDiscountPolicy(req.user, payload);
+        if (review.policy.cap) review.policy.percent = estimateManualDiscountPct(payload);
+        review.change = {
+          type: 'discounted_quantity_change', line_discount: lineDiscount,
+          order_discount: header.salesExtraDiscount, revised_total: header.salesTotalForDoc,
+        };
+        return !review.policy.needsApproval || isApprovedFor(token, 'discount_apply', req.user?._id);
+      },
+      record: id => writeSaleAudit(req, 'discount', id, 'Discount reviewed after quantity change', [review.change]),
+    };
+    return review;
+  }
+
   canOverrideCounterPrice(req, payload = {}) {
     if (!req.user?._id) return false;
     const token = payload.price_override_approval_token || payload.approval_token;
@@ -1008,7 +1036,7 @@ class SalesController extends BaseController {
       const auditChanges = await collectSaleAuditChanges(payload, existingSale);
 
       if (this.discountNeedsApproval(req, payload, auditChanges)) {
-        return this.error(res, ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL, 403);
+        return this.error(res, ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL, 403, { code: 'retail_discount_approval' });
       }
 
       // Delegate Edit business logic to salesService.processSale (PHP
@@ -1018,6 +1046,8 @@ class SalesController extends BaseController {
       context.salesTeamCounter = true;
       context.canCreateCustomer = this.checkPermission('customer', 'write', req.user);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
+      const review = this.retailDiscountReview(req, payload.approval_token);
+      context.reviewRetailDiscount = review.check;
 
       const result = payload.paid_bill_correction
         ? await require('../services/paid-bill-edit').amend(req, payload, context)
@@ -1031,7 +1061,7 @@ class SalesController extends BaseController {
         return this.error(
           res,
           result.message || ERROR_MESSAGES.SALES_NOT_UPDATED,
-          400,
+          result.data?.code === 'retail_discount_approval' ? 403 : 400,
           result.data
         );
       }
@@ -1045,6 +1075,7 @@ class SalesController extends BaseController {
           auditChanges.priceChanges
         );
       }
+      if (review.change) auditChanges.discounts.push(review.change);
       if (auditChanges.discounts.length) {
         await writeSaleAudit(
           req,

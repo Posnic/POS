@@ -24,6 +24,20 @@ test.each([
   expect(await offer(db, { ...sale, ...patch }, scope)).toBeNull();
 });
 
+test('only offers reproducible discount terms and exposes no approval or notes', async () => {
+  const item = { ...sale.items[0], item_discount: 2, sale_inline_discount_value: 2 };
+  const original = { ...sale, items: [item], discount: 2, extra_discount: 10,
+    extra_discount_type: 'percent', discount_description: 'Sample reason' };
+  const details = await offer(db, original, scope);
+  expect(details).toMatchObject({ order: { type: 'percent', value: 10 }, lines: [{ fixed: 2 }] });
+  expect(details.discount_description).toBeUndefined();
+  for (const patch of [
+    { extra_discount_type: 'unknown' }, { items: [{ ...item, item_discount: 4 }] },
+    { items: [{ ...item, sale_inline_discount_pervalue: 5 }] }, { extra_discount: -1 },
+    { items: [{ ...item, sale_inline_discount_value: undefined }] },
+  ]) expect(await offer(db, { ...original, ...patch }, scope)).toBeNull();
+});
+
 test.each(['transaction', 'loyalty_ledger'])('refuses a linked %s even after a receipt was opened', async name => {
   const linked = { collection: key => key === name ? { findOne: async () => ({}) } : db.collection(key) };
   const { revision } = await offer(db, sale, scope);

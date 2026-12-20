@@ -1506,8 +1506,21 @@ The editor submits quantities and review references. The API reconstructs
 the saved lines and buyer and compares the exact snapshot at save. Keep
 customer, seller, cashier, date and receipt identifiers. Use the existing
 sale process for calculation, inventory, change log and register projection.
-Split tenders, adjusted prices, discounts, linked balances, loyalty entries,
-returns and restaurant orders need their own review paths. Install matching
+For eligible discounted bills, retain the original line rates, order discount
+and reason. Reducing quantity may push a fixed discount above the cashier's
+limit. Review the revised percentage and obtain manager approval before
+confirming the cash adjustment. Changing quantity requires a new review.
+In Classic, canceling approval keeps the current edit open. Saving returns
+to Sales History. Neither flow should register an unchanged walk-in as a buyer.
+
+Use --hold-paid-discount, --hold-paid-discount-touch, --hold-paid-discount-line,
+--hold-paid-discount-percent and --hold-paid-discount-switch for regression.
+The activity feed uses the existing activitylogs lane with its branch field.
+Update Gateway and the separately delivered agent together before relying
+on outlet-specific activity sync. Reconcile previously cached activity and
+checkpoints separately. Never replicate manager credentials or replay cash.
+Split tenders, adjusted prices, linked balances, loyalty entries, returns and
+restaurant orders need their own review paths. Install matching
 API and web assets. Earlier APIs omit the edit offer. Run authenticated.cjs
 with --hold-paid-edit, --hold-paid-edit-touch and --hold-paid-edit-lost.
 

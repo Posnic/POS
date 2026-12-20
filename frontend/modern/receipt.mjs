@@ -36,7 +36,7 @@ function receiptFrame(html,format,title){
     return frame;
 }
 
-export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
+export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -73,7 +73,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,corre
         return designer.render(updated,paper.value,false)===current.html;
     }});
     const share=receiptShare && mountShare(dialog,{on,t,client:receiptShare});
-    const correction=correctBill && mountCorrection(root,dialog,{on,t,locale,money,correctBill,onBusy,
+    const correction=correctBill && mountCorrection(root,dialog,{on,t,locale,money,correctBill,requestApproval,onBusy,
         async changed(sale,result){
             corrected(sale,result);
             refreshId=sale._id;

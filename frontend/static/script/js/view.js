@@ -130,6 +130,8 @@ $('.vertical-menu').on('click', 'li a', function () {
 });
 
 $('.close_on_esc').on('hidden.bs.modal', function () {
+    // Approval is nested inside the current workflow. Its caller owns navigation.
+    if (this.id === 'manager_pin_modal') return;
     var patt = /^[a-f\d]{24}$/i;
     var parts = currentHash.split('/');
     if (typeof parts[1] !== 'undefined' && patt.test(parts[1]) === true) {

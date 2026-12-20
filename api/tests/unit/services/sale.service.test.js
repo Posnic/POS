@@ -2184,6 +2184,67 @@ describe('SalesService', () => {
         expect(salesRepository.save).toHaveBeenCalledTimes(1);
       });
 
+      test.each([
+        [{}, false],
+        [{ date: '2025-01-02T10:31:00Z' }, false],
+        [{ customer_name: 'New buyer' }, true],
+        [{ customer_phone: '12345' }, true],
+        [{ customer_new_only: true }, true],
+      ])('retains a name-only buyer without creating or matching another record %j', async (fields, requested) => {
+        const helper = require('../../../src/services/sale-customer');
+        const plan = jest.spyOn(helper, 'plan').mockResolvedValue(null);
+        try {
+          await Model.deleteMany({});
+          const original = await Model.create({
+            _id: SALE_ID, branch_id: BRANCH_ID, license: LICENSE_ID, sales_id: 'INV-WALKIN',
+            date: new Date('2025-01-02T10:30:45.678Z'),
+            sale_process: 'Edit', payment_status: 'Paid', sales_total: 100,
+            customer_id: null, customer_name: 'Walk-In-Customer', customer_phone: '',
+            items: [{ item_id: ITEM_ID, item_quantity: 1, item_price: 100, track_inventory: true }],
+          });
+          salesRepository.getById.mockResolvedValueOnce(original).mockResolvedValueOnce(original);
+          salesRepository.save.mockImplementation(async doc => doc.save());
+          const result = await salesService.processSale(makeSaleData({
+            customer_id: '', customer_phone: '', customer_name: 'Walk-In-Customer',
+            date: '2025-01-02T10:30:00Z', create_customer_on_save: true, ...fields,
+          }), SALE_ID, 'Edit', makeContext());
+          expect(plan).toHaveBeenCalledTimes(requested ? 1 : 0);
+          if (!requested) {
+            expect(result.status).toBe(true);
+            const saved = await Model.collection.findOne({ _id: original._id });
+            expect(saved.customer_id).toBeNull();
+            expect(saved.date).toEqual(new Date(fields.date || '2025-01-02T10:30:45.678Z'));
+            expect(saved.updated_date.getTime()).toBeGreaterThan(saved.date.getTime());
+          }
+        } finally {
+          plan.mockRestore();
+        }
+      });
+
+      test('rechecks a retained fixed discount against the recalculated paid edit before moving stock', async () => {
+        await Model.deleteMany({});
+        const original = await Model.create({
+          _id: SALE_ID, branch_id: BRANCH_ID, license: LICENSE_ID, sales_id: 'INV-DISCOUNT',
+          sale_process: 'Add', payment_status: 'Paid', sales_total: 285, payment_pending: 0,
+          extra_discount: 15, extra_discount_type: 'price',
+          items: [{ item_id: ITEM_ID, item_quantity: 3, item_price: 100, track_inventory: true }],
+        });
+        salesRepository.getById.mockResolvedValueOnce(original);
+        const reviewRetailDiscount = jest.fn(() => false);
+        const result = await salesService.processSale(makeSaleData({
+          sales_sub_total: 300, sales_total: 85, extra_discount: 15, extra_discount_type: 'price',
+          items: [makeItemPayload({ item_quantity: '1' })],
+        }), SALE_ID, 'Edit', makeContext({ reviewRetailDiscount }));
+        expect(reviewRetailDiscount).toHaveBeenCalledWith(expect.objectContaining({
+          subtotal: 100, header: expect.objectContaining({ extraDiscount: 15, salesTotalForDoc: 85 }),
+        }));
+        expect(result.data.code).toBe('retail_discount_approval');
+        expect(salesRepository.save).not.toHaveBeenCalled();
+        expect(mockItemRepositoryInstance.updateStock).not.toHaveBeenCalled();
+        expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+        expect(mockRegisterRepositoryInstance.updateSaleRegisterEntry).not.toHaveBeenCalled();
+      });
+
       test.each(['reload', 'save'])('paid edit releases a reservation after a same-total conflict at %s', async stage => {
         await Model.deleteMany({});
         const original = await Model.create({

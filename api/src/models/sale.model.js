@@ -989,7 +989,10 @@ saleSchema.pre('save', async function () {
   }
 
   // Sync PHP-style created_date/updated_date audit fields
-  if (this.isModified('date') || !this.updated_date) {
+  if (!this.isNew && this.$locals.retailRevision) {
+    // A paid edit may also intentionally change the business date.
+    this.updated_date = this.$locals.retailRevision;
+  } else if (this.isModified('date') || !this.updated_date) {
     const baseDate = this.date || this.updated_date || this.created_date || new Date();
     this.updated_date = baseDate;
     if (!this.created_date) {
