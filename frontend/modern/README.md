@@ -215,6 +215,16 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+For product search recovery, run authenticated.cjs with CHECK_SEARCH_GUIDE=1
+and --wallet-split for keyboard or --wallet-debt-balance-split-touch-ar
+or --wallet-debt-balance-split-touch-ta for narrow touch. The fixture
+checks a real empty search and simulates a failed response after an
+authorized lookup. Retry keeps the term and never adds an item. All items
+returns to the current shelf page. CHECK_SEARCH_THEMES=1 also measures
+contrast and target bounds for each live preset and a custom palette.
+These are local recovery controls within New Sale, with no new commands,
+permissions or stored values. The cart prompt uses spare vertical space.
+
 For Modern product search, CHECK_PENDING_SEARCH=1 with --wallet-debt-collect
 holds a real single match after Enter. Escape clears the search. Moving
 focus away and back or simulating window blur keeps the match available

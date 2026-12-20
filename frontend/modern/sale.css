@@ -686,7 +686,43 @@
 .modern-sale > header:has(.drawer-warning:not([hidden]),.receipt-warning:not([hidden])) { flex-wrap:wrap; }
 .modern-sale #open-drawer { padding:8px; }
 .modern-sale #open-drawer svg { display:block; margin:auto; }
-.modern-sale .lines:empty { min-height:0; }
+/* Keep instructions in spare cart space without moving the payment controls. */
+.modern-sale .lines:empty, .modern-sale .cart-guide { display:none; }
+.modern-sale .lines:empty + .cart-guide {
+    display:grid;
+    flex:1 1 0;
+    min-height:0;
+    container-type:size;
+    place-items:center;
+}
+.modern-sale .cart-guide > div { display:none; }
+@container (min-height: 10em) {
+    .modern-sale .cart-guide > div {
+        display:grid;
+        justify-items:center;
+        gap:6px;
+        text-align:center;
+        max-inline-size:24em;
+        padding-inline:8px;
+    }
+    .modern-sale .cart-guide svg { margin-block-end:4px; }
+}
+.modern-sale #product-feedback { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.modern-sale #product-feedback p { margin:0; flex:1 1 12em; min-width:0; }
+.modern-sale #product-feedback:is([data-state=idle],[data-state=results]) {
+    position:absolute;
+    inline-size:1px;
+    block-size:1px;
+    overflow:hidden;
+    clip-path:inset(50%);
+}
+.modern-sale #product-feedback:is([data-state=error],[data-state=empty]) {
+    border:var(--edge);
+    background:var(--paper);
+    padding:14px;
+    border-radius:14px;
+}
+.modern-sale #product-feedback button { max-width:100%; overflow-wrap:anywhere; }
 .modern-sale .receipt-warning { flex:1 0 100%; min-width:0; max-height:20dvh; overflow:auto; }
 .modern-sale .receipt-warning > div, .modern-sale .drawer-warning:not([hidden]) {
     flex:1 0 100%; display:flex; align-items:center; justify-content:space-between;

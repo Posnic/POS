@@ -63,7 +63,12 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
           <div id="barcode-options"></div>
           <button id="cancel-scan" autofocus>Cancel</button>
         </dialog>
-        <div class="shelf"></div>
+        <div id="product-feedback">
+          <p aria-live="polite" aria-atomic="true"></p>
+          <button id="retry-products" hidden></button>
+          <button id="reset-products" hidden></button>
+        </div>
+        <div class="shelf" id="product-results"></div>
         <nav id="pages" aria-label="Product pages" hidden>
           <button id="previous-products">Previous</button><span aria-live="polite"></span><button id="next-products">Next</button>
         </nav>
@@ -85,6 +90,15 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         </dialog>
         <div id="seller-selection" hidden></div>
         <div class="lines"></div>
+        <div class="cart-guide">
+          <div>
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 4h2l3 12h11l2-9H6M9 11h9M12 8v7m4-7v7"/>
+              <circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>
+            </svg>
+            <strong></strong><span></span>
+          </div>
+        </div>
         <div id="stock-notice" aria-live="polite"></div>
         <div role="status"></div>
         <div class="discount"><label>Order discount<input aria-describedby="discount-policy" inputmode="decimal" placeholder="0"></label>
@@ -131,6 +145,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const walkIn = t('lang_walk_in_customer', 'Walk-in');
     customer.options[0].textContent = walkIn;
     const viewCart = t('lang_modern_view_cart', 'View cart');
+    get('.cart-guide strong').textContent=t('lang_no_items','No items');
+    get('.cart-guide span').textContent=t('lang_scan_barcode_or_search_products','Scan barcode or search products');
     const cartTitle = t('lang_modern_cart', 'Cart');
     get('#sale-cart').setAttribute('aria-label', cartTitle);
     get('.cart-heading h1').textContent = cartTitle;
@@ -382,6 +398,20 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         shelf();
         ready();
     }
+    const grid=get('.shelf'), productFeedback=get('#product-feedback'), message=productFeedback.querySelector('p');
+    const retryProducts=get('#retry-products'), resetProducts=get('#reset-products');
+    search.setAttribute('aria-controls',grid.id);
+    retryProducts.textContent=t('lang_desktop_retry','Try again');
+    resetProducts.textContent=t('lang_all_items','All items');
+    on(retryProducts,'click',()=>{ search.focus(); shelf(); });
+    on(resetProducts,'click',()=>{ search.value=''; search.focus(); shelf(); });
+    function searchState(state, text='') {
+        productFeedback.dataset.state=state;
+        message.textContent=text;
+        grid.setAttribute('aria-busy',String(state==='loading'));
+        retryProducts.hidden=state!=='error';
+        resetProducts.hidden=!search.value.trim() || !['error','empty'].includes(state);
+    }
     function shelf() {
         variants.close();
         paging=false;
@@ -392,12 +422,14 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         const term = search.value.trim();
         get('#lookup-code').hidden = !barcode?.exact();
         if ((barcode?.exact() || (seller && /^PNSELL1-/i.test(term))) && term) {
-            get('.shelf').textContent = 'Press Enter or Find to check this barcode.';
+            searchState('idle');
+            grid.textContent = 'Press Enter or Find to check this barcode.';
             return;
         }
         if (products && term) {
             waiting = true;
-            get('.shelf').textContent = 'Searching…';
+            grid.replaceChildren();
+            searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
             searchTimer = setTimeout(async () => {
                 try {
                     const matches = await products(term);
@@ -406,10 +438,10 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                     renderShelf(matches);
                     if (acceptUnique && document.activeElement === search && matches.length === 1)
                         get('.shelf button').click();
-                } catch (error) {
+                } catch {
                     if (version !== searchVersion || life.signal.aborted) return;
                     waiting = false;
-                    get('.shelf').textContent = error.message;
+                    searchState('error',t('lang_could_not_load_try_again','Could not load - try again.'));
                 }
             }, 120);
             return;
@@ -419,7 +451,6 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
     }
     function renderShelf(matches) {
-        const grid = get('.shelf');
         grid.replaceChildren();
         for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
             const product=group[0];
@@ -445,7 +476,10 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
             grid.append(b);
         }
-        if (!matches.length) grid.textContent = 'No matching products';
+        if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
+        else if (search.value.trim()) searchState('results',
+            t('lang_products','Products')+' '+new Intl.NumberFormat(locale).format(matches.length));
+        else searchState('idle');
     }
     function remaining(product) {
         return remainingBase(product,cart);
@@ -837,7 +871,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
-            for (const el of root.querySelectorAll('header,aside,.shelf,#pages,#open-cart,#barcode-mode,#scan-camera')) el.inert = value;
+            for (const el of root.querySelectorAll('header,aside,.shelf,#product-feedback,#pages,#open-cart,#barcode-mode,#scan-camera')) el.inert = value;
             controls();
         }
     });
