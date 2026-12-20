@@ -215,6 +215,15 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+Run authenticated.cjs with --wallet-debt-balance-split-part in Chrome or
+--electron --wallet-debt-balance-split-part-touch for the narrow receipt list.
+The test simulates a page-two outage after the authorized query. Retry must
+return to page two with the same filters. Editing the filters starts on page
+one. The receipt-picker unit tests cover late responses after a new search,
+a focus change or closing and reopening. Use --hold-paid-discount-sync with
+the isolated Gateway fixture for a revision arriving on another till.
+Retry state stays in the open dialog and never changes the sale.
+
 Run node frontend/modern/tests/offline-language.cjs after building assets.
 A disposable Chrome profile visits the built web worker, warms the Tamil
 and Arabic labels and disconnects its fixture server. The language index

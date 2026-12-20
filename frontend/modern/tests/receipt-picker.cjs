@@ -52,7 +52,26 @@ module.exports=async({db,sale,page,key,press,capture,check,touch})=>{
             }
             console.log('PASS history 320 contrast, sizes and overflow',presets.length,'themes plus RTL custom');
         }
-        const second=await load(()=>press(dialog+' footer button:last-child'));
+        // Simulate a lost reply after an authorized page-two read. Retry
+        // must keep the requested page and must not submit a new sale.
+        await page.evaluate(()=>{
+            const get=PosnicPro.get;
+            PosnicPro.get=function(params,done,fail){
+                if(params.url!=='sales' || params.data?.receipt_picker!=='true' || params.data.page!==2)
+                    return get.apply(this,arguments);
+                PosnicPro.get=get;
+                return get.call(this,params,()=>fail({status:503}),fail);
+            };
+        });
+        await press(dialog+' footer button:last-child');
+        await page.waitForSelector(dialog+' [role=alert]:not(:empty)',{timeout:6000});
+        await capture('page-error');
+        assert.equal(await page.$eval(form+' .primary',el=>el.textContent),'Retry');
+        assert.equal(await page.$eval(form+' .primary',el=>el===document.activeElement),true);
+        const second=await load(()=>touch?press(form+' .primary'):key('Enter'));
+        console.log('Retry returned page',second.current_page);
+        assert.equal(second.current_page,2);
+        await capture('page-retry');
         assert.equal(second.list.length,2);
         assert.equal(second.list[1].sales_id,'BROWSE-0');
         await page.type(form+' [name=customer]','[East]');

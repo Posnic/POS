@@ -45,16 +45,17 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
             minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
     }
-    let version=0,page=1,restore;
+    let version=0,page=1,retryPage;
     function resetResults(){
         ++version;
+        retryPage=null;
         rows.replaceChildren();
         footer.hidden=true;
         get('small').textContent=status.textContent=error.textContent='';
         get('.primary').textContent=search;
         rows.removeAttribute('aria-busy');
     }
-    async function query(target){
+    async function query(target,restore){
         resetResults();
         const current=version;
         status.textContent=t('lang_loading_3','Loading…');
@@ -94,12 +95,16 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
             prev.disabled=page<=1;
             next.disabled=page>=result.total_pages;
             get('footer bdi').textContent=count.format(page)+' / '+count.format(result.total_pages);
-            if(!result.list.length && page>1)return query(1);
+            if(!result.list.length && page>1)return query(1,restore);
+            return current;
         }catch{
             if(!dialog.open||version!==current)return;
+            retryPage=target;
             status.textContent='';
             error.textContent=t('lang_sales_history_unavailable','Sales history unavailable.');
             get('.primary').textContent=t('lang_retry','Retry');
+            if(document.activeElement===status || document.activeElement===document.body)
+                get('.primary').focus();
         }finally{
             if(dialog.open&&version===current)rows.removeAttribute('aria-busy');
         }
@@ -120,17 +125,21 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         get('summary').textContent=[fields.day.value||labels[2],fields.sort.selectedOptions[0].textContent].join(' · ');
     });
     on(get('form button'),'click',()=>{form.reset();get('summary').textContent=labels.slice(2).join(' · ');query(1);});
-    on(form,'submit',event=>{event.preventDefault();query(1);});
+    // Editing a filter clears the failed page in resetResults. Retrying
+    // unchanged filters must resume the page the cashier asked for.
+    on(form,'submit',event=>{event.preventDefault();query(retryPage??1);});
     on(fields.sort,'change',()=>query(1));
     on(prev,'click',()=>{status.focus();query(page-1);});
     on(next,'click',()=>{status.focus();query(page+1);});
     return {trigger,async refresh(id){
         if(!dialog.open)return;
         const top=dialog.scrollTop,offset=rows.scrollTop;
-        restore=id;
-        await query(page);
-        restore=null;
-        if(!dialog.open)return;
+        const completed=await query(page,id);
+        // An old refresh must never move scroll or focus after a new search,
+        // a close/reopen or the cashier moving into another control.
+        if(!dialog.open || completed!==version ||
+            (document.activeElement!==document.body && document.activeElement!==dialog &&
+             document.activeElement!==status))return;
         dialog.scrollTop=top;
         rows.scrollTop=offset;
         (get('[data-restore]')||status).focus({preventScroll:true});
