@@ -68,7 +68,7 @@ function documentText(value, limit, label) {
   return text;
 }
 
-async function saveDocument(req, input) {
+async function saveDocument(req, input, beforeWrite) {
   const s = scope(req);
   const title = documentText(input.title, 200, 'Document title');
   const content = documentText(input.content, 200000, 'Document text');
@@ -94,6 +94,7 @@ async function saveDocument(req, input) {
   };
   doc.semantic_source_hash = semantic.sourceHash(doc);
   doc.own_semantic_source_hash = ownSemantic.sourceHash(doc);
+  if (beforeWrite) await beforeWrite(req);
   const result = await docs.insertOne(doc);
   return { ...doc, _id: result.insertedId };
 }
@@ -188,7 +189,7 @@ async function getDocument(req, id, options = {}) {
   return { ...doc, ...(sections.length ? { pages, sections } : {}) };
 }
 
-async function setDocumentStatus(req, id, status, reviewVersion) {
+async function setDocumentStatus(req, id, status, reviewVersion, beforeWrite) {
   if (!['draft', 'published', 'retired'].includes(status))
     throw new Error('Invalid document status.');
   if (reviewVersion === undefined)
@@ -221,6 +222,7 @@ async function setDocumentStatus(req, id, status, reviewVersion) {
       fields[index + '.retry_at'] = { $cond: [preserve, '$' + index + '.retry_at', '$$REMOVE'] };
     }
   }
+  if (beforeWrite) await beforeWrite(req);
   const result = await docs.findOneAndUpdate(filter, [{ $set: fields }], {
     returnDocument: 'after',
     projection: { title: 1, kind: 1, status: 1, revision: 1, updated_at: 1, published_at: 1 },
@@ -229,7 +231,18 @@ async function setDocumentStatus(req, id, status, reviewVersion) {
   return result;
 }
 
-async function importBundle(req, bundle) {
+// Only the server's authenticated distribution channel owns central revisions.
+// A shop upload may contain the same export metadata, but never owns that namespace.
+function importBundle(req, bundle) {
+  return applyBundle(req, bundle, true);
+}
+
+function importShopBundle(req, bundle, beforeWrite) {
+  if (typeof beforeWrite !== 'function') throw new Error('Shop authorization required.');
+  return applyBundle(req, bundle, false, beforeWrite);
+}
+
+async function applyBundle(req, bundle, central, beforeWrite) {
   if (bundle?.schema !== 'posnic.ask-knowledge.v1' || !Array.isArray(bundle.documents))
     throw new Error('This is not a Posnic knowledge bundle.');
   if (bundle.documents.length > 500)
@@ -260,26 +273,38 @@ async function importBundle(req, bundle) {
     throw new Error('The published knowledge snapshot is incomplete.');
   const s = scope(req);
   const docs = await collection('ask_posnic_documents');
+  const seriesKey = central ? 'central_id' : 'shop_import_id';
+  const origin = central ? 'posnic-intranet' : 'shop-import';
   await docs.createIndex(
-    { license: 1, central_id: 1, revision: 1 },
-    { unique: true, partialFilterExpression: { central_id: { $type: 'string' } } }
+    { license: 1, [seriesKey]: 1, revision: 1 },
+    { unique: true, partialFilterExpression: { [seriesKey]: { $type: 'string' } } }
   );
   let imported = 0;
   for (const source of bundle.documents.slice(0, 500)) {
     const title = clean(source.title, 200);
     const content = clean(source.content, 200000);
-    const centralId = clean(source.seriesId || title, 250);
+    const seriesId = clean(source.seriesId || title, 250);
     if (!title || !content || source.visibility !== 'customer' || source.status !== 'published')
       continue;
     const revision = clean(String(source.version || source.revision || 1), 80);
     const semanticSourceHash = semantic.sourceHash({ title, content, revision });
     const ownSourceHash = ownSemantic.sourceHash({ title, content, revision });
+    if (beforeWrite) {
+      try {
+        await beforeWrite(req);
+      } catch (error) {
+        if (!imported) throw error;
+        await audit(req, 'knowledge_bundle_interrupted', { origin, imported });
+        throw Object.assign(new Error('Import stopped. Sources already saved in this shop: ' + imported + '.'),
+          { statusCode: error.statusCode, imported });
+      }
+    }
     await docs.updateOne(
-      { license: s.license, central_id: centralId, revision },
+      { license: s.license, [seriesKey]: seriesId, revision },
       {
         $set: {
           ...s,
-          origin: 'posnic-intranet',
+          origin,
           title,
           content,
           page_map: source.kind === 'pdf' ? pageMap.validate(content, source.page_map) : null,
@@ -302,7 +327,7 @@ async function importBundle(req, bundle) {
     await docs.updateMany(
       {
         license: s.license,
-        central_id: centralId,
+        [seriesKey]: seriesId,
         revision: { $ne: revision },
         status: 'published',
       },
@@ -310,7 +335,7 @@ async function importBundle(req, bundle) {
     );
     imported += 1;
   }
-  if (snapshot)
+  if (central && snapshot)
     await docs.updateMany(
       {
         license: s.license,
@@ -321,7 +346,7 @@ async function importBundle(req, bundle) {
       { $set: { status: 'retired', updated_at: now() } }
     );
   await audit(req, 'knowledge_bundle_imported', {
-    imported,
+    origin, imported,
     exported_at: clean(bundle.exportedAt, 80),
   });
   return { imported };
@@ -537,7 +562,7 @@ async function setResponseLanguage(req, language) {
   return stored?.response_language;
 }
 
-async function savePreferences(req, input) {
+async function savePreferences(req, input, beforeWrite) {
   const s = scope(req);
   // Older clients omit this field; saving another setting must not shorten it.
   const existing = await (
@@ -594,9 +619,9 @@ async function savePreferences(req, input) {
     updated_at: now(),
     updated_by: s.user_id,
   };
-  await (
-    await collection('ask_posnic_preferences')
-  ).updateOne(
+  const preferences = await collection('ask_posnic_preferences');
+  if (beforeWrite) await beforeWrite(req);
+  await preferences.updateOne(
     { license: s.license },
     { $set: value, $setOnInsert: { created_at: now() } },
     { upsert: true }
@@ -1461,6 +1486,7 @@ module.exports = {
   listDocuments,
   setDocumentStatus,
   importBundle,
+  importShopBundle,
   retrieve,
   currentMatches,
   saveMessage,

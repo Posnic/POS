@@ -75,6 +75,15 @@ function requireReorderAccess(req, preferences) {
     );
 }
 
+async function verifyShopWrite(req) {
+  const { branchId, licenseId } = req.tenantContext;
+  const enabled = await require('../services/ai-assist-beta').enabled(branchId, licenseId);
+  const user = await require('../middleware/auth').revalidateOperator(req);
+  if (!enabled || !require('../services/ai-assist-operator').activeOperator(user) || !isShopAdmin(user))
+    throw Object.assign(new Error('AI Assist access changed.'), { statusCode: 403 });
+  await require('../services/ai-assist-access').requireMode(req, 'settings');
+}
+
 function isOwner(req) {
   return isShopAdmin(req.user);
 }
@@ -2986,11 +2995,11 @@ class AskPosnicController {
     try {
       return res.status(201).json({
         type: 'success',
-        data: await platform.saveDocument(req, req.body || {}),
+        data: await platform.saveDocument(req, req.body || {}, verifyShopWrite),
         message: 'Knowledge document saved',
       });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode === 403 ? 403 : 400).json({ type: 'error', message: error.message, data: null });
     }
   }
 
@@ -3001,15 +3010,9 @@ class AskPosnicController {
         .json({ type: 'error', message: 'Owner access is required.', data: null });
     try {
       const extracted = await knowledgeDocument.extract(req.file);
-      // Upload and extraction may outlive the operator's original access.
-      const beta = require('../services/ai-assist-beta');
-      const { branchId, licenseId } = req.tenantContext;
-      const [access, enabled] = await Promise.all([beta.access(), beta.enabled(branchId, licenseId)]);
-      const user = await require('../middleware/auth').revalidateOperator(req);
-      if (!access.cloud || !enabled || !require('../services/ai-assist-operator').activeOperator(user) ||
-          !isShopAdmin(user))
+      // Extraction may outlive the original subscription check.
+      if (!(await require('../services/ai-assist-beta').access()).cloud)
         return res.status(403).json({ type: 'error', message: 'AI Assist access changed.', data: null });
-      await require('../services/ai-assist-access').requireMode(req, 'settings');
       const data = await platform.saveDocument(req, {
         title: req.body?.title || req.file?.originalname,
         revision: req.body?.revision,
@@ -3018,7 +3021,7 @@ class AskPosnicController {
         kind: req.body?.kind || extracted.kind,
         content: extracted.content,
         page_map: extracted.page_map,
-      });
+      }, verifyShopWrite);
       return res.status(201).json({
         type: 'success',
         message: 'Document extracted and saved as a draft.',
@@ -3039,11 +3042,11 @@ class AskPosnicController {
     try {
       return res.json({
         type: 'success',
-        data: await platform.setDocumentStatus(req, req.params.id, req.body?.status, req.body?.review_version),
+        data: await platform.setDocumentStatus(req, req.params.id, req.body?.status, req.body?.review_version, verifyShopWrite),
         message: 'Document updated',
       });
     } catch (error) {
-      return res.status([409, 428].includes(error.statusCode) ? error.statusCode : 400)
+      return res.status([403, 409, 428].includes(error.statusCode) ? error.statusCode : 400)
         .json({ type: 'error', message: error.message, data: null });
     }
   }
@@ -3056,11 +3059,13 @@ class AskPosnicController {
     try {
       return res.json({
         type: 'success',
-        data: await platform.importBundle(req, req.body),
-        message: 'Published knowledge imported.',
+        data: await platform.importShopBundle(req, req.body, verifyShopWrite),
+        message: 'Published sources imported into the shop library.',
       });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode === 403 ? 403 : 400).json({
+        type: 'error', message: error.message, data: error.imported ? { imported: error.imported } : null,
+      });
     }
   }
 
@@ -3794,10 +3799,10 @@ class AskPosnicController {
       return res.json({
         type: 'success',
         message: 'AI Assist preferences saved.',
-        data: await platform.savePreferences(req, req.body || {}),
+        data: await platform.savePreferences(req, req.body || {}, verifyShopWrite),
       });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode === 403 ? 403 : 400).json({ type: 'error', message: error.message, data: null });
     }
   }
 

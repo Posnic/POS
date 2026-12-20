@@ -879,6 +879,11 @@ test('knowledge library pages preserve independent shop and shared cursors and l
       };
       window.decisions=[];
       PosnicPro.request=async(options,ok,fail)=>{
+        if(options.method==='POST'&&options.url==='ask-posnic/documents/import-bundle'){
+          const result=await fetch('/api/'+options.url,{method:'POST',body:options.data,
+            headers:{...headers,'content-type':'application/json'}});
+          return result.ok?ok(await result.json()):fail({responseJSON:await result.json()});
+        }
         if(options.method!=='PATCH'||!options.url.endsWith('/status'))throw Error('Unexpected update');
         const res=await fetch('/api/'+options.url,{method:'PATCH',body:options.data,
           headers:{...headers,'content-type':'application/json'}});
@@ -968,7 +973,40 @@ test('knowledge library pages preserve independent shop and shared cursors and l
     await wait(shop,'Shop guide 11');
     assert.deepEqual(errors,[]);
     assert.ok(reads.length>0&&reads.every(row=>row.status===200&&row.cache==='private, no-store'),JSON.stringify(reads));
-    cases.push({width,layout,reads,decisions,staffAfterRetire:404,staffAfterPublish:200,retainedPage:2,shop:12,shared:shared.length,search:search.data[0].title,recovered:true});
+    const title='Imported guide '+width;
+    const settings=fs.readFileSync(asset('script/js/modules/js/settings.js'),'utf8');
+    const start=settings.indexOf("$(document).on('click','[data-assist-dialog]'");
+    const end=settings.indexOf('var assistCatalogRequest',start);
+    assert.ok(start>=0&&end>start);
+    await page.addScriptTag({content:settings.slice(start,end)});
+    await page.click('[data-assist-dialog="ask_source_editor"]');
+    await page.click('#ask_source_editor-tab-1');
+    await page.evaluate(()=>{
+      PosnicPro.alert=(type,message)=>{window.notice={type,message};};
+      const dt=new DataTransfer();
+      dt.items.add(new File(['{'],'broken.json'));
+      document.querySelector('#ask_bundle_file').files=dt.files;
+    });
+    await page.click('#ask_bundle_import');
+    await page.waitForFunction(()=>window.notice?.type==='error'&&!document.querySelector('#ask_bundle_import').disabled);
+    assert.equal(await page.$eval('#ask_bundle_file',el=>el.disabled),false);
+    await page.evaluate(title=>{
+      const input=document.querySelector('#ask_bundle_file'),dt=new DataTransfer();
+      dt.items.add(new File([JSON.stringify({schema:'posnic.ask-knowledge.v1',documents:[
+        {seriesId:title,title,content:'Count cash.',status:'published',visibility:'customer',version:1}]})],'source.json'));
+      input.files=dt.files;
+      document.querySelector('#ask_library_term').value='stale search';
+    },title);
+    await page.click('#ask_bundle_import');
+    await wait(shop,title);
+    assert.deepEqual(await page.evaluate(()=>[document.querySelector('#ask_source_editor').open,
+      document.querySelector('#ask_bundle_import').disabled,document.querySelector('#ask_library_term').value,
+      window.notice?.type]),[false,false,'','success']);
+    await page.$eval(shop,el=>el.scrollIntoView({block:'start'}));
+    await page.screenshot({path:path.join(process.env.ASSIST_LIBRARY_WEB,'Imported-'+width+'.png')});
+    await docs.deleteOne({shop_import_id:title});
+    assert.deepEqual(errors,[]);
+    cases.push({width,imported:title,invalidFileRetried:true,layout,reads,decisions,staffAfterRetire:404,staffAfterPublish:200,retainedPage:2,shop:12,shared:shared.length,search:search.data[0].title,recovered:true});
     await page.close();
   }
   fs.writeFileSync(path.join(process.env.ASSIST_LIBRARY_WEB,'pages.json'),JSON.stringify(cases,null,2));
@@ -1010,6 +1048,88 @@ test('knowledge library respects role and shop help settings while preserving ow
   assert.deepEqual(await visible(),rows);
   if(process.env.ASSIST_KNOWLEDGE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_KNOWLEDGE_PROOF,'library.json'),
     JSON.stringify({publishedFields:Object.keys(rows[0]),results,restored:true,foreign:404},null,2));
+});
+
+test('manual knowledge imports preserve shared guides and keep shop revisions separate',async t=>{
+  await setMode('ask');
+  const docs=db.collection('ask_posnic_documents'),seriesId=String(new ObjectId());
+  const guide={seriesId,title:'Closing '+seriesId,content:'Shop close.',version:1,visibility:'customer',status:'published'};
+  const shared={license:String(license),origin:'posnic-intranet',central_id:seriesId,revision:'1',
+    title:guide.title,content:'Central close.',status:'published',visibility:'customer'};
+  const other={...shared,central_id:'other-'+seriesId,title:'Other '+seriesId};
+  t.after(()=>docs.deleteMany({title:{$in:[shared.title,other.title]}}));
+  await docs.insertMany([shared,other]);
+  const snapshot=()=>docs.find({_id:{$in:[shared._id,other._id]}}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const bundle={schema:'posnic.ask-knowledge.v1',source:'posnic-intranet',snapshot:true,documents:[guide]};
+  const upload=documents=>post('documents/import-bundle',{...bundle,documents});
+  await post('documents/import-bundle',bundle,{bearer:staffToken,status:403});
+  for(const version of [1,1,2]){
+    assert.equal((await upload([{...guide,version}])).imported,1);
+    assert.deepEqual(await snapshot(),before);
+  }
+  assert.equal((await upload([])).imported,0);
+  assert.deepEqual(await snapshot(),before);
+  const page=library=>call(assistant+'documents?library='+library+'&search='+seriesId);
+  const local=await page('shop');
+  assert.deepEqual(local.map(r=>[r.revision,r.status]).sort(),[['1','retired'],['2','published']]);
+  assert.deepEqual((await page('shared')).map(r=>r._id).sort(),before.map(r=>String(r._id)).sort());
+  if(process.env.ASSIST_LIBRARY_CHECK)fs.writeFileSync(path.join(process.env.ASSIST_LIBRARY_CHECK,'sources.json'),
+    JSON.stringify({before,after:await snapshot(),shop:local.map(({revision,status,origin})=>({revision,status,origin}))}));
+});
+
+for(const [name,method,service] of [
+  ['page','GET','listDocuments'],['detail','GET','getDocument'],['draft','POST','saveDocument'],
+  ['publish','PATCH','setDocumentStatus'],['import','POST','importShopBundle'],['preferences','PUT','savePreferences']
+])test('pending library administration stops after demotion · '+name,async t=>{
+  await setMode('ask');
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const draft=await post('documents',{title:'Private close',content:'Draft only.'},{status:201});
+  t.after(()=>db.collection('ask_posnic_documents').deleteOne({_id:new ObjectId(draft._id)}));
+  const target='documents/'+draft._id;
+  const review=await call(assistant+target+'?review=1');
+  const [route,body]={
+    page:['documents?library=shop'],detail:[target+'?review=1'],
+    draft:['documents',{title:'Added',content:'Guide.'}],
+    publish:[target+'/status',{status:'published',review_version:review.review_version}],
+    import:['documents/import-bundle',{schema:'posnic.ask-knowledge.v1',documents:[
+      {seriesId:'guide',title:'Imported',content:'Guide.',version:1,status:'published',visibility:'customer'}]}],
+    preferences:['preferences',{help_enabled:false}]
+  }[name];
+  const snapshot=()=>Promise.all(['ask_posnic_documents','ask_posnic_preferences'].map(k=>db.collection(k).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot(),original=platform[service];
+  let changed=false;
+  t.mock.method(platform,service,async function(...args){
+    const data=method==='GET'?await original(...args):null;
+    await db.collection('users').updateOne({_id:owner},{$set:{usertype:'cashier'}});
+    changed=true;
+    return method==='GET'?data:original(...args);
+  });
+  const response=await call(assistant+route,{method,body,status:403,envelope:true});
+  assert.ok(changed);
+  assert.doesNotMatch(JSON.stringify(response),/Private close|Draft only/);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('manual knowledge import reports only committed sources after access changes',async t=>{
+  await setMode('ask');
+  const docs=db.collection('ask_posnic_documents'),auth=require('../../src/middleware/auth');
+  const id=String(new ObjectId()),revalidate=auth.revalidateOperator;
+  const documents=[1,2].map(n=>({seriesId:id+n,title:id+n,version:1,content:'Closing',
+    visibility:'customer',status:'published'}));
+  const filter={shop_import_id:{$in:documents.map(r=>r.seriesId)}};
+  t.after(()=>docs.deleteMany(filter));
+  t.mock.method(auth,'revalidateOperator',async req=>{
+    if(await docs.countDocuments(filter))await db.collection('users').updateOne({_id:owner},{$set:{usertype:'cashier'}});
+    return revalidate(req);
+  });
+  const response=await post('documents/import-bundle',{schema:'posnic.ask-knowledge.v1',documents},{status:403,envelope:true});
+  assert.deepEqual(response.data,{imported:1});
+  assert.deepEqual(await docs.distinct('shop_import_id',filter),[id+'1']);
+  const audit=await db.collection('ask_posnic_audit').findOne({event:'knowledge_bundle_interrupted',user_id:String(owner)});
+  assert.deepEqual(audit.detail,{origin:'shop-import',imported:1});
+  if(process.env.ASSIST_LIBRARY_CHECK)fs.writeFileSync(path.join(process.env.ASSIST_LIBRARY_CHECK,'partial.json'),
+    JSON.stringify({response,audit:audit.detail,committed:await docs.countDocuments(filter)}));
 });
 
 test('knowledge extraction rechecks shop, operator and write access before saving the draft',async t=>{

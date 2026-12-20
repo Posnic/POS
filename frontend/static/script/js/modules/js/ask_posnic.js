@@ -810,16 +810,39 @@ PosnicPro.askposnic = {
             });
         });
         $('#ask_bundle_import').on('click', function () {
-            var file = $('#ask_bundle_file')[0] && $('#ask_bundle_file')[0].files[0];
+            var button = $(this), picker = $('#ask_bundle_file'), file = picker[0] && picker[0].files[0];
+            var scope = self.scope, dialog = $('#ask_source_editor')[0];
             if (!file) return PosnicPro.alert('error', PosnicPro.i18n.t('lang_choose_the_exported_json_bundle', 'Choose the exported JSON bundle.'));
+            if (button.prop('disabled')) return;
+            button.prop('disabled', true).attr('aria-busy', 'true');
+            picker.prop('disabled', true);
+            function unlock() {
+                button.prop('disabled', false).removeAttr('aria-busy');
+                picker.prop('disabled', false);
+                return scope === self.scope;
+            }
+            function failed(error) {
+                if (!unlock()) return;
+                var result = error && (error.responseJSON || error);
+                if (result && result.data && result.data.imported) self.loadDocuments();
+                PosnicPro.alert('error', result && result.message || 'Could not import the knowledge bundle.');
+            }
             var reader = new FileReader();
+            reader.onerror = reader.onabort = function () { failed(); };
             reader.onload = function () {
+                if (scope !== self.scope || !dialog.open) return unlock();
                 var bundle;
-                try { bundle = JSON.parse(reader.result); } catch (_error) { return PosnicPro.alert('error', PosnicPro.i18n.t('lang_that_file_is_not_valid_json', 'That file is not valid JSON.')); }
+                try { bundle = JSON.parse(reader.result); }
+                catch (_error) { return failed({ message: PosnicPro.i18n.t('lang_that_file_is_not_valid_json', 'That file is not valid JSON.') }); }
                 PosnicPro.request({ url: 'ask-posnic/documents/import-bundle', method: 'POST', data: JSON.stringify(bundle) }, function (response) {
-                    if (response && response.type === 'success') { $('#ask_bundle_file').val(''); self.loadDocuments(); PosnicPro.alert('success', response.data.imported + ' published sources imported.'); }
-                    else PosnicPro.alert('error', response.message || 'Could not import the knowledge bundle.');
-                });
+                    if (!response || response.type !== 'success') return failed(response);
+                    if (!unlock()) return;
+                    picker.val('');
+                    dialog.close();
+                    $('#ask_library_term').val('');
+                    self.loadDocuments();
+                    PosnicPro.alert('success', response.data.imported + ' published sources imported into the shop library.');
+                }, failed);
             };
             reader.readAsText(file);
         });
