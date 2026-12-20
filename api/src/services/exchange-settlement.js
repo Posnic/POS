@@ -1,0 +1,159 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const fingerprint = require('../utils/order-request-fingerprint');
+const returns = require('./modern-return');
+const service = require('./sale.service');
+
+const refuse = (message, status = 409) => ({
+  status, body: { message, data: { submission_outcome: 'not_saved' } },
+});
+const uncertain = () => ({
+  status: 409,
+  body: { message: 'Check both receipts, stock and the drawer before continuing. Do not repeat the exchange.',
+    data: { submission_outcome: 'review' } },
+});
+
+// Never copy the execution journal to a second installation. A repeat
+// request reads its original result, even if prices or the receipt changed.
+async function open(db, scope, input) {
+  const { idempotencyKey, ...request } = input;
+  delete request.refundApproval;
+  delete request.discountApproval;
+  if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(idempotencyKey) ||
+      typeof input.exchangeRevision !== 'string' || !input.exchangeReturn?.id)
+    return { response: refuse('Review the exchange again.', 422) };
+  const branch = { license: new ObjectId(scope.licenseId), branch_id: new ObjectId(scope.branchId) };
+  const actor = String(scope.userId);
+  // The payload helper excludes the transport field idempotencyKey. Include
+  // its value explicitly as the request identity, separately from the payload.
+  const identity = { _id: fingerprint({ shop: String(branch.license), branch: String(branch.branch_id),
+    actor, requestId: idempotencyKey }) };
+  const hash = fingerprint({ request, device: scope.deviceId, shift: scope.register?.id });
+  const commands = db.collection('sale_exchange_commands');
+  const sales = db.collection('sales');
+  async function recover() {
+    const saved = await commands.findOne(identity);
+    if (!saved) return null;
+    if (saved.hash !== hash) return uncertain();
+    if (saved.state === 'refused') return refuse('Review the exchange again.');
+    if (saved.state === 'started') {
+      // The sale may be complete even if the last journal update failed.
+      // Confirm both links and the post-register marker. No effect replay.
+      const row = await sales.findOne({ ...branch, _id: saved.replacement, is_deleted: { $ne: true },
+        'exchange_origin.sale_id': saved.original, 'exchange_origin.completed': true });
+      if (!row) return uncertain();
+      const link = row.exchange_origin;
+      const original = await sales.findOne({ ...branch, _id: new ObjectId(saved.original),
+        items_return: { $elemMatch: {
+          'returnArray.exchange.replacement_id': String(saved.replacement),
+          'returnArray.exchange.completed': true,
+          'returnArray.returnId': link.return_id,
+          'returnArray.returnObjId': new ObjectId(link.return_object_id),
+        } },
+      });
+      if (!original) return uncertain();
+      return { status: 200, body: { type: 'success', data: {
+        _id: String(row._id), sale_number: row.sales_id, original_id: saved.original,
+        return_id: link.return_id, credit: link.credit, price: link.price,
+        difference: link.difference, direction: link.direction, duplicate: true,
+      } } };
+    }
+    if (saved.state !== 'done') return uncertain();
+    return { status: 200, body: { type: 'success', data: { ...saved.result, duplicate: true } } };
+  }
+  const existing = await recover();
+  if (existing) return { response: existing };
+
+  async function settle({ reviewed, pricing, payload, authorize, audit }) {
+    const review = reviewed.body;
+    if (review.revision !== input.exchangeRevision || !reviewed.returnConfirmation ||
+        !scope.register || !scope.deviceId || review.price <= 0)
+      return refuse('Review the return, replacement and current register again.');
+    const original = await returns.review(db, scope, {
+      id: review.id, lines: input.exchangeReturn.lines, revision: input.exchangeReturn.revision,
+      confirm: reviewed.returnConfirmation,
+    }, true);
+    if (!original.command || original.command.refund_preview !== review.credit)
+      return refuse('The original receipt changed.');
+    if (!authorize()) return refuse('Manager approval required.', 403);
+    const replacement = new ObjectId();
+    const link = { replacement_id: String(replacement), price: review.price,
+      difference: review.difference, direction: review.direction, currencyCode: review.currencyCode,
+      currencyDigits: review.currencyDigits };
+    try {
+      await commands.insertOne({ ...identity, ...branch, actor, hash, original: review.id,
+        replacement, register: scope.register.id, state: 'started', created_at: new Date() });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      return (await recover()) || uncertain();
+    }
+    let refund, inserting = false, reserving = false;
+    const exchange = {
+      check(actual, document) {
+        if (fingerprint(actual) !== fingerprint(pricing) || document.sales_total !== review.price ||
+            document.payment_status !== 'Paid' || document.cashregister_id !== scope.register.id ||
+            document.multi_payment?.Cash !== review.price)
+          throw new Error('Replacement pricing changed.');
+        reserving = true;
+      },
+      async bind(document) {
+        // Stock was reserved by the normal sale writer. Only now attempt
+        // the original return, under its existing revision and receipt lock.
+        const result = await service.returnSalesOrder(original.command, { deviceId: scope.deviceId, exchange: link });
+        if (!result.status) throw new Error('Return not confirmed.');
+        refund = result.data;
+        await audit(refund, replacement);
+        document._id = replacement;
+        document.exchange_origin = { sale_id: review.id, number: review.number,
+          return_id: refund.return_id, return_object_id: refund.sale_id,
+          credit: review.credit, price: review.price, direction: review.direction, difference: review.difference };
+        inserting = true;
+      },
+      async checkInsert(error) {
+        if (!inserting) return null;
+        // An acknowledgement can be lost after the insert. Never put stock
+        // back on an ambiguous error or repeat a refund.
+        const row = await sales.findOne({ ...branch, _id: replacement,
+          'exchange_origin.return_object_id': refund.sale_id });
+        if (!row) throw error;
+        return row;
+      },
+    };
+    const answer = await service.processSale({
+      ...payload, register_id: scope.register.id, payment_mode: 'Cash',
+      multi_payment: { Cash: review.price }, sales_total: review.price,
+      idempotencyKey: 'exchange-' + replacement,
+    }, '', 'Add', scope, { exchange });
+    if (!answer?.status && (!reserving || (!inserting && Array.isArray(answer?.data)))) {
+      await commands.updateOne(identity, { $set: { state: 'refused' } });
+      return refuse('Check the replacement price and available stock.');
+    }
+    if (!answer?.status || !refund || String(answer.data._id) !== String(replacement) ||
+        refund.review_required?.length || answer.data.register_review_required) return uncertain();
+    // Keep the pair visibly incomplete until both writers and drawer
+    // projections have succeeded. A retry never re-executes either writer.
+    const linked = await sales.updateOne({ ...branch, _id: new ObjectId(review.id), is_deleted: { $ne: true },
+      items_return: { $elemMatch: {
+        'returnArray.exchange.replacement_id': String(replacement),
+        'returnArray.returnObjId': new ObjectId(refund.sale_id),
+        'returnArray.review_required': { $exists: false },
+      } },
+    }, { $set: { 'items_return.$.returnArray.exchange.completed': true, updated_date: new Date() } });
+    if (!linked.matchedCount) return uncertain();
+    const complete = await sales.updateOne({ ...branch, _id: replacement,
+      'exchange_origin.return_object_id': refund.sale_id, is_deleted: { $ne: true },
+      sales_total: review.price, payment_status: 'Paid', cashregister_id: scope.register.id,
+    }, { $set: { 'exchange_origin.completed': true, updated_date: new Date() } });
+    if (!complete.matchedCount) return uncertain();
+    const data = { _id: String(replacement), sale_number: answer.data.sale_number,
+      original_id: review.id, return_id: refund.return_id, credit: review.credit,
+      price: review.price, difference: review.difference, direction: review.direction };
+    await commands.updateOne({ ...identity, state: 'started' },
+      { $set: { state: 'done', result: data, finished_at: new Date() } });
+    return { status: 200, body: { type: 'success', data } };
+  }
+  return { settle };
+}
+
+module.exports = { open };

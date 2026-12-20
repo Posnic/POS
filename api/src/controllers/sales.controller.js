@@ -6075,6 +6075,21 @@ class SalesController extends BaseController {
    * PHP: returnSales()
    * Process sales return
    */
+  authorizeExchange(req, discountPolicy) {
+    if (req.user?.access?.sales?.write !== true || !this.checkPermission('sales', 'read', req.user)) return false;
+    if (discountPolicy?.needsApproval && !isApprovedFor(req.body.discountApproval, 'discount_apply', req.user._id))
+      return false;
+    return canPos(req.user, 'refund') || isApprovedFor(req.body.refundApproval, 'refund', req.user._id);
+  }
+
+  async auditExchange(req, review, refund, replacementId) {
+    await writeSaleAudit(req, 'refund', review.id, 'Exchange return recorded', {
+      return_id: refund.return_id, amount: refund.return_amount, items: refund.returned_items,
+      replacement_id: String(replacementId), replacement_total: review.price,
+      direction: review.direction, difference: review.difference,
+    });
+  }
+
   async returnSales(req, res, modernReviewed = false) {
     try {
       const userAccess = req.user?.access?.sales?.write;

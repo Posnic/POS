@@ -4837,7 +4837,7 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId } = {}) {
+  async returnSalesOrder(payload = {}, { SaleModel, deviceId, exchange } = {}) {
     let returnLockContext = null;
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
@@ -4956,6 +4956,9 @@ class SalesRepository {
         };
       }
 
+      if ((saleDocument.exchange_origin && !saleDocument.exchange_origin.completed) ||
+          saleDocument.items_return?.some(block => block.returnArray?.exchange && !block.returnArray.exchange.completed))
+        return { status: false, statusCode: 409, message: 'Check the incomplete exchange before another refund.' };
       const returnSignature = buildReturnSignature(saleObjectId, returnItems, payload, items);
       const existingReturnTransactions = Array.isArray(saleDocument.return_refund_transactions)
         ? saleDocument.return_refund_transactions
@@ -5414,6 +5417,7 @@ class SalesRepository {
       const itemsReturnData = {
         returnArray: {
           returnObjId,
+          ...(exchange ? { exchange } : {}),
           // A process interruption must leave visible, non-executable evidence.
           review_required: ['stock', 'register', ...(allocation?.Wallet !== undefined ? ['wallet'] : [])],
           returnId: `RFS${formatDate(now, {

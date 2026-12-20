@@ -199,7 +199,7 @@ async function priceInvoiceAdditions(scope, rows, customerId) {
 
 // Only accept the fields this retail page owns. Read product names and prices
 // from the authorized catalog and never accept a caller-provided policy.
-async function total(req, res, next, documentType = '') {
+async function total(req, res, next, documentType = '', settleExchange = false) {
   try {
     res.set('Cache-Control', 'no-store');
     const scope = await context(req, true);
@@ -208,10 +208,22 @@ async function total(req, res, next, documentType = '') {
       data: { code: 'register_unavailable' },
       message: 'Check your register session. Resume it on this device before continuing.',
     });
-    const exchange = req.body?.exchangeReturn !== undefined;
+    const exchange = settleExchange || req.body?.exchangeReturn !== undefined;
     if (exchange && (documentType || req.body.fromQuotation !== undefined || !scope.userId ||
         !sales.checkPermission('sales', 'read', req.user)))
       return res.status(403).json({ message: 'Exchange review unavailable.' });
+    let coordinator;
+    if (settleExchange) {
+      if (req.user?.access?.sales?.write !== true)
+        return res.status(403).json({ message: 'Sale and return access required.' });
+      coordinator = await require('../services/exchange-settlement').open(await BaseModel.getDb(), scope, req.body || {});
+      if (coordinator.response)
+        return res.status(coordinator.response.status).json(coordinator.response.body);
+      // Only an ordinary walk-in cash basket is supported by this writer.
+      if (req.body.customer_id !== '' || req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
+          req.body.charges !== undefined || req.body.coupon_code !== undefined || req.body.tip_amount !== undefined)
+        return res.status(422).json({ message: 'Use a walk-in cash replacement without additional charges.' });
+    }
     const quotations = canQuote(scope, req.user);
     const invoices = canRecordInvoice(scope, req.user);
     let conversion;
@@ -458,6 +470,15 @@ async function total(req, res, next, documentType = '') {
         extra_discount, extra_discount_type, discountPolicy,
       });
       if (reviewed.status !== 200) return res.status(reviewed.status).json(reviewed.body);
+      if (settleExchange) {
+        const outcome = await coordinator.settle({
+          reviewed, pricing: result.data,
+          payload: { items: linesToPrice, customer_id, extra_discount, extra_discount_type },
+          authorize: () => sales.authorizeExchange(req, discountPolicy),
+          audit: (refund, replacement) => sales.auditExchange(req, reviewed.body, refund, replacement),
+        });
+        return res.status(outcome.status).json(outcome.body);
+      }
       exchangeReview = {
         ...reviewed.body,
         approval: !require('../utils/pos-permission.util').canPos(req.user, 'refund'),
@@ -1335,6 +1356,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
 }
 
 module.exports = {
+  settleExchange: (req, res, next) => total(req, res, next, '', true),
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),
   receipt, receiptDesign,

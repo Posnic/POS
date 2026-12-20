@@ -325,7 +325,7 @@ async function run() {
             await require('./automatic-receipt.cjs').install(db,process.env.POSNIC_TEST_RECEIPT,customerCase) : null;
         if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
         const resumeShift=holdCase==='--hold-register-resume-classic'||holdCase==='--hold-settle-edit-shift-resume';
-        const shiftCase=['shift','previous'].includes(process.env.POSNIC_TEST_RETURN) || splitBalance || ['--wallet-debt-balance-save','--wallet-debt-balance-shift','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict'].includes(walletCase)||holdCase?.startsWith('--hold-shift-')||resumeShift||holdCase?.startsWith('--hold-paid-')||holdCase?.startsWith('--hold-register-')||holdCase?.startsWith('--hold-settle-edit-shift');
+        const shiftCase=!!process.env.POSNIC_TEST_EXCHANGE_SETTLE || ['shift','previous'].includes(process.env.POSNIC_TEST_RETURN) || splitBalance || ['--wallet-debt-balance-save','--wallet-debt-balance-shift','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict'].includes(walletCase)||holdCase?.startsWith('--hold-shift-')||resumeShift||holdCase?.startsWith('--hold-paid-')||holdCase?.startsWith('--hold-register-')||holdCase?.startsWith('--hold-settle-edit-shift');
         if(shiftCase){
             const {ObjectId}=require('../../../api/node_modules/mongodb');
             const {license,_id:branch_id}=await db.collection('branches').findOne({});

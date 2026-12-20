@@ -844,6 +844,7 @@ const saleSchema = new mongoose.Schema(
     },
 
     // Keep both sides of a quotation conversion on the actual strict model.
+    exchange_origin: { type: mongoose.Schema.Types.Mixed },
     source_quote_id: { type: mongoose.Schema.Types.ObjectId },
     quote_price_honoured: { type: Boolean },
 
@@ -1269,6 +1270,7 @@ class LegacySaleModel {
     extra_discount: { type: 'Number', select: true },
     tip_amount: { type: 'Number', select: true },
     tip_in_total: { type: 'Boolean', select: true },
+    exchange_origin: { type: 'Object', select: true },
     source_quote_id: { type: 'ObjectId', select: true },
     quote_price_honoured: { type: 'Boolean', select: true },
     source_invoice_id: { type: 'ObjectId', select: true },

@@ -101,6 +101,15 @@ test('an exact scoped receipt number can start review only when unique', async (
   expect((await call(input)).status).toBe(404);
 });
 
+test.each([
+  { exchange_origin: { sale_id: 'first' } },
+  { items_return: [{ returnArray: { exchange: { replacement_id: 'second' } } }] },
+])('an incomplete exchange blocks a further return on either side', async patch => {
+  const { call } = fixture(patch);
+  expect((await call()).body.unavailable).toBe(true);
+  expect((await call({}, true)).status).toBe(409);
+});
+
 test('a register receipt needs a current drawer before a refund', async () => {
   const { call, scope } = fixture({ cashregister_id: String(new ObjectId()) });
   delete scope.register;

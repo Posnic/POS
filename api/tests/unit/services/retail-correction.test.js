@@ -18,7 +18,7 @@ test.each([
   { channel: 'kiosk' }, { cashregister_id: 'other' }, { is_deleted: true }, { partial_balance: 20 },
   { payment_status: 'Unpaid' }, { sale_process: 'Hold' }, { items_return: [{}] }, { sale_process: 'PartialReturn' },
   { hold_settlement_id: 'paid' }, { balance_collection_id: 'paid' }, { payment_correction_pending: true },
-  { source_invoice_id: 'invoice' }, { source_quote_id: 'quote' }, { wallet_amount: 4 }, { coupon_code: 'test' },
+  { exchange_origin: { sale_id: 'original' } }, { source_invoice_id: 'invoice' }, { source_quote_id: 'quote' }, { wallet_amount: 4 }, { coupon_code: 'test' },
   { discount: 5 }, { loyalty_redeem_points: 1 }, { captain_payment_plan: 'plan' }, { extension_stock_operation: {} },
 ])('withholds direct cash corrections for %j', async patch => {
   expect(await offer(db, { ...sale, ...patch }, scope)).toBeNull();

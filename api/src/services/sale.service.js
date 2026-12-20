@@ -212,6 +212,7 @@ const processSale = async (
     beforeCommit,
     stockGrant,
     beforeStockCommit,
+    exchange,
     invoiceInsert,
     prepareAllocated = false,
     preparePaidEdit = false,
@@ -457,6 +458,8 @@ const processSale = async (
           String(existingSale.license) !== String(licenseId)))
         return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
+        if (existingSale.exchange_origin)
+          return { status: false, message: 'Review the linked exchange before changing this sale.' };
         paidRetailEdit = process === 'Edit' && !preparePaidEdit && !heldCash && !balanceCash &&
           data.collect_balance === undefined && !existingSale.captain_payment_plan &&
           existingSale.payment_status === 'Paid' && ['Add', 'Edit'].includes(existingSale.sale_process);
@@ -1239,7 +1242,7 @@ const processSale = async (
     const reviewDiscount = paidRetailEdit && (retailCash || changes_items.length) &&
       (sale_discount_amount > 0 || Number(data.extra_discount) > 0);
     const decisionPricing =
-      preview || heldCash?.pricing || retailCash || reviewDiscount || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || exchange || heldCash?.pricing || retailCash || reviewDiscount || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -2047,6 +2050,10 @@ const processSale = async (
           ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey } : null,
       };
     }
+    // Only the internal exchange coordinator supplies this gate. Validate
+    // the actual replacement pricing before reserving any inventory.
+    if (exchange) exchange.check(decisionPricing, finalSaleData);
+
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
@@ -2163,6 +2170,7 @@ const processSale = async (
           );
         }
         if (invoiceInsert) finalSaleData._id = invoiceInsert();
+        if (exchange) await exchange.bind(finalSaleData);
         quoteBooking?.inserting(finalSaleData);
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
@@ -2171,7 +2179,7 @@ const processSale = async (
       } catch (error) {
         // A committed quote sale may have lost only the acknowledgement.
         // Prove absence before compensating stock or opening another attempt.
-        result = await quoteBooking?.checkInsert(error);
+        result = exchange ? await exchange.checkInsert(error) : await quoteBooking?.checkInsert(error);
         if (!result) {
           for (const reservation of stockReservations.values()) {
             await itemRepository.updateStock(reservation.itemId, reservation.quantity);
@@ -2403,6 +2411,7 @@ const processSale = async (
 
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
+        if (!doc && exchange) throw new Error('Check the exchange inventory.');
         if (!doc) continue;
 
         const qty = require('../helpers/selling-units').stockQuantity(
@@ -2451,6 +2460,7 @@ const processSale = async (
             });
 
             if (!stockLogResult.status) {
+              if (exchange) throw new Error('Check the exchange stock movement.');
               console.error('[SALES] Stock log creation failed:', stockLogResult.message);
             }
           }
@@ -4971,8 +4981,9 @@ module.exports = {
   },
   // Thin wrappers around additional legacy static helpers used by
   // the controller outside of the main reporting endpoints.
-  returnSalesOrder: async (data, { SaleModel, deviceId } = {}) =>
+  returnSalesOrder: async (data, { SaleModel, deviceId, exchange } = {}) =>
     salesRepository.returnSalesOrder(data, {
+      ...(exchange ? { exchange } : {}),
       SaleModel: getModel(SaleModel),
       deviceId,
     }),

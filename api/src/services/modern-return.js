@@ -127,7 +127,7 @@ async function review(db, scope, input, record) {
     ...(row.refund_allocation ? { allocation: { Cash: row.refund_allocation.Cash, ...(row.refund_allocation.Wallet !== undefined
       ? { Wallet: row.refund_allocation.Wallet } : { Card: row.refund_allocation.Card }) } } : {}),
     ...(row.review_required?.includes('wallet') ? { walletReview: true } : {}),
-    review: !!row.review_required?.length,
+    review: !!row.review_required?.length || !!(row.exchange && !row.exchange.completed),
   }));
   const receipt = { id: String(sale._id), number: sale.sales_id, history };
   if (history.length && sale.return_receipt_origin && require('./return-receipt').project(sale))
@@ -158,7 +158,7 @@ async function review(db, scope, input, record) {
   const method = manualCard ? 'Card' : 'Cash';
   if (
     sale.sale_process === 'FullReturn' ||
-    history.some((r) => r.review) ||
+    (sale.exchange_origin && !sale.exchange_origin.completed) || history.some((r) => r.review) ||
     sale.payment_status !== 'Paid' ||
     Number(sale.payment_pending || 0) ||
     (sale.cashregister_id && !scope.register) ||

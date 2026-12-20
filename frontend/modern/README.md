@@ -1654,18 +1654,42 @@ the original bill, replacement total, credit, amount to collect or return,
 approval requirement and review revision. A missing review on an older
 server is an error. Discard the response on a branch or shift change.
 
-This is an internal pricing step. It cannot authorize payment or reserve stock.
-It does not expose a cashier action yet. No new stored fields or sync lanes.
-A replacement must never be included in the retained lines of the original
-bill. Settlement still needs a durable link between both records, a stock
-check, all applicable approvals, drawer reconciliation and recovery before
-exposing the action. Card, wallet and split returns require a separate
-tender decision. Keep the ordinary return and checkout paths available.
+### Linked cash exchange settlement
 
-To exercise the pricing step in the isolated receipt tests, set
-POSNIC_TEST_EXCHANGE_REVIEW=1 and POSNIC_TEST_RECEIPT_RETURN=1 alongside
-POSNIC_TEST_RETURN=manager with --keyboard or card with --electron --compact.
-The fixture checks snapshots before proceeding with an ordinary refund.
+The internal modern/exchange-confirm API accepts a reviewed walk-in cash
+basket and the original selection on an open register. It requires sales
+read and write access, discount approval when applicable and the same
+refund permission or manager approval as a return. No cashier entry is
+enabled yet. Card, split, credit, wallet, customer, charge and coupon
+handling require separate settlement decisions.
+
+The normal sale writer checks live prices and reserves replacement stock.
+Before inserting the sale it uses the refund writer to restore only the
+selected original units. The return and sale point to each other. A ₹36
+return and ₹60 replacement move the drawer by ₹24. Keep both documents
+and their original values. Direct quantity edits cannot detach an exchange.
+
+Use a fresh idempotencyKey for a new decision and the identical request for
+recovery. Only the originating API owns sale_exchange_commands. It keeps
+request identity and outcome locally without approval credentials. A lost
+acknowledgement can be checked against both receipt links and completion
+markers. An incomplete pair requires review of the receipts, stock and
+drawer before further action. There is no automatic reversal or retry of
+a partially written exchange. Never create a standalone sale to recover it.
+
+The existing branch sales lane carries items_return[].returnArray.exchange
+and exchange_origin. Stock, stock logs and cash register rows retain their
+existing lanes. Replicas receive records independently and must never retry
+a command when a linked receipt is missing. Install the API before exposing
+the action. Keep the API checks on layout rollback. Separate offline writers
+cannot arbitrate concurrent refunds on independent databases.
+
+For isolated authenticated checks set POSNIC_TEST_EXCHANGE_REVIEW=1,
+POSNIC_TEST_RECEIPT_RETURN=1 and POSNIC_TEST_EXCHANGE_LOST=1. Set
+POSNIC_TEST_EXCHANGE_SETTLE to collect or refund with POSNIC_TEST_RETURN=shift
+or even with POSNIC_TEST_RETURN=manager. Use --keyboard for the web runner
+and --electron --compact for the offscreen desktop runner. The test uses
+the existing return screen to select the item and then calls the API.
 
 ### Return from receipt
 

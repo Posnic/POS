@@ -555,6 +555,44 @@ test(
       assert.equal(await foreign.collection('cashregister').countDocuments({_id:activeKey}),0);
       console.log('PASS cash refund in current and prior shifts, net 25 after replay, closed shift unchanged');
 
+      // Linked exchange facts arrive independently. No local exchange
+      // execution state is needed to find the other receipt on a second till.
+      const originalId = new ApiId(), replacementId = new ApiId(), returnObject = new ApiId();
+      const commonExchange = { ...scopeFields, payment_status: 'Paid', date: new Date(), updated_date: new Date() };
+      await source.collection('sales').insertOne({
+        ...commonExchange, _id: originalId, sales_id: 'X-ORIGINAL', sales_total: 20, sale_process: 'FullReturn',
+        items: [], items_return_total: 20, items_return: [{ returnArray: {
+          returnId: 'RET-X', returnObjId: returnObject, itemsTotalAmount: 20,
+          exchange: { replacement_id: String(replacementId), completed: true, price: 30, difference: 10, direction: 'collect' },
+        } }],
+      });
+      await source.collection('sale_exchange_commands').insertOne({ ...scopeFields, state: 'started' });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      await source.collection('sales').insertOne({
+        ...commonExchange, updated_date: new Date(), _id: replacementId, sales_id: 'X-REPLACEMENT',
+        sale_process: 'Add', sales_total: 30, items: [unit],
+        exchange_origin: { sale_id: String(originalId), return_id: 'RET-X', return_object_id: String(returnObject),
+          direction: 'collect', difference: 10, credit: 20, price: 30, completed: true },
+      });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      for (const [target, state, device] of [[b, sb, 'b'], [foreign, sf, 'foreign']]) {
+        await pullCollection(target, state, cfg(device), 'sales');
+        await state.setPullSince('sales', null);
+        await pullCollection(target, state, cfg(device), 'sales');
+      }
+      for (const database of [cloud, b]) {
+        const originals = await database.collection('sales').find({ sales_id: 'X-ORIGINAL' }).toArray();
+        assert.equal(originals.length, 1);
+        const block = originals[0].items_return[0].returnArray;
+        const linked = await database.collection('sales').findOne({ _id: new ObjectId(block.exchange.replacement_id) });
+        assert.equal(linked.exchange_origin.sale_id, String(originalId));
+        assert.equal(linked.exchange_origin.return_object_id, String(block.returnObjId));
+        assert.equal(linked.exchange_origin.completed, true);
+        assert.equal(await database.collection('sale_exchange_commands').countDocuments(), 0);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ sales_id: /^X-/ }), 0);
+      console.log('PASS exchange links on cloud and reconnected till after replay, foreign branch excluded');
+
       // The register can be idle for an entire count. Sync must pick up
       // edits without relying on a later sale, cash movement or close.
       const counts = new RegisterRepository({

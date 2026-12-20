@@ -32,6 +32,7 @@ async function review(db, scope, selection, replacement) {
   }
   return {
     status: 200,
+    returnConfirmation: original.confirm,
     body: {
       id: original.id,
       number: original.number,

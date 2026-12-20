@@ -204,7 +204,8 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     await page.waitForFunction(()=>document.querySelector('#refund section').innerText.includes('36.00'),{timeout:5000});
     await capture('refund-review');
     if(process.env.POSNIC_TEST_EXCHANGE_REVIEW){
-        await require('./exchange-review.cjs')({page,db,recorded,selection:exchangeSelection,mode});
+        await require('./exchange-review.cjs')({page,db,recorded,selection:exchangeSelection,mode,fixture});
+        if(process.env.POSNIC_TEST_EXCHANGE_SETTLE)return;
     }
     await page.click('#refund footer button');
     assert.equal(await page.$eval(input,el=>el.value),'1');

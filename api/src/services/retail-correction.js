@@ -39,7 +39,7 @@ async function offer(db, sale, scope) {
       sale.table_id || sale.table_number || sale.captain_payment_plan || sale.payment_correction_pending ||
       sale.payment_corrections?.length || sale.paid_bill_corrections?.length || sale.hold_settlement_id ||
       sale.balance_collection_id || sale.kitchen_required || sale.extension_stock_operation ||
-      sale.outlet_id || sale.source_quote_id || sale.source_invoice_id || sale.billing_transaction_id ||
+      sale.exchange_origin || sale.outlet_id || sale.source_quote_id || sale.source_invoice_id || sale.billing_transaction_id ||
       sale.tip_amount || sale.wallet_amount || sale.loyalty_redeem_points || sale.loyalty_redeem_value ||
       sale.coupon_code || sale.coupon_discount_value || sale.channel_commission || sale.delivery_fee ||
       sale.charges?.length ||
