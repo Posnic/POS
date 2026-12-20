@@ -57783,3 +57783,33 @@ test('outlet staffing distinguishes the planned roster from open timecards and n
   assert.deepEqual(await discovered(),[]);
   await post('ask',{question:'Who is clocked in?'},{status:403});
 });
+
+test('Spanish cancellation distinguishes a void from a return and keeps all financial changes pending',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const question of ['¿Puedes anular por completo todos los artículos de la última factura para revisarlos?',
+      'Cancela la última venta','¿Podrías anular el último recibo?','Quiero cancelar toda la última factura']){
+    const reply=await ask(question);
+    assert.equal(reply.mode,'clarification',reply.answer);
+    assert.match(reply.answer,/devolución/);
+    assert.equal(reply.receipt_context,undefined);
+    assert.equal(reply.refund_request,undefined);
+    assert.equal(reply.suggestions.length,2);
+    for(const extra of [' excepto uno',' del proveedor',' de ayer',' de otra sucursal',' por 50 pesos'])
+      assert.equal(language.operation(question.replace(/[?]+$/,'')+extra),undefined);
+  }
+  const reply=await ask('Anula la última factura');
+  const [view,prepare]=reply.suggestions;
+  const follow=question=>post('ask',{question,conversation_id:reply.conversation_id});
+  const record=await follow(view);
+  assert.equal(record.intent,'recent_sales',record.answer);
+  assert.equal(record.receipt_context,String(rows[1]._id));
+  const review=await follow(prepare);
+  assert.equal(review.intent,'sale_return',review.answer);
+  assert.equal(review.receipt_context,record.receipt_context);
+  assert.deepEqual(review.refund_request.selection.map(line=>line.quantity),[3,2]);
+  await post('ask',{question:prepare},{bearer:staffToken,status:403});
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});

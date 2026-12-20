@@ -733,6 +733,14 @@ register(/(?:கடைசில|கடைசியாக) (?:நாம |நா�
 register(/última (?:venta|factura)/,{
   refund:/¿?(?:prepara|preparar|tramita) (?:la|una) devolución (?:completa|total) de (?:todo lo|todos los artículos) de la @/u,
 });
+// A request to void a receipt does not authorize a refund. Resolve only
+// complete, outlet-relative references and let the user choose the next step.
+const latestSpanishReceipt=/(?:la última (?:venta|factura)|el último (?:ticket|recibo|comprobante))/;
+register(latestSpanishReceipt,{
+  clarifyVoid:/¿?(?:(?:puedes|podrías|quiero|necesito) )?(?:anular?|cancelar?) (?:por completo )?(?:todos los (?:artículos|productos) de |todo (?:lo )?de |toda |todo )?@(?: para (?:revisión|revisar(?:la|lo|los)?))?/u,
+  view:/(?:ver|mostrar|muéstrame) @/u,
+  refund:/(?:prepara|preparar) (?:la |una )?devolución (?:completa|total) de @ para revisión/u,
+});
 function printedReturn(question) {
   const match = refundPrinted.exec(question.trim().toLowerCase().replace(/\s+/gu,' '));
   if (match) return {field:'return',printed:true,selectAll:!!(match[1] || match[2])};

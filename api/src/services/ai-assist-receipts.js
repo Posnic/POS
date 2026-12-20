@@ -39,6 +39,7 @@ function reference(question) {
   const timed = require('./ai-assist-receipt-window').parse(question);
   if (timed) return timed;
   const localized = require('./ai-assist-receipt-language').operation(question);
+  if (localized === 'clarifyVoid') return {field:'return',clarifyOperation:true,language:'es'};
   if (localized === 'editor') return {field:'editor'};
   // An explicitly scoped whole-bill review takes precedence over a generic
   // return form. The normal receipt permissions and confirmation still apply.
@@ -784,6 +785,10 @@ async function propose(req, question, ref, prefs) {
     } else if (ref.staleChoice) {
       result.mode='clarification';
       result.answer='This choice has expired. Select the receipt again in Sales History.';
+    } else if (ref.clarifyOperation && ref.language === 'es') {
+      result.mode = 'clarification';
+      result.answer = '¿Ya se cobró la venta? Si está pendiente, indica el pedido que quieres cancelar. Si ya se cobró, revisa la venta antes de preparar la devolución. No se ha realizado ningún cambio.';
+      result.suggestions = ['Ver la última venta', 'Preparar la devolución completa de la última venta para revisión'];
     } else if (ref.clarifyOperation) {
       result.answer = 'Do you want to refund a completed sale or cancel an unpaid order? For a refund, specify the bill and which items to return.';
       result.mode = 'clarification';
