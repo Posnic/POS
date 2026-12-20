@@ -113,6 +113,9 @@ test('only the issuing API can own a pending loyalty checkout', () => {
   assert.ok(decisions.local_only.wallet_checkouts);
   assert.ok(!decisions.synced.wallet_checkouts);
   assert.ok(!decisions.undecided.wallet_checkouts);
+  assert.ok(decisions.local_only.loyalty_ledger);
+  assert.ok(!decisions.synced.loyalty_ledger);
+  assert.ok(!decisions.undecided.loyalty_ledger);
   assert.ok(decisions.local_only.loyalty_checkouts);
   assert.ok(!decisions.synced.loyalty_checkouts);
   assert.ok(!decisions.undecided.loyalty_checkouts);

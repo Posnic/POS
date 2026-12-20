@@ -562,6 +562,7 @@ class SalesController extends BaseController {
       const amount = Number(sale.sales_total || sale.total || 0);
       if (amount > 0) {
         const earned = settled || await loyaltyService.earn(sale.customer_id, {
+          recordAward: true,
           amount,
           saleId: sale._id || saleId,
           reference: sale.sales_id || '',
@@ -589,7 +590,7 @@ class SalesController extends BaseController {
         });
       }
     } catch (e) {
-      if (redemption && !saleData.loyalty_result) saleData.loyalty_pending = true;
+      if (saleData && !saleData.loyalty_result && !saleData.loyalty_earned) saleData.loyalty_pending = true;
       console.error('[loyalty] sale hook skipped:', e && e.message);
     }
   }
@@ -6156,6 +6157,7 @@ class SalesController extends BaseController {
           {
             return_id: result.data?.return_id || '',
             amount: refundAmount,
+            ...(result.data?.points_reversed ? { points_reversed: result.data.points_reversed } : {}),
             ...(result.data?.manual_refund_method === 'Card' ? { manual_refund_method: 'Card' } : {}),
             ...(result.data?.refund_allocation ? { refund_allocation: result.data.refund_allocation } : {}),
             reason: refundReason,
@@ -8759,6 +8761,7 @@ class SalesController extends BaseController {
           await loyaltyService.reverse(sale._id || saleId, this.buildLoyaltyCtx(req));
         } catch (e) {
           console.error('[loyalty] reverse skipped:', e && e.message);
+          result.data = { ...result.data, loyalty_review_required: true };
         }
         try {
           await couponService.reverse(sale._id || saleId);
@@ -8770,7 +8773,8 @@ class SalesController extends BaseController {
         } catch (e) {
           console.error('[cashback] reverse skipped:', e && e.message);
         }
-        return this.success(res, result.data, 'Sale cancelled');
+        return this.success(res, result.data, result.data?.loyalty_review_required
+          ? 'Sale cancelled. Check the customer points and original ledger before continuing.' : 'Sale cancelled');
       } else {
         return this.error(res, result?.message || 'Failed to cancel sale', result?.statusCode === 409 ? 409 : 500);
       }

@@ -76,6 +76,7 @@ function revision(sale) {
     rounding: sale.sales_round_off,
     coupon: sale.coupon_discount_value,
     loyalty: sale.loyalty_redeem_value,
+    award: sale.loyalty_award,
     deleted: sale.is_deleted,
     correction: sale.payment_correction_pending,
   });
@@ -126,6 +127,8 @@ async function review(db, scope, input, record) {
     ...(row.manual_refund_method === 'Card' ? { manualCard: true } : {}),
     ...(row.refund_allocation ? { allocation: { Cash: row.refund_allocation.Cash, ...(row.refund_allocation.Wallet !== undefined
       ? { Wallet: row.refund_allocation.Wallet } : { Card: row.refund_allocation.Card }) } } : {}),
+    ...(row.points_reversed && scope.customerAccess ? { points: row.points_reversed } : {}),
+    ...(row.review_required?.includes('loyalty') ? { pointsReview: true } : {}),
     ...(row.review_required?.includes('wallet') ? { walletReview: true } : {}),
     review: !!row.review_required?.length || !!(row.exchange && !row.exchange.completed),
   }));
@@ -157,9 +160,11 @@ async function review(db, scope, input, record) {
     sale.payment_mode === 'Card' && sale.manual_card_amount > 0 &&
     sale.manual_card_amount === sale.sales_total &&
     history.every(row => row.manualCard);
+  const missingAward = sale.loyalty_award && sale.sale_process !== 'FullReturn' &&
+    (!scope.customerAccess || !await require('./loyalty-return').quote(db, sale, 0));
   const method = manualCard ? 'Card' : 'Cash';
   if (
-    sale.sale_process === 'FullReturn' ||
+    missingAward || sale.sale_process === 'FullReturn' ||
     (sale.exchange_origin && !sale.exchange_origin.completed) || history.some((r) => r.review) ||
     sale.payment_status !== 'Paid' ||
     Number(sale.payment_pending || 0) ||
@@ -183,6 +188,7 @@ async function review(db, scope, input, record) {
           body: {
             ...receipt,
             unavailable: true,
+            ...(missingAward ? { loyaltyRestricted: true } : {}),
             ...(walletPending ? { walletPending: true } : {}),
             ...(sale.wallet_amount > 0 && sale.payment_status === 'Paid' &&
               ['Wallet', 'Cash, Wallet', 'Wallet, Cash'].includes(sale.payment_mode)
@@ -235,6 +241,11 @@ async function review(db, scope, input, record) {
     selection.push({ ...original, item_quantity: line.quantity });
   }
   const quote = quoteReturn(sale, selection);
+  if (sale.loyalty_award) {
+    const plan = await require('./loyalty-return').quote(db, sale, quote.amount);
+    if (!plan) return stale;
+    body.points = plan.points;
+  }
   let allocation;
   if (split) {
     const amount = Money.toMinor(quote.amount, policy);
@@ -261,6 +272,7 @@ async function review(db, scope, input, record) {
     actor: String(scope.userId),
     device: scope.deviceId,
     amount: quote.amount,
+    points: body.points,
     method,
     allocation,
     wallet: wallet?.version,

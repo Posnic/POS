@@ -828,6 +828,48 @@ test(
       assert.equal(await foreign.collection('sales').countDocuments({ _id: billId }), 0);
       assert.equal(await foreign.collection('customers').countDocuments({ _id: accountId }), 0);
       console.log('PASS wallet return credit issuer only, shared balance and receipt, replay, denied and replica read-only');
+
+      {
+        const loyalty = require('../src/services/loyalty-return');
+        const member = new ApiId(), pointsBill = new ApiId(), part = new ApiId();
+        await source.collection('customers').insertOne({ ...scopeFields, _id: member,
+          name: 'Points fixture', loyalty: { points: 20 }, updated_date: new Date() });
+        await source.collection('sales').insertOne({ ...scopeFields, _id: pointsBill,
+          sales_id: 'POINTS-TEST', customer_id: member, sales_total: 120, items_return: [], updated_date: new Date() });
+        const issuer = new (require('../src/services/loyalty.service'))();
+        await issuer.earn(member, { amount: 120, saleId: pointsBill, recordAward: true,
+          config: { enabled: true, earn_points: 1, earn_amount: 10, min_spend: 50 }, ctx: shift });
+        const issued = await source.collection('sales').findOne({ _id: pointsBill });
+        const plan = await loyalty.quote(source, issued, 40);
+        assert.equal(plan.points, 4);
+        await loyalty.post(source, issued, plan, part, shift);
+        await loyalty.post(source, issued, plan, part, shift);
+        await source.collection('sales').updateOne({ _id: pointsBill }, { $set: {
+          items_return_total: 40, items_return: [{ returnArray: { returnObjId: part, points_reversed: 4 } }],
+          updated_date: new Date(),
+        } });
+        for (const lane of ['customers', 'sales']) {
+          await pushCollection(a, sa, cfg('a'), lane);
+          await pullCollection(b, sb, cfg('b'), lane);
+          await sb.setPullSince(lane, null);
+          await pullCollection(b, sb, cfg('b'), lane);
+          await pullCollection(foreign, sf, cfg('foreign'), lane);
+        }
+        const memberKey = new ObjectId(String(member)), pointsKey = new ObjectId(String(pointsBill));
+        for (const database of [a, cloud, b]) {
+          const receipt = await database.collection('sales').findOne({ _id: pointsKey });
+          assert.equal(receipt.loyalty_award.points, 12);
+          assert.equal(receipt.items_return[0].returnArray.points_reversed, 4);
+          assert.equal((await database.collection('customers').findOne({ _id: memberKey })).loyalty.points, 28);
+          assert.equal(await database.collection('loyalty_ledger').countDocuments({ sale_id: pointsKey }), database === a ? 2 : 0);
+          assert.equal(await database.collection('loyalty_checkouts').countDocuments({ _id: memberKey }), 0);
+        }
+        const replica = apiClient.db('till_b');
+        assert.equal(await loyalty.quote(replica, await replica.collection('sales').findOne({ _id: pointsBill }), 40), false);
+        assert.equal(await foreign.collection('sales').countDocuments({ _id: pointsKey }), 0);
+        assert.equal(await foreign.collection('customers').countDocuments({ _id: memberKey }), 0);
+        console.log('PASS points issuer only, shared receipt and balance, replay and branch isolation');
+      }
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);

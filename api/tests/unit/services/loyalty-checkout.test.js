@@ -140,3 +140,96 @@ test('a changed wallet, wrong scope, reversed sale or missing plan leaves the cl
   expect((await customers.findOne(key)).loyalty).toEqual({ points: 20 });
   expect(await db.collection('loyalty_ledger').countDocuments({ sale_id: doc._id })).toBe(0);
 });
+
+describe('reversing a completed loyalty sale on its issuer', () => {
+  let sale, ledger, buyer, current, reverse;
+  beforeEach(async () => {
+    jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+    sale = new ObjectId();
+    ledger = db.collection('loyalty_ledger');
+    buyer = { _id: customer._id, license: customer.license };
+    current = async () => (await db.collection('customers').findOne(buyer)).loyalty;
+    reverse = () => service.reverse(sale, context);
+    await db.collection('customers').updateOne(buyer, { $set: {
+      loyalty: { points: 80, pointsEarned: 10, pointsRedeemed: 30 },
+    } });
+    const common = { sale_id: sale, customer_id: customer._id, branch_id: customer.branch_id, license: customer.license };
+    await ledger.insertMany([{ ...common, type: 'earn', points: 10, value: 50 },
+      { ...common, type: 'redeem', points: -30, value: 15 }]);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('partial returns use the issued tier and reject incomplete or ambiguous histories', async () => {
+    const returns = require('../../../src/services/loyalty-return');
+    const receipt = document({ _id: new ObjectId(), customer_id: customer._id, sales_total: 19.99 });
+    await db.collection('sales').insertOne(receipt);
+    await service.earn(customer._id, {
+      saleId: receipt._id, amount: receipt.sales_total, recordAward: true, ctx: context,
+      config: { enabled: true, earn_points: 1, earn_amount: 5, earn_rounding: 'floor', min_spend: 0,
+        tiers: [{ threshold: 0, multiplier: 1 }, { threshold: 10, multiplier: 2 }] },
+    });
+    const bill = await db.collection('sales').findOne({ _id: receipt._id });
+    expect(bill.loyalty_award.points).toBe(7);
+    expect(await returns.quote(db, { ...bill, customer_id: 'invalid' }, 5)).toBe(false);
+    expect(await returns.quote(db, { ...bill, branch_id: new ObjectId() }, 5)).toBe(false);
+    expect(await returns.quote(db, { ...bill, loyalty_redeem_points: 1 }, 5)).toBe(false);
+    expect(await returns.quote(db, { ...bill, loyalty_award: undefined }, 5)).toBeNull();
+    expect(await returns.quote(db, { ...bill, items_return_total: 5 }, 5)).toBe(false);
+    await claims.insertOne({ ...buyer, expires: new Date(Date.now() + 60000) });
+    expect(await returns.quote(db, bill, 5)).toBe(false);
+    await claims.updateOne(buyer, { $set: { expires: new Date(0) } });
+    const plan = await returns.quote(db, bill, 4.99);
+    expect(plan.points).toBe(1);
+    const returnObjId = new ObjectId();
+    await returns.post(db, bill, plan, returnObjId, context);
+    await returns.post(db, bill, plan, returnObjId, context);
+    expect((await current()).points).toBe(86);
+    expect(await returns.quote(db, bill, 5)).toBe(false);
+    const row = { returnObjId, points_reversed: 1 };
+    const partial = { ...bill, items_return_total: 4.99, items_return: [{ returnArray: row }] };
+    expect((await returns.quote(db, partial, 15)).points).toBe(6);
+    row.review_required = ['loyalty'];
+    expect(await returns.quote(db, partial, 15)).toBe(false);
+    expect(await claims.findOne(buyer)).toBeNull();
+  });
+
+  test('restoring redeemed points decreases lifetime redemption and never changes a second time', async () => {
+    expect((await reverse()).data.reversed).toBe(2);
+    expect(await current()).toMatchObject({ points: 100, pointsEarned: 0, pointsRedeemed: 0 });
+    expect((await reverse()).data.reversed).toBe(0);
+    expect(await current()).toMatchObject({ points: 100, pointsEarned: 0, pointsRedeemed: 0 });
+  });
+
+  test('concurrent callbacks apply each inverse movement exactly once', async () => {
+    await Promise.all(Array.from({ length: 8 }, reverse));
+    expect(await ledger.countDocuments({ sale_id: sale, type: 'reverse' })).toBe(2);
+    expect((await current()).points).toBe(100);
+    expect(await claims.findOne(buyer)).toBeNull();
+  });
+
+  test('a lost second ledger write can finish without repeating either balance change', async () => {
+    const entry = service._entry.bind(service);
+    const fail = jest.spyOn(service, '_entry').mockImplementationOnce(entry)
+      .mockRejectedValueOnce(Error('interrupted ledger'));
+    await expect(reverse()).rejects.toThrow(/interrupted ledger/);
+    fail.mockRestore();
+    expect((await current()).points).toBe(100);
+    expect(await checkout().price(draft('competing'), 20)).toMatch(/another sale/i);
+    await reverse();
+    expect(await ledger.countDocuments({ sale_id: sale, type: 'reverse' })).toBe(2);
+    expect(await current()).toMatchObject({ points: 100, pointsEarned: 0, pointsRedeemed: 0 });
+    expect(await claims.findOne(buyer)).toBeNull();
+  });
+
+  test('a different branch, another tenant and an unresolved checkout cannot change the balance', async () => {
+    await service.reverse(sale, { ...context, branchId: new ObjectId() });
+    expect((await current()).points).toBe(80);
+    await claims.insertOne({ ...buyer, branch_id: context.branchId, sale_id: new ObjectId() });
+    await expect(reverse()).rejects.toThrow(/review/i);
+    expect((await current()).points).toBe(80);
+    await claims.deleteOne(buyer);
+    await db.collection('customers').updateOne(buyer, { $set: { license: new ObjectId() } });
+    await expect(reverse()).rejects.toThrow(/review/i);
+    expect(await ledger.countDocuments({ sale_id: sale, type: 'reverse' })).toBe(0);
+  });
+});

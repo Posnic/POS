@@ -2909,3 +2909,31 @@ Existing quote share metadata and timestamps stay on the authoritative
 branch database. File hosting is separate. No new replication lane or
 delivery job, and no mail or upload replay on reconnect. Other independent
 installations cannot assume they see the latest link.
+
+### Earned points on returns
+
+For a new earn-only sale, the issuing API records the earning terms and ledger
+reference on the sale. The shared return path compares the points due on the
+retained spend before and after the refund. This preserves tier, rounding and
+minimum spend across multiple returns and subsequent program changes. For
+example, a 120 sale earning one point per 10 with a minimum of 50 loses 4, 8
+and 0 points on three returns of 40. Modern shows the deduction before posting.
+No new setting or navigation destination is required.
+
+The issuer checks the original ledger and customer before allowing a stamped
+return. The existing sales and customers sync lanes share the receipt facts,
+review state and balance. Ledger entries and checkout reservations stay local.
+A missing original ledger, conflicting posting or inconsistent history requires
+review on the issuer. After a saved refund, never resubmit the refund to repair
+points. A retry of the same reversal must use the original return ID and plan.
+Reconcile unresolved claims before rollback. Keep API and clients compatible
+across all tills. Concurrent disconnected writes to the same loyalty account
+remain unverified. Older unstamped receipts preserve prior behavior. Redeemed
+sales and reward-linked exchanges remain outside this Modern return flow.
+
+For synthetic coverage set POSNIC_TEST_RETURN=modern and
+POSNIC_TEST_LOYALTY_RETURN=1 and run
+`node frontend/modern/tests/authenticated.cjs --hold-shift-change`.
+Repeat with `--electron --hold-shift-change-touch`. The test changes the rate,
+simulates an absent ledger, checks preview and duplicate confirmation, then
+checks all three refunds, history, the customer, stock and drawer.

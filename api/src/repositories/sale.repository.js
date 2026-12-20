@@ -4997,7 +4997,7 @@ class SalesRepository {
         'cashregister_id', 'payment_mode', 'multi_payment', 'manual_card_amount',
         'sales_total', 'wallet_amount', 'customer_id', 'items_return_total', 'items',
         'money', 'currencyCode', 'currencyDigits', 'sale_extra_discount', 'sales_round_off',
-        'coupon_discount_value', 'loyalty_redeem_value', 'register_review_required',
+        'coupon_discount_value', 'loyalty_redeem_value', 'loyalty_award', 'register_review_required',
       ]) {
         refundGuard[field] = Object.hasOwn(saleDocument, field)
           ? { $eq: saleDocument[field] }
@@ -5182,6 +5182,11 @@ class SalesRepository {
       const quote = pricing.quoteReturn(saleDocument, returnItems);
       pricing.verifyReview(quote, items, returnItems, payload);
       const { amount: returnItemsTotalAmount, discount: extraDiscount, roundOff: roundOffValue } = quote;
+      const loyalty = await require('../services/loyalty-return').quote(db, saleDocument, returnItemsTotalAmount);
+      if (loyalty === false) {
+        await releaseReturnLock();
+        return { status: false, statusCode: 409, message: 'Check the points ledger on the issuing till before refunding.' };
+      }
       const originalSaleItems = Array.isArray(saleDocument.items) ? saleDocument.items : [];
 
       const itemsSale = [];
@@ -5419,7 +5424,9 @@ class SalesRepository {
           returnObjId,
           ...(exchange ? { exchange } : {}),
           // A process interruption must leave visible, non-executable evidence.
-          review_required: ['stock', 'register', ...(allocation?.Wallet !== undefined ? ['wallet'] : [])],
+          ...(loyalty ? { points_reversed: loyalty.points } : {}),
+          review_required: ['stock', 'register', ...(loyalty?.points ? ['loyalty'] : []),
+            ...(allocation?.Wallet !== undefined ? ['wallet'] : [])],
           returnId: `RFS${formatDate(now, {
             year: '2-digit',
             month: '2-digit',
@@ -5763,6 +5770,15 @@ class SalesRepository {
       }
 
       const review = [];
+      if (loyalty?.points) {
+        try {
+          await require('../services/loyalty-return').post(db, saleDocument, loyalty, returnObjId, {
+            userId: BaseModel.loggedUser, userName: BaseModel.loggedUserName,
+          });
+        } catch {
+          review.push('loyalty');
+        }
+      }
       if (claim) {
         try {
           if (!await claim.complete()) review.push('wallet');
@@ -5870,7 +5886,7 @@ class SalesRepository {
         if (!completed.matchedCount) throw new Error('Return changed during reconciliation.');
         returnLockContext = null;
       } catch {
-        review.splice(0, review.length, 'stock', 'register', ...(walletReturn ? ['wallet'] : []));
+        review.splice(0, review.length, 'stock', 'register', ...(loyalty?.points ? ['loyalty'] : []), ...(walletReturn ? ['wallet'] : []));
       }
 
       const printFlag =
@@ -5903,6 +5919,7 @@ class SalesRepository {
           return_id: itemsReturnData.returnArray.returnId,
           ...(review.length ? { review_required: review } : {}),
           ...refundMethod,
+          ...(loyalty ? { points_reversed: loyalty.points } : {}),
           return_amount: returnItemsTotalAmount,
           returned_items: itemsReturn.map((item) => ({
             item_id: item.item_id,

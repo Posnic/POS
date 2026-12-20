@@ -366,7 +366,13 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await page.waitForSelector('#open-cart',{visible:true});
         await page.tap('#open-cart');
     }
-    if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER){
+    if(process.env.POSNIC_TEST_LOYALTY_RETURN){
+        const buyer=await db.collection('customers').findOne({name:'Test customer'});
+        await db.collection('customers').updateOne({_id:buyer._id},{$set:{'loyalty.points':20}});
+        await db.collection('loyalty_config').insertOne({license:buyer.license,branch_id:buyer.branch_id,
+            enabled:true,earn_points:1,earn_amount:10,min_spend:50});
+    }
+    if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER || process.env.POSNIC_TEST_LOYALTY_RETURN){
         const pick=async selector=>{
             await page.waitForSelector(selector,{visible:true,timeout:6000});
             if(touch)await page.tap(selector);
@@ -512,7 +518,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await page.waitForFunction(split=>document.querySelector('#receipt-status').textContent.includes(split?'Sale recorded':'Cash sale recorded'),{},split);
         if(change){
-            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to give back .*50[.]00 · Sale total .*120[.]00/:/Change to give back .*80[.]00 · Sale total .*120[.]00/);
+            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to give back .*50[.]00 · Sale total .*120[.]00/:process.env.POSNIC_TEST_LOYALTY_RETURN?/Change to give back .*80[.]00 · 12 earned · 32 points left · Sale total .*120[.]00/:/Change to give back .*80[.]00 · Sale total .*120[.]00/);
             assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
             console.log('Confirm to next scan ms',Math.round(performance.now()-submitted),'sale POSTs',posted.length);
         }
@@ -540,6 +546,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
         await capture('paid');
+        if(process.env.POSNIC_TEST_LOYALTY_RETURN)
+            return require('./loyalty-return.cjs')({page,db,key,capture,verifyFloat,touch,sale:result.docs[0]});
         if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER)
             return require('./exchange-customer.cjs')({page,db,key,capture,verifyFloat,fixture,touch,sale:result.docs[0],errors,cardOnly});
         if(['--hold-shift-split','--hold-shift-split-touch'].includes(mode)){
