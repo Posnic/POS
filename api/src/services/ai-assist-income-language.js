@@ -47,9 +47,9 @@ function expenseBasis(question) {
   if (/\b(?:net|gross|why|forecasts?|predict|next|tomorrow|employees?|cashiers?|customers?|suppliers?|categor(?:y|ies)|branch(?:es)?|items?|sku|by|excluding|without|products|product wise|stock|units|inventory|per|send|schedule|email|weekly|monthly|daily|how to|what if|would|could have|rent|wages|tax(?:es)?|except|only)\b|[%₹$]/u.test(text))return;
   const qualifiers=new Set(Array.from(text.matchAll(expenseQualifier),match=>match[1]));
   const before=qualifiers.has('before') || qualifiers.has('ahead of') ||
-    /\b(?:expenses?|overheads?|kharch[ae])\s+se\s+p[ae]hle\b|खर्च(?:ों|े|ा)? से पहले|செலவு(?:களு)?க்கு முன்/u.test(text);
+    /\b(?:expenses?|overheads?|kharch[ae])\s+se\s+p[ae]hle\b|खर्च(?:ों|े|ा)? (?:निकालने |घटाने |काटने )?से पहले|செலவு(?:களு)?க்கு முன்/u.test(text);
   const after=qualifiers.has('after') ||
-    /\b(?:expenses?|overheads?|kharch[ae])\s+ke\s+baad\b|खर्च(?:ों|े|ा)? के बाद|செலவு(?:களு)?க்குப்? பிறகு/u.test(text);
+    /\b(?:expenses?|overheads?|kharch[ae])\s+ke\s+baad\b|खर्च(?:ों|े|ा)? (?:निकालने |घटाने |काटने )?के बाद|செலவு(?:களு)?க்குப்? பிறகு/u.test(text);
   if ((before && after) || /\b(?:before and after|after and before) (?:operating |shop )?(?:expenses?|overheads?)\b/.test(text))return 'financial_summary';
   if (before)return 'gross_profit';
   if (after)return 'profit';

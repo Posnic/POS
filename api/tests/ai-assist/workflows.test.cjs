@@ -30981,6 +30981,31 @@ test('operation choice distinguishes stock demand and return status from thresho
     assert.equal(operationChoice(q),null);
 });
 
+test('stock snapshot retains strict and inclusive levels across languages and repeated clauses',async()=>{
+  await item('BELOW',{available_quantity:1,reorder_point:2});
+  await item('EQUAL',{available_quantity:2,reorder_point:2});
+  await item('ABOVE',{available_quantity:3,reorder_point:2});
+  await item('OTHER',{available_quantity:1,reorder_point:2,branch_id:otherBranch});
+  for(const [question,inclusive] of [
+      ['Please check what is below the restock threshold',false],
+      ['Show me what is low in stock: anything at or below the reorder level',true],
+      ['What is below the reorder point? Just want to see what is low on stock',false],
+      ['Me diga quais itens estão com estoque abaixo do nível de reposição agora',false],
+      ['Tu aurais la liste des articles sous le seuil de réapprovisionnement maintenant ?',false],
+      ['Kannst du mir sagen, welche Artikel jetzt unter dem Nachbestellpunkt sind?',false],
+      ['कौन से उत्पाद हैं जिनका स्टॉक अभी रीऑर्डर पॉइंट से नीचे है?',false],
+      ['Abhi kaun se products ka stock reorder point se niche hai?',false],
+      ['இப்போது மறு ஆர்டர் மட்டத்தை விட குறைவாக உள்ள தயாரிப்புகளை காட்டுங்கள்',false],
+      ['¿Me pasas los artículos que están por debajo del punto de pedido?',false],
+  ]){
+    const report=await ask(question);
+    assert.equal(report.intent,'low_stock',question+' '+report.answer);
+    assert.equal(report.link,inclusive?'#/lowstockitems':'#/lowstockitems/filter/below',question);
+    assert.deepEqual(report.presentation.rows.map(row=>row[0]).sort(),
+      inclusive?['Drink BELOW','Drink EQUAL']:['Drink BELOW'],question);
+  }
+});
+
 test('stock snapshot compares exact reorder thresholds before limiting rows and preserves branch access',async()=>{
   const items=db.collection('items');
   await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});
@@ -31100,6 +31125,8 @@ test('stock snapshot accepts today only for current levels across provider forma
     assert.equal((await choose(q,'today',true,false)).tool,undefined);
   }
   for(const q of ['Give me a list of goods below the reorder point at airport',
+    'What is running low: anything below the restock level except water?',
+    'What is low in stock: anything below the reorder point at Main?',
     'Which products dropped below the reorder point today?', 'List low stock yesterday',
     'Which products are low on stock today at branch West?', 'List low stock today except milk',
     'Which products have dropped below the reorder level today?',
@@ -55830,7 +55857,24 @@ test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   const before=await sales.find({}).sort({_id:1}).toArray();
-  for(const q of ['Devolvé todo lo del último comprobante, nomás.',
+  for(const [q,kind,intent] of [
+    ['Bhai, latest sale ka receipt khol kar dikhao, galti theek karni hai','editor','sale_editor'],
+    ['Zeige mir die Details des letzten Verkaufsbonschein, der erfasst wurde','view','recent_sales']
+  ]){
+    assert.equal(operation(q),kind,q);
+    const reply=await ask(q);
+    assert.equal(reply.intent,intent,q);
+    assert.equal(reply.receipt_context,String(rows[1]._id));
+    assert.equal(reply.refund_request,undefined);
+    assert.equal(operation(q+' for John'),undefined);
+  }
+  for(const q of [
+    'पिछले बिल पर सभी आइटम वापस लेने के लिए पूरा रीफंड तैयार करें',
+    'Last bill par poore bill ka full refund tayyar kar do',
+    'கடைசி விற்பனை ரசீத்தில் உள்ள எல்லா பொருட்களுக்கும் முழு திரும்ப செலுத்துவதை தயார் செய்யுங்கள்',
+    '¿Podrías preparar un reembolso total de todo lo que aparece en el último ticket?',
+    'Preciso devolver tudo do último recibo, poderia iniciar o estorno total?',
+    'Devolvé todo lo del último comprobante, nomás.',
     '¿Podrías procesar el reembolso total de todos los productos del último recibo?',
     'Last bill ke sabhi items vaapas karke poore paise lauta do',
     'Could you prepare a full refund for all items shown on the last bill?',
@@ -55873,6 +55917,20 @@ test('spoken receipt scope preserves exceptions and operating costs across count
   }
   assert.equal((await ask('Show yesterday’s profit before covering our shop bills')).intent,'gross_profit');
   assert.equal((await ask('Which products are on hand but did not sell any units yesterday?')).intent,'no_sale_items');
+});
+
+test('spoken reports bind overhead timing, calendar days and per-transaction denominators',async()=>{
+  for(const [q,intent,period] of [
+    ['आज की बिक्री पर ऑपरेटिंग खर्चे घटाने से पहले कितना मुनाफा हुआ?', 'gross_profit','today'],
+    ['आज की बिक्री पर ऑपरेटिंग खर्चे निकालने के बाद कितना मुनाफा हुआ?', 'profit','today'],
+    ['¿Qué artículos que tenemos en stock no vendieron ni una unidad desde el inicio del día?', 'no_sale_items','today'],
+    ['Oye, ¿cuáles de los productos que tenemos en existencia no han vendido una sola unidad desde que empezó el día?', 'no_sale_items','today'],
+    ['Wie viel hat ein durchschnittlicher Kunde gestern je Einkauf bezahlt?', 'receipt_average','yesterday'],
+  ]){
+    const report=await ask(q);
+    assert.equal(report.intent,intent,q+' '+report.answer);
+    assert.equal(report.period,period,q);
+  }
 });
 
 test('counter requests distinguish one amount from payment splits and zero movement from low quantities',async()=>{

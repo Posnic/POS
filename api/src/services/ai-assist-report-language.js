@@ -5,7 +5,7 @@
 // containing a date word as the operator's selection.
 const calendar = {
   yesterday: ['día anterior','día de ayer','dia anterior','dia de ontem','jour précédent','journée précédente','gestrigen tag','vortag'],
-  today: ['día de hoy','dia de hoje','journée en cours','depuis le début de la journée','heutigen tag'],
+  today: ['día de hoy','desde que empezó el día','desde el inicio del día','dia de hoje','journée en cours','depuis le début de la journée','heutigen tag'],
   week: ['esta semana','essa semana','cette semaine','diese woche','dieser woche'],
   last_week: ['semana passada','semana pasada','semana anterior','semaine dernière','semaine passée','letzte woche','letzter woche','vergangene woche'],
   month: ['este mês','esse mês','este mes','ce mois','diesen monat','diesem monat'],
@@ -96,6 +96,10 @@ function averageIntent(question) {
   // Keep the calendar unit. Only absorb progress wording attached to it.
   const scoped=text.replace(/\b(today|this (?:week|month|year)) so far\b/g,'$1')
     .replace(/\baaj ab tak\b/g,'aaj');
+  // The explicit denominator distinguishes a purchase average from
+  // lifetime or period spending per identified customer.
+  if (/^wie (?:viel|viel geld) hat (?:der durchschnittskunde|ein kunde im durchschnitt|ein durchschnittlicher kunde) (?:heute|gestern) (?:pro|je) (?:einkauf|bon|transaktion) (?:bezahlt|ausgegeben)$/.test(scoped))
+    return 'receipt_average';
   for (const suffix of allBuyers) {
     const match=suffix.exec(scoped);
     if (!match) continue;
@@ -514,8 +518,8 @@ const zeroSalesQueries=[
   noSalesQuery(/today|yesterday|(?:this|last) (?:week|month|year)/,
     /(?:(?:which|what|list|show me) (?:products|items|skus) (?:in stock|on hand)|what(?:['’]s| is) sitting (?:there untouched|in stock|on hand))(?: and| that| but)?/,
     /(?:sold|have sold) (?:0|zero) units|(?:had|recorded) (?:0|zero|no) sales|(?:hasn['’]t|has not|haven['’]t|have not) (?:moved|sold|shifted) (?:a single unit|any units|even one unit)/),
-  noSalesQuery(/hoy|ayer/,
-    /¿?(?:(?:podrías|puedes) (?:indicarme|decirme|mostrarme) )?(?:cuáles de los|qué|cuáles) (?:artículos|productos) (?:disponibles )?en (?:stock|inventario|existencia)/,
+  noSalesQuery(/hoy|ayer|desde que empezó el día|desde el inicio del día/,
+    /¿?(?:(?:podrías|puedes) (?:indicarme|decirme|mostrarme) )?(?:cuáles de los|qué|cuáles) (?:artículos|productos) (?:disponibles |que tenemos )?en (?:stock|inventario|existencias?)/,
     /(?:registraron|tienen|tuvieron|han registrado) (?:cero|0) (?:unidades vendidas|ventas)|no (?:vendieron|han vendido) (?:ni una|una sola|ninguna) unidad/),
   noSalesQuery(/aujourd['’]hui|hier/,
     /(?:quels|liste les|affiche les) (?:articles|produits) (?:disponibles )?en (?:stock|magasin)/,

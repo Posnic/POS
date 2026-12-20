@@ -220,7 +220,7 @@ register(frenchSlip, {
   view: /(?:(?:désolé[e]? de (?:te|vous) déranger[, ]+)?(?:(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:afficher|montrer|présenter|ouvrir)|affiche|montre|présente|ouvrez|ouvre)) le @(?: (?:avec|accompagné de) (?:(?:tous )?(?:les|ses) détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
   refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|(?:veuillez )?(?:organiser|préparer|effectuer)|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est |était |a été acheté |a été vendu )?sur le) @/,
 });
-const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
+const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|verkaufsbon(?:schein)?|bon|zettel)/;
 register(germanReceipt,{
   refund:/(?:na klar,? )?(?:mach|mache|erstelle|starte) (?:mal )?(?:bitte )?eine (?:komplette|vollständige|volle) (?:rückerstattung|erstattung) für (?:alle artikel|alle produkte) (?:vom|auf dem) @/,
   editor:/(?:(?:mach|mache) (?:bitte )?den @ (?:nochmal |noch mal |wieder )?auf|(?:öffne|öffnen sie) (?:bitte )?den @),? (?:da|dort) (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
@@ -515,8 +515,8 @@ register(/கடைசியா(?:க)? (?:போட்ட|பதிவான|�
 register(/கடைசியா(?:க)? (?:பதிவான|பதிவு செய்த) (?:பில்ல|பில்லை|ரசீதை)/,{
   view:/@ (?:காண்பி|காட்டு|காட்டுங்க),? (?:அதுல|அதில்) (?:இருக்கிற|உள்ள) (?:எல்லா விவரமும்|அனைத்து விவரங்களையும்) (?:சொல்லு|சொல்லுங்க|காட்டு)/,
 });
-register(/கடைசி (?:ரசீத்ல|ரசீத்தில்|பில்லில்|பில்லுல)/,{
-  refund:/@ (?:இருக்கிற|உள்ள) (?:எல்லா|அனைத்து) (?:பொருட்களுக்கும்|பொருளுக்கும்) முழு (?:(?:ரீஃபண்ட்|ரீபண்ட்|பணத்தை) (?:கொடுக்க|தர) ஏற்பாடு|(?:திரும்ப கொடுப்பு|ரீஃபண்ட்|ரீபண்ட்) தயார்) (?:செய்|செய்யவும்|செய்யுங்கள்|பண்ணுங்க)/,
+register(/கடைசி (?:விற்பனை )?(?:ரசீத்ல|ரசீத்தில்|ரசீதில்|பில்லில்|பில்லுல)/,{
+  refund:/@ (?:இருக்கிற|உள்ள) (?:எல்லா|அனைத்து) (?:பொருட்களுக்கும்|பொருளுக்கும்) முழு (?:(?:ரீஃபண்ட்|ரீபண்ட்|பணத்தை) (?:கொடுக்க|தர) ஏற்பாடு|(?:திரும்ப கொடுப்பு|திரும்ப செலுத்துவதை|ரீஃபண்ட்|ரீபண்ட்) தயார்) (?:செய்|செய்யவும்|செய்யுங்கள்|பண்ணுங்க)/,
 });
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
 register(hindiBill,{
@@ -547,6 +547,26 @@ register(/(?:sabse )?(?:latest|last|naye|naya) (?:sale ka )?(?:receipt|bill|invo
   view:/(?:(?:bas )?ek baat (?:bata|batao)[ ,—–-]+)?@ (?:mein|me|pe) kya (?:becha|bika) aur har (?:cheez|item|product) ke kitne (?:units|pieces) (?:gaye|bike)/,
 });
 
+// A whole-return review needs both a latest sales document and explicit
+// whole-bill scope. A corrected bill opens the editor without selecting lines.
+register(hindiBill,{
+  refund:/@ (?:पर|के) (?:सारे|सभी) (?:सामान|आइटम|उत्पाद) वापस लेने के लिए (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें)/,
+});
+register(spokenBill,{
+  refund:/@ (?:pe|par|ke) (?:pure|poore|puri|poori) (?:transaction|bill|sale) (?:ka|ke liye) (?:full|poora|pura) refund (?:taiyaar|tayyar|taiyar) (?:karo|kar do)/,
+});
+register(spanishSlip,{
+  refund:/¿?(?:puedes|podrías) (?:hacer|preparar|tramitar) (?:una devolución completa|un reembolso total) de todo lo que (?:sale|figura|aparece) en el @/,
+});
+register(portugueseSlip,{
+  refund:/(?:vou ter que|preciso|quero) (?:estornar|devolver) tudo do @[,;] (?:pode|poderia) (?:preparar|iniciar) o estorno (?:completo|total)/,
+});
+register(/(?:last|latest|pichli) (?:wali )?sale (?:ka|ki) (?:bill|receipt)/,{
+  editor:/(?:ek baar )?@ (?:khol|khul) (?:ke|kar) (?:dekh lo|dikhao),? (?:kuch )?(?:galti|mistake) (?:sahi|theek|correct) karni hai(?: usme)?/,
+});
+register(germanReceipt,{
+  view:/(?:zeig|zeige) mir (?:bitte )?die details (?:der|des) @(?:, der (?:eingetragen|erfasst|registriert) wurde)?/,
+});
 const introductions=[
   /^(?:hé|salut|bonjour)[, !]+(?=tu (?:peux|pourrais) )/,
   /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so (?:you|ya) know)[, —–-]+)?/,
