@@ -478,9 +478,9 @@ function unitsLeader(question) {
 // to a ranking. A stock phrase alone never establishes zero sales.
 const unsoldStock = new RegExp([
   /^(?:(?:hey|hi)[, ]+)?(?:(?:uh|um|just checking)[, ]+)?/,
-  /(?:what(?:['’]s| is) (?:sitting )?|(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?(?:sitting )?))/,
+  /(?:what(?:['’]?s| is) (?:still )?(?:sitting )?|(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?(?:sitting )?))/,
   /(?:on hand|in stock|on the (?:shelf|shelves))(?: right now)?,? (?:but |that |and |which )?/,
-  /(?:(?:didn['’]?t|did not|haven['’]?t|have not|hasn['’]?t|has not) (?:sell|move|shift|sold|moved|shifted)(?: at all| any(?: units?)?| a single unit| even one unit| one thing)|(?:didn['’]?t|did not) sell|had (?:zero|no) sales|sold (?:none|nothing|zero units))/,
+  /(?:ain['’]?t (?:sold|moved) (?:nothin['’g]?|a single unit|anything)|(?:didn['’]?t|did not|haven['’]?t|have not|hasn['’]?t|has not) (?:sell|move|shift|sold|moved|shifted)(?: at all| any(?: units?)?| a single unit| even one unit| one thing)|(?:didn['’]?t|did not) sell|had (?:zero|no) sales|sold (?:none|nothing|zero units))/,
   / (?:today|yesterday|(?:this|last) (?:week|month|year))$/,
 ].map(part=>part.source).join(''),'u');
 
@@ -511,6 +511,8 @@ const zeroSalesQueries=[
 // Consume the entire request to keep forecasts, changes over time, purchase
 // instructions and store-specific qualifiers out of this snapshot.
 const restockQuestions = [
+  /^(?:welche (?:produkte|artikel|waren) sind|zeige (?:mir )?(?:alle )?(?:produkte|artikel|waren)) (?:(?:heute|jetzt|aktuell) )?(?:im bestand )?(?:unterhalb (?:ihres|des) meldebestands|unter (?:ihrem|dem) meldebestand)$/,
+  /^(?:(?:தற்போது|இப்போது) )?(?:ரீ-?ஆர்டர் (?:லெவலுக்கு|அளவுக்கு)|மறுஆர்டர் அளவுக்கு) கீழே (?:இருக்கற|இருக்கும்|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u,
   /^(?:what needs|(?:which|what) (?:items|products|goods) need) (?:replenishing|restocking|to be (?:replenished|restocked))(?: today| right now| now)?$/,
   /^(?:was braucht|welche (?:artikel|produkte|waren) brauchen) (?:heute |jetzt |aktuell )?nachschub$/,
   /^(?:(?:tá|está) faltando repor o qu[eê]|(?:quais (?:itens|produtos)|o que) (?:precisamos|devemos) repor)(?: aqui)?(?: no estoque)?(?: hoje| agora)?$/,

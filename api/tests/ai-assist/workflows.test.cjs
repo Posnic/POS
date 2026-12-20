@@ -9490,6 +9490,56 @@ test('timed receipt views keep the read-only operation after a day reply',async(
   },null,2));
 });
 
+test('current day report boundaries preserve clock restrictions and inventory measures',()=>{
+  const {activityPeriod}=require('../../src/services/ask-posnic.service');
+  const language=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Promedio por venta hoy hasta ahora?', 'Umsatz heute bis jetzt',
+    'Ventes depuis le début de la journée aujourd’hui ?', 'Qué artículo se vendió más hoy hasta ahora?'])
+    assert.equal(activityPeriod(q,null),'today',q);
+  for(const q of ['Ventas ayer hasta ahora','Ventas hasta ahora','Ventas hoy desde las 9 hasta ahora',
+    'Umsatz heute ab 8 bis jetzt','Ventas hoy 12:30 hasta ahora','Ventes hier depuis le début de la journée aujourd’hui',
+    'Ventas hoy hasta mañana','Ventas hoy hasta ahora por la tarde'])
+    assert.equal(activityPeriod(q,'today'),undefined,q);
+  for(const q of ['Welche Artikel sind aktuell unter ihrem Meldebestand?',
+    'Welche Produkte sind heute im Bestand unterhalb ihres Meldebestands?',
+    'தற்போது ரீ-ஆர்டர் லெவலுக்கு கீழே இருக்கற பொருட்கள் எவை?']){
+    assert.equal(language.inventoryIntent(q),'low_stock',q);
+    assert.notEqual(language.inventoryIntent(q.slice(0,-1)+' except milk'),'low_stock');
+  }
+  assert.equal(language.inventoryIntent('whats still in stock that aint sold nothin today?'),'no_sale_items');
+  assert.notEqual(language.inventoryIntent('whats still in stock that aint sold ten units today?'),'no_sale_items');
+});
+
+test('receipt corrections and whole returns preserve the requested operation across languages',async()=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [q,kind] of [
+    ['Abre el último recibo de venta para corregir un error que noté','sale_editor'],
+    ['Abra el comprobante más reciente para rectificar el error que vi','sale_editor'],
+    ['Ich muss den letzten Beleg gerade mal öffnen, da ist ein Fehler drin.','sale_editor'],
+    ['Just give back the full amount for every item on the most recent receipt','sale_return'],
+    ['Refund the entire amount for all products on the latest bill','sale_return'],
+    ['Faz o estorno completo da última venda, tudo que foi comprado','sale_return'],
+    ['अभी के आखिरी बिल की पूरी वापसी तैयार करो, सभी सामान के लिए','sale_return'],
+    ['Sabhi cheezein latest receipt se wapas le lo aur poora refund tayyar karo','sale_return'],
+    ['கடைசி பில்லுல இருக்கற எல்லா பொருளையும் முழுசா திரும்ப கொடுக்க தயார் பண்ணுங்க','sale_return'],
+    ['Mach bitte eine komplette Rückzahlung für alles auf dem letzten Verkauf','sale_return'],
+    ['Procède à un remboursement intégral de tous les articles figurant sur le dernier reçu','sale_return'],
+    ['Procédez à un remboursement complet de tous les produits sur le dernier ticket de caisse','sale_return'],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,kind,q+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    if(kind==='sale_return')assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+    else assert.equal(result.refund_request,undefined);
+    const operation=require('../../src/services/ai-assist-receipt-language').operation;
+    for(const tail of [' sauf le lait',' außer Milch',' de ayer'])assert.equal(operation(q+tail),undefined,q);
+  }
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('day-bound refund requires a choice before reviewing a matching receipt',async()=>{
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

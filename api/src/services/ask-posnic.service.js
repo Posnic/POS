@@ -98,7 +98,13 @@ function activityPeriod(question, proposed) {
   // Calendar aliases already contributed their unit above. A complete
   // start-of-day phrase is not an arbitrary "since" cutoff. Keep all
   // other qualifiers, including another day or explicit clock time.
-  const dates=text.replace(/\bdepuis\s+le\s+début\s+de\s+la\s+journée(?=\s*[.!?]*\s*$)/u,'').replace(/\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,'');
+  // "So far" only closes an explicit current day. Preserve any start
+  // qualifier or conflicting period for the ambiguity checks below.
+  const currentDay=units.size===1 && units.has('today');
+  const calendarText=currentDay && !/\d{1,2}[:h]\d{2}|\b(?:ab|nach|de|a) (?:las |den )?\d|\b(?:tarde|noche|mittag|abend|vormittag)\b/u.test(text)
+    ? text.replace(/\b(?:hasta\s+ahora|bis\s+jetzt)(?=\s*[.!?]*\s*$)/u,'')
+    : text;
+  const dates=calendarText.replace(/\bdepuis\s+le\s+début\s+de\s+la\s+journée(?:\s+aujourd['’]hui)?(?=\s*[.!?]*\s*$)/u,'').replace(/\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,'');
   if (ambiguousDay.test(text) && !completedYesterday(text)) return;
   if (/\b(?:desde|hasta|depuis|seit|bis|avant-hier|anteayer|vorgestern|anteontem|demain|morgen|kal se|kal tak)\b|mañana|amanhã|कल तक|परसों/u.test(dates)) return;
   if (units.size>1 || /\b(?:between|since|until|tomorrow|next|past|from \d|\d+ (?:days?|weeks?|months?|years?))\b|(?:\d{1,4}[/.-]){2}\d{1,4}|(?<![\p{L}\p{M}])நாளை|कल से|से आज तक/u.test(dates)) return;
