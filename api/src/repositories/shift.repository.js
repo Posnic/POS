@@ -510,6 +510,27 @@ class ShiftRepository {
     }
   }
 
+  // Scope both the shift and its current employee. Cached display names and
+  // free-text notes can outlive a reassignment and must stay out of this view.
+  async staffingRows(scope, clocked, filter) {
+    const collection = await this.model.getCollection(clocked ? 'shifts' : 'shift_schedules');
+    return collection.aggregate([
+      { $match: { ...filter, ...scope } },
+      { $lookup: { from: 'users', localField: 'user_id', foreignField: '_id', as: 'employee' } },
+      { $unwind: '$employee' },
+      { $match: {
+        'employee.license': scope.license, 'employee.branch_access.branch_id': scope.branch_id,
+        'employee.activate': { $ne: false }, 'employee.isActive': { $ne: false },
+        'employee.del_status': { $nin: [true, 1, '1'] }, 'employee.is_deleted': { $ne: true },
+        'employee.status': { $nin: ['inactive','deleted','suspended','pending'] },
+      } },
+      { $sort: { [clocked ? 'clock_in' : 'start']: 1, _id: 1 } },
+      { $limit: 101 },
+      { $project: { _id: 0, name: '$employee.username',
+        ...(clocked ? { clock_in: 1 } : { start: 1, end: 1 }) } },
+    ]).toArray();
+  }
+
   async listSchedules({ from, to, user_id } = {}) {
     try {
       const collection = await this.model.getCollection('shift_schedules');

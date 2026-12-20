@@ -75,6 +75,26 @@ async function sellerHint(req, question) {
   if (rows.length) return require('./ai-assist-report-capabilities').reportIdentity(question,rows[0].username);
 }
 
+async function staffReport(req,prefs,window) {
+  if (!req.assistAccess?.cloud || !canRead(req) || !platform.capabilityAllowed(prefs,'insights',req.user))
+    throw Object.assign(new Error('Employee read access and AI Assist insights are required.'),{statusCode:403});
+  if (window==='clocked' && !require('./ai-assist-staff-activity').allowed(req))
+    throw Object.assign(new Error('Outlet staff report access is required.'),{statusCode:403});
+  const scope=platform.scope(req);
+  const ShiftService=require('./shift.service');
+  const {rows,truncated,at}=await new ShiftService().outletStaff(scope,window);
+  const actual=window==='clocked';
+  const title=actual?'Open timecards':window==='day'?'Scheduled today':'Scheduled now';
+  const note=actual?'Open timecards do not confirm physical presence.':'Planned shifts only. Check open timecards for clock-ins.';
+  return {
+    intent:actual?'open_timecards':'staff_schedule',mode:'direct',
+    answer:title+' at this outlet · '+at+'. '+(rows.length?(truncated?'Showing the first 100 entries. ':''): 'No matching entries. ')+note,
+    ...(rows.length?{presentation:{version:1,layout:'visitHistory',title,paginate:true,
+      columns:actual?['Employee','Clocked in','Status']:['Employee','Start','End'],rows}}:{}),
+  };
+}
+
+
 async function answer(req, prefs) {
   if (!canRead(req) || !platform.capabilityAllowed(prefs, 'insights', req.user)) {
     throw Object.assign(
@@ -205,4 +225,4 @@ async function salesPerformance(req, model, range, period, intent, question, sel
     ...(views.length > 1 ? {presentations: views} : {presentation: views[0] || {...view, rows: []}})};
 }
 
-module.exports = { sellerHint, canCompare, salesPerformance, salesRequest, matches, canRead, answer, currentDirectoryForHistory };
+module.exports = { staffReport, sellerHint, canCompare, salesPerformance, salesRequest, matches, canRead, answer, currentDirectoryForHistory };

@@ -156,6 +156,10 @@ after(async()=>{
 });
 beforeEach(async()=>{
   cloud=true;subscriptionState='community';
+  // This suite owns a disposable MongoMemoryServer. Keep each employee
+  // directory independent of actors created by earlier scenarios.
+  await db.collection('users').deleteMany({});
+  await db.collection('shift_schedules').deleteMany({});
   owner=new ObjectId();cashier=new ObjectId();
   await db.collection('users').insertMany([[owner,'admin',true],[cashier,'cashier',false]].map(([id,role,write])=>({
     _id:id,license,role,usertype:role,username:role,isActive:true,status:'active',branch_access:[{branch_id:branch}],
@@ -57703,4 +57707,79 @@ test('transfer rejects inexact SKU before creating a review and keeps name match
   if(process.env.ASSIST_SKU_PROOF)fs.writeFileSync(process.env.ASSIST_SKU_PROOF,JSON.stringify({
     wrong,ambiguous,review,ids,before,after,rejected,movements:logs.map(row=>[row.process,row.view_item_id,row.opening_balance,row.closing_balance,row.count,row.action,row.adjustment_mode])
   },null,2));
+});
+
+test('outlet staffing distinguishes the planned roster from open timecards and never archives shift names',async t=>{
+  const zone='Asia/Kolkata',today=require('moment-timezone').tz(zone).format('YYYY-MM-DD');
+  const branches=db.collection('branches'),users=db.collection('users'),plans=db.collection('shift_schedules');
+  await branches.updateOne({_id:branch},{$set:{time_zone:zone,staff_shifts_enable:true,staff_roster_enable:true}});
+  const people=['Planned Only','On Clock','Former Staff','Outside Company'].map(username=>({
+    _id:new ObjectId(),license,branch_access:[{branch_id:branch}],username,activate:true,
+  }));
+  people[2].branch_access=[];
+  people[3].license=new ObjectId();
+  await users.insertMany(people);
+  const [a,b,c,d]=people.map(u=>u._id);
+  const slot={...scope,user_id:a,date:today,start:'00:00',end:'23:59',note:'private schedule',user_name:'Old cached name'};
+  await plans.insertMany([slot,{...slot,user_id:c},{...slot,user_id:d},{...slot,user_id:b,license:d},{...slot,user_id:b,branch_id:otherBranch}]);
+  const shifts=db.collection('shifts');
+  const open={...scope,user_id:b,clock_in:new Date(Date.now()-90000),clock_out:null,status:'open',note:'private timecard'};
+  await shifts.insertMany([open,{...open,user_id:a,status:'closed'},{...open,user_id:c},{...open,user_id:d},
+    {...open,user_id:a,branch_id:otherBranch},{...open,user_id:a,license:d}]);
+  t.after(async()=>{
+    const filter={user_id:{$in:[a,b,c,d]}};
+    await shifts.deleteMany(filter);
+    await plans.deleteMany(filter);
+    await users.deleteMany({_id:filter.user_id});
+  });
+  const discovered=async()=> (await call(assistant+'capabilities?version=3')).reports
+    .map(entry=>entry.name).filter(name=>['staffSchedule','openTimecards'].includes(name)).sort();
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true,'access.sales.session_filter':true}});
+  assert.deepEqual(await discovered(),['staffSchedule']);
+  await post('ask',{question:'Who is clocked in?'},{status:403});
+  await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':false}});
+  assert.deepEqual(await discovered(),['openTimecards','staffSchedule']);
+  const scheduled=await ask('Who is scheduled at our store today?');
+  assert.equal(scheduled.intent,'staff_schedule',scheduled.answer);
+  assert.deepEqual(scheduled.presentation.rows,[['Planned Only','00:00','23:59']]);
+  const current=await ask('Who is clocked in right now?');
+  assert.equal(current.intent,'open_timecards',current.answer);
+  assert.deepEqual(current.presentation.rows.map(r=>r[0]),['On Clock']);
+  for(const result of [scheduled,current]){
+    assert.doesNotMatch(JSON.stringify(result),/Old cached name|private |Outside Company|Former Staff/);
+    const history=await call(assistant+'history/'+result.conversation_id);
+    assert.doesNotMatch(JSON.stringify(history),/Planned Only|On Clock/);
+  }
+  const dir=process.env.ASSIST_STAFF_PROOF;
+  if(dir){
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+    t.after(()=>browser.close());
+    for(const width of [320,768,1440]){
+      for(const [prompt,name,label] of [['Show the roster today','Planned Only','Roster'],['Who is clocked in?','On Clock','Attendance']]){
+        const context=await browser.createBrowserContext();
+        const {page,panel,audit}=await openReviewWidget(t,width,dir,prompt,false,800,null,context);
+        await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.includes(text),{},name);
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await audit(label);
+        await panel.screenshot({path:path.join(dir,label+'-'+width+'.png')});
+        await context.close();
+      }
+    }
+    fs.writeFileSync(path.join(dir,'staff.json'),JSON.stringify({scheduled,current},null,2));
+  }
+  const service=new (require('../../src/services/shift.service'))();
+  const range={license,branch_id:branch};
+  await plans.updateOne({_id:slot._id},{$set:{start:'08:15',end:'13:00'}});
+  for(const [hour,n] of [['08:14',0],['08:15',1],['12:59',1],['13:00',0]]){
+    const now=require('moment-timezone').tz(today+' '+hour,zone).toDate();
+    assert.equal((await service.outletStaff(range,'planned',now)).rows.length,n);
+  }
+  const roster=await ask("Who's rostered in at this shop right now?");
+  assert.equal(roster.intent,'staff_schedule');
+  assert.match(roster.answer,/scheduled/i);
+  await branches.updateOne({_id:branch},{$set:{staff_roster_enable:false}});
+  await post('ask',{question:'Show the roster today'},{status:403});
+  await users.updateOne({_id:owner},{$set:{'access.user.read':false}});
+  assert.deepEqual(await discovered(),[]);
+  await post('ask',{question:'Who is clocked in?'},{status:403});
 });

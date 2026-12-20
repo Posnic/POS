@@ -2,7 +2,27 @@
 
 // Server-owned registrations for current-outlet snapshots. Only metadata leaves
 // this module through discovery. Readers must enforce their own POS permissions.
+function staffReport(name,intent,description,windows) {
+  const resolve = require('./ai-assist-directory-language').staffWindow;
+  const matches = question => windows.includes(resolve(question));
+  return {
+    name,intent,description,category:'Employees',permission:name==='openTimecards'?'staffActivityAllowed':'staffDirectoryAllowed',
+    components:['Answer','Table'],currentOnly:true,matches,supports:matches,
+    // Never replay time-sensitive employee names as current attendance.
+    history:()=>({intent:'help',answer:'Ask again to check the current shift records for this outlet.'}),
+    read(req,question,preferences) {
+      const window=resolve(question);
+      if (!windows.includes(window)) return {intent:'clarification',
+        answer:'Do you want the planned roster or open timecards for this outlet?',
+        suggestions:['Who is scheduled now?', 'Show the roster today', 'Who is clocked in?']};
+      return require('./ai-assist-employees').staffReport(req,preferences,window);
+    },
+  };
+}
+
 const definitions = [
+  staffReport('staffSchedule','staff_schedule','Planned shifts at the current outlet now or today. Excludes actual clock-ins and sales.',['planned','day']),
+  staffReport('openTimecards','open_timecards','Open timecards for staff currently clocked in at this outlet. Excludes scheduled shifts and sales.',['clocked']),
   require('./ai-assist-missing-barcodes'),
   {
     name:'stockAgeing', intent:'stock_ageing', category:'Inventory', permission:'stockAgeAllowed',
@@ -68,7 +88,7 @@ async function execute(req,question,preferences,entry,grants,filter) {
   if(entry.workspace)data.workspace=entry.workspace;
   else delete data.workspace;
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
-  await platform.saveMessage(req,data.conversation_id,'assistant',data);
+  await platform.saveMessage(req,data.conversation_id,'assistant',entry.history ? entry.history(data) : data);
   return data;
 }
 

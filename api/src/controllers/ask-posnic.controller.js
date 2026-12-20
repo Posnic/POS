@@ -256,6 +256,8 @@ function plannerReports(req, preferences) {
     stockAgeAllowed:stockAgeing.canRead(req,preferences),
     stockLogAllowed:stockMovements.canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
     receivingReportAllowed: stockReceived.canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
+    staffDirectoryAllowed: req.assistAccess.cloud && employeeDirectory.canRead(req) &&
+      platform.capabilityAllowed(preferences,'insights',req.user),
     employeeReportAllowed: employeeDirectory.canCompare(req),
     staffActivityAllowed: require('../services/ai-assist-staff-activity').allowed(req),
     settlementAllowed: require('../services/ai-assist-settlements').allowed(req,preferences),

@@ -8,6 +8,20 @@ function normalize(question) {
     .replace(/^¿\s*/u, '').replace(/[?.!।]+$/u, '').trim();
 }
 
+// A roster is a plan. Only explicit timecard language requests actual attendance.
+exports.staffWindow = question => {
+  const text=normalize(question).toLowerCase();
+  // Without a time qualifier, an existing directory request such as
+  // "who is rostered at this outlet" means everyone assigned there.
+  if (exports.employeeList(question)) return;
+  const local=text.replace(/ (?:here|(?:at|in|for) (?:our|this|the current) (?:shop|store|outlet|branch))(?= (?:right now|now|today)$|$)/,'');
+  if (/^(?:who(?:['’]s| is| are)(?: currently)? clocked in|(?:list|show)(?: me)? (?:all )?(?:clocked[ -]in (?:employees|staff)|open timecards))(?: right now| now)?$/.test(local))
+    return 'clocked';
+  if (/^(?:who(?:['’]s| is| are)(?: currently)? (?:rostered(?: in)?|scheduled)|(?:show|list)(?: me)? (?:the |our )?(?:staff )?(?:roster|scheduled shifts))(?: right now| now| today)?$/.test(local))
+    return local.endsWith(' today')?'day':'planned';
+  if (/^(?:show|list)(?: me)? today['’]s (?:staff )?(?:roster|scheduled shifts)$/.test(local)) return 'day';
+};
+
 const branches = [
   /^(?:how many (?:active )?(?:branches|outlets|locations|stores|shops)(?: (?:are there(?: in (?:our|this|the|my) (?:whole |entire )?(?:business|company|chain|setup|network))?|do we have|can i access|does (?:this|the|our|my) (?:company|business|chain) (?:have|run|operate)))?|(?:what is |what's )?(?:the )?total (?:number of (?:branches|outlets|locations|stores)|(?:branch|outlet|store) count))$/,
   /^(?:e aí,? )?quantas (?:lojas|filiais|unidades)(?: (?:temos|existem|a gente tem|(?:tem|possui) (?:esta|essa|a|nossa) (?:empresa|loja|rede)|(?:esta|essa|a|nossa) (?:empresa|loja|rede) (?:tem|possui)))?(?: ao todo| no total)?(?: agora)?$/,
