@@ -197,6 +197,20 @@ async function refreshReturnHistory(req,rows) {
   }
 }
 
+// Keep ordinal actions bound to the original report, including tied bills
+// and currency groups. A customer invoice list also carries a customer scope.
+function reportReceipts(payload) {
+  if (payload?.intent === 'recent_sales' ||
+      (payload?.intent === 'customer_revenue' && payload.recent_sales)) {
+    const entries = payload.recent_sales?.entries;
+    return Array.isArray(entries) ? entries.map(entry => entry?.id) : [];
+  }
+  if (['top_bills', 'largest_bill'].includes(payload?.intent)) {
+    if (Array.isArray(payload.ranked_receipts)) return payload.ranked_receipts;
+    return payload.receipt_context ? [payload.receipt_context] : [];
+  }
+}
+
 // History is a snapshot, but a receipt link still opens a live record.
 // Recheck all referenced IDs in one outlet-scoped query, even for admins.
 async function savedReceiptAccess(req, rows) {
@@ -212,10 +226,7 @@ async function savedReceiptAccess(req, rows) {
         ids.add(payload.receipt_context);
         if (payload.intent === 'refund_print') refunds = true;
       }
-      if (payload?.intent === 'recent_sales') {
-        if (Array.isArray(payload.recent_sales?.entries))
-          for (const entry of payload.recent_sales.entries) ids.add(entry?.id);
-      }
+      for (const id of reportReceipts(payload) || []) ids.add(id);
     }
   }
   const keys = [...ids].filter(id => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id));
@@ -230,15 +241,21 @@ async function savedReceiptAccess(req, rows) {
         branch_id: req.tenantContext.branchId,
         _id: { $in: keys.map(id => new ObjectId(id)) },
         ...(dates ? { date: dates } : {}),
-      }, { projection: { _id: 1, sale_process: 1, ...(refunds ? { 'items_return.returnArray.returnObjId': 1 } : {}) } }).toArray();
+      }, { projection: { _id: 1, sale_process: 1, customer_id: 1, ...(refunds ? { 'items_return.returnArray.returnObjId': 1 } : {}) } }).toArray();
       for (const sale of sales) visible.set(String(sale._id), sale);
     }
   }
   return payload => {
-    if (payload?.intent === 'recent_sales') {
-      const entries = payload.recent_sales?.entries;
-      return Array.isArray(entries) && entries.every(row => visible.has(row?.id)) &&
-        (!payload.receipt_context || entries.some(row => row.id === payload.receipt_context));
+    const references = reportReceipts(payload);
+    if (references) {
+      if (payload.intent === 'recent_sales' && !Array.isArray(payload.recent_sales?.entries)) return false;
+      if (payload.receipt_context && !references.includes(payload.receipt_context)) return false;
+      if (references.length && payload.scope?.branch_id !== String(req.tenantContext.branchId)) return false;
+      return references.every(id => {
+        const sale = visible.get(id);
+        return sale && (payload.intent !== 'customer_revenue' ||
+          (payload.customer_id && String(sale.customer_id) === payload.customer_id));
+      });
     }
     if (!actions.has(payload?.intent)) return true;
     const sale = visible.get(payload.receipt_context);
@@ -662,11 +679,32 @@ async function displayedReceipt(req, prefs, position) {
     const previous = chat?.messages?.[0];
     if (previous?.role !== 'assistant' || !retention.isCurrent(previous, retention.cutoffFor(prefs))) return;
     const result = previous.payload;
-    if (['top_bills', 'largest_bill'].includes(result?.intent))
-      return result.ranked_receipts?.[position - 1];
-    if (result?.intent === 'recent_sales')
-      return result.recent_sales?.entries?.[position - 1]?.id;
+    return selectReportReceipt(req, prefs, result, reportReceipts(result)?.[position - 1]);
   }
+}
+
+async function selectReportReceipt(req, prefs, result, id) {
+  if (!id || !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+      !require('../controllers/dashboard.controller').canSeeFinancials(req.user)) return;
+  const rows = [{ messages: [{ role: 'assistant', payload: result }] }];
+  const visible = await savedReceiptAccess(req, rows);
+  if (!visible(result)) return;
+  if (result.intent === 'customer_revenue') {
+    const people = await require('./ai-assist-largest-bill').visibleSavedPeople(req, rows);
+    if (!people.customerIds.has(result.customer_id)) return;
+    return { id, customer: result.customer_id };
+  }
+  return { id };
+}
+
+// A pronoun can only refer to a single verified result. Do not use an older
+// device selection when an intervening report no longer identifies a bill.
+async function priorReport(req, prefs, previous, filter) {
+  if (!reportReceipts(previous)) return previous;
+  const selected = await selectReportReceipt(req, prefs, previous, previous.receipt_context);
+  if (!selected) return { intent: 'receipt_help' };
+  if (selected.customer) filter.customer_id = { $in: [selected.customer, new ObjectId(selected.customer)] };
+  return previous;
 }
 
 async function timedView(req,question,ref,prefs) {
@@ -706,7 +744,11 @@ async function timedView(req,question,ref,prefs) {
 
 async function propose(req, question, ref, prefs) {
   if(ref.field==='view' && ref.window)return timedView(req,question,ref,prefs);
-  const rankedId = ref.position === undefined ? undefined : await displayedReceipt(req, prefs, ref.position);
+  const selected = ref.position === undefined ? undefined : await displayedReceipt(req, prefs, ref.position);
+  const rankedId = selected?.id;
+  // Reapply ownership on the final lookup in case the invoice was edited.
+  const customerMatch = selected?.customer
+    ? { $in: [selected.customer, new ObjectId(selected.customer)] } : null;
   // A device may keep the previously opened receipt while a newer chat
   // selection (or a failed lookup) is already saved on the server.
   let priorReceipt;
@@ -747,6 +789,7 @@ async function propose(req, question, ref, prefs) {
         );
       const db = await Base.getDb();
       const filter = await saleFilter(req, db, { includeFullyReturned: returning });
+      if (customerMatch) filter.customer_id = customerMatch;
       if (returning && ref.window) {
         const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window,prefs.store_conversations!==false);
         if (window.answer) {
@@ -758,7 +801,7 @@ async function propose(req, question, ref, prefs) {
         windowLabel=window.label;
       }
       const previous = ref.current
-        ? await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: ref.receiptTopic })
+        ? await priorReport(req, prefs, await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: ref.receiptTopic }), filter)
         : null;
       const currentId = ref.position !== undefined ? rankedId : ref.current
         ? (previous ? previous.receipt_context : req.body.receipt_context)
@@ -943,8 +986,10 @@ async function propose(req, question, ref, prefs) {
       filter = await saleFilter(req, db);
     if (ref.field === 'tax' && !ref.number && !ref.latestInOutlet && ref.position === undefined)
       priorReceipt = await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: true });
+    priorReceipt = await priorReport(req, prefs, priorReceipt, filter);
     const needsSelection = priorReceipt && !priorReceipt.receipt_context &&
       (priorReceipt.recent_sales || ['receipt_help', 'recent_sales'].includes(priorReceipt.intent));
+    if (customerMatch) filter.customer_id = customerMatch;
     if (ref.position !== undefined || needsSelection) {
       // Never fall back to an older checkout when a row must be selected.
       if (rankedId && /^[a-f\d]{24}$/i.test(rankedId)) filter._id = new ObjectId(rankedId);

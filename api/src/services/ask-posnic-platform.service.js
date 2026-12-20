@@ -879,7 +879,7 @@ async function previousAnswer(req, conversationId, { receiptTopic = false, requi
   if (!receiptTopic) return answers.at(-1) || null;
   // A failed receipt lookup or a list supersedes an older single bill.
   return answers.findLast(answer => answer && (answer.receipt_context || answer.recent_sales ||
-    ['receipt_help', 'sale_return', 'sale_editor', 'recent_sales', 'cash_sale_action'].includes(answer.intent))) || null;
+    ['receipt_help', 'sale_return', 'sale_editor', 'recent_sales', 'largest_bill', 'top_bills', 'cash_sale_action'].includes(answer.intent))) || null;
 }
 
 function signingKey() {

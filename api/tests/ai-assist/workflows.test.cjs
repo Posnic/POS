@@ -26898,6 +26898,98 @@ test('invoice search resolves phone, customer, receipt number and purchased prod
   if(process.env.INVOICE_LOOKUP_RECORD)fs.writeFileSync(process.env.INVOICE_LOOKUP_RECORD,JSON.stringify(records,null,2));
 });
 
+test('customer invoice rows follow the displayed order and current customer assignment',async t=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const customer=new ObjectId(),other=new ObjectId();
+  t.after(()=>db.collection('customers').deleteMany({_id:{$in:[customer,other]}}));
+  await db.collection('customers').insertMany([{...scope,_id:customer,name:'Kumar'},{...scope,_id:other,name:'Sita'}]);
+  const at=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12);
+  const invoice=(n,c)=>({...rows[1],_id:new ObjectId(),date:at.clone().minute(n).toDate(),
+    sales_id:'INV-'+n,customer_id:c,customer_name:'Kumar',tax:n});
+  const older=invoice(1,customer),newer=invoice(2,String(customer)),added=invoice(3,customer);
+  const question='Show invoices for customer Kumar yesterday';
+  await sales.insertOne(older);
+  const lone=await ask(question);
+  assert.equal(lone.receipt_context,String(older._id));
+  await sales.updateOne({_id:older._id},{$set:{customer_id:other}});
+  const noLongerOwned=await post('ask',{question:'Print that',conversation_id:lone.conversation_id,receipt_context:String(rows[1]._id)});
+  assert.equal(noLongerOwned.receipt_print,undefined);
+  await sales.updateOne({_id:older._id},{$set:{customer_id:customer}});
+  await sales.insertOne(newer);
+  const history=async r=>(await call(assistant+'history/'+r.conversation_id)).messages.at(-1).payload;
+  const next=(r,q)=>post('ask',{question:q,conversation_id:r.conversation_id,receipt_context:String(rows[1]._id)});
+  const list=await ask(question);
+  assert.equal(list.intent,'customer_revenue',JSON.stringify(list));
+  assert.deepEqual(list.recent_sales.entries.map(r=>r.receipt),['INV-2','INV-1']);
+  await sales.insertOne(added);
+  const print=await next(list,'Print the second invoice');
+  assert.equal(print.receipt_print?.id,String(older._id),JSON.stringify(print));
+  const results=[];
+  for(const [q,intent] of [['Edit the second invoice','sale_editor'],['Tax on the second invoice','receipt_tax'],['Refund the second invoice','sale_return']]){
+    const response=await next(await ask(question),q);
+    assert.equal(response.intent,intent,JSON.stringify(response));
+    assert.equal(response.receipt_context,String(newer._id));
+    results.push({q,intent,receipt:response.receipt_context,answer:response.answer});
+  }
+  const pending=await ask(question);
+  assert.equal((await history(pending)).intent,list.intent);
+  await sales.updateOne({_id:newer._id},{$set:{customer_id:other,customer_name:'Sita'}});
+  const hidden=await history(pending);
+  assert.equal(hidden.intent,'restricted');
+  const stopped=await next(pending,'Edit the second invoice');
+  assert.equal(stopped.receipt_context,undefined);
+  assert.match(stopped.answer,/verify row 2/);
+  const remaining=await ask(question);
+  assert.deepEqual(remaining.recent_sales.entries.map(r=>r.receipt),['INV-3','INV-1']);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  const revoked=await next(remaining,'Print the first invoice');
+  assert.equal(revoked.receipt_print,undefined);
+  assert.doesNotMatch(JSON.stringify([revoked,hidden,stopped]),/INV-|SHOP-002|Kumar|Sita/);
+  const finalEffects=await effects();
+  assert.deepEqual(finalEffects,originalEffects);
+  if(process.env.ASSIST_INVOICE_ROWS_PROOF)fs.writeFileSync(process.env.ASSIST_INVOICE_ROWS_PROOF,JSON.stringify({
+    question,original:list.recent_sales.entries,print:print.receipt_print,results,hidden,stopped,revoked,noLongerOwned,
+    refreshed:remaining.recent_sales.entries,originalEffects,finalEffects
+  },null,2));
+});
+
+test('ranked receipt history checks every displayed bill before restoring actions',async()=>{
+  const sales=db.collection('sales'),date=new Date('2026-03-15T12:00:00Z');
+  const bill=(sales_id,amount)=>({...scope,_id:new ObjectId(),date,sales_id,sale_process:'Add',items_total:amount});
+  const a=bill('HIGH-A',40),b=bill('HIGH-B',30);
+  await sales.insertMany([a,b]);
+  const highest='What was the largest bill on 2026-03-15?';
+  const single=await ask(highest);
+  assert.equal(single.receipt_context,String(a._id),JSON.stringify(single));
+  await sales.updateOne({_id:b._id},{$set:{items_total:40}});
+  const tied=await ask(highest),ranked=await ask('Show my two highest bills on 2026-03-15');
+  for(const r of [tied,ranked])assert.deepEqual([...r.ranked_receipts].sort(),[String(a._id),String(b._id)].sort());
+  const history=async r=>(await call(assistant+'history/'+r.conversation_id)).messages.at(-1).payload;
+  for(const r of [single,tied,ranked])assert.equal((await history(r)).intent,r.intent);
+  const proof=[];
+  for(const [label,patch] of [['Different outlet',{branch_id:otherBranch}],['Cancelled',{...scope,payment_status:'Cancelled'}],['Training',{...scope,payment_status:'Paid',training:true}]]){
+    await sales.updateOne({_id:a._id},{$set:patch});
+    const responses=[];
+    for(const r of [single,tied,ranked]){
+      const hidden=await history(r);
+      assert.equal(hidden.intent,'restricted');
+      assert.doesNotMatch(JSON.stringify(hidden),/HIGH-|ranked_receipts|receipt_context/);
+      responses.push(hidden.intent);
+    }
+    proof.push({label,responses});
+  }
+  const out=await post('ask',{question:'Print the first bill',conversation_id:ranked.conversation_id});
+  assert.equal(out.receipt_print,undefined);
+  await sales.updateOne({_id:a._id},{$set:{training:false}});
+  assert.equal((await history(tied)).intent,tied.intent);
+  const ambiguous=await post('ask',{question:'Print that',conversation_id:tied.conversation_id,receipt_context:String(a._id)});
+  assert.equal(ambiguous.receipt_print,undefined);
+  assert.match(ambiguous.answer,/Which receipt/);
+  if(process.env.ASSIST_RANKED_ROWS_PROOF)fs.writeFileSync(process.env.ASSIST_RANKED_ROWS_PROOF,JSON.stringify({
+    single:single.answer,tied:tied.answer,ranked:ranked.answer,proof,out
+  },null,2));
+});
+
 test('customer invoice lookup lists receipts for the named customer and period', async () => {
   const moment=require('moment-timezone');
   const yesterday=moment.tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
