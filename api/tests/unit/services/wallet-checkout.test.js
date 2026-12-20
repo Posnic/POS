@@ -166,3 +166,70 @@ test('an intervening balance change is preserved and the unresolved credit is he
   expect(await account(db, doc, context)).toBeNull();
   expect(await walletCheckout(db, context, draft({idempotencyKey:'next'})).reserve(sale(), 40)).toMatch(/pending/);
 });
+
+test('an abandoned checkout stops blocking a refund only after expiry and cannot bind afterwards', async () => {
+  const { account, reserve, inspect } = require('../../../src/services/wallet-return');
+  const doc = await paidWallet();
+  const next = walletCheckout(db, context, draft({
+    wallet_amount: 20, customer_current_balance: 20, multi_payment: { Cash: 20 },
+  }));
+  const replacement = sale();
+  expect(await next.reserve(replacement, 40)).toBeUndefined();
+  const key = { _id: customer._id };
+  expect(await account(db, doc, context)).toBeNull();
+  await claims.updateOne(key, { $set: { expires: new Date(0) } });
+  const expired = await claims.findOne(key);
+  const current = await account(db, doc, context);
+  expect(current).not.toBeNull();
+  expect(await claims.findOne(key)).toEqual(expired);
+  const payload = { wallet_revision: current.version, refund_allocation: { Cash: 0, Wallet: 15 } };
+  const id = new ObjectId();
+  const refund = await reserve(db, doc, context.branchSettings, payload, id);
+  expect(await claims.findOne(key)).toMatchObject({ refund_id: id });
+  expect(await inspect(db, doc, context)).toEqual({ pending: true });
+  await expect(next.bind(replacement)).rejects.toThrow(/pending/);
+  await next.release();
+  expect(await refund.complete()).toBe(true);
+  expect((await db.collection('customers').findOne(key)).balance).toBe(35);
+  expect(await claims.findOne(key)).toBeNull();
+});
+
+test.each(['sale_id', 'refund_id', 'refund_sale_id', 'started'])('never reclaim an expired claim with %s', async field => {
+  const { account, reserve } = require('../../../src/services/wallet-return');
+  const doc = await paidWallet();
+  const current = await account(db, doc, context);
+  const row = { _id: customer._id, license: customer.license, branch_id: customer.branch_id,
+    token: new ObjectId(), request: 'old', expires: new Date(0), [field]: new ObjectId() };
+  await claims.insertOne(row);
+  expect(await account(db, doc, context)).toBeNull();
+  expect(await reserve(db, doc, context.branchSettings, { wallet_revision: current.version,
+    refund_allocation: { Cash: 0, Wallet: 15 } }, new ObjectId())).toBeNull();
+  const checkout = walletCheckout(db, context, draft({ idempotencyKey: 'next' }));
+  expect(await checkout.reserve(sale(), 40)).toMatch(/pending/);
+  await checkout.release();
+  expect(await claims.findOne({ _id: customer._id })).toEqual(row);
+});
+
+test('a completed wallet change just before acquisition invalidates the refund without binding it', async () => {
+  const { account, reserve } = require('../../../src/services/wallet-return');
+  const doc = await paidWallet();
+  const current = await account(db, doc, context);
+  const concurrent = {
+    collection: name => name !== 'wallet_checkouts' ? db.collection(name) : {
+      findOne: (...args) => claims.findOne(...args),
+      deleteOne: (...args) => claims.deleteOne(...args),
+      async replaceOne(...args) {
+        await db.collection('customers').updateOne({ _id: customer._id }, { $inc: { balance: 5 } });
+        await db.collection('transaction').insertOne({ type: 'in', amount: 5,
+          customer_id: customer._id, license: customer.license });
+        return claims.replaceOne(...args);
+      },
+    },
+  };
+  expect(await reserve(concurrent, doc, context.branchSettings, {
+    wallet_revision: current.version, refund_allocation: { Cash: 0, Wallet: 15 },
+  }, new ObjectId())).toBeNull();
+  expect(await claims.findOne({ _id: customer._id })).toBeNull();
+  expect(await db.collection('transaction').countDocuments({ sale_id: doc._id })).toBe(1);
+  expect((await db.collection('customers').findOne({ _id: customer._id })).balance).toBe(25);
+});

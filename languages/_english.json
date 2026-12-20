@@ -5729,6 +5729,8 @@
   "lang_wallet_return_confirm": "Recording this refund credits the original customer wallet. Check the amounts before continuing.",
   "lang_wallet_return_review": "Return saved. Check the wallet, stock and register before taking any further action. Do not refund again.",
   "lang_wallet_return_split": "Enter the cash refund to see the amount to credit to the wallet.",
+  "lang_wallet_return_pending": "Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.",
+  "lang_wallet_check_again": "Check wallet again",
   "lang_wallet_return_unavailable": "Wallet return unavailable. Check the original payment and wallet ledger on the issuing till.",
   "lang_wallet_return_unknown": "Check refund history and the customer wallet before taking any further action. Do not credit twice.",
   "lang_wallet_sale_settlement": "Wallet Sale Settlement",

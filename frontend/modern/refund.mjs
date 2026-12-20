@@ -179,11 +179,14 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             }
             if(checkOnly || review.unavailable) {
                 if(uncertainWallet)review.wallet=true;
+                const pending=!checkOnly&&review.walletPending;
                 show('history',checkOnly?unknownMessage():
+                    pending?t('lang_wallet_return_pending','Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.'):
                     review.complete?t('lang_refunded','Refunded'):
                     review.walletRestricted?t('lang_wallet_return_unavailable','Wallet return unavailable. Check the original payment and wallet ledger on the issuing till.'):
                     review.payment?.due?t('lang_modern_return_due','This receipt has an unpaid balance. Check the payment in Sales history before returning items.'):
-                    t('lang_modern_cash_only_return','Cash refund unavailable. Check the original payment in Sales history.'));
+                    t('lang_modern_cash_only_return','Cash refund unavailable. Check the original payment in Sales history.'),
+                    pending?t('lang_wallet_check_again','Check wallet again'):undefined);
                 if(!checkOnly && review.payment){
                     const {total,due,methods}=review.payment;
                     const labels={Cash:t('lang_cash','Cash'),Card:t('lang_card','Card'),UPI:t('lang_upi','UPI'),
@@ -208,7 +211,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             show('error',t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
         } finally {
             lock(false);
-            (get('input')||back).focus();
+            (get('input')||(review?.walletPending&&!submit.hidden?submit:back)).focus();
             get('input')?.select();
         }
     }

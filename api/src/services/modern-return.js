@@ -138,13 +138,15 @@ async function review(db, scope, input, record) {
   const unchanged = sale.sale_process !== 'Edit' &&
     !sale.payment_corrections?.length && !sale.paid_bill_corrections?.length;
   const eligible = unchanged && !sale.wallet_amount && scope.manualMethods?.includes('Card');
-  let split, wallet;
+  let split, wallet, walletPending;
   if (eligible || (unchanged && scope.walletAccess && sale.wallet_amount > 0 &&
       sale.payment_status === 'Paid' && sale.sale_process !== 'FullReturn' && !history.some(row => row.review))) {
     try {
       split = remaining(sale);
       if (split?.method === 'Wallet') {
-        wallet = await require('./wallet-return').account(db, sale, scope);
+        const result = await require('./wallet-return').inspect(db, sale, scope);
+        walletPending = result?.pending;
+        wallet = walletPending ? null : result;
         if (!wallet) split = null;
       }
     } catch {
@@ -181,6 +183,7 @@ async function review(db, scope, input, record) {
           body: {
             ...receipt,
             unavailable: true,
+            ...(walletPending ? { walletPending: true } : {}),
             ...(sale.wallet_amount > 0 && sale.payment_status === 'Paid' &&
               ['Wallet', 'Cash, Wallet', 'Wallet, Cash'].includes(sale.payment_mode)
               ? { walletRestricted: true } : {}),

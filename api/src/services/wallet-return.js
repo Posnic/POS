@@ -1,13 +1,13 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
-const { funds } = require('./wallet-checkout');
+const { expiredReview, funds } = require('./wallet-checkout');
 const Money = require('../utils/currency');
 const fingerprint = require('../utils/order-request-fingerprint');
 
 // The issuing API alone owns the ledger. A synced receipt or balance is
 // insufficient authority to create credit on a different installation.
-async function account(db, sale, context) {
+async function inspect(db, sale, context) {
   if (!ObjectId.isValid(String(sale.customer_id))) return null;
   const customer_id = new ObjectId(String(sale.customer_id));
   const identity = { license: sale.license, branch_id: sale.branch_id, customer_id, sale_id: sale._id };
@@ -21,19 +21,27 @@ async function account(db, sale, context) {
   if (rows.length !== credits.length + 1 || credits.some(entry => !rows.some(row =>
     row.type === 'in' && String(row._id) === String(entry.returnObjId) &&
     row.amount === entry.refund_allocation.Wallet))) return null;
-  if (await db.collection('wallet_checkouts').findOne({ _id: customer_id, license: sale.license })) return null;
   const balance = await funds(db, context, customer_id, true);
   if (!balance) return null;
+  // Checking availability never deletes a claim. The write repeats the
+  // expiry predicate atomically, so a checkout that just bound wins.
+  if (await db.collection('wallet_checkouts').findOne({
+    _id: customer_id, license: sale.license, $nor: [expiredReview(new Date())],
+  }, { projection: { _id: 1 } })) return { pending: true };
   return { ...balance, identity, version: fingerprint({
     buyer: String(customer_id), debit: String(original[0]._id), balance: balance.amount,
     previous: balance.buyer.lastWalletSale,
   }) };
 }
 
+async function account(db, sale, context) {
+  const result = await inspect(db, sale, context);
+  return result?.pending ? null : result;
+}
+
 async function reserve(db, sale, branchSettings, payload, returnId) {
-  const current = await account(db, sale, {
-    branchSettings, branchId: sale.branch_id, licenseId: sale.license,
-  });
+  const context = { branchSettings, branchId: sale.branch_id, licenseId: sale.license };
+  const current = await account(db, sale, context);
   if (!current || current.version !== payload.wallet_revision) return null;
   const { identity, buyer } = current;
   const amount = payload.refund_allocation.Wallet;
@@ -44,14 +52,30 @@ async function reserve(db, sale, branchSettings, payload, returnId) {
   // No expiry on bound credits. Keep uncertain results for reconciliation,
   // never take a fresh reservation or resubmit the return after a timeout.
   try {
-    await claims.insertOne({ ...key, branch_id: identity.branch_id, refund_sale_id: sale._id,
-      date, amount, before: buyer.balance, after });
+    await claims.replaceOne({ _id: identity.customer_id, license: identity.license, ...expiredReview(date) },
+      { ...key, branch_id: identity.branch_id, refund_sale_id: sale._id,
+        date, amount, before: buyer.balance, after }, { upsert: true });
   } catch (error) {
     if (error.code === 11000) return null;
     throw error;
   }
+  const release = () => claims.deleteOne({ ...key, started: { $exists: false } });
+  // A different wallet operation may have finished between the last read
+  // and acquisition. Refuse before touching the receipt or restoring stock.
+  let locked;
+  try {
+    locked = await funds(db, context, identity.customer_id, true);
+  } catch (error) {
+    await release();
+    throw error;
+  }
+  if (!locked || locked.amount !== current.amount || locked.buyer.balance !== buyer.balance ||
+      String(locked.buyer.lastWalletSale ?? '') !== String(buyer.lastWalletSale ?? '')) {
+    await release();
+    return null;
+  }
   return {
-    release: () => claims.deleteOne({ ...key, started: { $exists: false } }),
+    release,
     async complete() {
       const started = await claims.updateOne({ ...key, started: { $exists: false } },
         { $set: { started: new Date() } });
@@ -73,4 +97,4 @@ async function reserve(db, sale, branchSettings, payload, returnId) {
   };
 }
 
-module.exports = { account, reserve };
+module.exports = { inspect, account, reserve };

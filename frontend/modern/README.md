@@ -1473,6 +1473,14 @@ since review requires a new quote. The cashier sees the amount going back
 to each method. Card plus Wallet, unpaid receipts, corrections and missing
 issuer records remain read-only. There is no automatic credit on lookup.
 
+Check wallet again reads the receipt and issuing ledger only. A pending
+wallet transaction prevents another refund. An abandoned checkout review
+can be replaced after its two-minute deadline only if it still carries
+the original review token and request and has no sale, return or start
+marker. The next confirmed operation acquires it atomically. Opening or
+refreshing the screen leaves the old review untouched. Test with
+POSNIC_TEST_RETURN=expired and --wallet-full or --electron --wallet-touch.
+
 The issuer reserves the customer in wallet_checkouts. Each confirmed
 return uses its return ID as the local transaction ID. A balance change
 during the credit leaves the new balance untouched and flags the return

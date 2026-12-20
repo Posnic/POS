@@ -12,8 +12,8 @@ module.exports=async({page,db,key,mobileScan:touch,capture,sale,buyer,fixture})=
     page.on('response',response=>{
         if(response.url().endsWith('/sales/modern/return-record'))replies.push(response.status());
     });
-    const open=async()=>{
-        await press(trigger);
+    const open=async(recheck=false)=>{
+        if(!recheck)await press(trigger);
         await page.waitForSelector('#refund .refund-line input',{visible:true,timeout:5000});
         if(touch)await press('#refund .refund-line button:last-child');
         else await key('ArrowUp');
@@ -33,7 +33,39 @@ module.exports=async({page,db,key,mobileScan:touch,capture,sale,buyer,fixture})=
         assert.equal(replies.length,0);
         await ledger.insertOne(debit);
     }
-    await open();
+    if(mode==='expired'){
+        const claims=db.collection('wallet_checkouts');
+        const row={...match,license:buyer.license,branch_id:buyer.branch_id,token:sale._id,
+            request:'synthetic-review',expires:new Date(Date.now()+120000)};
+        await claims.insertOne(row);
+        await press(trigger);
+        const ready=()=>page.waitForFunction(()=>document.querySelector('#refund .primary')===document.activeElement&&
+            document.activeElement.textContent==='Check wallet again'&&!document.activeElement.disabled,{timeout:6000});
+        await ready();
+        assert.match(await page.$eval('#refund p',el=>el.innerText),/Do not repeat/);
+        assert.equal(await page.$('#refund .refund-line input'),null);
+        assert.equal(await page.$('#start-exchange:not([hidden])'),null);
+        assert.ok(await page.$eval('#refund',el=>el.scrollWidth<=el.clientWidth+1));
+        await capture('wallet-pending');
+        const check=async()=>{
+            const response=page.waitForResponse(r=>r.url().endsWith('/sales/modern/return-review'));
+            if(touch)await press(submit);else await key('Enter');
+            assert.equal((await response).status(),200);
+        };
+        await check();
+        await ready();
+        assert.deepEqual(await claims.findOne(match),row);
+        await claims.updateOne(match,{$set:{expires:new Date(0)}});
+        await check();
+        await page.waitForSelector('#refund .refund-line input',{visible:true,timeout:6000});
+        assert.equal((await claims.findOne(match)).expires.getTime(),0);
+        assert.equal(await ledger.countDocuments({sale_id:sale._id,type:'in'}),0);
+        assert.equal((await customer.findOne(match)).balance,buyer.balance);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        assert.deepEqual(replies,[]);
+        await capture('wallet-available');
+    }
+    await open(mode==='expired');
     let expected=buyer.balance+sale.wallet_amount;
     if(mode==='changed'){
         await ledger.insertOne({license:buyer.license,branch_id:buyer.branch_id,customer_id:buyer._id,type:'in',amount:7.25});

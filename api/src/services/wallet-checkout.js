@@ -44,6 +44,16 @@ function walletOffer(buyer, due, money) {
   };
 }
 
+// A crashed checkout can leave a short-lived review. An attached sale or
+// refund remains protected even if a legacy row still carries a deadline.
+function expiredReview(date) {
+  return {
+    expires: { $lte: date }, token: { $type: 'objectId' }, request: { $type: 'string' },
+    sale_id: { $exists: false }, refund_id: { $exists: false },
+    refund_sale_id: { $exists: false }, started: { $exists: false },
+  };
+}
+
 function walletCheckout(db, context, data) {
   const license = new ObjectId(context.licenseId);
   const branch_id = new ObjectId(context.branchId);
@@ -66,10 +76,9 @@ function walletCheckout(db, context, data) {
         const date = new Date();
         // Only an abandoned, unbound review can be replaced. Binding checks
         // the owner token again before any sale can be inserted.
-        await claims.updateOne(
-          { _id: id, license, sale_id: { $exists: false }, expires: { $lte: date } },
-          { $set: { branch_id, token, request: data.idempotencyKey, date,
-            expires: new Date(date.getTime() + 120000) } },
+        await claims.replaceOne(
+          { _id: id, license, ...expiredReview(date) },
+          { ...key, request: data.idempotencyKey, date, expires: new Date(date.getTime() + 120000) },
           { upsert: true }
         );
         acquired = true;
@@ -155,4 +164,4 @@ async function finishWallet(db, context, saleId) {
   return claim.after;
 }
 
-module.exports = { funds, walletCheckout, finishWallet, walletOffer };
+module.exports = { expiredReview, funds, walletCheckout, finishWallet, walletOffer };
