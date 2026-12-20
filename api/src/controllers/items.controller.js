@@ -360,7 +360,10 @@ class ItemsController extends BaseController {
       const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 5;
       const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
-      const notificationRaw = req.query.notificationrange ?? req.query.notificationRange;
+      // The linked Assist report uses the persisted outlet threshold.
+      // A cached browser preference must not change its fallback.
+      const belowReorderPoint = req.query.reorder === 'below';
+      const notificationRaw = belowReorderPoint ? null : (req.query.notificationrange ?? req.query.notificationRange);
       const notificationRange =
         notificationRaw !== undefined && notificationRaw !== null
           ? parseInt(notificationRaw, 10)
@@ -386,7 +389,7 @@ class ItemsController extends BaseController {
         },
         {
           branchId,
-          licenseId,
+          licenseId, belowReorderPoint,
         }
       );
 

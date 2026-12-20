@@ -5124,7 +5124,7 @@ $(function () {
         const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
         if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;
         if(!report.sales_export&&!reportTables[report.intent]){
-            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
+            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems','#/lowstockitems/filter/below'];
             const page=String(report.link||'').toLowerCase();
             const expiryPage = report.intent === 'expiry_report' && /^#\/expiryreport\/range\/(?:any|\d{4}-\d{2}-\d{2})\/\d{4}-\d{2}-\d{2}$/.test(page);
             if(pages.includes(page) || expiryPage)recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));

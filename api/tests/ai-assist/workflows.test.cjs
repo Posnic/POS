@@ -30414,7 +30414,14 @@ test('stock snapshot compares exact reorder thresholds before limiting rows and 
     const base=await items.findOne({...scope,itemid:'SHORT'});
     await items.insertMany(Array.from({length:52},(_,i)=>({...base,_id:new ObjectId(),itemid:'CASE'+i,name:'Case '+i,available_quantity:1})));
     const many=await ask(query);
+    assert.equal(many.link,'#/lowstockitems/filter/below');
     assert.equal(many.presentation.rows.length,50);
+    const pages=await Promise.all([1,2,3].map(page=>call('/api/items/itemLowStockTable?page='+page+'&limit=25&reorder=below&notificationrange=1')));
+    assert.deepEqual(pages.map(data=>data.total),[54,54,54]);
+    const all=pages.flatMap(data=>data.list);
+    assert.deepEqual(all.slice(0,50).map(r=>r.name),many.presentation.rows.map(r=>r[0]));
+    assert.equal(new Set(all.map(r=>r._id)).size,54);
+    assert.deepEqual(all.slice(-2).map(r=>r.itemid),['SHORT','DEFAULT']);
     assert.match(many.answer,/Showing the lowest 50/);
     assert.deepEqual(many.presentation.stats,[['Below reorder point',54]]);
     await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});

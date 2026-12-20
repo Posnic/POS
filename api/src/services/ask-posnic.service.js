@@ -733,13 +733,12 @@ function answerOverview(intent, overview, period, currency) {
       answer: below
         ? (count ? `${count} product${count===1?' is':'s are'} below the reorder point right now.`
           : 'No products are below the reorder point right now.') +
-          (count>preview.length ? ' Showing the lowest '+preview.length+'.' : '') +
-          ' The full low-stock report also includes products at the reorder point.'
+          (count>preview.length ? ' Showing the lowest '+preview.length+'.' : '')
         : count
         ? `${count} item${count === 1 ? ' needs' : 's need'} attention. The lowest-stock items are shown below.`
         : 'No low-stock items need attention.',
       metrics: preview,
-      link: '#/lowstockitems',
+      link: below ? '#/lowstockitems/filter/below' : '#/lowstockitems',
       presentation: { version: 1, title: below ? 'Below reorder point' : 'Items requiring attention',
         columns: thresholds ? ['Product','On hand','Reorder point'] : ['Product','On hand'],
         rows: preview.map((row,i) => thresholds ? [row.label,row.value,lowStock[i].threshold] : [row.label,row.value]),

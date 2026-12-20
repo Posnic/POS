@@ -2926,7 +2926,7 @@ class ItemRepository extends BaseModel {
       const match = conditions.length > 1 ? { $and: conditions } : conditions[0] || {};
 
       const preview = context.assistStockPreview === true && resolvedBranch && resolvedLicense;
-      const comparison = preview && context.belowReorderPoint === true ? '$lt' : '$lte';
+      const comparison = resolvedBranch && resolvedLicense && context.belowReorderPoint === true ? '$lt' : '$lte';
       const threshold = { $convert: { input: '$reorder_point', to: 'double', onError: fallback, onNull: fallback } };
       const watchlist = [
         { $match: match },
