@@ -663,6 +663,18 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         }
     });
     if(receipt && (refund || balance))receipt.connectActions(refund,balance);
+    function showPaymentStatus(summary,saved) {
+        const mobileStatus=get('#receipt-status');
+        for(const target of [status,mobileStatus]) {
+            target.textContent=summary;
+            if(saved?.register_review_required) {
+                const warning=document.createElement('strong');
+                warning.className='register-warning';
+                warning.textContent=t('lang_register_sale_review','Sale saved. Check the Cash Register entry. Do not charge again.');
+                target.prepend(warning);
+            }
+        }
+    }
     const holdControls=hold && mountHolds(root,{t,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
@@ -672,7 +684,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         saved:(message,edited,settled)=>{
             if(settled)drawer?.afterSale(settled);
             resetCart();
-            status.textContent=get('#receipt-status').textContent=message;
+            showPaymentStatus(message,settled);
             if(settled?.sale_number)receipt?.offer(settled,status,get('#receipt-status'));
             showCart(false);
             shelf();
@@ -1245,15 +1257,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             const mobileStatus=get('#receipt-status');
             const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,
                 points:quoteCustomer ? outcome(saved,locale) : ''});
-            for(const target of [status,mobileStatus]) {
-                target.textContent=summary;
-                if(saved?.register_review_required) {
-                    const warning=document.createElement('strong');
-                    warning.className='register-warning';
-                    warning.textContent=t('lang_register_sale_review','Sale saved. Check the Cash Register entry before closing the shift. Do not charge again.');
-                    target.prepend(warning);
-                }
-            }
+            showPaymentStatus(summary,saved);
             if (saved?.sale_number) {
                 appendNumber(saved.sale_number,status,mobileStatus);
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);

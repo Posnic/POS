@@ -4729,7 +4729,7 @@
   "lang_pc_recorded_as": "Registrert som",
   "lang_modern_recorded": "Salg registrert",
   "lang_modern_no_payment_due": "Ingenting å betale",
-  "lang_register_sale_review": "Salget er lagret. Kontroller oppføringen i kassen før du avslutter skiftet. Ikke ta betalt på nytt.",
+  "lang_register_sale_review": "Salget er lagret. Kontroller oppføringen i kassen. Ikke ta betalt på nytt.",
   "lang_pc_drawer_review": "Kontroller rettelsen av betalingen før du stenger kassen.",
   "lang_pc_review_correction": "Gjennomgå korreksjon",
   "lang_pc_save_correction": "Lagre korreksjon",

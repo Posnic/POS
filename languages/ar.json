@@ -1840,7 +1840,7 @@
   "lang_modern_scan": "امسح الباركود أو أدخله",
   "lang_already_paid": "المدفوع سابقًا",
   "lang_collection_review": "تم حفظ الدفعة. تحقق من رصيد العميل. لا تحصّل المبلغ مرة أخرى.",
-  "lang_register_sale_review": "تم حفظ البيع. راجع القيد في سجل النقدية قبل إنهاء الوردية. لا تحصّل المبلغ مرة أخرى.",
+  "lang_register_sale_review": "تم حفظ البيع. راجع القيد في سجل النقدية. لا تحصّل المبلغ مرة أخرى.",
   "lang_check_saved_count": "تحقق من الجرد المحفوظ",
   "lang_check_the_saved_register_count_before_chan": "تحقق من جرد الصندوق المحفوظ قبل تغيير الفرع.",
   "lang_count_saved": "تم حفظ الجرد.",

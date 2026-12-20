@@ -4812,7 +4812,7 @@
   "lang_pc_recorded_as": "บันทึกเป็น",
   "lang_modern_recorded": "บันทึกการขายแล้ว",
   "lang_modern_no_payment_due": "ไม่มียอดที่ต้องชำระ",
-  "lang_register_sale_review": "บันทึกการขายแล้ว ตรวจสอบรายการในเครื่องบันทึกเงินสดก่อนปิดกะ อย่าเรียกเก็บเงินซ้ำ",
+  "lang_register_sale_review": "บันทึกการขายแล้ว ตรวจสอบรายการในเครื่องบันทึกเงินสด อย่าเรียกเก็บเงินซ้ำ",
   "lang_pc_drawer_review": "ตรวจสอบการแก้ไขรายการชำระเงินก่อนปิดเครื่องบันทึกเงินสด",
   "lang_pc_review_correction": "ทบทวนการแก้ไข",
   "lang_pc_save_correction": "บันทึกการแก้ไข",

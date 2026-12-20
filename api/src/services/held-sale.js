@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const Money = require('../utils/currency');
+const saleRegisterReview = require('./sale-register-review');
 const heldStock = require('./held-stock');
 const { visibilityStages } = require('./parked-sales');
 
@@ -60,9 +61,16 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     },
     message: 'Sale paid.',
   } });
+  const replay = async saved => {
+    const wrongDrawer = String(saved.cashregister_id || '') !== String(input.register_id || '');
+    const review = wrongDrawer || await saleRegisterReview(saved, scope.branchId, scope.licenseId, {
+      db, heldCash: input.sales_total,
+    });
+    return success(review, true);
+  };
   const sale = await sales.findOne(where);
   if (!sale) return fail(404, 'Held sale unavailable.');
-  if (settle && sale.hold_settlement_id === receipt) return success(false, true);
+  if (settle && sale.hold_settlement_id === receipt) return replay(sale);
   const changed = () => fail(409, 'Hold changed or already settled. Check the sale and any cash received before trying again.', true);
   if (sale.sale_process !== 'Hold' || sale.payment_status !== 'Unpaid' || sale.is_deleted) return changed();
   if (scope.registerUnavailable || input.register_id !== scope.register?.id) {
@@ -149,7 +157,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // A competing confirmation can win after the first read. Resolve by the
   // exact actor and request identity, never by the amount alone.
   const after = await sales.findOne(where);
-  if (after?.hold_settlement_id === receipt) return success(false, true);
+  if (after?.hold_settlement_id === receipt) return replay(after);
   if (!after) return fail(409, 'Payment status unknown. Check this sale.');
   if (after.sale_process !== 'Hold' || after.payment_status !== 'Unpaid') return changed();
   if (['held_tracking_changed', 'held_stock_shortage'].includes(result.data?.code))

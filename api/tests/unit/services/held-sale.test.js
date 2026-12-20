@@ -157,6 +157,22 @@ test('quantity pricing uses the saved line, rejects stale revisions and binds th
   expect(f.process).toHaveBeenCalledTimes(2);
 });
 
+test('both a racing confirmation and its retry flag a missing drawer row', async () => {
+  const register_id = String(new ObjectId());
+  const f = fixture({ cashregister_id: register_id });
+  f.scope.register = { id: register_id };
+  const { revision } = (await f.review({ register_id })).body;
+  f.process.mockImplementationOnce(async (payload, id, mode, scope, { heldCash }) => {
+    Object.assign(f.bill, { payment_status: 'Paid', hold_settlement_id: heldCash.receipt });
+    return { status: false };
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await f.settle({ register_id, revision });
+    expect(result.body.data).toMatchObject({ duplicate: true, register_review_required: true });
+  }
+  expect(f.process).toHaveBeenCalledTimes(1);
+});
+
 test('a held payment stays on its original shift and lost replies resolve after transfer', async () => {
   const f = fixture({ cashregister_id: 'shift' });
   f.scope.register = { id: 'other' };

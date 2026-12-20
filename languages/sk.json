@@ -4729,7 +4729,7 @@
   "lang_pc_recorded_as": "Zaznamenané ako",
   "lang_modern_recorded": "Predaj zaznamenaný",
   "lang_modern_no_payment_due": "Nič na úhradu",
-  "lang_register_sale_review": "Predaj bol uložený. Pred ukončením zmeny skontrolujte záznam v pokladnici. Platbu neúčtujte znova.",
+  "lang_register_sale_review": "Predaj bol uložený. Skontrolujte záznam v pokladnici. Platbu neúčtujte znova.",
   "lang_pc_drawer_review": "Pred zatvorením pokladnice skontrolujte opravu platby.",
   "lang_pc_review_correction": "Oprava preskúmania",
   "lang_pc_save_correction": "Uložiť opravu",

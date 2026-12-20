@@ -4729,7 +4729,7 @@
   "lang_pc_recorded_as": "Inspelad som",
   "lang_modern_recorded": "Försäljning registrerad",
   "lang_modern_no_payment_due": "Inget att betala",
-  "lang_register_sale_review": "Försäljningen har sparats. Kontrollera kassaposten innan du avslutar passet. Ta inte betalt igen.",
+  "lang_register_sale_review": "Försäljningen har sparats. Kontrollera kassaposten. Ta inte betalt igen.",
   "lang_pc_drawer_review": "Granska rättelsen av betalningen innan du stänger kassan.",
   "lang_pc_review_correction": "Granska korrigering",
   "lang_pc_save_correction": "Spara korrigering",

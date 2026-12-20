@@ -80,18 +80,20 @@ exports.start = async function ({
                 return original.call(this,filter,update,...args);
             };
         }
-        if (process.env.CHECK_SALE_CONFIRMATION==='closed') {
+        const staleHold=process.env.CHECK_SALE_CONFIRMATION==='stale-hold';
+        if (staleHold || process.env.CHECK_SALE_CONFIRMATION==='closed') {
             // Isolated test process. Close the real synthetic drawer between
-            // the sale insert and its register projection.
+            // the sale write and its register projection.
             const proto=api('./src/repositories/register.repository').prototype;
-            const add=proto.addSaleRegisterEntry;
-            proto.addSaleRegisterEntry=async function(options){
-                proto.addSaleRegisterEntry=add;
+            const method=staleHold?'updateSaleRegisterEntry':'addSaleRegisterEntry';
+            const project=proto[method];
+            proto[method]=async function(options){
+                proto[method]=project;
                 const shift=await db.collection('cashregister').updateOne({
                     _id:new ObjectId(options.registerId),register_status:'Opened'
                 },{$set:{register_status:'Closed'}});
-                console.log('Simulated closed register after sale insert',shift.modifiedCount);
-                return add.call(this,options);
+                console.log('Simulated closed register after sale write',shift.modifiedCount);
+                return project.call(this,options);
             };
         }
         if (interruptBalanceSave) {
@@ -212,7 +214,7 @@ exports.start = async function ({
                             skipFirstBalance=false;
                             return send(result);
                         }
-                        if(loseReply==='sale')console.log('First reply, register review',!!result.data?.register_review_required);
+                        if(loseReply==='sale'||loseReply==='settle')console.log('First reply, register review',!!result.data?.register_review_required);
                         loseReply = false;
                         res.status(503);
                         return send({message:'Confirmation unavailable'});

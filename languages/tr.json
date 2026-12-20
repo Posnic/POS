@@ -4732,7 +4732,7 @@
   "lang_pc_recorded_as": "Olarak kaydedildi",
   "lang_modern_recorded": "Satış kaydedildi",
   "lang_modern_no_payment_due": "Ödenecek tutar yok",
-  "lang_register_sale_review": "Satış kaydedildi. Vardiyayı kapatmadan önce kasa kaydını kontrol edin. Tekrar ödeme almayın.",
+  "lang_register_sale_review": "Satış kaydedildi. Kasa kaydını kontrol edin. Tekrar ödeme almayın.",
   "lang_pc_drawer_review": "Kasayı kapatmadan önce ödeme düzeltmesini kontrol edin.",
   "lang_pc_review_correction": "Düzeltmeyi gözden geçir",
   "lang_pc_save_correction": "Düzeltmeyi kaydet",

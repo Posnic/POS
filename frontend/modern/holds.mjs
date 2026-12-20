@@ -330,7 +330,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             unknown=false;
             chosen=null;
             detail.close();
-            saved('Sale paid · '+info.number+' · '+money(info.total)+(result?.register_review_required?' · Check the register entry. Do not charge again.':''),!!info.pricing,result);
+            saved([t('lang_paid','Paid'),info.number,money(info.total)].join(' · '),!!info.pricing,result);
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             detail.querySelector('[role=alert]').textContent=unknown?

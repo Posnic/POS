@@ -4729,7 +4729,7 @@
   "lang_pc_recorded_as": "Tallennettu nimellä",
   "lang_modern_recorded": "Myynti kirjattu",
   "lang_modern_no_payment_due": "Ei maksettavaa",
-  "lang_register_sale_review": "Myynti tallennettu. Tarkista kassakirjaus ennen vuoron päättämistä. Älä veloita uudelleen.",
+  "lang_register_sale_review": "Myynti tallennettu. Tarkista kassakirjaus. Älä veloita uudelleen.",
   "lang_pc_drawer_review": "Tarkista maksun korjaus ennen kassan sulkemista.",
   "lang_pc_review_correction": "Tarkistuskorjaus",
   "lang_pc_save_correction": "Tallenna korjaus",

@@ -849,11 +849,15 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 return save.call(this,doc);
             };
         }
+        const staleHold=shift && process.env.CHECK_SALE_CONFIRMATION==='stale-hold';
+        let settlement;
         const confirm=async()=>{
             const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-settle');
             await press('#collect-held');
             const response=await reply;
-            console.log('Settlement HTTP',response.status(),(await response.json()).message);
+            const body=await response.json();
+            settlement=body.data;
+            console.log('Settlement HTTP',response.status(),body.message,'review',!!settlement?.register_review_required);
             return response.status();
         };
         if(tracking){
@@ -944,7 +948,10 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 }else assert.equal(await confirm(),200);
                 assert.deepEqual(posted[1],posted[0]);
             }else assert.equal(http,200);
-            if(!mode.endsWith('-reload'))await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Sale paid'));
+            if(!mode.endsWith('-reload'))await page.waitForFunction(number=>{
+                const text=document.querySelector('#receipt-status').textContent;
+                return text.includes('Paid') && text.includes(number);
+            },{},sale.sales_id);
             const final=await state('Paid');
             if(seller){
                 assert.deepEqual(final.docs[0].salesperson_credit,sale.salesperson_credit);
@@ -971,8 +978,17 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 assert.equal(final.docs[0].cashregister_id,String(session._id));
                 assert.equal(session.register_sales.length,1);
                 assert.equal(String(session.register_sales[0].sales_id),String(sale._id));
-                assert.equal(session.register_sales[0].register_amount,120);
-                await verifyFloat(db,session,145);
+                const row=session.register_sales[0];
+                console.log('Held drawer',session.register_status,row.register_amount,row.register_paymentmode,row.multi_payment);
+                assert.equal(row.register_amount,staleHold?0:120);
+                if(mode.endsWith('-retry'))assert.equal(settlement.duplicate,true);
+                await capture('paid-register');
+                assert.equal(!!settlement.register_review_required,staleHold);
+                if(staleHold) {
+                    assert.equal(session.register_status,'Closed');
+                    const pack=require('../../../languages/_english.json');
+                    assert.ok((await page.$eval('#receipt-status',el=>el.textContent)).includes(pack.lang_register_sale_review));
+                } else await verifyFloat(db,session,145);
             }
             assert.equal(final.ledger,0);
             if(mode==='--hold-settle-touch' && await page.evaluate(()=>!!window.electronAPI)){

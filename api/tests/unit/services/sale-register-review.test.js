@@ -33,6 +33,25 @@ describe('register review on a replayed sale', () => {
     expect(await retry()).toBe(true);
   });
 
+  test('a paid hold must replace the reservation with the exact cash tender', async () => {
+    const shifts = connection.db.collection('cashregister');
+    const shift = { _id: new ObjectId(), branch_id: sale.branch_id, license: sale.license };
+    const paid = { ...sale, cashregister_id: shift._id };
+    const check = () => review(paid, sale.branch_id, sale.license, { db: connection.db, heldCash: 120 });
+    const row = { sales_id: sale._id, register_amount: 120, register_paymentmode: 'Cash', multi_payment: { Cash: 120 } };
+    await shifts.insertOne({ ...shift, register_sales: [row] });
+    expect(await check()).toBe(false);
+    for (const overrides of [
+      { register_amount: 0 }, { register_amount: 119.99 }, { register_paymentmode: 'Card' },
+      { multi_payment: {} }, { multi_payment: { Cash: 119 } }, { multi_payment: { Cash: 120, Card: 5 } },
+    ]) {
+      const rows = [{ ...row, ...overrides }];
+      await shifts.updateOne(shift, { $set: { register_sales: rows } });
+      expect(await check()).toBe(true);
+      expect((await shifts.findOne(shift)).register_sales).toEqual(rows);
+    }
+  });
+
   test('only one link on the original scoped register clears the warning', async () => {
     BaseModel.getDb.mockResolvedValue(connection.db);
     const shifts = connection.db.collection('cashregister');

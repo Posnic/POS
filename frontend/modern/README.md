@@ -3513,3 +3513,21 @@ With isolated test data, set CHECK_SALE_CONFIRMATION to closed, linked or
 linked-closed and run node frontend/modern/tests/authenticated.cjs --hold-paid-edit
 or use --electron --hold-paid-edit-touch. The fixture drops the successful
 reply, compares requests and checks the saved bill, stock and register.
+
+### Cash settlement of a parked bill
+
+A hold can already have a zero-value register row. When an exact settlement
+request is recognized again, check its original scoped drawer even after a
+shift transfer. The one matching row must show the confirmed amount, Cash
+and the same single cash allocation. This also applies if another request
+won the save race. A stale, ambiguous or unavailable row requires review on
+the originating till. Returns or corrections after payment can also change
+the row, so inspect history before reconciling it. Never recollect or rewrite
+the drawer on retry. No new sync data or register command is created.
+
+For the isolated authenticated fixture, use --hold-settle-edit-shift-retry
+with CHECK_SALE_CONFIRMATION=stale-hold to close the synthetic shift after
+saving the paid sale and before updating its drawer row. Without that variable
+the same retry checks a transferred shift with a correct cash entry. Use
+--hold-settle-edit-shift-touch to check ordinary touch settlement. Roll out
+the API check before the wording update. Retain it during layout rollback.

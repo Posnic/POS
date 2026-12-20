@@ -4729,7 +4729,7 @@
   "lang_pc_recorded_as": "Skráð sem",
   "lang_modern_recorded": "Sala skráð",
   "lang_modern_no_payment_due": "Ekkert að greiða",
-  "lang_register_sale_review": "Sala vistuð. Athugaðu færsluna í kassanum áður en þú lokar vaktinni. Ekki innheimta aftur.",
+  "lang_register_sale_review": "Sala vistuð. Athugaðu færsluna í kassanum. Ekki innheimta aftur.",
   "lang_pc_drawer_review": "Yfirfarðu leiðréttingu greiðslunnar áður en þú lokar kassanum.",
   "lang_pc_review_correction": "Farið yfir leiðréttingu",
   "lang_pc_save_correction": "Vista leiðréttingu",

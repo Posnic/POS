@@ -4732,7 +4732,7 @@
   "lang_pc_recorded_as": "录制为",
   "lang_modern_recorded": "销售已记录",
   "lang_modern_no_payment_due": "无需付款",
-  "lang_register_sale_review": "销售已保存。交班前请核对收银机记录。请勿重复收款。",
+  "lang_register_sale_review": "销售已保存。请核对收银机记录。请勿重复收款。",
   "lang_pc_drawer_review": "关闭收银机前，请核对付款更正内容。",
   "lang_pc_review_correction": "查看更正",
   "lang_pc_save_correction": "保存更正",

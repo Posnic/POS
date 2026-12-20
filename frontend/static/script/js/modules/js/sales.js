@@ -11625,7 +11625,7 @@ PosnicPro.sales.showRegisterReview = function (data) {
     }
     if (!data || data.register_review_required !== true) return;
     PosnicPro.alert('warning', PosnicPro.i18n.t('lang_register_sale_review',
-        'Sale saved. Check the Cash Register entry before closing the shift. Do not charge again.'));
+        'Sale saved. Check the Cash Register entry. Do not charge again.'));
 };
 /* A sale carries a register session only while the Cash Register feature
    is ON - with it off, a register id left in localStorage from before the

@@ -4808,7 +4808,7 @@
   "lang_pc_recorded_as": "Grabado como",
   "lang_modern_recorded": "Venta registrada",
   "lang_modern_no_payment_due": "No hay importe pendiente",
-  "lang_register_sale_review": "Venta guardada. Revise el registro en caja antes de cerrar el turno. No vuelva a cobrar.",
+  "lang_register_sale_review": "Venta guardada. Revise el registro en caja. No vuelva a cobrar.",
   "lang_pc_drawer_review": "Revisa la corrección del pago antes de cerrar la caja.",
   "lang_pc_review_correction": "Revisar la corrección",
   "lang_pc_save_correction": "Guardar la corrección",
