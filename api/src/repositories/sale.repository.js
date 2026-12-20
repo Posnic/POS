@@ -4982,13 +4982,30 @@ class SalesRepository {
         record: saleDocument,
       });
 
+      // A second till can reconcile a payment or void the bill without
+      // advancing updated_date. Bind both writes to the reviewed facts.
+      const refundGuard = {
+        ...licenseFilter,
+        is_deleted: { $ne: true },
+        payment_correction_pending: { $exists: false },
+      };
+      for (const field of [
+        'branch_id', 'updated_date', 'sale_process', 'payment_status', 'payment_pending',
+        'cashregister_id', 'payment_mode', 'multi_payment', 'manual_card_amount',
+        'sales_total', 'wallet_amount', 'customer_id', 'items_return_total', 'items',
+        'money', 'currencyCode', 'currencyDigits', 'sale_extra_discount', 'sales_round_off',
+        'coupon_discount_value', 'loyalty_redeem_value', 'register_review_required',
+      ]) {
+        refundGuard[field] = Object.hasOwn(saleDocument, field)
+          ? { $eq: saleDocument[field] }
+          : { $exists: false };
+      }
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
       const lockResult = await salesCollection.updateOne(
         {
           _id: saleObjectId,
-          ...licenseFilter,
-          payment_correction_pending: { $exists: false },
+          ...refundGuard,
           $and: [
             {
               $or: [
@@ -5038,8 +5055,15 @@ class SalesRepository {
         token: lockToken,
       };
 
-      saleDocument =
-        (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
+      saleDocument = await salesCollection.findOne({
+        _id: saleObjectId,
+        ...refundGuard,
+        'return_refund_lock.token': lockToken,
+      });
+      if (!saleDocument) {
+        await releaseReturnLock();
+        return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
+      }
 
       if (payload.refund_revision &&
           payload.refund_revision !== require('../services/modern-return').revision(saleDocument)) {
@@ -5688,10 +5712,8 @@ class SalesRepository {
       const pushReturnResult = await salesCollection.updateOne(
         {
           _id: saleObjectId,
-          ...licenseFilter,
+          ...refundGuard,
           'return_refund_lock.token': lockToken,
-          items: saleDocument.items,
-          updated_date: Object.hasOwn(saleDocument, 'updated_date') ? saleDocument.updated_date : { $exists: false },
         },
         require('../services/business-item-origin').withOriginalItemFacts(
           saleDocument,

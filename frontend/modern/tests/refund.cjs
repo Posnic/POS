@@ -165,6 +165,9 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
         assert.equal(attempts,0);
         assert.ok(await page.$('#saved-receipt[open]'));
         await press(action);
+        // Exercise a delayed close from the first review while the second is open.
+        await page.waitForSelector('#refund[open]');
+        await page.$eval('#refund',dialog=>dialog.dispatchEvent(new Event('close')));
     }else if(mode==='previous'||mode==='shift'){
         await page.reload();
         await page.waitForSelector('#find-return',{timeout:7000});
@@ -264,7 +267,16 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     if(fromReceipt){
         await key('Escape');
         await page.waitForFunction(()=>document.activeElement.matches('#saved-receipt > button:first-of-type') &&
-            !!document.querySelector('#saved-receipt iframe'),{timeout:6000});
+            !!document.querySelector('#saved-receipt iframe'),{timeout:6000}).catch(async error=>{
+            console.log('Return close state',await page.evaluate(()=>({
+                active:document.activeElement.id,
+                dialogs:Array.from(document.querySelectorAll('dialog[open]'),d=>[d.id,d.getAttribute('aria-busy')]),
+                preview:!!document.querySelector('#saved-receipt iframe'),
+                retry:!!document.querySelector('#saved-receipt .retry:not([hidden])')
+            })));
+            await capture('refund-close-failure');
+            throw error;
+        });
         const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
         await frame.waitForSelector('.rd-returns',{timeout:6000});
         await frame.evaluate(()=>document.querySelector('.rd-returns').scrollIntoView({block:'center'}));

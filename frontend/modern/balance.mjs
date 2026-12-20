@@ -88,6 +88,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         submit();
     }
     on(dialog,'close',()=>{
+        if(dialog.open)return;
         const closed=source;
         source=null;
         action.hidden=false;

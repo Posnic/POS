@@ -1659,6 +1659,16 @@ A receipt opened from inside the return dialog cannot start another return.
 All search maps “return from receipt” and “refund from receipt” to Sales
 History with sales read, write and receipt permission. It never submits a
 return. The existing direct Returns lookup and Classic routes remain.
+The shared writer checks the branch, tender, bill state and pricing again
+when saving the refund. A concurrent change requires a fresh review even
+when the other writer did not change the timestamp. This protection covers
+tills using the same authoritative database. Independent offline databases
+cannot coordinate through the local lock. Preserve the API guard on Classic
+rollback. The branch sale and stock sync paths carry the recorded outcome.
+Keep replacement items out of the refund payload. The server validates
+retained quantities against the original receipt. Exercise these checks
+with node --test api/tests/business-return.integration.cjs.
+
 The same return endpoint, approval, inventory, register and sync rules apply.
 No new stored fields or payment commands. For local tests set
 `POSNIC_TEST_RECEIPT_RETURN=1` alongside `POSNIC_TEST_RETURN=manager` for

@@ -336,6 +336,15 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         }else if(['confirm','allocate'].includes(state)){select(command.lines);get('input')?.focus();}
         else dialog.close();
     });
+    let refreshReceipt;
+    on(dialog,'close',()=>{
+        // Native close is queued. A previous cancel may arrive after reopen.
+        if(dialog.open)return;
+        const refresh=refreshReceipt;
+        refreshReceipt=null;
+        if(attempted)refresh?.();
+        attempted=false;
+    });
     function open(sale,afterAttempt){
         if(busy || dialog.open)return;
         saved=sale;
@@ -343,9 +352,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         get('h2').textContent=title+' · ';
         add(get('h2'),'bdi','#'+sale.sale_number).dir='ltr';
         dialog.showModal();
-        if(afterAttempt)dialog.addEventListener('close',()=>{
-            if(attempted)afterAttempt();
-        },{once:true});
+        refreshReceipt=afterAttempt;
         load();
     }
     return {dialog,find,open,get pending(){return busy;},offer(sale,...targets){

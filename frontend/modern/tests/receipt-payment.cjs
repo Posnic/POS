@@ -94,6 +94,7 @@ module.exports=async({db,ledger,page,key,touch,activate,capture,check,enter,acti
     assert.equal(requests.length,0);
     await check(22.1,17.9,15.85,6.25,1);
     await review('17.90');
+    await page.$eval('#balance',dialog=>dialog.dispatchEvent(new Event('close')));
     await enter('7.89');
     await capture('linked-amount');
     await confirm('10.01','linked-partial');

@@ -409,6 +409,69 @@ function oneMore(f) {
   };
 }
 
+async function trackedReturn() {
+  return returned({
+    amount: 32, quantity: 3, unitConversion: { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 },
+    storedExtra: { items_subtotal: 96 },
+  });
+}
+
+test('a replacement item cannot be folded into a refund as retained stock', async () => {
+  const f = await trackedReturn();
+  const request = oneMore(f);
+  request.items.push({ ...request.items[0], item_id: String(new ObjectId()), item_status: 'exchange' });
+  const result = await repository.returnSalesOrder(request);
+  assert.equal(result.statusCode, 409);
+  assert.deepEqual(await db.collection('sales').findOne({ _id: f.stored._id }), f.stored);
+  assert.deepEqual(await db.collection('items').findOne({ _id: f.item._id }), f.item);
+});
+
+test('two tills submitting the same reviewed return restore stock only once', async () => {
+  const f = await trackedReturn();
+  const results = await Promise.all(['a', 'b'].map(deviceId =>
+    repository.returnSalesOrder(oneMore(f), { deviceId })
+  ));
+  assert.equal(results.filter(row => row.status).length, 1);
+  assert.equal(results.filter(row => row.statusCode === 409).length, 1);
+  const bill = await db.collection('sales').findOne({ _id: f.stored._id });
+  assert.equal(bill.return_refund_lock, undefined);
+  assert.equal(bill.items_return_total, 64);
+  assert.equal(bill.return_refund_transactions.length, 2);
+  assert.equal((await db.collection('items').findOne({ _id: f.item._id })).available_quantity, 10.6096);
+});
+
+for (const [scenario, change] of [
+  ['deleted', { is_deleted: true }],
+  ['moved to another branch', { branch_id: new ObjectId() }],
+  ['reopened for payment', { payment_pending: 10, payment_status: 'Partial' }],
+  ['voided', { sale_process: 'Void' }],
+  ['switched to card', { multi_payment: { Card: 64 } }],
+  ['repriced', { sale_extra_discount: 10 }],
+  ['changed to another precision', { currencyDigits: 3 }],
+  ['under payment correction', { payment_correction_pending: true }],
+]) {
+  test('refund refuses a bill ' + scenario + ' between review and save', async t => {
+    const f = await trackedReturn();
+    const sales = db.collection('sales');
+    const prototype = Object.getPrototypeOf(sales);
+    const write = prototype.updateOne;
+    let interrupted = false;
+    // Simulate another writer after pricing without depending on timer scheduling.
+    t.mock.method(prototype, 'updateOne', async function (filter, update, ...options) {
+      if (this.collectionName === 'sales' && update.$push?.items_return) {
+        interrupted = true;
+        await write.call(this, { _id: f.stored._id }, { $set: change });
+      }
+      return write.call(this, filter, update, ...options);
+    });
+    const result = await repository.returnSalesOrder(oneMore(f));
+    assert.ok(interrupted);
+    assert.equal(result.statusCode, 409);
+    assert.deepEqual(await sales.findOne({ _id: f.stored._id }), { ...f.stored, ...change });
+    assert.deepEqual(await db.collection('items').findOne({ _id: f.item._id }), f.item);
+  });
+}
+
 test('two separate one-unit returns succeed while an old partial receipt cannot restore stock again', async () => {
   const f = await returned({
     amount: 32, quantity: 3, unitConversion: { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 },
