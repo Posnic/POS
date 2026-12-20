@@ -52688,3 +52688,83 @@ test('unnamed checkout enquiries bind to an outlet basket or offer catalog selec
   assert.deepEqual(await db.collection('items').find(scope).sort({_id:1}).toArray(),before);
   if(process.env.ASSIST_BASKET_PROOF)fs.writeFileSync(process.env.ASSIST_BASKET_PROOF,JSON.stringify({proof,start,next,split,again},null,2));
 });
+
+test('unsold hours apply the outlet clock, posted sales and identical export boundaries',async t=>{
+  const zone='Asia/Kolkata';
+  const branches=db.collection('branches');
+  const previous=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:zone}});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+  const day=require('moment-timezone').tz(zone).subtract(1,'day').format('YYYY-MM-DD');
+  const at=time=>new Date(day+'T'+time+'+05:30');
+  const sales=db.collection('sales');
+  for(const [sku,time,extra] of [
+    ['Before','07:59:59.999'],['Start','08:00:00'],['Inside','09:59:59.999'],['End','10:00:00'],
+    ['Other','09:00:00',{branch_id:otherBranch}],['Cancelled','09:00:00',{payment_status:'Cancelled'}]
+  ]){
+    const id=await item(sku);
+    await sales.insertOne({...scope,date:at(time),sale_process:'Add',payment_status:'Paid',
+      items:[{item_id:id,item_quantity:1}],...extra});
+  }
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const results=[];
+  for(const question of ['Show unsold stock yesterday between 08:00 and 10:00',
+    'Which products in stock had no sales from 8 am to 10 am yesterday?',
+    'List unsold items since 08:00 until 10:00 yesterday']){
+    const report=await ask(question);
+    assert.equal(report.intent,'no_sale_items',question+' '+report.answer);
+    const {from,to}=report.scope;
+    assert.equal(from,at('08:00:00').toISOString());
+    assert.equal(to,at('09:59:59.999').toISOString());
+    assert.match(report.answer,/08:00.*10:00.*Asia\/Kolkata/);
+    assert.deepEqual(report.presentation.rows.map(r=>r[0]).sort(),['Drink Before','Drink Cancelled','Drink End','Drink Other']);
+    const body={intent:report.intent,from,to,report_branch:String(branch),check:report.ranking_export.check};
+    const file=await post('reports/product-ranking',body);
+    assert.deepEqual(file.rows,report.presentation.rows);
+    await post('reports/product-ranking',body,{bearer:staffToken,status:403});
+    results.push({question,answer:report.answer,from,to,rows:file.rows});
+  }
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  if(process.env.ASSIST_UNSOLD_WINDOW)fs.writeFileSync(process.env.ASSIST_UNSOLD_WINDOW,JSON.stringify(results));
+});
+
+test('unsold hours distinguish opening time, ambiguous clocks and unsupported filters',()=>{
+  const {parse,resolve}=require('../../src/services/ai-assist-stock-window');
+  assert.equal(parse('List unsold stock since opening'),undefined);
+  assert.equal(parse('List unsold stock from 2025-01-01 to 2025-01-02'),undefined);
+  const day={start_date:new Date('2026-01-01T00:00:00Z'),end_date:new Date('2026-01-01T23:59:59Z')};
+  const now=Date.parse('2026-01-01T12:30:00Z');
+  assert.equal(resolve(parse('unsold stock since 1 pm'),day,'UTC',now),undefined);
+  assert.deepEqual(resolve(parse('unsold stock since 12 pm'),day,'UTC',now),
+    {start_date:new Date('2026-01-01T12:00:00Z'),end_date:new Date(now)});
+  assert.deepEqual(parse('Hey, just checking—anything still sitting on the shelves with zero sales since we opened at 6 a.m.?'),
+    {start:360,end:undefined,period:'today'});
+  for(const q of ['unsold items since 25:00','unsold items since 5','unsold stock in Paris since 8 am',
+    'unsold stock between 10:00 and 08:00','unsold items since 7 pm or 8 pm','unsold items since 8 am for Alice'])
+    assert.ok(!parse(q) || parse(q).clarify,q);
+  const zone='America/New_York';
+  for(const [date,clock] of [['2025-03-09','02:30'],['2025-11-02','01:30']]){
+    const day=require('moment-timezone').tz(date,zone);
+    assert.equal(resolve(parse('unsold items since '+clock),{start_date:day.toDate(),end_date:day.endOf('day').toDate()},zone),undefined);
+  }
+});
+
+
+test('unsold hours ask for the local morning start and accept a clock reply',async()=>{
+  await item('Shelf');
+  for(const question of [
+    '¿Qué productos en stock no se han vendido desde esta mañana hasta ahora?',
+    'Quels articles en stock n’ont pas eu de vente depuis ce matin jusqu’à maintenant ?',
+    'Quais itens em estoque não venderam nada desde hoje de manhã até agora?',
+  ]){
+    const prompt=await ask(question);
+    assert.equal(prompt.pending_calendar,'unsold',prompt.answer);
+    assert.match(prompt.answer,/08:00/);
+    const result=await post('ask',{conversation_id:prompt.conversation_id,question:'00:00'});
+    assert.equal(result.intent,'no_sale_items',result.answer);
+    assert.match(result.answer,/from 00:00 until/);
+    assert.deepEqual(result.presentation.rows.map(r=>r[0]),['Drink Shelf']);
+  }
+  const invalid=await ask('List unsold products between 20:00 and 11:00');
+  assert.equal(invalid.intent,'clarification',invalid.answer);
+  assert.ok(!invalid.ranking_export);
+});

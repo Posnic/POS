@@ -111,6 +111,11 @@ function clockFilter(text) {
 
 function tradingWindow(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
+  const stock=require('./ai-assist-stock-window');
+  const morning=stock.morning(text);
+  if(morning)return morning;
+  const request=stock.parse(text);
+  if(request?.clarify)return {key:'unsold',period:request.period,locale:'en',morning:true};
   if(clockFilter(text)){
     const subject=text.replace(/^(?:(?:dá uma olhada|olha)(?: aí)?(?:,? por favor)?|por favor)[,: —-]+/u,'');
     const match=/^(?:qual (?:foi )?o (?:produto|item) que mais (?:saiu|vendeu)|qual (?:produto|item) (?:foi )?mais vendido) (?:entre \d{1,2}h(?:\d\d)? e \d{1,2}h(?:\d\d)?|das \d{1,2}h(?:\d\d)? às \d{1,2}h(?:\d\d)?) (hoje|ontem)$/u.exec(subject);

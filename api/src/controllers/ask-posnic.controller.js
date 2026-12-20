@@ -1413,8 +1413,11 @@ class AskPosnicController {
             ? 'customer_revenue'
             : followup.intent || questionIntent;
       const rankingScope=intent==='top_items' && require('../services/ai-assist-report-language').quantityLeaderScope(question);
+      const stockWindow=require('../services/ai-assist-stock-window');
+      const requestedHours=followup.stockHours || stockWindow.parse(question);
+      const stockHours=intent==='no_sale_items' && !requestedHours?.clarify && requestedHours;
       let period =
-        rankingScope?.period || followup.period ||
+        stockHours?.period || rankingScope?.period || followup.period ||
         assistant.periodFrom(intent === 'recent_sales' && recent?.period ? recent.period : question, req.body?.period, preferences.default_period);
       let clarification,
         reportComponents = followup.components,
@@ -2292,10 +2295,20 @@ class AskPosnicController {
       const employeeReport = employeeReportIntents.includes(intent);
       const lifetime = employeeReport && (period === 'all_time' || assistant.allTime.test(question));
       if (lifetime) period = 'all_time';
-      const stockHistory=intent==='no_sale_items' && followup.period==='all_time';
+      const stockHistory=!stockHours && intent==='no_sale_items' && followup.period==='all_time';
       if(stockHistory && req.user.access?.sales?.session_filter===true)
         return res.status(403).json({type:'error',message:'All recorded stock history requires access beyond the current session.'});
       let range = lifetime || stockHistory ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
+      if (stockHours) {
+        range=stockWindow.resolve(stockHours,range,model.timeZone);
+        if (!range) {
+          const data={intent:'clarification',mode:'direct',conversation_id:conversationId,
+            answer:'Choose elapsed hours with unambiguous local times at this outlet ('+model.timeZone+').',
+            suggestions:['Show unsold stock yesterday between 08:00 and 10:00']};
+          await platform.saveMessage(req,conversationId,'assistant',data);
+          return res.json({type:'success',data});
+        }
+      }
       if (employeeReport && followup.teamSelection) {
         const {branch,from,to}=followup.teamSelection;
         if (branch!==String(req.tenantContext.branchId) || (!followup.teamSelection.newPeriod &&
@@ -2397,7 +2410,8 @@ class AskPosnicController {
         const category=intent==='top_items' ? rankingScope?.category ||
           (followup.intent==='top_items' && followup.period && previous?.scope?.branch_id===String(model.branchId)
             ? previous.ranking_category : undefined) : undefined;
-        const {answer}=await ranking.read(model,filtered,intent,period,category);
+        const selectedPeriod=stockHours ? stockWindow.label(filtered,model.timeZone) : period;
+        const {answer}=await ranking.read(model,filtered,intent,selectedPeriod,category);
         const data={intent,period,...answer,mode:'direct',conversation_id:conversationId,
           ...(modelTool ? { interpreted_by:'model' } : {}),
           ...(sessionWindow ? {answer:'Current session only · '+sessionWindow+'\n\n'+answer.answer} : {}),

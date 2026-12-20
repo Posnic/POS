@@ -128,6 +128,7 @@ function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
+  if (intent==='no_sale_items' && require('./ai-assist-stock-window').parse(question)) return null;
   if (intent==='top_items' && require('./ai-assist-report-language').quantityLeaderScope(question)) return null;
   if (availabilityScope(question)) return 'action';
   if (intent!=='business_health' && require('./ai-assist-business-health').composite(text))return 'report';
@@ -789,6 +790,16 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const windowRequest=kind==='report' && context.reportAllowed===true && require('./ai-assist-report-language').tradingWindow(question);
   if (windowRequest && Object.hasOwn(available,windowRequest.key)) {
     const {key,period,locale}=windowRequest;
+    if(windowRequest.morning){
+      const answer={
+        es:'¿Desde qué hora de hoy busco productos en stock sin ventas? Indica la hora local (por ejemplo, 08:00).',
+        fr:'Depuis quelle heure aujourd’hui faut-il chercher les articles en stock sans vente ? Indiquez l’heure locale (par exemple 08:00).',
+        pt:'A partir de que horas de hoje devo verificar os produtos em estoque sem vendas? Informe a hora local (por exemplo, 08:00).',
+        en:'Which hours should I check for stock without sales? Specify a single interval, for example “show unsold items '+period+' between 08:00 and 10:00”.',
+      }[locale];
+      return {mode:'clarification',period_selection:true,...(locale==='en'?{}:{pending_calendar:key}),
+        answer,suggestions:locale==='en'?[]:[period]};
+    }
     const day=period==='today';
     const answer={
       pt:'Posso mostrar os produtos mais vendidos por quantidade '+(day?'hoje':'ontem')+', incluindo as vendas fora do horário solicitado. Usar o dia inteiro?',

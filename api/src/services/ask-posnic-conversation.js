@@ -96,6 +96,7 @@ function relativeFollowup(question) {
 const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
 const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?: from sales)? before (?:(?:paying|covering|subtracting) )?(?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
 function needsContext(question) {
+  if(require('./ai-assist-stock-window').reply(question))return true;
   if(ambiguousCosts.test(question.trim()))return true;
   if (staffReply.test(question.trim())) return true;
   const visits=require('./ai-assist-customer-visits');
@@ -129,6 +130,11 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if(previous?.intent==='clarification' && previous.pending_calendar==='unsold' &&
+      previous.suggestions?.length===1 && previous.suggestions[0]==='today'){
+    const stockHours=require('./ai-assist-stock-window').reply(question);
+    if(stockHours)return {intent:'no_sale_items',period:'today',stockHours};
+  }
   if (previous?.intent === 'employee_sales' && previous.employee_options && previous.scope?.to) {
     const name = staffReply.exec(question.trim())?.[1];
     if (name) {
