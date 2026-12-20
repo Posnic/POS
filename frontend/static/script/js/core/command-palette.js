@@ -433,7 +433,7 @@
         'outstanding invoices', PosnicPro.i18n.t('lang_invoices_title','Invoices')];
       if (aclCan('sales','write')) {
         invoices.phrases.push('record invoice payment', 'issue invoice', 'edit invoice',
-          'edit invoice items', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity');
+          'edit invoice items', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'change invoice customer', 'change invoice buyer', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity');
         invoices.addToExisting = ['add invoice item', 'add item to invoice'];
       }
     }

@@ -16,7 +16,7 @@ export function checkout(client, session) {
         return new Promise((resolve, reject) => {
             client[method]({
                 url, data: method === 'post' ? JSON.stringify(data) : data,
-                idempotencyKey: key, timeout: 20000, quietStatuses: [400, 403, 404, 409, 422, 500]
+                idempotencyKey: key, timeout: 20000, quietStatuses: [400, 402, 403, 404, 409, 422, 424, 428, 500]
             }, response => {
                 if (response?.type === 'error' || response?.status === false)
                     reject(Error(response.message || 'Unable to complete the request.'));
@@ -55,6 +55,11 @@ export function checkout(client, session) {
     }
     const balances = new Map();
     let generation = 0;
+    async function customerMatches(query){
+        const response=await request('get','customers/getCustomersAjaxList',{query,limit:12});
+        verifyScope();
+        return response.suggestions.map(({id,name,phone})=>({id,name,phone}));
+    }
     async function items(query, type, offset) {
         const version = ++generation;
         const page = type === 'tiles';
@@ -224,6 +229,7 @@ export function checkout(client, session) {
             invoiceClient: {
                 ...(session.canDraftInvoice ? cartDocument(true) : {}),
                 buyers:session.invoiceBuyers === true,
+                ...(session.invoiceBuyers===true?{customerMatches}:{}),
                 products:query=>items(query,'normal'),
                 async edit(id,reviewedAt,fields) {
                     const result=await request('post','sales/modern/invoice-edit',attachShift({...fields,id,reviewedAt}));
@@ -312,9 +318,7 @@ export function checkout(client, session) {
             }
         } : {}),
         async findCustomers(query) {
-            const response = await request('get', 'customers/getCustomersAjaxList', {query, limit: 12});
-            verifyScope();
-            return response.suggestions.map(({id,name,phone}) => buyer(id,name,phone));
+            return (await customerMatches(query)).map(({id,name,phone}) => buyer(id,name,phone));
         },
         async preview(draft) {
             return request('post', session.previewRoute, attachShift(draft));

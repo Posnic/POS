@@ -1904,3 +1904,35 @@ the contact snapshot to the existing branch sales record without updating
 the customer's contact profile. No new fields, migration or sync lanes.
 Separate till propagation, offline conflicts and delivery remain unverified.
 Run the invoice issue, restricted invoice and invoice edit tests above.
+
+### Change invoice customer
+
+Use Cart → Invoices → draft → Change invoice customer. All search includes
+“change invoice customer” and “change invoice buyer”. Requires customer
+read and invoice write. Search by name or phone. Enter moves to the first
+match. Select a different customer in the current branch. Review the
+replacement contact and tax snapshot, product prices and total before
+saving. Search and review make no writes. Selecting a different customer
+discards the prior review. To retain the current account and change only
+delivery information, use Edit invoice details.
+
+The server reloads the draft and customer for each review and save. It
+reprices catalogue products together with the selected account through
+the sale preview. This replaces the previous account's product discounts
+and counter overrides. Custom lines, invoice discounts and charge rules
+stay. Percentage charges follow the new base. The draft remains unchanged
+if the branch, pricing, revision, discount limit or credit check fails.
+Review again if prices or buyer details changed. A lost response can be
+retried against the saved snapshot. The sale checks credit again at issue.
+Changing a draft transfers no debt and creates no sale, payment or stock
+movement. Issued invoices cannot be reassigned here.
+
+Customer tax IDs use gst_number with gstin as a legacy fallback on new
+cart documents and account changes. No historical rewrite. The existing
+invoice remains authoritative. Customer records are read only. The
+existing branch sales snapshot records the chosen account at issue.
+Use the same API when switching to Classic after save or discard. Test
+with --invoices-issue, --electron --invoices-issue-touch,
+--invoices-limited and --invoices-issue-cap, plus invoice-edit integration
+and cart-quotation tests. Shared cross-branch selections, independent
+offline writers, sync propagation and fiscal review remain unverified.

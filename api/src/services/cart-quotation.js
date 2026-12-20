@@ -24,6 +24,16 @@ function documentItems(pricing, inputs) {
   return {items, lines};
 }
 
+function buyerSnapshot(buyer) {
+  return {
+    customer_name: buyer?.name || '',
+    customer_phone: buyer?.phone || '',
+    customer_email: buyer?.email || '',
+    customer_address: buyer?.address || '',
+    customer_gstin: buyer?.gst_number || buyer?.gstin || '',
+  };
+}
+
 // A quote is a document, never a held sale. Use only the authorized price
 // decision, and decline a lossy conversion before clearing the operator's cart.
 function prepare(pricing, buyer, inputs, policy, draft) {
@@ -47,11 +57,7 @@ function prepare(pricing, buyer, inputs, policy, draft) {
   const data = {
     items, charges, discount,
     customer_id: draft.customer_id,
-    customer_name: buyer?.name || '',
-    customer_phone: buyer?.phone || '',
-    customer_email: buyer?.email || '',
-    customer_address: buyer?.address || '',
-    customer_gstin: buyer?.gstin || '',
+    ...buyerSnapshot(buyer),
   };
   return {data, revision: fingerprint(data), total: money.total};
 }
@@ -67,4 +73,4 @@ function identity(scope, body, invoice = false) {
   return new ObjectId(hash.slice(0,24));
 }
 
-module.exports = {prepare, identity, documentItems};
+module.exports = {buyerSnapshot, prepare, identity, documentItems};

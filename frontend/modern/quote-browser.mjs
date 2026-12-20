@@ -315,13 +315,13 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
             if(invoices && q.reviewedAt && q.details)offerInvoiceDetails({
-                q,t,node,detail,signal,amount,locale,products:client.products,save:client.edit,refresh:async (saved,items)=>{
+                q,t,node,detail,signal,amount,locale,products:client.products,customerMatches:client.customerMatches,save:client.edit,refresh:async (saved,items,buyer)=>{
                     refresh=true;
                     await showDocument(id);
                     if(!panel.open || !retry.hidden)return;
                     if(saved)status.textContent=items?t('lang_invoice_items_saved','Invoice items saved'):
                         t('lang_invoice_details_saved','Invoice details saved');
-                    get(items?'#edit-invoice-items':'#edit-invoice-details')?.focus();
+                    get(buyer?'#edit-invoice-buyer':items?'#edit-invoice-items':'#edit-invoice-details')?.focus();
                 }
             });
             if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);

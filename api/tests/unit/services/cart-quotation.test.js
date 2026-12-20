@@ -24,6 +24,12 @@ test('uses server prices, tax, per-unit discount and verified buyer, ignoring su
   expect(build({header:{salesTotalForDoc:96,salesExtraDiscount:4}}).issue).toBe('amount');
 });
 
+test('document snapshot uses current tax registration, with legacy fallback',()=>{
+  const snapshot = buyer => prepare(pricing,buyer,inputs,{},{}).data.customer_gstin;
+  expect(snapshot({gst_number:'current',gstin:'prior'})).toBe('current');
+  expect(snapshot({gstin:'prior'})).toBe('prior');
+});
+
 test('charges and rounding reconcile before saving',()=>{
   const header={salesTotalForDoc:100,roundOffForDoc:-0.25};
   const result=build({header},{charges:[{name:'Delivery',amount:1.25}]});

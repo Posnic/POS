@@ -193,6 +193,38 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
   const other = {items:[{...items[0],unit_price:1,counter_price_override:true}],reviewedAt:again.updated_date.toISOString()};
   assert.equal((await repo.upsertInvoice(other,secondId,ctx)).status,true);
   assert.equal((await reread()).items[0].counter_price_override,undefined);
+  const mixed = await repo.upsertInvoice({
+    items:[...items,{kind:'custom',item_name:'Wrap',unit_price:10,qty:1}],
+    discount:{type:'percent',value:10},charges:[{name:'Freight',type:'amount',value:5}],
+  },'',ctx);
+  const getMixed = async () => (await repo.getInvoice(mixed.data.id,ctx)).data;
+  const initial = await getMixed();
+  const account = new ObjectId();
+  const buyerChange = {buyerId:String(account),reviewedAt:initial.updated_date.toISOString(),confirm:null};
+  let price = 30;
+  const buyerContext = {...operator,
+    resolveBuyer:async()=>({customer_id:account,customer_name:'Corner',customer_phone:'',customer_email:'',
+      customer_address:'',customer_gstin:''}),
+    priceAdditions:async(rows,customer)=>{
+      assert.equal(rows.length,1);
+      assert.equal(String(customer),String(account));
+      return [{...items[0],unit_price:price}];
+    },
+    creditAllowed:async()=>true};
+  const reprice = (body={},overrides={})=>repo.editLines(mixed.data.id,{...buyerChange,...body},{...buyerContext,...overrides});
+  assert.equal((await reprice({},{allowLines:()=>false})).code,403);
+  const proposedBuyer = (await reprice()).preview;
+  assert.equal(proposedBuyer.total,68);
+  assert.equal(proposedBuyer.lines[1].name,'Wrap');
+  const accept = {confirm:proposedBuyer.revision};
+  price=35;
+  assert.equal((await reprice(accept)).code,428);
+  assert.deepEqual(await getMixed(),initial);
+  price=30;
+  assert.equal((await reprice(accept)).status,true);
+  assert.equal((await getMixed()).balance,68);
+  assert.equal((await reprice(accept)).status,true);
+  assert.equal((await reprice({...accept,buyerId:String(new ObjectId())})).code,409);
   for(const update of [{issue_pending:new ObjectId()},{issue_pending:null,status:'unpaid',sale_id:new ObjectId()}]){
     await docs.updateOne({_id:changed._id},{$set:update});
     assert.equal((await edit({reviewedAt:changed.updated_date.toISOString()})).code,409);

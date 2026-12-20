@@ -112,7 +112,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
-  for (const phrase of ['find invoice','check invoice payment','record invoice payment','issue invoice','edit invoice', 'edit invoice items', 'add invoice item', 'add item to invoice', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity','invoice due date','saved invoices','overdue invoices','outstanding invoices']) {
+  for (const phrase of ['find invoice','check invoice payment','record invoice payment','issue invoice','edit invoice', 'edit invoice items', 'add invoice item', 'add item to invoice', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'change invoice customer', 'change invoice buyer', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity','invoice due date','saved invoices','overdue invoices','outstanding invoices']) {
     assert.match(matches(phrase)[0].textContent,/Invoices/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'invoices');

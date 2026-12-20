@@ -77,6 +77,10 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
                 url:'sales/modern/invoice-edit',data:JSON.stringify({id,lines:[{qty:2,description:''}],confirm:null,reviewedAt:new Date().toISOString()}),quietStatuses:[403]
             },()=>resolve(200),xhr=>resolve(xhr.status))),String(docs[25]._id));
             assert.equal(denied,403);
+            const deniedBuyer=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({
+                url:'sales/modern/invoice-edit',data:JSON.stringify({id,buyerId:id,confirm:null,reviewedAt:new Date().toISOString()}),quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),String(docs[25]._id));
+            assert.equal(deniedBuyer,403);
             assert.equal((await check({search:'Maple'})).data.rows.length,0);
             const found=await check({id:String(docs[0]._id)});
             assert.doesNotMatch(JSON.stringify(found),/Maple|Private fixture|buyer/i);

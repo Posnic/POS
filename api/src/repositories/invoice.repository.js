@@ -456,11 +456,13 @@ class InvoiceRepository extends BaseModel {
       status: 'draft', issue_pending: null, sale_id: null, pending_receipt: null, paid_amount: 0 };
     const doc = await collection.findOne(filter);
     if (!doc) return conflict;
-    const rows = data.lines;
+    const changeBuyer = Object.hasOwn(data, 'buyerId');
+    const rows = changeBuyer ? doc.items.map(item => ({ qty: item.qty, description: item.description || '' })) : data.lines;
     if (!Array.isArray(rows) || !rows.length) return invalid;
-    const revisionOf = fields => fingerprint({ id, rows, adjustments: data.adjustments, invoiceDiscount: data.invoiceDiscount, fields: JSON.parse(JSON.stringify(fields)) });
+    const revisionOf = fields => fingerprint({ id, rows, ...(changeBuyer ? { buyerId: data.buyerId } : {}), adjustments: data.adjustments, invoiceDiscount: data.invoiceDiscount, fields: JSON.parse(JSON.stringify(fields)) });
     if (doc.updated_date?.getTime() !== reviewed.getTime()) {
       const keys = ['items', 'subtotal', 'tax_total', 'discount', 'charges', 'charges_total', 'total', 'balance'];
+      if (changeBuyer) keys.push('customer_id', 'customer_name', 'customer_phone', 'customer_email', 'customer_address', 'customer_gstin');
       const current = Object.fromEntries(keys.map(key => [key, doc[key]]));
       return data.confirm === revisionOf(current) ? { status: true } : conflict;
     }
@@ -488,6 +490,24 @@ class InvoiceRepository extends BaseModel {
     const proposed = doc.items.flatMap((item, i) => keep[i].remove === true ? [] : [{
       ...item, qty: keep[i].qty, description: keep[i].description.trim(),
     }]);
+    let buyer;
+    if (changeBuyer) {
+      if (!context.resolveBuyer || !context.creditAllowed || String(doc.customer_id) === data.buyerId) return invalid;
+      buyer = await context.resolveBuyer(data.buyerId);
+      if (!buyer) return { status: false, code: 404 };
+      // Replace catalogue price decisions as a group. Never transfer an
+      // override or an account-specific product discount to another buyer.
+      const catalogue = proposed.filter(line => line.item_id && line.kind !== 'custom');
+      const inputs = catalogue.map(line => ({ product: String(line.item_id), qty: line.qty }));
+      const priced = inputs.length ? await context.priceAdditions(inputs, buyer.customer_id) : [];
+      if (!priced || priced.length !== inputs.length) return { status: false, code: 424 };
+      for (const [index, line] of catalogue.entries()) {
+        const next = priced[index];
+        if (String(next.item_id) !== String(line.item_id) || next.qty !== line.qty) return invalid;
+        Object.assign(line, next, { description: line.description, barcode_id: line.barcode_id || '' });
+        delete line.counter_price_override;
+      }
+    }
     if (additions.length) {
       const ids = new Set(proposed.map(line => String(line.item_id)));
       const catalogue = additions.filter(row => row.product);
@@ -576,11 +596,14 @@ class InvoiceRepository extends BaseModel {
     if (!Number.isSafeInteger(Math.round(money.total * 100)) || money.total <= 0) return invalid;
     const items = lines.map((line, i) => ({ ...proposed[i], discount: line.discount,
       line_total: line.line_total, tax_amount: line.tax_amount }));
-    const fields = { items, ...money, balance: money.total };
+    const fields = { items, ...money, balance: money.total, ...buyer };
     const revision = revisionOf(fields);
-    if (data.confirm !== null && data.confirm !== revision) return additions.length ? { status: false, code: 428 } : conflict;
+    if (data.confirm !== null && data.confirm !== revision) return additions.length || changeBuyer ? { status: false, code: 428 } : conflict;
     if (!context.allowLines(fields)) return { status: false, code: 403 };
+    if (changeBuyer && !await context.creditAllowed(buyer.customer_id, money.total))
+      return { status: false, code: 402 };
     if (data.confirm === null) return { status: true, preview: {
+      ...(changeBuyer ? { buyer } : {}),
       revision, total: money.total, tax: money.tax_total, discount: money.discount?.computed || 0,
       charges: money.charges.map(c => ({ name: c.name, amount: c.computed * c.sign })),
       lines: items.map(line => ({ name: line.item_name, price: line.unit_price, tax: line.tax_amount, taxType: line.tax_type, total: line.line_total, discount: line.discount?.computed || 0 })),

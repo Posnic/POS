@@ -530,6 +530,104 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/228[.]40/);
         await key('Escape');
         assert.equal(await cart(),active);
+        const target={...customer,_id:new item._id.constructor(),name:'Maple Corner',phone:'8000000011',
+            email:'orders@example.test',address:'Bay 3',creditLimit:30};
+        delete target.customer_id;
+        await db.collection('customers').insertOne(target);
+        const extra=await repo.upsertInvoice({customer_id:customer._id,customer_name:customer.name,
+            customer_email:'previous@example.test',customer_gstin:'OLD',items:[{item_id:item._id,item_name:item.name,
+                qty:2,unit_price:35,description:'Pack separately',discount:{type:'amount',value:5}}]},'',ctx);
+        assert.equal(extra.status,true,extra.message);
+        const readExtra=()=>invoices.findOne({_id:new item._id.constructor(extra.data.id)});
+        const before=await readExtra();
+        const other=new item._id.constructor();
+        await db.collection('customers').insertOne({...target,_id:other,branch_id:new item._id.constructor(),name:'Outside'});
+        const reviewBuyer=buyerId=>page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
+            url:'sales/modern/invoice-edit',data:JSON.stringify(body),quietStatuses:[404,422]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(before._id),reviewedAt:before.updated_date.toISOString(),
+            buyerId:String(buyerId),confirm:null});
+        assert.equal(await reviewBuyer(other),404);
+        assert.equal(await reviewBuyer(customer._id),422);
+        assert.deepEqual(await readExtra(),before);
+        await press('#saved-invoices');
+        await rows(2);
+        await press(row);
+        await visible('#edit-invoice-buyer');
+        await press('#edit-invoice-buyer');
+        const buyerQuery='#invoice-buyer-query',buyerPick='#invoice-product-matches button';
+        await visible(buyerQuery);
+        await page.type(buyerQuery,'Maple');
+        await key('Enter');
+        await visible(buyerPick);
+        await capture('buyer-results');
+        await press(buyerPick);
+        await press(submit);
+        await visible(submit+':enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/Credit limit exceeded/);
+        assert.deepEqual(await readExtra(),before);
+        await capture('buyer-credit');
+        const updateBuyer=fields=>db.collection('customers').updateOne({_id:target._id},{$set:fields});
+        await updateBuyer({creditLimit:120});
+        await press(submit);
+        await visible('#invoice-line-review');
+        const summary=()=>page.$eval('#invoice-line-review',el=>el.innerText);
+        assert.match(await summary(),/orders@example.test/);
+        assert.match(await summary(),/80[.]00/);
+        assert.match(await summary(),/Previous.*35[.]00.*5[.]00.*65[.]00/);
+        await updateBuyer({creditLimit:30});
+        await press(submit);
+        await visible(submit+':enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/Credit limit exceeded/);
+        assert.deepEqual(await readExtra(),before);
+        await updateBuyer({creditLimit:120});
+        await press(submit);
+        await visible('#invoice-line-review');
+        await updateBuyer({address:'Bay 4'});
+        await press(submit);
+        await visible(submit+':enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/prices changed/);
+        assert.deepEqual(await readExtra(),before);
+        await capture('buyer-changed');
+        await press(submit);
+        await visible('#invoice-line-review');
+        assert.match(await summary(),/Bay 4/);
+        if(touch)await themes('buyer',['#invoice-details h2','#invoice-line-review strong',submit]);
+        await capture('buyer-review');
+        const editRows=Repository.prototype.editLines;
+        try{
+            Repository.prototype.editLines=async function(...args){
+                const result=await editRows.apply(this,args);
+                return result.status?{status:false,code:503}:result;
+            };
+            await press(submit);
+            await visible(submit+':enabled');
+            await capture('buyer-uncertain');
+        }finally{Repository.prototype.editLines=editRows;}
+        const reassigned=await readExtra();
+        assert.equal(String(reassigned.customer_id),String(target._id));
+        assert.equal(reassigned.customer_gstin,'');
+        assert.equal(reassigned.customer_address,'Bay 4');
+        assert.equal(reassigned.items[0].description,'Pack separately');
+        assert.equal(reassigned.total,80);
+        await press(submit);
+        await visible('#edit-invoice-buyer');
+        assert.deepEqual(await readExtra(),reassigned);
+        assert.equal(await sales.countDocuments(),1);
+        await capture('buyer-saved');
+        await review();
+        await press('#invoice-confirm-issue');
+        await page.waitForFunction(()=>document.querySelector('#invoice-browser').innerText.includes('Invoice issued'),{timeout:8000});
+        const second=await sales.findOne({_id:(await readExtra()).sale_id});
+        assert.equal(String(second.customer_id),String(target._id));
+        assert.equal(second.customer_email,target.email);
+        assert.equal(second.customer_address,'Bay 4');
+        assert.equal(await sales.countDocuments(),2);
+        await capture('buyer-issued');
+        await key('Escape');
+        await rows(2);
+        await key('Escape');
+        assert.equal(await cart(),active);
+        console.log('PASS customer change, credit denial, repricing 65 to 80, contact conflict, lost save and issue to new account');
         await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(errors,[]);
         console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 228.40, four stock units, unchanged cart');

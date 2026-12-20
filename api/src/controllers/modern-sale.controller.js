@@ -298,7 +298,7 @@ async function total(req, res, next, documentType = '') {
     const requested = req.body.redeem_points;
     const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
     const documentFields = (quotations || invoices) && canRead
-      ? { name: 1, phone: 1, email: 1, address: 1, gstin: 1 } : {};
+      ? { name: 1, phone: 1, email: 1, address: 1, gst_number: 1, gstin: 1 } : {};
     const buyer = customer_id && await db.collection('customers').findOne(
       { _id: new ObjectId(customer_id), license, branch_id: branch, is_deleted: { $ne: true } },
       { projection: canRead ? { ...documentFields, 'loyalty.points': 1, balance: 1, partial_balance: 1 } : { _id: 1 } }
@@ -523,7 +523,25 @@ async function editInvoice(req, res, next) {
     const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
       userName: req.user.username || req.user.email || '' };
     ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
-    if (Object.hasOwn(body, 'lines')) {
+    const changeBuyer = Object.hasOwn(body, 'buyerId');
+    if (changeBuyer || Object.hasOwn(body, 'lines')) {
+      if (changeBuyer) {
+        if (typeof body.buyerId !== 'string' || !/^[a-f0-9]{24}$/.test(body.buyerId) ||
+            Object.keys(body).some(key => ['lines', 'invoiceDiscount', 'adjustments'].includes(key)))
+          return res.status(422).json({ message: 'Check the invoice before continuing.' });
+        ctx.resolveBuyer = async id => {
+          const db = await BaseModel.getDb();
+          const customer = await db.collection('customers').findOne({
+            _id: new ObjectId(id), license: new ObjectId(scope.licenseId), branch_id: new ObjectId(scope.branchId),
+            is_deleted: { $ne: true }, ...await require('../services/demo-data').filterFor('customers', scope),
+          }, { projection: { name: 1, phone: 1, email: 1, address: 1, gst_number: 1, gstin: 1 } });
+          return customer && { customer_id: customer._id, ...cartQuote.buyerSnapshot(customer) };
+        };
+        ctx.creditAllowed = async (id, total) => {
+          const CreditService = require('../services/credit.service');
+          return (await new CreditService().checkCreditLimit(id, total, scope.branchId, scope)).allowed;
+        };
+      }
       ctx.priceAdditions = (rows, customer) => priceInvoiceAdditions(scope, rows, customer);
       Object.assign(ctx, invoicePricing(req, scope.branchSettings));
       ctx.invoiceTaxes = () => invoiceTaxes(scope);
