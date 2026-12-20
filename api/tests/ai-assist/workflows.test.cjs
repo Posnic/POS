@@ -57213,3 +57213,39 @@ test('saved collected tax follows current session restrictions without exposing 
   assert.match(JSON.stringify(saved),/INR 3\.25/);
   assert.doesNotMatch(JSON.stringify(saved),/123\.45/);
 });
+
+test('receipt operations bind explicit full baskets and correction requests without posting',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const [kind,questions] of Object.entries({
+    sale_return:[
+      'Send all the products back from the latest invoice for review',
+      'Need to send everything back on the most recent receipt—can you sort that?',
+      'आखिरी बिल में आए सारे सामान की पूरी वापसी तैयार करो?',
+      'अंतिम रसीद में सभी सामान की पूर्ण वापसी तैयार करें',
+      'கடைசி ரசீத்ல இருக்கிற எல்லா பொருளும் திரும்ப கொடுக்க ரிட்டர்ன் செய்ய தயாராக்கு ?',
+      'கடைசி பில்லில் உள்ள அனைத்து பொருட்களும் ரிட்டர்ன் செய்ய தயாராக்கு',
+      'Preciso devolver tudo da última venda pra revisar, pode abrir?',
+      'Quero devolver todos os itens da última venda para revisão',
+    ],
+    sale_editor:['अंतिम सेल को गलती सुधार के लिए खोलो?', 'ताज़ा बिक्री को सुधारने के लिए खोलें',
+      'தவறு திருத்த கடைசி சேல்ஸை ஓப்பன் பண்ணலாமா ?', 'பிழை சரிசெய்ய கடைசி விற்பனையை திறக்கவும்'],
+    recent_sales:['सबसे नई सेल्स का पूरा ब्यौरा दिखाओ?', 'अंतिम बिक्री का विवरण दिखाएँ',
+      'கடைசியா நடந்த சேல்ஸ் பற்றி விவரம் காட்டு ?', 'கடைசி விற்பனை விவரங்கள் காட்டுங்க'],
+  })){
+    for(const question of questions){
+      const reply=await ask(question);
+      assert.equal(reply.intent,kind,question+' '+reply.answer);
+      assert.equal(reply.receipt_context,String(rows[1]._id));
+      if(kind==='sale_return'){
+        assert.deepEqual(reply.refund_request.selection.map(line=>line.quantity),[3,2],question);
+        for(const extra of [' except one',' 50%',' SKU A12',' दूध छोड़कर',' exceto café',' பால் தவிர'])
+          assert.notEqual(language.operation(question.replace(/[? ]+$/,'')+extra),'refund');
+      }
+    }
+  }
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});

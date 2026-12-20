@@ -422,6 +422,31 @@ register(/(?:கடைசியா|கடைசியாக) (?:ஆன|நடந
 });
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:(?:can|could|would) (?:you|u|ya)|(?:can|could) we)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff|bits))/;
+// Keep the quantifier and the receipt in one anchored request. A review
+// suffix cannot introduce another action, line item or exception.
+const sendBasket=phrase`(?:(?:need|want) to |${returnIntro})send ${entireBasket} back`;
+const reviewSuffix=/(?: for review)?(?:(?:, | ?[—–] ?)(?:can|could) you (?:sort|prepare|review) (?:that|it))?/;
+basketOrder(wholeTarget, /on|from|for/, sendBasket, reviewSuffix);
+
+const hindiSale=/(?:सबसे (?:नई|नयी|नया|हालिया)|ताज़?ा|आखिरी|अंतिम|पिछली) (?:बिक्री|सेल(?:्स)?|बिल|रसीद)/;
+register(hindiSale,{
+  view:/@ (?:का|के) (?:पूरा |संपूर्ण )?(?:विवरण|ब्यौरा|ब्योरा) (?:दिखाओ|दिखाएं|दिखाएँ)/,
+  editor:/@ (?:को )?(?:गलती )?(?:सुधार|सुधारने|ठीक करने) के लिए (?:खोलो|खोलें)/,
+  refund:/@ में (?:(?:आए|दिए गए|शामिल) )?(?:सारे|सभी) सामान की (?:पूरी|पूर्ण) वापसी (?:के लिए )?तैयार (?:करो|करें)/,
+});
+const tamilLatest=/(?:கடைசி|கடைசியா நடந்த|கடைசியாக நடந்த)/;
+register(phrase`${tamilLatest} (?:சேல்ஸ்|விற்பனை|பில்|ரசீது)`,{
+  view:/@ (?:பற்றி )?(?:விவரம்|விவரங்கள்) (?:காட்டு|காட்டுங்க|காட்டுங்கள்)/,
+});
+register(phrase`${tamilLatest} (?:சேல்ஸை|விற்பனையை|பில்லை|ரசீதை)`,{
+  editor:/(?:தவறு|பிழை) (?:திருத்த|சரிசெய்ய) @ (?:ஓப்பன் பண்ணலாமா|திறக்கவும்|திறங்க)/,
+});
+register(phrase`${tamilLatest} (?:ரசீத்ல|ரசீதில்|பில்லில்|பில்லுல)`,{
+  refund:/@ (?:இருக்கிற|உள்ள) (?:எல்லா|அனைத்து) (?:பொருளும்|பொருட்களும்) (?:திரும்ப கொடுக்க )?ரிட்டர்ன் செய்ய (?:தயாராக்கு|தயாராக்குங்க)/,
+});
+register(/(?:última venda|venda mais recente)/,{
+  refund:/(?:preciso|quero|vamos) devolver (?:tudo|todos os (?:itens|produtos)) da @ (?:pra|para) (?:revisar|revisão)(?:,? pode abrir)?/,
+});
 const wholeAction=/(?:prep(?:are)?|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:customer )?(?:return|refund)/;
 // Compose a complete receipt reference with a complete basket command.
 // Neither side may consume free text. Reordering never removes an exception,
