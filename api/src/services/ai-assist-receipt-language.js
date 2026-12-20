@@ -120,7 +120,7 @@ register(spanishSlip, {
   refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados|que aparecen|que figuran) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
 });
 register(/dernière (?:facture(?: de vente)?|vente)/, {
-  refund: /(?:(?:tu (?:peux|pourrais)|vous (?:pouvez|pourriez)) )?(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) tous les (?:articles|produits) (?:de la|(?:(?:figurant|indiqués|listés) )?sur la) @/,
+  refund: /(?:(?:tu (?:peux|pourrais)|vous (?:pouvez|pourriez)) )?(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) (?:tous les (?:articles|produits) (?:de la|(?:(?:figurant|indiqués|listés) )?sur la)|tout ce qui (?:était|est|figure|figurait) sur la) @/,
 });
 const frenchSlip = /(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse| d['’]achat)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/;
 register(frenchSlip, {
@@ -282,15 +282,26 @@ const giveBack=/(?:sab kuch|saara samaan|sara saman|sabhi items) (?:wapas|vaapas
 // goods are also mentioned, they must independently cover every line.
 const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:kar do|kardo|karo)/;
 const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
+// A speaker can introduce the complete list before identifying its
+// receipt. Require both the universal quantifier and a full repayment.
+const listedGoods=/(?:sabhi|saare|sare|saari|sari) (?:cheezein|items|products|samaan)/;
+const onReceipt=/(?:pe|par|mein) (?:dikh (?:rahe|rahi) )?(?:hain|hai),? (?:unka|sab ka|sabka)/;
+register(spokenBill,{
+  refund:phrase`${listedGoods} @ ${onReceipt} ${fullRepayment}`,
+});
 register(spokenBill,{
   editor:phrase`@ (?:ko )?(?:kholo|khol do),? ${correction}`,
   refund:phrase`@ (?:ka|ke|par) (?:${fullRepayment}(?:,? ${giveBack})?|${wholePayment},? ${allLines})`,
 });
-register(/(?:अभी (?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/,{
+const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
+register(hindiBill,{
+  refund:/@ (?:का|पर) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें),? (?:सभी|सारे|सब) (?:सामान|आइटम्स|आइटम|उत्पाद) वापस (?:लेना है|लेने हैं)/,
+});
+register(hindiBill,{
   refund:/@ (?:का पूरा पैसा|की पूरी (?:रकम|राशि)|के सारे पैसे) वापस (?:करना है|करनी है|करने हैं)(?:,? तैयार (?:करो|करें))?/,
 });
 register(/(?:கடைசி|கடைசியாக போட்ட) (?:பில்லுக்கு|பில்லுக்கே|ரசீதுக்கு)/,{
-  refund:/@ (?:முழுசா|முழுமையாக|(?:முழு|மொத்த) (?:தொகையும்|தொகையையும்)) (?:திரும்ப|திருப்பி|திருப்பித்) (?:கொடுக்க|தர) (?:ஏற்பாடு|தயார்) (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்)/,
+  refund:/@ (?:முழுசா|முழுமையாக|(?:முழு|மொத்த) (?:தொகையும்|தொகையையும்)) (?:திரும்ப|திருப்பி|திருப்பித்) (?:கொடுக்க|தர) (?:ஏற்பாடு|தயார்) (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்|செய்யவும்)/,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund: phrase`@ (?:pe|par|mein) ${allGoods} ${fullRepayment}`,

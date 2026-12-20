@@ -110,6 +110,11 @@ function ambiguousPurchaseRefund(text) {
     !/\b(?:customer|supplier|vendor|receipt|invoice|purchase order|status|history|not|never)\b/i.test(text) &&
     !guide.test(text) && !excludedReceiptRequest.test(text);
 }
+// A buyback can be a new purchase. Do not infer a sale return.
+function receiptBuyback(text) {
+  return /(?<!\p{L})rückkauf(?!\p{L})/iu.test(text) && translatedCheckout(text) &&
+    !guide.test(text) && !unsupportedReceipt.test(text);
+}
 function ambiguousReversal(text) {
   return /\b(?:reverse|undo|roll back)\b/i.test(text) &&
     /\b(?:purchase|transaction|payment)s?\b/i.test(text) &&
@@ -187,7 +192,7 @@ function classifyGap(question, intent) {
   if (/\b(?:discontinu(?:e|ed)|withdraw|retire|stop offering|take .+ off (?:the )?(?:menu|till|sale))\b/i.test(text))
     return 'action';
   if (cashbackRequest(text)) return 'interpret';
-  if (purchaseRefundScope(text) || ambiguousPurchaseRefund(text) || ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
+  if (receiptBuyback(text) || purchaseRefundScope(text) || ambiguousPurchaseRefund(text) || ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
   if (
     commerceReports.some((key) => reportCapabilities[key].intent === intent) &&
     /\b(?:and (?:also |which |how |what |show )|as well as)\b/i.test(text)
@@ -773,6 +778,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
         : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],
     };
   }
+  if (kind === 'action' && receiptBuyback(question)) return {
+    mode:'clarification',
+    answer:'Meinen Sie eine Rückerstattung für den letzten Verkauf oder einen separaten Ankauf? Es wurde nichts geändert.',
+    suggestions:[],
+  };
   if (kind === 'action' && ambiguousReversal(question)) return {
     mode:'clarification',
     answer:'Do you mean a customer refund, a supplier return or a payment correction? Please include the receipt or reference number.',

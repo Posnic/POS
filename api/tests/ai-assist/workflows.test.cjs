@@ -9637,6 +9637,20 @@ test('gross margin wording preserves the operating expense basis and monetary un
     assert.ok(!expenseBasis(q),q);
 });
 
+test('whole basket language asks whether a buyback is a refund before opening a sale',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  for(const question of ['Mach den kompletten Rückkauf für alles auf dem letzten Beleg fertig.',
+    'Rückkauf für den neuesten Kassenbon']){
+    const result=await ask(question);
+    assert.equal(result.mode,'clarification',result.answer);
+    assert.match(result.answer,/Rückerstattung/);
+    assert.equal(result.receipt_context,undefined);
+    assert.equal(result.refund_request,undefined);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('whole basket language distinguishes full repayment from edits and preserves prior returns',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
@@ -9653,6 +9667,13 @@ test('whole basket language distinguishes full repayment from edits and preserve
   await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date()}});
   const before=await snapshot();
   for(const [target,command,exception] of [
+    ['अभी तक के आखिरी बिल','का पूरा रिफंड तैयार करो, सभी सामान वापस लेना है','दूध छोड़कर'],
+    ['पिछले बिल','का पूर्ण रीफंड तैयार करें सारे आइटम वापस लेने हैं','केवल चाय'],
+    ['கடைசி பில்லுக்கு','முழு தொகையும் திரும்ப கொடுக்க தயார் செய்யவும்','பால் தவிர'],
+    ['Sabhi cheezein latest receipt pe dikh rahi hain','unka poora refund tayyar kar do','chai ke alawa'],
+    ['Saare items last bill par hain','sab ka full refund ready karo','agar cash tha'],
+    ['Fais un remboursement complet','pour tout ce qui était sur la dernière vente','sauf le thé'],
+    ['Prépare le remboursement intégral','de tout ce qui figure sur la dernière facture','si possible'],
     ['Go ahead and ring up a full refund for all the stuff','on the latest receipt','except milk'],
     ['Could you ring up the complete return for every product','from the previous invoice','if paid'],
     ['Last receipt','ka poora paise wapas kar do sab cheezon ke saath','sirf ek'],
