@@ -9562,6 +9562,41 @@ test('conversational envelopes retain full constraints across receipts and repor
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('localized receipt actions expose only matching review tools and preserve stored records',async t=>{
+  const routing=require('../../src/services/ask-posnic-routing');
+  const ai=require('../../src/services/ai.service');
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  let operation;
+  const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
+    name:'receipt_review',input:{operation,target:'latest'}}})}}));
+  for(const [op,q] of [
+    ['editor','Korrigiere den neuesten Beleg, da befindet sich ein Fehler darin.'],
+    ['editor','பில்லில் தவறு இருந்தா சரி செய்ய கடைசி பில்லைத் திறந்து காட்டுங்கள்.'],
+    ['return','Je dois rembourser intégralement la dernière vente, tout repart.'],
+    ['return','Realiza la devolución total de todos los productos adquiridos en la última factura.']
+  ]){
+    operation=op;
+    assert.equal(routing.classifyGap(q,'unknown'),'action',q);
+    const result=await ask(q);
+    assert.equal(result.intent,op==='editor'?'sale_editor':'sale_return',q+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    if(op==='editor')assert.equal(result.refund_request,undefined);
+    else assert.ok(result.refund_request);
+  }
+  const previous=planner.mock.callCount();
+  operation='return';
+  const wrong=await ask('Korrigiere den neuesten Beleg, da befindet sich ein Fehler darin.');
+  assert.ok(planner.mock.callCount()>previous);
+  assert.equal(wrong.refund_request,undefined);
+  assert.equal(wrong.receipt_context,undefined);
+  assert.equal(wrong.mode,'clarification');
+  for(const q of ['Korrigiere den neuesten Beleg nicht','Ne pas rembourser la dernière vente',
+    'No realices la devolución de la última factura','கடைசி பில்லை சரி செய்ய வேண்டாம்'])
+    assert.notEqual(routing.classifyGap(q,'unknown'),'action',q);
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('whole basket language distinguishes full repayment from edits and preserves prior returns',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');

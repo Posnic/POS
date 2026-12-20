@@ -43,6 +43,8 @@ const excludedReceiptRequest = /\b(?:void|delete|cancel|except|excluding|instead
 // Resolve the receipt independently of the action. Relative dates and
 // supplier invoices do not identify the latest completed checkout.
 const translatedReceipt = [
+  /(?:letzten|neuesten|letzter|neuester)\s+(?:beleg|kassenbeleg)(?!\p{L})/iu,
+  /கடைசி\s+(?:பில்லை(?:த்)?|ரசீதை(?:த்)?)(?![\p{L}\p{M}])/u,
   /(?:हालिया|पिछली|आखिरी|सबसे नई|सबसे ताज़ी)\s+बिक्री(?:\s+रसीद)?/u,
   /சமீபத்தில்\s+(?:விற்கப்பட்ட|பதிவான)\s+(?:பில்|ரசீ|விற்பனை)/u,
   /\bsabse\s+recent\s+(?:sales?\s+)?(?:receipt|bill)\b/iu,
@@ -65,11 +67,14 @@ function receiptOperation(question) {
       /\b(?:supplier|vendor|purchase order|stock receipt|layout|template|printer|design|already|did not|nahi|nahin|mat)\b/i.test(text) ||
       /\b(?:not|never|without|no|only show|status|history|rate|percentage|how many|how much)\b/i.test(text)) return;
   const localized = translatedCheckout(text);
-  if (localized && unsupportedReceipt.test(text)) return;
-  const refund = (localized && /(?:prepara|prepare|prépare|bereite|mache|gestionar|procesa|processar|processe|efetue|effectue|erstatt|organisez|stell|veranlass).*(?:devolución|devolução|estorno|reembolso|remboursement|rückerstattung|rückzahlung)/iu.test(text)) ||
+  if (localized && (unsupportedReceipt.test(text) ||
+      /(?<!\p{L})(?:ne|non|nie|niemals)(?!\p{L})|(?<!\p{L})n['’]|வேண்டாம்|செய்யாத|கூடாது/iu.test(text))) return;
+  const refund = (localized && /(?<!\p{L})(?:rembourser|remboursez|rembourse|realiza(?:r)? la devolución|tramita(?:r)? la devolución)(?!\p{L})/iu.test(text)) ||
+    (localized && /(?:prepara|prepare|prépare|bereite|mache|gestionar|procesa|processar|processe|efetue|effectue|erstatt|organisez|stell|veranlass).*(?:devolución|devolução|estorno|reembolso|remboursement|rückerstattung|rückzahlung)/iu.test(text)) ||
     /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
     /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திருப்பீடு|திரும்பப்?\s+பெற|वापस|रिफंड|रीफंड|प्रतिपूर्ति|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
-  const edit = (localized && /(?<!\p{L})(?:corregir|corrigir|corriger|corrige|rectifier|rectifie|rectificar|korrigieren|editar|modifier|bearbeiten|ajustar|correção|korrektur)(?!\p{L})/iu.test(text)) ||
+  const edit = (localized && /சரி செய்ய(?:வும்)?(?![\p{L}\p{M}])/u.test(text)) ||
+    (localized && /(?<!\p{L})(?:corregir|corrigir|corriger|corrige|rectifier|rectifie|rectificar|korrigier(?:e|en)|editar|modifier|bearbeiten|ajustar|correção|korrektur)(?!\p{L})/iu.test(text)) ||
     /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
   if (refund === edit) return;
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:show|check|view|read|list|tell|did|was|is|has|what|when)\b/i.test(text)) return;
