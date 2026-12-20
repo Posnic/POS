@@ -70,7 +70,7 @@ async function widget(browser,target,options,body,event) {
     if(!panel)throw Error('No panel to capture');
     await page.waitForFunction(()=>document.querySelector('#ai-assist-chat')?.innerText.includes('Open in New Sale'));
     event.basket = await panel.$$eval('.assist-sale-review tbody tr', rows=>rows.map(r=>Array.from(r.cells,c=>c.innerText)));
-    rawAssert.deepEqual(event.basket,[['Pepsi','5','40'],['Chips','3','20']]);
+    rawAssert.deepEqual(event.basket,[['Pepsi\nUnit price 40','5','200.00'],['Chips\nUnit price 20','3','60.00']]);
     rawAssert.equal(await page.evaluate(()=>innerWidth),viewport.width);
     async function click(label) {
       await page.waitForFunction(label=>Array.from(document.querySelectorAll('#ai-assist-chat button')).some(b=>!b.disabled && b.textContent===label),{},label);
@@ -133,17 +133,24 @@ async function widget(browser,target,options,body,event) {
     if(process.env.ASSIST_TILL_INTERRUPT==='1'){
       const message='textarea[aria-label="Message AI Assist"]';
       const ask=async q=>{
-        await page.focus(message);await page.keyboard.sendCharacter(q);await page.keyboard.press('Enter');
+        await page.focus(message);
+        await page.keyboard.sendCharacter(q);await page.keyboard.press('Enter');
         await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
       };
+      const question='Show sales today';
+      await page.type(message,question);
       const review=await page.$('.assist-taking-cash');
       const edit=await review.evaluateHandle(el=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='Edit'));
       await edit.asElement().click();
       await page.waitForSelector('.assist-cart-editor input[type=number]',{visible:true});
       await page.keyboard.press('ArrowUp');
-      const question='Show sales today';
-      await ask(question);
-      await page.waitForFunction(()=>document.querySelector('.assist-cart-editor')?.innerText.includes('Your message has not been sent.'));
+      const compact=await page.$eval(message,el=>!el.offsetHeight);
+      if(compact)rawAssert.ok(await panel.evaluate(el=>el.clientHeight<=600));
+      if(!compact){
+        await page.focus(message);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('.assist-cart-unsent')?.innerText.includes('Your message has not been sent.'));
+      }
       const preserved=await page.$eval(message,el=>el.value);
       rawAssert.equal(preserved,question);
       const edited=await page.$eval('.assist-cart-editor input[type=number]',el=>el.value);
@@ -170,7 +177,7 @@ async function widget(browser,target,options,body,event) {
       rawAssert.equal(await page.$eval(field,el=>el.value),'10');
       rawAssert.equal(await page.$eval('.assist-cash-choices [data-pending-change]',b=>b.disabled),true);
       await check('short');
-      event.interruption={preserved,edited,report,before};
+      event.interruption={compact,preserved,edited,report,before};
     }
     event.beforeConfirmation={
       bills:await db.collection('sales').countDocuments(scope),
@@ -202,23 +209,37 @@ async function widget(browser,target,options,body,event) {
         audit:await db.collection('audit_log').find({entity_id:{$in:[saleId,saved.sales_id]}},{projection:{entity_id:1,amount:1,event:1,action:1,actor_user_id:1,details:1}}).sort({_id:1}).toArray()
       });
       const committed=await proof();
-      rawAssert.equal(committed.audit.length,1);
-      rawAssert.equal(committed.audit[0].event,'discount_applied');
-      rawAssert.equal(committed.audit[0].entity_id,saved.sales_id);
-      rawAssert.equal(String(committed.audit[0].actor_user_id),String(owner));
-      rawAssert.deepEqual(committed.audit[0].details,[{type:'extra_discount',old_value:0,new_value:10,discount_type:'percent'}]);
+      rawAssert.equal(committed.audit.length,2);
+      const discount=committed.audit.find(row=>row.event==='discount_applied');
+      const checkout=committed.audit.find(row=>row.event==='assist_checkout');
+      rawAssert.equal(discount.entity_id,saved.sales_id);
+      rawAssert.equal(String(discount.actor_user_id),String(owner));
+      rawAssert.deepEqual(discount.details,[{type:'extra_discount',old_value:0,new_value:10,discount_type:'percent'}]);
+      rawAssert.deepEqual([checkout.entity_id,String(checkout.actor_user_id),checkout.amount],[saleId,String(owner),234]);
+      rawAssert.equal(checkout.details.sale_number,saved.sales_id);
+      rawAssert.equal(checkout.details.payment_mode,'Cash');
+      rawAssert.equal('assist-cash-'+checkout.details.checkout_review_id,saved.billing_transaction_id);
       rawAssert.equal(committed.logs.length,2);
       rawAssert.equal(committed.sales[0].payment_pending,0);
       const review=saved.billing_transaction_id.replace(/^assist-cash-/,'');
       rawAssert.match(review,/^[0-9a-f]{24}$/);
-      const response=await nativeFetch(target+'/api/ask-posnic/cash-sales/'+review+'/confirm',{
-        method:'POST',headers:options.headers,body:JSON.stringify({revision:1,cash_received:'250'})});
-      const retried=await response.json();
-      rawAssert.equal(response.status,200);
-      rawAssert.equal(String(retried.data.sales_id),saleId);
+      for(const [sku,qty] of [['P5',5],['C3',3]]){
+        const item=committed.stock.find(row=>row.itemid===sku);
+        const log=committed.logs.find(row=>String(row.view_item_id)===String(item._id));
+        rawAssert.deepEqual([log.opening_balance,Number(log.count),log.closing_balance,item.available_quantity],
+          [10,-qty,10-qty,10-qty]);
+      }
+      const retries=await Promise.all(['250','250.00','250.0'].map(async cash_received=>{
+        const response=await nativeFetch(target+'/api/ask-posnic/cash-sales/'+review+'/confirm',{
+          method:'POST',headers:options.headers,body:JSON.stringify({revision:1,cash_received})});
+        const {data}=await response.json();
+        rawAssert.equal(response.status,200);
+        rawAssert.deepEqual([String(data.sales_id),data.duplicate,data.cash_received,data.change_due],[saleId,true,250,16]);
+        return {status:response.status,saleId:String(data.sales_id),duplicate:data.duplicate,tender:data.cash_received,change:data.change_due};
+      }));
       const replay=await proof();
       rawAssert.deepEqual(replay,committed);
-      event.payment={committed,replay,receiptId:saleId,operator:String(owner),retry:{status:response.status,saleId:String(retried.data.sales_id)}};
+      event.payment={committed,replay,receiptId:saleId,operator:String(owner),retry:retries[0],retries};
     }
     const actions='.assist-sale-saved + .assist-record-actions';
     const download=actions+' button:not(.assist-print-action)';

@@ -8605,6 +8605,9 @@ $(function () {
             });
             field.attr({'data-t-placeholder':'lang_item_name_or_sku',placeholder:i18n.t('lang_item_name_or_sku','Item name or SKU')});
             const status=$('<div class="assist-cart-error" role="alert" tabindex="-1" hidden>').appendTo(editor);
+            // Keep a blocked send separate from validation errors and the live price.
+            const unsent=$('<div class="assist-cart-unsent" role="status" aria-atomic="true">').appendTo(editor);
+            editor.on('input',()=>unsent.empty());
             const footer=$('<div class="assist-cart-footer">').appendTo(editor);
             const actions=$('<div class="assist-record-actions">').appendTo(footer);
             // Native focus scrolling does not account for a sticky footer.
@@ -9359,7 +9362,7 @@ $(function () {
                     return true;
                 }
                 note.text(i18n.t('lang_assist_finish_cart_edit','Review or cancel your item edits first. Your message has not been sent.'));
-                note[0]?.scrollIntoView({block:'nearest'});
+                note[0]?.scrollIntoView({block:'center'});
                 return true;
             }
             if(!busy&&!uncertain)return false;

@@ -1117,10 +1117,10 @@ async function lookupCheckout(req,hold) {
     return { receipt:null, reviews, key, review, transaction, pending:true };
   }
   if (existing && (!review.started ||
+      !record.matches(existing, review.bill, platform.scope(req).user_id, hold) ||
       (review.receivedMinor !== undefined &&
        (!Number.isFinite(existing.cash_received) ||
-        money.toMinor(existing.cash_received, review.bill) !== review.receivedMinor)) ||
-      !record.matches(existing, review.bill, platform.scope(req).user_id, hold)))
+        money.toMinor(existing.cash_received, review.bill) !== review.receivedMinor))))
     fail('The saved receipt does not match this checkout. Check Sales History before continuing.', 409);
   // A sale may exist while its inventory postings still need reconciliation.
   const receipt=existing && !review.verifyStock ? { sales_id: String(existing._id), sale_number: existing.sales_id, duplicate: true,

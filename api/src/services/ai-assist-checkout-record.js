@@ -46,10 +46,19 @@ function matches(sale, bill, actor, hold = false) {
   if (customer && String(sale.customer_id) !== String(customer)) return false;
   if (sale.cash_received !== undefined || sale.change_due !== undefined) {
     if (bill.payment_method || bill.allocation || bill.credit || hold) return false;
-    const factor = 10 ** (bill.currencyDigits ?? 2);
     if (!Number.isFinite(sale.cash_received) || !Number.isFinite(sale.change_due) ||
-        sale.change_due < 0 || Math.round(sale.cash_received * factor) -
-        Math.round(sale.change_due * factor) !== Math.round(bill.total * factor)) return false;
+        sale.change_due < 0) return false;
+    // Tender and change are posted amounts. Rounding either can hide a
+    // discrepancy smaller than one minor unit during receipt recovery.
+    try {
+      const received = money.toMinor(sale.cash_received, currency);
+      const change = money.toMinor(sale.change_due, currency);
+      if (money.fromMinor(received, currency) !== sale.cash_received ||
+          money.fromMinor(change, currency) !== sale.change_due ||
+          received - change !== money.toMinor(bill.total, currency)) return false;
+    } catch {
+      return false;
+    }
   }
   if (bill.allocation && !require('node:util').isDeepStrictEqual(sale.multi_payment, bill.allocation))
     return false;

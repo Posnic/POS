@@ -16057,7 +16057,7 @@ test('checkout recovery rejects mismatched receipts without a second stock or pa
   const history=async()=>(await call(assistant+'history/'+review.conversation_id)).messages.at(-1).payload;
   const checks=[];
   for(const change of [{sale_process:'Hold'},{payment_status:'Unpaid'},{payment_mode:'Card'},
-    {created_by_id:new ObjectId()},{customer_id:new ObjectId()},{cash_received:90},{change_due:20},{sales_total:34},{payment_correction_pending:true},
+    {created_by_id:new ObjectId()},{customer_id:new ObjectId()},{cash_received:90},{change_due:20},{change_due:16.501},{cash_received:50.001},{sales_total:34},{payment_correction_pending:true},
     {currencyCode:'USD'},{currencyDigits:3},{payment_pending:3},{partial_balance:22},{multi_payment:[{amount:33.5}]},
     {'items.0.item_price':17},{'items.0.item_discount':1},{'items.0.item_discount_percentage':5},
     {refund_reconciliation_pending:true},{'items.0.item_quantity':3},{'items.0.item_id':new ObjectId()}]){
