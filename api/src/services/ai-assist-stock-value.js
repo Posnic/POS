@@ -22,7 +22,7 @@ function currentCapital(text){
 function measure(text){
   if(require('./ai-assist-income-language').incomeAfterCosts(text))return null;
   if(currentCapital(text))return 'cost';
-  const q=text.toLowerCase();
+  const q=text.toLowerCase().replace(/\bwhat (?:we|i) paid for (?:it|them)(?=[?.!]*$)/,'purchase cost');
   if(/\b(?:set|update|raise|lower|adjust|edit|change|discount|sell|order|buy|transfer|add|create|delete|compare|profit|margin|below cost|missing|without|expired|expiry|expiring|slow|sales|cost of goods sold|sold yesterday|delivery|shipping|freight|unit cost|per unit|reorder|wastage|lost|loss|count|out of stock|write.off|turnover|tax)\b/i.test(q))return null;
   const retail=/\b(?:retail|(?:selling|ticket|shelf|list)\s+(?:prices?|value|worth))\b|விற்பனை (?:மதிப்பு|விலை)|बिक्री (?:मूल्य|कीमत)|(?:valor|precio) de venta/u.test(q);
   const cost=/\b(?:paid|pay|costs?|invested|investment|tied up|capital)\b|கொள்முதல்|खरीद लागत|costó|coste|costo/u.test(q);
@@ -47,7 +47,7 @@ async function select(req,text){
   // The price basis and the stock scope must both be explicit. Do not
   // turn a historical or filtered Portuguese query into an outlet total.
   if (/\bestoque\b/iu.test(q) && /\b(?:valor|custo|preço)\b/iu.test(q)) {
-    const match=/^(?:(?:qual (?:é )?o |mostre (?:o )?|calcule (?:o )?)?)(?:(valor de venda|preço de venda|custo de compra) do estoque(?: atual)?|valor (?:atual |total )?do estoque(?: atual)? (?:pelo |a |ao |por )(custo(?: de compra)?|preço de venda|valor de venda))$/iu.exec(q);
+    const match=/^(?:(?:qual (?:é )?o |mostre (?:o )?|calcule (?:o )?)?)(?:(valor de venda|preço de venda|custo de compra) do estoque(?: atual)?|(?:valor (?:atual |total )?do|quanto vale (?:todo )?o) estoque(?: atual)? (?:pelo |a |ao |por )(custo(?: de compra)?|preço de venda|valor de venda))$/iu.exec(q);
     if (!match) return {unsupported:true};
     return {basis:/venda$/iu.test(match[1] || match[2])?'retail':'cost'};
   }

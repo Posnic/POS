@@ -56813,3 +56813,36 @@ test('native provider defaults and Claude cache tiers reconcile with persisted u
     amount:5050.5*8800,total:(5050.5+710)*8800});
   if(process.env.NATIVE_COST_PROOF)fs.writeFileSync(process.env.NATIVE_COST_PROOF,JSON.stringify({results,saved,tier}));
 });
+
+test('conversational scope preserves review boundaries and dates',async()=>{
+  const receipt=require('../../src/services/ai-assist-receipt-language');
+  const directory=require('../../src/services/ai-assist-directory-language');
+  const receiving=require('../../src/services/ai-assist-stock-received');
+  const value=require('../../src/services/ai-assist-stock-value');
+  for(const [kind,q] of [
+    ['view','Could you grab the previous invoice for us real quick?'],
+    ['editor',"Open the last sale. There's an error on it."],
+    ['refund','Start a complete refund for every item on the previous bill. We want to check it.'],
+    ['refund','Quero devolver tudo da última venda para análise'],
+    ['refund','Devolver todo de la última venta para revisión'],
+    ['refund','पिछली रसीद के सभी आइटम की पूर्ण वापसी करनी है'],
+    ['refund','கடந்த பில்லில் உள்ள அனைத்து பொருட்களையும் திருப்பி தர தயார் செய்யுங்கள்'],
+  ]){
+    assert.equal(receipt.operation(q),kind,q);
+    for(const suffix of [' except Tea',' at Central',' yesterday',' and refund cash']){
+      assert.equal(receipt.operation(q+suffix),undefined,q+suffix);
+    }
+  }
+  for(const q of ['Who is employed at our branch?', 'Quem são os funcionários dessa filial?', 'इस शाखा में सभी कर्मचारी कौन हैं?']){
+    assert.equal(directory.employeeList(q),true,q);
+    assert.equal(directory.employeeList(q+' today'),false);
+  }
+  assert.equal(directory.branchCount('How many locations does our business operate?'),true);
+  assert.equal(directory.branchCount('How many locations does our business operate in Mumbai?'),false);
+  for(const q of ['What came in from our suppliers yesterday?', 'Quais itens vieram dos fornecedores ontem?', '¿Qué artículos llegaron ayer de proveedores?']){
+    assert.equal(receiving.matches(q),true,q);
+    assert.equal(receiving.matches(q+' at West'),false);
+  }
+  assert.equal(value.measure('What is our inventory worth based on what I paid for it?'),'cost');
+  assert.equal(value.measure('What is our inventory worth based on what I paid for it at West?'),'unsupported');
+});

@@ -641,6 +641,29 @@ register(/(?:கடைசி|கடந்த) (?:விற்பனை )?(?:ர�
 register(/(?:கடைசியாக செய்த|கடைசி|சமீபத்திய) விற்பனையின்/, {
   view:/@ (?:முழு )?விவரங்களைக்? (?:காட்ட முடியுமா|காட்டு|காட்டுங்கள்)/,
 });
+// Keep the whole target and requested action together. A review suffix
+// may accompany a full return, but never overrides an item restriction.
+register(wholeTarget,{
+  view:openBill,
+  editor:phrase`${openBill}[.?!,] (?:i think )?there(?:'s| is) (?:a mistake|an error|a typo)(?: in it| on it)?`,
+  refund:phrase`${returnIntro}${wholeAction} (?:of|for) ${entireBasket} (?:from|on|in) @[.?!,] (?:i |we )?(?:just )?(?:want|need) to (?:review|check) it`,
+});
+register(/(?:सबसे )?(?:आखिरी|पिछली) (?:बिल|रसीद)/,{
+  refund:/@ (?:में लगे|के) (?:सारे|सभी) (?:सामान|आइटम) की (?:पूरी|पूर्ण) वापसी करनी है(?:,? उसे (?:रिव्यू|समीक्षा) के लिए तैयार कर दो)?/u,
+});
+register(/(?:கடைசி|கடந்த) (?:ரசீத்ல|ரசீதில்|பில்லில்)/,{
+  refund:/@ (?:இருந்த|உள்ள) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:திரும்ப கொடுக்க|திருப்பி தர) தயார் (?:பண்ணுங்க|செய்யுங்கள்)(?:,? ரிவ்யூ பண்ண சொல்லி இருக்காங்க)?/u,
+});
+register(/(?:கடைசி|கடந்த) (?:சேல்ஸ்ல|விற்பனையில்|பில்லில்)/,{
+  editor:/@ (?:ஒரு )?(?:தவறு|பிழை) இருக்கு,? அதை சரி பண்ண திறந்து (?:வைக்க|காட்ட) முடியுமா/u,
+});
+register(/última (?:venda|nota fiscal)/,{
+  refund:/(?:como faço (?:pra|para) |preciso |quero )?devolver tudo da @ (?:pra|para) (?:revisar|análise)/u,
+  editor:/(?:preciso |quero |pode )?abrir a @ (?:pra|para) corrigir (?:um|o) erro(?:,? como faço)?/u,
+});
+register(/última (?:venta|factura)/,{
+  refund:/(?:necesito |quiero )?devolver todo (?:lo )?de la @ para revisión(?:,? ¿me ayudas(?: con eso)?)?/u,
+});
 function printedReturn(question) {
   const match = refundPrinted.exec(question.trim().toLowerCase().replace(/\s+/gu,' '));
   if (match) return {field:'return',printed:true,selectAll:!!(match[1] || match[2])};

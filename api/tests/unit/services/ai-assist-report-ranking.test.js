@@ -93,3 +93,17 @@ describe('contrast related business measures during discovery',()=>{
    expect([...Object.keys(short),...otherReportKeys].sort()).toEqual(Object.keys(all).sort());
  });
 });
+
+test('inventory and supplier concepts rank contrasts within the permitted registry',()=>{
+ const {metricAlternatives}=require('../../../src/services/ai-assist-report-concepts');
+ const keys=['supplierBalances','inboundDeliveries','zeroStock','negativeStock','stockValuation','missingProductImages'];
+ for(const [q,first] of [
+   ['Produtos sem fotos','missingProductImages'],['Stock below zero','negativeStock'],
+   ['Inventario sin unidades','zeroStock'],['स्टॉक की कीमत','stockValuation'],
+   ['Saldo pendiente de proveedores','supplierBalances'],['சப்ளையரிடம் இருந்து வந்த பொருட்கள்','inboundDeliveries']
+ ]){
+   expect(metricAlternatives(q,keys)[0]).toBe(first);
+   expect(metricAlternatives(q,keys.filter(k=>k!==first))).not.toContain(first);
+ }
+ expect(metricAlternatives('Sales today for 0 customers',keys)).toEqual([]);
+});

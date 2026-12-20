@@ -562,6 +562,8 @@ function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
   if (/^welche (?:von den |der )?(?:sachen|artikel|artikeln|produkte|produkten|waren),? die wir (?:grad |gerade )?auf lager haben,? sind (?:heute|gestern) (?:noch )?nicht (?:rausgegangen|verkauft worden)$/u.test(text)) return 'no_sale_items';
   if (/^¿?(?:qué|cuáles) (?:productos|artículos) en (?:stock|bodega) (?:no se vendieron|sin ventas|no se han vendido) (?:hoy|ayer)$/u.test(text)) return 'no_sale_items';
+  // Explicit zero units take precedence over the vague movement adjective.
+  if (/^what(?:'s| is) not moving (?:today|yesterday)[?.!] (?:got|show me|give me) a list of (?:things|items|products) with (?:zero|no) sales[?.!]*$/iu.test(text)) return 'no_sale_items';
   if (unsoldStock.test(text) || zeroSalesQueries.some(query=>query.test(text))) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos|a gente tem) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|nem uma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';

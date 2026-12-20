@@ -9,6 +9,17 @@ const { branchTimezone } = require('../utils/date-preference');
 
 function receivedPeriod(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/[?.!]+$/u,'').trim();
+  // A completed delivery requires a historical window, never a forecast.
+  const dates=[
+    /^what (?:items |goods |stock |products )?(?:arrived|came in|was delivered) from (?:our |the )?suppliers (today|yesterday)$/,
+    /^quais (?:itens|produtos) (?:chegaram|vieram) dos fornecedores (hoje|ontem)$/u,
+    /^¿?qué (?:productos|artículos) (?:llegaron|vinieron) (hoy|ayer) de (?:los )?proveedores$/u,
+    /^(இன்றைக்கு|இன்று|நேற்று) (?:சப்ளையர்ஸிடம இருந்து|சப்ளையர்களிடமிருந்து) (?:எந்த|என்ன) (?:ஐட்டங்கள்|பொருட்கள்) (?:வந்திருக்கு|வந்தன)$/u,
+  ];
+  for(const pattern of dates){
+    const day=pattern.exec(text)?.[1];
+    if(day)return ['yesterday','ontem','ayer','நேற்று'].includes(day)?'yesterday':'today';
+  }
   const received=/^¿?qué (?:artículos|productos) (?:fueron recibidos|recibimos|se recibieron)(?: de (?:los )?proveedores)? (hoy|ayer)$/u.exec(text);
   if(received)return received[1]==='ayer'?'yesterday':'today';
 }

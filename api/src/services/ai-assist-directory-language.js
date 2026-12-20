@@ -8,16 +8,19 @@ function normalize(question) {
 }
 
 const branches = [
-  /^(?:how many (?:active )?(?:branches|outlets|locations|stores)(?: (?:are there|do we have|can i access))?|(?:what is |what's )?(?:the )?total (?:number of (?:branches|outlets|locations|stores)|(?:branch|outlet|store) count))$/,
+  /^(?:how many (?:active )?(?:branches|outlets|locations|stores)(?: (?:are there|do we have|can i access|does (?:this|the|our|my) (?:company|business|chain) (?:have|run|operate)))?|(?:what is |what's )?(?:the )?total (?:number of (?:branches|outlets|locations|stores)|(?:branch|outlet|store) count))$/,
   /^quantas (?:lojas|filiais|unidades)(?: (?:temos|existem|(?:esta|essa|a|nossa) (?:empresa|loja|rede) (?:tem|possui)))?(?: ao todo| no total)?$/,
   /^cuántas (?:sucursales|tiendas|sedes)(?: (?:tenemos|hay|tiene (?:esta|la|nuestra) (?:empresa|tienda|cadena)))?(?: en total)?$/,
-  /^(?:(?:इस|हमारे|मेरे) (?:व्यवसाय|बिज़नेस|बिजनेस|स्टोर|दुकान) (?:के पास|में|की|के) |हमारे पास )?(?:कुल )?कितन[ेी] (?:आउटलेट|शाखाएँ|शाखाएं|ब्रांच)(?: हैं| है)?$/u,
-  /^(?:(?:இந்த|எங்கள்|நம்) (?:தொழிலுக்கு|தொழில்முறைக்கு|நிறுவனத்தில்|நிறுவனத்திற்கு|கடைக்கு|கடையில்) )?(?:மொத்தம் )?எத்தனை (?:கிளைகள்|கடைகள்|அங்காடிகள்)(?: உள்ளன| இருக்கின்றன| இருக்கு)?$/u,
+  /^(?:(?:इस|हमारे|मेरे) (?:व्यवसाय|बिज़नेस|बिजनेस|दुकानदार|स्टोर|दुकान) (?:के पास|में|की|के) |हमारे पास )?(?:कुल )?कितन[ेी] (?:आउटलेट|शाखाएँ|शाखाएं|ब्रांच)(?: हैं| है)?$/u,
+  /^(?:(?:இந்த|எங்கள்|நம்) (?:பிசினஸ்ல|தொழிலுக்கு|தொழில்முறைக்கு|நிறுவனத்தில்|நிறுவனத்திற்கு|கடைக்கு|கடையில்) )?(?:மொத்தம் )?எத்தனை (?:ஔட்லெட்டுங்கிறது|ஔட்லெட்டுகள்|கிளைகள்|கடைகள்|அங்காடிகள்)(?: உள்ளன| இருக்கின்றன| இருக்கு)?$/u,
 ];
 
 const employees = [
-  /^(?:(?:pode|poderia) )?(?:listar|mostrar|liste|mostre|quem são)(?: todos)?(?: os)? (?:funcionários|colaboradores|empregados)(?: (?:desta|da|nessa|nesta) (?:loja|filial|unidade))?$/,
-  /^(?:(?:puedes|podrías) )?(?:listar|mostrar|muéstrame|lista|quiénes son)(?: a)?(?: todos)?(?: los)? (?:empleados|trabajadores)(?: de (?:esta|la) (?:tienda|sucursal|sede))?$/,
+  /^who(?: all)? (?:is|are) (?:rostered|employed|on staff) (?:here|at (?:this|our) (?:store|branch|outlet|shop))$/,
+  /^(?:इस (?:दुकान|शाखा|स्टोर) में )?(?:काम कर रहे )?(?:सभी )?(?:कर्मचारी|स्टाफ) कौन हैं$/u,
+  /^(?:இந்த (?:ஔட்லெட்டுல|கடையில்|கிளையில்) (?:இருக்குற|உள்ள) )?(?:எல்லா |அனைத்து )?(?:ஊழியர்களும்|பணியாளர்களும்) (?:யாரு(?: யாரு)?|யார்)$/u,
+  /^(?:(?:pode|poderia) )?(?:listar|mostrar|liste|mostre|quem são)(?: todos)?(?: os)? (?:funcionários|colaboradores|empregados)(?: (?:desta|da|dessa|nessa|nesta) (?:loja|filial|unidade))?$/,
+  /^(?:(?:puedes|podrías) )?(?:listar|mostrar|muéstrame|lista|quiénes son)(?: a)?(?: todos)?(?: los)? (?:empleados|trabajadores)(?: (?:que trabajan (?:aquí )?en|de) (?:esta|la) (?:tienda|sucursal|sede))?$/,
   /^(?:कृपया )?(?:इस (?:आउटलेट|दुकान|शाखा|स्टोर) (?:पर|के|में) )?(?:सभी )?(?:कर्मचारियों|स्टाफ|कर्मचारी)(?: की (?:सूची|लिस्ट))? (?:दिखाओ|दिखाएँ|दिखाएं|दें|बताओ|बताएं)$/u,
   /^(?:(?:இந்த|எங்கள்) (?:கடையில்|அங்காடியில்|கிளையில்)(?: உள்ள)? )?(?:அனைத்து |எல்லா )?(?:ஊழியர்களின்|பணியாளர்களின்) (?:பட்டியல்|பட்டியலை)(?: (?:கொடுக்க|காட்ட|தர) முடியுமா| காட்டு| காட்டுங்கள்)?$/u,
 ];
