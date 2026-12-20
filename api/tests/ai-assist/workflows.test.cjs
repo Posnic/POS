@@ -17115,6 +17115,64 @@ test('recent actions follow the access result when history opens during outlet c
   await page.waitForFunction(()=>window.events.some(e=>e.response?.intent==='workflow_history'));
 });
 
+if(process.env.ASSIST_HANDSET_ORDER_STATUS)for(const width of [320,390,768])for(const mode of ['read','ask'])
+test('mobile read-only purchase history reconciles interrupted orders and fresh expiry at '+width+' from '+mode,async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const review=await ask(question);
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{await post('actions/confirm',{token:review.purchase_review},{status:400});}
+  finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  const pending=await ask(question);
+  assert.ok(pending.purchase_action_id && pending.purchase_action_id!==review.purchase_action_id);
+  const calls=[],screens=[],before=await snapshot();
+  assert.deepEqual(before,{orders:[[0,'Tea supplier',2,16]],stock:[10,10]});
+  t.after(()=>setMode('ask'));
+  await setMode(mode);
+  const {page,btn,login,dir}=await handsetFixture(t,width,async(route,request,pathname)=>{
+    if(request.method()!=='GET' || !(pathname===assistant+'access'||pathname.startsWith(assistant+'history/')||
+        pathname===assistant+'actions'||pathname.startsWith(assistant+'actions/'))){
+      calls.push({unexpected:pathname});
+      return route.fulfill({status:405,json:{}});
+    }
+    const endpoint=pathname+new URL(request.url()).search;
+    const res=await nativeFetch(url+endpoint,{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const json=await res.json();
+    calls.push({endpoint,status:res.status,...(pathname.startsWith(assistant+'actions/')&&{result:json.data})});
+    return route.fulfill({status:res.status,json});
+  },String(branch));
+  await login();
+  await btn('Chat history').click();
+  await page.getByTestId('assist-orders-open').click();
+  const list=page.getByTestId('assist-orders-list');
+  const check=i=>list.getByTestId('assist-orders-check-'+i);
+  const drafts=db.collection('ask_posnic_action_drafts');
+  const ids=[pending,review].map(d=>new ObjectId(d.purchase_action_id));
+  const records=()=>drafts.find({_id:{$in:ids}}).sort({_id:1}).toArray();
+  await check(1).waitFor();
+  if(mode==='ask')await setMode('read');
+  await drafts.updateOne({_id:ids[0]},{$set:{expires_at:new Date(0)}});
+  const original=await records();
+  for(const stage of ['expired','partial','repeat']){
+    await check(stage==='expired'?0:1).click();
+    await list.getByText(stage==='expired'?'Expired':'Read only · Remaining · 1',{exact:true}).waitFor();
+    await check(1).scrollIntoViewIfNeeded();
+    const bounds=await check(1).boundingBox();
+    assert.ok(bounds && bounds.width>=44 && bounds.height>=44 && bounds.x>=0 && bounds.x+bounds.width<=width);
+    if(stage==='expired')assert.equal(await check(0).count(),0);
+    else assert.match(await list.innerText(),/PO-000001/);
+    assert.equal(await list.getByTestId('assist-orders-prepare').count(),0);
+    assert.equal(await list.getByTestId('assist-orders-approve').count(),0);
+    const screen='Orders-'+width+'-'+mode+'-'+stage+'.png';
+    await page.screenshot({path:path.join(dir,screen)});
+    screens.push({stage,screen,bounds,text:await list.innerText()});
+    assert.deepEqual(await records(),original);
+    assert.deepEqual(await snapshot(),before);
+  }
+  assert.ok(calls.every(c=>c.status===200));
+  assert.deepEqual(calls.filter(c=>c.result).map(c=>c.result.review_blocked),['expired','read_only','read_only']);
+  fs.writeFileSync(path.join(dir,'Orders-'+width+'-'+mode+'.json'),JSON.stringify({width,mode,question,before,after:await snapshot(),calls,screens}));
+});
+
 if(process.env.ASSIST_HISTORY_PROOF)for(const width of [320,390,768,1440])
 test('workflow history recovers interrupted purchase after reopening at '+width,async t=>{
   const dir=process.env.ASSIST_HISTORY_PROOF;
@@ -18171,7 +18229,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
