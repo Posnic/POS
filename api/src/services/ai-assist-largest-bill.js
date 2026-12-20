@@ -218,7 +218,9 @@ function reportWindow(question, period, timezone, branch) {
     };
   }
   if (!dates.length) {
-    const dateQuestion = question.replace(/\bthrough (?:the |a )?(?:register|till|checkout|terminal)\b/gi, '');
+    const dateQuestion = question
+      .replace(/\bthrough (?:the |a )?(?:register|till|checkout|terminal)\b/gi, '')
+      .replace(/\b(?:rung|rang|ran) through so far[?!.]*\s*$/i, '');
     if (/\b(?:since|between|until|through)\s/i.test(dateQuestion))
       throw Object.assign(
         new Error(

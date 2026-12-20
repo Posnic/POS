@@ -391,7 +391,12 @@ function combinedSales(question) {
   if (/^(?:(?:a ver|oye|mira),? )?(?:entre|con) tod(?:as las formas|os los (?:métodos|medios)) de pago,? ¿?cuánto (?:llevamos|tenemos|sumamos) en ventas(?: totales)? (?:hoy(?: hasta ahora)?|ayer)$/.test(text)) return true;
   // Voice dictation can split a trailing all-method qualifier into
   // another sentence. Preserve the anchored amount and tender checks.
-  const inclusiveText=require('./ai-assist-request-prefix').strip(text).replace(tenderExamples,'')
+  // Only consume a second clause that restates a single amount. Leave
+  // payment splits, exceptions and additional periods for separate routing.
+  const restatement=/[.?!—–] (?:i |we )?(?:just |only )?(?:want|need) (?:the |one )?(?:full|total|combined|overall) (?:amount|sum|figure|total)(?: rung (?:up|through)| collected)?( so far)?$/;
+  const tail=restatement.exec(text);
+  const amount=tail && (!tail[1] || /\btoday\b/.test(text)) ? text.slice(0,tail.index) : text;
+  const inclusiveText=require('./ai-assist-request-prefix').strip(amount).replace(tenderExamples,'')
     .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
@@ -404,7 +409,7 @@ function combinedSales(question) {
     .replace(/^(can|could|would) u /,'$1 you ')
     .replace(/\b(today|yesterday)s (?=(?:total|overall|combined) )/,"$1's ")
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show|report|tell)(?: for)?(?: me| us)? /,'')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|grab|fetch|display|provide|get|show|report|tell)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
@@ -463,7 +468,7 @@ function conflictsWithRanking(question, keys) {
 function unitsLeader(question) {
   if (quantityLeaderScope(question)) return true;
   const normalized=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.।]+$/u,'');
-  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:பொருள்|ஐட்டம்|தயாரிப்பு) (?:கூடுதல்|கூடுதலா|அதிகமா|அதிகமாக) (?:யூனிட்|யூனிட்டுல|யூனிட்களில்|பீஸ்|பீஸ்கள்|அலகுகள்) (?:போச்சு|விற்றது|விற்பனையானது|வித்தது)$/u.test(normalized)) return true;
+  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:பொருள்|ஐட்டம்|தயாரிப்பு) (?:கூடுதல்|கூடுதலா|அதிகமா|அதிகமாக) (?:யூனிட்|யூனிட்ல|யூனிட்டுல|யூனிட்களில்|பீஸ்|பீஸ்கள்|அலகுகள்) (?:போச்சு|விற்றது|விற்பனையானது|வித்தது)$/u.test(normalized)) return true;
   if (/^आज (?:कौन ?सा (?:सामान|उत्पाद|आइटम) सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस)(?: में)?|सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस) कौन ?सा (?:सामान|उत्पाद|आइटम)) (?:बिका|निकल गया)(?:,? (?:भैया|जी))?$/u.test(normalized)) return true;
   const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
@@ -529,6 +534,7 @@ function inventoryIntent(question) {
   if (/^(?:(?:kannst|könntest) du (?:mal )?(?:kurz )?(?:schauen|prüfen),? )?welche (?:lagerartikel|produkte auf lager) (?:heute|gestern) (?:auf|bei) (?:null|0) verkaufseinheiten stehen[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   if (/^welche (?:lagerartikel|lagerprodukte|(?:artikel|produkte) auf lager) hatten (?:heute|gestern) (?:null|0|keine) verkäufe[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
+  if (/^welche (?:von den |der )?(?:sachen|artikel|artikeln|produkte|produkten|waren),? die wir (?:grad |gerade )?auf lager haben,? sind (?:heute|gestern) (?:noch )?nicht (?:rausgegangen|verkauft worden)$/u.test(text)) return 'no_sale_items';
   if (unsoldStock.test(text) || zeroSalesQueries.some(query=>query.test(text))) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos|a gente tem) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|nem uma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';

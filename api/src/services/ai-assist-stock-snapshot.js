@@ -21,7 +21,7 @@ const day=/(?<![\p{L}\p{M}])(?:today|heute|hoje|aujourd'hui|hoy|आज)(?![\p{L}
 // Allow a conversational lead or a restatement of the same scope.
 // Retain unknown context so a location, exclusion or time cannot disappear.
 const opening=/^(?:(?:what (?:needs restocking|is running low)|was braucht nachschub|(?:tá|está) faltando o qu[eê](?: aqui)? no estoque)(?:, (?:mano|amigo))?[.?] |(?:please|bitte|por favor|s'il te plaît),? )/;
-const closing=/(?:, (?:bitte|hab das im blick|por favor|please|s'il te plaît)|,? là tout de suite| right now)$/;
+const closing=/(?:, (?:bitte|hab (?:das |ich (?:grad |gerade )?)im blick|por favor|please|s'il te plaît)|,? là tout de suite| right now)$/;
 function snapshot(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/gu,"'").trim()
     .replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();

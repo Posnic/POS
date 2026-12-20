@@ -54933,9 +54933,30 @@ test('unclear tender dates and purchase parties require explicit scope',async()=
   }
   const known=await ask('Kal kitna total bika tha, sab methods ke saath?');
   assert.equal(known.period,'yesterday',known.answer);
-  const receipt=await ask('Realize o reembolso total referente a todos os itens presentes no mais recente comprovante de compra.');
-  assert.deepEqual(receipt.suggestions,['Venda ao cliente','Compra do fornecedor']);
-  assert.equal(receipt.refund_request,undefined);
+
+});
+
+test('Portuguese return choices require eligible outlet records on both sides of the counter',async()=>{
+  const questions=[
+    'Realize o reembolso total referente a todos os itens presentes no mais recente comprovante de compra.',
+    'Realize o reembolso completo de todos os itens presentes no mais recente comprovante de compra.',
+  ];
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
+  async function check(expected){
+    for(const q of questions){
+      const response=await ask(q);
+      assert.equal(response.intent,'clarification');
+      assert.deepEqual(response.suggestions,expected,q);
+      assert.equal(response.refund_request,undefined);
+    }
+  }
+  await check([]);
+  const {tea,effects,originalEffects}=await seedReceiptReview();
+  await check(['Venda ao cliente']);
+  await db.collection('receivings').insertOne({...scope,date:new Date(),receiving_id:'PUR-PT',receiving_status:'Partial',balance:15,
+    items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:4,qty_received:2,total_amount:8}]});
+  await check(['Venda ao cliente','Compra do fornecedor']);
+  assert.deepEqual(await effects(),originalEffects);
 });
 
 test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped review only',async()=>{
@@ -54979,6 +55000,41 @@ test('spoken receipt scope preserves exceptions and operating costs across count
   }
   assert.equal((await ask('Show yesterday’s profit before covering our shop bills')).intent,'gross_profit');
   assert.equal((await ask('Which products are on hand but did not sell any units yesterday?')).intent,'no_sale_items');
+});
+
+test('counter requests distinguish one amount from payment splits and zero movement from low quantities',async()=>{
+  const {combinedSales}=require('../../src/services/ai-assist-report-language');
+  const {snapshot}=require('../../src/services/ai-assist-stock-snapshot');
+  const sku=await item('PEN',{name:'Blue pen',selling_price:35,tax_type:'inclusive',available_quantity:20});
+  for(const [method,count] of [['Cash',2],['Card',3]]){
+    const amount=35*count;
+    await call('/api/sales',{method:'POST',body:{sales_total:amount,payment_mode:method,multi_payment:{[method]:amount},
+      billing_transaction_id:'combined-'+method,items:[{item_id:String(sku),item_name:'Blue pen',item_quantity:count,
+        item_price_total:amount,sale_inline_item_price:35,tax:0,tax_type:'inclusive'}]}});
+  }
+  const total="Hey, could you grab today's total sales from all payment methods?";
+  for(const extra of [' just need the full amount rung through so far.',
+                      ' I want the combined figure.']){
+    const result=await ask(total+extra);
+    assert.equal(result.intent,'recorded_total',result.answer);
+    assert.equal(result.period,'today');
+    assert.match(result.answer,/INR 175[.]00/);
+  }
+  assert.equal((await ask('Show sales by payment method today')).intent,'payment_mix');
+  for(const extra of [' just need the full amount excluding cash.', ' split by card and UPI.',
+                      ' only want the amount for yesterday.', ' just need the full amount for Ben.'])
+    assert.equal(combinedSales(total+extra),false);
+  for(const [q,intent,period] of [
+    ['இன்று எந்த பொருள் கூடுதலா யூனிட்ல போச்சு?','top_items','today'],
+    ['Welche von den Sachen, die wir grad auf Lager haben, sind heute noch nicht rausgegangen?','no_sale_items','today'],
+    ['Welche der Produkte, die wir auf Lager haben, sind gestern nicht verkauft worden?','no_sale_items','yesterday'],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,intent,q+' '+result.answer);
+    assert.equal(result.period,period,q);
+  }
+  assert.deepEqual(snapshot('Was liegt heute unter der Nachbestellmenge, hab ich grad im Blick?'),{below:true});
+  assert.equal(snapshot('Was liegt gestern unter der Nachbestellmenge, hab ich grad im Blick?'),undefined);
 });
 
 test('counter requests preserve report basis, tender scope and receipt action', async()=>{
@@ -55037,9 +55093,7 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   assert.equal(activityPeriod(total,null),'yesterday');
   assert.equal(intentFrom(total),'recorded_total');
   assert.equal(activityPeriod('Kya tha kal ka total sales, sab methods include karke except cash?',null),undefined);
-  const scope=await ask('Realize o reembolso completo de todos os itens presentes no mais recente comprovante de compra.');
-  assert.deepEqual(scope.suggestions,['Venda ao cliente','Compra do fornecedor']);
-  assert.equal(scope.refund_request,undefined);
+
   assert.equal(activityPeriod('बीते कल की बिक्री दिखाओ',null),'yesterday');
   assert.equal(activityPeriod('बीते कल और आज की बिक्री',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री राशि बताओ',null),undefined);
