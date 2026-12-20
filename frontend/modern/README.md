@@ -1772,9 +1772,20 @@ entries only. Reading this panel never calls the recovery service, changes
 the drawer, creates a correction or sends a print job. Missing currency is
 marked with an asterisk. Missing or invalid time zones use UTC. Older
 records without correction entries have no panel. Quantity corrections
-and retained activity logs are separate workflows. Use Classic for editing
-the recorded tender split. The branch opt-in for creating corrections
-is unchanged.
+and retained activity logs are separate workflows.
+
+For a paid retail receipt on the current open register, choose Correct
+payment, enter the amounts already received, select a reason, review the
+split and confirm. This changes the receipt and drawer breakdown only.
+It cannot collect, refund or reconcile a provider transaction. Sales read,
+write and reprint access, the existing payment correction opt-in and
+enabled manual split methods are required. Linked or returned bills and
+inconsistent drawers need separate review. After a connection failure,
+retry the same correction before starting another.
+
+Run authenticated.cjs with CHECK_SPLIT_CORRECTION=1 and --hold-paid-edit
+for keyboard coverage. Use CHECK_SPLIT_CORRECTION=lost with --electron
+--hold-paid-edit-touch for a lost acknowledgement and retry.
 
 Run authenticated.cjs with CHECK_RECEIPT_AUDIT=1 and --hold-paid-edit
 or --electron --hold-paid-edit-touch for a cash bill corrected and

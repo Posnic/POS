@@ -24,6 +24,14 @@ const fields = [
   'payment_status',
   'sale_process',
   'items_total',
+  'sales_total',
+  'cashregister_id',
+  'items_return',
+  'wallet_amount',
+  'is_deleted',
+  'register_review_required',
+  'balance_collection_id',
+  'exchange_origin',
   'updated_date',
   'payment_corrections',
   'return_refund_lock',
@@ -137,9 +145,10 @@ async function recover(db, c, id) {
   try {
     for (const registerId of job.registers) {
       const current = await registers.findOne({ ...scope(c), _id: registerId });
-      if ((current?.register_sales || []).some((e) => e.payment_correction_id === job.id)) continue;
+      if ((current?.register_sales || []).some((e) => e.payment_correction_id === job.id &&
+          [e.sale_id, e.sales_id].some(value => String(value) === String(id)))) continue;
       const locked = await registers.updateOne(
-        { ...scope(c), _id: registerId, register_status: 'Opened' },
+        { ...registerQuery(c, id), _id: registerId, register_status: 'Opened' },
         { $addToSet: { payment_correction_locks: job.id } }
       );
       if (!locked.matchedCount) {
@@ -188,8 +197,12 @@ async function recover(db, c, id) {
       }
     );
     for (const registerId of job.registers) {
-      await registers.updateOne(
-        { ...scope(c), _id: registerId, payment_correction_locks: job.id },
+      // A crash after projection can leave the lock in place. Treat the receipt's
+      // correction marker as the acknowledgement, even before the unlock.
+      const applied = { register_sales: { $elemMatch: { payment_correction_id: job.id,
+        $or: [{ sales_id: { $in: [id, String(id)] } }, { sale_id: { $in: [id, String(id)] } }] } } };
+      const projected = await registers.updateOne(
+        { ...registerQuery(c, id), _id: registerId, payment_correction_locks: job.id, $nor: [applied] },
         {
           $set: {
             'register_sales.$[entry].register_paymentmode': payment_mode,
@@ -212,6 +225,12 @@ async function recover(db, c, id) {
           ],
         }
       );
+      if (!projected.matchedCount) {
+        const completed = await registers.findOne({
+          ...scope(c), _id: registerId, ...applied,
+        });
+        if (!completed) fail('Check the register entry before retrying the correction.', 409);
+      }
     }
     // Unlock before clearing the journal so a crash never leaves an orphan lock.
     await registers.updateMany(
@@ -255,32 +274,72 @@ async function read(req) {
     history: sale.payment_corrections || [],
   };
 }
-async function save(req) {
+// Offer only direct counter receipts in this till's active shift. Checking
+// eligibility on preview must not recover, lock or change the bill.
+function modernOffer(sale, session, user) {
+  if (!user || session.registerUnavailable || !session.register?.id || !allowed(user, 'sales') || ![true, 'true'].includes(session.branchSettings.allow_payment_correction) ||
+      String(sale.branch_id) !== String(session.branchId) || String(sale.license) !== String(session.licenseId) ||
+      String(sale.cashregister_id || '') !== String(session.register?.id || '') ||
+      sale.is_deleted || !['Add', 'Edit'].includes(sale.sale_process) || (sale.channel && sale.channel !== 'pos') ||
+      sale.payment_correction_pending || sale.register_review_required || sale.items_return?.length ||
+      sale.exchange_origin || sale.balance_collection_id || sale.partial_amounts?.length || sale.partial_check ||
+      sale.wallet_amount || sale.denomination_values?.length || sale.payments?.length || sale.payment_reference ||
+      sale.captain_payment_plan || sale.paid_bill_corrections?.length || sale.billing_transaction_id ||
+      sale.source_invoice_id || sale.source_quote_id || sale.table_id || sale.extension_stock_operation) return null;
+  try { eligible(sale); } catch { return null; }
+  const money = require('../helpers/receipt-currency')(sale);
+  const payments = summary.rows(sale);
+  const total = payments.reduce((n, row) => n + Money.toMinor(row.amount, money), 0);
+  if (!Number.isSafeInteger(total) || total <= 0 || !Number.isFinite(sale.sales_total) ||
+      total !== Money.toMinor(sale.sales_total, money)) return null;
+  const names = ['Cash', ...(session.manualMethods || [])];
+  if (names.length < 2 || payments.some(row => !names.some(name =>
+    name.toLowerCase() === row.method.toLowerCase()))) return null;
+  return { revision: fingerprint(snapshot(sale)), payments, methods: names, reasons: REASONS,
+    money, total: Money.fromMinor(total, money) };
+}
+
+async function save(req, session) {
   const c = await authorize(req, false),
     id = oid(req.params.id),
     input = req.body || {};
-  if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.requestId || '')) fail('Invalid correction request.');
-  const sale = await recover(req.db, c, id);
-  if (!sale) fail('Sale not found.', 404);
+  if (typeof input.requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(input.requestId || '')) fail('Invalid correction request.');
   const requestHash = fingerprint({
     payments: input.payments,
     reason: input.reason,
     revision: input.revision,
   });
+  if (session) {
+    if (String(session.branchId) !== String(c.branchId) || String(session.licenseId) !== String(c.license))
+      fail('This sale changed. Reopen and review it.', 409);
+    const current = await req.db.collection('sales').findOne({ ...scope(c), _id: id });
+    const pending = current?.payment_correction_pending;
+    if (session.registerUnavailable || !session.register?.id || !current || String(current.cashregister_id || '') !== String(session.register?.id || '') ||
+        (pending && (pending.kind || pending.id !== input.requestId || pending.fingerprint !== requestHash ||
+          pending.registers?.length !== 1 || String(pending.registers[0]) !== String(session.register.id))))
+      fail('This sale changed. Reopen and review it.', 409);
+  }
+  const sale = await recover(req.db, c, id);
+  if (!sale) fail('Sale not found.', 404);
   const previous = sale.payment_corrections?.find((a) => a.id === input.requestId);
   if (previous) {
     if (previous.fingerprint !== requestHash)
       fail('This request was already used. Reopen the correction.', 409);
-    return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
+    return { saved: true, print: [true, 'true'].includes(c.branch.printall), ...(session ? { duplicate: true } : {}) };
   }
   if (![true, 'true'].includes(c.branch.allow_payment_correction))
     fail('Enable payment corrections in Sale settings first.', 403);
   eligible(sale);
   if (fingerprint(snapshot(sale)) !== input.revision)
     fail('This sale changed. Reopen and review it.', 409);
-  const money = Money.snapshot(sale),
+  const live = session && await require('./modern-tenders').available(req.db, c.branch);
+  const review = live?.cash && modernOffer(sale, {
+    ...session, branchSettings: c.branch, manualMethods: live.manual,
+  }, req.user);
+  if (session && !review) fail('This sale changed. Reopen and review it.', 409);
+  const money = review?.money || Money.snapshot(sale),
     before = summary.rows(sale);
-  const after = normalize(input.payments, await methods(req.db, c), money);
+  const after = normalize(input.payments, review?.methods || await methods(req.db, c), money);
   const sum = (rows) => rows.reduce((n, r) => n + Money.toMinor(r.amount, money), 0);
   if (sum(before) !== sum(after)) fail('Amounts must equal the payment already collected.');
   if (JSON.stringify(comparable(before)) === JSON.stringify(comparable(after)))
@@ -300,6 +359,14 @@ async function save(req) {
   );
   if (entries.length > 1)
     fail('This sale has multiple register collections. Correct it through reconciliation.', 409);
+  if (sale.cashregister_id && (registers.length !== 1 || entries.length !== 1 ||
+      String(registers[0]._id) !== String(sale.cashregister_id)))
+    fail('Check the original register entry before correcting this sale.', 409);
+  if (session && entries.length && (!session.register ||
+      Money.toMinor(entries[0].register_amount, money) !== sum(before) ||
+      JSON.stringify(comparable(summary.rows({ ...entries[0], payment_mode: entries[0].register_paymentmode,
+        paid_amount: entries[0].register_amount }))) !== JSON.stringify(comparable(before))))
+    fail('The register entry differs from the bill. Check this sale.', 409);
   const pending = {
     id: input.requestId,
     before,
@@ -324,4 +391,4 @@ async function save(req) {
   await recover(req.db, c, id);
   return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
 }
-module.exports = { read, save, recover, REASONS, normalize };
+module.exports = { read, save, modernOffer, recover, REASONS, normalize };

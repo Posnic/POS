@@ -1209,6 +1209,19 @@ function canCorrect(user) {
     user.access?.sale?.write !== false && user.access?.sale?.read !== false;
 }
 
+async function correctPayment(req, res, next) {
+  try {
+    const scope = await context(req);
+    if (!scope?.userId || !canCorrect(req.user)) return res.sendStatus(403);
+    res.set('Cache-Control', 'no-store');
+    const result = await require('../services/payment-correction').save(req, scope);
+    return res.json(result);
+  } catch (error) {
+    if ([403, 404, 409, 422].includes(error.status)) return res.status(error.status).json({ code: 'check' });
+    return next(error);
+  }
+}
+
 async function retail(req, res, next, save) {
   try {
     const scope = await context(req);
@@ -1422,6 +1435,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
       ...(!projected.receipt_returns && require('../services/balance-sale').canReview(snapshot, scope)
         ? { canReviewBalance: true } : {}),
       ...(!projected.receipt_returns && canCorrect(req.user) ? {
+        paymentReview: require('../services/payment-correction').modernOffer(snapshot, scope, req.user),
         correction: await require('../services/retail-correction').offer(db, snapshot, scope).catch(() => null),
       } : {}),
       ...(byNumber ? { receiptId: String(snapshot._id) } : {}) });
@@ -1439,7 +1453,7 @@ module.exports = {
   finishReturnPoints,
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),
-  receipt, receiptDesign,
+  receipt, receiptDesign, correctPayment,
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),

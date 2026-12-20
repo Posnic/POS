@@ -17,6 +17,8 @@ module.exports=async function correct({page,db,touch,lost,key,capture,errors,sta
         if(touch)await page.tap(s);
         else{await page.focus(s);await key('Enter');}
     };
+    if(process.env.CHECK_SPLIT_CORRECTION)
+        return require('./split-correction.cjs')({page,db,sale,touch,key,capture,press,state});
     if(process.env.CHECK_RECEIPT_AUDIT)
         return require('./receipt-audit.cjs')({page,db,sale,touch,key,capture,press,state});
     const dialog='#bill-correction',field=dialog+' input';

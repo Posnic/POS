@@ -1,3 +1,4 @@
+import { mountPaymentCorrection } from './payment-correction.mjs';
 import { mountReceiptAudit } from './receipt-audit.mjs';
 import { mountCorrection } from './retail-correction.mjs';
 import { mountReceiptPicker } from './receipt-picker.mjs';
@@ -37,7 +38,7 @@ function receiptFrame(html,format,title){
     return frame;
 }
 
-export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
+export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -122,6 +123,17 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
                 result.saved?t('lang_retail_updated','Bill updated'):t('lang_retail_check','Check this bill');
             get('button').focus();
         }});
+    const paymentCorrection=correctPayment && mountPaymentCorrection(root,dialog,{on,t,locale,onBusy,save:correctPayment,
+        async changed(sale,result){
+            corrected(sale,result);
+            refreshId=(first||sale)._id;
+            if(result.saved && result.print)offerReceipt({...sale,print:true,duplicate:result.duplicate});
+            await load();
+            if(!dialog.open||!data)return;
+            message.textContent=result.saved?t('lang_pc_payment_correction_saved_','Payment correction saved.'):
+                t('lang_retail_check','Check this bill');
+            get('button').focus();
+        }});
     const audit=mountReceiptAudit(preview,{locale,t});
     let returnButton,returns,paymentButton,balance;
     function connectActions(refund,collection){
@@ -130,6 +142,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
         const actions=document.createElement('div');
         actions.className='receipt-actions';
         preview.before(actions);
+        if(paymentCorrection)actions.append(paymentCorrection.trigger);
         if(correction)actions.append(get('#correct-bill'));
         function add(id,label,workflow,trigger){
             const button=document.createElement('button');
@@ -169,6 +182,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             links.append(back);
         }
         audit();
+        paymentCorrection?.offer(null,null);
         correction?.offer(null,null);
         share?.clear();
         output.clear();
@@ -234,6 +248,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             related(result.exchanges);
             show(changed===true);
             if(data)audit(result.audit);
+            if(data)paymentCorrection?.offer({_id:selected._id,sale_number:selected.sale_number},result.paymentReview);
             if(data)correction?.offer({_id:selected._id,sale_number:selected.sale_number},result.correction);
             if(data && paymentButton)paymentButton.hidden=!result.canReviewBalance || balance.button.disabled ||
                 balance.dialog.open || !!returns?.dialog.open;
@@ -370,7 +385,10 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
         });
         if(!outcome?.success)throw Error();
     }
-    return {dialog,find,connectActions,get searching(){return !!lookup?.open;},get pending(){return pending>0 || !!editor?.pending || !!correction?.pending;},offer({_id,sale_number,print,duplicate},...targets){
+    return {dialog,find,connectActions,get searching(){return !!lookup?.open;},
+        get pending(){return pending>0 || !!editor?.pending || !!correction?.pending || !!paymentCorrection?.pending;},
+        offer:offerReceipt};
+    function offerReceipt({_id,sale_number,print,duplicate},...targets){
         const auto=print===true || print==='true';
         let job;
         if(auto && duplicate)warn(sale_number);
@@ -395,5 +413,5 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             };
             target.append(button);
         }
-    }};
+    }
 }

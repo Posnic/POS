@@ -173,12 +173,13 @@ exports.start = async function ({
                 return result;
             };
         }
+        if(process.env.CHECK_SPLIT_CORRECTION==='lost')loseReply='payment-method';
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
-            host.post(loseReply==='retain'?'/sales/modern/exchange-return-only':loseReply==='exchange'?'/sales/modern/exchange-confirm':loseReply==='retail'?'/sales/modern/retail-confirm':loseReply==='invoice'?'/sales/modern/invoice-draft':loseReply==='draft'?'/sales/modern/quotation-invoice':loseReply==='quotation'?'/sales/modern/quotation':loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
+            host.post(loseReply==='payment-method'?'/sales/modern/payment-correction/:id':loseReply==='retain'?'/sales/modern/exchange-return-only':loseReply==='exchange'?'/sales/modern/exchange-confirm':loseReply==='retail'?'/sales/modern/retail-confirm':loseReply==='invoice'?'/sales/modern/invoice-draft':loseReply==='draft'?'/sales/modern/quotation-invoice':loseReply==='quotation'?'/sales/modern/quotation':loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
                 const send = res.json.bind(res);
                 res.json = result => {
-                    if (loseReply && (loseReply==='retail'?result.saved:['quotation','invoice'].includes(loseReply) ? result.number : result.type === 'success')) {
+                    if (loseReply && (['retail','payment-method'].includes(loseReply)?result.saved:['quotation','invoice'].includes(loseReply) ? result.number : result.type === 'success')) {
                         if(skipFirstBalance){
                             skipFirstBalance=false;
                             return send(result);

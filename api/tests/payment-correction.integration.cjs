@@ -78,6 +78,28 @@ test('recovers interrupted register projection without duplicate history or coll
   assert.equal((await real('sales').findOne({_id:saleId})).payment_corrections.length,1);
   assert.deepEqual((await real('cashregister').findOne({_id:registerId})).register_sales[0].multi_payment,{UPI:300,Cash:200});
 });
+test('retry after drawer acknowledgement loss does not advance its revision twice', async () => {
+  const r = await request();
+  const drawer = db.collection('cashregister');
+  r.db = { collection(name) {
+    if (name !== 'cashregister') return db.collection(name);
+    return new Proxy(drawer, { get(target, key) {
+      if (key === 'updateOne') return async (filter, update, options) => {
+        const result = await target.updateOne(filter, update, options);
+        if (update.$inc?.payment_correction_revision) throw Error('lost acknowledgement');
+        return result;
+      };
+      const value = target[key];
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  } };
+  await assert.rejects(service.save(r), /lost acknowledgement/);
+  r.db = db;
+  await service.save(r);
+  const current = await drawer.findOne({});
+  assert.equal(current.payment_correction_revision, 1);
+  assert.deepEqual(current.payment_correction_locks, []);
+});
 test('custom configured method works without a drawer; duplicate register collections reject', async () => {
   let r=await request([{method:'Bank transfer',amount:500}]);
   await db.collection('cashregister').deleteMany({}); await service.save(r);
@@ -132,4 +154,50 @@ test('auto print follows the branch setting on save and uncertain retry',async()
  r=await request([{method:'Card',amount:500}]);assert.equal((await service.save(r)).print,true);
  assert.equal((await service.save(r)).print,true);
  const sale=await db.collection('sales').findOne({_id:saleId});assert.deepEqual(summary.rows(sale),[{method:'Card',amount:500}]);assert.equal(sale.payment_corrections.length,2);
+});
+
+test('a linked register cannot silently disappear or point to a different drawer', async () => {
+  await db.collection('sales').updateOne({_id:saleId},{$set:{cashregister_id:String(registerId)}});
+  const r = await request();
+  await db.collection('cashregister').deleteOne({_id:registerId});
+  await assert.rejects(service.save(r), /register entry/i);
+  await db.collection('cashregister').insertOne({branch_id:branchId,license,register_status:'Opened',
+    register_sales:[{sales_id:saleId,register_amount:500,multi_payment:{Cash:500}}]});
+  await assert.rejects(service.save(r), /register entry/i);
+  assert.equal((await db.collection('sales').findOne({_id:saleId})).payment_corrections,undefined);
+});
+
+test('Modern checks live methods, original drawer, permissions and pending request before replay', async () => {
+  await db.collection('branches').updateOne({}, { $set: { enable_multi_payment: true } });
+  const sales = db.collection('sales'), drawer = db.collection('cashregister');
+  await sales.updateOne({}, { $set: { sale_process: 'Add', sales_total: 500,
+    cashregister_id: String(registerId), currencyCode: 'INR', currencyDigits: 2 } });
+  const session = { branchId, licenseId: license, register: { id: registerId },
+    branchSettings: await db.collection('branches').findOne({}), manualMethods: ['Card'] };
+  const r = await request([{ method: 'Card', amount: 500 }]);
+  const original = await sales.findOne({});
+  assert.equal(service.modernOffer(original, session, r.user).revision, r.body.revision);
+  for (const extra of [{ wallet_amount: 5 }, { source_invoice_id: 'i' }, { payment_reference: 'p' },
+    { items_return: [{}] }, { partial_check: true }, { table_id: 't' }, { cashregister_id: '' }]) {
+    assert.equal(service.modernOffer({ ...original, ...extra }, session, r.user), null);
+  }
+  await assert.rejects(service.save({ ...r, user: { access: {} } }, session), /permission/);
+  await assert.rejects(service.save(r, { ...session, register: null }), /changed/);
+  await assert.rejects(service.save(r, { ...session, branchId: new ObjectId() }), /changed/);
+  await assert.rejects(service.save({ ...r, body: { ...r.body, requestId: [r.body.requestId] } }, session), /Invalid/);
+  await sales.updateOne({}, { $set: { payment_correction_pending: {
+    id: r.body.requestId, fingerprint: 'different', registers: [registerId] } } });
+  await assert.rejects(service.save(r, session), /changed/);
+  assert.equal((await sales.findOne({})).payment_correction_pending.fingerprint, 'different');
+  await sales.updateOne({}, { $unset: { payment_correction_pending: '' } });
+  await db.collection('payment_method').updateOne({ payment_value: 'Card' }, { $set: { enabled: false } });
+  await assert.rejects(service.save(r, session), /enabled|changed/);
+  await db.collection('payment_method').updateOne({ payment_value: 'Card' }, { $set: { enabled: true } });
+  await drawer.updateOne({}, { $set: { 'register_sales.0.register_amount': 499 } });
+  await assert.rejects(service.save(r, session), /differs/);
+  assert.deepEqual(await sales.findOne({}), original);
+  await drawer.updateOne({}, { $set: { 'register_sales.0.register_amount': 500 } });
+  await service.save(r, session);
+  assert.equal((await service.save(r, session)).duplicate, true);
+  assert.equal((await sales.findOne({})).payment_corrections.length, 1);
 });

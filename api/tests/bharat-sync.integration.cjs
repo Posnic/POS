@@ -41,11 +41,11 @@ test(
       app.use(express.json());
       app.use((req, res, next) => {
         const id = req.get('authorization')?.replace('Bearer ', '');
-        if (!['a', 'b', 'foreign'].includes(id)) return res.sendStatus(401);
+        if (!['a', 'b', 'foreign', 'split-a', 'split-b', 'split-foreign'].includes(id)) return res.sendStatus(401);
         req.device = {
           deviceId: id,
-          tenantDb: 'cloud',
-          branches: [String(id === 'foreign' ? otherBranch : branch)],
+          tenantDb: id.startsWith('split-') ? 'split_cloud' : 'cloud',
+          branches: [String(id.endsWith('foreign') ? otherBranch : branch)],
         };
         next();
       });
@@ -57,6 +57,66 @@ test(
         deviceToken: id,
         gatewayUrl: 'http://127.0.0.1:' + server.address().port,
       });
+      // Independent checkpoints keep this real correction separate from the historical fixtures.
+      {
+        const issuer = client.db('split_a'), peer = client.db('split_b');
+        const target = client.db('split_cloud'), outside = client.db('split_other');
+        const stateA = new SyncState(issuer), stateB = new SyncState(peer), denied = new SyncState(outside);
+        const sid = new ObjectId(), rid = new ObjectId();
+        const base = { branch_id: branch, license, updated_date: new Date(Date.now() - 10000) };
+        const shop = { _id: branch, license, allow_payment_correction: true,
+          enable_multi_payment: true, payment_methods_initialized: true };
+        await target.collection('branches').insertMany([shop, { _id: otherBranch, license }]);
+        await issuer.collection('branches').insertOne(shop);
+        await issuer.collection('payment_method').insertMany(['Cash', 'Card'].map(payment_value =>
+          ({ ...base, payment_value, enabled: true })));
+        await issuer.collection('sales').insertOne({ ...base, _id: sid, sales_id: 'S1', sale_process: 'Add',
+          currencyCode: 'INR', currencyDigits: 2, sales_total: 40, paid_amount: 40, payment_status: 'Paid',
+          payment_mode: 'Cash', multi_payment: { Cash: 40 }, cashregister_id: String(rid) });
+        await issuer.collection('cashregister').insertOne({ ...base, _id: rid, register_status: 'Opened',
+          register_sales: [{ sales_id: sid, register_amount: 40, register_paymentmode: 'Cash',
+            multi_payment: { Cash: 40 } }] });
+        const lanes = ['sales', 'cashregister'];
+        async function exchange() {
+          for (const name of lanes) {
+            assert.equal(await pushCollection(issuer, stateA, cfg('split-a'), name), 1);
+            await pullCollection(peer, stateB, cfg('split-b'), name);
+          }
+        }
+        await exchange();
+        const service = require('../src/services/payment-correction');
+        const r = { db: apiClient.db('split_a'), params: { id: String(sid) },
+          user: { _id: new ApiId(), username: 'Test', access: { sales: { read: true, write: true } } },
+          tenantContext: { branchId: new ApiId(String(branch)), licenseId: new ApiId(String(license)) } };
+        const session = { branchId: String(branch), licenseId: String(license), register: { id: String(rid) } };
+        r.body = { revision: (await service.read(r)).revision, requestId: String(new ApiId()),
+          payments: [{ method: 'Cash', amount: 15.25 }, { method: 'Card', amount: 24.75 }],
+          reason: 'Mixed payment missed' };
+        await service.save(r, session);
+        assert.equal((await service.save(r, session)).duplicate, true);
+        assert.equal((await peer.collection('sales').findOne({ _id: sid })).payment_mode, 'Cash');
+        await exchange();
+        async function checkSplit(db) {
+          const bill = await db.collection('sales').findOne({ _id: sid });
+          const drawer = await db.collection('cashregister').findOne({ _id: rid });
+          assert.deepEqual(bill.multi_payment, { Cash: 15.25, Card: 24.75 });
+          assert.equal(bill.payment_corrections.length, 1);
+          assert.equal(bill.payment_correction_pending, undefined);
+          assert.equal(drawer.register_sales.length, 1);
+          assert.deepEqual(drawer.register_sales[0].multi_payment, bill.multi_payment);
+          assert.equal(drawer.register_sales[0].payment_correction_id, r.body.requestId);
+          assert.equal(drawer.payment_correction_locks?.length || 0, 0);
+        }
+        for (const db of [issuer, target, peer]) await checkSplit(db);
+        for (const name of lanes) {
+          await stateB.setPullSince(name, null);
+          await pullCollection(peer, stateB, cfg('split-b'), name);
+          await pullCollection(outside, denied, cfg('split-foreign'), name);
+          assert.equal(await outside.collection(name).countDocuments(), 0);
+        }
+        await checkSplit(peer);
+        console.log('PASS offline split correction converged on receipt and drawer after retry, replay and branch isolation');
+      }
       const sa = new SyncState(a),
         sb = new SyncState(b),
         sf = new SyncState(foreign);

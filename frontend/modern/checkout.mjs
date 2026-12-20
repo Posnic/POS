@@ -196,6 +196,11 @@ export function checkout(client, session) {
                     return result.data.queued;
                 }
             },
+            async correctPayment(id,input){
+                const result=await request('post','sales/modern/payment-correction/'+encodeURIComponent(id),attachShift(input));
+                verifyScope();
+                return result;
+            },
             async correctBill(save,input){
                 const result=await request('post','sales/modern/retail-'+(save?'confirm':'review'),attachShift(input));
                 verifyScope();

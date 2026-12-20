@@ -1193,7 +1193,20 @@
     .modern-sale #receipt-audit dl { grid-template-columns:minmax(0,1fr); }
     .modern-sale #receipt-audit dd { text-align:start; margin-bottom:6px; }
 }
-.modern-sale #correct-bill { grid-column:1/-1; }
+.modern-sale #payment-review { width:min(540px,95vw); max-height:94dvh; padding:clamp(14px,3vw,24px); overflow:auto; }
+.modern-sale #payment-review :is(form,.pc-edit,.pc-rows,.pc-original,.pc-decision) { display:grid; gap:10px; min-width:0; }
+.modern-sale #payment-review :is(.pc-original,.pc-decision) { padding:12px; border:var(--edge); border-radius:12px; }
+.modern-sale #payment-review :is(.pc-original,.pc-decision)>div,.modern-sale #payment-review .pc-rows label {
+    display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-variant-numeric:tabular-nums;
+}
+.modern-sale #payment-review .pc-rows input { width:9em; max-width:100%; text-align:end; }
+.modern-sale #payment-review :is(label,select,bdi,button) { max-width:100%; overflow-wrap:anywhere; }
+.modern-sale #payment-review :is(select,label>span+input) { width:100%; margin-top:5px; }
+.modern-sale #payment-review [role=status] { text-align:end; font-weight:600; }
+.modern-sale #payment-review [role=alert]:empty { display:none; }
+.modern-sale #payment-review p { margin:0; }
+.modern-sale #payment-review [hidden] { display:none!important; }
+.modern-sale #correct-payment,.modern-sale #correct-bill { grid-column:1/-1; }
 .modern-sale #saved-receipt :is(#receipt-heading,.receipt-exchanges) bdi {
     display:inline-block; max-width:100%; overflow-wrap:anywhere;
 }

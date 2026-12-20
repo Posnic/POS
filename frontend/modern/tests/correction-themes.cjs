@@ -15,7 +15,15 @@ module.exports=async function correctionThemes(page,capture,dialog,selectors,pre
             const ratio=await contrast(page,dialog+' '+selector);
             assert.ok(ratio>=4.5,preset+' '+selector+' '+ratio);
         }
-        assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth+1 &&
+        if(dialog==='#payment-review'){
+            const dimensions=await page.$eval(dialog,d=>{
+                const controls=[...d.querySelectorAll('input,select,button')].filter(el=>!el.closest('[hidden]'));
+                return {overflow:d.scrollWidth-d.clientWidth,heights:controls.map(el=>el.offsetHeight)};
+            });
+            assert.ok(dimensions.overflow<=1,preset+' horizontal overflow '+dimensions.overflow);
+            assert.equal(dimensions.heights.length,prefix==='edit-'?5:2);
+            assert.ok(dimensions.heights.every(height=>height>=44),preset+' '+dimensions.heights);
+        }else assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth+1 &&
             [...d.querySelectorAll('button:not([hidden]),input,select')].every(el=>el.offsetHeight>=44)));
         if(dialog==='#receipt-audit'){
             assert.ok(await page.$eval(dialog+' summary',el=>el.offsetHeight>=44));

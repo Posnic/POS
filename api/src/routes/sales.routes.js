@@ -514,6 +514,7 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   router.post('/modern/return-points', review.finishReturnPoints);
   router.post('/modern/balance-review', review.reviewBalance);
   router.post('/modern/balance-settle', review.settleBalance);
+  router.post('/modern/payment-correction/:id', review.correctPayment);
   router.post('/modern/retail-review', review.reviewRetail);
   router.post('/modern/retail-confirm', review.confirmRetail);
   router.post('/modern/hold-review', review.reviewHold);
