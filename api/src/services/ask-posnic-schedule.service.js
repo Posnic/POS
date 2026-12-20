@@ -554,7 +554,7 @@ async function save(context, input, resume) {
     throw new Error('Choose zero to three preparation retries.');
   if (!FREQUENCIES.has(input.frequency) && !(input.report==='stockout_alert' && input.frequency==='watch'))
     throw new Error('Choose daily, weekly or monthly delivery.');
-  if (!REPORTS.has(input.report) || (context.source==='messaging' && monitors.has(input.report))) throw new Error('Choose a supported report.');
+  if (!supportsReport(input.report, context.source)) throw new Error('Choose a supported report.');
   if(input.report==='stale_registers' && (!Number.isInteger(input.stale_hours)||input.stale_hours<1||input.stale_hours>168))
     throw new Error('Choose a till opening duration of 1 to 168 hours.');
   if (input.report==='sales_drop' && (!Number.isInteger(input.decline_percent) || input.decline_percent<1 || input.decline_percent>100))
@@ -1002,7 +1002,12 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
   }
 }
 
+function supportsReport(report, source) {
+  return REPORTS.has(report) && !(source === 'messaging' && monitors.has(report));
+}
+
 module.exports = {
+  supportsReport,
   committedStockPage,
   monitors,
   managementRequest,

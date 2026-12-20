@@ -715,7 +715,15 @@ function answerHelp(intent) {
   return answers[intent];
 }
 
+// Explicit dispatch prevents an unhandled capability from inheriting sales
+// metrics, links or permissions when it reaches the overview formatter.
+const overviewIntents = new Set([
+  'sales', 'profit', 'gross_margin', 'net_margin', 'tax', 'low_stock', 'payment_mix', 'top_items',
+]);
+const supportsOverview = intent => overviewIntents.has(intent);
+
 function answerOverview(intent, overview, period, currency) {
+  if (!supportsOverview(intent)) throw new Error('Unsupported overview report.');
   period = String(period).replace(/_/g, ' ');
   const monetary = require('../utils/currency').policy(currency);
   const formatAmount = value => money(value, monetary.currencyDigits);
@@ -845,8 +853,11 @@ function answerOverview(intent, overview, period, currency) {
     };
   }
 
-  const amount = totals.sales_amount ?? totals.sales_amounts ?? 0;
-  const count = totals.sales_count ?? totals.sales_days ?? 0;
+  // Chart series and day labels are not scalar totals or receipt counts.
+  const amount = totals.sales_amount;
+  const count = totals.sales_count;
+  if (intent !== 'sales' || !Number.isFinite(amount) || !Number.isSafeInteger(count) || count < 0)
+    throw new Error('The sales summary is incomplete.');
   const amountLabel = withCurrency(amount);
   const metrics = [
     { label: 'Sales', value: amountLabel },
@@ -1048,6 +1059,7 @@ module.exports = {
   intentFrom,
   answerHelp,
   answerOverview,
+  supportsOverview,
   answerComparison,
   compareReceiptSales,
   investigatesSalesChange,

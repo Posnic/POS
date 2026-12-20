@@ -804,6 +804,30 @@ describe('DashboardModel — getPendingActivitiesModel()', () => {
 describe('DashboardModel — getOverviewModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 
+  test.each([
+    'getDashboardTotalAmountsModel', 'getDashboardPaymentModeDataModel',
+    'getDashboardBestSellingProductsModel', 'getProfitSummaryModel',
+  ])('a failed %s cannot appear as a zero on the dashboard', async failed => {
+    const data = {
+      getDashboardTotalAmountsModel: { total_data: { Total_Sales_Amount: 0 }, list_data: { sales_y_axis: [] } },
+      getDashboardPaymentModeDataModel: { pay_mode_series: [], percentage_series: [], paymode_data: [] },
+      getDashboardBestSellingProductsModel: { best_selling_products: [] },
+      getProfitSummaryModel: { net_profit: 0, purchases: 0, expenses: 0 },
+    };
+    for (const [name, result] of Object.entries(data))
+      jest.spyOn(dm, name).mockResolvedValue(name === failed
+        ? { status: false, message: 'internal database detail', data: null }
+        : { status: true, data: result });
+    const tax = jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(0);
+    const report = await dm.getOverviewModel(range, { financials: true });
+    expect(report).toMatchObject({ status: false, data: null });
+    expect(report.message).not.toContain('internal database detail');
+    expect(tax).not.toHaveBeenCalled();
+    dm[failed].mockResolvedValue({ status: true, data: data[failed] });
+    const empty = await dm.getOverviewModel(range, { financials: true });
+    expect(empty.data.totals).toMatchObject({ sales_amount: 0, sales_count: 0 });
+  });
+
   test('assembles totals, payment mix, top items and low-stock in one call; profit for a financial user', async () => {
     jest.spyOn(dm, 'getDashboardTotalAmountsModel').mockResolvedValue({
       status: true,

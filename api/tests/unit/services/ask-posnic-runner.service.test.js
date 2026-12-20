@@ -219,6 +219,7 @@ test('scheduled delivery uses the BSON license type used by messaging settings',
 });
 test('messaging reports still require an active owner with outlet access', async () => {
   const schedule = {
+    report: 'sales',
     source: 'messaging',
     channel: 'email',
     license: 'shop',

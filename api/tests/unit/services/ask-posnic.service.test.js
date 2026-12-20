@@ -185,3 +185,16 @@ test('profit investigation reports measured component changes and checks cost co
   current.profit.cost_reliable=false;
   expect(service.answerComparison(current,previous,'profit').presentations).toBeUndefined();
 });
+
+test.each(['zero_stock','stock_received','sale_return','unregistered_report',undefined])(
+  'overview cannot substitute sales figures for %s',intent=>{
+    expect(()=>service.answerOverview(intent,{totals:{sales_amount:100,sales_count:2}},'today')).toThrow(/report/i);
+  }
+);
+
+test.each([{}, {sales_days:['Monday'],sales_amounts:[5]}, {sales_count:-1,sales_amount:10},
+  {sales_count:1,sales_amount:NaN},{sales_count:2,sales_amount:Infinity}])(
+  'sales summaries reject incomplete totals %j',totals=>{
+    expect(()=>service.answerOverview('sales',{totals},'today')).toThrow(/sales/i);
+  }
+);

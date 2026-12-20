@@ -707,9 +707,16 @@ class DashboardModel extends BaseModel {
       financials ? this.getProfitSummaryModel(data, options.currencyDigits) : Promise.resolve(null),
     ]);
 
-    const totals = (totalsR && totalsR.data) || {};
-    const payment = (paymentR && paymentR.data) || {};
-    const top = (topR && topR.data && topR.data.best_selling_products) || [];
+    // These readers return a failure object on query errors. Promise.all
+    // resolving does not mean every requested section was read successfully.
+    const sections = [totalsR, paymentR, topR];
+    if (financials) sections.push(profitR);
+    if (sections.some(section => !section?.status || !section.data)) {
+      return { status: false, data: null, message: 'The dashboard could not load all requested reports.' };
+    }
+    const totals = totalsR.data;
+    const payment = paymentR.data;
+    const top = topR.data.best_selling_products || [];
     const list = totals.list_data || {};
     const totalData = totals.total_data || {};
     const round = (v) => Math.round((Number(v) || 0) * 100) / 100;

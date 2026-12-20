@@ -29,6 +29,7 @@ async function customerReview(req,branch,at,report) {
 }
 
 async function authorize(db, schedule, preparedReport) {
+  if (!schedules.supportsReport(schedule.report, schedule.source)) throw new Error('Unsupported scheduled report.');
   if (
     schedule.source !== 'messaging' &&
     !(await require('./ask-posnic-feature').enabled({
@@ -330,13 +331,7 @@ async function buildReport(schedule, at, db) {
         const summary = await profitSummary(model, range, period, currency, branch.pl_include_cashbook !== false);
         return { ...summary, branch, range };
       }
-      const overview = await model.getOverviewModel(range, {
-        financials: false,
-        inventory: false,
-        currencyDigits: currency.currencyDigits,
-      });
-      if (!overview.status) throw new Error('The report could not be loaded.');
-      return { ...assistant.answerOverview(schedule.report, overview.data, period, currency), branch, range };
+      throw new Error('Unsupported scheduled report.');
     }
   );
 }

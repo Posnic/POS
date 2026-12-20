@@ -2785,10 +2785,10 @@ class AskPosnicController {
         const metric = followup.comparison_metric || assistant.marginMetric(question) ||
           (expenseMetric==='gross_profit' || expenseMetric==='profit' ? expenseMetric : null) ||
           (/\bgross profit\b/i.test(question)?'gross_profit':explainProfit || /profit/i.test(question) ? 'profit' : 'sales');
-        if (metric !== 'sales' && !dashboardController.canSeeFinancials(req.user))
+        if (!dashboardController.canSeeFinancials(req.user))
           return res
             .status(403)
-            .json({ type: 'error', message: 'Your role cannot view profit.', data: null });
+            .json({ type: 'error', message: metric === 'sales' ? 'Your role cannot view sales totals.' : 'Your role cannot view profit.', data: null });
         const currentStart = new Date(filtered.start_date);
         const currentEnd = new Date(filtered.end_date);
         const moment = require('moment-timezone');
@@ -2854,6 +2854,15 @@ class AskPosnicController {
         const label=measureRange ? stockWindow.label(filtered,model.timeZone,measureRange.partial) : period;
         answer=await earnings.read(req,model,intent,label,dates);
         if(measureRange)period='custom';
+      } else if (!assistant.supportsOverview(intent)) {
+        const data = {
+          intent:'clarification', conversation_id:conversationId,
+          answer:'I couldn’t verify which report to use. Which figures and time period do you need?',
+          suggestions:[],
+        };
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent:data.intent,reason:'unsupported_overview'});
+        return res.json({type:'success',data});
       } else {
         const result=await model.getOverviewModel(dates,{financials:dashboardController.canSeeFinancials(req.user)});
         if (!result?.status) throw new Error(result?.message || 'Could not load shop data');

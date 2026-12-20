@@ -57108,3 +57108,52 @@ test('current quantity comparisons distinguish exact zero, negative and the incl
     assert.equal(lang.snapshot(question+' दिल्ली'),undefined);
   }
 });
+
+test('unhandled report types never query dashboard totals or persist a substituted sales answer',async t=>{
+  const service=require('../../src/services/ask-posnic.service');
+  const Dashboard=require('../../src/models/dashboard.model');
+  const overview=t.mock.method(Dashboard.prototype,'getOverviewModel',async()=>({
+    status:true,data:{totals:{sales_amount:9123,sales_count:7}},
+  }));
+  t.mock.method(service,'intentFrom',()=> 'unregistered_report');
+  const response=await ask('Show this outlet report today');
+  assert.equal(response.intent,'clarification',response.answer);
+  assert.equal(overview.mock.callCount(),0);
+  assert.doesNotMatch(JSON.stringify(response),/9123|Live sales dashboard/);
+  const history=await call(assistant+'history/'+response.conversation_id);
+  assert.doesNotMatch(JSON.stringify(history),/9123|Live sales dashboard/);
+  assert.ok(history.messages.some(m=>m.role==='assistant' && m.payload.intent==='clarification'));
+});
+
+test('unsupported schedule types stop before building a financial report',async t=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const Dashboard=require('../../src/models/dashboard.model');
+  const overview=t.mock.method(Dashboard.prototype,'getOverviewModel',async()=>({status:true,data:{}}));
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.messaging.manage_reports':true,'access.messaging.send_email':true}});
+  const schedule={source:'messaging',channel:'email',license:String(license),branch_id:String(branch),
+    user_id:String(owner),frequency:'daily',timezone:'UTC'};
+  for(const report of ['unregistered_report','tax','top_items','payment_mix','business_review',null]){
+    await assert.rejects(runner.authorize(db,{...schedule,report}),/unsupported scheduled report/i);
+    await assert.rejects(runner.buildReport({...schedule,report},new Date(),db),/unsupported scheduled report/i);
+  }
+  assert.equal(overview.mock.callCount(),0);
+});
+
+test('sales comparisons require financial visibility for direct requests and saved history',async()=>{
+  const users=db.collection('users');
+  const allow=financials=>users.updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':financials,'access.dashboard.read':true,
+    'access.sales.session_filter':false,'access.report.read':true,
+  }});
+  await allow(true);
+  const question='Compare sales this week with last week';
+  const auth={bearer:staffToken};
+  const response=await post('ask',{question},auth);
+  assert.equal(response.intent,'comparison');
+  const history=async()=> (await call(assistant+'history/'+response.conversation_id,auth)).messages;
+  assert.ok((await history()).some(m=>m.payload?.intent==='comparison'));
+  await allow(false);
+  assert.ok(!(await history()).some(m=>m.payload?.intent==='comparison'));
+  await post('ask',{question},{...auth,status:403});
+  await post('ask',{question,conversation_id:response.conversation_id},{...auth,status:403});
+});
