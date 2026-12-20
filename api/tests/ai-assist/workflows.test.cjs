@@ -37875,6 +37875,70 @@ if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and cu
   }
 });
 
+test('hourly gross profit reconciles tax returns costs and scoped statement downloads',async t=>{
+  const day=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day');
+  const at=(hour,ms=0)=>day.clone().hour(hour).add(ms,'ms').toDate();
+  const sales=db.collection('sales');
+  const receipt=(date,fields={})=>({...scope,date,payment_status:'Paid',sale_process:'Add',currencyCode:'INR',
+    sales_total:120,total_companyprice:55,tax:20,...fields});
+  await sales.insertMany([receipt(at(9,-1)),receipt(at(9)),receipt(at(17,-1),{
+    sale_process:'PartialReturn',sales_total:90,items_total:35,items_return_total:55,total_companyprice:18,tax:5}),
+    receipt(at(17)),receipt(at(10),{payment_status:'Cancelled'}),receipt(at(11),{sale_process:'FullReturn'}),
+    receipt(at(12),{branch_id:otherBranch}),receipt(at(13),{license:new ObjectId()}),
+    receipt(at(24+10)),receipt(at(24+12))]);
+  await db.collection('expenses').insertOne({...scope,date:at(10),amount:15,type:'debit',currencyCode:'INR'});
+  const snapshot=async()=>({sales:await sales.find({}).sort({_id:1}).toArray(),
+    expenses:await db.collection('expenses').find({}).sort({_id:1}).toArray()});
+  const before=await snapshot(),proof=[];
+  const prompts=[
+    'Show gross profit yesterday between 9 am and 5 pm',
+    'Dites-moi, entre 9h et 17h, quel a été exactement le bénéfice brut des ventes d’hier, hors frais ?',
+    'Entre las 09:00 y 17:00, ¿cuál fue la ganancia bruta ayer?',
+    'Qual foi o lucro bruto ontem das 9h às 17h?',
+    'Gross profit yesterday between 9 and 5'
+  ];
+  for(const question of prompts){
+    const pending=await ask(question);
+    const clarify=question===prompts.at(-1);
+    if(clarify)assert.equal(pending.intent,'clarification',pending.answer);
+    const report=clarify?await post('ask',{conversation_id:pending.conversation_id,question:'09:00 to 17:00'}):pending;
+    assert.equal(report.intent,'gross_profit',question+' '+report.answer);
+    assert.equal(report.period,'custom',report.answer);
+    assert.equal(report.scope.from,at(9).toISOString());
+    assert.equal(report.scope.to,at(17,-1).toISOString());
+    assert.match(report.answer,/09:00.*17:00/);
+    assert.equal(report.metrics[0].value,'57.00');
+    const body={report_branch:String(branch),from:report.scope.from,to:report.scope.to,...report.earnings_export};
+    const file=await post('reports/earnings',body);
+    assert.deepEqual(file.rows,[['INR',2,'55.00','25.00','130.00','73.00','57.00']]);
+    await post('reports/earnings',body,{bearer:staffToken,status:403});
+    const again=await post('ask',{conversation_id:report.conversation_id,question:'What about yesterday?'});
+    assert.deepEqual(again.scope,report.scope);
+    assert.deepEqual(again.metrics,report.metrics);
+    const broader=await post('ask',{conversation_id:report.conversation_id,question:'last month'});
+    assert.equal(broader.intent,'clarification',broader.answer);
+    assert.ok(!broader.earnings_export);
+    proof.push({question,report,file,again,broader,...(clarify?{pending,reply:'09:00 to 17:00'}:{})});
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  // Move to a different day with a partially elapsed window, then restore the full prior window.
+  const cutoff=at(24+11);
+  t.mock.timers.enable({apis:['Date'],now:+cutoff});
+  const bearer=jwt.sign({id:String(owner)},secret,{expiresIn:'1h'});
+  const conversation_id=proof[0].report.conversation_id;
+  const today=await post('ask',{conversation_id,question:'What about today?'},{bearer});
+  assert.equal(today.intent,'gross_profit',today.answer);
+  assert.equal(today.scope.from,at(24+9).toISOString());
+  assert.equal(today.scope.to,cutoff.toISOString());
+  assert.equal(today.metrics[0].value,'45.00');
+  const prior=await post('ask',{conversation_id,question:'Yesterday'},{bearer});
+  assert.deepEqual(prior.scope,proof[0].report.scope);
+  assert.deepEqual(prior.metrics,proof[0].report.metrics);
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.PROFIT_INTERVAL)fs.writeFileSync(process.env.PROFIT_INTERVAL,JSON.stringify({before,after,proof,today,prior}));
+});
+
 test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
   const {receipts,expenses,bill}=await seedEarnings();
   const runs=[];
@@ -52862,7 +52926,10 @@ test('receipt averages respect outlet hours and distinguish combined takings fro
     assert.equal(r.scope.from,day.clone().hour(9).toISOString());
     assert.equal(r.scope.to,day.clone().hour(17).subtract(1,'ms').toISOString());
     assert.ok(r.answer.includes(amount),r.answer);
-    rows.push({question,pending,reply,r});
+    const again=await post('ask',{conversation_id:r.conversation_id,question:'Yesterday'});
+    assert.deepEqual(again.scope,r.scope);
+    assert.deepEqual(again.metrics,r.metrics);
+    rows.push({question,pending,reply,r,again});
   }
   for(const q of ['Show total sales yesterday from 9 am to 5 pm for Raj',
     'Between 09:00 and 17:00, average bill yesterday except cash',

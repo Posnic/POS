@@ -139,9 +139,17 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  const hours=previous?.sales_hours;
+  if(hours && (hours.intent===previous.intent || previous.intent==='clarification') &&
+      ['recorded_total','receipt_average','gross_profit'].includes(hours.intent) &&
+      (periodOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim()) || allTimeOnly.test(question.trim()))){
+    const day=/\b(today|yesterday)[?.!]*$/i.exec(question.trim())?.[1].toLowerCase();
+    if(!day)return {salesHours:hours,suggestions:['Today','Yesterday'],clarification:'That report covers specific hours. Choose a single day to keep those hours, or ask for a full-period report.'};
+    return {intent:hours.intent,period:day,receiptHours:{...hours,period:day}};
+  }
   const pending=previous?.pending_sales_hours;
   if(previous?.intent==='clarification' && pending &&
-      ['recorded_total','receipt_average'].includes(pending.intent) &&
+      ['recorded_total','receipt_average','gross_profit'].includes(pending.intent) &&
       ['today','yesterday'].includes(pending.period)){
     const bounds=require('./ai-assist-stock-window').rangeReply(question);
     if(bounds)return {intent:pending.intent,period:pending.period,receiptHours:{...pending,...bounds}};

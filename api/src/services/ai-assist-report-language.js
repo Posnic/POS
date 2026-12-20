@@ -174,7 +174,8 @@ function salesHours(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ')
     .replace(/[.!?]+$/,'').trim().replace(/^(?:hey|hi|oye|mira|dites-moi)[, ]+/,'')
     .replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'').replace(/^¿/,'');
-  const range=/^(.+?),? (today|yesterday|hoy|ayer|hier|aujourd'hui|ce matin|hoje|ontem),? (between|from|entre|das|de) (\d.+)$/.exec(clockLast(text));
+  const ordered=clockLast(text).replace(/(bénéfice brut(?: des ventes)?) (?:d'|de )(aujourd'hui|hier)(?:,? hors frais)? (?=entre |de )/,"$1 $2 ");
+  const range=/^(.+?),? (today|yesterday|hoy|ayer|hier|aujourd'hui|ce matin|hoje|ontem),? (between|from|entre|das|de) (\d.+)$/.exec(ordered);
   if(!range)return;
   const [,subject,date,operator,interval]=range;
   let intent;
@@ -188,6 +189,11 @@ function salesHours(question) {
           /^(?:(?:qual (?:foi|é)|mostre) )?(?:o )?(?:valor médio por (?:cupom|venda)|ticket médio)$/.test(subject) ||
           /^(?:(?:what (?:is|was)|show(?: me)?) )?(?:the |our )?average (?:bill|sale|receipt|ticket)(?: amount)?$/.test(subject))
     intent='receipt_average';
+  else if(/^(?:(?:what (?:was|is)|calculate|show(?: me)?) )?(?:our |the )?gross profit(?: on sales)?(?: for)?$/.test(subject) ||
+          /^(?:(?:quel (?:est|était|a été)(?: exactement)?|montre) )?(?:le )?bénéfice brut(?: des ventes)?$/.test(subject) ||
+          /^(?:(?:cuál (?:fue|es)|muestra) )?(?:el beneficio bruto|la ganancia bruta)(?: de ventas)?$/.test(subject) ||
+          /^(?:(?:qual (?:foi|é)|mostre) )?(?:o )?lucro bruto(?: das vendas)?$/.test(subject))
+    intent='gross_profit';
   else return;
   const period=/^(?:yesterday|ayer|hier|ontem)$/.test(date)?'yesterday':'today';
   const parts=interval.split(operator==='between'?/ and /:operator==='from'?/ (?:to|until|till) /:

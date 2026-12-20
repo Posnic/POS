@@ -1645,7 +1645,9 @@ class AskPosnicController {
         /^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question)
       ) {
         const response = followup.clarification
-          ? { answer: followup.clarification, suggestions: followup.suggestions, ...(followup.salesGrouping ? {sales_grouping:true} : {}) }
+          ? { answer: followup.clarification, suggestions: followup.suggestions,
+              ...(followup.salesHours && preferences.store_conversations!==false ? {sales_hours:followup.salesHours} : {}),
+              ...(followup.salesGrouping ? {sales_grouping:true} : {}) }
           : conversation.fallback(question);
         const data = {
           ...response,
@@ -2123,6 +2125,36 @@ class AskPosnicController {
         await platform.audit(req, 'question', { intent, plan: result.plan, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
       }
+      let measureRange,measureContext;
+      if(['recorded_total','receipt_average','gross_profit'].includes(intent) && dashboardController.canSeeFinancials(req.user)){
+        const labels={recorded_total:'Total sales',receipt_average:'Average bill',gross_profit:'Gross profit'};
+        const measureHours=language.salesHours(question);
+        const receiptHours=measureHours?.intent===intent ? measureHours :
+          followup.receiptHours?.intent===intent ? followup.receiptHours :
+          intent==='receipt_average' && (followup.receiptHours || language.receiptHours(question));
+        if(receiptHours){
+          const day=assistant.dateRange(receiptHours.period,model.timeZone);
+          const pending={intent,period:receiptHours.period,branch:String(model.branchId),zone:model.timeZone};
+          if(receiptHours.branch && (pending.branch!==receiptHours.branch || pending.zone!==receiptHours.zone)){
+            const data={intent:'clarification',mode:'clarification',conversation_id:conversationId,
+              answer:'The outlet or time zone changed. Ask for the report again with the day and hours.'};
+            await platform.saveMessage(req,conversationId,'assistant',data);
+            return res.json({type:'success',data});
+          }
+          const interval=Number.isInteger(receiptHours.start) && stockWindow.resolve(
+            receiptHours,day,model.timeZone,Date.now(),receiptHours.period==='today');
+          if(!interval){
+            const data={intent:'clarification',mode:'clarification',conversation_id:conversationId,
+              ...(preferences.store_conversations!==false ? {pending_sales_hours:pending} : {}),
+              answer:'Choose elapsed hours for '+(labels[intent].toLowerCase())+' in outlet time ('+model.timeZone+').',
+              suggestions:[labels[intent]+' '+receiptHours.period+' between 09:00 and 17:00']};
+            await platform.saveMessage(req,conversationId,'assistant',data);
+            return res.json({type:'success',data});
+          }
+          measureRange={...interval,period:'custom',label:stockWindow.label(interval,model.timeZone,interval.partial)};
+          measureContext={sales_hours:{...pending,start:receiptHours.start,end:receiptHours.end}};
+        }
+      }
       if (
         [
           'largest_bill',
@@ -2207,31 +2239,7 @@ class AskPosnicController {
           : followup.intent === 'recorded_total' ? previous?.sales_export?.tender
           : ['receipt_average', 'sales_averages', 'daily_sales_average', 'employee_sales', 'customer_revenue'].includes(followup.intent)
             ? previous?.scope?.tender : null;
-        const measureHours=['recorded_total','receipt_average'].includes(intent) && language.salesHours(question);
-        const receiptHours=measureHours?.intent===intent ? measureHours :
-          followup.receiptHours?.intent===intent ? followup.receiptHours :
-          intent==='receipt_average' && (followup.receiptHours || language.receiptHours(question));
-        if(receiptHours){
-          const day=assistant.dateRange(receiptHours.period,model.timeZone);
-          const pending={intent,period:receiptHours.period,branch:String(model.branchId),zone:model.timeZone};
-          if(receiptHours.branch && (pending.branch!==receiptHours.branch || pending.zone!==receiptHours.zone)){
-            const data={intent:'clarification',mode:'clarification',conversation_id:conversationId,
-              answer:'The outlet or time zone changed. Ask for the report again with the day and hours.'};
-            await platform.saveMessage(req,conversationId,'assistant',data);
-            return res.json({type:'success',data});
-          }
-          const interval=Number.isInteger(receiptHours.start) && stockWindow.resolve(
-            receiptHours,day,model.timeZone,Date.now(),receiptHours.period==='today');
-          if(!interval){
-            const data={intent:'clarification',mode:'clarification',conversation_id:conversationId,
-              ...(preferences.store_conversations!==false ? {pending_sales_hours:pending} : {}),
-              answer:'Choose elapsed hours for '+(intent==='recorded_total'?'total sales':'the average bill')+' in outlet time ('+model.timeZone+').',
-              suggestions:[(intent==='recorded_total'?'Total sales':'Average bill')+' '+receiptHours.period+' between 09:00 and 17:00']};
-            await platform.saveMessage(req,conversationId,'assistant',data);
-            return res.json({type:'success',data});
-          }
-          recentRange={...interval,period:'custom',label:stockWindow.label(interval,model.timeZone,interval.partial)};
-        }
+        if(measureRange)recentRange=measureRange;
         const report = await require('../services/ai-assist-largest-bill').read(
           req,
           model,
@@ -2251,6 +2259,7 @@ class AskPosnicController {
         }
         const data = {
           ...report,
+          ...measureContext,
           ...(report.customer_profile && report.presentation?.rows?.length ?
             {profile_check:customerPurchases.fingerprint(report)} : {}),
           ...(modelTool ? { interpreted_by: 'model' } : {}),
@@ -2342,7 +2351,7 @@ class AskPosnicController {
       const stockHistory=!stockHours && intent==='no_sale_items' && followup.period==='all_time';
       if(stockHistory && req.user.access?.sales?.session_filter===true)
         return res.status(403).json({type:'error',message:'All recorded stock history requires access beyond the current session.'});
-      let range = lifetime || stockHistory ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
+      let range = measureRange || (lifetime || stockHistory ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone));
       if (stockHours && ['no_sale_items','top_items'].includes(intent)) {
         range=stockWindow.resolve(stockHours,range,model.timeZone,Date.now(),intent==='top_items' && period==='today');
         if (!range) {
@@ -2766,7 +2775,9 @@ class AskPosnicController {
       const dates={starting_date:filtered.start_date,ending_date:filtered.end_date,filter:period};
       let answer;
       if (earnings.intents.includes(intent)) {
-        answer=await earnings.read(req,model,intent,period,dates);
+        const label=measureRange ? stockWindow.label(filtered,model.timeZone,measureRange.partial) : period;
+        answer=await earnings.read(req,model,intent,label,dates);
+        if(measureRange)period='custom';
       } else {
         const result=await model.getOverviewModel(dates,{financials:dashboardController.canSeeFinancials(req.user)});
         if (!result?.status) throw new Error(result?.message || 'Could not load shop data');
@@ -2776,6 +2787,7 @@ class AskPosnicController {
         intent,
         period,
         ...answer,
+        ...measureContext,
         ...(modelTool ? { interpreted_by: 'model' } : {}),
         mode: 'direct',
         conversation_id: conversationId,
