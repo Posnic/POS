@@ -10569,6 +10569,19 @@ test('whole basket language binds every item and rejects qualifiers before revie
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('spoken receipt detail questions preserve the last sale and reject added filters',async()=>{
+  const {rows}=await seedReceiptReview();
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['आखिरी रसीद दिखाओ, सभी विवरण के साथ','Bhai, latest bill mein kya bika aur har item ke kitne units bike']){
+    const data=await ask(q);
+    assert.equal(data.intent,'recent_sales',q+' '+data.answer);
+    assert.equal(data.receipt_context,String(rows[1]._id));
+    assert.equal(data.refund_request,undefined);
+    assert.equal(language.operation(q+' yesterday'),undefined);
+    assert.equal(language.operation(q+' except milk'),undefined);
+  }
+});
+
 test('whole basket language keeps multilingual refund requests in review',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
@@ -54687,6 +54700,8 @@ test('report measures distinguish units, money, costs and tender scope',async()=
     ['Which item achieved the highest number of unit sales today?','top_items'],
     ['¿Qué artículo ha vendido el mayor número de piezas hoy hasta ahora?', 'top_items'],
     ['¿Qué producto vendió más unidades hasta ahora hoy?', 'top_items'],
+    ['Dime, ¿cuál artículo movió más piezas hoy?', 'top_items'],
+    ['Aaj ek bhi unit nahi biki kaun se products abhi stock mein hain?', 'no_sale_items'],
     ['தற்போது மறு ஆர்டர் மட்டத்துக்குக் கீழே உள்ள பொருட்களைப் பட்டியலிடு','low_stock'],
     ['இப்போது மறுஆர்டர் நிலைக்கு கீழே உள்ள தயாரிப்புகள் எவை?', 'low_stock'],
     ["What was today’s sales revenue minus the cost of goods sold, before accounting for operating expenses?",'gross_profit'],
@@ -56057,6 +56072,9 @@ test('unsold hours distinguish opening time, ambiguous clocks and unsupported fi
 
 test('unsold hours in Spanish preserve the opening boundary or an explicit full-day choice',async()=>{
   await item('STOCK',{name:'In stock',available_quantity:3});
+  const available=await ask('¿Qué artículos disponibles no han vendido ni una unidad desde que abrimos hoy?');
+  assert.equal(available.pending_calendar,'unsold',available.answer);
+  assert.equal(available.pending_stock_start,'today');
   const opening='Oiga, ¿cuáles de los que tenemos en bodega no han salido ni uno desde que abrimos hoy?';
   const prompt=await ask(opening);
   assert.equal(prompt.pending_calendar,'unsold',prompt.answer);

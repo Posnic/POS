@@ -115,8 +115,8 @@ function morning(text) {
   const start=/ desde (?:que (?:abrimos|abrió la tienda) hoy|la apertura de hoy|hoy al abrir)(?: hasta ahora)?$/.exec(spanish);
   if(start){
     const subject=spanish.slice(0,start.index);
-    const stock=/^(?:cuáles de los que tenemos|qué (?:artículos|productos)(?: que tenemos)?) en (?:bodega|stock|existencias) /;
-    const movement=/^no (?:han salido|se han vendido|se vendieron)(?: ni (?:uno|una unidad))?$/;
+    const stock=/^(?:cuáles de los que tenemos|qué (?:artículos|productos)(?: que tenemos)?) (?:en (?:bodega|stock|existencias)|disponibles) /;
+    const movement=/^no (?:han vendido ni una unidad|(?:han salido|se han vendido|se vendieron)(?: ni (?:uno|una unidad))?)$/;
     if(stock.test(subject) && movement.test(subject.replace(stock,'')))
       return {key:'unsold',period:'today',locale:'es',morning:true,opening:true};
   }

@@ -540,6 +540,13 @@ register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
 
 // Strip only closed, neutral introductions. Never discard a free-form
 // clause that could contain an exception, a different bill or a second task.
+register(/(?:सबसे (?:ताज़ा|ताजा|नया|नई)|आखिरी|अंतिम) (?:सेल्स |बिक्री की )?(?:रसीद|बिल)/,{
+  view:/(?:अरे (?:यार|भाई),? )?@ (?:दिखाओ|दिखा दो)(?: ना)?(?:,? (?:सारे|पूरे|सभी) (?:ब्योरे|विवरण|डिटेल्स) (?:समेत|के साथ))?/u,
+});
+register(/(?:sabse )?(?:latest|last|naye|naya) (?:sale ka )?(?:receipt|bill|invoice)/,{
+  view:/(?:(?:bas )?ek baat (?:bata|batao)[ ,—–-]+)?@ (?:mein|me|pe) kya (?:becha|bika) aur har (?:cheez|item|product) ke kitne (?:units|pieces) (?:gaye|bike)/,
+});
+
 const introductions=[
   /^(?:hé|salut|bonjour)[, !]+(?=tu (?:peux|pourrais) )/,
   /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so (?:you|ya) know)[, —–-]+)?/,

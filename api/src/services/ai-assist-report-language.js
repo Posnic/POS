@@ -484,7 +484,7 @@ function conflictsWithRanking(question, keys) {
 function unitsLeader(question) {
   if (quantityLeaderScope(question)) return true;
   const spanish=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
-  if (/^¿?qué (?:producto|artículo) (?:vendió|ha vendido|movió) (?:el mayor número de|más) (?:unidades|piezas) (?:hoy(?: hasta ahora)?|hasta ahora hoy|ayer)$/u.test(spanish)) return true;
+  if (/^(?:(?:oye|dime|mira),? )?¿?(?:qué|cuál) (?:producto|artículo) (?:vendió|ha vendido|movió) (?:el mayor número de|más) (?:unidades|piezas) (?:hoy(?: hasta ahora)?|hasta ahora hoy|ayer)$/u.test(spanish)) return true;
   const normalized=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.।]+$/u,'');
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:பொருள்|ஐட்டம்|தயாரிப்பு) (?:கூடுதல்|கூடுதலா|அதிகமா|அதிகமாக) (?:யூனிட்|யூனிட்ல|யூனிட்டுல|யூனிட்களில்|பீஸ்|பீஸ்கள்|அலகுகள்) (?:போச்சு|விற்றது|விற்பனையானது|வித்தது)$/u.test(normalized)) return true;
   if (/^आज (?:कौन ?सा (?:सामान|उत्पाद|आइटम) सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस)(?: में)?|सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस) कौन ?सा (?:सामान|उत्पाद|आइटम)) (?:बिका|निकल गया)(?:,? (?:भैया|जी))?$/u.test(normalized)) return true;
@@ -542,6 +542,11 @@ function inventoryIntent(question) {
   // Keep availability and an exact zero sold quantity in the same clause.
   const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
   const restockText=inventoryText.trim().toLowerCase();
+  // Read negated sales and available stock together. Without both, zero
+  // movement and an empty shelf would be indistinguishable.
+  const shelf = restockText.replace(/^(?:(?:arre|arey) )?(?:bhai|bhaiya)[, ]+/, '').replace(/^batao(?: na)? /,'');
+  if (/^aaj (?:ek|koi|kitni) bhi (?:unit|piece) (?:na|nahi) (?:bechi|biki) (?:hui )?(?:kya|kaun si|kaun se) (?:cheezein|items|products) (?:abhi bhi |abhi )?(?:dukaan|dukan|stock) mein (?:padi |pade )?hain$/.test(shelf))
+    return 'no_sale_items';
   if (restockQuestions.some(pattern=>pattern.test(restockText))) return 'low_stock';
   if (/^(?:இன்று|நேற்று) (?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:அலகுகள்|யூனிட்கள்) (?:விற்பனையான|விற்ற) (?:ஸ்டாக்கில்|கையிருப்பில்) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(inventoryText)) return 'no_sale_items';
   if (/^welche (?:artikel|produkte|waren) (?:im lager|auf lager|im bestand) (?:hatten|haben) (?:heute|gestern) (?:keine|null|0) (?:verkäufe|verkaufseinheiten|verkauften einheiten)(?: erzielt| verzeichnet)?[?!.]*$/u.test(inventoryText.toLowerCase())) return 'no_sale_items';
