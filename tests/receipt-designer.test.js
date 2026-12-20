@@ -1816,3 +1816,18 @@ test('fast rolls align headers, numbers and totals without dropping long descrip
         }
     } finally { dom.window.close(); }
 });
+
+test('fast emphasis follows the design and never guesses from the product name', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        let sent;
+        w.electronAPI = { printer: { print: async (_, options) => { sent = options; return {success:true}; } } };
+        const html = '<article class="rd-document" data-receipt-design="80"><h1>Shop</h1>' +
+            '<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>' +
+            '<tbody><tr><td>TOTAL</td><td>5.00</td></tr></tbody></table>' +
+            '<div class="rd-total-row rd-grand-total"><span>Sum</span><span>5.00</span></div></article>';
+        await engine.print(html, '80', { sample: true, target: {name:'Counter', copies:1, printMode:'fast'} });
+        assert.deepEqual(Array.from(sent.fastReceiptBoldRows), [0,1,4]);
+        assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
+    } finally { dom.window.close(); }
+});
