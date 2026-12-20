@@ -128,3 +128,17 @@ test('count all fixed selling-unit discounts together with a fixed order discoun
     extra_discount_type: 'price',
   })).toBe(12.5);
 });
+
+test('invoice cap compares all reductions to gross and preserves the line percent ceiling', () => {
+  const user = { usertype: 'cashier', access: { pos: { discount_apply: true, discount_max_percent: 5 } } };
+  const { allowLines } = require('../../../src/controllers/invoice-pricing')({ user });
+  const line = { qty: 2, unit_price: 50, discount: { type: 'amount', value: 5, computed: 5 } };
+  expect(allowLines({ items: [line], subtotal: 95 })).toBe(true);
+  expect(allowLines({ items: [line], discount: { computed: 0.01 } })).toBe(false);
+  const percent = { ...line, discount: { type: 'percent', value: 4, computed: 4 } };
+  expect(allowLines({ items: [percent], discount: { computed: 2 } })).toBe(false);
+  expect(allowLines({ items: [percent], charges: [{ sign: -1, computed: 2 }] })).toBe(false);
+  expect(allowLines({ items: [percent], discount: { computed: 1 } })).toBe(true);
+  expect(allowLines({ items: [{...line, unit_price: 500, discount: null},
+    { ...percent, discount: { type: 'percent', value: 10, computed: 10 } }] })).toBe(false);
+});

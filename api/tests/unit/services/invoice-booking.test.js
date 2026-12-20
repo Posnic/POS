@@ -71,6 +71,7 @@ const ctx = {
   licenseId: LICENSE,
   userId: null,
   userName: 'owner',
+  allowLines: () => true,
   branchName: 'Main',
 };
 
@@ -319,4 +320,18 @@ test('an invoice originating from a markup quote books the final unit price', as
     tax: 18,
   });
   expect(payload.tax).toBe(43.2);
+});
+
+test('a discounted or price-adjusted draft needs current authority before creating any items or sale', async () => {
+  for (const allowLines of [undefined, () => false]) {
+    const denied = await booking.issueInvoice(INVOICE, { ...ctx, allowLines });
+    expect(denied.code).toBe('INVOICE_PERMISSION');
+  }
+  const special = invoice();
+  special.items[0].counter_price_override = true;
+  mockGetInvoice.mockResolvedValue({ status: true, data: special });
+  const denied = await booking.issueInvoice(INVOICE, { ...ctx, editPrices: false });
+  expect(denied.code).toBe('INVOICE_PERMISSION');
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
 });

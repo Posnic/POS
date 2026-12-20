@@ -10,6 +10,7 @@ const service = require('../services/sale.service');
 const { defaultChargeTax } = require('../services/sale-charges');
 const tenders = require('../services/modern-tenders');
 const cartQuote = require('../services/cart-quotation');
+const invoicePricing = require('./invoice-pricing');
 
 function canInvoice(scope, user) {
   return scope.branchSettings.invoices_enable === true && !!scope.userId &&
@@ -513,20 +514,18 @@ async function editInvoice(req, res, next) {
     ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
     if (Object.hasOwn(body, 'lines')) {
       ctx.priceAdditions = (rows, customer) => priceInvoiceAdditions(scope, rows, customer);
-      ctx.allowLines = fields => {
-        const extra = fields.charges.reduce((sum, c) => sum + (c.sign < 0 ? c.computed : 0),
-          fields.discount?.computed || 0);
-        if (!extra && !fields.items.some(line => line.discount)) return true;
-        const { discountFields } = require('../services/invoice-booking');
-        return !sales.manualDiscountPolicy(req.user, {
-          items: fields.items.map(line => {
-            const { amount, percent } = discountFields(line);
-            return { item_quantity: line.qty, sale_inline_discount_value: amount,
-              sale_inline_discount_pervalue: percent };
-          }),
-          extra_discount: extra, extra_discount_type: 'price',
-          sales_sub_total: fields.subtotal, sales_total: fields.total,
-        }).needsApproval;
+      Object.assign(ctx, invoicePricing(req, scope.branchSettings));
+      ctx.checkPrices = async (lines, customer) => {
+        const items = lines.map(line => ({
+          item_id: String(line.item_id), item_quantity: line.qty, sale_inline_item_price: line.unit_price,
+          item_price: line.unit_price, tax: line.tax_value, tax_type: line.tax_type,
+        }));
+        const decision = await service.previewSale({
+          items, ...(customer ? { customer_id: String(customer) } : {}),
+          ...(scope.register ? { register_id: scope.register.id } : {}),
+        }, { ...scope, allowCounterPriceOverride: true });
+        return decision.status && decision.data.items.length === items.length &&
+          decision.data.items.every((item, i) => item.unitPrice === lines[i].unit_price);
       };
       const result = await new InvoiceRepository().editLines(body.id, body, ctx);
       if (!result.status) return res.status(result.code).json({ message: 'Check the invoice before continuing.' });
@@ -554,11 +553,11 @@ async function invoiceIssue(req, res, next) {
     const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
       branchName: scope.branchSettings.branch_name, userId: scope.userId,
       userName: req.user.username || req.user.email || '', checkIssueOnly: checkOnly,
-      reviewedAt, reviewedTotal };
+      reviewedAt, reviewedTotal, ...invoicePricing(req, scope.branchSettings) };
     ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
     const result = await require('../services/invoice-booking').issueInvoice(id, ctx);
     if (!result.status) {
-      const code = ['CREDIT_LIMIT', 'INVOICE_TOTAL'].includes(result.code) ? result.code : 'REVIEW';
+      const code = ['CREDIT_LIMIT', 'INVOICE_TOTAL', 'INVOICE_PERMISSION'].includes(result.code) ? result.code : 'REVIEW';
       return res.status(409).json({ code, message: 'Check the invoice before continuing.' });
     }
     return res.json({ issued: true, pending: result.data.mirrored === false, recovered: result.data.already === true });
@@ -645,12 +644,17 @@ async function savedDocuments(req, res, next, invoices) {
       };
     }
     function invoiceDetail(doc) {
+      const rights = invoicePricing(req, scope.branchSettings);
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
         ...(invoices && !doc.sale_id && doc.status === 'draft' && canRecordInvoice(scope, req.user) ? {
           ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
           due: doc.due_date,
-          ...(includeBuyer && doc.updated_date && !doc.issue_pending ? { productIds: doc.items.map(item => item.item_id || null), details: {
+          ...(includeBuyer && doc.updated_date && !doc.issue_pending ? {
+            editPrices: rights.editPrices, editDiscounts: rights.editDiscounts,
+            lineDiscounts: doc.items.map(line => line.discount || null),
+            invoiceDiscount: doc.discount || null,
+            productIds: doc.items.map(item => item.item_id || null), details: {
             reference: doc.reference || '', terms: doc.terms || '', notes: doc.notes || '',
           } } : {}),
         } : {}),

@@ -681,7 +681,9 @@ const processSale = async (
               Number(document.selling_price ?? document.item_price ?? 0) * unitConversion.factor,
           },
           branch: pricingBranch,
-          allowCounterPriceOverride: context.allowCounterPriceOverride === true,
+          // Invoice overrides belong only to the approved payload objects.
+          allowCounterPriceOverride: context.allowCounterPriceOverride === true ||
+            (typeof invoiceInsert === 'function' && context.invoicePrices?.has(item) === true),
           allowParkedPriceOverride:
             existingSale?.sale_process === 'Hold' &&
             existingSale?.payment_status !== 'Paid' &&

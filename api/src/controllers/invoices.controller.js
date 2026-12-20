@@ -12,6 +12,7 @@
 
 const InvoiceRepository = require('../repositories/invoice.repository');
 const QuoteRepository = require('../repositories/quote.repository');
+const invoicePricing = require('./invoice-pricing');
 const invoiceSync = require('../services/invoice-sync');
 const invoiceBooking = require('../services/invoice-booking');
 
@@ -232,7 +233,7 @@ module.exports = {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       const r = await invoiceBooking.issueInvoice(req.params.id, {
-        ...contextOf(req), checkIssueOnly: req.body?.checkOnly === true, reviewedAt: req.body?.reviewedAt,
+        ...contextOf(req), ...invoicePricing(req), checkIssueOnly: req.body?.checkOnly === true, reviewedAt: req.body?.reviewedAt,
       });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
@@ -292,7 +293,7 @@ module.exports = {
           return fail(res, 'Check the amount against the invoice total.', 409);
         if (Number(req.body?.amount) > inv.total)
           return fail(res, 'Check the amount against the invoice total.');
-        const issued = await invoiceBooking.issueInvoice(req.params.id, { ...ctx, reviewedAt: inv.updated_date });
+        const issued = await invoiceBooking.issueInvoice(req.params.id, { ...ctx, ...invoicePricing(req), reviewedAt: inv.updated_date });
         if (!issued.status) return fail(res, issued.message);
         found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);

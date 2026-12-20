@@ -256,7 +256,23 @@ class InvoiceRepository extends BaseModel {
         doc.balance = money.total;
         doc.paid_amount = 0;
         const reviewed = docMath.dateOrNull(data.reviewedAt);
-        if (reviewed) doc.updated_date = new Date(Math.max(now.getTime(), reviewed.getTime() + 1));
+        if (reviewed) {
+          doc.updated_date = new Date(Math.max(now.getTime(), reviewed.getTime() + 1));
+          // A full Classic form save reconstructs normalized lines. Only carry
+          // forward a server-recorded override for the same product and price.
+          const prior = await collection.findOne({
+            _id: new ObjectId(String(id)), ...wall, updated_date: reviewed,
+            status: 'draft', issue_pending: null, sale_id: null, 'items.counter_price_override': true,
+          }, { projection: { items: 1 } });
+          const pending = (prior?.items || []).filter(line => line.counter_price_override && line.item_id);
+          for (const line of doc.items) {
+            const index = pending.findIndex(old => String(old.item_id) === String(line.item_id) &&
+              old.unit_price === line.unit_price);
+            if (index < 0) continue;
+            pending.splice(index, 1);
+            line.counter_price_override = true;
+          }
+        }
         const result = await collection.updateOne(
           { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE }, sale_id: null,
             issue_pending: null, updated_date: reviewed },
@@ -442,7 +458,7 @@ class InvoiceRepository extends BaseModel {
     if (!doc) return conflict;
     const rows = data.lines;
     if (!Array.isArray(rows) || !rows.length) return invalid;
-    const revisionOf = fields => fingerprint({ id, rows, fields: JSON.parse(JSON.stringify(fields)) });
+    const revisionOf = fields => fingerprint({ id, rows, invoiceDiscount: data.invoiceDiscount, fields: JSON.parse(JSON.stringify(fields)) });
     if (doc.updated_date?.getTime() !== reviewed.getTime()) {
       const keys = ['items', 'subtotal', 'tax_total', 'discount', 'charges', 'charges_total', 'total', 'balance'];
       const current = Object.fromEntries(keys.map(key => [key, doc[key]]));
@@ -483,10 +499,43 @@ class InvoiceRepository extends BaseModel {
       if (priced.length !== additions.length) return invalid;
       proposed.push(...priced.map((line, i) => ({ ...line, description: additions[i].description.trim() })));
     }
+    const denied = { status: false, code: 403 };
+    const cents = value => Number.isFinite(value) && value >= 0 &&
+      Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === value;
+    const validDiscount = value => value === null || (value && ['amount', 'percent'].includes(value.type) &&
+      cents(value.value) && (value.type !== 'percent' || value.value <= 100));
+    const edits = [...retained, ...additions];
+    for (const [i, line] of proposed.entries()) {
+      const { price, lineDiscount } = edits[i];
+      if (price !== undefined && price !== line.unit_price) {
+        if (!context.editPrices) return denied;
+        if (!line.item_id || line.kind !== 'item' || !cents(price) || price <= 0 || price > 1000000) return invalid;
+        line.unit_price = price;
+        line.counter_price_override = true;
+      }
+      if (lineDiscount !== undefined) {
+        if (!context.editDiscounts) return denied;
+        if (!validDiscount(lineDiscount)) return invalid;
+        line.discount = lineDiscount;
+      }
+      if (line.discount?.type === 'amount' && line.discount.value > docMath.round2(line.unit_price * line.qty))
+        return invalid;
+    }
+    const overrides = proposed.filter(line => line.counter_price_override === true);
+    if (overrides.length) {
+      if (!context.editPrices) return denied;
+      if (!await context.checkPrices(overrides, doc.customer_id)) return { status: false, code: 406 };
+    }
     const { lines } = docMath.normalizeLines(proposed, 'invoice');
     if (!lines || lines.length !== proposed.length ||
         lines.some(line => !Number.isSafeInteger(Math.round(line.line_total * 100)))) return invalid;
+    if (data.invoiceDiscount !== undefined) {
+      if (!context.editDiscounts) return denied;
+      if (!validDiscount(data.invoiceDiscount)) return invalid;
+      doc.discount = data.invoiceDiscount;
+    }
     const money = calculate(lines);
+    if (doc.discount?.type === 'amount' && doc.discount.value > money.subtotal) return invalid;
     if (!Number.isSafeInteger(Math.round(money.total * 100)) || money.total <= 0) return invalid;
     const items = lines.map((line, i) => ({ ...proposed[i], discount: line.discount,
       line_total: line.line_total, tax_amount: line.tax_amount }));

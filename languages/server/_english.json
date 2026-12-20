@@ -134,6 +134,9 @@
   "Amount and type are required": [
     "src/services/expense.service.js"
   ],
+  "An authorized operator must review the invoice prices and discounts.": [
+    "src/services/invoice-booking.js"
+  ],
   "An error occurred while computing profit": [
     "src/controllers/dashboard.controller.js"
   ],

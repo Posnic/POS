@@ -136,7 +136,9 @@ async function buildSalePayload(invoice, context, itemRepository) {
   for (const line of invoice.items || []) {
     if (!line || !(Number(line.qty) > 0)) continue;
     if (line.kind !== 'custom' && line.item_id && ObjectId.isValid(String(line.item_id))) {
-      items.push(saleLine(line.item_id, line));
+      const item = saleLine(line.item_id, line);
+      if (line.counter_price_override === true) context.invoicePrices?.add(item);
+      items.push(item);
     } else {
       const id = await instantItemFor(
         itemRepository,
@@ -267,6 +269,15 @@ async function issueInvoice(invoiceId, context = {}) {
   let inserting = false;
   let result;
   try {
+    const special = invoice.items.some(line => line.counter_price_override === true);
+    const discounted = invoice.discount || invoice.items.some(line => line.discount) ||
+      invoice.charges?.some(charge => charge.sign < 0 && charge.computed > 0);
+    if ((special && (!context.editPrices || saleContext.branchSettings?.sale_quick_edit_enable === false)) ||
+        (discounted && !context.allowLines?.(invoice))) {
+      return { status: false, code: 'INVOICE_PERMISSION',
+        message: 'An authorized operator must review the invoice prices and discounts.' };
+    }
+    if (special) saleContext.invoicePrices = new Set();
     const payload = await buildSalePayload(invoice, saleContext, itemRepository);
     releaseCredit = await creditService.beginCheckout(context.licenseId, payload.customer_id);
     result = await salesService.processSale(payload, '', 'Add', saleContext, {

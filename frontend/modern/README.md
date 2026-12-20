@@ -1766,8 +1766,8 @@ moves before issue.
 This uses the authoritative installation's existing invoices, with no new
 fields or lanes. Concurrency checks cover editors using the same database.
 Independent offline copies and reconciliation after reconnect remain open.
-Switch back to Classic after saving or discarding. Price and discount entry,
-custom lines and charge editing remain in Classic.
+Switch back to Classic after saving or discarding. Custom lines and charge
+editing remain in Classic.
 
 ### Add and remove draft invoice products
 
@@ -1793,3 +1793,38 @@ The removed pastry stays in stock. The same invoice sync limits apply.
 
 Run node --test api/tests/invoice-edit.integration.cjs and authenticated
 --invoices-issue, --electron --invoices-issue-touch and --invoices-limited.
+
+
+### Authorized draft invoice prices and discounts
+
+From Edit invoice items open Price and discount on an item or Invoice
+discount for the whole document. The header search terms “edit invoice
+price” and “invoice discount” lead to Invoices. Price applies per unit,
+flat line discount applies once across the quantity, and invoice discount
+applies after line discounts. Clear the amount to remove a discount.
+Use Review changes before Save changes. Issuing is still separate.
+
+Modern checks branch quick edit, POS price override, discount access and
+the operator's cap. The API rechecks on review and save. A changed
+catalogue price is verified with the sale preview. Outlet, price list and
+tax rules still apply. Both layouts check authority at booking, including
+Classic collection that issues a draft. A denied operator must have an
+authorized operator review the invoice. No approval or credential persists.
+The cap check uses extended reductions and gross merchandise value in
+minor units, with the largest explicit percentage also checked.
+
+Only an explicitly changed product price gets the server-written draft
+item flag counter_price_override. It records intent, never permission.
+Missing means ordinary pricing, with no migration. A full Classic save can
+retain that intent for the same product and price only. At booking only
+the corresponding sale input object can receive the counter override.
+A reverted API may reject the custom price, so return to the catalogue
+price before downgrading or retain the compatible API. Ordinary layout
+rollback uses the same API. Sales already retain the pricing snapshot.
+
+The authoritative API stores invoices. No new replication lane or payment
+replay is introduced. Invoices are not replicated by the existing branch
+sales lane. Offline copies, other tills, Gateway and agent delivery remain
+unverified and are required before rollout. The existing branch sales
+scope still owns issued sale snapshots. Run the authenticated invoice
+issue modes plus --invoices-issue-cap and the sale-discount-cap tests.

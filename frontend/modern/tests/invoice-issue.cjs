@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 
-exports.exercise=async({page,db,capture,key,errors,touch})=>{
+exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
     const Repository=require('../../../api/src/repositories/invoice.repository');
     const item=await db.collection('items').findOne({name:'Croissant'});
     const customer=await db.collection('customers').findOne({});
@@ -61,6 +61,37 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
             el.dispatchEvent(new Event('input',{bubbles:true}));
         },value);
         const original=await lookup();
+        if(limited){
+            await press('#edit-invoice-items');
+            await visible('[name=qty0]');
+            assert.equal(await page.$('[name=price0]'),null);
+            const denied=await page.evaluate(({id,reviewedAt})=>new Promise(resolve=>PosnicPro.post({
+                url:'sales/modern/invoice-edit',quietStatuses:[403],
+                data:JSON.stringify({id,reviewedAt,confirm:null,lines:[{qty:2,price:35,description:''}]})
+            },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(original._id),reviewedAt:original.updated_date.toISOString()});
+            assert.equal(denied,403);
+            await press(form+' fieldset summary');
+            await page.focus('[name=discount0]');
+            await page.keyboard.down('Control');
+            await key('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.type('12');
+            await press('#invoice-edit-save');
+            await visible('#invoice-edit-save:enabled');
+            assert.match(await page.$eval(form,el=>el.innerText),/discount limit/);
+            await capture('limit');
+            await key('Escape');
+            await press('#invoice-edit-discard');
+            await review();
+            await press('#invoice-confirm-issue');
+            await visible('#invoice-retry');
+            assert.match(await page.$eval(panel,el=>el.innerText),/authorized operator/);
+            await capture('denied');
+            await untouched();
+            assert.deepEqual(await lookup(),original);
+            console.log('PASS restricted operator cannot set price, exceed 5% cap or issue an above-cap draft');
+            return;
+        }
         await press(edit);
         await visible(due);
         assert.equal(await page.$eval(due,el=>el.value),'2028-02-29');
@@ -249,6 +280,40 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         await savedItems();
         assert.deepEqual(await lookup(),removed);
         console.log('PASS search, restore, last item protection, stale price review, add, remove and lost response recovery');
+        await press(change);
+        const expand=i=>press(form+' fieldset:nth-of-type('+i+') summary');
+        const enter=async (name,value)=>{
+            const selector=form+' [name='+name+']';
+            await page.focus(selector);
+            await page.keyboard.down('Control');
+            await key('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.type(value);
+        };
+        await visible(form+' fieldset summary');
+        await expand(1);
+        await enter('price0','42');
+        await expand(2);
+        await page.select(form+' [name=discount1Type]','percent');
+        await enter('discount1','101');
+        await press(submit);
+        assert.ok(await page.$eval('[name=discount1]',el=>!el.validity.valid));
+        await enter('discount1','10');
+        if(touch)await themes('pricing',[form+' summary',form+' [name=price0]',form+' [name=discount1Type]']);
+        await capture('price');
+        await press(form+' form > details summary');
+        await enter('invoiceDiscount','4.90');
+        await preview();
+        const amounts=await page.$eval('#invoice-line-review',el=>el.innerText);
+        for(const value of ['42.00','10.00','6.10','4.90','166.00'])assert.ok(amounts.includes(value),amounts);
+        await capture('discounts');
+        await savedItems();
+        const adjusted=await lookup();
+        assert.equal(adjusted.total,166);
+        assert.equal(adjusted.items[0].counter_price_override,true);
+        assert.equal(adjusted.items[1].counter_price_override,undefined);
+        assert.equal(adjusted.items[1].discount.type,'percent');
+        console.log('PASS authorized price override, rejected 101%, flat and percentage lines, invoice discount');
         await review();
         await evaluateBounds();
         if(touch)await themes('issue',['#invoice-issue-effect','#invoice-cancel-issue','#invoice-confirm-issue']);
@@ -268,7 +333,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/sale total differs/);
         await capture('mismatch');
         await untouched();
-        await invoices.updateOne({},{$set:{updated_date:new Date(),total:171}});
+        await invoices.updateOne({},{$set:{updated_date:new Date(),total:166}});
         await press('#invoice-retry');
         await review();
         await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
@@ -306,13 +371,17 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.deepEqual(await numbers(),bookedNumbers);
         assert.equal(await page.$(edit),null);
         assert.equal(await page.$(change),null);
-        assert.equal(saved.balance,171);
+        assert.equal(saved.balance,166);
         const inventory=async name=>(await db.collection('items').findOne({name})).available_quantity;
         assert.equal(await inventory('Cinnamon Roll'),roll.available_quantity-1);
         assert.equal(await inventory('Danish Pastry'),item.available_quantity);
         const booked=await sales.findOne({});
-        assert.equal(booked.sales_total,171);
-        assert.equal(booked.discount,10);
+        assert.equal(booked.sales_total,166);
+        assert.equal(booked.items[0].pricing.source,'counter_override');
+        assert.equal(booked.items[1].pricing.source,'catalogue');
+        assert.equal(booked.items[0].item_price,42);
+        assert.equal(booked.items[1].item_discount_percentage,10);
+        assert.equal(booked.extra_discount,4.9);
         assert.equal(booked.items[0].item_discount*booked.items[0].item_quantity,10);
         assert.equal(saved.status,'unpaid');
         assert.equal(saved.issue_pending,undefined);
@@ -323,12 +392,12 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         await capture('issued');
         await key('Escape');
         await rows(1);
-        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/171[.]00/);
+        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/166[.]00/);
         await key('Escape');
         assert.equal(await cart(),active);
         await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(errors,[]);
-        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 171, four stock units, unchanged cart');
+        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 166, four stock units, unchanged cart');
     }catch(error){
         console.log(await page.evaluate(()=>document.body.innerText.slice(-440)));
         await capture('failure');

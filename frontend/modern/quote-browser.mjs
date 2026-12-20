@@ -254,6 +254,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             if(issuing){
                 const code=error.response?.code;
                 alert.textContent=code==='CREDIT_LIMIT'?t('lang_invoice_credit_block','Credit limit exceeded. Review the customer account before issuing.'):
+                    code==='INVOICE_PERMISSION'?t('lang_invoice_authorized','An authorized operator must review the invoice prices and discounts.'):
                     code==='INVOICE_TOTAL'?t('lang_invoice_total_changed','The sale total differs from this draft. Review the prices and rounding before issuing.'):
                     t('lang_invoice_issue_reload','Issue not confirmed. Reload and check the invoice before continuing.');
                 retry.textContent=t('lang_reload','Reload');
@@ -298,7 +299,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 row(item.name,item.total,notes.filter(Boolean).join(' · '));
             }
             if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);
-            if(q.discount)row(invoices||linked?t('lang_discount_title','Discount'):t('lang_quote_discount','Quote discount'),-q.discount);
+            if(q.discount)row(invoices||linked?t('lang_invoice_discount','Invoice discount'):t('lang_quote_discount','Quote discount'),-q.discount);
             for(const c of q.charges || [])row(c.name,c.amount);
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
