@@ -48,6 +48,31 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
 }
 
 for (const paper of ['a4', 'roll']) {
+    test('batch messages are plain text, movable and cleared on reopen on ' + paper, async () => {
+        const { dom, w, $, next, getPrint } = setup(false, true);
+        try {
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            $('#sl-paper').val(paper).trigger('change');
+            $('#sl-message').val('   ').trigger('input');
+            assert.equal($('#sl-sample .sl-message').length, 0);
+            const note = 'Christmas offer <b> & more';
+            $('#sl-message').val(note).trigger('input');
+            assert.equal($('#sl-sample .sl-label').first().children().first().text(), note);
+            $('#sl-message-below').prop('checked', true).trigger('change');
+            next();
+            assert.equal($('#sl-preview .sl-label').first().children().last().text(), note);
+            next(); await w.PosnicShelfLabels.print(false);
+            const output = new JSDOM(getPrint().printable);
+            const message = output.window.document.querySelector('.sl-label .sl-message:last-child');
+            assert.equal(message.textContent, note);
+            assert.equal(message.children.length, 0);
+            output.window.close();
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            assert.equal($('#sl-message').val(), '');
+            assert.equal($('#sl-sample .sl-message').length, 0);
+        } finally { dom.window.close(); }
+    });
+
     test('MRP is opt-in and survives preview, print and reopening on ' + paper, async () => {
         const { dom, w, $, next, getPrint } = setup();
         try {

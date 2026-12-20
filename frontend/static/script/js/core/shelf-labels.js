@@ -121,6 +121,12 @@
                 return node.classList.contains('sl-foot') && !node.classList.contains('sl-mrp') && !node.classList.contains('sl-saving') && !node.classList.contains('sl-shop-detail');
             }).forEach(function (node) { div.appendChild(node); });
         });
+        if (s.message) {
+            text(s.message, 'sl-foot sl-message');
+            var message = div.lastElementChild;
+            message.style.fontWeight = '700';
+            if (!s.messageBelow) div.prepend(message);
+        }
         if (s.photo && item.image) {
             try {
                 var url = new URL(item.image, doc.baseURI);
@@ -170,6 +176,7 @@
             contentOrder: $('#sl-content-order > [data-label-part]').map(function () { return this.dataset.labelPart; }).get(), discount: $('#sl-discount').is(':checked'),
             photo: $('#sl-photo').is(':checked'), photoSide: $('#sl-photo-side').val(), photoWidth: Number($('#sl-photo-width').val()),
             barcode: $('#sl-show-barcode').is(':checked'), barText: $('#sl-bar-text').is(':checked'), mrp: $('#sl-mrp').is(':checked'), mfg: $('#mfg_checkbox').is(':checked'), exp: $('#exp_checkbox').is(':checked'),
+            message: String($('#sl-message').val() || '').trim(), messageBelow: $('#sl-message-below').is(':checked'),
             shop: $('#sl-shop').is(':checked') ? root.PosnicPro.local.get('branchname') || '' : '', address: $('#address-value').val(),
             date: $('#sl-date').is(':checked'), printedDate: new Date().toLocaleDateString(), currency: root.PosnicPro.local.get('currencySign') || ''
         };
@@ -528,6 +535,9 @@
         setStep(0); renderRows();
     }
     async function open(id) {
+        // Promotional text belongs to this batch only.
+        $('#sl-message').val('');
+        $('#sl-message-below').prop('checked', false);
         if (root.PosnicPro.printSettings) {
             try { await root.PosnicPro.printSettings.ready(); } catch (_) { /* Keep the existing local label choices offline. */ }
         }
