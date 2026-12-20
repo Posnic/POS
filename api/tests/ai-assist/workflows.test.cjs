@@ -16861,6 +16861,56 @@ test('pending review replacement keeps expiry and rejects stale approval, change
   assert.deepEqual(await snapshot(),{orders:[],stock:[11,10]});
 });
 
+if(process.env.ASSIST_STATUS_WIDGET)for(const width of [320,390,768,1440])
+test('history refresh reflects changed access and expiry at '+width,async t=>{
+  const dir=process.env.ASSIST_STATUS_WIDGET;
+  await twoSupplierOrder(t);
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft','stock_count','purchase_order']}});
+  t.after(()=>setMode('ask'));
+  const prompt='Create a quotation for 2 x TEA-REC';
+  const {quotation_draft_id:id}=await ask(prompt);
+  assert.ok(id);
+  const drafts=db.collection('ask_posnic_action_drafts'),filter={_id:new ObjectId(id)};
+  const initial=await drafts.findOne(filter),count=()=>db.collection('quotes').countDocuments(scope);
+  const before=await count();
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,'Show my recent AI Assist actions',false);
+  page.setDefaultTimeout(8000);
+  const button='.assist-workflow-row button',steps=[];
+  await waitText('.assist-workflow-row small','Awaiting approval');
+  async function check(mode,reason,label,message){
+    await setMode(mode);
+    const response=page.waitForResponse(r=>r.url().endsWith('/actions/'+id));
+    await page.focus(button);
+    await page.keyboard.press('Enter');
+    const result=(await (await response).json()).data;
+    assert.equal(result.review_blocked,reason);
+    assert.ok(!result.reopenable && !result.resumable);
+    await waitText('.assist-workflow-result',message);
+    await waitText('.assist-workflow-row small',label);
+    const row=await page.$eval('.assist-workflow-row',el=>({
+      text:el.innerText,buttons:el.querySelectorAll('button').length,overflow:el.scrollWidth-el.clientWidth
+    }));
+    assert.equal(row.buttons,1);
+    assert.ok(row.overflow<=1);
+    const screen=reason+'-'+width+'.png';
+    await audit('history-'+reason);
+    await panel.screenshot({path:path.join(dir,screen)});
+    steps.push({mode,result,row,screen});
+  }
+  await check('read','read_only','Awaiting approval','Switch out of read-only');
+  assert.deepEqual(await drafts.findOne(filter),initial);
+  await drafts.updateOne(filter,{$set:{expires_at:new Date(0)}});
+  await check('read','expired','Expired','This approval expired');
+  await setMode('ask');
+  const expired=await call(assistant+'actions/'+id);
+  assert.equal(expired.review_blocked,'expired');
+  assert.ok(!expired.reopenable && !expired.resumable);
+  assert.deepEqual(await drafts.findOne(filter),{...initial,expires_at:new Date(0)});
+  const after=await count();
+  assert.equal(after,before);
+  fs.writeFileSync(path.join(dir,'history-'+width+'.json'),JSON.stringify({prompt,width,steps,before,after,expired}));
+});
+
 if(process.env.ASSIST_REOPEN_PROOF)for(const width of [320,390,768,1440])
 test('pending review reopening through real history controls at '+width,async t=>{
   const dir=process.env.ASSIST_REOPEN_PROOF;
@@ -16978,6 +17028,7 @@ test('workflow status and recovery respect the current shop action and read-only
     await setMode('read');
     const read=await call(assistant+route);
     assert.equal(read.status,'pending');
+    assert.equal(read.review_blocked,'read_only');
     assert.ok(!read.reopenable && !read.resumable);
     await post(route+'/resume',{reopen:true},{status:403});
     assert.deepEqual(await drafts.findOne(filter),initial);
@@ -20828,7 +20879,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom,sharedBrowser,sessionToken=token){
-  const dashboardStyles=sharedBrowser || process.env.ASSIST_TIMED_REFUND || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+  const dashboardStyles=sharedBrowser || process.env.ASSIST_STATUS_WIDGET || process.env.ASSIST_TIMED_REFUND || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=sharedBrowser || await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   if(!sharedBrowser)t.after(()=>browser.close());

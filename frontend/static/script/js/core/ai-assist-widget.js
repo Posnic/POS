@@ -8052,7 +8052,8 @@ $(function () {
                 const entry=$('<div class="assist-workflow-row">').appendTo(card);
                 const info=$('<div>').appendTo(entry);
                 $('<strong>').text(workflowTypes[row.type]).appendTo(info);
-                $('<small>').text(new Date(row.created_at).toLocaleString()+' · '+workflowStates[row.status]).appendTo(info);
+                const created=new Date(row.created_at).toLocaleString();
+                const state=$('<small>').text(created+' · '+workflowStates[row.status]).appendTo(info);
                 const details=$('<div class="assist-workflow-result" role="status">');
                 const check=$('<button type="button">').text(i18n.t('lang_business_check_status', 'Check status')).appendTo(entry).on('click',()=>run(async()=>{
                     details.empty().text('Checking…');
@@ -8063,6 +8064,22 @@ $(function () {
                     if(outcome?.id!==row.id || outcome.type!==row.type || !orderCount(outcome.expected) ||
                         !Array.isArray(outcome.saved) || outcome.remaining!==outcome.expected-outcome.saved.length)
                         throw Error('The action could not be verified.');
+                    const expired=outcome.status==='pending' && (outcome.review_blocked==='expired' ||
+                        (row.status==='expired' && !outcome.review_blocked && !outcome.reopenable && !outcome.resumable));
+                    const latest=expired?'expired':outcome.status;
+                    const updateState=()=>state.text(created+' · '+(latest==='partial'?
+                        i18n.t('lang_partial', 'Partial'):workflowStates[latest]));
+                    if(latest!=='completed' && (latest==='partial' || Object.hasOwn(workflowStates,latest)))updateState();
+                    if(expired){
+                        details.text('This approval expired. Start a new request.');
+                        return;
+                    }
+                    if(outcome.review_blocked==='read_only'){
+                        details.text(row.type==='purchase_order'?
+                            i18n.t('lang_switch_out_of_read_only_mode_to_review_rem', 'Switch out of read-only mode to review remaining orders.'):
+                            i18n.t('lang_switch_out_of_read_only_mode_to_review_thi', 'Switch out of read-only mode to review this draft.'));
+                        return;
+                    }
                     if(outcome.status==='cancelled' && !outcome.saved.length && outcome.resumable===false){
                         details.text('Review cancelled. No save requested.');
                         return;
@@ -8086,14 +8103,14 @@ $(function () {
                         }
                         const host=$('<div class="assist-purchase-approval">').appendTo(feed);
                         await purchaseApproval(host,{purchase_action_id:row.id,purchase_order_count:outcome.expected},revision,outcome);
+                        if(latest==='completed')updateState();
                         check.remove();
                         details.text(i18n.t('lang_see_the_status_below', 'See the status below.'));
                         host[0].scrollIntoView({block:'nearest'});
                         return;
                     }
                     if(outcome.status!=='completed'){
-                        details.text(row.status==='expired' && outcome.status==='pending'?'This approval expired. Start a new request.':
-                            outcome.status==='pending'?'No confirmation yet. Review the original request before proceeding.':
+                        details.text(outcome.status==='pending'?'No confirmation yet. Review the original request before proceeding.':
                             outcome.status==='executing'?'Still in progress. Check again before retrying.':
                             'Check the original record in POS before trying again.');
                         return;
@@ -8108,6 +8125,7 @@ $(function () {
                     else if(row.type==='purchase_return' && draftId(saved.purchase_id) && draftId(saved.return_id))
                         recordLink(details,'#/receivings','View purchases');
                     else throw Error('The saved record could not be verified.');
+                    updateState();
                 }));
                 check.attr('aria-label','Check status · '+workflowTypes[row.type]+' · '+new Date(row.created_at).toLocaleString());
                 details.appendTo(entry);

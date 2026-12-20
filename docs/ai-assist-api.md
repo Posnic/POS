@@ -43,7 +43,7 @@ After a lost confirmation response, look up `GET /ask-posnic/actions/{id}` using
 
 The shop must still allow the action and the operator must retain the corresponding module permission. On HTTP 403, remove the recovery controls and refresh the list. Keep the original action ID for a later status check.
 
-In read-only mode, the status endpoint verifies saved records without changing the draft or offering another approval. It can restore a missing audit entry for a verified completion. A verified record can therefore appear complete while its entry in Recent actions still says it needs review. A subsequent status check with write access can reconcile the entry. Only offer to reopen or resume when the latest response explicitly sets `reopenable` or `resumable` to true.
+In read-only mode, the status endpoint verifies saved records without changing the draft or offering another approval. It can restore a missing audit entry for a verified completion. A verified record can therefore appear complete while its entry in Recent actions still says it needs review. A subsequent status check with write access can reconcile the entry. An unconfirmed draft can still have status `pending` after expiry. Use `review_blocked` to explain why approval is unavailable. `expired` takes precedence over `read_only`. Only offer to reopen or resume when the latest response explicitly sets `reopenable` or `resumable` to true.
 
 ## Browse knowledge sources
 

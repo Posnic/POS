@@ -1131,10 +1131,14 @@ async function savedActionRecords(draft, s, conflicts=[]) {
 
 // Only unsubmitted drafts can replace a lost review. Keep the original deadline
 // and rotate the nonce atomically so another open tab cannot confirm it too.
-function canReopen(draft) {
+function pendingReview(draft) {
   return draft.status==='pending' && !draft.resume_steps && !draft.confirmed_at &&
     ['stock_count','sale_draft','purchase_order'].includes(draft.type) &&
-    draft.expires_at instanceof Date && draft.expires_at.getTime()>Date.now();
+    draft.expires_at instanceof Date && Number.isFinite(draft.expires_at.getTime());
+}
+
+function canReopen(draft) {
+  return pendingReview(draft) && draft.expires_at.getTime()>Date.now();
 }
 
 async function resumeDraft(req, id, validate, reopen=false, permitted) {
@@ -1309,8 +1313,10 @@ async function actionOutcome(req, id, permitted, { readOnly = false } = {}) {
   // Backfill the original completion audit once, including read-only lookups.
   if (status === 'completed')
     await projectCompletedAction(req, draft, draft.output || { records: saved }).catch(() => {});
-  const resumable =
-    !readOnly && !allSaved &&
+  const pending = !saved.length && pendingReview(draft);
+  const expired = pending && draft.expires_at.getTime() <= Date.now();
+  const recoverable =
+    !allSaved &&
     (draft.status === 'needs_review' ||
       (draft.status === 'pending' && Boolean(draft.resume_steps)));
   return {
@@ -1320,8 +1326,10 @@ async function actionOutcome(req, id, permitted, { readOnly = false } = {}) {
     saved,
     expected: refs.length,
     remaining: refs.length - saved.length,
-    resumable,
-    ...(!readOnly && canReopen(draft) && !saved.length && {reopenable:true}),
+    resumable: !readOnly && recoverable,
+    ...(!readOnly && pending && !expired && {reopenable:true}),
+    ...(expired ? {review_blocked:'expired'} :
+      readOnly && (pending || recoverable) && {review_blocked:'read_only'}),
   };
 }
 
