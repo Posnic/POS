@@ -219,14 +219,19 @@ class SettingModel extends BaseModel {
         };
       }
 
-      const customersCollection = await this.getCollection('customers');
-
-      const customer =
-        configured ||
-        (await customersCollection.findOne({
-          _id: this.normalizeId(customerId),
+      let customer = configured;
+      if (!customer) {
+        // Only a scalar identifier may reach the database, including explicit settings lookups.
+        if (typeof customerId !== 'string' && !(customerId instanceof ObjectId)) {
+          return { status: false, data: null, message: 'Customer not found' };
+        }
+        const id = String(customerId);
+        const customersCollection = await this.getCollection('customers');
+        customer = await customersCollection.findOne({
+          _id: this.normalizeId(id),
           ...licenseFilter,
-        }));
+        });
+      }
 
       if (!customer) {
         return {

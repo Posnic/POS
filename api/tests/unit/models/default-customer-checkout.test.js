@@ -57,3 +57,12 @@ test('missing branch and explicit missing customer cannot create or change defau
   expect(customers.insertOne).not.toHaveBeenCalled();
   expect(branches.updateOne).not.toHaveBeenCalled();
 });
+
+test('explicit lookups reject structured IDs before querying customers', async () => {
+  const { model, customers, branches } = setup({ default_customer: 'current' });
+  for (const id of [{}, ['current']]) {
+    expect((await model.getDefaultCustomer(id)).status).toBe(false);
+  }
+  expect(customers.findOne).not.toHaveBeenCalled();
+  expect(branches.updateOne).not.toHaveBeenCalled();
+});
