@@ -125,24 +125,32 @@ function rankingHours(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim()
     .replace(/^(?:hey|hi|oye|mira|also)[, ]+/,'')
     .replace(/^(?:just checking|hier ist ganz schön was los|dá uma olhada(?: aí)?(?:, por favor)?|por favor)[,: —–-]+/,'')
+    .replace(/^(?:haben sie kurz zeit\?|ah,? nesse (?:horário movimentado|movimento todo),|just (?:had )?a quick (?:one|question)[,:—–-]) */,'')
+    .replace(/^dites-moi,? /,'')
     .replace(/^¿/,'');
-  const match=/^(.+?) (between|from|entre|das|zwischen|de) (.+?)(?: (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui))?$/u.exec(text);
+  const match=/^(.+?) (between|from|entre|das|zwischen|de) (?=\d)(.+?)(?: (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui))?$/u.exec(text);
   if(!match)return;
   const [,phrase,operator,interval,after]=match;
+  // A French day qualifier can introduce the measure before the clock range.
+  const daily=/^parmi toutes les ventes (de la journée|d'hier|d'aujourd'hui), (.+)$/.exec(phrase);
   const before=/ (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui)$/u.exec(phrase);
-  const subject=before?phrase.slice(0,before.index):phrase;
-  const period=/^(?:yesterday|ontem|ayer|gestern|hier)$/.test(after||before?.[1])?'yesterday':'today';
+  if(daily && (before || after))return;
+  const subject=daily?daily[2]:before?phrase.slice(0,before.index):phrase;
+  const period=/^(?:yesterday|ontem|ayer|gestern|hier)$/.test(after||before?.[1]||(daily?.[1]==="d'hier"?'hier':''))?'yesterday':'today';
   const scope=quantityLeaderScope(subject+' '+period);
   let locale;
-  if(scope || unitsLeader(subject+' '+period) ||
+  if(/^(?:lequel de (?:vos|nos) (?:articles|produits)|quel (?:produit|article)) a eu le plus d'unités (?:écoulées|vendues)$/.test(subject))locale='fr';
+  else if(daily)return;
+  else if(scope || unitsLeader(subject+' '+period) ||
      /^(?:(?:please )?(?:show|list)(?: me)? (?:the )?)?(?:top|best[- ]selling) (?:items|products|skus)(?: by (?:units|quantity))?$/.test(subject) ||
      /^(?:what|which (?:product|item|sku)) sold (?:the )?most(?: units)?$/.test(subject))locale='en';
   else if(/^(?:qual (?:foi )?o (?:produto|item) que mais (?:saiu|vendeu)|qual (?:produto|item) (?:foi )?mais vendido)$/.test(subject))locale='pt';
   else if(/^(?:qué (?:producto|artículo) (?:se vendió más|fue el más vendido)|productos más vendidos)$/.test(subject))locale='es';
   else if(/^(?:quel (?:produit|article) (?:s'est le plus vendu|a été le plus vendu)|produits les plus vendus)$/.test(subject))locale='fr';
+  else if(/^was (?:war|ist)$/.test(subject) && / (?:das meistverkaufte produkt|der meistverkaufte artikel)$/.test(interval))locale='de';
   else if(/^welche[rs] (?:produkt|artikel) (?:wurde|kam)$/.test(subject) && / (?:am häufigsten raus|am meisten verkauft)$/.test(interval))locale='de';
   else return;
-  const range=locale!=='de'?interval:interval.replace(/ (?:am häufigsten raus|am meisten verkauft)$/,'');
+  const range=locale!=='de'?interval:interval.replace(/ (?:am häufigsten raus|am meisten verkauft|das meistverkaufte produkt|der meistverkaufte artikel)$/,'');
   if(!/(?:\d|[ap]\.?m\.?|h|uhr|horas?)$/.test(range))return;
   const parts=range.split(operator==='between'?/ and /:operator==='from'?/ (?:to|until) /:
     operator==='zwischen'?/ und /:operator==='entre'?/ (?:e|et|y) /:/ (?:às|a|à) /);

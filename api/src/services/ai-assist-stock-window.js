@@ -48,7 +48,7 @@ function parse(question) {
 
 // Resolve local wall times on the requested date. Reject missing or repeated
 // times at DST transitions rather than silently selecting a different hour.
-function resolve(window,day,zone,now=Date.now()) {
+function resolve(window,day,zone,now=Date.now(),allowPartial=false) {
   const date=moment.tz(day.start_date,zone).format('YYYY-MM-DD');
   const offsets=new Set([moment.tz(day.start_date,zone).utcOffset(),moment.tz(day.end_date,zone).utcOffset()]);
   function instant(minute) {
@@ -59,11 +59,20 @@ function resolve(window,day,zone,now=Date.now()) {
   }
   const start=instant(window.start);
   const end=window.end===undefined?Math.min(+new Date(day.end_date),now):instant(window.end)-1;
+  // Only a valid interval already underway can yield a partial report.
+  // Keep the requested end for day follow-ups, but cap the actual query and export.
+  if(allowPartial && start<=now && now<end && moment.tz(now,zone).format('YYYY-MM-DD')===date)
+    return {start_date:new Date(start),end_date:new Date(now),partial:true};
   if(!(start<=end && end<=now))return;
   return {start_date:new Date(start),end_date:new Date(end)};
 }
 
-function label(range,zone) {
+function label(range,zone,partial=false) {
+  if(partial){
+    const start=moment.tz(range.start_date,zone).format('D MMM YYYY [from] HH:mm');
+    const cutoff=moment.tz(range.end_date,zone).format('HH:mm:ss');
+    return start+' through '+cutoff+' ('+zone+') · Partial results so far';
+  }
   const until=+new Date(range.end_date)+1;
   const clock=ms=>moment.tz(ms,zone).format('HH:mm:ss.SSS').replace(/\.000$/,'').replace(/:00$/,'');
   const finish=moment.tz(until,zone).isSame(range.start_date,'day')?clock(until):'midnight next day';

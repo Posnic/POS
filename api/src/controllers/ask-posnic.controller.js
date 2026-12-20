@@ -2332,7 +2332,7 @@ class AskPosnicController {
         return res.status(403).json({type:'error',message:'All recorded stock history requires access beyond the current session.'});
       let range = lifetime || stockHistory ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
       if (stockHours && ['no_sale_items','top_items'].includes(intent)) {
-        range=stockWindow.resolve(stockHours,range,model.timeZone);
+        range=stockWindow.resolve(stockHours,range,model.timeZone,Date.now(),intent==='top_items' && period==='today');
         if (!range) {
           const data={intent:'clarification',mode:'direct',conversation_id:conversationId,
             answer:'Choose elapsed hours with unambiguous local times at this outlet ('+model.timeZone+').',
@@ -2442,7 +2442,7 @@ class AskPosnicController {
         const category=intent==='top_items' ? rankingScope?.category ||
           (followup.intent==='top_items' && followup.period && previous?.scope?.branch_id===String(model.branchId)
             ? previous.ranking_category : undefined) : undefined;
-        const selectedPeriod=stockHours ? stockWindow.label(filtered,model.timeZone) : period;
+        const selectedPeriod=stockHours ? stockWindow.label(filtered,model.timeZone,range.partial) : period;
         const {answer}=await ranking.read(model,filtered,intent,selectedPeriod,category,Boolean(stockHours));
         const data={intent,period,...answer,mode:'direct',conversation_id:conversationId,
           ...(stockHours ? {ranking_hours:{start:stockHours.start,end:stockHours.end}} : {}),
