@@ -6,7 +6,7 @@ export function mountApproval(root, on, authorize, purpose = 'discount', title =
     dialog.innerHTML = `
         <form autocomplete="off">
           <h2 id="${purpose}-approval-title"></h2>
-          <p></p>
+          <p dir="auto"></p>
           <label>Approval method<select>
             <option value="pin">Manager PIN</option>
             <option value="card">Manager card</option>

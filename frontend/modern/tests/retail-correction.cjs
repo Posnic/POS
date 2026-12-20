@@ -49,30 +49,8 @@ module.exports=async function correct({page,db,touch,lost,key,capture,errors,sta
     await key('Escape');
     assert.ok(await page.$('#bill-correction[open]'));
     assert.equal(await page.$('.sale-keytip'),null);
-    if(touch){
-        const contrast=require('./contrast.cjs');
-        const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
-        for(const preset of [...presets,'custom']){
-            await page.evaluate(async name=>{
-                document.documentElement.dir=name==='custom'?'rtl':'ltr';
-                PosnicPro.themeManager.applyTheme({preset:name,overrides:name==='custom'?
-                    {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
-                await document.fonts.ready;
-            },preset);
-            for(const selector of ['h2','input','dd','p','footer button:last-child']){
-                const ratio=await contrast(page,dialog+' '+selector);
-                assert.ok(ratio>=4.5,preset+' '+selector+' '+ratio);
-            }
-            assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth+1 &&
-                [...d.querySelectorAll('button:not([hidden]),input')].every(el=>el.offsetHeight>=44)));
-            if(preset==='dark'||preset==='custom')await capture(preset);
-        }
-        console.log('Themes',presets,'and custom RTL');
-        await page.evaluate(()=>{
-            document.documentElement.dir='ltr';
-            PosnicPro.themeManager.applyTheme({preset:'default'});
-        });
-    }
+    if(touch)await require('./correction-themes.cjs')(page,capture,dialog,
+        ['h2','input','dd','p','footer button:last-child']);
     await key('Escape');
     await page.waitForSelector(dialog+':not([open])');
     assert.deepEqual((await state('Cancel')).docs,[sale]);

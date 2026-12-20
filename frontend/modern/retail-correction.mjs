@@ -14,9 +14,9 @@ export function mountCorrection(root,receipt,{on,t,locale,money,correctBill,requ
     dialog.innerHTML=`<form>
         <h2 id="correction-heading"></h2><bdi dir="ltr"></bdi>
         <div class="correction-lines"></div>
-        <div class="correction-discounts" hidden></div>
+        <div class="correction-discounts" dir="auto" hidden></div>
         <dl><dt></dt><dd></dd><dt></dt><dd></dd><dt></dt><dd></dd></dl>
-        <p></p><div role="alert"></div>
+        <p dir="auto"></p><div role="alert" dir="auto"></div>
         <footer><button type="button"></button><button type="submit" class="primary"></button>
         <button type="button" class="primary" hidden></button></footer></form>`;
     root.append(dialog);
@@ -120,7 +120,8 @@ export function mountCorrection(root,receipt,{on,t,locale,money,correctBill,requ
         }
         if(save && quote.discountPolicy?.needsApproval && !quote.approval){
             const current=quote;
-            const summary=['#'+sale.sale_number,discounts.textContent,was.textContent+' '+original.textContent,
+            // Keep the prefix and Latin bill number together in RTL summaries.
+            const summary=['\u2066#'+sale.sale_number+'\u2069',discounts.textContent,was.textContent+' '+original.textContent,
                 now.textContent+' '+revised.textContent].join(' · ');
             requestApproval(summary,token=>{
                 if(!dialog.open || current!==quote || !token)return;

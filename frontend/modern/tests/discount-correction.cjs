@@ -98,6 +98,8 @@ module.exports=async function discountCorrection({page,db,touch,key,capture,fixt
             assert.match(review,/Request manager approval/);
             assert.match(review,/Discount for approval 15%.*Your limit 10%/);
             assert.doesNotMatch(review,/Give back cash/);
+            if(touch)await require('./correction-themes.cjs')(page,capture,'#bill-correction',
+                ['h2','input','.correction-discounts','dd','p','footer button:last-child'],'review-');
             const denied=await page.evaluate(async id=>{
                 const post=(path,data)=>new Promise(resolve=>PosnicPro.post({url:'sales/modern/'+path,
                     data:JSON.stringify({...data,register_id:PosnicPro.local.get('cash_register_id')}),quietStatuses:[403]},
@@ -111,6 +113,8 @@ module.exports=async function discountCorrection({page,db,touch,key,capture,fixt
             await press(action);
             await page.waitForSelector('#discount-approval[open]');
             await capture('approval');
+            if(touch)await require('./correction-themes.cjs')(page,capture,'#discount-approval',
+                ['h2','p','select','input','.primary'],'approval-');
             await key('Escape');
             assert.deepEqual((await state('Approval cancelled')).docs,[sale]);
             await press(action);
