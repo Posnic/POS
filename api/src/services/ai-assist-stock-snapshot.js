@@ -35,6 +35,60 @@ const currentLevel=[
   /^(?:अरे (?:भैया|भाई),? )?(?:बता (?:दो|दीजिए)(?: तो)? )?कौन(?:-कौन)? (?:सी चीज़ें|से (?:उत्पाद|आइटम|प्रोडक्ट)) (?:ऐसी )?हैं जिनका स्टॉक (?:अब|अभी) रीऑर्डर (?:लेवल|पॉइंट) से नीचे (?:चला गया है|है)$/u,
   /^abhi kaun ?(?:si|se) (?:cheezon|items|products) (?:ke|ka) stock (?:apne )?reorder (?:level|point) se (?:neeche|niche) (?:hai|hain)$/,
 ];
+// Compose independent request, subject, comparison and time slots. A match
+// must exhaust the input. Unknown names, dates and exclusions stay unresolved.
+// Keep the comparator as data so equality is never inferred from a model label.
+function thresholdGrammar({request,subject,strict,inclusive,point,tail}) {
+  const optional = pattern => pattern ? '(?:(?:' + pattern.source + ') )?' : '';
+  const ending = tail ? '(?: (?:' + tail.source + '))?' : '';
+  const expressions = [strict,inclusive].map(op=>new RegExp(
+    '^'+optional(request)+'(?:'+subject.source+') (?:'+op.source+') (?:'+point.source+')'+ending+'$','u'));
+  return text => {
+    const index=expressions.findIndex(expression=>expression.test(text));
+    if(index!==-1)return {below:index===0};
+  };
+}
+const comparisons=[
+  thresholdGrammar({
+    request:/(?:(?:yo|hey|hi),? )?(?:(?:any chance you (?:can|could)|(?:can|could|would) you) (?:please )?)?(?:give|grab|show|shoot|pull up|fetch|get)(?: me)?(?: (?:a|the) (?:quick )?list of)?/,
+    subject:/(?:what(?:'s| is)|(?:which |what |all )?(?:items|products|goods|skus)(?: that are| are)?)(?: currently| right now)?(?: sitting| standing)?/,
+    strict:/below|under|lower than/, inclusive:/at or below|at or under|no higher than/,
+    point:new RegExp(point), tail:/right now|currently|now/,
+  }),
+  thresholdGrammar({
+    request:/(?:oye,? )?¿?(?:me (?:das|pasas|muestras)|muéstrame|dame)(?: (?:el listado|la lista) de)?/,
+    subject:/(?:los |¿?qué |¿?cuáles )?(?:productos|artículos)(?: que)?(?: están| andan| se encuentran)?/,
+    strict:/por debajo del|bajo el/,inclusive:/en o por debajo del|al nivel o por debajo del/,
+    point:/(?:nivel|punto) de (?:reorden|reposición|pedido)/,tail:/ahora|actualmente|en este momento/,
+  }),
+  thresholdGrammar({
+    request:/(?:(?:hé|bonjour|salut),? )?(?:tu (?:peux|pourrais) me (?:donner|montrer|sortir)|montre-moi|donne-moi)/,
+    subject:/(?:(?:la liste des|les|quels) )?(?:produits|articles)(?: qui sont| sont)?/,
+    strict:/en dessous du|sous le/,inclusive:/au niveau ou en dessous du/,
+    point:/(?:seuil|niveau) de réappro(?:visionnement)?/,tail:/maintenant|en ce moment|(?:là,? )?tout de suite/,
+  }),
+  thresholdGrammar({
+    request:/na,?|zeige mir|sag mir,?/,subject:/(?:welche |alle )?(?:artikel|produkte|waren)(?: liegen| sind)?(?: gerade| aktuell| jetzt)?/,
+    strict:/unter/,inclusive:/auf oder unter/,
+    point:/(?:dem|ihrem) (?:nachbestelllevel|nachbestellpunkt|meldebestand|mindestbestand)/,tail:/liegen|sind/,
+  }),
+  thresholdGrammar({
+    request:/(?:me )?(?:mostra|mostre|diz|diga)(?: aí)?/,subject:/(?:quais|os) (?:itens|produtos)(?: estão)?(?: com estoque)?/,
+    strict:/abaixo do/,inclusive:/no nível ou abaixo do/,
+    point:/(?:nível|ponto) de reposição/,tail:/agora|neste momento|atualmente/,
+  }),
+  // In these languages the threshold precedes the comparison.
+  thresholdGrammar({
+    request:/अभी|बताओ|बताइए/,subject:/कौन(?:-कौन)? (?:से|सी) (?:सामान|आइटम|उत्पाद|चीज़ों) (?:की मात्रा|का स्टॉक)/,
+    strict:/रीऑर्डर (?:लेवल|पॉइंट) से/,inclusive:/रीऑर्डर (?:लेवल|पॉइंट) के बराबर या उससे/,
+    point:/(?:कम|नीचे) (?:है|हैं)/,
+  }),
+  thresholdGrammar({
+    request:/abhi|filhaal/,subject:/(?:jo |kaun se )?(?:items|products|cheezein)(?: ka stock)?/,
+    strict:/reorder (?:level|point) se/,inclusive:/reorder (?:level|point) ke barabar ya usse/,
+    point:/(?:neeche|niche|kam) (?:hai|hain)/,tail:/unki list (?:de do|dikhao|batao)/,
+  }),
+];
 const thresholds = [
   /^¿?(?:(?:me )?(?:pasas|muestras|enseñas)|muéstrame) (?:los )?(?:productos|artículos) (?:que están )?por debajo del (?:punto|nivel) de (?:reorden|reposición|pedido)(?: ahora)?$/u,
   /^(?:अभी )?(?:स्टॉक में )?कौन(?:-कौन)? से (?:प्रोडक्ट|उत्पाद|आइटम|सामान) (?:कम पड़ रहे हैं,? )?(?:रीऑर्डर (?:लेवल|पॉइंट)|न्यूनतम स्टॉक) से (?:नीचे|कम)(?: हैं)?$/u,
@@ -89,6 +143,10 @@ function snapshot(question) {
   if(dates.length>1)return;
   const subject=text.replace(/ pour aujourd'hui$/u,'').replace(day,'').replace(/ +/g,' ').trim()
     .replace(opening,'').replace(closing,'');
+  for(const parse of comparisons){
+    const resolved=parse(subject);
+    if(resolved)return resolved;
+  }
   const requested=subject.replace(listRequest,'');
   const level=englishLevel(subject,requested) || restatedLevel(requested);
   if(level)return level;
@@ -107,6 +165,6 @@ const resolve=conversational(snapshot,{report:true});
 // silently drop filters or include products exactly at the reorder point.
 function unresolvedThreshold(question) {
   const text=question.normalize('NFC').toLowerCase();
-  return /(?:reorder|restock) (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|nachbestellgrenze|nachbestellmenge|(?:punto|nivel) de (?:reorden|reposición|pedido)|nivel mínimo de reabastecimiento|रीऑर्डर|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(text) && !resolve(question);
+  return /(?:reorder|restock) (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|nachbestellgrenze|nachbestellmenge|nachbestelllevel|(?:punto|nivel) de (?:reorden|reposición|pedido)|nivel mínimo de reabastecimiento|रीऑर्डर|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(text) && !resolve(question);
 }
 module.exports={snapshot:resolve,unresolvedThreshold};

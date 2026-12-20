@@ -41,9 +41,9 @@ const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )
 // Match whole-bill language against the full request. Keep unknown
 // qualifiers intact so a partial return cannot select the entire bill.
 register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:bill|receipt|invoice|sale)/,{
-  refund: /(?:(?:alright|okay|ok),? )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start) (?:a|that|the) (?:full|complete) (?:refund|return) for (?:everything|all (?:the )?(?:goods|items|products)) (?:on|from) @(?:, (?:please|will (?:you|ya)))?/,
+  refund: /(?:(?:alright|okay|ok|yo),? )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start|(?:would you )?mind (?:processing|preparing)) (?:a|that|the) (?:full|complete) (?:refund|return) for (?:everything|all (?:the )?(?:goods|items|products)|every (?:item|product))(?: listed| shown)? (?:on|from) @(?:, (?:please|will (?:you|ya)))?/,
 });
-const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
+const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:little |small )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
 // Treat a spoken playback clause as a request for receipt detail only.
 // Keep the full date in the request for the report's calendar filter.
 const processed=/(?: (?:that )?(?:(?:we|i) (?:processed|ran(?: through)?|rang up|recorded)|(?:just )?(?:went through|came in)))?/;
@@ -553,7 +553,7 @@ register(hindiBill,{
   refund:/@ (?:पर|के) (?:सारे|सभी) (?:सामान|आइटम|उत्पाद) वापस लेने के लिए (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें)/,
 });
 register(spokenBill,{
-  refund:/@ (?:pe|par|ke) (?:pure|poore|puri|poori) (?:transaction|bill|sale) (?:ka|ke liye) (?:full|poora|pura) refund (?:taiyaar|tayyar|taiyar) (?:karo|kar do)/,
+  refund:/@ (?:pe|par|ke) (?:(?:pure|poore|puri|poori) (?:transaction|bill|sale)|(?:diye gaye |likhe hue )?(?:sabhi|saare) (?:items|products)) (?:ka|ke liye) (?:full|poora|pura) refund (?:taiyaar|tayyar|taiyar) (?:karo|kar do)/,
 });
 register(spanishSlip,{
   refund:/¿?(?:puedes|podrías) (?:hacer|preparar|tramitar) (?:una devolución completa|un reembolso total) de todo lo que (?:sale|figura|aparece) en el @/,
@@ -566,6 +566,19 @@ register(/(?:last|latest|pichli) (?:wali )?sale (?:ka|ki) (?:bill|receipt)/,{
 });
 register(germanReceipt,{
   view:/(?:zeig|zeige) mir (?:bitte )?die details (?:der|des) @(?:, der (?:eingetragen|erfasst|registriert) wurde)?/,
+});
+register(hindiBill,{
+  refund:/@ (?:पूरा|पूर्ण) वापस (?:कर दो|करो|करें),? (?:सभी|सारे) (?:सामान|आइटम) (?:लौटाना|वापस करना) है/,
+});
+register(spanishSlip,{
+  editor:/¿?me (?:abres|muestras) el @[?.!,] (?:hay que|necesito|quiero) (?:arreglar|corregir) (?:un|el) error/,
+});
+register(portugueseSlip,{
+  view:/(?:me mostra|mostra-me|mostre) o @ com (?:todos os )?detalhes(?:,? por favor)?/,
+  refund:/(?:ei,? )?(?:será que )?dá (?:pra|para) (?:devolver|estornar) tudo (?:que (?:tá|está) no|do) @/,
+});
+register(/(?:ekdum )?(?:last|latest|pichli) (?:wale |wali )?sale ka (?:bill|receipt)/,{
+  view:/@ (?:dikhade|dikha do|dikhao),? (?:saare|sabhi|pure) details ke saath/,
 });
 const introductions=[
   /^(?:hé|salut|bonjour)[, !]+(?=tu (?:peux|pourrais) )/,

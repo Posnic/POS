@@ -30981,6 +30981,27 @@ test('operation choice distinguishes stock demand and return status from thresho
     assert.equal(operationChoice(q),null);
 });
 
+test('stock snapshot combines equivalent comparison slots without discarding filters',()=>{
+  const {snapshot}=require('../../src/services/ai-assist-stock-snapshot');
+  const languages=[
+    [['Show me','Any chance you could grab a list of','Yo, could you pull up'],['all items','products that are currently sitting'],['below','at or under'],['their restock levels','the reorder point'],['now','right now']],
+    [['Me das el listado de','¿Me muestras','Dame la lista de'],['los productos que andan','los artículos que están'],['por debajo del','en o por debajo del'],['punto de pedido','nivel de reorden'],['ahora','actualmente']],
+    [['Hé, tu peux me donner','Donne-moi'],['les produits qui sont','les articles qui sont'],['sous le','au niveau ou en dessous du'],['seuil de réapprovisionnement','niveau de réappro'],['maintenant','là, tout de suite']],
+    [['Na,','Sag mir,'],['welche Waren liegen gerade','welche Artikel sind jetzt'],['unter','auf oder unter'],['dem Nachbestelllevel','ihrem Mindestbestand'],['']],
+    [['Me mostra','Diga aí'],['quais produtos estão','quais itens estão com estoque'],['abaixo do','no nível ou abaixo do'],['ponto de reposição','nível de reposição'],['agora','neste momento']],
+    [['अभी','बताइए'],['कौन से सामान की मात्रा','कौन से उत्पाद का स्टॉक'],['रीऑर्डर लेवल से','रीऑर्डर पॉइंट के बराबर या उससे'],['कम है','नीचे है'],['']],
+    [['Abhi','Filhaal'],['jo products','jo items'],['reorder level se','reorder point ke barabar ya usse'],['neeche hai','kam hain'],['unki list de do','unki list dikhao']],
+  ];
+  for(const [leads,subjects,comparisons,levels,tails] of languages)
+    for(const lead of leads)for(const subject of subjects)for(const [i,op] of comparisons.entries())
+      for(const level of levels)for(const tail of tails){
+        const q=[lead,subject,op,level,tail].filter(Boolean).join(' ');
+        assert.deepEqual(snapshot(q),{below:i===0},q);
+        for(const extra of [' except tea',' at outlet 3',' yesterday',' since last month',' and order more'])
+          assert.equal(snapshot(q+extra),undefined,q+extra);
+      }
+});
+
 test('stock snapshot retains strict and inclusive levels across languages and repeated clauses',async()=>{
   await item('BELOW',{available_quantity:1,reorder_point:2});
   await item('EQUAL',{available_quantity:2,reorder_point:2});
@@ -30988,6 +31009,13 @@ test('stock snapshot retains strict and inclusive levels across languages and re
   await item('OTHER',{available_quantity:1,reorder_point:2,branch_id:otherBranch});
   for(const [question,inclusive] of [
       ['Please check what is below the restock threshold',false],
+      ['अभी कौन से सामान की मात्रा रीऑर्डर पॉइंट से कम है?',false],
+      ['Yo, could you shoot me a list of products sitting at or under the reorder level?',true],
+      ['Oye, ¿me pasas el listado de los artículos que andan por debajo del nivel de pedido actualmente?',false],
+      ['Abhi jo items reorder point se neeche hain unki list dikhao',false],
+      ['Hé, tu pourrais me montrer les articles qui sont sous le seuil de réapprovisionnement là, tout de suite ?',false],
+      ['Na, welche Produkte sind gerade unter dem Nachbestelllevel?',false],
+      ['Quais produtos estão abaixo do ponto de reposição agora?',false],
       ['Show me what is low in stock: anything at or below the reorder level',true],
       ['What is below the reorder point? Just want to see what is low on stock',false],
       ['Me diga quais itens estão com estoque abaixo do nível de reposição agora',false],
@@ -55858,6 +55886,10 @@ test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped
   const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   const before=await sales.find({}).sort({_id:1}).toArray();
   for(const [q,kind,intent] of [
+    ['Could you pull up the latest bill for us? We need to fix a small typo on it.','editor','sale_editor'],
+    ['¿Me muestras el último recibo? Necesito corregir un error.','editor','sale_editor'],
+    ['Last wale sale ka bill dikhao, sabhi details ke saath','view','recent_sales'],
+    ['Mostre o último cupom emitido com todos os detalhes','view','recent_sales'],
     ['Bhai, latest sale ka receipt khol kar dikhao, galti theek karni hai','editor','sale_editor'],
     ['Zeige mir die Details des letzten Verkaufsbonschein, der erfasst wurde','view','recent_sales']
   ]){
@@ -55869,6 +55901,10 @@ test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped
     assert.equal(operation(q+' for John'),undefined);
   }
   for(const q of [
+    'Would you mind preparing a full return for every product shown on the last invoice?',
+    'अभी का आखिरी बिल पूरा वापस करो, सारे सामान लौटाना है',
+    'Last receipt par likhe hue saare products ka full refund taiyar kar do',
+    'Será que dá para devolver tudo que está no último recibo?',
     'पिछले बिल पर सभी आइटम वापस लेने के लिए पूरा रीफंड तैयार करें',
     'Last bill par poore bill ka full refund tayyar kar do',
     'கடைசி விற்பனை ரசீத்தில் உள்ள எல்லா பொருட்களுக்கும் முழு திரும்ப செலுத்துவதை தயார் செய்யுங்கள்',
@@ -55925,11 +55961,23 @@ test('spoken reports bind overhead timing, calendar days and per-transaction den
     ['आज की बिक्री पर ऑपरेटिंग खर्चे निकालने के बाद कितना मुनाफा हुआ?', 'profit','today'],
     ['¿Qué artículos que tenemos en stock no vendieron ni una unidad desde el inicio del día?', 'no_sale_items','today'],
     ['Oye, ¿cuáles de los productos que tenemos en existencia no han vendido una sola unidad desde que empezó el día?', 'no_sale_items','today'],
+    ["Dis-moi, quel bénéfice brut avons-nous réalisé hier sur les ventes, avant les frais d'exploitation ?",'gross_profit','yesterday'],
     ['Wie viel hat ein durchschnittlicher Kunde gestern je Einkauf bezahlt?', 'receipt_average','yesterday'],
   ]){
     const report=await ask(q);
     assert.equal(report.intent,intent,q+' '+report.answer);
     assert.equal(report.period,period,q);
+  }
+});
+
+test('walk-in buyer averages ask for the denominator and preserve the selected date',async()=>{
+  const answer=await ask('Show average spend per customer yesterday including walk-ins');
+  assert.equal(answer.mode,'clarification');
+  assert.match(answer.answer,/repeat visits/);
+  for(const [i,expected] of ['receipt_average','customer_average'].entries()){
+    const result=await ask(answer.suggestions[i]);
+    assert.equal(result.intent,expected);
+    assert.equal(result.period,'yesterday');
   }
 });
 

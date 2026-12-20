@@ -22,6 +22,9 @@ const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deduct
 function expenseBasis(question) {
   const qualifier=spanishEarnings.exec(question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' '));
   if (qualifier) return qualifier[1]==='antes'?'gross_profit':'profit';
+  const french=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ').trim();
+  if (/^(?:alors,? )?(?:dis-moi,? )?quel bénéfice brut (?:on a fait|avons-nous réalisé) (?:aujourd'hui|hier) sur les ventes(?:,? (?:une fois les frais d'exploitation mis de côté|avant les frais d'exploitation))?[ ?.]*$/u.test(french))
+    return 'gross_profit';
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/[-\s]+/gu,' ')
     // Only normalize exclusions of overheads. Product costs, tax and
     // specific expense categories cannot be substituted for all overheads.

@@ -617,6 +617,12 @@ function operationChoice(question) {
       suggestions: ['Which items will run out within 7 days?', 'Which products will run out within 30 days?'],
     };
   }
+  // Walk-in receipts cannot establish how many distinct people paid.
+  const walkIns=/^(?:what(?:['’]s| is) (?:the )?|show (?:me )?)?(?:average|mean) (?:(?:customer|shopper) spend|(?:amount spent|spend) per (?:customer|shopper)) (today|yesterday|(?:this|last) (?:week|month|year)),? (?:including|counting) walk[ -]?ins[?.! ]*$/.exec(text.trim());
+  if (walkIns) return {
+    answer: 'Walk-in receipts can include repeat visits by the same person. Should I average all bills, including walk-ins, or count each identified customer once?',
+    suggestions: ['Average bill '+walkIns[1], 'Average spend per customer '+walkIns[1]],
+  };
   const comparison = /\b(?:below|less than|short of|lower than|meet|cover|enough for|keep up with)\b/.test(text)
     || /\b(?:kam|kum|ghat)\b|कम/.test(text);
   if (comparison && /\b(?:demand|maang|mang)\b|मांग|माँग/.test(text) &&
