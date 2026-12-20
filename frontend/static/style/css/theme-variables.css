@@ -2604,7 +2604,11 @@ body {
    pulled from each theme's own success/danger/warning/info colour so it
    harmonises, with universal fallbacks so it stays meaningful.
    ===================================================================== */
-.jq-toast-wrap { width: 340px; }
+.jq-toast-wrap { width: 340px; max-width: calc(100vw - 24px); overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+    .jq-toast-wrap.top-right, .jq-toast-wrap.bottom-right { right: 12px; }
+    .jq-toast-wrap.top-left, .jq-toast-wrap.bottom-left { left: 12px; }
+}
 .jq-toast-single {
     position: relative;
     background: var(--theme-card-bg, #ffffff) !important;

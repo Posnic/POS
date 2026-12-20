@@ -4534,6 +4534,52 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
    creates that contrast is the right one. */
 .quotes-split #quotes_view_card .q-sheet { padding: 24px 26px; }
 
+/* A desktop split can leave less room for the paper than a phone.
+   Size these two previews by their actual pane. Keep print layouts intact. */
+@media screen {
+    :is(#quotes_view_body, #invoices_view_body) {
+        container: document-preview / inline-size;
+    }
+    :is(#quotes_view_body, #invoices_view_body) .q-head {
+        flex-wrap: wrap;
+        overflow-wrap: anywhere;
+    }
+    :is(#quotes_view_body, #invoices_view_body) .q-title-block {
+        white-space: normal;
+    }
+    :is(#quotes_view_card, #invoices_view_card) > .card-body {
+        container: document-card / inline-size;
+    }
+    @container document-card (max-width: 410px) {
+        .md-detail-head { flex-wrap: wrap; justify-content: space-between; }
+        :is(#quotes_view_actions, #invoices_view_actions) {
+            order: 1;
+            flex-basis: 100% !important;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            justify-content: flex-end;
+        }
+        .md-detail-head .btn { min-height: 44px; min-width: 44px; margin: 0 !important; }
+    }
+    @container document-preview (max-width: 520px) {
+        :is(#quotes_view_body, #invoices_view_body) .q-sheet { padding: 18px 14px; }
+        .q-head { flex-direction: column; gap: 10px; padding-bottom: 14px; }
+        .q-title-block { text-align: start; }
+        .q-doc-title { letter-spacing: 1px; font-size: 18px; }
+        .q-footer { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+    }
+    @container document-preview (max-width: 320px) {
+        :is(#quotes_view_body, #invoices_view_body) .q-sheet { padding: 14px 8px; }
+        .q-items :is(th, td) { padding-inline: 2px; }
+        .q-items tbody td:nth-child(2) { overflow-wrap: anywhere; }
+    }
+    @media (max-width: 480px) {
+        :is(.quotes-split, .invoices-split).master-detail { margin-inline: 4px !important; }
+        :is(#quotes_view_card, #invoices_view_card) > .card-body { padding-inline: 6px !important; }
+    }
+}
+
 /* Dark themes: the joined surface and its divider are the whole effect, so
    they have to follow the theme rather than stay light-mode grey. */
 [data-theme] .master-detail {
