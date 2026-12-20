@@ -1,0 +1,112 @@
+'use strict';
+const assert=require('node:assert/strict');
+
+module.exports=async function exercise({page,db,capture,key,errors,desktop,limited}){
+    const panel='#receipt-editor';
+    const {press,visible,themes}=require('./document-browser.cjs')({page,key,capture,touch:desktop,panel});
+    const read=async()=> (await db.collection('branches').findOne({})).receipt_designs;
+    const wait=async text=>page.waitForFunction(text=>document.querySelector('#receipt-editor [role=status]').textContent.includes(text),{timeout:7000},text);
+    const input=async value=>{
+        await page.focus('#re-heading');
+        await page.keyboard.down('Control');
+        await key('a');
+        await page.keyboard.up('Control');
+        await page.keyboard.type(value);
+    };
+    try{
+        if(desktop){
+            await page.setViewport({width:320,height:768,hasTouch:true});
+            await press('#open-cart');
+        }
+        await press('#find-receipt');
+        await visible('#receipt-query');
+        if(limited){
+            assert.equal(await page.$('#edit-receipts'),null);
+            for(const method of ['get','post']){
+                const code=await page.evaluate(method=>new Promise(resolve=>PosnicPro[method]({
+                    url:'sales/modern/receipt-design',data:method==='get'?{}:'{}',quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),method);
+                assert.equal(code,403);
+            }
+            await capture('restricted');
+            console.log('PASS cashier with receipt access cannot see, read or save layouts');
+            return;
+        }
+        await press('#edit-receipts');
+        await visible('#re-refresh');
+        await capture('unavailable');
+        assert.equal(await page.$('#receipt-editor iframe'),null);
+        await press('#re-refresh');
+        await visible('#re-paper');
+        assert.equal(await page.$eval('#re-paper',el=>el.value),'58');
+        await capture('initial');
+        for(const paper of ['58','80','112','a4','a5','letter']){
+            await page.select('#re-paper',paper);
+            const frame=await (await page.$('#receipt-editor iframe')).contentFrame();
+            await frame.waitForSelector('[data-receipt-design="'+paper+'"]',{timeout:5000});
+            assert.match(await frame.evaluate(()=>document.body.innerText),/Croissant/);
+            assert.ok(await page.$eval('#re-save',el=>el.disabled));
+        }
+        await page.select('#re-paper','112');
+        await press('#re-default');
+        await press('#re-undo');
+        assert.ok(await page.$eval('#re-save',el=>el.disabled));
+        await press('#re-default');
+        await page.select('#re-size','16');
+        await input('Bread & butter');
+        await key('Escape');
+        await visible('#re-discard');
+        await capture('discard');
+        await key('Escape');
+        assert.equal(await read(),undefined);
+        await themes('edit',['h2','#re-size','#re-save','[role=status]']);
+        await page.$eval('#re-save',button=>{button.click();button.click();});
+        await wait('All designs saved');
+        const saved=await read();
+        assert.equal(saved.defaultFormat,'112');
+        assert.equal(saved.layouts['112'].fontSize,16);
+        assert.equal(saved.layouts['80'].fontSize,12);
+        assert.equal(saved.customHeading,'Bread & butter');
+        await capture('saved');
+        await input('Unsent title');
+        await db.collection('branches').updateOne({},{$set:{'receipt_designs.customHeading':'Other till'}});
+        await press('#re-save');
+        await wait('draft changed');
+        await capture('conflict');
+        assert.equal((await read()).customHeading,'Other till');
+        assert.equal(await page.$eval('#re-heading',el=>el.value),'Unsent title');
+        await press('#re-refresh');
+        await press('#re-discard');
+        await page.waitForFunction(()=>document.querySelector('#re-heading').value==='Other till');
+        await capture('reloaded');
+        await input('Morning market');
+        await press('#re-save');
+        await wait('All designs saved');
+        await press('#re-close');
+        await key('Escape');
+        if(desktop)await page.setViewport({width:1024,height:768,hasTouch:true});
+        await visible('[aria-label^="Croissant "]');
+        await press('[aria-label^="Croissant "]');
+        await visible('#review:enabled');
+        await key('F9');
+        await visible('#cash[open] #confirm');
+        await press('#confirm');
+        const trigger='#sale-cart > [role=status] button[aria-haspopup=dialog]';
+        await visible(trigger);
+        await press(trigger);
+        await visible('#saved-receipt iframe');
+        const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+        await frame.waitForSelector('[data-receipt-design="112"]');
+        const content=await frame.evaluate(()=>document.body.innerText);
+        assert.match(content,/Morning market/);
+        assert.match(content,/40[.]00/);
+        assert.equal(await frame.$eval('.rd-document',el=>getComputedStyle(el).fontSize),'16px');
+        await capture('sale');
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.deepEqual(errors,[]);
+        console.log('PASS Modern edit six previews, undo, discard protection, save, conflict recovery and one saved sale 112 mm at 16 px');
+    }catch(error){
+        await capture('error');
+        throw error;
+    }
+};

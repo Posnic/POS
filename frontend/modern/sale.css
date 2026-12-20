@@ -920,3 +920,28 @@
 .modern-sale #quote-browser #quote-delete {
     grid-column:1/-1; justify-self:start; margin-block-start:6px; max-width:100%;
 }
+
+.modern-sale #edit-receipts { margin-block-start:16px; width:100%; }
+.modern-sale #receipt-editor { width:min(960px,96vw); max-height:94dvh; overflow:auto; padding:20px; }
+.modern-sale #receipt-editor .re-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.modern-sale #receipt-editor .re-bar strong { font-weight:500; }
+.modern-sale #receipt-editor .re-body:not([hidden]) {
+    display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:20px; margin-block:18px;
+}
+.modern-sale #receipt-editor .re-options { display:grid; align-content:start; gap:16px; }
+.modern-sale #receipt-editor label { display:grid; gap:6px; font-weight:600; }
+.modern-sale #receipt-editor :is(select,input,button) { width:auto; max-width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.modern-sale #receipt-editor :is(select,input) { width:100%; font-weight:400; }
+.modern-sale #receipt-editor .re-choice { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.modern-sale #receipt-editor small { flex:1 1 8em; }
+.modern-sale #receipt-editor .re-preview { border:var(--edge); background:var(--theme-body-bg); padding:12px; border-radius:12px; text-align:center; }
+.modern-sale #receipt-editor .re-page { height:clamp(310px,48dvh,620px); overflow:auto; margin-block-start:8px; }
+.modern-sale #receipt-editor iframe { display:block; margin:auto; border:0; max-width:none; }
+.modern-sale #receipt-editor footer { gap:8px; margin-block-start:12px; }
+.modern-sale #receipt-editor [role=status] { margin-block-start:12px; }
+@media (max-width:720px) {
+    .modern-sale #receipt-editor { padding:12px; }
+    .modern-sale #receipt-editor .re-body:not([hidden]) { grid-template-columns:minmax(0,1fr); gap:12px; margin-block:12px; }
+    .modern-sale #receipt-editor .re-options { gap:10px; }
+    .modern-sale #receipt-editor .re-page { height:245px; }
+}

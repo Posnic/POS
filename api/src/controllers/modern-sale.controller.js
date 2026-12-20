@@ -139,6 +139,7 @@ async function open(req, res, next) {
         canQuote: true, quoteBuyers: sales.checkPermission('customer', 'read', req.user),
       } : {}),
       canPreviewReceipt: canPreviewReceipt(req.user),
+      ...(canDesign(req.user) ? { canDesignReceipt: true } : {}),
       canReviewReturn: sales.checkPermission('sales', 'read', req.user),
       canOpenDrawer: require('../utils/pos-permission.util').canPos(req.user, 'no_sale_open_drawer'),
       canCollect: sales.checkPermission('sales', 'read', req.user) && money.currencyDigits === 2,
@@ -1204,6 +1205,24 @@ async function shareOption(user, scope, snapshot) {
   };
 }
 
+function canDesign(user) {
+  return canPreviewReceipt(user) && sales.checkPermission('branch', 'write', user);
+}
+
+async function receiptDesign(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canDesign(req.user)) return res.sendStatus(403);
+    const { edit } = require('../services/receipt-layout');
+    const result = await edit(await BaseModel.getDb(), scope, req.method === 'POST' ? req.body || {} : null);
+    if (!result.data) return res.sendStatus(result.status);
+    return res.json(result.data);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function receipt(req, res, next, sharing = false, byNumber = false) {
   try {
     const scope = await context(req);
@@ -1270,7 +1289,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
 module.exports = {
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),
-  receipt,
+  receipt, receiptDesign,
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),

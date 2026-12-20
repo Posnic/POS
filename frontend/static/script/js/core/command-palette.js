@@ -514,6 +514,9 @@
       list.set('settings/print@rd-text-size', { hash: 'settings/print', control: 'rd-text-size',
         name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_rd_default_text_size', 'Default text size'),
         group: 'Settings', phrases: ['receipt font size', 'receipt text size'] });
+      list.set('settings/print@rd-custom-heading', { hash: 'settings/print', control: 'rd-custom-heading',
+        name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_document_title', 'Document title'),
+        group: 'Settings', phrases: ['receipt heading', 'receipt document title'] });
       list.set('settings/printers', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
       for (const [id,name] of Object.entries({
         'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',

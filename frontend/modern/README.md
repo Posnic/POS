@@ -1127,6 +1127,38 @@ with a fake pulse adapter and test printer targets. Run --electron with
 --hold-shift-split-card, --wallet-split and --wallet-debt-balance-split-touch-ar.
 Use --touch in Chrome for the browser auto-print dialog simulation.
 
+## Edit the branch receipt in Modern
+
+From an empty New sale, choose Receipts and then Receipt Design. This
+entry also requires branch write permission in addition to the preview
+permissions below. Classic Core Settings > Print > Receipt Design and
+header search for receipt font size or receipt heading remain available.
+Use Classic for ordering blocks, quotes, pictures, tax options and print tests.
+
+Switching the preview paper leaves the branch default intact. Set as default
+chooses the format for new previews. Text size applies to the selected paper
+unless a block has its own size. Document title applies to all six papers.
+Check the labelled sample, undo mistakes or explicitly save. Escape asks
+before discarding edits. Printer assignments remain local to each device.
+
+The review API reads a limited projection of the authorized branch and
+saves receipt_designs, print_type and updated_date on that same branch,
+as in Classic. A first save imports the shared renderer defaults. Later
+saves preserve existing blocks and materialize missing A5 and 112 mm layouts.
+A version check and conditional Mongo update protect the reviewed settings
+on that installation. A rejected or uncertain write requires reloading to
+check the current value. There is no automatic retry or offline write queue.
+A Classic client or another offline installation can still save independently.
+The existing branches sync lane carries the resulting settings. No additional
+collection, agent or Gateway changes are required for this editor. Delivery
+after reconnect, concurrent offline resolution, hardware and packaged builds
+remain separate verification steps.
+
+Run the isolated authenticated cases with --receipt-editor,
+--receipt-editor-limited and --receipt-design, adding --electron for the
+desktop harness. Run api/tests/receipt-layout.integration.cjs with node --test
+for competing saves and branch scope.
+
 ## Preview a saved sale
 
 Use Receipt preview on the last confirmation before starting the next cart.

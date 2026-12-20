@@ -1,3 +1,4 @@
+import { mountEditor } from './receipt-editor.mjs';
 import { mountShare } from './receipt-share.mjs';
 import { mountOutput } from './receipt-output.mjs';
 
@@ -21,7 +22,18 @@ async function renderer() {
     return client.receiptDesigner;
 }
 
-export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receiptShare,onBusy}) {
+function receiptFrame(html,format,title){
+    const frame=document.createElement('iframe');
+    frame.title=title;
+    frame.setAttribute('sandbox','');
+    // The saved receipt language can differ from the current cashier's UI.
+    const documentHtml=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'"><body dir="auto">`+html;
+    frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;max-width:100%;width:'+format.width+'mm;'+
+        (format.height?'padding:12mm!important;':'')+'}</style>';
+    return frame;
+}
+
+export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receiptShare,receiptDesign,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -83,14 +95,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
     function show(changed=false) {
         try {
             const html=designer.render(data,paper.value,false);
-            const frame=document.createElement('iframe');
-            frame.title=title+' #'+selected.sale_number;
-            frame.setAttribute('sandbox','');
-            // The saved receipt language can differ from the current cashier's UI.
-            const documentHtml=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'"><body dir="auto">`+html;
-            const format=designer.contract.formats[paper.value];
-            frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;max-width:100%;width:'+format.width+'mm;'+
-                (format.height?'padding:12mm!important;':'')+'}</style>';
+            const frame=receiptFrame(html,designer.contract.formats[paper.value],title+' #'+selected.sale_number);
             zoom.hidden=false;
             preview.replaceChildren(frame);
             output.offer({id:selected._id,number:selected.sale_number,html,total:data.items_total},changed===true);
@@ -124,7 +129,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
         }
     }
     on(paper,'change',show);
-    let find,lookup;
+    let find,lookup,editor;
     if(findReceipt){
         find=document.createElement('button');
         find.id='find-receipt';
@@ -140,6 +145,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
             '<small id="receipt-query-hint"></small><div role="alert"></div>'+
             '<footer><button type="button"></button><button class="primary"></button></footer></form>';
         root.append(lookup);
+        if(receiptDesign)editor=mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,t,currency});
         const field=lookup.querySelector('input'),action=lookup.querySelector('.primary');
         const error=lookup.querySelector('[role=alert]');
         const search=t('lang_modern_find_receipt','Find receipt');
@@ -151,6 +157,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
         on(find,'click',()=>{
             ++request;
             field.disabled=action.disabled=false;
+            if(editor)editor.button.disabled=false;
             field.value=error.textContent='';
             action.textContent=search;
             lookup.showModal();
@@ -169,6 +176,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
             }
             const id=++request;
             field.disabled=action.disabled=true;
+            if(editor)editor.button.disabled=true;
             error.textContent='';
             action.textContent=t('lang_loading_3','Loading…');
             try{
@@ -184,6 +192,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
                 error.textContent=err.status===404?missing:
                     t('lang_could_not_load_this_sale_to_print_check_th','Could not load this sale to print. Check that you are still signed in, then try again.');
                 field.disabled=action.disabled=false;
+                if(editor)editor.button.disabled=false;
                 action.textContent=search;
                 field.focus();
                 field.select();
@@ -232,7 +241,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
         });
         if(!outcome?.success)throw Error();
     }
-    return {dialog,find,get searching(){return !!lookup?.open;},get pending(){return pending>0;},offer({_id,sale_number,print,duplicate},...targets){
+    return {dialog,find,get searching(){return !!lookup?.open;},get pending(){return pending>0 || !!editor?.pending;},offer({_id,sale_number,print,duplicate},...targets){
         const auto=print===true || print==='true';
         let job;
         if(auto && duplicate)warn(sale_number);

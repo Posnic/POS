@@ -163,6 +163,13 @@ export function checkout(client, session) {
                     (scope.register?.id || '')===(register || '');
             }
         } : {}),
+        ...(session.canDesignReceipt ? {
+            async receiptDesign(changes){
+                const result=await request(changes?'post':'get','sales/modern/receipt-design',attachShift(changes||{}));
+                verifyScope();
+                return result;
+            }
+        } : {}),
         ...(session.canPreviewReceipt ? {
             receiptShare:{
                 async templates() {

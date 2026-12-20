@@ -1,0 +1,194 @@
+// Layout drafts stay in memory until an explicit save on the active branch.
+export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,t,currency}){
+    const button=document.createElement('button');
+    button.id='edit-receipts';
+    button.type='button';
+    button.textContent=t('lang_receipt_design','Receipt Design');
+    button.setAttribute('aria-haspopup','dialog');
+    lookup.append(button);
+    const dialog=document.createElement('dialog');
+    dialog.id='receipt-editor';
+    dialog.setAttribute('aria-labelledby','re-title');
+    dialog.innerHTML=`
+        <div class="re-bar"><div><h2 id="re-title"></h2><strong dir="auto"></strong></div><button id="re-close"></button></div>
+        <div class="re-body" hidden>
+            <div class="re-options">
+                <label><span></span><select id="re-paper"></select></label>
+                <div class="re-choice"><small></small><button id="re-default"></button></div>
+                <label><span></span><select id="re-size"></select></label>
+                <label><span></span><input id="re-heading" maxlength="60" dir="auto" autocomplete="off"></label>
+            </div>
+            <div class="re-preview"><b></b><div class="re-page"></div></div>
+        </div>
+        <div role="status" aria-live="polite"></div>
+        <footer><button id="re-undo"></button><button id="re-refresh"></button><button id="re-save" class="primary"></button></footer>
+        <dialog aria-labelledby="re-question"><h2 id="re-question"></h2><footer><button autofocus></button><button id="re-discard"></button></footer></dialog>`;
+    root.append(dialog);
+    const get=s=>dialog.querySelector(s);
+    const paper=get('#re-paper'),size=get('#re-size'),heading=get('input'),primary=get('#re-default');
+    const body=get('.re-body'),page=get('.re-page'),status=get('[role=status]'),confirmation=get('dialog');
+    const close=get('#re-close'),undo=get('#re-undo'),reload=get('#re-refresh'),save=get('#re-save');
+    get('h2').textContent=button.textContent;
+    close.textContent=t('lang_close','Close');
+    paper.previousElementSibling.textContent=t('lang_rd_edit_paper_format','Edit paper format');
+    size.previousElementSibling.textContent=t('lang_rd_default_text_size','Default text size');
+    heading.previousElementSibling.textContent=t('lang_document_title','Document title');
+    const sample=t('lang_rd_sample_sale','Sample sale');
+    get('b').textContent=sample;
+    undo.textContent=t('lang_rd_undo','Undo');
+    reload.textContent=t('lang_reload','Reload');
+    save.textContent=t('lang_rd_save_designs','Save designs');
+    get('#re-question').textContent=t('lang_discard_unsaved_changes','Discard unsaved changes?');
+    confirmation.querySelector('button').textContent=t('lang_cancel','Cancel');
+    get('#re-discard').textContent=t('lang_discard','Discard');
+    let engine,source,design,original,draft,history=[],saving=false,stale=false,version=0,afterDiscard;
+    const failure=err=>[401,403].includes(err.status)
+        ?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.')
+        :t('lang_refresh_failed_try_again','Refresh failed. Try again.');
+    const dirty=()=>!!draft && JSON.stringify(draft)!==JSON.stringify(original);
+    const format=()=>engine.contract.formats[paper.value];
+    function fit(){
+        const frame=page.firstElementChild;
+        if(!frame || !page.clientWidth)return;
+        const width=Math.ceil(format().width*96/25.4);
+        const scale=Math.min(1,(page.clientWidth-2)/width);
+        frame.style.width=width+'px';
+        frame.style.height=Math.floor((page.clientHeight-2)/scale)+'px';
+        frame.style.zoom=String(scale);
+    }
+    const observer=new ResizeObserver(fit);
+    function controls(){
+        for(const field of [close,paper,size,heading])field.disabled=saving;
+        primary.disabled=saving || draft.paper===paper.value;
+        undo.disabled=saving || !history.length;
+        save.disabled=saving || stale || !dirty() || !page.firstElementChild;
+        reload.hidden=!stale;
+        reload.disabled=saving;
+    }
+    function draw(){
+        const active=paper.value;
+        const layout=engine.contract.layoutFor(design,active);
+        const fontSize=draft.sizes[active];
+        const layouts={...design.layouts,[active]:{...layout,fontSize}};
+        const receipt={...design,layouts,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
+        if(heading.value!==draft.heading)heading.value=draft.heading;
+        if(![...size.options].some(o=>Number(o.value)===fontSize))size.add(new Option(fontSize+' px',fontSize));
+        size.value=String(fontSize);
+        primary.textContent=draft.paper===active?t('lang_default','Default'):t('lang_rd_set_as_default','Set as default');
+        get('small').textContent=t('lang_rd_default_receipt_format','Default receipt format')+' · '+engine.label(engine.contract.formats[draft.paper].name);
+        if(!stale)status.textContent=dirty()?t('lang_rd_unsaved_changes','Unsaved changes'):t('lang_rd_editing_a_design_does_not_change_the_default_','Editing a design does not change the default.');
+        const html=engine.render({...source.presentation,receipt_designs:receipt,currency_type:currency,
+            sales_id:'S-000128',created_date:new Date().toLocaleDateString(),customer_name:'Alex Morgan',
+            items:[{item_name:'Croissant',item_price:20,item_quantity:2,total_amount:40}],
+            items_subtotal:40,items_total:40,tax:0,charges:[],discount:0,payment_mode:t('lang_cash','Cash')},active,true);
+        page.replaceChildren(receiptFrame(html,format(),sample));
+        fit();
+        controls();
+    }
+    function start(result,selected){
+        source=result;
+        design=result.presentation.receipt_designs || engine.defaults(result.presentation);
+        get('strong').textContent=result.presentation.branch_name;
+        const sizes={};
+        paper.replaceChildren();
+        size.replaceChildren();
+        for(let n=8;n<=18;n++)size.add(new Option(n+' px',n));
+        for(const [id,item] of Object.entries(engine.contract.formats)){
+            sizes[id]=Number(engine.contract.layoutFor(design,id).fontSize);
+            paper.add(new Option(engine.label(item.name),id));
+        }
+        paper.value=selected || design.defaultFormat;
+        draft=original={paper:design.defaultFormat,heading:design.customHeading||'',sizes};
+        history=[];
+        stale=false;
+        body.hidden=undo.hidden=save.hidden=false;
+        draw();
+        observer.observe(page);
+    }
+    function clear(){
+        version++;
+        observer.disconnect();
+        page.replaceChildren();
+        body.hidden=undo.hidden=save.hidden=reload.hidden=true;
+        heading.value=get('strong').textContent='';
+        source=design=draft=original=null;
+        history=[];
+    }
+    async function load(){
+        clear();
+        const request=version;
+        status.textContent=t('lang_loading_3','Loading…');
+        try{
+            const [loaded,result]=await Promise.all([renderer(),receiptDesign()]);
+            if(request!==version || !dialog.open)return;
+            engine=loaded;
+            start(result);
+            paper.focus();
+        }catch(err){
+            if(request!==version || !dialog.open)return;
+            clear();
+            status.textContent=failure(err);
+            reload.hidden=false;
+            reload.focus();
+        }
+    }
+    function change(next){
+        if(saving)return;
+        history.push({active:paper.value,draft});
+        if(history.length>80)history.shift();
+        draft={...draft,...next};
+        draw();
+    }
+    function leave(action){
+        if(saving)return;
+        if(!dirty())return action();
+        afterDiscard=action;
+        confirmation.showModal();
+    }
+    on(button,'click',()=>{dialog.showModal();load();});
+    on(paper,'change',draw);
+    on(size,'change',()=>change({sizes:{...draft.sizes,[paper.value]:Number(size.value)}}));
+    on(primary,'click',()=>change({paper:paper.value}));
+    on(heading,'input',()=>change({heading:heading.value}));
+    on(undo,'click',()=>{
+        const previous=history.pop();
+        draft=previous.draft;
+        paper.value=previous.active;
+        draw();
+        if(undo.disabled)paper.focus();
+    });
+    on(save,'click',async()=>{
+        if(saving || !dirty() || stale)return;
+        saving=true;
+        controls();
+        status.textContent=t('lang_rd_saving_designs_','Saving designs…');
+        try{
+            const result=await receiptDesign({...draft,revision:source.revision,
+                ...(!source.presentation.receipt_designs?{initial:design}:{})});
+            if(!dialog.open)return;
+            start(result,paper.value);
+            status.textContent=t('lang_rd_all_designs_saved','All designs saved');
+        }catch(err){
+            stale=err.status!==400;
+            status.textContent=[401,403].includes(err.status)?failure(err):
+                err.status===409?t('lang_invoice_edit_conflict','This draft changed. Copy any edits you need, then discard changes to reload.'):
+                stale?t('lang_connection_interrupted_refresh_to_check_th','Connection interrupted. Refresh to check the operation before retrying.'):
+                    t('lang_rd_could_not_save_designs_your_changes_are_still_here_','Could not save designs. Your changes are still here.');
+        }finally{
+            saving=false;
+            controls();
+            (stale?reload:paper).focus();
+        }
+    });
+    on(reload,'click',()=>leave(load));
+    on(close,'click',()=>leave(()=>dialog.close()));
+    on(dialog,'cancel',event=>{
+        if(event.target!==dialog)return;
+        event.preventDefault();
+        leave(()=>dialog.close());
+    });
+    on(confirmation.querySelector('button'),'click',()=>confirmation.close());
+    on(get('#re-discard'),'click',()=>{confirmation.close();afterDiscard();});
+    on(dialog,'close',()=>{if(!dialog.open)clear();});
+    return {button,get pending(){return saving || dirty();}};
+}
