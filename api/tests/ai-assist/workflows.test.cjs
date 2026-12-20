@@ -53320,7 +53320,8 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
       ? {products:[await item('CLOVE',{name:'Clove Tea',selling_price:45})],question:'Create a quotation for 2 x CLOVE'}
       : await budgetFixture(t);
     // Android's shell input method accepts ASCII currency codes.
-    const question=process.env.ASSIST_ANDROID_BUDGET==='1'?original.replace('₹','INR '):original;
+    const packed=process.env.ASSIST_MOBILE_PACKS==='1';
+    const question=packed?'Prepare purchase orders for fast-moving products within ₹400, packs of 2, minimum 3 per item':process.env.ASSIST_ANDROID_BUDGET==='1'?original.replace('₹','INR '):original;
     const orders=db.collection('purchase_orders');
     const ledgers=['payments','receivings','stocklogs','inventory_operations','expenses','sales','quotes'];
     const snapshot=async()=>Object.fromEntries(await Promise.all(
@@ -53429,7 +53430,8 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     assert.deepEqual(after,{...before,orders:2});
     const saved=await orders.find({...scope,status:'draft'}).sort({grand_total:1}).toArray();
     const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
-    assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),3,3*60,1]]);
+    const coffee=packed?4:3;
+    assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),coffee,coffee*60,1]]);
     const trace=readTrace();
     const calls=trace.filter(r=>r.route.startsWith('/ask-posnic/actions/')||r.route==='/ask-posnic/actions');
     assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),
@@ -53457,10 +53459,11 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     assert.deepEqual(audit.detail.output.purchase_orders.map(({id,po_id})=>({id,po_id})).sort(byId),refs.filter(ref=>!partial||ref.id!==String(retained._id)).sort(byId));
     const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(action)});
     assert.equal(draft.status,'completed');
-    assert.deepEqual(draft.payload.budget.quantities,[0,4,3]);
-    assert.equal(draft.payload.budget.limit,35000);
+    assert.deepEqual(draft.payload.budget.quantities,[0,4,coffee]);
+    assert.equal(draft.payload.budget.limit,packed?40000:35000);
+    if(packed)assert.deepEqual(draft.payload.budget.lot,{minimum:3,multiple:2});
     const evidence={action,refs,confirmed:audit.at,event:audit.event,operatorMatched:true,outletMatched:true,
-      quantities:draft.payload.budget.quantities,limit:draft.payload.budget.limit};
+      lot:draft.payload.budget.lot,quantities:draft.payload.budget.quantities,limit:draft.payload.budget.limit};
     const status='/ask-posnic/actions/'+action,confirm='/ask-posnic/actions/confirm';
     assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft',confirm,
       ...(restart?[status,'/ask-posnic/actions',status,status+'/resume',status,status+'/resume',confirm,status,...(stale?[status,status]:[])]:partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
