@@ -35,11 +35,17 @@ async function resolve(db,ctx,branches,order,options) {
   }
   const from=branch(order.from), to=branch(order.to);
   if (!from._id.equals(ctx.branch)||from._id.equals(to._id)) fail('Start in the sending branch and select a different destination.');
+  // Match explicit codes and both legs of the transfer by exact SKU.
+  // Only product names support case-insensitive lookup.
   async function match(b,key,value) {
     const ids=[b._id,String(b._id)];
     const rows=await db.collection('items').find({license:ctx.license,...activeCatalog(),[key]:value,
       $or:[{'branch_access.branch_id':{$in:ids}},{'branch_access.0':{$exists:false},branch_id:{$in:ids}}]},
-      {...options,collation:{locale:'en',strength:2}}).limit(2).toArray();
+      {...options,collation:key==='itemid'?{locale:'simple'}:{locale:'en',strength:2}}).limit(2).toArray();
+    if (!rows.length && key==='itemid')
+      fail('No exact SKU match in '+b.branch_name+'. Check the code, including upper and lower case, at both branches.');
+    if (rows.length>1 && key==='name')
+      fail('Several products match in '+b.branch_name+'. Specify the exact SKU instead of the product name.');
     const p=rows[0];
     if (rows.length!==1 || !p.itemid || !p.unit || !p.name || p.track_inventory!==true ||
         p.branch_access?.length>1 || (p.branch_id && String(p.branch_id)!==String(b._id)) ||

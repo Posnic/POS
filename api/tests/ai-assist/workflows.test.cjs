@@ -57581,12 +57581,25 @@ for(const [kind,resource,field,question,collection] of [
     assert.ok(!JSON.stringify(restricted).includes(id));
     assert.equal(restricted.confirmed_review,review.proposal);
     assert.equal(restricted.answer,first.answer);
+    const history=async()=>[
+      await call(assistant+'history/'+review.conversation_id),
+      (await call(assistant+'history')).find(row=>row._id===review.conversation_id),
+    ];
+    for(const chat of await history()){
+      assert.equal(chat.messages.at(-1).payload.intent,'restricted');
+      assert.ok(!JSON.stringify(chat).includes(id));
+    }
     if(kind==='tax'){
       const duplicate=await post('ask',{question:prompt.replace('7.5%','8%')},{status:403,envelope:true});
       assert.doesNotMatch(JSON.stringify(duplicate),/7\.5/);
     }
     await grant(true);
     const restored=await submit();
+    for(const chat of await history()){
+      const message=chat.messages.at(-1).payload;
+      assert.equal(message.intent,'catalog_saved');
+      assert.equal(message[field],first[field]);
+    }
     assert.equal(restored[field],id);
     assert.deepEqual(await db.collection(collection).find(filter).toArray(),rows);
     assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:new ObjectId(review.proposal),event:'assist_action_completed'}),1);
@@ -57622,4 +57635,72 @@ if(process.env.ASSIST_CREATION_ACCESS_PROOF)for(const width of [320,768,1440])te
   assert.deepEqual(await db.collection('items').find(filter).toArray(),rows);
   await audit('Restricted-create');
   await panel.screenshot({path:path.join(dir,'Restricted-create-'+width+'.png')});
+});
+
+test('transfer rejects inexact SKU before creating a review and keeps name matching flexible',async t=>{
+  const destination=new ObjectId();
+  await db.collection('branches').insertOne({_id:destination,license,branch_name:'River'});
+  t.after(()=>db.collection('branches').deleteOne({_id:destination}));
+  await db.collection('users').updateOne({_id:owner},{$push:{branch_access:{branch_id:destination}}});
+  const product={name:'Green Tea',unit:'packs'};
+  const source=await item('Tea-02',product);
+  const target=await item('Tea-02',{...product,branch_id:destination});
+  const request=code=>ask('Transfer 2 packs of '+code+' from Test outlet to River.');
+  const wrong=await request('SKU TEA-02');
+  assert.equal(wrong.transfer_review,undefined,wrong.answer);
+  assert.equal(wrong.transfer_snapshot,undefined);
+  assert.match(wrong.answer,/exact SKU match in Test outlet/);
+  assert.equal(await db.collection('stock_transfer_reviews').countDocuments({license,userId:owner}),0);
+  const byName=await request('green tea');
+  assert.equal(byName.transfer_snapshot?.plan.sku,'Tea-02',byName.answer);
+  await post('transfers/'+byName.transfer_review+'/cancel');
+  const others=await Promise.all([item('TEA-02',product),item('TEA-02',{...product,branch_id:destination})]);
+  const ambiguous=await request('Green Tea');
+  assert.equal(ambiguous.transfer_review,undefined);
+  assert.match(ambiguous.answer,/Specify the exact SKU/);
+  const review=await request('SKU Tea-02');
+  const plan=review.transfer_snapshot?.plan;
+  assert.ok(plan,review.answer);
+  assert.deepEqual([plan.source.item,plan.destination.item],[source,target].map(String));
+  const ids=[source,target,...others];
+  const balances=()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  const before=await balances();
+  assert.deepEqual(before,[10,10,10,10]);
+  if(process.env.ASSIST_REFUND_REPLICA!=='1')return;
+  const confirm=(options)=>post('transfers/'+review.transfer_review+'/confirm',{transfer_snapshot:review.transfer_snapshot},options);
+  const Repo=require('../../src/repositories/stock-log.repository');
+  const original=Repo.prototype.createStockLog;
+  const reference=review.transfer_review;
+  const key={_id:new ObjectId(reference),license,userId:owner};
+  const rejected=[];
+  for(const [leg,change] of [['Transfer Out',{count:'2'}],['Transfer In',{opening_balance:'0'}],
+      ['Transfer Out',{adjustment_mode:'add'}],['Transfer In',{changed_by_userid:new ObjectId()}]]){
+    let injected=false;
+    const mock=t.mock.method(Repo.prototype,'createStockLog',function(data,...rest){
+      if(data.process!==leg)return original.call(this,data,...rest);
+      injected=true;
+      return original.call(this,{...data,...change},...rest);
+    });
+    try{await confirm({status:409});}finally{mock.mock.restore();}
+    assert.ok(injected);
+    assert.deepEqual(await balances(),before);
+    assert.equal(await db.collection('stocklogs').countDocuments({reference}),0);
+    assert.equal(await db.collection('stock_transfers').countDocuments(key),0);
+    assert.equal((await db.collection('stock_transfer_reviews').findOne(key)).completed,undefined);
+    rejected.push([leg,Object.keys(change)[0]]);
+  }
+  assert.equal((await confirm()).replay,false);
+  assert.equal((await confirm()).replay,true);
+  const after=await balances();
+  assert.deepEqual(after,[8,12,10,10]);
+  const logs=await db.collection('stocklogs').find({view_item_id:{$in:ids}}).toArray();
+  assert.deepEqual(logs.map(row=>String(row.view_item_id)).sort(),[source,target].map(String).sort());
+  assert.equal(await db.collection('stock_transfers').countDocuments({_id:new ObjectId(review.transfer_review),license,userId:owner}),1);
+  assert.deepEqual([source,target].map(id=>{
+    const log=logs.find(row=>row.view_item_id.equals(id));
+    return [log.process,log.action,log.adjustment_mode,log.count,log.opening_balance,log.closing_balance];
+  }),[['Transfer Out','subtract','subtract','-2','10','8'],['Transfer In','add','add','2','10','12']]);
+  if(process.env.ASSIST_SKU_PROOF)fs.writeFileSync(process.env.ASSIST_SKU_PROOF,JSON.stringify({
+    wrong,ambiguous,review,ids,before,after,rejected,movements:logs.map(row=>[row.process,row.view_item_id,row.opening_balance,row.closing_balance,row.count,row.action,row.adjustment_mode])
+  },null,2));
 });
