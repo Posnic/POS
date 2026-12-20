@@ -35,6 +35,33 @@ In **Receipt Design**, choose the paper size, change **Default text size** (8–
 
 Labels have separate controls in **Items → Print Labels**. Match the roll dimensions, adjust name, price and barcode text, then print one copy before a batch. The 50 × 30 mm sample used a 16 px name, 26 px price and 12 px barcode text. Check the edges and scan a physical label before relying on it.
 
+## Ten sales in ten seconds
+
+Start with the empty item search focused. Use **F2** if focus is elsewhere.
+
+1. Scan one barcode with an Enter suffix. Wait for the correct item, quantity and total.
+2. With the search empty, press **Enter** to open payment. F9 also opens payment.
+3. Check that Cash is selected and the exact amount was received. Press **Enter** once.
+4. Wait for a confirmed sale. Press **Enter** only if **Next sale** has focus. Start the next scan when the cart is clear and search has focus again.
+
+These are separate key presses at different stages. Never hold Enter down or configure a scanner to confirm payments.
+
+### Measured Windows desktop run, 20 December 2026
+
+Used an unsigned packaged Posnic 1.9.4 test app with the Fast receipt changes from [#1775](https://github.com/Posnic/POS/pull/1775), an isolated local shop and a POS-80C. One warm-up sale was excluded. The test sent keyboard events for a 13-digit barcode at scanner speed and checked the screen before moving on. Each sale was one $1 item for a walk-in, exact cash, quantity prompting off, one automatic copy, 80 mm paper and 16/14/12 px default, item and receipt-detail text. The Fast path preserves the design using ESC/POS raster graphics. This run did not use native text mode.
+
+| Measurement | Result |
+| --- | ---: |
+| Tenth sale saved | 7.315 s |
+| Tenth empty cart ready for scanning | 7.496 s |
+| Time between ready states, including the first cycle from start | 0.637–0.929 s |
+| Unique sales / stock log entries | 10 / 10 |
+| Jobs marked sent within 10 seconds | 6 |
+| Jobs marked sent after the queue drained | 10 at 22.628 s |
+| Windows completed-job counter | 171 → 181 |
+
+The timer started before the first barcode. Mean stage times were 139 ms to add the item, 166 ms to show payment, 291 ms to confirm and obtain the sale ID, and 144 ms to return to search. These include UI work and test observation. Readiness checks between cycles also count towards elapsed time. The queue waited for earlier Windows jobs to clear. A sent timestamp measures software confirmation, not the time paper emerged. This short run excludes human decision time, handling cash and physical scanning. Do not extrapolate it to a sustained rate.
+
 ## One-minute challenge with automatic printing
 
 Use an isolated training shop with sample stock, no real payments and no customer messages. Set one receipt per sale, turn off quantity prompting and use a unique barcode. Warm up with one sale, exclude it and record the initial printer count. Start the timer at the first F2. Repeat the exact-cash sequence above for 60 seconds. Count only unique saved sales back at an empty till by the cutoff. Finish checking any pending transaction separately. Reconcile sale IDs, stock movements, print jobs and paper copies separately.
