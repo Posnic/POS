@@ -2866,7 +2866,8 @@ class AskPosnicController {
       } else if (intent === 'tax') {
         if (!dashboardController.canSeeFinancials(req.user))
           return res.status(403).json({ type: 'error', message: 'Your role cannot view tax totals.', data: null });
-        answer = await assistant.collectedTax(model,dates,period);
+        answer = await assistant.collectedTax(model, dates, sessionWindow ? 'the current session' : period);
+        if (sessionWindow) answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
       } else {
         const result=await model.getOverviewModel(dates,{financials:dashboardController.canSeeFinancials(req.user)});
         if (!result?.status) throw new Error(result?.message || 'Could not load shop data');
@@ -3147,7 +3148,7 @@ class AskPosnicController {
           (!['business_review',...promotionReview.intents].includes(intent) || (businessReview.allowed(req.user) && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (!earnings.intents.includes(intent==='comparison'?message.payload.comparison_metric:intent) ||
             earnings.permitted(req.user,intent==='comparison'?message.payload.comparison_metric:intent,message.payload.includes_cash_book!==false)) &&
-          (!(scopedCommerceHistory.has(intent) || [...earnings.intents,'comparison','weekly_sales','monthly_sales',
+          (!(scopedCommerceHistory.has(intent) || [...earnings.intents,'comparison','tax','weekly_sales','monthly_sales',
             'sales_forecast','business_performance','commerce_review'].includes(intent)) ||
             message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&
           (intent!==opportunities.intent || (opportunities.allowed(req.user) && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
@@ -3156,7 +3157,7 @@ class AskPosnicController {
           (!sessionRestricted || intent!=='sales_forecast') &&
           (!sessionRestricted || !(scopedCommerceHistory.has(intent) || ['business_performance','commerce_review',
             'sales','weekly_sales','monthly_sales','sales_forecast','daily_discounts','daily_refunds',
-            'comparison', ...earnings.intents, 'product_revenue','product_profit', 'product_loss', 'product_margin'].includes(intent)) ||
+            'comparison', 'tax', ...earnings.intents, 'product_revenue','product_profit', 'product_loss', 'product_margin'].includes(intent)) ||
             (coversSavedPeriod(message.payload.scope, 'from', 'to') &&
               (intent !== 'comparison' || coversSavedPeriod(message.payload.scope, 'previous_from', 'previous_to')))) &&
           (req.assistAccess?.cloud !== false || help) &&

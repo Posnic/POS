@@ -57184,3 +57184,32 @@ test('collected tax separates posted currencies and excludes other outlets and c
   assert.match(result.answer,/KWD 1\.234/);
   assert.match(result.answer,/JPY 34\b/);
 });
+
+test('saved collected tax follows current session restrictions without exposing older totals',async()=>{
+  const auth={bearer:staffToken};
+  const users=db.collection('users');
+  await users.updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':true,'access.dashboard.read':true,
+    'access.sales.session_filter':false,'access.report.read':true,
+  }});
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-120000),sale_process:'Add',payment_status:'Paid',tax_amount:123.45});
+  const question='Show tax collected in the last 7 days';
+  const result=await post('ask',{question},auth);
+  assert.equal(result.intent,'tax',result.answer);
+  const history=()=>Promise.all(['history/'+result.conversation_id,'history','history?page=1'].map(route=>call(assistant+route,auth)));
+  assert.match(JSON.stringify(await history()),/123\.45/);
+  await users.updateOne({_id:cashier},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question},{...auth,status:403});
+  assert.doesNotMatch(JSON.stringify(await history()),/123\.45/);
+  const login=new Date(Date.now()-60000);
+  await db.collection('user_sessions').insertOne({...scope,user_id:cashier,login_time:login,is_active:true,logout_time:null});
+  assert.doesNotMatch(JSON.stringify(await history()),/123\.45/);
+  await db.collection('sales').insertOne({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',tax_amount:3.25});
+  const current=await post('ask',{question},auth);
+  assert.equal(current.scope.from,login.toISOString());
+  assert.match(current.answer,/Current session only/);
+  assert.equal(current.metrics[0].value,'INR 3.25');
+  const saved=await call(assistant+'history/'+current.conversation_id,auth);
+  assert.match(JSON.stringify(saved),/INR 3\.25/);
+  assert.doesNotMatch(JSON.stringify(saved),/123\.45/);
+});
