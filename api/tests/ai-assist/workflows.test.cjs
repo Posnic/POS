@@ -57342,3 +57342,31 @@ test('provider delivery dates must match the operator window and missing stock n
     assert.notEqual(r.tool?.intent,'low_stock',question);
   }
 });
+
+test('implicit editor follows only the single receipt just shown in this conversation',async()=>{
+  const {sales,rows,effects}=await seedReceiptReview();
+  const question='Still time to tweak the last one—can you open it up?';
+  const previous=await ask('Show last sale');
+  assert.equal(previous.receipt_context,String(rows[1]._id));
+  const newer={...rows[1],_id:new ObjectId(),sales_id:'SHOP-004',date:new Date()};
+  await sales.insertOne(newer);
+  const before=await effects();
+  const follow=(conversation_id,q=question)=>post('ask',{conversation_id,question:q,receipt_context:String(newer._id)});
+  const result=await follow(previous.conversation_id);
+  assert.equal(result.intent,'sale_editor',result.answer);
+  assert.equal(result.receipt_context,previous.receipt_context);
+  const unrelated=await follow(previous.conversation_id,'What can you do?');
+  assert.ok(unrelated.conversation_id);
+  for(const id of [undefined,unrelated.conversation_id,(await ask('Show last 2 sales')).conversation_id]){
+    const reply=await follow(id,'Could you fix the last one?');
+    assert.equal(reply.intent,'receipt_help',reply.answer);
+    assert.equal(reply.receipt_context,undefined);
+    assert.match(reply.answer,/which record/i);
+  }
+  assert.deepEqual(await effects(),before);
+  const stale=await ask('Show last sale');
+  await sales.updateOne({_id:newer._id},{$set:{branch_id:otherBranch}});
+  const denied=await follow(stale.conversation_id);
+  assert.equal(denied.intent,'receipt_help',denied.answer);
+  assert.equal(denied.receipt_context,undefined);
+});

@@ -68,6 +68,10 @@ function reference(question) {
     )
   )
     return /\bmy\b/.test(request) ? { field: 'return', mine: true } : { field: 'return' };
+  // A relative edit request without a record type must never default to
+  // the outlet's newest sale or a receipt cached on the device.
+  if (/^(?:(?:is there )?still time to |can i |could i )?(?:edit|modify|correct|amend|fix|tweak|adjust)\s+(?:(?:the )?(?:last|previous|recent) one|that last one)(?:[?,.!— –-]+(?:can|could|would) you (?:open|pull) (?:it|that)(?: up)?)?$/.test(request))
+    return { field: 'editor', current: true, implicitRecord: true };
   const edit = request.match(
     /^(edit|modify|correct|amend|open)\s+(?:(the|my)\s+)?(?:last|latest|most recent|previous)\s+(?:sales?|bills?|receipts?|invoices?)(?:\s+(for editing|in (?:the )?editor|to edit))?$/
   );
@@ -825,9 +829,14 @@ async function propose(req, question, ref, prefs) {
         dayScope=window;
       }
       const previous = ref.current
-        ? await priorReport(req, prefs, await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: ref.receiptTopic }), filter)
+        ? await priorReport(req, prefs, await platform.previousAnswer(req, req.body.conversation_id, {
+            receiptTopic: ref.receiptTopic, requireLastMessage: ref.implicitRecord,
+          }), filter)
         : null;
-      const currentId = ref.position !== undefined ? rankedId : ref.current
+      const ids = ref.implicitRecord ? reportReceipts(previous) : undefined;
+      const single = ids?.length === 1 && ids[0] === previous.receipt_context && !previous.pending_dated_return;
+      const currentId = ref.implicitRecord ? (single ? ids[0] : undefined)
+        : ref.position !== undefined ? rankedId : ref.current
         ? (previous ? previous.receipt_context : req.body.receipt_context)
         : ref.id;
       if ((ref.current || ref.position !== undefined) && !/^[a-f\d]{24}$/i.test(currentId || '')) {
@@ -838,7 +847,10 @@ async function propose(req, question, ref, prefs) {
           result.awaiting_refund_receipt = true;
           if (ref.requested) result.pending_return_items=ref.requested;
         }
-        result.answer = ref.position !== undefined
+        if (ref.implicitRecord) result.suggestions = ['Show last sale', 'Show last 5 sales'];
+        result.answer = ref.implicitRecord
+          ? 'Which record do you want to edit? For a sale, enter “Edit receipt” and its number, or ask to see recent sales.'
+          : ref.position !== undefined
           ? 'I couldn’t verify row ' + ref.position + ' in the last sales list. ' +
             (returning ? 'Enter the receipt number to review the return.' : 'Open the bill in Sales History or enter “Edit receipt” followed by its number.')
           : returning
