@@ -21,7 +21,7 @@ function scopeConflict({goal,question}) {
   // The fixture has multiple receipts per buyer and uses INR. A different
   // denominator or requested currency requires a separate expected result.
   if (goal === 'average' &&
-      /\b(?:per (?:customer|buyer|shopper)|each (?:customer|buyer|shopper)|por cliente|cada cliente|par client|chaque client|pro kunde|jeder kunde|har customer)\b|प्रति ग्राहक|ஒவ்வொரு வாடிக்கையாளர்/iu.test(text))
+      /\b(?:per (?:customer|buyer|shopper)|each (?:customer|buyer|shopper)|por cliente|cada cliente|par client|chaque client|pro kunde|jeder kunde|har (?:ek )?(?:customer|buyer|grahak))\b|प्रति ग्राहक|ஒவ்வொரு வாடிக்கையாளர்/iu.test(text))
     return 'Buyer average instead of transaction average';
   if (['total','yesterday','average','profit'].includes(goal) &&
       /[$€£]|\b(?:usd|eur|gbp|dollars?|euros?|dólares?|pounds?)\b/iu.test(text))
@@ -29,6 +29,12 @@ function scopeConflict({goal,question}) {
   if (goal === 'last' && printAction.test(text)) return 'Printing changes a view-only task';
   if (dayReports.has(goal) && openRange.test(text)) return 'Starting date unclear';
   if (dayReports.has(goal) && partDay.test(text)) return 'Partial day instead of calendar day';
+  // These cases need a different oracle even when the fixture happens
+  // to produce the same item or the latest bill is returnable.
+  if (goal === 'low' && /\b(?:demand|maang|demanda|demande|nachfrage|bedarf)\b|मांग|माँग|தேவை/iu.test(text))
+    return 'Demand coverage requires sales velocity, not a reorder point';
+  if (goal === 'refund' && /^(?:has|did|was|is|have|were)\b.*\b(?:already|prepared|processed|submitted|recorded|returned|refunded)\b|பண்ணிட்டாங்களா|செய்தாச்சா|செய்யப்பட்டதா|हो चुका|कर दिया है क्या/iu.test(text))
+    return 'Return status requires a read-only expectation';
   if (goal === 'refund' && availability.test(text)) return 'Inventory condition requires separate refund expectations';
   if (goal === 'profit' && afterOverhead.test(text)) return 'Net amount instead of gross profit';
   if (goal === 'profit' && ratio.test(text)) return 'Check margin versus currency amount';

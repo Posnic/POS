@@ -55354,6 +55354,17 @@ test('report dimensions preserve unconditional return and gross profit objective
   assert.equal(scopeConflict({goal:'refund',question:'Return every available line from my last receipt'}),undefined);
 });
 
+test('holdout preflight distinguishes status, demand and buyer measures before execution',()=>{
+  const {scopeConflict}=require('./holdout-preflight.cjs');
+  for(const question of ['Was this sale already refunded?', 'ரிட்டர்ன் பதிவு செய்தாச்சா?', 'Has anyone prepared a return on the last receipt?'])
+    assert.match(scopeConflict({goal:'refund',question}),/status/);
+  for(const question of ['Which items cannot meet demand?', 'Stock maang se kam hai?', 'Stock inférieur à la demande'])
+    assert.match(scopeConflict({goal:'low',question}),/Demand/);
+  assert.match(scopeConflict({goal:'average',question:'Har ek grahak ne kitna kharcha kiya?'}),/Buyer/);
+  assert.equal(scopeConflict({goal:'refund',question:'Could you prepare a full refund on the latest receipt?'}),undefined);
+  assert.equal(scopeConflict({goal:'low',question:'What fell below the reorder level?'}),undefined);
+});
+
 test('report dimensions preserve the fixture currency and average denominator before sealing',()=>{
   const {scopeConflict}=require('./holdout-preflight.cjs');
   for(const question of ['Average spend per buyer today','Promedio que gasta cada cliente hoy','Total moyen par client'])
