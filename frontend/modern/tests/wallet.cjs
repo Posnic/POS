@@ -1021,6 +1021,8 @@ async function installments({page,mode,db,activate,key,capture,sale,receipt,ledg
     await capture('first');
     const copy=require('./payment-receipt.cjs');
     await copy({page,db,sale,key,touch,capture,due:'17.90',paid:'22.10'});
+    if(['1','lost'].includes(process.env.POSNIC_TEST_LINKED_PAYMENT))
+        return require('./receipt-payment.cjs')({db,ledger,page,key,touch,activate,capture,check,enter,action,amount,receipt});
     await reopen('17.90');
     await enter('7.89');
     await capture('second');

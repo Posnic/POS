@@ -20,6 +20,22 @@ function supported(sale) {
       ObjectId.isValid(String(line.item_id)) && line.item_quantity > 0);
 }
 
+function compatibleCurrency(sale, scope) {
+  const bill = require('../helpers/receipt-currency')(sale);
+  const branch = require('../utils/currency').policy(scope.branchSettings);
+  return bill.currencyDigits === 2 && branch.currencyDigits === 2 &&
+    (!bill.currencyCode || bill.currencyCode === branch.currencyCode);
+}
+
+// Visibility only. Review and settlement still verify uniqueness, the customer
+// ledger, original drawer, current tender options and the exact revision.
+function canReview(sale, scope) {
+  return ['Add', 'Edit'].includes(sale.sale_process) && sale.payment_status !== 'Paid' &&
+    !scope.registerUnavailable && String(sale.cashregister_id || '') === (scope.register?.id || '') &&
+    supported(sale) && compatibleCurrency(sale, scope) &&
+    projection.outstanding(sale.sales_total, sale.partial_balance, sale.payment_pending) !== null;
+}
+
 async function reviewOrSettle(db, scope, input, settle, processSale) {
   const key = input?.idempotencyKey;
   const number = input?.sale_number;
@@ -85,7 +101,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     return fail(409, 'Check this bill on the original register.', true);
   if (sale.payment_status === 'Paid' || sale.payment_pending === 0)
     return fail(409, 'This bill is already paid. Do not collect again.', true);
-  if (!supported(sale)) return fail(409, 'Review this bill in Classic before taking payment.', true);
+  if (!supported(sale) || !compatibleCurrency(sale, scope)) return fail(409, 'Review this bill in Classic before taking payment.', true);
   const due = projection.outstanding(sale.sales_total, sale.partial_balance, sale.payment_pending);
   if (due === null || (settle && (partial ? input.sales_total <= 0 || input.sales_total >= due ||
       Math.round(input.sales_total * 100) / 100 !== input.sales_total :
@@ -139,4 +155,4 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   return changed();
 }
 
-module.exports = { reviewOrSettle };
+module.exports = { reviewOrSettle, canReview };

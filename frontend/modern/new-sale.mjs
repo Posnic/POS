@@ -154,7 +154,6 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             }
         },receiptShare,receiptDesign,previewReceiptQr,onBusy:controls});
     const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,refresh:refreshPrices});
-    if(refund && receipt)receipt.connectReturns(refund);
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();
@@ -589,6 +588,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             ready();
         }
     });
+    if(receipt && (refund || balance))receipt.connectActions(refund,balance);
     const holdControls=hold && mountHolds(root,{t,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,

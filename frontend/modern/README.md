@@ -1614,6 +1614,35 @@ Run authenticated.cjs --wallet-debt-balance-split-part or --electron
 --wallet-debt-balance-split-part-touch for the end-to-end sequence.
 --discount-cap checks denial by ID and number.
 
+### Take payment from a saved receipt
+
+The Classic Sales History payment path maps to Cart > Receipts > Browse
+receipts > Take payment. Search terms include "collect receipt balance"
+and "take payment from receipt". Direct Take payment still accepts a bill
+number without browsing. Opening either path only requests a review.
+
+The preview requires receipt access and collection permission. It checks
+the original register, supported sale and outstanding balance before
+offering payment. Review must resolve the same bill number and ID.
+The server checks the ledger and drawer again before accepting a collection.
+A recorded currency must match the branch and both must use two decimal
+places. Older bills without a recorded code retain the branch convention.
+Cancel to return to the preview. After confirmation the receipt reloads
+and the filtered list refreshes on close. If a response is lost, use
+Check same payment to reconcile the original command before continuing.
+
+Use the existing branch sale, ledger and register sync paths. Payment
+methods require a compatible Gateway and agent with the payment_method
+batch lane. No new stored fields or replay of collection commands.
+Install the API first. Older servers omit the preview action.
+
+In an isolated authenticated fixture, set POSNIC_TEST_LINKED_PAYMENT=1
+and run node frontend/modern/tests/authenticated.cjs with
+--wallet-debt-balance-split-part-touch. For a lost confirmation use
+POSNIC_TEST_LINKED_PAYMENT=lost with --electron --wallet-debt-balance-split-part.
+These checks include stale ledger rejection, canceling an invalid amount,
+reopening and reconciling the original bill.
+
 ### Return from receipt
 
 From Cart > Receipts > Browse receipts, use the customer, number or date

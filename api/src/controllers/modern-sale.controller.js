@@ -1304,6 +1304,8 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
     ]) presentation[key] = branch[key];
     res.set('Cache-Control', 'no-store');
     return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}),
+      ...(!projected.receipt_returns && require('../services/balance-sale').canReview(snapshot, scope)
+        ? { canReviewBalance: true } : {}),
       ...(!projected.receipt_returns && canCorrect(req.user) ? {
         correction: await require('../services/retail-correction').offer(db, snapshot, scope).catch(() => null),
       } : {}),

@@ -77,8 +77,26 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         action.disabled=loading || !valid || !!(manual && !manual.allocation);
         action.textContent=(manual ? t('lang_modern_confirm_payments','Confirm payments') : t('lang_modern_confirm_cash','Confirm cash'))+(valid?' '+money(attempt.amount):'');
     }
+    let source;
+    function open(sale,changed){
+        if(button.disabled || dialog.open || loading || unknown)return;
+        source={sale,changed};
+        input.value=sale.sale_number;
+        dialog.showModal();
+        lookup();
+        form.hidden=true;
+        submit();
+    }
+    on(dialog,'close',()=>{
+        const closed=source;
+        source=null;
+        action.hidden=false;
+        if(closed?.refresh)closed.changed(closed.message);
+    });
     function lookup() {
         attempt=null;
+        action.disabled=loading || unknown;
+        action.hidden=false;
         summary.hidden=true;
         form.hidden=false;
         back.textContent=cancel;
@@ -95,7 +113,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     on(dialog,'cancel',event=>{if(loading || unknown)event.preventDefault();});
     on(back,'click',()=>{
         error.textContent='';
-        if(attempt)lookup();
+        if(attempt && !source)lookup();
         else dialog.close();
     });
     function review(info) {
@@ -136,7 +154,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         error.textContent='';
         try {
             if(!attempt) {
-                review(await reviewBalance(input.value.trim().replace(/^#/,'').trim()));
+                const info=await reviewBalance(source ? source.sale.sale_number : input.value.trim().replace(/^#/,'').trim());
+                if(source && (info.id!==source.sale._id || info.number!==source.sale.sale_number))
+                    throw Error(t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
+                review(info);
                 return;
             }
             const {info,key,allocation,amount}=attempt;
@@ -148,10 +169,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
                 .map(([method,amount])=>'\u2068'+(method==='Cash'?t('lang_cash','Cash'):method)+'\u2069 '+money(amount)).join(' · ');
             const status=result.balance_changed ? t('lang_modern_balance_changed','Payment already saved. Reopen the receipt to check the latest balance.') :
                 attempt.remaining ? t('lang_modern_part_saved','Partial payment saved')+' · '+remaining+' '+money(attempt.remaining) : t('lang_modern_balance_paid','Balance paid');
-            saved(status+' · '+breakdown+
-                (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):''),{
-                    _id:info.id,sale_number:info.number
-                });
+            const message=status+' · '+breakdown+
+                (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):'');
+            if(source)Object.assign(source,{refresh:true,message});
+            saved(message,{_id:info.id,sale_number:info.number});
         } catch(err) {
             // A failed read can always be repeated or cancelled. No payment was sent.
             unknown=!!attempt && (!!err.uncertain || (unknown && err.response?.data?.submission_outcome!=='not_saved'));
@@ -160,7 +181,12 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
                 action.textContent=t('lang_modern_check_payment','Check same payment');
             } else {
                 error.textContent=err.message;
-                lookup();
+                if(source){
+                    source.refresh=true;
+                    attempt=null;
+                    summary.hidden=action.hidden=true;
+                    back.textContent=t('lang_close','Close');
+                }else lookup();
             }
         } finally {
             loading=false;
@@ -169,7 +195,8 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
             split.lock(unknown);
             back.disabled=unknown;
             input.disabled=action.disabled=false;
-            if(dialog.open && !attempt)input.focus();
+            if(dialog.open && attempt && !unknown)refresh();
+            if(dialog.open && !attempt)(source?back:input).focus();
             if(unknown){
                 action.focus();
                 if(attempt.allocation)summary.scrollTop=summary.scrollHeight;
@@ -178,5 +205,5 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     }
     on(form,'submit',event=>{event.preventDefault();if(!attempt)submit();});
     on(action,'click',submit);
-    return {button,dialog,remember(number){recent=number;}};
+    return {button,dialog,open,remember(number){recent=number;}};
 }

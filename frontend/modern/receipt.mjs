@@ -83,34 +83,42 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
                 result.saved?t('lang_retail_updated','Bill updated'):t('lang_retail_check','Check this bill');
             get('button').focus();
         }});
-    let returnButton,returns;
-    function connectReturns(refund){
+    let returnButton,returns,paymentButton,balance;
+    function connectActions(refund,collection){
         returns=refund;
+        balance=collection;
         const actions=document.createElement('div');
         actions.className='receipt-actions';
         preview.before(actions);
         if(correction)actions.append(get('#correct-bill'));
-        returnButton=document.createElement('button');
-        returnButton.type='button';
-        returnButton.hidden=true;
-        returnButton.textContent=t('lang_modern_return_items','Return items');
-        returnButton.setAttribute('aria-haspopup','dialog');
-        returnButton.id='return-from-receipt';
-        actions.append(returnButton);
-        on(returnButton,'click',()=>{
-            if(!data || !selected || returns.find.disabled || returns.dialog.open)return;
-            const sale=selected;
-            returns.open(sale,async()=>{
-                // A lost confirmation can also mean the return was saved.
-                if(!dialog.open || selected!==sale)return;
-                refreshId=sale._id;
-                await load();
-                if(dialog.open && selected===sale && data)get('button').focus();
+        function add(id,label,workflow,trigger){
+            const button=document.createElement('button');
+            button.type='button';
+            button.hidden=true;
+            button.textContent=label;
+            button.setAttribute('aria-haspopup','dialog');
+            button.id=id;
+            actions.append(button);
+            on(button,'click',()=>{
+                if(!data || !selected || button.hidden || trigger.disabled || workflow.dialog.open)return;
+                const sale=selected;
+                workflow.open(sale,async notice=>{
+                    if(!dialog.open || selected!==sale)return;
+                    refreshId=sale._id;
+                    await load();
+                    if(!dialog.open || selected!==sale)return;
+                    if(notice)message.textContent=notice+(data?'':' · '+message.textContent);
+                    if(data)get('button').focus();
+                });
             });
-        });
+            return button;
+        }
+        if(balance)paymentButton=add('pay-from-receipt',t('lang_settlement','Take payment'),balance,balance.button);
+        if(returns)returnButton=add('return-from-receipt',t('lang_modern_return_items','Return items'),returns,returns.find);
     }
     function clear() {
         if(returnButton)returnButton.hidden=true;
+        if(paymentButton)paymentButton.hidden=true;
         correction?.offer(null,null);
         share?.clear();
         output.clear();
@@ -168,6 +176,8 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             message.textContent='';
             show(changed===true);
             if(data)correction?.offer({_id:selected._id,sale_number:selected.sale_number},result.correction);
+            if(data && paymentButton)paymentButton.hidden=!result.canReviewBalance || balance.button.disabled ||
+                balance.dialog.open || !!returns?.dialog.open;
             if(data && returnButton)returnButton.hidden=returns.dialog.open || returns.find.disabled;
             if(data && result.share)share?.offer(selected,result.share);
         } catch {
@@ -300,7 +310,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
         });
         if(!outcome?.success)throw Error();
     }
-    return {dialog,find,connectReturns,get searching(){return !!lookup?.open;},get pending(){return pending>0 || !!editor?.pending || !!correction?.pending;},offer({_id,sale_number,print,duplicate},...targets){
+    return {dialog,find,connectActions,get searching(){return !!lookup?.open;},get pending(){return pending>0 || !!editor?.pending || !!correction?.pending;},offer({_id,sale_number,print,duplicate},...targets){
         const auto=print===true || print==='true';
         let job;
         if(auto && duplicate)warn(sale_number);

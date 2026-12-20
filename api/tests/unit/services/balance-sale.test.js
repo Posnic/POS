@@ -1,7 +1,7 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
-const { reviewOrSettle } = require('../../../src/services/balance-sale');
+const { reviewOrSettle, canReview } = require('../../../src/services/balance-sale');
 
 function fixture(fields = {}, ledger = [{ pending: 28 }]) {
   const scope = { deviceId: 'original', userId: new ObjectId(), licenseId: new ObjectId(), branchId: new ObjectId() };
@@ -45,6 +45,26 @@ test.each([
   { items_return: [{}] }, { sale_process: 'Hold' }, { payment_pending: 25 }, { multi_payment: { Cash: 8 } },
 ])('refuses incompatible receipts %j', async fields => {
   expect((await fixture(fields).review()).status).toBe(409);
+});
+
+test('only offers a compatible balance from the original register without recording money', async () => {
+  const { scope, sale, review, settle, save } = fixture({ currencyCode: 'INR', cashregister_id: 'here' });
+  scope.branchSettings = { currency: 'INR' };
+  scope.register = { id: 'here' };
+  expect(canReview(sale, scope)).toBe(true);
+  for (const fields of [
+    { payment_status: 'Paid' }, { payment_pending: 0 }, { payment_pending: 27 },
+    { sale_process: 'Hold' }, { cashregister_id: 'elsewhere' }, { currencyCode: 'USD' },
+    { currencyDigits: 3 }, { items_return: [{}] }, { wallet_amount: 12 },
+  ]) expect(canReview({ ...sale, ...fields }, scope)).toBe(false);
+  delete scope.register;
+  delete sale.cashregister_id;
+  const { body } = await review();
+  expect(body.due).toBe(28);
+  scope.branchSettings.currency = 'USD';
+  expect((await review()).status).toBe(409);
+  expect((await settle({ revision: body.revision })).status).toBe(409);
+  expect(save).not.toHaveBeenCalled();
 });
 
 test('requires exactly one authorized receipt and matching ledger row', async () => {
