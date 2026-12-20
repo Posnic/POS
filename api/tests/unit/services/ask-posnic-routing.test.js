@@ -1026,6 +1026,12 @@ describe('localized report and checkout planning', () => {
     const plan=await clarify(text,'report',{reportAllowed:true},askFor('report',{report:'total',period:'today'}));
     expect(plan.period_selection).toBe(true);
   });
+  test.each(['How many active shops in north district?', 'Quantas lojas no centro?',
+    'எத்தனை கிளைகள் புதியது?', 'कितनी दुकानें खुली हैं?'])('never answers a location count with revenue for %s', async text => {
+    const plan = await clarify(text, 'report', {reportAllowed:true}, askFor('report', {report:'total',period:'today'}));
+    expect(plan.mode).toBe('clarification');
+    expect(plan.tool).toBeUndefined();
+  });
   test('the watchlist requires access and cannot report past inventory',async ()=>{
     const run=(text,allowed)=>clarify(text,'report',{reportAllowed:true,catalogReportAllowed:allowed},askFor('report',{report:'lowStock'}));
     expect((await run('Produits sous le seuil',true)).tool?.intent).toBe('low_stock');

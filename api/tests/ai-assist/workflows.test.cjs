@@ -57249,3 +57249,24 @@ test('receipt operations bind explicit full baskets and correction requests with
   assert.deepEqual(await snapshot(),before);
   assert.deepEqual(await effects(),originalEffects);
 });
+
+test('directory questions keep shop counts and staff lists separate from financial reports',async()=>{
+  const directory=require('../../src/services/ai-assist-directory-language');
+  for(const q of ['How many shops are there in this whole setup?', 'How many branches are there in our entire network?',
+    'E aí, quantas lojas essa empresa tem no total?', 'Quantas filiais tem nossa empresa no total?',
+    'இந்த பிசினஸ்ல மொத்தம் எத்தனை அவுட்லெட் இருக்கு ?']){
+    assert.equal(directory.branchCount(q),true,q);
+    const r=await ask(q);
+    assert.equal(r.intent,'branch_count',q);
+    assert.match(r.answer,/1 active branch/);
+    assert.equal(directory.branchCount(q+' opened yesterday'),false);
+    assert.equal(directory.locationCountSubject(q+' opened yesterday'),true);
+  }
+  for(const q of ['इस आउटलेट में काम कर रहे सभी कर्मचारी कौन-कौन हैं?',
+    'இந்த அவுட்லெட்ல இருக்கிற எல்லா ஊழியர்களும் யாரு ?', 'Quem são os funcionários daqui da loja?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'employee_list',q);
+    assert.match(r.answer,/admin/);
+    assert.equal(directory.employeeList(q+' and their salaries'),false);
+  }
+});

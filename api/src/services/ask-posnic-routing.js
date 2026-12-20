@@ -1363,6 +1363,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
     }
     if (!plan || typeof plan.report!=='string' || !Object.hasOwn(reports,plan.report)) return fallback;
     if (require('./ai-assist-report-language').conflictsWithRanking(question,[plan.report])) return fallback;
+    if (plan.report === 'total' && require('./ai-assist-directory-language').locationCountSubject(question)) {
+      return {mode:'clarification',answer:'Which locations should I count? I can list your accessible outlets or show their sales separately.',
+        suggestions:['How many branches can I access?']};
+    }
     // Receipt totals only support a single payment filter. A provider
     // cannot discard multiple tenders or reinterpret them as all sales.
     if (plan.report==='total' && require('./ai-assist-largest-bill').tenderNames(question).length>1 &&
