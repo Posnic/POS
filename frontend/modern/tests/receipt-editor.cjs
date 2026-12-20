@@ -47,6 +47,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
             assert.match(await frame.evaluate(()=>document.body.innerText),/Everyday notebook/);
             assert.ok(await page.$eval('#re-save',el=>el.disabled));
         }
+        const wholeMedia=await require('./receipt-view.cjs')({page,press,capture,key,themes});
         await page.select('#re-paper','112');
         await press('#re-default');
         await press('#re-undo');
@@ -85,6 +86,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         await require('./receipt-advanced.cjs')({page,press,themes,capture});
         await require('./receipt-blocks.cjs')({page,press,themes,capture,key});
         const verifyMedia=await require('./receipt-media.cjs')({page,press,capture,key,desktop});
+        await wholeMedia();
         const quote=await require('./receipt-quotes.cjs')({page,press,themes,capture});
         await press('#re-save');
         await wait('All designs saved');

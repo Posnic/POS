@@ -100,6 +100,17 @@ and an 11 px font on a 148 × 210 mm sheet. Editing it does not change A4. For d
 The saved designer applies to sale receipts and their pre-payment preview;
 returns, purchase documents and queued floor bills retain their existing paths.
 
+Use **Full screen** to expand the editor inside the app. In Modern, Escape
+returns to the regular editor and focuses the full-screen button. A second
+Escape asks before discarding changes. **Fit whole receipt** shows the
+entire sample, including the footer. Use **Fit width** or choose 100%,
+125%, 150% or 200% to read small details in Modern. Scroll within the
+preview at higher magnification. Preview zoom does not change printed size.
+The sample shows the payment method when that option is on. In Modern,
+Undo restores the text from before you started editing the current field.
+In Classic, search for **receipt preview zoom** or **receipt designer full
+screen** to focus the corresponding control.
+
 **Reset template** restores the standard layout and type size for the paper
 you are editing. Custom text, QR codes and pictures on that paper are removed
 from the draft. Hidden restaurant fields and unavailable regional overrides

@@ -1,3 +1,4 @@
+import { zoomOptions } from './receipt-view.mjs';
 import { mountEditor } from './receipt-editor.mjs';
 import { mountShare } from './receipt-share.mjs';
 import { mountOutput } from './receipt-output.mjs';
@@ -48,10 +49,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
     get('span').textContent=t('lang_print_paper_size','Paper size');
     retry.textContent=t('lang_retry','Retry');
     const zoom=get('#receipt-zoom');
-    zoom.setAttribute('aria-label',t('lang_rd_preview_zoom','Preview zoom'));
-    zoom.add(new Option(t('lang_rd_fit_width','Fit width'),'fit'));
-    zoom.add(new Option(t('lang_actual_size_100','Actual size · 100%'),'1'));
-    for(const factor of [1.25,1.5,2]) zoom.add(new Option(factor*100+'%',String(factor)));
+    zoomOptions(zoom,t);
     function sizePage() {
         const frame=preview.firstElementChild;
         if (!frame || !preview.clientWidth)return;

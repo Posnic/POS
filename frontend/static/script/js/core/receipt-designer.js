@@ -261,6 +261,10 @@
                 '.rd-block-logo,.rd-block-image,.rd-block-qr,.rd-block-barcode{line-height:0;}.rd-document img{vertical-align:top;}') +
             '@media print{.rd-document{max-width:none!important;}body{width:auto!important;min-width:0!important;}}';
     }
+    function layoutCss(format, font, fixedItems) {
+        var line = fixedItems && ['solid', 'dashed', 'dotted'].includes(fixedItems.lineStyle) ? fixedItems.lineStyle : 'dotted';
+        return css(format, Number(font)) + (fixedItems ? '.rd-fixed-columns .rd-number{white-space:nowrap;}.rd-fixed-columns td{border-bottom:0;padding-top:2px;padding-bottom:2px;}.rd-fixed-columns th,.rd-total-quantity td,.rd-grand-total{border-color:#333;border-top-style:' + line + ';border-bottom-style:' + line + ';}.rd-transaction{border-bottom-style:' + line + ';}.rd-total-quantity td{border-top:1px ' + line + ' #333;padding-top:6px;}.rd-grand-total{border-top-width:1px;border-bottom:1px ' + line + ' #333;padding-bottom:6px;}' : '');
+    }
     function render(data, format, preview) {
         var snapshot = !preview && data.wording_snapshot;
         var locale = PosnicPro.i18n.code ? PosnicPro.i18n.code() : 'en';
@@ -495,7 +499,7 @@
             if (data.invoice_terms) notes += '<div class="rd-terms"><strong>' + esc(text('lang_terms_conditions', 'Terms & conditions')) + '</strong><br>' + esc(data.invoice_terms) + '</div>';
             if (notes) html += '<div class="rd-invoice-end"><div class="rd-invoice-end-notes">' + notes + '</div></div>';
         }
-        return '<style>' + css(format, layout.fontSize) + (fixedItems ? '.rd-fixed-columns .rd-number{white-space:nowrap;}.rd-fixed-columns td{border-bottom:0;padding-top:2px;padding-bottom:2px;}.rd-fixed-columns th,.rd-total-quantity td,.rd-grand-total{border-color:#333;border-top-style:' + (fixedItems.lineStyle || 'dotted') + ';border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-transaction{border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-total-quantity td{border-top:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-top:6px;}.rd-grand-total{border-top-width:1px;border-bottom:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-bottom:6px;}' : '') + '</style><article class="rd-document' + (sheet ? ' rd-sheet' : '') + '" data-receipt-design="' + format + '">' + html + '</article>';
+        return '<style>' + layoutCss(format, layout.fontSize, fixedItems) + '</style><article class="rd-document' + (sheet ? ' rd-sheet' : '') + '" data-receipt-design="' + format + '">' + html + '</article>';
     }
     var activeSale = false;
     var printCount = 0;
@@ -678,5 +682,5 @@
         } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
         finally { activeSale = false; finish(); }
     }
-    PosnicPro.receiptDesigner = { contract: contract, sampleReceipt: sampleReceipt, sampleTaxEnabled: sampleTaxEnabled, sampleIndianGst: sampleIndianGst, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, resetLayout: resetLayout, renderSample: renderSample, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
+    PosnicPro.receiptDesigner = { contract: contract, sampleReceipt: sampleReceipt, sampleTaxEnabled: sampleTaxEnabled, sampleIndianGst: sampleIndianGst, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, resetLayout: resetLayout, renderSample: renderSample, render: render, css: css, layoutCss: layoutCss, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());

@@ -39,6 +39,11 @@ module.exports=async function exercise({page,press,themes,capture}){
     await page.select('#rb-timeFormat','none');
     await capture('date');
     await choose('Totals');
+    assert.match(await sample(),/Card/);
+    await press('#rb-showPaymentMethod');
+    assert.doesNotMatch(await sample(),/Card/);
+    await press('#rb-showPaymentMethod');
+    assert.match(await sample(),/Card/);
     await page.select('#rb-taxDisplay','hidden');
     const hidden=await sample();
     assert.doesNotMatch(hidden,/Subtotal/i);

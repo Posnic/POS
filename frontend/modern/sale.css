@@ -968,16 +968,16 @@
 }
 
 @media(min-width:721px) and (min-height:620px){
-    .modern-sale #receipt-editor[open]:has(#re-blocks[open],#re-quotes[open]) {
-        display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; height:94dvh;
+    .modern-sale #receipt-editor[open]:has(> .re-body:not([hidden])) {
+        display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; height:var(--editor-height,94dvh);
     }
-    .modern-sale #receipt-editor:has(#re-blocks[open],#re-quotes[open]) .re-options {
+    .modern-sale #receipt-editor:has(> .re-body:not([hidden])) .re-options {
         overflow:auto; padding:6px; scroll-padding:8px; scrollbar-gutter:stable;
     }
-    .modern-sale #receipt-editor:has(#re-blocks[open],#re-quotes[open]) .re-preview {
+    .modern-sale #receipt-editor:has(> .re-body:not([hidden])) .re-preview {
         display:grid; grid-template-rows:auto minmax(0,1fr); align-self:stretch; min-height:0;
     }
-    .modern-sale #receipt-editor:has(#re-blocks[open],#re-quotes[open]) .re-page { height:auto; }
+    .modern-sale #receipt-editor:has(> .re-body:not([hidden])) .re-page { height:auto; }
 }
 
 .modern-sale #receipt-media { width:min(440px,94vw); max-height:92dvh; padding:18px; overflow:auto; }
@@ -1029,3 +1029,26 @@
 .modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) footer { display:flex; flex-wrap:wrap; }
 .modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) footer button { flex:1 1 8em; }
 .modern-sale #receipt-editor .re-choice:has(#re-print) button { flex:1 1 8em; }
+
+.modern-sale #receipt-editor .re-bar { flex-wrap:wrap; overflow-wrap:anywhere; }
+.modern-sale #receipt-editor .re-actions,.modern-sale #receipt-editor .re-scale {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+}
+.modern-sale #receipt-editor .re-actions { margin-inline-start:auto; }
+.modern-sale #receipt-editor .re-scale select { width:auto; flex:0 1 auto; }
+.modern-sale #receipt-editor .re-preview { min-width:0; }
+.modern-sale #receipt-editor .re-measure {
+    position:absolute; inset:0; contain:strict; pointer-events:none; opacity:0; overflow:hidden;
+}
+.modern-sale #receipt-editor .re-page { min-width:0; min-height:0; direction:ltr; }
+.modern-sale #receipt-editor .re-whole { position:relative; overflow:clip; }
+.modern-sale #receipt-editor .re-whole iframe {
+    position:absolute; left:50%; top:0; transform-origin:top center;
+}
+.modern-sale #receipt-editor[open].re-expanded {
+    --editor-height:100dvh; inset:0; margin:0; width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; border-radius:0;
+}
+@media(max-width:720px){
+    .modern-sale #receipt-editor.re-expanded .re-page { height:65dvh; }
+    .modern-sale #receipt-editor .re-scale select { flex-grow:1; }
+}

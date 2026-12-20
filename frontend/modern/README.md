@@ -1133,6 +1133,20 @@ From an empty New sale, choose Receipts and then Receipt Design. This
 entry also requires branch write permission in addition to the preview
 permissions below. Classic Core Settings > Print > Receipt Design and
 header search for receipt font size or receipt heading remain available.
+Classic Full screen and Preview zoom map to the editor header and sample
+preview selector. These are temporary view choices. Entering or exiting full
+screen keeps the current form and sandbox mounted. Escape exits full screen
+before the existing discard flow. Full-screen mode uses the app viewport
+without requesting OS window privileges. The sample uses the completed
+receipt renderer so payment visibility matches a printed test.
+
+Whole-receipt mode measures a restricted copy of the sample geometry in
+an inert shadow tree. Only known elements, layout properties and local
+images are used. The renderer supplies the CSS separately. A size observer
+refits the paper as images load. The visible document keeps its scriptless
+opaque sandbox. Leaving whole-receipt mode removes the measuring tree.
+Zoom, focus and text-edit grouping are local and require no sync changes.
+Saved-sale zoom uses the same options except whole-receipt mode.
 Open Your layout to choose an existing block in receipt order or add text,
 a divider, an available sale field, a logo, a receipt barcode or a signature.
 Move blocks with Move up and Move down. Required blocks cannot be removed,

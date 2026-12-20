@@ -1,3 +1,4 @@
+import { mountView } from './receipt-view.mjs';
 import { mountSample } from './receipt-sample.mjs';
 import { mountQuotes, quoteDraft, quotePolicy } from './receipt-quotes.mjs';
 import { mountBlocks, blockEdits } from './receipt-blocks.mjs';
@@ -14,8 +15,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     dialog.id='receipt-editor';
     dialog.setAttribute('aria-labelledby','re-title');
     dialog.innerHTML=`
-        <div class="re-bar"><div><h2 id="re-title"></h2><strong dir="auto"></strong></div><button id="re-close"></button></div>
-        <div class="re-body" hidden>
+        <div class="re-bar"><div><h2 id="re-title"></h2><strong dir="auto"></strong></div><div class="re-actions"><button id="re-expand" aria-controls="re-content" hidden></button><button id="re-close"></button></div></div>
+        <div class="re-body" id="re-content" hidden>
             <div class="re-options">
                 <label><span></span><select id="re-paper"></select></label>
                 <div class="re-choice"><small></small><button id="re-default"></button></div>
@@ -30,7 +31,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                 <details id="re-quotes"></details>
                 <details id="re-blocks"></details>
             </div>
-            <div class="re-preview"><div><b></b><small id="re-tax"></small>
+            <div class="re-preview"><div><div class="re-scale"><b></b><select id="re-zoom"></select></div><small id="re-tax"></small>
                 <label><span>IGST 5%</span><input type="checkbox" id="re-interstate"></label></div><div class="re-page"></div></div>
         </div>
         <div role="status" aria-live="polite"></div>
@@ -69,7 +70,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         :t('lang_refresh_failed_try_again','Refresh failed. Try again.');
     const print=get('#re-print'),reset=get('#re-reset'),confirmReset=get('#re-reset-confirm');
     const output=mountSample(dialog,{on,t,receiptDesign});
-    let preview,previewTimer;
+    let preview,previewTimer,editing;
     print.textContent=t('lang_rd_print_sample','Print sample');
     reset.textContent=get('#re-apply-reset').textContent=t('lang_rd_reset_template','Reset template');
     get('#re-keep').textContent=t('lang_cancel','Cancel');
@@ -88,16 +89,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     const dirty=()=>!!draft && (quoteChanged() || draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
         Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]));
     const format=()=>engine.contract.formats[paper.value];
-    function fit(){
-        const frame=page.firstElementChild;
-        if(!frame || !page.clientWidth)return;
-        const width=Math.ceil(format().width*96/25.4);
-        const scale=Math.min(1,(page.clientWidth-2)/width);
-        frame.style.width=width+'px';
-        frame.style.height=Math.floor((page.clientHeight-2)/scale)+'px';
-        frame.style.zoom=String(scale);
-    }
-    const observer=new ResizeObserver(fit);
+    const view=mountView(dialog,{on,t,receiptFrame,sample});
     function controls(){
         for(const field of [close,paper,size,heading,brand,interstate])field.disabled=saving;
         reset.disabled=saving;
@@ -137,10 +129,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         // frame per keystroke. Other actions use the latest draft immediately.
         clearTimeout(previewTimer);
         const paint=()=>{
-            const html=engine.render(preview,active,true);
-            page.replaceChildren(receiptFrame(html,format(),sample));
+            const html=engine.render(preview,active,false);
+            const columns=!format().height && current.find(b=>b.type==='items' && b.itemLayout==='columns');
+            view.show(html,format(),()=>engine.layoutCss(active,fontSize,columns));
             page.removeAttribute('aria-busy');
-            fit();
         };
         if(typing && page.firstElementChild){
             page.setAttribute('aria-busy','true');
@@ -164,24 +156,26 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         get('#re-tax').hidden=!engine.sampleTaxEnabled(result.presentation);
         draft=original={resets:{},quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
+        editing=null;
         stale=false;
         body.hidden=undo.hidden=save.hidden=false;
         draw();
-        observer.observe(page);
+        get('#re-expand').hidden=false;
     }
     function clear(){
         version++;
         clearTimeout(previewTimer);
         page.removeAttribute('aria-busy');
-        observer.disconnect();
+        view.clear();
+        get('#re-expand').hidden=true;
         blocks.clear();
         quotes.clear();
-        page.replaceChildren();
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
         get('#re-brand').open=brand.checked=interstate.checked=false;
         footer.value=heading.value=get('strong').textContent='';
         source=design=draft=original=preview=null;
         history=[];
+        editing=null;
     }
     async function load(){
         clear();
@@ -203,10 +197,16 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     }
     function change(next,restore){
         if(saving)return;
-        history.push({active:paper.value,draft,selected:blocks.selected});
-        if(history.length>80)history.shift();
+        const field=!restore && dialog.querySelector('textarea:focus,input[type=text]:focus,input:not([type]):focus');
+        // Browser paste and IME may emit several events for one edit. Keep
+        // one undo point until focus leaves the field or another action runs.
+        if(!field || editing!==field){
+            history.push({active:paper.value,draft,selected:blocks.selected});
+            if(history.length>80)history.shift();
+        }
+        editing=field;
         draft={...draft,...next};
-        draw(restore,!restore && dialog.querySelector('textarea:focus,input[type=text]:focus,input:not([type]):focus'));
+        draw(restore,!!field);
     }
     function leave(action){
         if(saving)return;
@@ -215,7 +215,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         confirmation.showModal();
     }
     on(button,'click',()=>{dialog.showModal();load();});
-    on(paper,'change',()=>draw());
+    on(dialog,'focusout',()=>{editing=null;});
+    on(paper,'change',()=>{editing=null;draw();});
     on(size,'change',()=>change({sizes:{...draft.sizes,[paper.value]:Number(size.value)}}));
     on(print,'click',()=>{
         if(print.disabled)return;
@@ -248,6 +249,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     on(footer,'input',()=>change({brandingText:footer.value}));
     on(heading,'input',()=>change({heading:heading.value}));
     on(undo,'click',()=>{
+        editing=null;
         const previous=history.pop();
         draft=previous.draft;
         paper.value=previous.active;
@@ -286,7 +288,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     on(dialog,'cancel',event=>{
         if(event.target!==dialog)return;
         event.preventDefault();
-        leave(()=>dialog.close());
+        if(!view.exit())leave(()=>dialog.close());
     });
     on(confirmation.querySelector('button'),'click',()=>confirmation.close());
     on(get('#re-discard'),'click',()=>{confirmation.close();afterDiscard();});

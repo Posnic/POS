@@ -37,11 +37,13 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         assert.equal(await page.$eval('#rd-quote-source',el=>el.value),'none');
         assert.equal(await page.$eval('#rd-quote-qr',el=>el.offsetWidth),0);
         await capture('quote-search');
-        for(const [phrase,id] of [['print sample receipt','rd-print-sample'],['reset receipt template','rd-reset-template']]){
+        for(const [phrase,id] of [['receipt preview zoom','rd-preview-fit'],['receipt designer full screen','rd-expand'],
+            ['print sample receipt','rd-print-sample'],['reset receipt template','rd-reset-template']]){
             await click('#posnic-header-search');
             await page.type('#cmdk-input',phrase);
             await key('Enter');
             await page.waitForFunction(id=>document.activeElement.id===id,{timeout:8000},id);
+            assert.equal(await page.$eval('#rd-expand',el=>el.getAttribute('aria-expanded')),'false');
             assert.ok(await page.$eval('.rd-reset-confirm',el=>el.hidden));
             assert.equal(await page.$('iframe[data-t-title="lang_receipt_print"]'),null);
         }
