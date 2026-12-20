@@ -359,6 +359,8 @@ const saleSchema = new mongoose.Schema(
     // Full settlement and earlier installments must remain recognizable even
     // when another till receives the updated bill before a retry.
     balance_collection_id: { type: String },
+    // The last applied invoice receipt, not a command to collect on another till.
+    invoice_receipt_id: { type: 'ObjectId' },
     balance_installments: {
       type: [new mongoose.Schema({
         receipt: { type: String, required: true },

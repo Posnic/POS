@@ -34,7 +34,14 @@ function contextOf(req) {
 }
 
 function can(req, perm) {
-  return req.user?.access?.sale?.[perm] !== false;
+  return req.user?.access?.sale?.[perm] !== false && req.user?.access?.sales?.[perm] !== false;
+}
+
+function present(invoice) {
+  const { pending_receipt: command, ...doc } = invoice;
+  if (command) doc.payment_check = { request_id: command.request_id, amount: command.amount };
+  if (doc.payments) doc.payments = doc.payments.map(({ request_id, ...entry }) => entry);
+  return doc;
 }
 
 const fail = (res, message, code = 400) =>
@@ -190,7 +197,7 @@ module.exports = {
         },
         contextOf(req)
       );
-      return r.status ? ok(res, r.data, r.message, r.meta) : fail(res, r.message);
+      return r.status ? ok(res, r.data.map(present), r.message, r.meta) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices list:', error);
       return fail(res, error.message, 500);
@@ -212,7 +219,7 @@ module.exports = {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
       const r = await repository.getInvoice(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, 404);
+      return r.status ? ok(res, present(r.data), r.message) : fail(res, r.message, 404);
     } catch (error) {
       console.error('Error in invoices getById:', error);
       return fail(res, error.message, 500);
@@ -271,10 +278,18 @@ module.exports = {
       if (!found.status) return fail(res, found.message, 404);
       let inv = found.data;
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
-      if (inv.status === 'paid') return fail(res, 'This invoice is already paid');
+      const payment = req.body || {};
+      if (payment.request_id !== undefined && (typeof payment.request_id !== 'string' ||
+          !/^[a-zA-Z0-9:_-]{16,160}$/.test(payment.request_id)))
+        return fail(res, 'Check the payment request.', 422);
+      if (payment.checkOnly && !inv.sale_id) return fail(res, 'Check the invoice before continuing.', 409);
+      if (inv.status === 'paid' && !payment.request_id && !inv.pending_receipt)
+        return fail(res, 'This invoice is already paid');
       if (!invoiceSync.validAmount(req.body?.amount))
         return fail(res, 'Enter a positive amount with up to two decimal places.');
       if (!inv.sale_id) {
+        if (payment.expectedBalance !== undefined && payment.expectedBalance !== inv.total)
+          return fail(res, 'Check the amount against the invoice total.', 409);
         if (Number(req.body?.amount) > inv.total)
           return fail(res, 'Check the amount against the invoice total.');
         const issued = await invoiceBooking.issueInvoice(req.params.id, { ...ctx, reviewedAt: inv.updated_date });
@@ -284,11 +299,11 @@ module.exports = {
         inv = found.data;
         if (!inv.sale_id) return fail(res, 'Reload the invoice to check its sale.', 409);
       }
-      const r = await invoiceSync.recordPayment(inv, req.body || {}, ctx);
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
+      const r = await invoiceSync.recordPayment(inv, payment, ctx);
+      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, r.pending ? 503 : 409);
     } catch (error) {
-      console.error('Error in invoices payment:', error);
-      return fail(res, error.message, 500);
+      console.error('Error in invoices payment:', error.name);
+      return fail(res, 'Check the recorded payment before continuing.', 503);
     }
   },
 

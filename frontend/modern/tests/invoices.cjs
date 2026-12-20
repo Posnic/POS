@@ -6,10 +6,11 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
     const {_id:branch_id,license}=await db.collection('branches').findOne({});
     const docs=Array.from({length:26},(_,i)=>{
         const total=i===0?80:i<14?10:i===25?500:20;
-        const state=i===0?'partial':i<14?'unpaid':i===14?'cancelled':i>=24?'draft':'paid';
+        const state=i===0?'partial':i<14?'unpaid':i===14?'cancelled':i>=24?'draft':i===23?'partial':'paid';
         return {
             branch_id,license,invoice_id:'INV-'+String(i).padStart(6,'0'),
             status:state,created_date:new Date(Date.UTC(2026,1,1+i,9)),
+            ...(i===23?{pending_receipt:{_id:new branch_id.constructor(),request_id:'Private fixture'}}:{}),
             ...(i===24?{issue_pending:new branch_id.constructor()}:{}),
             due_date:i<2?new Date('2000-01-02'):i===2?null:new Date('2099-02-02'),
             total,subtotal:total,balance:i===0?40:state==='paid'?0:total,
@@ -60,6 +61,11 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         for(const doc of hiddenDocs)assert.equal((await check({id:String(doc._id)})).status,404);
         assert.equal((await check({search:'HIDE'})).data.rows.length,0);
         assert.equal((await check({from:'2026-02-02',to:'2026-02-01'})).status,422);
+        const collecting=(await check({status:'collecting'})).data;
+        assert.equal(collecting.rows.length,1);
+        assert.equal(collecting.rows[0].status,'collecting');
+        assert.equal(collecting.rows[0].balance,undefined);
+        assert.ok(!JSON.stringify(collecting).includes('Private fixture'));
         assert.equal((await check({status:'pending'})).data.rows.length,1);
         assert.equal((await check({status:'draft'})).data.rows.length,1);
         assert.equal((await check({from:'2026-02-01',to:'2026-02-01T23:59:59.999Z'})).data.meta.totals.owed_total,40);

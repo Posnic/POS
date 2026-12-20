@@ -4311,7 +4311,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     color: var(--theme-text-primary);
     border: 1px solid var(--theme-border-color);
 }
-#invoices_view_actions :is(#invoice-check,button[onclick*="payOpen"]),
+#invoices_view_actions :is(#invoice-check,#invoice-check-payment,button[onclick*="payOpen"]),
 #invoices_pay_strip :is(#ie_pay_confirm,#ie_pay_cancel) {
     min-height: 44px;
     max-width: 100%;
@@ -4321,7 +4321,7 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     background: var(--theme-card-bg) !important;
     border: 1px solid currentColor !important;
 }
-#invoices_view_actions :is(#invoice-check,button[onclick*="payOpen"]),
+#invoices_view_actions :is(#invoice-check,#invoice-check-payment,button[onclick*="payOpen"]),
 #invoices_pay_strip #ie_pay_confirm {
     font-weight: 700;
     color: var(--theme-card-bg) !important;

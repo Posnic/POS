@@ -480,10 +480,10 @@ async function savedDocuments(req, res, next, invoices) {
     const QuoteRepository = require('../repositories/quote.repository');
     const repository = invoices ? new InvoiceRepository() : new QuoteRepository();
     const invoiceSummary = (doc) => ({
-      id: String(doc._id), number: doc.invoice_id, status: doc.issue_pending ? 'pending' : doc.status,
+      id: String(doc._id), number: doc.invoice_id, status: doc.pending_receipt ? 'collecting' : doc.issue_pending ? 'pending' : doc.status,
       created: doc.created_date, total: doc.total,
       ...(includeBuyer ? { buyer: doc.customer_name } : {}),
-      ...(['unpaid', 'partial', 'paid'].includes(doc.status) ? {
+      ...(!doc.pending_receipt && ['unpaid', 'partial', 'paid'].includes(doc.status) ? {
         due: doc.due_date, balance: doc.balance ?? (doc.status === 'paid' ? 0 : doc.total),
         overdue: doc.is_overdue,
       } : {}),

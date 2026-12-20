@@ -26,6 +26,8 @@ jest.mock('../../../src/repositories/invoice.repository', () => {
       return mockGetInvoice(...a);
     }
 
+    async reserveReceipt() { return true; }
+
     recordPayment(...a) {
       return mockRecordPayment(...a);
     }
@@ -69,16 +71,16 @@ const sale = (extra = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  collections.sales = { findOne: jest.fn(), updateOne: jest.fn().mockResolvedValue({}) };
+  collections.sales = { findOne: jest.fn(), updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }) };
   collections.transaction = {
     findOne: jest.fn().mockResolvedValue(null),
     insertOne: jest.fn().mockResolvedValue({}),
-    updateOne: jest.fn().mockResolvedValue({}),
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     aggregate: jest
       .fn()
       .mockReturnValue({ toArray: async () => [{ totalIn: 200, totalOut: 200 }] }),
   };
-  collections.customers = { updateOne: jest.fn().mockResolvedValue({}) };
+  collections.customers = { updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }) };
   mockApply.mockResolvedValue({ status: true, data: { status: 'paid' }, message: 'Invoice paid' });
   mockGetInvoice.mockResolvedValue({ status: true, data: { _id: new ObjectId(INVOICE) } });
   mockRecordPayment.mockResolvedValue({ status: true });
@@ -203,7 +205,7 @@ describe('recordPayment', () => {
 
   test('a part payment leaves the rest pending, on the sale and on the ledger row', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: new ObjectId(CUSTOMER) }));
-    collections.transaction.findOne.mockResolvedValue({ _id: 'existing' });
+    collections.transaction.findOne.mockResolvedValue({ _id: 'existing', pending: 200, amount: 0 });
     const r = await sync.recordPayment(invoice(), { amount: 75, method: 'Cash' }, {});
     expect(r.status).toBe(true);
     expect(r.data).toMatchObject({ amount: 75, balance: 125 });

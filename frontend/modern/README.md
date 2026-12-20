@@ -1599,3 +1599,25 @@ for issuing, refreshing from the sale, collecting payment or editing.
 The new read path has no writes to business records, new sync channel or
 export. The creation-date index includes a stable ID tie-breaker. Existing
 indexes are retained. Other tills need separate delivery verification.
+
+### Interrupted invoice collection
+
+In Classic, reopen the invoice and use Check payment status. Never collect
+the same money again while confirmation is pending. This resumes the original
+manual receipt with its original amount, reference and operator. A conflicting
+sale or ledger requires reconciliation on the originating installation.
+Modern flags the invoice, excludes uncertain amounts from owed and overdue
+totals and leaves collection to Classic. Ctrl+K accepts check invoice payment.
+
+The issuing installation reserves one local receipt on the branch invoice.
+The sale carries an opaque last receipt ID on its existing sales lane.
+Transaction rows and the pending operation stay local. Never replay a tender
+on another till. Legacy requests without a stable request ID cannot reliably
+identify a repeated submission after a lost reply. Keep this API available
+when switching layouts and resolve pending receipts before server rollback.
+Independent offline writers, Gateway delivery of invoice history and conflict
+resolution across tills still require separate verification.
+
+Run node --test api/tests/invoice-payment.integration.cjs and run
+frontend/modern/tests/authenticated.cjs with --document-payment-classic,
+with and without --electron, against the disposable fixture.

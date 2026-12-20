@@ -95,7 +95,7 @@ const contextOfSale = (sale) => ({
  * Closes the quote chain too: an invoice born from a quote stamps that quote
  * converted with the same sale, so quote -> invoice -> sale reads end to end.
  */
-async function syncSale(saleId, { invoiceId } = {}) {
+async function syncSale(saleId, { invoiceId, receiptId } = {}) {
   const sale = await loadSale(saleId);
   if (!sale) return { synced: false, message: 'Sale not found' };
   const invId = invoiceId || sale.source_invoice_id;
@@ -108,6 +108,7 @@ async function syncSale(saleId, { invoiceId } = {}) {
   const InvoiceRepository = require('../repositories/invoice.repository');
   const repo = new InvoiceRepository();
   const ctx = contextOfSale(sale);
+  if (receiptId) ctx.receiptId = receiptId;
   const r = await repo.applySaleSnapshot(String(invId), snapshot, ctx);
   if (!r.status) return { synced: false, message: r.message };
 
@@ -170,12 +171,33 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   if (!invoice || !invoice.sale_id) {
     return { status: false, data: null, message: 'Issue the invoice first' };
   }
+  const conflict = { status: false, message: 'Check the invoice and the payment already recorded.' };
+  const pending = { status: false, pending: true, message: 'Check the recorded payment before continuing.' };
+  const requestId = payment.request_id || String(new ObjectId());
+  const matches = entry => payment.checkOnly === true || (
+    (payment.amount === undefined || Number(payment.amount) === entry.amount) &&
+    String(payment.method || '').trim().slice(0, 40) === entry.method &&
+    String(payment.reference || '').trim().slice(0, 80) === entry.reference &&
+    String(payment.note || '').trim().slice(0, 200) === entry.note
+  );
+  const saved = invoice.payments?.find(entry => entry.request_id === requestId);
+  if (saved) return matches(saved) ? {
+    status: true, data: { already: true, amount: saved.amount, balance: saved.balance_after },
+    message: 'Payment already recorded',
+  } : conflict;
+  let command = invoice.pending_receipt;
+  if (command && (command.request_id !== requestId || !matches(command))) return conflict;
+  if (!command && (payment.checkOnly || invoice.status === 'paid')) return conflict;
+
   const sale = await loadSale(invoice.sale_id);
   if (!sale)
     return { status: false, data: null, message: 'The sale behind this invoice was not found' };
-
-  const before = snapshotFromSale(sale);
-  if (!before) return { status: false, data: null, message: 'A parked cart cannot be paid' };
+  if ((context.branchId && String(sale.branch_id) !== String(context.branchId)) ||
+      (context.licenseId && String(sale.license) !== String(context.licenseId)) ||
+      String(sale.source_invoice_id) !== String(invoice._id)) return conflict;
+  const observed = snapshotFromSale(sale);
+  if (!observed) return { status: false, data: null, message: 'A parked cart cannot be paid' };
+  const before = command?.before || observed;
   if (before.balance <= 0) {
     await syncSale(sale._id, { invoiceId: String(invoice._id) });
     return { status: true, data: { already: true }, message: 'This invoice is already paid' };
@@ -183,46 +205,78 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   if (!validAmount(payment.amount)) {
     return { status: false, data: null, message: 'Enter a positive amount with up to two decimal places.' };
   }
-  const requested = payment.amount === undefined ? before.balance : round2(payment.amount);
-  if (!(requested > 0)) {
-    return { status: false, data: null, message: 'Enter the amount received' };
-  }
-  if (requested > before.balance + 0.005) {
+  const amount = command?.amount ?? (payment.amount === undefined ? before.balance : round2(payment.amount));
+  if (!(amount > 0)) return { status: false, data: null, message: 'Enter the amount received' };
+  if (amount > before.balance) {
     return {
-      status: false,
-      data: null,
+      status: false, data: null,
       message: 'That is more than the ' + before.balance.toFixed(2) + ' still owed on this invoice',
     };
   }
-  const amount = Math.min(requested, before.balance);
   const paidAfter = round2(before.paid_amount + amount);
-  const pendingAfter = round2(Math.max(0, before.total - paidAfter));
-  const statusWord = pendingAfter > 0 ? 'Partialy Paid' : 'Paid';
-  const now = new Date();
-  const method = String(payment.method || '')
-    .trim()
-    .slice(0, 40);
-  const reference = String(payment.reference || '')
-    .trim()
-    .slice(0, 80);
-  const note = String(payment.note || '')
-    .trim()
-    .slice(0, 200);
-  const userName = String(context.userName || '');
+  const pendingAfter = round2(before.total - paidAfter);
   const db = await BaseModel.getDb();
+  const InvoiceRepository = require('../repositories/invoice.repository');
+  const repo = new InvoiceRepository();
+  const scope = { branch_id: sale.branch_id, license: sale.license };
+  const customerId = sale.customer_id && ObjectId.isValid(String(sale.customer_id))
+    ? new ObjectId(String(sale.customer_id)) : null;
+  const transactions = db.collection('transaction');
+  const debtKey = { ...scope, sale_id: sale._id, customer_id: customerId, type: 'out' };
+  if (!command) {
+    if ((payment.expectedBalance !== undefined && payment.expectedBalance !== before.balance) ||
+        (invoice.balance != null && invoice.balance !== before.balance)) return conflict;
+    const own = customerId ? await transactions.findOne(debtKey) : null;
+    if (own && own.pending !== before.balance) return conflict;
+    command = {
+      _id: new ObjectId(), request_id: requestId, before, amount, sale_id: sale._id,
+      customer_id: customerId, balance_after: pendingAfter, date: new Date(),
+      by: String(context.userName || '').slice(0, 80),
+      method: String(payment.method || '').trim().slice(0, 40),
+      reference: String(payment.reference || '').trim().slice(0, 80),
+      note: String(payment.note || '').trim().slice(0, 200),
+      debtId: own?._id || new ObjectId(), createDebt: !own, consumed: own?.amount || 0,
+      priorReceipt: sale.invoice_receipt_id || null, saleDate: sale.updated_date ?? null,
+    };
+    if (!(await repo.reserveReceipt(invoice, command, context))) return conflict;
+  }
+  const { date: now, method, reference } = command;
+  if (String(command.customer_id) !== String(customerId) || !sale._id.equals(command.sale_id) ||
+      observed.total !== before.total) return pending;
   const sales = db.collection('sales');
+  // Mark the authoritative sale once. A retry after a lost acknowledgement
+  // recognizes this particular receipt, never just an equal payment amount.
+  if (!command._id.equals(sale.invoice_receipt_id)) {
+    if (observed.balance !== before.balance) return pending;
+    const changed = await sales.updateOne({
+      _id: sale._id, ...scope, source_invoice_id: invoice._id, customer_id: sale.customer_id ?? null,
+      invoice_receipt_id: command.priorReceipt, updated_date: command.saleDate,
+      payment_status: sale.payment_status, payment_pending: sale.payment_pending ?? null,
+      partial_balance: sale.partial_balance ?? null, sales_total: sale.sales_total ?? null,
+    }, {
+      $set: {
+        partial_balance: paidAfter, payment_pending: pendingAfter,
+        payment_status: pendingAfter > 0 ? 'Partialy Paid' : 'Paid',
+        updated_date: now, updated_by: command.by, invoice_receipt_id: command._id,
+      },
+      ...(customerId ? { $inc: { wallet_amount: amount } } : {}),
+    });
+    if (changed.matchedCount !== 1) return pending;
+  } else if (observed.balance !== pendingAfter) return pending;
 
-  const saleSet = {
-    partial_balance: paidAfter,
-    payment_pending: pendingAfter,
-    payment_status: statusWord,
-    updated_date: now,
-    updated_by: userName,
-  };
-
-  if (sale.customer_id && ObjectId.isValid(String(sale.customer_id))) {
-    const customerId = new ObjectId(String(sale.customer_id));
-    const transactions = db.collection('transaction');
+  if (customerId) {
+    async function insertOnce(row) {
+      try {
+        await transactions.insertOne(row);
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        const existing = await transactions.findOne({
+          _id: row._id, ...scope, customer_id: customerId, sale_id: row.sale_id, type: row.type,
+          ...(row.type === 'in' ? { amount, invoice_id: invoice._id } : {}),
+        });
+        if (!existing) throw error;
+      }
+    }
     const description =
       'Invoice ' +
       (invoice.invoice_id || '') +
@@ -230,8 +284,8 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       (method ? ' - ' + method : '') +
       (reference ? ' (' + reference + ')' : '');
     /* Payment received: the row the customer page's "add transaction" writes. */
-    await transactions.insertOne({
-      sale_id: '',
+    await insertOnce({
+      _id: command._id, sale_id: '',
       customer_id: customerId,
       customer_name: String(sale.customer_name || ''),
       customer_phone: String(sale.customer_phone || ''),
@@ -251,9 +305,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     /* The sale's own row exists only for sales tendered as partial; an
        unpaid sale never wrote one. It must exist to carry the money
        consumed and the pending that remains. */
-    const own = await transactions.findOne({ sale_id: sale._id, license: sale.license });
-    if (!own) {
-      await transactions.insertOne({
+    if (command.createDebt) {
+      await insertOnce({
+        _id: command.debtId,
         sale_id: sale._id,
         customer_id: customerId,
         customer_name: String(sale.customer_name || ''),
@@ -270,14 +324,15 @@ async function recordPayment(invoice, payment = {}, context = {}) {
         updated_date: now,
       });
     }
-    await transactions.updateOne(
-      { sale_id: sale._id, license: sale.license },
-      {
-        $inc: { amount },
-        $set: { pending: pendingAfter, type: 'out', updated_date: now },
-      }
+    const key = { ...debtKey, _id: command.debtId };
+    const debit = await transactions.updateOne(
+      { ...key, pending: before.balance, amount: command.consumed },
+      { $inc: { amount }, $set: { pending: pendingAfter, type: 'out', updated_date: now } }
     );
-    await sales.updateOne({ _id: sale._id }, { $set: saleSet, $inc: { wallet_amount: amount } });
+    if (debit.matchedCount !== 1) {
+      const applied = await transactions.findOne({ ...key, pending: pendingAfter });
+      if (!applied || round2(applied.amount) !== round2(command.consumed + amount)) return pending;
+    }
     /* customer balance = money in - money out, the same sum the customer
        page and the transaction endpoint compute */
     const filter = { customer_id: customerId, license: sale.license };
@@ -295,21 +350,16 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       ])
       .toArray();
     const balance = agg.length ? round2((agg[0].totalIn || 0) - (agg[0].totalOut || 0)) : 0;
-    await db
-      .collection('customers')
-      .updateOne({ _id: customerId }, { $set: { balance, updated_date: now } });
-  } else {
-    await sales.updateOne({ _id: sale._id }, { $set: saleSet });
+    const customer = await db.collection('customers').updateOne(
+      { _id: customerId, license: sale.license }, { $set: { balance, updated_date: new Date() } }
+    );
+    if (customer.matchedCount !== 1) return pending;
   }
 
-  const InvoiceRepository = require('../repositories/invoice.repository');
-  const repo = new InvoiceRepository();
-  await repo.recordPayment(
-    String(invoice._id),
-    { amount, method, reference, note, date: now, by: userName },
-    context
-  );
-  const synced = await syncSale(sale._id, { invoiceId: String(invoice._id) });
+  const synced = await syncSale(sale._id, { invoiceId: String(invoice._id), receiptId: command._id });
+  if (!synced.synced) return pending;
+  const noted = await repo.recordPayment(String(invoice._id), command, context);
+  if (!noted.status) return pending;
   /* the word comes from what was just written, not from the mirror's reply -
      the reply is the same truth a moment later, but the message must not
      depend on a round trip */

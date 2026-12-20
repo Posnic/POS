@@ -36,6 +36,7 @@ PosnicPro.invoices = {
         return PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_tax_invoice', 'TAX INVOICE') : PosnicPro.i18n.t('lang_invoice', 'INVOICE');
     },
     _pill: function (inv) {
+        if (inv.payment_check) { return '<span class="rs-pill hold">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status')) + '</span>'; }
         if (inv.issue_pending) { return '<span class="rs-pill hold">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_pending_status', 'Checking sale status')) + '</span>'; }
         var s = inv.status;
         var cls = s === 'paid' ? 'paid' : (s === 'cancelled' || inv.is_overdue) ? 'unpaid' : 'hold';
@@ -501,7 +502,7 @@ PosnicPro.invoices = {
             + '</tr></thead><tbody>';
         rows.forEach(function (inv) {
             /* a proforma is not a receivable: only issued invoices show a balance */
-            var owed = inv.status === 'unpaid' || inv.status === 'partial';
+            var owed = !inv.payment_check && (inv.status === 'unpaid' || inv.status === 'partial');
             var balance = inv.balance !== undefined && inv.balance !== null ? Number(inv.balance) : Number(inv.total) || 0;
             html += '<tr class="md-row invoices-row highlight-select" data-id="' + esc(inv._id) + '" style="cursor:pointer;">'
                 + '<td>' + esc(inv.invoice_id) + '</td>'
@@ -681,7 +682,7 @@ PosnicPro.invoices = {
             })()
             + '<tr class="q-grand"><th colspan="4" class="text-right"><lang class="lang_total">TOTAL</lang></th>'
             + '<th class="text-right">' + money(inv.total) + '</th></tr>'
-            + (booked
+            + (booked && !inv.payment_check
                 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_paid">Paid</lang></td><td class="text-right">' + money(inv.paid_amount) + '</td></tr>'
                     + '<tr class="q-grand"><th colspan="4" class="text-right"><lang class="lang_balance_due_2">BALANCE DUE</lang></th><th class="text-right">' + money(inv.balance) + '</th></tr>'
                 : '')
@@ -740,6 +741,12 @@ PosnicPro.invoices = {
        is also offered on a draft - the customer paying IS the moment the
        bill is real, and the server issues it on the way. */
     _actions: function (inv) {
+        if (inv.payment_check) {
+            return '<span role="status">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_pending_payment', 'Payment confirmation pending. Do not collect again.'))
+                + ' ' + PosnicPro.invoices._money(inv.payment_check.amount)
+                + '</span><button type="button" id="invoice-check-payment" class="btn btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.invoices.checkPayment();">'
+                + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status')) + '</button>';
+        }
         if (inv.issue_pending) {
             return '<span role="status">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_hint', 'Check for a saved sale before continuing. This will not create another sale.'))
                 + '</span> <button type="button" class="btn btn-primary" id="invoice-check" data-module="sales" data-access="write" onclick="PosnicPro.invoices.issue(true);">'
@@ -895,7 +902,7 @@ PosnicPro.invoices = {
                 booked && inv.sale_number ? 'Sale: ' + inv.sale_number : ''
             ].filter(Boolean),
             stamp: PosnicPro.invoices._stamp(inv),
-            afterTotal: booked ? [
+            afterTotal: booked && !inv.payment_check ? [
                 { label: PosnicPro.i18n.t('lang_paid', 'Paid'), value: PosnicPro.invoices._pdfMoney(inv.paid_amount) },
                 { label: PosnicPro.i18n.t('lang_balance_due_2', 'BALANCE DUE'), value: PosnicPro.invoices._pdfMoney(inv.balance), bold: true }
             ] : []
@@ -1098,7 +1105,7 @@ PosnicPro.invoices = {
        the document follows. On a draft the server issues it first. */
     payOpen: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
+        if (!inv || inv.payment_check || inv.issue_pending) { return; }
         var due = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
         $('#ie_pay_error').empty();
         $('#ie_pay_amount').removeAttr('aria-invalid').val(due.toFixed(2));
@@ -1110,7 +1117,7 @@ PosnicPro.invoices = {
     payClose: function () { $('#invoices_pay_strip').hide(); },
     payConfirm: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
+        if (!inv || inv.payment_check || inv.issue_pending || $('#ie_pay_confirm').prop('disabled')) { return; }
         var raw = $('#ie_pay_amount').val();
         var amount = Number(raw);
         if (!/^(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})$/.test(raw) || !(amount > 0)) {
@@ -1121,23 +1128,38 @@ PosnicPro.invoices = {
         }
         $('#ie_pay_error').empty();
         $('#ie_pay_amount').removeAttr('aria-invalid');
-        var $btn = $('#ie_pay_confirm').prop('disabled', true);
+        var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        var key = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        PosnicPro.invoices._submitPayment(inv, {
+            request_id: key,
+            expectedBalance: Number(inv.sale_id ? inv.balance : inv.total),
+            amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val())
+        });
+    },
+    checkPayment: function () {
+        var inv = PosnicPro.invoices._current;
+        if (!inv || !inv.payment_check) { return; }
+        PosnicPro.invoices._submitPayment(inv, { request_id: inv.payment_check.request_id, checkOnly: true });
+    },
+    _submitPayment: function (inv, body) {
+        var buttons = $('#ie_pay_confirm,#invoice-check-payment').prop('disabled', true);
+        function refresh() {
+            buttons.prop('disabled', false);
+            if (PosnicPro.invoices._current !== inv) { return; }
+            $('#invoices_pay_strip').hide();
+            PosnicPro.invoices.showDetails(String(inv._id));
+            PosnicPro.invoices.load(true);
+            PosnicPro.invoices.loadSummary();
+        }
         PosnicPro.post({
-            url: 'invoices/' + inv._id + '/payment',
-            data: JSON.stringify({ amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
+            url: 'invoices/' + inv._id + '/payment', timeout: 20000, data: JSON.stringify(body)
         }, function (r) {
-            $btn.prop('disabled', false);
             PosnicPro.alert(r.type, r.message);
-            if (r.type === 'success') {
-                $('#invoices_pay_strip').hide();
-                PosnicPro.invoices.showDetails(String(inv._id));
-                PosnicPro.invoices.load(true);
-                PosnicPro.invoices.loadSummary();
-            }
+            refresh();
         }, function (xhr) {
-            $btn.prop('disabled', false);
-            var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            PosnicPro.alert('error', resp.message || 'Could not record the payment');
+            var resp = xhr.responseJSON || {};
+            PosnicPro.alert('error', resp.message || PosnicPro.i18n.t('lang_invoice_pending_payment', 'Payment confirmation pending. Do not collect again.'));
+            refresh();
         });
     },
     /* From the quote page: the quote's numbers become an invoice, the quote

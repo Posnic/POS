@@ -479,6 +479,9 @@
   "Check the filters.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Check the invoice and the payment already recorded.": [
+    "src/services/invoice-sync.js"
+  ],
   "Check the items and discount.": [
     "src/controllers/modern-sale.controller.js"
   ],
@@ -496,6 +499,9 @@
   ],
   "Check the receipt number and message.": [
     "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the recorded payment before continuing.": [
+    "src/services/invoice-sync.js"
   ],
   "Check the register session and existing sale entry.": [
     "src/repositories/register.repository.js"
@@ -1894,6 +1900,9 @@
   ],
   "Payment Gateway Updated": [
     "src/models/setting.model.js"
+  ],
+  "Payment already recorded": [
+    "src/services/invoice-sync.js"
   ],
   "Payment details retrieved successfully": [
     "src/services/customer.service.js",

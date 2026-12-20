@@ -152,7 +152,7 @@ class InvoiceRepository extends BaseModel {
 
   /* Overdue is a reading of the document, never a stored state. */
   static isOverdue(doc, now = new Date()) {
-    if (!doc || !OWED.includes(doc.status)) return false;
+    if (!doc || doc.pending_receipt || !OWED.includes(doc.status)) return false;
     const due = doc.due_date ? new Date(doc.due_date) : null;
     return !!(due && !Number.isNaN(due.getTime()) && due < now);
   }
@@ -414,7 +414,9 @@ class InvoiceRepository extends BaseModel {
         };
       }
       const status = String(params.status || '');
-      if (status === 'pending') {
+      if (status === 'collecting') {
+        filter.pending_receipt = { $ne: null };
+      } else if (status === 'pending') {
         filter.issue_pending = { $ne: null };
       } else if (STATUSES.includes(status)) {
         filter.status = status;
@@ -427,6 +429,7 @@ class InvoiceRepository extends BaseModel {
         filter.status = { $in: OWED };
       }
 
+      if (filter.status && status !== 'draft') filter.pending_receipt = null;
       const term = String(params.search || '')
         .trim()
         .slice(0, 80);
@@ -477,7 +480,7 @@ class InvoiceRepository extends BaseModel {
       if (totals && !totals.status) return totals;
       if (countable) total = await collection.countDocuments(filter);
       const projection = context.invoiceSummary ? {
-        invoice_id: 1, status: 1, total: 1, balance: 1, due_date: 1, created_date: 1, issue_pending: 1,
+        invoice_id: 1, status: 1, total: 1, balance: 1, due_date: 1, created_date: 1, issue_pending: 1, 'pending_receipt._id': 1,
         ...(context.includeBuyer ? { customer_name: 1 } : {}),
       } : undefined;
       const size = countable ? limit : limit + 1;
@@ -487,7 +490,7 @@ class InvoiceRepository extends BaseModel {
         ? await collection.aggregate([
           { $match: filter },
           { $addFields: { outstanding: {
-            $cond: [{ $in: ['$status', OWED] }, { $ifNull: ['$balance', '$total'] }, 0],
+            $cond: [{ $and: [{ $in: ['$status', OWED] }, { $eq: [{ $ifNull: ['$pending_receipt', null] }, null] }] }, { $ifNull: ['$balance', '$total'] }, 0],
           } } },
           { $sort: sort }, { $skip: skip }, { $limit: size },
           { $project: projection || { outstanding: 0 } },
@@ -528,7 +531,7 @@ class InvoiceRepository extends BaseModel {
       ] };
       const rows = await collection
         .aggregate([
-          { $match: { $and: [selection, { ...wall, ...context.invoiceVisibility, status: { $in: OWED } }] } },
+          { $match: { $and: [selection, { ...wall, ...context.invoiceVisibility, pending_receipt: null, status: { $in: OWED } }] } },
           {
             $group: {
               _id: null,
@@ -689,6 +692,7 @@ class InvoiceRepository extends BaseModel {
         {
           _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null,
           sale_id: doc.sale_id || null, issue_pending: { $in: [null, saleId] },
+          'pending_receipt._id': context.receiptId || null,
         },
         { $set: set, $unset: { issue_pending: '' } }
       );
@@ -762,6 +766,20 @@ class InvoiceRepository extends BaseModel {
     }
   }
 
+  // A pending receipt is local recovery state, never a remote instruction.
+  // Keep the original amounts until the sale, ledger and note all agree.
+  async reserveReceipt(invoice, command, context) {
+    const wall = this._wall(context);
+    if (!wall) return false;
+    const collection = await this.getCollection(this.collectionName);
+    const result = await collection.updateOne({
+      _id: invoice._id, ...wall, sale_id: invoice.sale_id, status: invoice.status,
+      updated_date: invoice.updated_date ?? null, balance: invoice.balance ?? null,
+      pending_receipt: null, 'payments.request_id': { $ne: command.request_id },
+    }, { $set: { pending_receipt: command } });
+    return result.matchedCount === 1;
+  }
+
   /*
    * The document's own memory of a payment recorded against it: who, when,
    * how, which reference. The MONEY lives on the sale; this is the note on
@@ -780,10 +798,18 @@ class InvoiceRepository extends BaseModel {
       }
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall },
         {
+          _id: new ObjectId(String(id)), ...wall,
+          ...(entry._id ? {
+            'pending_receipt._id': entry._id, 'payments.request_id': { $ne: entry.request_id },
+            sale_id: entry.sale_id, balance: entry.balance_after,
+          } : {}),
+        },
+        {
+          ...(entry._id ? { $unset: { pending_receipt: '' } } : {}),
           $push: {
             payments: {
+              ...(entry._id ? { request_id: entry.request_id, balance_after: entry.balance_after } : {}),
               amount: docMath.round2(Number(entry.amount) || 0),
               method: String(entry.method || '').slice(0, 40),
               reference: String(entry.reference || '').slice(0, 80),

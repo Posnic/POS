@@ -240,7 +240,7 @@ exports.modern = async ({page,db,capture,key,errors,mode}) => {
 
 // Interrupt only the status mirror in this disposable API process. The sale,
 // stock reservations and customer ledger all use the real checkout engine.
-exports.issue=async ({page,db,capture,errors})=>{
+exports.issue=async ({page,db,capture,errors,interrupted})=>{
     const Repository=require('../../../api/src/repositories/invoice.repository');
     const repo=new Repository();
     const item=await db.collection('items').findOne({name:'Croissant'});
@@ -362,12 +362,44 @@ exports.issue=async ({page,db,capture,errors})=>{
         await enterAmount('30');
         assert.equal(await page.$eval('#ie_pay_error',el=>el.innerText),'');
         await capture('payment');
-        const receipt=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/payment'));
-        await page.click('#ie_pay_confirm');
-        const payment=await (await receipt).json();
+        const sent=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/payment'),{timeout:12000});
+        const receipt=sent();
+        const record=Repository.prototype.recordPayment;
+        let reply;
+        try{
+            if(interrupted)Repository.prototype.recordPayment=async()=>({status:false,message:'Simulated note outage'});
+            await page.click('#ie_pay_confirm');
+            reply=await receipt;
+        }finally{
+            Repository.prototype.recordPayment=record;
+        }
+        if(interrupted){
+            assert.equal(reply.status(),503);
+            const original=JSON.parse(reply.request().postData());
+            assert.ok(original.request_id);
+            assert.equal((await lookup()).pending_receipt.request_id,original.request_id);
+            await visible('#invoice-check-payment');
+            await page.reload();
+            await visible('#invoice-check-payment');
+            await page.waitForFunction(()=>window.jQuery?.isReady && window.jQuery.active===0);
+            assert.equal(await page.$(pay),null);
+            assert.equal(await db.collection('transaction').countDocuments(),2);
+            assert.equal(payments,1);
+            await page.focus('#invoice-check-payment');
+            await capture('pending-payment');
+            const checked=sent();
+            await page.keyboard.press('Enter');
+            reply=await checked;
+            assert.deepEqual(JSON.parse(reply.request().postData()),{checkOnly:true,request_id:original.request_id});
+            await page.waitForSelector('#invoice-check-payment',{hidden:true,timeout:7000});
+            console.log('PASS payment confirmation resumed by keyboard after reload without entering tender again');
+        }
+        const payment=await reply.json();
         assert.equal(payment.type,'success',payment.message);
-        assert.equal(payments,1);
+        assert.equal(payments,interrupted?2:1);
         const partial=await lookup();
+        assert.equal(partial.pending_receipt,undefined);
+        assert.equal(partial.payments.length,1);
         assert.equal(partial.status,'partial');
         assert.equal(partial.paid_amount,30);
         assert.equal(partial.balance,50);
