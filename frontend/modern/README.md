@@ -2928,8 +2928,25 @@ review on the issuer. After a saved refund, never resubmit the refund to repair
 points. A retry of the same reversal must use the original return ID and plan.
 Reconcile unresolved claims before rollback. Keep API and clients compatible
 across all tills. Concurrent disconnected writes to the same loyalty account
-remain unverified. Older unstamped receipts preserve prior behavior. Redeemed
-sales and reward-linked exchanges remain outside this Modern return flow.
+remain unverified. Older unstamped receipts preserve prior behavior. Reward-linked exchanges
+remain outside this flow.
+
+For a newly stamped redemption, the server freezes the original debit,
+award and tier when binding the checkout. A return restores the fraction of
+points corresponding to the cumulative gross value returned, rounded once
+to whole points, less any points already restored. The existing refund
+allocation still controls cash. For three items at 40 each with 5 points
+spent at one per currency unit, the refund amounts are 38.33, 38.33 and
+38.34. Restore 2, 1 and 2 points respectively. Separately remove the
+earnings no longer due on retained spend. Both movements use one customer
+update and separate, retryable ledger rows per refund. The sale snapshot is
+excluded from normal model projections. Only the scoped issuer can post.
+The existing sales and customer lanes carry updated timestamps and balances.
+
+Run with POSNIC_TEST_RETURN=modern and POSNIC_TEST_REDEEM_RETURN=partial
+using `node frontend/modern/tests/authenticated.cjs --loyalty-modern` or
+`node frontend/modern/tests/authenticated.cjs --electron --loyalty-touch`.
+Set POSNIC_TEST_REDEEM_RETURN=1 to exercise a single full return instead.
 
 For synthetic coverage set POSNIC_TEST_RETURN=modern and
 POSNIC_TEST_LOYALTY_RETURN=1 and run

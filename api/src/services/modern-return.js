@@ -127,6 +127,7 @@ async function review(db, scope, input, record) {
     ...(row.manual_refund_method === 'Card' ? { manualCard: true } : {}),
     ...(row.refund_allocation ? { allocation: { Cash: row.refund_allocation.Cash, ...(row.refund_allocation.Wallet !== undefined
       ? { Wallet: row.refund_allocation.Wallet } : { Card: row.refund_allocation.Card }) } } : {}),
+    ...(row.points_restored && scope.customerAccess ? { restored: row.points_restored } : {}),
     ...(row.points_reversed && scope.customerAccess ? { points: row.points_reversed } : {}),
     ...(row.review_required?.includes('loyalty') ? { pointsReview: true } : {}),
     ...(row.review_required?.includes('wallet') ? { walletReview: true } : {}),
@@ -172,7 +173,7 @@ async function review(db, scope, input, record) {
     sale.payment_correction_pending ||
     sale.register_review_required ||
     (sale.wallet_amount > 0 && !wallet) ||
-    sale.loyalty_redeem_points > 0 ||
+    (sale.loyalty_redeem_points > 0 && !sale.loyalty_award?.debit) ||
     sale.tip_amount > 0 ||
     sale.table_id ||
     sale.charges?.length ||
@@ -242,9 +243,10 @@ async function review(db, scope, input, record) {
   }
   const quote = quoteReturn(sale, selection);
   if (sale.loyalty_award) {
-    const plan = await require('./loyalty-return').quote(db, sale, quote.amount);
+    const plan = await require('./loyalty-return').quote(db, sale, quote.amount, quote.returned);
     if (!plan) return stale;
     body.points = plan.points;
+    if (plan.debit) body.restored = plan.restored;
   }
   let allocation;
   if (split) {
@@ -273,6 +275,7 @@ async function review(db, scope, input, record) {
     device: scope.deviceId,
     amount: quote.amount,
     points: body.points,
+    restored: body.restored,
     method,
     allocation,
     wallet: wallet?.version,

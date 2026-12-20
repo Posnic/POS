@@ -529,6 +529,8 @@ const saleSchema = new mongoose.Schema(
     // The points ledger reads the validated redemption from the saved sale.
     loyalty_redeem_points: { type: Number, min: 0, validate: Number.isSafeInteger },
     loyalty_redeem_value: { type: Number, min: 0 },
+    // Issuer evidence used by the return service. Keep out of ordinary bill projections.
+    loyalty_award: { type: mongoose.Schema.Types.Mixed, select: false },
 
     // The redemption step reads the validated discount back from the saved sale.
     coupon_code: { type: String, trim: true },

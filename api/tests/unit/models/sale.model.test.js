@@ -98,6 +98,7 @@ function getPreSaveFn() {
 function makeDoc(overrides = {}) {
   const base = {
     isNew: false,
+    $locals: {},
     sales_id: 'INV000001',
     branch: null,
     branch_id: null,
@@ -620,6 +621,17 @@ describe('saleSchema › arrays and schema options', () => {
 // 14. Pre-save hook
 // ══════════════════════════════════════════════════════════════════════════════
 describe('saleSchema pre-save hook', () => {
+  test('paid edits use the supplied revision even when the business date changes', async () => {
+    const revision = new Date('2026-06-11T08:15:00Z');
+    const ctx = makeDoc({ $locals: { retailRevision: revision }, isModified: () => true });
+    await getPreSaveFn().call(ctx);
+    expect(ctx.updated_date).toEqual(revision);
+  });
+
+  test('the issuer snapshot persists but is excluded from normal sale projections', () => {
+    expect(saleSchema.path('loyalty_award').options.select).toBe(false);
+  });
+
   test('at least one pre-save hook is registered', () => {
     const pres = saleSchema.s.hooks._pres.get('save') || [];
     expect(pres.length).toBeGreaterThan(0);

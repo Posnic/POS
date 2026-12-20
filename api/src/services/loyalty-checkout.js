@@ -84,7 +84,7 @@ function loyaltyCheckout(db, service, context, requested) {
       // conversion rate, tier rules or branch currency.
       const lifetime = Number(wallet.pointsEarned || 0);
       const amount = Number(doc.sales_total);
-      const earned = LoyaltyService.computeEarn(amount, rules, lifetime).points;
+      const { points: earned, tier } = LoyaltyService.computeEarn(amount, rules, lifetime);
       if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(earned))
         throw new Error(unavailable);
       const posting = {
@@ -97,6 +97,10 @@ function loyaltyCheckout(db, service, context, requested) {
         debit: new ObjectId(),
         credit: new ObjectId(),
         date: new Date(),
+      };
+      doc.loyalty_award = {
+        ...LoyaltyService.awardSnapshot(posting.credit, earned, amount, rules, tier),
+        debit: posting.debit, redeemed: points, value,
       };
       const bound = await claims.updateOne(
         { ...owner, sale_id: { $exists: false } },
@@ -144,7 +148,7 @@ function loyaltyCheckout(db, service, context, requested) {
           },
           $set: {
             'loyalty.lastRedemptionSale': saved,
-            'loyalty.lastUpdated': plan.date,
+            'loyalty.lastUpdated': plan.date, updated_date: new Date(),
             ...(plan.earned ? { 'loyalty.tier': plan.nextTier } : {}),
           },
         }

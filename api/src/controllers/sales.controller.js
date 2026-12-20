@@ -6157,6 +6157,7 @@ class SalesController extends BaseController {
           {
             return_id: result.data?.return_id || '',
             amount: refundAmount,
+            ...(result.data?.points_restored ? { points_restored: result.data.points_restored } : {}),
             ...(result.data?.points_reversed ? { points_reversed: result.data.points_reversed } : {}),
             ...(result.data?.manual_refund_method === 'Card' ? { manual_refund_method: 'Card' } : {}),
             ...(result.data?.refund_allocation ? { refund_allocation: result.data.refund_allocation } : {}),

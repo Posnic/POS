@@ -105,6 +105,50 @@ async function savedSale() {
   return doc;
 }
 
+test('redeemed points return cumulatively across uneven refunds without replaying the award', async () => {
+  const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+  try {
+    const returns = require('../../../src/services/loyalty-return');
+    const doc = await savedSale();
+    doc.items = [6.67, 6.67, 6.66].map(total_amount => ({ total_amount }));
+    doc.items_return = [];
+    const first = [doc.items[0]];
+    expect(await returns.quote(db, doc, 3.33, first)).toBe(false);
+    await checkout().settle(doc, context);
+    const buyers = db.collection('customers');
+    await buyers.updateOne({ _id: customer._id }, { $set: { branch_id: new ObjectId() } });
+    expect(await returns.quote(db, doc, 3.33, first)).toBe(false);
+    await buyers.updateOne({ _id: customer._id }, { $set: { branch_access: [{ branch_id: doc.branch_id }] } });
+    expect(await returns.quote(db, { ...doc, loyalty_redeem_points: 19 }, 3.33, first)).toBe(false);
+    expect(await returns.quote(db, { ...doc, loyalty_award: { ...doc.loyalty_award, debit: new ObjectId() } },
+      3.33, first)).toBe(false);
+    for (const [index, amount] of [3.33, 3.34, 3.33].entries()) {
+      const returned = [doc.items[0]];
+      const plan = await returns.quote(db, doc, amount, returned);
+      expect(plan).toMatchObject({ restored: [7, 6, 7][index], points: [1, 1, 0][index] });
+      const id = new ObjectId();
+      await Promise.all(Array.from({ length: 4 }, () => returns.post(db, doc, plan, id, context)));
+      doc.items_return.push({ returnArray: { returnObjId: id, returnValue: returned,
+        points_restored: plan.restored, points_reversed: plan.points } });
+      doc.items_return_total = [3.33, 6.67, 10][index];
+      doc.items.shift();
+      if (!index) {
+        doc.items_return[0].returnArray.points_restored++;
+        expect(await returns.quote(db, doc, 3.34, [doc.items[0]])).toBe(false);
+        doc.items_return[0].returnArray.points_restored--;
+      }
+    }
+    const buyer = await db.collection('customers').findOne({ _id: customer._id });
+    expect(buyer.loyalty).toMatchObject({ points: 20, pointsEarned: 0, pointsRedeemed: 0 });
+    const ledger = await db.collection('loyalty_ledger').find({ sale_id: doc._id, type: 'reverse' }).toArray();
+    expect(ledger.map(row => row.points)).toEqual([7, -1, 6, -1, 7]);
+    expect(ledger.filter(row => row.points > 0).reduce((sum, row) => sum + row.value, 0)).toBe(10);
+    expect(await claims.findOne({ _id: customer._id })).toBeNull();
+  } finally {
+    getDb.mockRestore();
+  }
+});
+
 test('parallel retries settle one wallet and one pair of entries under the original cashier', async () => {
   const doc = await savedSale();
   const replies = await Promise.all(Array.from({ length: 8 }, () => checkout().settle(doc, context)));

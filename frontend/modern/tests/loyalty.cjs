@@ -102,6 +102,8 @@ exports.exercise = async options=>{
 async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,errors,writes}) {
     const changed=mode==='--loyalty-changed', lost=mode==='--loyalty-retry', off=mode==='--loyalty-off';
     const redeem=!off && mode!=='--loyalty-earn';
+    const multiple=process.env.POSNIC_TEST_REDEEM_RETURN==='partial';
+    const gross=multiple?120:40;
     const activate=async selector=>{
         if (touch) return page.tap(selector);
         for(let i=0;i<60;i++){
@@ -121,10 +123,12 @@ async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,err
         await page.waitForSelector('#review:enabled');
     };
     try {
-        await page.focus('#product-query');
-        await page.keyboard.type('5011397027414');
-        await key('Enter');
-        await total(40);
+        for(let amount=40;amount<=gross;amount+=40){
+            await page.focus('#product-query');
+            await page.keyboard.type('5011397027414');
+            await key('Enter');
+            await total(amount);
+        }
         if(touch){
             await page.setViewport({width:390,height:768,hasTouch:true});
             await page.tap('#open-cart');
@@ -148,16 +152,16 @@ async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,err
                 }
                 await page.type('#sale-points input','5');
                 await activate(submit);
-                await page.waitForFunction(()=>document.querySelector('#points-result').textContent.includes('35.00'));
+                await page.waitForFunction(n=>document.querySelector('#points-result').textContent.includes(n+'.00'),{},gross-5);
                 await capture('quote');
                 assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
                 await activate(submit);
-                await total(35);
+                await total(gross-5);
             };
             await apply(!touch);
             if(mode==='--loyalty-modern'){
                 await pick('Walk-in');
-                await total(40);
+                await total(gross);
                 assert.equal(await page.$eval('#points',el=>el.hidden),true);
                 await pick('Test customer');
                 await apply(false);
@@ -179,7 +183,7 @@ async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,err
             await capture('changed');
             await activate('#points');
             await activate('#clear-points');
-            await total(40);
+            await total(gross);
             await review();
         }
         await activate('#confirm');
@@ -192,8 +196,8 @@ async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,err
         await capture('ready');
         const message=await page.$eval('[role=status]',el=>el.textContent);
         console.log('Confirmation',message);
-        const due=redeem && !changed?35:40;
-        const balance=off?20:due===35?18:24;
+        const due=redeem && !changed?gross-5:gross;
+        const balance=off?20:20-(gross-due)+Math.floor(due/10);
         if(!off) assert.ok(message.includes(balance+' points left'));
         assert.equal(writes(),lost?2:1);
         const sales=await db.collection('sales').find().toArray();
@@ -202,13 +206,16 @@ async function modern({page,db,loyaltyCase:mode,mobileScan:touch,key,capture,err
         assert.equal(sales[0].partial_balance,due);
         assert.equal(sales[0].payment_status,'Paid');
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
-        assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+        assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,10-gross/40);
         assert.equal((await db.collection('customers').findOne({name:'Test customer'})).loyalty.points,balance);
         const ledger=await db.collection('loyalty_ledger').find().toArray();
-        assert.deepEqual(ledger.map(e=>e.points),off?[]:due===35?[-5,3]:[4]);
+        assert.deepEqual(ledger.map(e=>e.points),off?[]:due<gross?[-5,Math.floor(due/10)]:[4]);
         for(const row of ledger)assert.equal(String(row.sale_id),String(sales[0]._id));
         assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
         assert.deepEqual(errors,[]);
+        if(process.env.POSNIC_TEST_REDEEM_RETURN && due<gross){
+            await require('./redeem-return.cjs')({page,db,touch,key,capture,sale:sales[0],multiple});
+        }
         console.log('PASS',mode,due,balance);
     } catch(error){
         await capture('failure');

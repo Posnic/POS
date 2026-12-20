@@ -3,6 +3,13 @@
 const { ObjectId } = require('mongodb');
 const { LEDGER_TYPE: type } = require('../constants/loyalty.constants');
 
+async function accountFilter(key, branchId) {
+  const { scopeBranch } = require('./data-sharing');
+  const { withBranchScope } = require('./branch-scope');
+  const scope = await scopeBranch('customers', branchId, { licenseId: key.license, branchId });
+  return withBranchScope({ ...key, is_deleted: { $ne: true } }, scope);
+}
+
 const review = () => new Error('Review the original loyalty ledger and customer balance before continuing.');
 const done = (reversed = 0) => ({ status: true, data: { reversed },
   message: reversed ? 'Loyalty reversed' : 'Nothing to reverse' });
@@ -20,12 +27,23 @@ function completed(rows, prior) {
 async function reverse(db, service, scope, ctx, adjustment) {
   if (!scope.license || !scope.sale_id) throw review();
   const ledger = db.collection('loyalty_ledger');
-  const rows = await ledger.find({ ...scope, type: { $in: [type.EARN, type.REDEEM] } }).toArray();
+  let rows = await ledger.find({ ...scope, type: { $in: [type.EARN, type.REDEEM] } }).toArray();
   if (adjustment) {
-    if (rows.length !== 1 || rows[0].type !== type.EARN || !adjustment.returnId ||
-        String(rows[0]._id) !== String(adjustment.source) || !Number.isSafeInteger(adjustment.points) ||
-        adjustment.points < 1 || adjustment.points > rows[0].points) throw review();
-    rows[0] = { ...rows[0], points: adjustment.points, value: adjustment.amount };
+    const { returnId, source, debit, points, restored = 0, amount, value } = adjustment;
+    if (!returnId || ![points, restored].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        !(points || restored)) throw review();
+    const movements = [];
+    for (const [kind, id, delta, money] of [
+      [type.REDEEM, debit, -restored, value], [type.EARN, source, points, amount],
+    ]) {
+      if (!delta) continue;
+      const originals = rows.filter(row => row.type === kind);
+      if (originals.length !== 1 || !id || String(originals[0]._id) !== String(id) ||
+          Math.sign(originals[0].points) !== Math.sign(delta) ||
+          Math.abs(delta) > Math.abs(originals[0].points)) throw review();
+      movements.push({ ...originals[0], points: delta, value: money });
+    }
+    rows = movements;
   }
   if (!rows.length) return done();
   const { customer_id, branch_id } = rows[0];
@@ -34,7 +52,7 @@ async function reverse(db, service, scope, ctx, adjustment) {
         String(row.branch_id) !== String(branch_id) || !Number.isSafeInteger(row.points) ||
         (row.type === type.EARN ? row.points <= 0 : row.points >= 0))) throw review();
   const key = { _id: customer_id, license: scope.license };
-  const customer = { ...key, is_deleted: { $ne: true } };
+  const customer = await accountFilter(key, branch_id);
   const customers = db.collection('customers');
   const claims = db.collection('loyalty_checkouts');
   const part = adjustment ? { return_id: adjustment.returnId } : {};
@@ -119,4 +137,4 @@ async function reverse(db, service, scope, ctx, adjustment) {
   return done(result.deletedCount ? rows.length : 0);
 }
 
-module.exports = { reverse };
+module.exports = { reverse, accountFilter };

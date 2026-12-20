@@ -49,6 +49,14 @@ class LoyaltyService {
     return current || DEFAULT_CONFIG.tiers[0];
   }
 
+  static awardSnapshot(source, points, amount, config, tier) {
+    const terms = { ...DEFAULT_CONFIG, ...config };
+    return { source, points, amount,
+      earn_amount: Number(terms.earn_amount), earn_points: Number(terms.earn_points),
+      min_spend: Number(terms.min_spend) || 0, earn_rounding: terms.earn_rounding,
+      multiplier: Number(tier?.multiplier) || 1 };
+  }
+
   /**
    * Points earned by spending `amount` (already in the branch's currency).
    * Honours min-spend, the earn ratio, the current tier multiplier and rounding.
@@ -269,11 +277,7 @@ class LoyaltyService {
       }
     );
     if (recordAward && saleId && entry.insertedId) {
-      const terms = { ...DEFAULT_CONFIG, ...cfg };
-      const award = { source: entry.insertedId, points, amount,
-        earn_amount: Number(terms.earn_amount), earn_points: Number(terms.earn_points),
-        min_spend: Number(terms.min_spend) || 0, earn_rounding: terms.earn_rounding,
-        multiplier: Number(tier?.multiplier) || 1 };
+      const award = LoyaltyService.awardSnapshot(entry.insertedId, points, amount, cfg, tier);
       const saved = await db.collection('sales').updateOne({
         _id: oid(saleId), license: BaseModel.license, branch_id: oid(ctx.branchId || cust.branch_id),
         customer_id: oid(customerId), sales_total: amount, is_deleted: { $ne: true },

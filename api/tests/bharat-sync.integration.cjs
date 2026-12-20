@@ -869,6 +869,54 @@ test(
         assert.equal(await foreign.collection('sales').countDocuments({ _id: pointsKey }), 0);
         assert.equal(await foreign.collection('customers').countDocuments({ _id: memberKey }), 0);
         console.log('PASS points issuer only, shared receipt and balance, replay and branch isolation');
+
+        const checkout = require('../src/services/loyalty-checkout').loyaltyCheckout(source, issuer, shift, 5);
+        issuer.getConfig = async () => ({ enabled: true, earn_points: 1, earn_amount: 10,
+          redeem_points: 1, redeem_value: 1, max_redeem_percent: 50 });
+        const spent = { ...scopeFields, customer_id: member, sales_id: 'SPENT-TEST', updated_date: new Date(),
+          sales_total: 35, items: [{ total_amount: 40 }], items_return: [], loyalty_expected_value: 5 };
+        assert.equal(await checkout.price(spent, 40), undefined);
+        await checkout.bind(spent);
+        await source.collection('sales').insertOne(spent);
+        await checkout.settle(spent, shift);
+        const spentKey = new ObjectId(String(spent._id));
+        const publishPoints = async expected => {
+          for (const lane of ['customers', 'sales']) {
+            await pushCollection(a, sa, cfg('a'), lane);
+            await pullCollection(b, sb, cfg('b'), lane);
+            await sb.setPullSince(lane, null);
+            await pullCollection(b, sb, cfg('b'), lane);
+            await pullCollection(foreign, sf, cfg('foreign'), lane);
+          }
+          for (const database of [a, cloud, b]) {
+            const receipt = await database.collection('sales').findOne({ _id: spentKey });
+            assert.equal(receipt.loyalty_award.redeemed, 5);
+            const account = await database.collection('customers').findOne({ _id: memberKey });
+            assert.equal(account.loyalty.points, expected);
+            if (expected === 28) {
+              assert.equal(receipt.items_return[0].returnArray.points_restored, 5);
+              assert.equal(receipt.items_return[0].returnArray.points_reversed, 3);
+            }
+            assert.equal(await database.collection('loyalty_ledger').countDocuments({ sale_id: spentKey }),
+              database === a ? (expected === 28 ? 4 : 2) : 0);
+            assert.equal(await database.collection('loyalty_checkouts').countDocuments({ _id: memberKey }), 0);
+          }
+          assert.equal(await foreign.collection('sales').countDocuments({ _id: spentKey }), 0);
+        };
+        await publishPoints(26);
+        assert.equal(await loyalty.quote(replica, await replica.collection('sales').findOne({ _id: spent._id }),
+          35, spent.items), false);
+        const full = await loyalty.quote(source, spent, 35, spent.items);
+        const refundId = new ApiId();
+        await loyalty.post(source, spent, full, refundId, shift);
+        await loyalty.post(source, spent, full, refundId, shift);
+        await source.collection('sales').updateOne({ _id: spent._id }, { $set: {
+          items_return_total: 35, items: [], updated_date: new Date(),
+          items_return: [{ returnArray: { returnObjId: refundId, points_reversed: full.points,
+            points_restored: full.restored, returnValue: spent.items } }],
+        } });
+        await publishPoints(28);
+        console.log('PASS redemption 28 to 26 to 28, issuer only and no replay on replica');
       }
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {

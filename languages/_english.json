@@ -2949,6 +2949,8 @@
   "lang_exchange_wallet_use": "Use up to {amount} from the original wallet after the refund. Pay any remainder in cash.",
   "lang_exchange_rewards_review": "Check rewards in Sales history before exchanging items.",
   "lang_exchange_account_review": "Check the original customer account before exchanging items.",
+  "lang_restore_points_preview": "Points to give back",
+  "lang_restore_points": "Points given back",
   "lang_return_points_preview": "Points to remove",
   "lang_return_points": "Earned points removed",
   "lang_return_points_check": "Refund saved. Check points, wallet, stock and register before continuing. Do not refund again.",
