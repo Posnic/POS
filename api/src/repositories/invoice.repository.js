@@ -458,7 +458,7 @@ class InvoiceRepository extends BaseModel {
     if (!doc) return conflict;
     const rows = data.lines;
     if (!Array.isArray(rows) || !rows.length) return invalid;
-    const revisionOf = fields => fingerprint({ id, rows, invoiceDiscount: data.invoiceDiscount, fields: JSON.parse(JSON.stringify(fields)) });
+    const revisionOf = fields => fingerprint({ id, rows, adjustments: data.adjustments, invoiceDiscount: data.invoiceDiscount, fields: JSON.parse(JSON.stringify(fields)) });
     if (doc.updated_date?.getTime() !== reviewed.getTime()) {
       const keys = ['items', 'subtotal', 'tax_total', 'discount', 'charges', 'charges_total', 'total', 'balance'];
       const current = Object.fromEntries(keys.map(key => [key, doc[key]]));
@@ -534,7 +534,20 @@ class InvoiceRepository extends BaseModel {
       if (!validDiscount(data.invoiceDiscount)) return invalid;
       doc.discount = data.invoiceDiscount;
     }
+    if (data.adjustments !== undefined) {
+      if (!context.editCharges) return denied;
+      const charges = data.adjustments;
+      if (!Array.isArray(charges) || charges.length > 20 || charges.some(c =>
+        typeof c?.name !== 'string' || !c.name.trim() || c.name.trim().length > 60 ||
+        ![1, -1].includes(c.sign) || !['amount', 'percent'].includes(c.type) ||
+        !cents(c.value) || !c.value || (c.type === 'percent' && c.value > 100))) return invalid;
+      if (!context.editDiscounts && [...charges, ...(doc.charges || [])].some(c => c.sign < 0)) return denied;
+      doc.charges = charges;
+    }
     const money = calculate(lines);
+    const deductions = money.charges.reduce((sum, c) => sum + (c.sign === -1 ? c.computed : 0), 0);
+    if (docMath.round2(deductions + (money.discount?.computed || 0)) > money.subtotal ||
+        (data.adjustments !== undefined && money.charges.some(c => !c.computed))) return invalid;
     if (doc.discount?.type === 'amount' && doc.discount.value > money.subtotal) return invalid;
     if (!Number.isSafeInteger(Math.round(money.total * 100)) || money.total <= 0) return invalid;
     const items = lines.map((line, i) => ({ ...proposed[i], discount: line.discount,

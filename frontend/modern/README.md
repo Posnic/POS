@@ -1766,8 +1766,8 @@ moves before issue.
 This uses the authoritative installation's existing invoices, with no new
 fields or lanes. Concurrency checks cover editors using the same database.
 Independent offline copies and reconciliation after reconnect remain open.
-Switch back to Classic after saving or discarding. Custom lines and charge
-editing remain in Classic.
+Switch back to Classic after saving or discarding. Custom line creation
+remains in Classic.
 
 ### Add and remove draft invoice products
 
@@ -1789,7 +1789,8 @@ A retry checks the submitted rows against the saved draft before applying
 positional removals or looking up new prices. This needs no new persisted
 fields. No stock changes until issue. The authenticated issue test checks
 three croissants less 10 plus one roll repriced to 61 for 171 total.
-The removed pastry stays in stock. The same invoice sync limits apply.
+The removed pastry stays in stock. Later pricing and charge steps change
+the final payable before issue. The same invoice sync limits apply.
 
 Run node --test api/tests/invoice-edit.integration.cjs and authenticated
 --invoices-issue, --electron --invoices-issue-touch and --invoices-limited.
@@ -1828,3 +1829,35 @@ sales lane. Offline copies, other tills, Gateway and agent delivery remain
 unverified and are required before rollout. The existing branch sales
 scope still owns issued sale snapshots. Run the authenticated invoice
 issue modes plus --invoices-issue-cap and the sale-discount-cap tests.
+
+
+### Invoice charges and deductions
+
+With Custom charges enabled in the branch, open Invoices → Edit invoice
+items → Charges and deductions. All search accepts “invoice charges” and
+“invoice deductions”. Entries are optional and default to none. A positive
+fee is added, a deduction reduces the bill. Percentages use the same
+post-discount amount before fees. Review uses document math on the server
+and the same reviewed revision as the item changes. Remove is reversible
+before saving. Names are required, each amount must be positive, percentage
+entries stop at 100 and changes cannot exceed 20 entries. Deductions require
+discount access and count toward the approval cap. Disabling the feature
+hides the editor without removing existing adjustments.
+
+Both Classic and Modern issue ordinary fees through the sale charge list.
+Untaxed invoice fees now keep their names and amounts without creating
+instant catalogue products or increasing merchandise counts. The sale
+header includes them once. Deductions join the document discount with
+their names and amounts in discount_description. Original definitions
+remain on the invoice. Historical documents where deductions exceed the
+merchandise subtotal retain the older instant-item representation since
+the sale engine discounts merchandise before fees. Modern refuses new
+edits that would require that fallback. No historical migration.
+
+The existing branch sale snapshot carries charges and discount_description.
+The authoritative invoice retains charges, sign, type, value and computed
+amount. No new fields, lanes, stock commands or payment replay. Separate
+installation reconciliation, Gateway delivery and physical printing remain
+unverified. Use Classic with the same API after save or discard. Run the
+issue tests above. The 166 example adds 10% Freight and deducts 2.60
+Rebate for one 180 sale with two merchandise lines and four units supplied.

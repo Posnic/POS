@@ -65,6 +65,7 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
             await press('#edit-invoice-items');
             await visible('[name=qty0]');
             assert.equal(await page.$('[name=price0]'),null);
+            assert.equal(await page.$('#invoice-adjustments'),null,'charges require branch opt-in');
             const denied=await page.evaluate(({id,reviewedAt})=>new Promise(resolve=>PosnicPro.post({
                 url:'sales/modern/invoice-edit',quietStatuses:[403],
                 data:JSON.stringify({id,reviewedAt,confirm:null,lines:[{qty:2,price:35,description:''}]})
@@ -284,7 +285,9 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         const expand=i=>press(form+' fieldset:nth-of-type('+i+') summary');
         const enter=async (name,value)=>{
             const selector=form+' [name='+name+']';
+            await visible(selector);
             await page.focus(selector);
+            assert.equal(await page.evaluate(()=>document.activeElement.name),name);
             await page.keyboard.down('Control');
             await key('a');
             await page.keyboard.up('Control');
@@ -301,7 +304,12 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         await enter('discount1','10');
         if(touch)await themes('pricing',[form+' summary',form+' [name=price0]',form+' [name=discount1Type]']);
         await capture('price');
-        await press(form+' form > details summary');
+        assert.ok(await page.$eval(form,el=>{
+            const [discount,fees]=el.querySelectorAll('form > details > summary');
+            return discount.getBoundingClientRect().bottom<=fees.getBoundingClientRect().top;
+        }),'invoice discount and charges must never overlap');
+        await press(form+' form > details:first-of-type > summary');
+        await visible('[name=invoiceDiscount]');
         await enter('invoiceDiscount','4.90');
         await preview();
         const amounts=await page.$eval('#invoice-line-review',el=>el.innerText);
@@ -314,6 +322,46 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.equal(adjusted.items[1].counter_price_override,undefined);
         assert.equal(adjusted.items[1].discount.type,'percent');
         console.log('PASS authorized price override, rejected 101%, flat and percentage lines, invoice discount');
+        const countProducts=()=>db.collection('items').countDocuments({});
+        const beforeCharges=await countProducts();
+        await press(change);
+        const fees='#invoice-adjustments',addFee='#invoice-add-charge';
+        await visible(fees+' summary');
+        await press(fees+' summary');
+        await press(addFee);
+        await press(submit);
+        assert.equal(await page.$eval('[name=chargeName0]',el=>el.validity.valid),false);
+        await enter('chargeName0','Freight');
+        await page.select('[name=chargeValue0Type]','percent');
+        await enter('chargeValue0','10');
+        await press(addFee);
+        await enter('chargeName1','Rebate');
+        await page.select('[name=chargeSign1]','-1');
+        await enter('chargeValue1','2.60');
+        if(touch)await themes('fees',[fees+' summary',fees+' small',fees+' input',fees+' select',addFee]);
+        await capture('fees');
+        await press('#invoice-remove-charge-1');
+        await preview();
+        assert.match(await page.$eval('#invoice-line-review',el=>el.innerText),/182[.]60/);
+        await press('#invoice-remove-charge-1');
+        await preview();
+        for(const amount of ['16.60','2.60','180.00'])assert.ok((await page.$eval('#invoice-line-review',el=>el.innerText)).includes(amount));
+        await capture('fees-review');
+        await savedItems();
+        assert.equal(await countProducts(),beforeCharges);
+        const charged=await lookup();
+        assert.equal(charged.total,180);
+        assert.equal(charged.charges_total,14);
+        assert.deepEqual(charged.charges.map(c=>[c.name,c.type,c.sign,c.computed]),[
+            ['Freight','percent',1,16.6],['Rebate','amount',-1,2.6]
+        ]);
+        await press(change);
+        await visible(fees+' summary');
+        await press(fees+' summary');
+        assert.equal(await page.$eval('[name=chargeValue0Type]',el=>el.value),'percent');
+        assert.equal(await page.$eval('[name=chargeSign1]',el=>el.value),'-1');
+        await key('Escape');
+        console.log('PASS charge validation, remove, restore, percentage on 166, deduction and reload');
         await review();
         await evaluateBounds();
         if(touch)await themes('issue',['#invoice-issue-effect','#invoice-cancel-issue','#invoice-confirm-issue']);
@@ -333,7 +381,7 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/sale total differs/);
         await capture('mismatch');
         await untouched();
-        await invoices.updateOne({},{$set:{updated_date:new Date(),total:166}});
+        await invoices.updateOne({},{$set:{updated_date:new Date(),total:180}});
         await press('#invoice-retry');
         await review();
         await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
@@ -371,17 +419,21 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.deepEqual(await numbers(),bookedNumbers);
         assert.equal(await page.$(edit),null);
         assert.equal(await page.$(change),null);
-        assert.equal(saved.balance,166);
+        assert.equal(saved.balance,180);
         const inventory=async name=>(await db.collection('items').findOne({name})).available_quantity;
         assert.equal(await inventory('Cinnamon Roll'),roll.available_quantity-1);
         assert.equal(await inventory('Danish Pastry'),item.available_quantity);
         const booked=await sales.findOne({});
-        assert.equal(booked.sales_total,166);
+        assert.equal(booked.sales_total,180);
         assert.equal(booked.items[0].pricing.source,'counter_override');
         assert.equal(booked.items[1].pricing.source,'catalogue');
         assert.equal(booked.items[0].item_price,42);
         assert.equal(booked.items[1].item_discount_percentage,10);
-        assert.equal(booked.extra_discount,4.9);
+        assert.equal(booked.extra_discount,7.5);
+        assert.equal(booked.discount_description,'Rebate −2.60');
+        assert.deepEqual(booked.charges.map(c=>[c.name,c.amount,c.tax_amount]),[['Freight',16.6,0]]);
+        assert.equal(booked.items.length,2);
+        assert.equal(await countProducts(),beforeCharges,'fees must never create catalogue products');
         assert.equal(booked.items[0].item_discount*booked.items[0].item_quantity,10);
         assert.equal(saved.status,'unpaid');
         assert.equal(saved.issue_pending,undefined);
@@ -392,12 +444,12 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         await capture('issued');
         await key('Escape');
         await rows(1);
-        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/166[.]00/);
+        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/180[.]00/);
         await key('Escape');
         assert.equal(await cart(),active);
         await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(errors,[]);
-        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 166, four stock units, unchanged cart');
+        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 180, four stock units, unchanged cart');
     }catch(error){
         console.log(await page.evaluate(()=>document.body.innerText.slice(-440)));
         await capture('failure');

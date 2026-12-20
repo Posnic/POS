@@ -651,6 +651,8 @@ async function savedDocuments(req, res, next, invoices) {
           ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
           due: doc.due_date,
           ...(includeBuyer && doc.updated_date && !doc.issue_pending ? {
+            ...(rights.editCharges ? { adjustments: (doc.charges || []).map(({name, sign, type, value}) =>
+              ({ name, sign, type, value })) } : {}),
             editPrices: rights.editPrices, editDiscounts: rights.editDiscounts,
             lineDiscounts: doc.items.map(line => line.discount || null),
             invoiceDiscount: doc.discount || null,

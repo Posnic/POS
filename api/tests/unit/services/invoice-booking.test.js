@@ -6,7 +6,7 @@
  * invoiced sale is indistinguishable from a counter sale in the books.
  *
  *   - catalog lines at the invoiced price, discount and tax;
- *   - custom lines and positive charges as instant items (counted, taxed,
+ *   - custom lines as instant items and named fees as sale charges (counted,
  *     reported), deductions as the extra discount;
  *   - Unpaid, no register, the invoice's own customer or the shop default;
  *   - source_invoice_id on the sale, and the mirror run for the reply;
@@ -186,17 +186,10 @@ test('the payload is the one the till would have built', async () => {
     item_status: 'instant',
     tax: 18,
   });
-  /* the positive charge is a line too; the deduction joins the extra discount */
-  expect(mockCreateInstant.mock.calls[1][0]).toMatchObject({
-    items_name: 'Freight',
-    items_selling_price: 40,
-    items_tax: 0,
-  });
-  expect(payload.items[2]).toMatchObject({
-    item_quantity: 1,
-    sale_inline_item_price: 40,
-    item_status: 'instant',
-  });
+  expect(mockCreateInstant).toHaveBeenCalledTimes(1);
+  expect(payload.items).toHaveLength(2);
+  expect(payload.charges).toEqual([{ name: 'Freight', amount: 40, taxed: false }]);
+  expect(payload.discount_description).toBe('Rebate −15.00');
   expect(payload.extra_discount).toBe(20);
   expect(payload.extra_discount_type).toBe('price');
   /* unpaid, no till, the invoice's customer with the record's tax facts */
@@ -334,4 +327,12 @@ test('a discounted or price-adjusted draft needs current authority before creati
   expect(denied.code).toBe('INVOICE_PERMISSION');
   expect(mockCreateInstant).not.toHaveBeenCalled();
   expect(mockProcessSale).not.toHaveBeenCalled();
+});
+
+test('legacy deductions funded partly by a fee keep their original booking basis', async () => {
+  const doc = invoice({ subtotal: 10, total: 30 });
+  const payload = await booking.buildSalePayload(doc, ctx, {createInstantItem:mockCreateInstant});
+  expect(payload.extra_discount).toBe(20);
+  expect(payload.charges).toEqual([]);
+  expect(payload.items[2]).toMatchObject({item_name:'Freight',item_status:'instant',item_price:40});
 });

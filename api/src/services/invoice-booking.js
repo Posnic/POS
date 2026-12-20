@@ -14,8 +14,7 @@
  *   - each catalog line at the INVOICED price, its discount and its tax;
  *   - each custom line as an instant item (the quick-sale rail), so it is
  *     counted, taxed and reported rather than parked as a side note;
- *   - each positive named charge as an instant line too, for the same
- *     reason - the sale engine stores charges beside the total, not in it;
+ *   - named fees as sale charges, included in the payable by sale-header;
  *   - the document discount and named deductions as the sale's extra
  *     discount;
  *   - Unpaid, so the customer's outstanding grows by exactly the invoice.
@@ -69,7 +68,7 @@ function saleLine(itemId, line, extra = {}) {
 }
 
 /*
- * Custom lines and positive charges become instant items - the catalog row
+ * Custom lines become instant items - the catalog row
  * the quick-sale rail creates for "type an amount" sales. Taxed as the
  * invoice line was; never stocked.
  */
@@ -156,24 +155,29 @@ async function buildSalePayload(invoice, context, itemRepository) {
   }
   let extraDiscount =
     invoice.discount && invoice.discount.computed > 0 ? round2(invoice.discount.computed) : 0;
+  const charges = [];
+  const deductions = [];
   for (const c of invoice.charges || []) {
     if (!c || !(Number(c.computed) > 0)) continue;
+    const amount = round2(c.computed);
     if (Number(c.sign) === -1) {
-      extraDiscount = round2(extraDiscount + Number(c.computed));
-      continue;
+      extraDiscount = round2(extraDiscount + amount);
+      deductions.push(c.name + ' −' + amount.toFixed(2));
+    } else {
+      charges.push({ name: c.name, amount, taxed: false });
     }
-    const id = await instantItemFor(
-      itemRepository,
-      { name: c.name, unit_price: c.computed, tax_value: 0, tax_type: 'inclusive', tax_name: '' },
-      context
-    );
-    items.push(
-      saleLine(
-        id,
-        { qty: 1, unit_price: c.computed, item_name: c.name },
-        { item_status: 'instant' }
-      )
-    );
+  }
+  // Legacy documents can deduct more than the merchandise subtotal, using
+  // part of a fee as the discount base. The sale header applies discounts
+  // before fees. Retain that older representation only for such documents.
+  if (extraDiscount > invoice.subtotal) {
+    for (const charge of charges.splice(0)) {
+      const id = await instantItemFor(itemRepository, {
+        name: charge.name, unit_price: charge.amount, tax_value: 0, tax_type: 'inclusive', tax_name: '',
+      }, context);
+      items.push(saleLine(id, { qty: 1, unit_price: charge.amount, item_name: charge.name },
+        { item_status: 'instant' }));
+    }
   }
   if (!items.length) throw new Error('This invoice has no lines to book');
 
@@ -195,7 +199,8 @@ async function buildSalePayload(invoice, context, itemRepository) {
     register_id: '',
     extra_discount: extraDiscount,
     extra_discount_type: 'price',
-    charges: [],
+    charges,
+    discount_description: deductions.join(' · '),
     sale_method: 'Live-Order',
     sale_process: 'Add',
     sales_description: (

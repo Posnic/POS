@@ -39,7 +39,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         const controls={};
         const rows=[];
         const pricing=invoiceMoney({q,node,t,locale});
-        let picker,header;
+        let picker,header,fees;
         function addRow(line,i){
             const row={line,added:i>=q.items.length,removed:false};
             rows.push(row);
@@ -98,6 +98,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             }});
             q.items.forEach((line,i)=>addRow({...line,id:q.productIds?.[i]},i));
             header=pricing.header(form);
+            fees=pricing.adjustments(form,invalidate);
         }
         else for(const [key,label,limit] of [['due_date',t('lang_due_date','Due date')],
             ['reference',t('lang_reference_title','Reference'),60],['terms',t('lang_terms','Terms'),1500],
@@ -166,7 +167,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         choice.hidden=true;
         dialog.append(title,form,choice);
         detail.append(dialog);
-        const changed=()=>items?header?.changed() || rows.some((row,i)=>row.removed?!row.added:
+        const changed=()=>items?fees?.changed() || header?.changed() || rows.some((row,i)=>row.removed?!row.added:
             row.added || row.money?.changed() || ['qty','description'].some(field=>controls[field+i].value!==original[field+i])):
             Object.entries(controls).some(([key,input])=>input.value!==original[key]);
         let busy=false;
@@ -246,13 +247,14 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                     values.lines.push(entry);
                 }
                 if(header && !header.read(values,'invoiceDiscount'))return;
+                if(fees && !fees.read(values))return;
             }
             picker?.clear();
             busy=true;
             for(const input of form.elements)input.disabled=true;
             error.textContent=t('lang_loading_3','Loading…');
             try{
-                const result=await save(q.id,q.reviewedAt,items?{lines:values.lines,invoiceDiscount:values.invoiceDiscount,confirm:revision}:values);
+                const result=await save(q.id,q.reviewedAt,items?{lines:values.lines,adjustments:values.adjustments,invoiceDiscount:values.invoiceDiscount,confirm:revision}:values);
                 if(!dialog.isConnected)return;
                 if(items && !revision){
                     busy=false;

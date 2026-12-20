@@ -49,7 +49,9 @@ assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode.
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
 async function run() {
-    const fixture = await require('./application.cjs').start({interruptBalanceSave:walletCase==='--wallet-debt-balance-save',deleteSales:holdCase==='--hold-delete-guard',discountCap:modes[0]==='--invoices-issue-cap'?5:['--line-cap','--line-zero-cap'].includes(lineCase) ? 8 : capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',invoice:invoiceList || modes[0]?.startsWith('--quotation-list-invoice'),limitedQuotes:['--quotation-list-limited','--invoices-limited'].includes(modes[0]),quotation:quotation || modes[0]==='--invoices-cart-buyer',loseReply:modes[0]?.startsWith('--invoices-cart')?'invoice':modes[0]==='--quotation-list-invoice-touch'?'draft':quotation && ['--quotation-retry','--quotation-reload'].includes(modes[0])?'quotation':loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
+    const fixture = await require('./application.cjs').start({
+        invoiceCharges:['--invoices-issue','--invoices-issue-touch'].includes(modes[0]),
+        interruptBalanceSave:walletCase==='--wallet-debt-balance-save',deleteSales:holdCase==='--hold-delete-guard',discountCap:modes[0]==='--invoices-issue-cap'?5:['--line-cap','--line-zero-cap'].includes(lineCase) ? 8 : capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',invoice:invoiceList || modes[0]?.startsWith('--quotation-list-invoice'),limitedQuotes:['--quotation-list-limited','--invoices-limited'].includes(modes[0]),quotation:quotation || modes[0]==='--invoices-cart-buyer',loseReply:modes[0]?.startsWith('--invoices-cart')?'invoice':modes[0]==='--quotation-list-invoice-touch'?'draft':quotation && ['--quotation-retry','--quotation-reload'].includes(modes[0])?'quotation':loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
     const { origin, db } = fixture;
     let browser;
     try {

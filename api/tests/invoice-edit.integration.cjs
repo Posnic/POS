@@ -92,6 +92,23 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
     {item_id:product,item_name:'Coffee',qty:2,unit_price:31},
   ]})).code,428);
   assert.deepEqual(await current(),first);
+  const fee = {name:'Freight',sign:1,type:'percent',value:10,computed:999};
+  const deduction = {name:'Rebate',sign:-1,type:'amount',value:1};
+  const adjustment = {adjustments:[fee,deduction]};
+  const enabled = {editCharges:true,editDiscounts:true};
+  assert.equal((await edit(adjustment)).code,403);
+  assert.equal((await edit(adjustment,{editCharges:true})).code,403);
+  for(const change of [{name:'  '},{name:'x'.repeat(61)},{sign:0},{value:0},{value:1.234},{value:101},{type:'fixed'}]){
+    assert.equal((await edit({adjustments:[{...fee,...change}]},enabled)).code,422);
+  }
+  assert.equal((await edit({adjustments:Array(21).fill(fee)},enabled)).code,422);
+  assert.equal((await edit({adjustments:[{...deduction,value:115},fee]},enabled)).code,422);
+  const adjustedFees = (await edit(adjustment,enabled)).preview;
+  assert.deepEqual(adjustedFees.charges,[{name:'Freight',amount:10.89},{name:'Rebate',amount:-1}]);
+  assert.equal(adjustedFees.total,118.79);
+  assert.equal((await edit({...adjustment,confirm:adjustedFees.revision})).code,403);
+  assert.equal((await edit({adjustments:[],confirm:adjustedFees.revision},enabled)).code,409);
+  assert.deepEqual(await current(),first);
   const priceEdit = {lines:[{...line,price:45,lineDiscount:{type:'percent',value:10}}],
     invoiceDiscount:{type:'amount',value:5}};
   const rights = {editPrices:true,editDiscounts:true,checkPrices:async()=>true};
