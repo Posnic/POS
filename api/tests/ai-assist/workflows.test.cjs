@@ -9575,6 +9575,8 @@ test('whole basket language handles polite introductions and explicit full retur
     'Oye, procesa la devolución completa de todos los productos del último comprobante.',
     'Tiens, tu pourrais préparer le remboursement complet de tous les produits sur le dernier ticket d’achat ?',
     'Prepare um reembolso integral do último recibo',
+    'Bhai, ek kaam karo — last bill par jitne bhi items hain un sabka pura refund ready kar do',
+    'Latest receipt pe jo bhi samaan hai, sabka poora poora refund taiyar kardo',
     'Abhi ka akhri bill ka poora wapas karne ka process shuru karo.',
     'கடைசி பில்லுல இருக்கிற எல்லா பொருளுக்கும் முழு தொகையும் திரும்ப கொடுக்க தயார் பண்ணு',
     'Salut, pourrais-tu organiser un remboursement total sur tous les produits de la dernière facture ?',
@@ -53309,7 +53311,7 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   const language=require('../../src/services/ai-assist-report-language');
   assert.equal(language.inventoryIntent("Which items we have in stock didn't move at all today?"),'no_sale_items');
   assert.equal(language.inventoryIntent("Hey, what's sitting in stock but didn't move even one unit today?"),'no_sale_items');
-  for(const q of ['कल का कुल बिक्री अमाउंट, सभी पेमेंट तरीकों सहित दिखाओ','Bhaiya, aaj ke total recorded sales amount kitna raha, sab payment methods mila ke?']){
+  for(const q of ['कल की कुल बिक्री राशि, सभी तरीकों को मिलाकर बताएं','कल का कुल बिक्री अमाउंट, सभी पेमेंट तरीकों सहित दिखाओ','Bhaiya, aaj ke total recorded sales amount kitna raha, sab payment methods mila ke?']){
     assert.equal(language.combinedSales(q),true,q);
     assert.equal(language.combinedSales(q+' except cash'),false);
     let report=await ask(q);

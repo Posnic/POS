@@ -209,6 +209,13 @@ register(/(?:கடைசி|சமீபத்திய|முந்தைய) 
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|பில்லில்|ரசீதில்|ரசீதுக்கு)/,{
   refund:/@ (?:உள்ள|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:முழுசா|முழுமையாக) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) தயார் (?:பண்ணுங்க|செய்யுங்க|செய்யுங்கள்)/,
 });
+// In spoken Hindi the quantity can be expressed by a pair of clauses.
+// Require both a universal subject and an explicit full repayment.
+const allGoods=/(?:jitne bhi|jo bhi) (?:saman|samaan|items|products|cheezein) (?:hain|hai),? (?:un sabka|sab ka|sabka|unka)/;
+const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full) refund (?:tayar|taiyar|taiyaar|ready) (?:kar do|kardo|karo)/;
+register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
+  refund: phrase`@ (?:pe|par|mein) ${allGoods} ${fullRepayment}`,
+});
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund:/@ (?:pe|par|mein) jo bhi (?:cheezein|items|products) (?:hain|hai),? (?:unki|unka) (?:poori|puri|poora|pura) (?:wapas|vaapas|refund) (?:kar do|karo)/,
 });
@@ -217,7 +224,7 @@ register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
 // clause that could contain an exception, a different bill or a second task.
 const introductions=[
   /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so you know)[, —–-]+)?/,
-  /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+/,
+  /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+(?:(?:thoda )?busy lag raha hai,? lekin )?(?:ek kaam (?:kar do|kardo|karo)[, —–-]+)?/,
   /^just so you know[, —–-]+/,
   /^(?:(?:salut|bonjour),? )?(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:s['’]il (?:te|vous) plaît )?(?=organiser |préparer |effectuer )/,
   /^(?:olha,? )?(?:só |apenas )?(?:pra|para) confirmar[, :—–-]+/,
