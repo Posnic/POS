@@ -518,6 +518,7 @@
         name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_document_title', 'Document title'),
         group: 'Settings', phrases: ['receipt heading', 'receipt document title'] });
       for (const [control, label, phrases] of [
+        ['printall', PosnicPro.i18n.t('lang_autoprintaftersale_title', 'Auto Print'), ['auto print after sale', 'automatic receipt printing', 'stop printing receipts']],
         ['rd-preview-fit', PosnicPro.i18n.t('lang_rd_preview_zoom', 'Preview zoom'), ['receipt preview zoom', 'fit whole receipt']],
         ['rd-expand', PosnicPro.i18n.t('lang_rd_full_screen', 'Full screen'), ['receipt designer full screen', 'expand receipt designer']],
         ['rd-reset-template', PosnicPro.i18n.t('lang_rd_reset_template', 'Reset template'), ['reset receipt template', 'restore receipt design']],

@@ -8,7 +8,7 @@ const { resolveReceiptDesign, populateQr } = require('../helpers/resolve-receipt
 // Same branch settings as Classic's editor. Never send the entire branch or
 // overwrite unrelated settings when applying a design.
 const fields = [
-  'receipt_designs', 'branch_name', 'printing_address', 'store_telephone', 'store_email',
+  'receipt_designs', 'printall', 'branch_name', 'printing_address', 'store_telephone', 'store_email',
   'website', 'print_type', 'print_width', 'print_logoimg', 'header_print', 'customer_print',
   'print_sale_notes', 'footer_print', 'footer_image_caption', 'footer_qr_url', 'footer_image',
   'receipt_barcode', 'print_url', 'bill_print_hsn', 'bill_print_total_qty', 'country',
@@ -21,7 +21,7 @@ function snapshot(row) {
   const revision = createHash('sha256').update(JSON.stringify([row._id, presentation])).digest('hex');
   // Only send the first bundled QR for the editor sample. The checkout
   // assigns the actual verse and image when it records the sale.
-  return { revision, presentation, sampleQuoteQr: require('../data/thirukkural/qr.json')[0] };
+  return { revision, presentation, autoPrint: [true, 'true'].includes(row.printall), sampleQuoteQr: require('../data/thirukkural/qr.json')[0] };
 }
 
 // Classic WebP layouts remain readable. Both editors re-encode new files
@@ -104,6 +104,17 @@ async function edit(db, scope, input) {
   if (!input) return { data: current };
   if (input.revision !== current.revision) return { status: 409 };
 
+  const changes = { updated_date: new Date() };
+  if (input.autoPrint !== undefined) {
+    if (typeof input.autoPrint !== 'boolean') return { status: 400 };
+    changes.printall = input.autoPrint;
+  }
+  // A print preference alone must never import a default design or change the paper.
+  if (input.autoPrintOnly === true) {
+    if (changes.printall === undefined || input.paper !== undefined) return { status: 400 };
+    return commit();
+  }
+
   // Preserve omitted quote settings and branding. First use imports Classic's shared defaults.
   const design = row.receipt_designs || input.initial;
   if (!design?.layouts || (!row.receipt_designs && design.quoteFooter) ||
@@ -160,15 +171,17 @@ async function edit(db, scope, input) {
   } catch {
     return { status: 400 };
   }
-  const changes = {
-    receipt_designs: resolved, print_type: formats[input.paper].height ? 'a4' : 'standard',
-    updated_date: new Date(),
-  };
-  // Match the exact inputs again at write time, including a concurrent first save.
-  for (const key of fields) filter[key] = row[key] === undefined ? { $exists: false } : { $eq: row[key] };
-  const result = await collection.updateOne(filter, { $set: changes });
-  if (!result.matchedCount) return { status: 409 };
-  return { data: snapshot({ ...row, ...changes }) };
+  changes.receipt_designs = resolved;
+  changes.print_type = formats[input.paper].height ? 'a4' : 'standard';
+  return commit();
+
+  async function commit() {
+    // Match the exact inputs again at write time, including a concurrent first save.
+    for (const key of fields) filter[key] = row[key] === undefined ? { $exists: false } : { $eq: row[key] };
+    const result = await collection.updateOne(filter, { $set: changes });
+    if (!result.matchedCount) return { status: 409 };
+    return { data: snapshot({ ...row, ...changes }) };
+  }
 }
 
 module.exports = { edit };

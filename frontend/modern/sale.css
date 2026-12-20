@@ -948,6 +948,8 @@
 
 .modern-sale #receipt-editor .re-options { min-width:0; }
 .modern-sale #receipt-editor .re-preview { align-self:start; position:sticky; top:0; }
+.modern-sale #re-behaviour { border-block-start:var(--edge); padding-block-end:10px; }
+.modern-sale #re-behaviour small { display:block; line-height:1.45; }
 .modern-sale :is(#re-blocks,#re-brand,#re-quotes) { border-block-start:var(--edge); }
 .modern-sale :is(#re-blocks,#re-brand,#re-quotes) summary { padding-block:12px; min-height:46px; cursor:pointer; font-weight:600; }
 .modern-sale :is(#re-blocks,#re-quotes) fieldset,.modern-sale #re-blocks .rb-fields {
@@ -960,8 +962,8 @@
     font:inherit; font-weight:400; background:var(--paper); color:var(--ink); padding:10px;
     border:var(--edge); border-radius:12px; min-height:70px; width:100%; resize:vertical;
 }
-.modern-sale :is(#re-blocks,#re-brand,#re-quotes) label:not([hidden]):has([type=checkbox]) { display:flex; align-items:center; gap:12px; justify-content:space-between; min-height:46px; }
-.modern-sale :is(#re-blocks,#re-brand,#re-quotes) [type=checkbox] { width:44px; flex:none; margin:0; accent-color:var(--accent); }
+.modern-sale :is(#re-blocks,#re-brand,#re-quotes,#re-behaviour) label:not([hidden]):has([type=checkbox]) { display:flex; align-items:center; gap:12px; justify-content:space-between; min-height:46px; }
+.modern-sale :is(#re-blocks,#re-brand,#re-quotes,#re-behaviour) [type=checkbox] { width:44px; flex:none; margin:0; accent-color:var(--accent); }
 .modern-sale #re-blocks small:empty { display:none; }
 @media(max-width:720px){
     .modern-sale #receipt-editor .re-preview { position:static; }

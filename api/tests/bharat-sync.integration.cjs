@@ -69,6 +69,7 @@ test(
           {
             $set: {
               enable_multi_payment: true,
+              printall: false,
               receipt_designs: {
                 quoteFooter: {
                   source: 'thirukkural',
@@ -86,6 +87,7 @@ test(
           }
         );
       await pullCollection(a, sa, cfg('a'), 'branches');
+      assert.equal((await a.collection('branches').findOne({ _id: branch })).printall, false);
       assert.equal(
         (await a.collection('branches').findOne({ _id: branch })).receipt_designs.quoteFooter
           .qrSizeMm,
@@ -103,6 +105,7 @@ test(
           {
             $set: {
               'receipt_designs.quoteFooter.qrSizeMm': 26,
+              printall: true,
               updated_date: new Date(Date.now() + 1000),
             },
           }
@@ -127,6 +130,11 @@ test(
       await sb.setPullSince('branches', null);
       await pullCollection(b, sb, cfg('b'), 'branches');
       assert.equal(await b.collection('branches').countDocuments({ _id: branch }), 1);
+      for (const target of [cloud, b]) {
+        assert.equal((await target.collection('branches').findOne({ _id: branch })).printall, true);
+        assert.equal(await target.collection('branches').countDocuments({ _id: otherBranch, printall: true }), 0);
+        assert.equal(await target.collection('sales').countDocuments(), 0);
+      }
 
       const conversion = { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 };
       await a

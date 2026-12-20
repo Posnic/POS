@@ -48,6 +48,14 @@ module.exports=async function exercise({page,db,capture,key,errors}){
             assert.equal(await page.$('iframe[data-t-title="lang_receipt_print"]'),null);
         }
         await capture('sample-search');
+        const auto=()=>page.$eval('#printall',el=>el.checked);
+        const beforeSearch=await auto();
+        await click('#posnic-header-search');
+        await page.type('#cmdk-input','auto print after sale');
+        await key('Enter');
+        await page.waitForFunction(()=>document.activeElement.id==='printall',{timeout:8000});
+        assert.equal(await auto(),beforeSearch);
+        await capture('auto-search');
         const before=await page.$$eval('.rd-block-card',els=>els.length);
         await click('#posnic-header-search');
         await page.type('#cmdk-input','add receipt text');

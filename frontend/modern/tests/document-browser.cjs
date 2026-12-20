@@ -31,6 +31,17 @@ module.exports=function browserChecks({page,key,touch,capture,panel,input,row}){
                 for(const selector of selectors)
                     assert.ok(await contrast(page,panel+' '+selector)>=4.5,preset+' '+selector);
                 await evaluateBounds();
+                if(step==='automatic'){
+                    assert.ok(await page.$eval('#re-behaviour',el=>{
+                        el.scrollIntoView({block:'center',behavior:'instant'});
+                        return el.scrollHeight<=el.clientHeight+1 &&
+                            ['#re-auto','#re-auto-help'].every(selector=>{
+                                const field=el.querySelector(selector),r=field.getBoundingClientRect();
+                                return r.height>0 && [r.top+2,r.bottom-2].every(y=>
+                                    field.contains(document.elementFromPoint(r.left+r.width/2,y)));
+                            });
+                    }),preset+' automatic printing control or explanation clipped');
+                }
                 if(step==='form' || step==='review'){
                     assert.ok(await page.$eval(step==='form'?'#invoice-review':'#invoice-confirm',el=>{
                         const r=el.getBoundingClientRect(), box=el.closest('.qb-detail').getBoundingClientRect();

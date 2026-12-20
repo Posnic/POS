@@ -166,3 +166,13 @@ This is shared web/desktop presentation only. Existing design flags, saved units
 quantities and financial values are unchanged; no data migration or sync lane is
 needed. Regression checks cover all paper sizes with optional units, HSN and row
 numbers. Physical print verification remains separate from renderer tests.
+
+## Automatic receipt printing in Modern
+
+In Receipts → Receipt Design, Auto Print applies to the active branch. Use Save designs to confirm or Undo to revert. Classic keeps the same checkbox in Settings → Print. Searching for “auto print after sale” focuses the checkbox without changing it. An operator who can only reprint receipts cannot change this setting.
+
+The existing branch field `printall` defaults to off. A checked box requests output after a confirmed sale using the existing till configuration. Saving the preference sends no job. Restaurant bill copies and per-printer copies remain independent. The retail editor stays unavailable in table mode.
+
+Update the API before the frontend. The editor shows this option only when the API reports its current state. A preference-only save updates the boolean and branch timestamp without creating a layout. A combined design save checks the same branch revision and commits both changes together. A stale draft must be reviewed and reloaded. Older clients can continue to read the same branch field. Returning to Classic preserves an explicit choice.
+
+The existing branches sync lane carries this setting. An offline till uses its local copy until synchronization. Till printer profiles and print commands remain local. No Gateway or agent schema change is needed.

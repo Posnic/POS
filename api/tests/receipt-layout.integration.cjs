@@ -22,7 +22,18 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
     { _id: scope.branchId, license: scope.licenseId, branch_name: 'Test', country: 'US', unrelated: true },
     other,
   ]);
-  const { data } = await edit(db, scope, null);
+  const first = (await edit(db, scope, null)).data;
+  assert.equal(first.autoPrint, false);
+  const option = { revision: first.revision, autoPrintOnly: true };
+  for (const autoPrint of [undefined, 'false', 'true', null, 1, {}])
+    assert.equal((await edit(db, scope, { ...option, autoPrint })).status, 400);
+  const enabled = (await edit(db, scope, { ...option, autoPrint: true })).data;
+  assert.equal(enabled.autoPrint, true);
+  assert.equal(enabled.presentation.receipt_designs, undefined);
+  assert.equal(enabled.presentation.print_type, undefined);
+  assert.equal((await edit(db, scope, { ...option, autoPrint: false })).status, 409);
+  const { data } = await edit(db, scope, { ...option, revision: enabled.revision, autoPrint: false });
+  assert.equal(data.autoPrint, false);
   assert.equal(data.presentation.unrelated, undefined);
   assert.equal((await edit(db, { ...scope, licenseId: new ObjectId() }, null)).status, 403);
   const layouts = {};
@@ -44,6 +55,7 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   const results = await Promise.all(['A', 'B'].map(heading => edit(db, scope, { ...input, heading })));
   assert.equal(results.filter(r => r.status === 409).length, 1);
   const winner = results.find(r => r.data).data;
+  assert.equal(winner.presentation.printall, false);
   assert.equal(winner.revision, (await edit(db, scope, null)).data.revision);
   const legacy = winner.presentation.receipt_designs;
   delete legacy.layouts.a5;
@@ -145,5 +157,12 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   const off = await edit(db, scope, { ...input, revision: next.data.revision, quoteFooter: { ...tamil, source: 'none' } });
   assert.deepEqual(off.data.presentation.receipt_designs.quoteFooter.quotes, policy.quotes);
   assert.equal(select(off.data.presentation.receipt_designs.quoteFooter, 'S-002'), null);
+  await branches.updateOne({ _id: scope.branchId }, { $set: { printall: 'true', bill_print_copies: 3 } });
+  const legacyPrint = (await edit(db, scope, null)).data;
+  assert.equal(legacyPrint.autoPrint, true);
+  assert.equal((await edit(db, scope, { ...input, revision: off.data.revision })).status, 409);
+  const combined = await edit(db, scope, { ...input, revision: legacyPrint.revision, autoPrint: false });
+  assert.equal(combined.data.autoPrint, false);
+  assert.equal((await branches.findOne({ _id: scope.branchId })).bill_print_copies, 3);
   assert.deepEqual(await branches.findOne({ _id: other._id }), other);
 });

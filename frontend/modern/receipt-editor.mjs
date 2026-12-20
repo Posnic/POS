@@ -23,6 +23,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                 <label><span></span><select id="re-size"></select></label>
                 <label><span></span><input id="re-heading" maxlength="60" dir="auto" autocomplete="off"></label>
                 <div class="re-choice"><button id="re-print" aria-haspopup="dialog"></button><button id="re-reset" aria-haspopup="dialog"></button></div>
+                <div id="re-behaviour" hidden>
+                    <label><span></span><input type="checkbox" id="re-auto" aria-describedby="re-auto-help"></label>
+                    <small id="re-auto-help"></small>
+                </div>
                 <details id="re-brand">
                     <summary></summary>
                     <label><span></span><input type="checkbox" id="re-brand-show"></label>
@@ -50,6 +54,9 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     paper.previousElementSibling.textContent=t('lang_rd_edit_paper_format','Edit paper format');
     size.previousElementSibling.textContent=t('lang_rd_default_text_size','Default text size');
     heading.previousElementSibling.textContent=t('lang_document_title','Document title');
+    const auto=get('#re-auto');
+    auto.previousElementSibling.textContent=t('lang_autoprintaftersale_title','Auto Print');
+    get('#re-auto-help').textContent=t('lang_rd_auto_print_branch','Print a receipt after each sale at this branch. Uses the default paper and each till’s printer settings.');
     const sample=t('lang_rd_sample_sale','Sample sale');
     get('b').textContent=sample;
     const brand=get('#re-brand-show'),footer=get('#re-brand-text'),interstate=get('#re-interstate');
@@ -86,12 +93,13 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         else edits[paper.value]=next;
         change({blocks:edits},restore);
     }});
-    const dirty=()=>!!draft && (quoteChanged() || draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
-        Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]));
+    const dirty=()=>!!draft && (draft.autoPrint!==original.autoPrint || designChanged());
+    const designChanged=()=>quoteChanged() || draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
+        Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]);
     const format=()=>engine.contract.formats[paper.value];
     const view=mountView(dialog,{on,t,receiptFrame,sample});
     function controls(){
-        for(const field of [close,paper,size,heading,brand,interstate])field.disabled=saving;
+        for(const field of [close,paper,size,heading,auto,brand,interstate])field.disabled=saving;
         reset.disabled=saving;
         print.disabled=saving || stale || quotes.invalid || !preview;
         footer.disabled=saving || !draft.showBranding;
@@ -113,6 +121,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         const quoteFooter=quotePolicy(draft.quote);
         quotes.render(draft.quote,quoteFooter);
         const receipt={...design,layouts,quoteFooter,showBranding:draft.showBranding,brandingText:draft.brandingText,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
+        auto.checked=draft.autoPrint;
         brand.checked=draft.showBranding;
         if(footer.value!==draft.brandingText)footer.value=draft.brandingText;
         if(heading.value!==draft.heading)heading.value=draft.heading;
@@ -154,7 +163,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         }
         paper.value=selected || design.defaultFormat;
         get('#re-tax').hidden=!engine.sampleTaxEnabled(result.presentation);
-        draft=original={resets:{},quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
+        get('#re-behaviour').hidden=typeof result.autoPrint!=='boolean';
+        draft=original={autoPrint:result.autoPrint,resets:{},quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
         editing=null;
         stale=false;
@@ -171,7 +181,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         blocks.clear();
         quotes.clear();
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
-        get('#re-brand').open=brand.checked=interstate.checked=false;
+        get('#re-brand').open=auto.checked=brand.checked=interstate.checked=false;
         footer.value=heading.value=get('strong').textContent='';
         source=design=draft=original=preview=null;
         history=[];
@@ -245,6 +255,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     });
     on(primary,'click',()=>change({paper:paper.value}));
     on(interstate,'change',()=>draw());
+    on(auto,'change',()=>change({autoPrint:auto.checked}));
     on(brand,'change',()=>change({showBranding:brand.checked}));
     on(footer,'input',()=>change({brandingText:footer.value}));
     on(heading,'input',()=>change({heading:heading.value}));
@@ -262,7 +273,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         controls();
         status.textContent=t('lang_rd_saving_designs_','Saving designs…');
         try{
-            const result=await receiptDesign({...draft,quote:undefined,resets:undefined,
+            const result=await receiptDesign(!designChanged()
+                ? {revision:source.revision,autoPrintOnly:true,autoPrint:draft.autoPrint}
+                : {...draft,quote:undefined,resets:undefined,
+                autoPrint:draft.autoPrint===original.autoPrint?undefined:draft.autoPrint,
                 quoteFooter:quoteChanged()?quotePolicy(draft.quote):undefined,
                 showBranding:draft.showBranding===original.showBranding?undefined:draft.showBranding,
                 brandingText:draft.brandingText===original.brandingText?undefined:draft.brandingText,

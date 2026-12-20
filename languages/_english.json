@@ -4061,6 +4061,7 @@
   "lang_rd_add_a_block": "Add a block",
   "lang_rd_alignment": "Alignment",
   "lang_rd_all_designs_saved": "All designs saved",
+  "lang_rd_auto_print_branch": "Print a receipt after each sale at this branch. Uses the default paper and each till’s printer settings.",
   "lang_rd_block_text_size": "Block text size",
   "lang_rd_bold_text": "Bold text",
   "lang_rd_brand_website": "Brand website",
