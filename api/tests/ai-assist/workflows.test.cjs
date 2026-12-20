@@ -16952,6 +16952,76 @@ test('pending review reopening through real history controls at '+width,async t=
   }
   fs.writeFileSync(path.join(dir,'Reopen-'+width+'.json'),JSON.stringify(evidence));
 });
+test('workflow status and recovery respect the current shop action and read-only mode',async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const permit=allowed_actions=>prefs.updateOne(key,{$set:{allowed_actions}},{upsert:true});
+  await permit(['sale_draft','stock_count','purchase_order']);
+  t.after(()=>setMode('ask'));
+  const pending=await ask(question);
+  const quote=await ask('Create a quotation for 2 x TEA-REC');
+  const sheet=await post('actions/draft',{type:'stock_count'},{status:201});
+  const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
+  const cases=[['sale_draft',quote.quotation_draft_id],['stock_count',sheet.id],['purchase_order',pending.purchase_action_id]];
+  const types=cases.map(([type])=>type);
+  const events=[],before=await snapshot();
+  for(const [type,id] of cases){
+    const route='actions/'+id,filter={_id:new ObjectId(id)};
+    const initial=await drafts.findOne(filter);
+    const active=await call(assistant+route);
+    assert.equal(active.reopenable,true,type);
+    await permit(types.filter(x=>x!==type));
+    const denied=await call(assistant+route,{status:403,envelope:true});
+    assert.equal(denied.data,null);
+    await post(route+'/resume',{reopen:true},{status:403});
+    await permit(types);
+    await setMode('read');
+    const read=await call(assistant+route);
+    assert.equal(read.status,'pending');
+    assert.ok(!read.reopenable && !read.resumable);
+    await post(route+'/resume',{reopen:true},{status:403});
+    assert.deepEqual(await drafts.findOne(filter),initial);
+    await setMode('ask');
+    const restored=await call(assistant+route);
+    assert.deepEqual(restored,active);
+    events.push({type,active,denied:denied.message,read,restored});
+  }
+  const saved=await post('actions/confirm',{token:sheet.token});
+  const filter={_id:new ObjectId(sheet.id)},entry={_id:'action_confirmed:'+sheet.id};
+  await drafts.updateOne(filter,{$set:{status:'needs_review'},$unset:{output:''}});
+  await audit.deleteOne(entry);
+  const path=assistant+'actions/'+sheet.id;
+  const state=async()=>({status:(await drafts.findOne(filter)).status,audits:await audit.countDocuments(entry),
+    records:await db.collection('inventory_counts').countDocuments({...scope,ask_posnic_action_id:sheet.id})});
+  const interrupted=await state();
+  assert.deepEqual(interrupted,{status:'needs_review',audits:0,records:1});
+  await permit(['sale_draft']);
+  await call(path,{status:403});
+  assert.deepEqual(await state(),interrupted);
+  await permit(types);
+  await setMode('read');
+  const verified=await call(path);
+  assert.equal(verified.status,'completed');
+  assert.equal(verified.saved.length,1);
+  const viewed=await state();
+  assert.deepEqual(viewed,{...interrupted,audits:1});
+  assert.equal(await audit.countDocuments({event:'action_recovered','detail.draft_id':sheet.id}),0);
+  await setMode('ask');
+  const concurrent=await Promise.all(Array.from({length:4},()=>call(path)));
+  for(const result of concurrent)assert.deepEqual(result,verified);
+  const recovered=await call(path);
+  assert.deepEqual(recovered,verified);
+  const recoveryEvents=await audit.countDocuments({event:'action_recovered','detail.draft_id':sheet.id});
+  assert.equal(recoveryEvents,1);
+  const final=await state();
+  assert.deepEqual(final,{status:'completed',audits:1,records:1});
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  assert.equal(saved.id,sheet.id);
+  if(process.env.ASSIST_STATUS_PROOF)fs.writeFileSync(process.env.ASSIST_STATUS_PROOF,
+    JSON.stringify({events,before,after,interrupted,verified,viewed,concurrent,recoveryEvents,recovered,final},null,2));
+});
+
 test('workflow history scopes and pages recent actions without exposing approvals',async t=>{
   const {question}=await twoSupplierOrder(t);
   const ids=[];

@@ -41,6 +41,10 @@ For walk-in or named quotations, give a quantity before each product. For exampl
 
 After a lost confirmation response, look up `GET /ask-posnic/actions/{id}` using the original sign-in and outlet. A saved quotation is a draft for checkout. It does not receive payment or move stock. A mismatch in line taxes, amounts, customer or pricing terms requires review even when the grand total still balances. A campaign or supplier message must also match its approved draft and remain unsent. Do not submit a second approval to resolve an uncertain result.
 
+The shop must still allow the action and the operator must retain the corresponding module permission. On HTTP 403, remove the recovery controls and refresh the list. Keep the original action ID for a later status check.
+
+In read-only mode, the status endpoint verifies saved records without changing the draft or offering another approval. It can restore a missing audit entry for a verified completion. A verified record can therefore appear complete while its entry in Recent actions still says it needs review. A subsequent status check with write access can reconcile the entry. Only offer to reopen or resume when the latest response explicitly sets `reopenable` or `resumable` to true.
+
 ## Browse knowledge sources
 
 Use `GET /ask-posnic/documents?library=shop` for the shop's own sources and `GET /ask-posnic/documents?library=shared` for imported Posnic guides. Both use the signed-in shop. The shared list covers guides already imported into this shop. It does not query the Intranet directly.

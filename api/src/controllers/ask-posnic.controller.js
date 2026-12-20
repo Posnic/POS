@@ -3547,10 +3547,12 @@ class AskPosnicController {
         message: 'AI Assist actions are not enabled for your role.',
         data: null,
       });
-    const data = await platform.actionOutcome(req, req.params.id, type => canPrepare(req,type));
+    const permitted = type => preferences.allowed_actions.includes(type) && canPrepare(req, type);
+    const readOnly = await require('../services/ai-assist-access').get(req) === 'read';
+    const data = await platform.actionOutcome(req, req.params.id, permitted, { readOnly });
     if (!data)
       return res.status(404).json({ type: 'error', message: 'Action not found.', data: null });
-    if (!canPrepare(req, data.type))
+    if (!permitted(data.type))
       return res
         .status(403)
         .json({ type: 'error', message: 'Your role cannot view that action.', data: null });
@@ -3580,8 +3582,6 @@ class AskPosnicController {
       const model = await dashboardController.ensureContext(req);
       const data = await platform.resumeDraft(req, req.params.id, async (payload, type) => {
         if(type==='purchase_order' && payload.schedule_id)await require('../services/ai-assist-replenishment').recheck(req,model,payload);
-        if (!preferences.allowed_actions.includes(type) || !canPrepare(req, type))
-          throw new Error('Your role cannot recover this action type.');
         if (type === 'purchase_order' && payload.source === 'demand')
           requireReorderAccess(req, preferences);
         if (['purchase_order', 'stock_count'].includes(type))
@@ -3597,7 +3597,7 @@ class AskPosnicController {
             model,
             payload
           );
-      },req.body?.reopen===true);
+      },req.body?.reopen===true, type => preferences.allowed_actions.includes(type) && canPrepare(req,type));
       return res
         .status(201)
         .json({ type: 'success', message: 'Review the remaining work before confirming.', data });

@@ -1137,11 +1137,13 @@ function canReopen(draft) {
     draft.expires_at instanceof Date && draft.expires_at.getTime()>Date.now();
 }
 
-async function resumeDraft(req, id, validate, reopen=false) {
+async function resumeDraft(req, id, validate, reopen=false, permitted) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) throw new Error('Action not found.');
   const s = scope(req),
     drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
+  if (draft && permitted && !permitted(draft.type))
+    throw Object.assign(new Error('Your role cannot recover this action type.'), {statusCode:403});
   if (reopen) {
     if (!draft || !canReopen(draft)) throw new Error('This pending review is no longer available.');
     const {payload,type,expires_at}=draft;
@@ -1229,7 +1231,7 @@ async function savedSupplierReturn(draft, s) {
   return {purchase_id:payload.id,return_id:returnId};
 }
 
-async function supplierReturnOutcome(req, draft, s, drafts) {
+async function supplierReturnOutcome(req, draft, s, drafts, readOnly) {
   const id=String(draft._id);
   const result={id,type:draft.type,expected:1,remaining:1,saved:[],resumable:false,status:draft.status};
   if (!['executing','needs_review','completed'].includes(draft.status)) return result;
@@ -1240,12 +1242,13 @@ async function supplierReturnOutcome(req, draft, s, drafts) {
       result.status='needs_review';
     return result;
   }
-  if (draft.status!=='completed') {
+  if (!readOnly && draft.status!=='completed') {
     const recovered=await drafts.updateOne({_id:draft._id,...s,status:draft.status},
       {$set:{status:'completed',completed_at:now(),output}});
     if (recovered.matchedCount!==1) return result;
     await audit(req,'action_recovered',{draft_id:id,type:draft.type,output}).catch(()=>{});
   }
+  // A verified return must be audited even when the user can only view it.
   await projectCompletedAction(req,draft,output).catch(()=>{});
   return {...result,status:'completed',remaining:0,saved:[{step:0,...output}]};
 }
@@ -1270,14 +1273,14 @@ async function actionHistory(req,types,{before,unfinished}={}) {
   return {version:1,branch_id:wall.branch_id,entries,next:rows.length>5?entries[4].id:null};
 }
 
-async function actionOutcome(req, id, permitted) {
+async function actionOutcome(req, id, permitted, { readOnly = false } = {}) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) return null;
   const s = scope(req);
   const drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
   if (!draft) return null;
   if (permitted && !permitted(draft.type)) return {type:draft.type};
-  if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts);
+  if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts,readOnly);
   const refs = require('./ask-posnic-action-identity').records(draft);
   const conflicts = [];
   const saved = await savedActionRecords(draft, s, conflicts);
@@ -1290,18 +1293,24 @@ async function actionOutcome(req, id, permitted) {
   if (!allSaved && status === 'completed') status = 'needs_review';
   if (allSaved && ['executing', 'needs_review'].includes(status)) {
     status = 'completed';
-    await drafts.updateOne(
-      { _id: draft._id, status: { $in: ['executing', 'needs_review'] } },
-      { $set: { status, completed_at: now(), recovered_records: saved } }
-    );
-    await audit(req, 'action_recovered', { draft_id: id, type: draft.type, saved }).catch(() => {});
+    // Report verified records in either mode. Only a write-enabled session
+    // may reconcile the draft, and only the winning reader logs recovery.
+    if (!readOnly) {
+      const recovered = await drafts.updateOne(
+        { _id: draft._id, ...s, status: { $in: ['executing', 'needs_review'] } },
+        { $set: { status, completed_at: now(), recovered_records: saved } }
+      );
+      if (recovered.modifiedCount === 1)
+        await audit(req, 'action_recovered', { draft_id: id, type: draft.type, saved }).catch(() => {});
+    }
   } else if (saved.length && !allSaved && status !== 'pending') status = 'partial';
   else if (status === 'executing' && Date.now() - new Date(draft.confirmed_at).getTime() > 120000)
     status = 'needs_review';
+  // Backfill the original completion audit once, including read-only lookups.
   if (status === 'completed')
     await projectCompletedAction(req, draft, draft.output || { records: saved }).catch(() => {});
   const resumable =
-    !allSaved &&
+    !readOnly && !allSaved &&
     (draft.status === 'needs_review' ||
       (draft.status === 'pending' && Boolean(draft.resume_steps)));
   return {
@@ -1312,7 +1321,7 @@ async function actionOutcome(req, id, permitted) {
     expected: refs.length,
     remaining: refs.length - saved.length,
     resumable,
-    ...(canReopen(draft) && !saved.length && {reopenable:true}),
+    ...(!readOnly && canReopen(draft) && !saved.length && {reopenable:true}),
   };
 }
 
