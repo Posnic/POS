@@ -25,7 +25,7 @@ function salesRequest(question) {
     .replace(/[?!.]+$/, '')
     .trim()
     .replace(
-      /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|all[ -]time)\b/gi,
+      /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|all[ -]time)\b(?:['\u2019]s\b)?/gi,
       ' '
     )
     .replace(/\s+/g, ' ')

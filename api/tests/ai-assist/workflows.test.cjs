@@ -54531,6 +54531,25 @@ test('trading hours preserve day and metric until the operator confirms calendar
     assert.equal(confirmed.period,period);
   }
 });
+test('possessive sales periods retain financial scope without employee directory access',async()=>{
+  const {bill}=await seedEarnings();
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  await db.collection('sales').insertMany([
+    bill(88,35,3,{date:start.toDate()}),
+    bill(74,41,4,{date:start.clone().subtract(1,'day').toDate()}),
+    bill(500,25,0,{date:start.toDate(),branch_id:otherBranch}),
+  ]);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.user.read':false,'access.report.read':true}});
+  for(const [question,period,expected] of [
+    ["How much gross profit did we make on today's sales?",'today','50.00'],
+    ["How much gross profit did we make from yesterday\u2019s sales?",'yesterday','29.00'],
+  ]){
+    const result=await ask(question);
+    assert.deepEqual([result.intent,result.period,result.metrics[0].value],['gross_profit',period,expected]);
+  }
+  await post('ask',{question:"Show today's sales by admin"},{status:403});
+});
+
 test('gross profit basis survives a trailing request for the margin',async()=>{
   await seedEarnings();
   const margin=await ask("What's last month's gross profit from all sales, not counting any operating costs, just the margin?");
