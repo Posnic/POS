@@ -1343,6 +1343,35 @@ carries the result. Classic rollback keeps those facts. Do not replay a
 terminal transaction on another till. Run authenticated.cjs with
 --hold-shift-split-card for the browser or add --electron for touch.
 
+### Wallet returns
+
+From **Return items** or **Returns**, open a paid Wallet or Cash and Wallet
+receipt on its issuing API. All search includes “wallet refund” under Sales
+history with its existing access checks. Customer read permission, the
+original debit, the customer's current balance and matching local ledger
+are required alongside the existing sale and refund permissions. A change
+since review requires a new quote. The cashier sees the amount going back
+to each method. Card plus Wallet, unpaid receipts, corrections and missing
+issuer records remain read-only. There is no automatic credit on lookup.
+
+The issuer reserves the customer in wallet_checkouts. Each confirmed
+return uses its return ID as the local transaction ID. A balance change
+during the credit leaves the new balance untouched and flags the return
+for reconciliation. If interrupted, check the receipt, return ID, ledger,
+customer balance, stock and drawer on the issuing API. Retain the claim
+until reconciled. Do not submit a second credit, delete the journal or
+replay the movement on a replica. Switching back to Classic keeps the
+receipt and ledger. Resolve pending claims before rolling back the API.
+
+The existing branch sales, customers, cashregister, items and stocklogs
+lanes carry the resulting facts. A till with a synced balance but without
+the original debit cannot issue a return. The issuer owns transaction
+and wallet_checkouts locally. No Gateway or agent change is required.
+Use authenticated.cjs --wallet-full with POSNIC_TEST_RETURN=changed,
+--wallet-part with replica, or --electron --wallet-touch with lost.
+
+### Register effects
+
 Cash refunds reduce both net sales and cash in the verified open drawer.
 A refund from a different shift adds a negative movement linked to its
 receipt and refund. It leaves the previous session unchanged and does not

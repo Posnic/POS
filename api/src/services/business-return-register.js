@@ -50,11 +50,13 @@ async function applyTenderReturn(db, { sale, sessionId, actorId, deviceId, proce
   if (previous > total || total > original) return false;
   const { remaining, allocate } = require('./return-allocation');
   const pair = refund?.refund_allocation;
-  const method = pair ? 'Cash, Card' : refund?.manual_refund_method === 'Card' ? 'Card' : 'Cash';
+  const other = pair?.Wallet !== undefined ? 'Wallet' : 'Card';
+  const single = pair && sale.payment_mode === 'Wallet';
+  const method = pair ? sale.payment_mode : refund?.manual_refund_method === 'Card' ? 'Card' : 'Cash';
   const payment = sale.multi_payment;
   if (pair) {
     const verified = allocate(remaining(sale), fromMinor(total - previous, money), pair.Cash);
-    if (!verified || verified.Card !== pair.Card) return false;
+    if (!verified || verified[other] !== pair[other]) return false;
   } else if (!payment || Object.keys(payment).length !== 1 || toMinor(payment[method], money) !== original) {
     return false;
   }
@@ -77,7 +79,7 @@ async function applyTenderReturn(db, { sale, sessionId, actorId, deviceId, proce
           refund_id: String(refund.returnObjId), refund_sale_id: String(sale._id),
           sale_no: sale.sales_id || refund.returnId, date: refund.returnDate,
           sale_process: process, register_paymentmode: method,
-          register_amount: -amount, multi_payment: pair ? { Cash: -pair.Cash, Card: -pair.Card } : { [method]: -amount },
+          register_amount: -amount, multi_payment: pair ? { ...(!single ? { Cash: -pair.Cash } : {}), [other]: -pair[other] } : { [method]: -amount },
           registerItems_return_total: amount, register_discount: 0, register_tax: 0,
         } },
         $set: { updated_date: new Date() },
@@ -108,12 +110,12 @@ async function applyTenderReturn(db, { sale, sessionId, actorId, deviceId, proce
   let projection = { [method]: net };
   if (pair) {
     const local = remaining(sale, sessionId);
-    if (!local || Object.keys(tender).length !== 2 ||
-        toMinor(tender.Cash, money) !== local.cash || toMinor(tender.Card, money) !== local.card)
+    if (!local || Object.keys(tender).length !== (single ? 1 : 2) || !Object.hasOwn(tender, other) ||
+        toMinor(tender.Cash, money) !== local.cash || toMinor(tender[other], money) !== local.other)
       return false;
     projection = {
-      Cash: fromMinor(local.cash - toMinor(pair.Cash, money), money),
-      Card: fromMinor(local.card - toMinor(pair.Card, money), money),
+      ...(!single ? { Cash: fromMinor(local.cash - toMinor(pair.Cash, money), money) } : {}),
+      [other]: fromMinor(local.other - toMinor(pair[other], money), money),
     };
   } else if (Object.keys(tender).length !== 1 || toMinor(tender[method], money) !== original - localPrevious) {
     return false;

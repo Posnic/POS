@@ -455,6 +455,7 @@ async function refund(req, res, next, record) {
     const scope = await context(req);
     if (!scope?.userId || !sales.checkPermission('sales', 'read', req.user))
       return res.status(403).json({ message: 'Return unavailable.' });
+    scope.walletAccess = sales.checkPermission('customer', 'read', req.user);
     const result = await require('../services/modern-return').review(
       await BaseModel.getDb(), scope, req.body, record
     );

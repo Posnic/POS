@@ -1,0 +1,76 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const { funds } = require('./wallet-checkout');
+const Money = require('../utils/currency');
+const fingerprint = require('../utils/order-request-fingerprint');
+
+// The issuing API alone owns the ledger. A synced receipt or balance is
+// insufficient authority to create credit on a different installation.
+async function account(db, sale, context) {
+  if (!ObjectId.isValid(String(sale.customer_id))) return null;
+  const customer_id = new ObjectId(String(sale.customer_id));
+  const identity = { license: sale.license, branch_id: sale.branch_id, customer_id, sale_id: sale._id };
+  const rows = await db.collection('transaction').find(identity).toArray();
+  const original = rows.filter(row => row.type === 'out');
+  if (original.length !== 1 || original[0].amount !== sale.wallet_amount ||
+      original[0].sale_total !== sale.sales_total || original[0].pending !== 0 ||
+      original[0].description !== 'Add sale wallet') return null;
+  const credits = (sale.items_return || []).map(row => row.returnArray)
+    .filter(row => row.refund_allocation?.Wallet > 0);
+  if (rows.length !== credits.length + 1 || credits.some(entry => !rows.some(row =>
+    row.type === 'in' && String(row._id) === String(entry.returnObjId) &&
+    row.amount === entry.refund_allocation.Wallet))) return null;
+  if (await db.collection('wallet_checkouts').findOne({ _id: customer_id, license: sale.license })) return null;
+  const balance = await funds(db, context, customer_id, true);
+  if (!balance) return null;
+  return { ...balance, identity, version: fingerprint({
+    buyer: String(customer_id), debit: String(original[0]._id), balance: balance.amount,
+    previous: balance.buyer.lastWalletSale,
+  }) };
+}
+
+async function reserve(db, sale, branchSettings, payload, returnId) {
+  const current = await account(db, sale, {
+    branchSettings, branchId: sale.branch_id, licenseId: sale.license,
+  });
+  if (!current || current.version !== payload.wallet_revision) return null;
+  const { identity, buyer } = current;
+  const amount = payload.refund_allocation.Wallet;
+  const after = Money.fromMinor(current.amount + Money.toMinor(amount, branchSettings), branchSettings);
+  const date = new Date();
+  const claims = db.collection('wallet_checkouts');
+  const key = { _id: identity.customer_id, license: identity.license, refund_id: returnId };
+  // No expiry on bound credits. Keep uncertain results for reconciliation,
+  // never take a fresh reservation or resubmit the return after a timeout.
+  try {
+    await claims.insertOne({ ...key, branch_id: identity.branch_id, refund_sale_id: sale._id,
+      date, amount, before: buyer.balance, after });
+  } catch (error) {
+    if (error.code === 11000) return null;
+    throw error;
+  }
+  return {
+    release: () => claims.deleteOne({ ...key, started: { $exists: false } }),
+    async complete() {
+      const started = await claims.updateOne({ ...key, started: { $exists: false } },
+        { $set: { started: new Date() } });
+      if (!started.matchedCount) return false;
+      if (amount > 0) {
+        const ledger = { ...identity, _id: returnId, amount, type: 'in', pending: 0 };
+        await db.collection('transaction').updateOne(ledger, { $setOnInsert: {
+          ...ledger, customer_name: sale.customer_name, description: 'Sale return wallet',
+          date, updated_date: date, created_date: date, transaction_image: 'category.svg',
+        } }, { upsert: true });
+        const result = await db.collection('customers').updateOne({
+          _id: identity.customer_id, license: identity.license, is_deleted: { $ne: true },
+          balance: buyer.balance, lastWalletSale: buyer.lastWalletSale ?? null,
+        }, { $set: { balance: after, updated_date: date } });
+        if (!result.matchedCount) return false;
+      }
+      return (await claims.deleteOne(key)).deletedCount === 1;
+    },
+  };
+}
+
+module.exports = { account, reserve };

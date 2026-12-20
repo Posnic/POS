@@ -9,14 +9,14 @@ const { scopeBranch } = require('./data-sharing');
 const changed = 'Check the customer wallet and review the payment again.';
 const busy = 'A wallet payment is pending. Check the previous sale before paying again.';
 
-async function funds(db, context, id) {
+async function funds(db, context, id, allowZero = false) {
   const license = new ObjectId(context.licenseId);
   const branch = await scopeBranch('customers', new ObjectId(context.branchId), context);
   const match = withBranchScope({ _id: id, license, is_deleted: { $ne: true } }, branch);
   const buyer = await db.collection('customers').findOne(match, {
     projection: { balance: 1, partial_balance: 1, lastWalletSale: 1 },
   });
-  if (!buyer || ![true, 'true'].includes(buyer.partial_balance) || !(buyer.balance > 0)) return null;
+  if (!buyer || ![true, 'true'].includes(buyer.partial_balance) || !(buyer.balance > 0 || (allowZero && buyer.balance === 0))) return null;
   // Match the customer account screen: the ledger is customer-wide within
   // this license. Never substitute currentBalance, points or outstanding debt.
   const [row] = await db.collection('transaction').aggregate([
@@ -27,7 +27,7 @@ async function funds(db, context, id) {
   ]).toArray();
   const money = context.branchSettings;
   const amount = Money.toMinor(buyer.balance, money);
-  if (!row || amount <= 0 || amount !== Money.toMinor(row.total, money)) return null;
+  if (!row || amount < (allowZero ? 0 : 1) || amount !== Money.toMinor(row.total, money)) return null;
   return { amount, buyer };
 }
 
@@ -155,4 +155,4 @@ async function finishWallet(db, context, saleId) {
   return claim.after;
 }
 
-module.exports = { walletCheckout, finishWallet, walletOffer };
+module.exports = { funds, walletCheckout, finishWallet, walletOffer };

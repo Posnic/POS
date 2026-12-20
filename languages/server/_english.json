@@ -467,6 +467,9 @@
   "Check the customer balance before collecting payment.": [
     "src/services/sale.service.js"
   ],
+  "Check the customer wallet and review the return again.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Check the items and discount.": [
     "src/controllers/modern-sale.controller.js"
   ],

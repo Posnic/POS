@@ -52,6 +52,7 @@ function revision(sale) {
     updated: String(sale.updated_date),
     registerReview: sale.register_review_required,
     wallet: sale.wallet_amount,
+    customer: String(sale.customer_id),
     tip: sale.tip_amount,
     charges: sale.charges,
     tenderPlan: sale.captain_payment_plan,
@@ -115,19 +116,27 @@ async function review(db, scope, input, record) {
     reference: row.returnId,
     amount: row.itemsTotalAmount,
     ...(row.manual_refund_method === 'Card' ? { manualCard: true } : {}),
-    ...(row.refund_allocation ? { allocation: { Cash: row.refund_allocation.Cash, Card: row.refund_allocation.Card } } : {}),
+    ...(row.refund_allocation ? { allocation: { Cash: row.refund_allocation.Cash, ...(row.refund_allocation.Wallet !== undefined
+      ? { Wallet: row.refund_allocation.Wallet } : { Card: row.refund_allocation.Card }) } } : {}),
+    ...(row.review_required?.includes('wallet') ? { walletReview: true } : {}),
     review: !!row.review_required?.length,
   }));
   const receipt = { id: String(sale._id), number: sale.sales_id, history };
   // Manual terminal refunds only record an action completed separately.
   // Never infer this from a Card label or dispatch a provider request.
   const tender = sale.multi_payment || {};
-  const eligible = scope.manualMethods?.includes('Card') && sale.sale_process !== 'Edit' &&
+  const unchanged = sale.sale_process !== 'Edit' &&
     !sale.payment_corrections?.length && !sale.paid_bill_corrections?.length;
-  let split;
-  if (eligible) {
+  const eligible = unchanged && !sale.wallet_amount && scope.manualMethods?.includes('Card');
+  let split, wallet;
+  if (eligible || (unchanged && scope.walletAccess && sale.wallet_amount > 0 &&
+      sale.payment_status === 'Paid' && sale.sale_process !== 'FullReturn' && !history.some(row => row.review))) {
     try {
       split = remaining(sale);
+      if (split?.method === 'Wallet') {
+        wallet = await require('./wallet-return').account(db, sale, scope);
+        if (!wallet) split = null;
+      }
     } catch {
       return stale;
     }
@@ -145,7 +154,7 @@ async function review(db, scope, input, record) {
     (sale.cashregister_id && !scope.register) ||
     sale.payment_correction_pending ||
     sale.register_review_required ||
-    sale.wallet_amount > 0 ||
+    (sale.wallet_amount > 0 && !wallet) ||
     sale.loyalty_redeem_points > 0 ||
     sale.tip_amount > 0 ||
     sale.table_id ||
@@ -162,6 +171,9 @@ async function review(db, scope, input, record) {
           body: {
             ...receipt,
             unavailable: true,
+            ...(sale.wallet_amount > 0 && sale.payment_status === 'Paid' &&
+              ['Wallet', 'Cash, Wallet', 'Wallet, Cash'].includes(sale.payment_mode)
+              ? { walletRestricted: true } : {}),
             complete: sale.sale_process === 'FullReturn',
             payment: sale.sale_process === 'FullReturn' ? undefined : paymentSummary(sale, policy),
           },
@@ -182,6 +194,7 @@ async function review(db, scope, input, record) {
     amount: line.total_amount,
   }));
   const body = { ...receipt, lines, revision: version, ...(manualCard ? { manualCard: true } : {}) };
+  if (wallet) body.wallet = true;
   if (!input.lines) return record ? stale : { status: 200, body };
   if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > lines.length)
     return stale;
@@ -206,7 +219,7 @@ async function review(db, scope, input, record) {
   let allocation;
   if (split) {
     const amount = Money.toMinor(quote.amount, policy);
-    const min = Money.fromMinor(Math.max(0, amount - split.card), policy);
+    const min = Money.fromMinor(Math.max(0, amount - split.other), policy);
     const max = Money.fromMinor(Math.min(amount, split.cash), policy);
     if (min > max || amount <= 0) return stale;
     if (!record && input.cash === undefined && min !== max)
@@ -224,6 +237,7 @@ async function review(db, scope, input, record) {
     amount: quote.amount,
     method,
     allocation,
+    wallet: wallet?.version,
     register: scope.register?.id,
   });
   if (!record)
@@ -250,6 +264,7 @@ async function review(db, scope, input, record) {
       items: quote.kept,
       items_return: quote.returned,
       refund_revision: version,
+      ...(wallet ? { wallet_revision: wallet.version } : {}),
       ...(allocation ? { refund_allocation: allocation } : {}),
       ...(body.manualCard ? { manual_refund_method: 'Card' } : {}),
       refund_preview: quote.amount,

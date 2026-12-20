@@ -123,3 +123,46 @@ test('wallet amounts follow the branch currency and never inflate the bill', () 
   });
   expect(walletOffer({ ...customer, partial_balance: false }, 40)).toBeUndefined();
 });
+
+async function paidWallet() {
+  const doc = sale();
+  const checkout = walletCheckout(db, context, draft());
+  await checkout.reserve(doc, 40);
+  await checkout.bind(doc);
+  await db.collection('sales').insertOne(doc);
+  await finishWallet(db, context, doc._id);
+  return doc;
+}
+
+test('concurrent wallet return reservations and callbacks cannot repeat a credit', async () => {
+  const { account, reserve } = require('../../../src/services/wallet-return');
+  const doc = await paidWallet();
+  const current = await account(db, doc, context);
+  const payload = { wallet_revision: current.version, refund_allocation: { Cash: 0, Wallet: 15 } };
+  const start = () => reserve(db, doc, context.branchSettings, payload, new ObjectId());
+  const active = (await Promise.all([start(), start()])).filter(Boolean);
+  expect(active).toHaveLength(1);
+  const attempt = () => active[0].complete();
+  expect((await Promise.all([attempt(), attempt()])).filter(Boolean)).toHaveLength(1);
+  expect(await attempt()).toBe(false);
+  expect(await db.collection('transaction').countDocuments({ type: 'in', sale_id: doc._id })).toBe(1);
+  expect((await db.collection('customers').findOne({ _id: customer._id })).balance).toBe(35);
+  expect(await claims.findOne({ _id: customer._id })).toBeNull();
+});
+
+test('an intervening balance change is preserved and the unresolved credit is held for review', async () => {
+  const { account, reserve } = require('../../../src/services/wallet-return');
+  const doc = await paidWallet();
+  const current = await account(db, doc, context);
+  const payload = { wallet_revision: current.version, refund_allocation: { Cash: 0, Wallet: 15 } };
+  const id = new ObjectId();
+  const claim = await reserve(db, doc, context.branchSettings, payload, id);
+  await db.collection('customers').updateOne({ _id: customer._id }, { $inc: { balance: 2 } });
+  expect(await claim.complete()).toBe(false);
+  expect(await claim.complete()).toBe(false);
+  expect((await claims.findOne({ _id: customer._id })).refund_id).toEqual(id);
+  expect(await db.collection('transaction').countDocuments({ type: 'in', sale_id: doc._id })).toBe(1);
+  expect((await db.collection('customers').findOne({ _id: customer._id })).balance).toBe(22);
+  expect(await account(db, doc, context)).toBeNull();
+  expect(await walletCheckout(db, context, draft({idempotencyKey:'next'})).reserve(sale(), 40)).toMatch(/pending/);
+});

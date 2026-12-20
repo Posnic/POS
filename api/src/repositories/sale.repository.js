@@ -5050,6 +5050,7 @@ class SalesRepository {
       const pair = payload.refund_allocation;
       const allocation = pair && allocate(remaining(saleDocument), payload.refund_preview, pair.Cash);
       if (pair ? (!payload.refund_revision || !allocation || allocation.Card !== pair.Card ||
+          allocation.Wallet !== pair.Wallet || (allocation.Wallet !== undefined && !payload.wallet_revision) ||
           manualCard !== (allocation.Card > 0)) :
           manualCard && (!payload.refund_revision || saleDocument.payment_mode !== 'Card' ||
           !saleDocument.manual_card_amount || saleDocument.manual_card_amount !== saleDocument.sales_total ||
@@ -5388,7 +5389,7 @@ class SalesRepository {
         returnArray: {
           returnObjId,
           // A process interruption must leave visible, non-executable evidence.
-          review_required: ['stock', 'register'],
+          review_required: ['stock', 'register', ...(allocation?.Wallet !== undefined ? ['wallet'] : [])],
           returnId: `RFS${formatDate(now, {
             year: '2-digit',
             month: '2-digit',
@@ -5674,6 +5675,14 @@ class SalesRepository {
       };
 
 
+      const walletReturn = allocation?.Wallet !== undefined;
+      const claim = walletReturn && await require('../services/wallet-return').reserve(
+        db, saleDocument, branchSettings, payload, returnObjId
+      );
+      if (walletReturn && !claim) {
+        await releaseReturnLock();
+        return { status: false, statusCode: 409, message: 'Check the customer wallet and review the return again.' };
+      }
       const pushReturnResult = await salesCollection.updateOne(
         {
           _id: saleObjectId,
@@ -5714,6 +5723,7 @@ class SalesRepository {
       );
 
       if (!pushReturnResult.modifiedCount) {
+        if (claim) await claim.release();
         await releaseReturnLock();
         return {
           status: false,
@@ -5724,6 +5734,13 @@ class SalesRepository {
       }
 
       const review = [];
+      if (claim) {
+        try {
+          if (!await claim.complete()) review.push('wallet');
+        } catch {
+          review.push('wallet');
+        }
+      }
       try {
         const stockLogsRepository = new StockLogsRepository();
 
@@ -5824,7 +5841,7 @@ class SalesRepository {
         if (!completed.matchedCount) throw new Error('Return changed during reconciliation.');
         returnLockContext = null;
       } catch {
-        review.splice(0, review.length, 'stock', 'register');
+        review.splice(0, review.length, 'stock', 'register', ...(walletReturn ? ['wallet'] : []));
       }
 
       const printFlag =

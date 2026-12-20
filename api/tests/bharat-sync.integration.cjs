@@ -660,6 +660,67 @@ test(
       }
       assert.equal(await foreign.collection('sales').countDocuments({ _id: mixedKey }), 0);
       console.log('PASS split refund in later shift, net cash 19.75 after replay, old drawer unchanged');
+      // Only the issuer can credit an original wallet debit. The receipt and
+      // current balance travel normally, without replicating the local journal.
+      const walletId = new ApiId(), walletBuyer = new ApiId();
+      const walletDoc = {
+        ...scopeFields, _id: walletId, sales_id: 'WALLET-TEST', customer_id: walletBuyer,
+        payment_status: 'Paid', sale_process: 'Add', items_return: [], sales_total: 40,
+        multi_payment: { Wallet: 40 }, wallet_amount: 40, payment_mode: 'Wallet',
+        items: [{ ...unit, item_quantity: 2, total_amount: 40 }], cashregister_id: String(activeId),
+        date: new Date(), updated_date: new Date(),
+      };
+      await source.collection('customers').insertOne({ ...scopeFields, _id: walletBuyer,
+        name: 'Wallet fixture', partial_balance: true, balance: 0, updated_date: new Date() });
+      await source.collection('transaction').insertMany([
+        { ...scopeFields, customer_id: walletBuyer, amount: 40, type: 'in' },
+        { ...scopeFields, customer_id: walletBuyer, amount: 40, type: 'out', sale_id: walletId,
+          description: 'Add sale wallet', sale_total: 40, pending: 0 },
+      ]);
+      await source.collection('sales').insertOne(walletDoc);
+      await sessions.updateOne({ _id: activeId }, { $push: { register_sales: {
+        sales_id: walletId, register_amount: 40, register_paymentmode: 'Wallet',
+        registerItems_return_total: 0, multi_payment: { Wallet: 40 },
+      } }, $set: { updated_date: new Date() } });
+      const scopeWallet = { ...shift, branchSettings: {}, walletAccess: true, register: { id: String(activeId) } };
+      const modern = require('../src/services/modern-return');
+      const lookup = { id: String(walletId) };
+      const initial = await modern.review(source, scopeWallet, lookup, false);
+      assert.equal(initial.body.wallet, true, JSON.stringify(initial));
+      const selection = { ...lookup, revision: initial.body.revision, lines: [{ key: initial.body.lines[0].key, quantity: 1 }] };
+      const quote = await modern.review(source, scopeWallet, selection, false);
+      const request = { ...selection, confirm: quote.body.confirm };
+      const verified = await modern.review(source, scopeWallet, request, true);
+      const savedWallet = await refunds.returnSalesOrder(verified.command, { deviceId: 'A' });
+      assert.equal(savedWallet.status, true, JSON.stringify(savedWallet));
+      assert.equal(savedWallet.data.review_required, undefined);
+      assert.equal((await modern.review(source, scopeWallet, request, true)).status, 409);
+      assert.equal((await modern.review(source, scopeWallet, lookup, false)).body.wallet, true);
+      assert.equal((await modern.review(source, { ...scopeWallet, walletAccess: false }, lookup, false)).body.unavailable, true);
+      for (const lane of ['customers', 'cashregister', 'sales', 'items', 'stocklogs']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      const billId = new ObjectId(String(walletId)), accountId = new ObjectId(String(walletBuyer));
+      for (const database of [a, cloud, b]) {
+        const receipt = await database.collection('sales').findOne({ _id: billId });
+        assert.deepEqual(receipt.items_return[0].returnArray.refund_allocation, { Cash: 0, Wallet: 20 });
+        const session = await database.collection('cashregister').findOne({ _id: activeKey });
+        assert.deepEqual(session.register_sales[4].multi_payment, { Wallet: 20 });
+        assert.equal(repository._expectedCashAtClose(session), 19.75);
+        assert.equal((await database.collection('customers').findOne({ _id: accountId })).balance, 20);
+        assert.equal(await database.collection('transaction').countDocuments({ sale_id: billId, type: 'in' }), database === a ? 1 : 0);
+        assert.equal(await database.collection('wallet_checkouts').countDocuments({ _id: accountId }), 0);
+        assert.equal((await database.collection('items').findOne({ _id: itemKey })).available_quantity, 12);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id: itemKey}), 6);
+      }
+      assert.equal((await modern.review(apiClient.db('till_b'), scopeWallet, lookup, false)).body.unavailable, true);
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: billId }), 0);
+      assert.equal(await foreign.collection('customers').countDocuments({ _id: accountId }), 0);
+      console.log('PASS wallet return credit issuer only, shared balance and receipt, replay, denied and replica read-only');
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);

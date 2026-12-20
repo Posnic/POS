@@ -1066,7 +1066,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
                 status.append(' ',number);
                 mobileStatus.append(' ',number.cloneNode(true));
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
-                if (refund && saved._id && !credit && !wallet &&
+                if (refund && saved._id && !credit && !(wallet && allocation) &&
                     (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
                     refund.offer(saved,status,mobileStatus);
             }
