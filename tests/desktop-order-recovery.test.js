@@ -199,3 +199,20 @@ test('retained wallet refund requires the exact original cash and wallet credit'
  }
  a.dom.window.close();
 });
+
+test('Classic retains a pending manual exchange until the failed payment and refund both match',()=>{
+ const a=app();
+ const command=a.journal.save({idempotencyKey:'retain-split',exchangeReturn:{id:'bill',method:'Cash, Card'},
+    originalNumber:'B1',exchangeCredit:80,exchangeSplit:{refund:{Cash:15.25,Card:64.75},
+        payment:{Cash:40,Card:30},card:{}},sales_total:70});
+ const terminal={refundCard:64.75,refundCash:15.25,paymentCard:30,paymentCash:40};
+ const data={return_only:true,_id:'bill',original_id:'bill',sale_number:'B1',credit:80,
+    request_id:command.id,return_id:'R1',allocation:command.payload.exchangeSplit.refund,terminal};
+ for(const [i,patch] of [{terminal:null},{allocation:{Cash:80,Card:0}},{terminal:{...terminal,paymentCard:0}},{}].entries()){
+    a.recovery.retry(command);
+    assert.equal(a.calls[i][0].url,'sales/modern/exchange-status');
+    a.calls[i][1]({type:'success',data:{...data,...patch}});
+    assert.equal(a.journal.pending().length,i===3?1:2);
+ }
+ a.dom.window.close();
+});

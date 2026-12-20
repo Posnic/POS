@@ -20,6 +20,7 @@ const uncertain = () => ({
 // request reads its original result, even if prices or the receipt changed.
 async function open(db, scope, input, operation) {
   const { idempotencyKey, ...request } = input;
+  if (operation === 'return-only') delete request.terminalReview;
   delete request.refundApproval;
   delete request.discountApproval;
   if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(idempotencyKey) ||
@@ -49,7 +50,7 @@ async function open(db, scope, input, operation) {
           String(saved.plan.customer) !== input.customer_id) return uncertain();
       return operation === 'points' ? finishPoints(saved) : pending(saved.result.points);
     }
-    if (['cash_review', 'account_review', 'retaining', 'releasing', 'returned'].includes(saved.state))
+    if (['cash_review', 'terminal_review', 'account_review', 'retaining', 'releasing', 'returned'].includes(saved.state))
       return require('./exchange-return-only')({ db, branch, identity, scope, saved, input, operation, uncertain });
     if (saved.state === 'linking') return checkLinks(saved);
     if (saved.state === 'started') {
@@ -183,11 +184,17 @@ async function open(db, scope, input, operation) {
       async stockReleased() {
         // The existing return is final. Only a positively rejected
         // replacement with all its reservations restored can be abandoned.
-        if (!rejectedInsert || !refund || card || (split && !wallet) || refund.review_required?.length ||
-            input.exchangeCredit !== refund.return_amount ||
-            (input.exchangeReturn.method ?? 'Cash') !== (wallet ? 'Wallet' : 'Cash')) return;
+        const manual = card || (split && !wallet);
+        const method = wallet ? 'Wallet' : split ? 'Cash, Card' : card ? 'Card' : 'Cash';
+        if (!rejectedInsert || !refund || refund.review_required?.length ||
+            input.exchangeCredit !== refund.return_amount || (input.exchangeReturn.method ?? 'Cash') !== method) return;
+        const terminal = manual && {
+          refundCard: split ? split.refund.Card : review.credit, refundCash: split?.refund.Cash ?? 0,
+          paymentCard: split ? split.payment.Card : review.price, paymentCash: split?.payment.Cash ?? 0,
+        };
         await commands.updateOne({ ...identity, state: 'started' }, { $set: {
-          state: wallet || plan ? 'account_review' : 'cash_review',
+          state: terminal ? 'terminal_review' : wallet || plan ? 'account_review' : 'cash_review',
+          ...(terminal ? { terminal, ...(split ? { allocation: split.refund } : {}) } : {}),
           ...(wallet ? { allocation: split.refund, walletTransfer: walletTransfer ?? null } : {}),
           ...(plan ? { plan } : {}), returnId: refund.sale_id, returnNumber: refund.return_id,
           credit: refund.return_amount, originalNumber: review.number,

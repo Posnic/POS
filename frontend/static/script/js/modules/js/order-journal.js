@@ -86,12 +86,21 @@
         }
         function matchesExchange(payload, data) {
             if (data && data.return_only === true) {
-                return !!payload.idempotencyKey && data.request_id === payload.idempotencyKey &&
-                    (payload.exchangeReturn.method === 'Wallet' ?
+                var method = payload.exchangeReturn.method, pair = payload.exchangeSplit;
+                if (method === 'Card' || method === 'Cash, Card') {
+                    var review = data.terminal;
+                    if (!review || !!pair !== (method === 'Cash, Card') || !!data.allocation !== !!pair ||
+                        (pair && (!pair.card || data.allocation.Card !== pair.refund.Card || data.allocation.Cash !== pair.refund.Cash)) ||
+                        review.refundCard !== (pair ? pair.refund.Card : payload.exchangeCredit) ||
+                        review.paymentCard !== (pair ? pair.payment.Card : payload.sales_total) ||
+                        review.refundCash !== (pair ? pair.refund.Cash : 0) ||
+                        review.paymentCash !== (pair ? pair.payment.Cash : 0)) return false;
+                } else if (data.terminal || !(method === 'Wallet' ?
                         !!payload.exchangeSplit?.wallet && !!data.allocation &&
                         data.allocation.Wallet === payload.exchangeSplit.refund.Wallet &&
                         data.allocation.Cash === payload.exchangeSplit.refund.Cash :
-                        !payload.exchangeSplit && !data.allocation && (!payload.exchangeReturn.method || payload.exchangeReturn.method === 'Cash')) &&
+                        !pair && !data.allocation && (!method || method === 'Cash'))) return false;
+                return !!payload.idempotencyKey && data.request_id === payload.idempotencyKey &&
                     data._id === payload.exchangeReturn.id && data.original_id === data._id && !!data.return_id &&
                     !!data.sale_number && data.sale_number === payload.originalNumber &&
                     Number.isFinite(payload.exchangeCredit) && payload.exchangeCredit > 0 && data.credit === payload.exchangeCredit;

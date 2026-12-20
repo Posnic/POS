@@ -24,15 +24,19 @@ function reconciled(session, sale, saved, row) {
   const tender = entry.multi_payment;
   if (!Number.isFinite(entry.register_amount) || !Number.isFinite(entry.registerItems_return_total) ||
       minor(entry.registerItems_return_total) !== total || minor(entry.register_amount) !== net) return false;
-  if (!saved.allocation) return Number.isFinite(tender?.Cash) && Object.keys(tender).length === 1 &&
-    minor(tender.Cash) === net;
+  const method = saved.terminal ? 'Card' : 'Wallet';
+  if (!saved.allocation) {
+    const singleMethod = saved.terminal ? 'Card' : 'Cash';
+    return Number.isFinite(tender?.[singleMethod]) && Object.keys(tender).length === 1 &&
+      minor(tender[singleMethod]) === net;
+  }
   const limits = require('./return-allocation').remaining(sale, saved.register);
-  if (limits?.method !== 'Wallet' || !Number.isFinite(tender?.Wallet)) return false;
+  if (limits?.method !== method || !Number.isFinite(tender?.[method])) return false;
   const single = sale.payment_mode === 'Wallet';
   return Object.keys(tender).length === (single ? 1 : 2) &&
     (single || Number.isFinite(tender.Cash)) &&
     minor(tender.Cash ?? 0) === (local ? limits.cash : -minor(saved.allocation.Cash)) &&
-    minor(tender.Wallet) === (local ? limits.other : -minor(saved.allocation.Wallet));
+    minor(tender[method]) === (local ? limits.other : -minor(saved.allocation[method]));
 }
 
 const rewards = require('./exchange-points');
@@ -55,16 +59,27 @@ async function walletReady(db, branch, scope, saved, sale) {
 // Never infer that outcome from a missing or not-yet-replicated sale.
 module.exports = async function retain({ db, branch, identity, scope, saved, input, operation, uncertain }) {
   const { original, originalNumber, returnId, returnNumber, credit, replacement, register, actor } = saved;
-  const { allocation, plan } = saved;
-  const details = { ...(allocation ? { allocation } : {}),
+  const { allocation, plan, terminal } = saved;
+  const wallet = allocation && !terminal;
+  const expected = terminal ? (allocation ? 'Cash, Card' : 'Card') : wallet ? 'Wallet' : 'Cash';
+  if (terminal) {
+    const refund = input.exchangeSplit?.refund, payment = input.exchangeSplit?.payment;
+    if (!scope.manualMethods?.includes('Card') || !!allocation !== !!input.exchangeSplit ||
+        (allocation && (!input.exchangeSplit.card || fingerprint(refund) !== fingerprint(allocation))) ||
+        terminal.refundCard !== (refund?.Card ?? credit) || terminal.refundCash !== (refund?.Cash ?? 0) ||
+        terminal.paymentCard !== (payment?.Card ?? input.sales_total) || terminal.paymentCash !== (payment?.Cash ?? 0) ||
+        (terminal.refundCard > 0 && input.cardRefundConfirmed !== true) ||
+        (terminal.paymentCard > 0 && input.cardPaymentConfirmed !== true)) return uncertain();
+  }
+  const details = { ...(terminal ? { terminal } : {}), ...(allocation ? { allocation } : {}),
     ...(plan ? { points: { removed: plan.movements.removed, restored: plan.movements.restored } } : {}) };
   if (!scope.register || scope.registerUnavailable || scope.register.id !== register ||
       String(scope.userId) !== actor || (input.customer_id && !scope.customerAccess) ||
       original !== input.exchangeReturn.id || originalNumber !== input.originalNumber ||
-      (input.exchangeReturn.method ?? 'Cash') !== (allocation ? 'Wallet' : 'Cash') ||
-      (allocation ? !scope.walletAccess || !input.exchangeSplit?.wallet ||
+      (input.exchangeReturn.method ?? 'Cash') !== expected ||
+      (wallet ? !scope.walletAccess || !input.exchangeSplit?.wallet ||
         fingerprint(input.exchangeSplit.refund) !== fingerprint(allocation) ||
-        (saved.walletTransfer?.amount ?? 0) !== input.exchangeSplit.payment.Wallet : !!input.exchangeSplit) ||
+        (saved.walletTransfer?.amount ?? 0) !== input.exchangeSplit.payment.Wallet : !terminal && !!input.exchangeSplit) ||
       (plan && (String(plan.customer) !== input.customer_id || String(plan.replacement) !== String(replacement))) ||
       !Number.isFinite(credit) || credit <= 0 || input.exchangeCredit !== credit) return uncertain();
   const success = () => ({ status: 200, body: { type: 'success', message: 'Return kept. No replacement sale.',
@@ -76,13 +91,17 @@ module.exports = async function retain({ db, branch, identity, scope, saved, inp
   const sale = await sales.findOne(filter);
   const rows = sale?.items_return?.filter(block => String(block.returnArray?.returnObjId) === returnId);
   if (rows?.length !== 1 || sale.register_review_required || sale.payment_correction_pending ||
-      String(sale.customer_id || '') !== (input.customer_id || '') || sale.manual_card_amount ||
-      (allocation ? !sale.wallet_amount : sale.wallet_amount ||
-        Object.keys(sale.multi_payment || {}).length !== 1 || sale.multi_payment.Cash !== sale.sales_total))
+      String(sale.customer_id || '') !== (input.customer_id || '') ||
+      (terminal ? sale.wallet_amount || !sale.manual_card_amount ||
+        sale.payment_corrections?.length || sale.paid_bill_corrections?.length ||
+        (!allocation && (sale.payment_mode !== 'Card' || sale.manual_card_amount !== sale.sales_total ||
+          Object.keys(sale.multi_payment || {}).length !== 1 || sale.multi_payment.Card !== sale.sales_total)) :
+        sale.manual_card_amount || (wallet ? !sale.wallet_amount : sale.wallet_amount ||
+          Object.keys(sale.multi_payment || {}).length !== 1 || sale.multi_payment.Cash !== sale.sales_total)))
     return uncertain();
   const row = rows[0].returnArray;
   if (row.returnId !== returnNumber || String(row.cashregister_id) !== register || row.itemsTotalAmount !== credit ||
-      row.review_required || row.manual_refund_method || fingerprint(row.refund_allocation) !== fingerprint(allocation) ||
+      row.review_required || row.manual_refund_method !== (terminal?.refundCard > 0 ? 'Card' : undefined) || fingerprint(row.refund_allocation) !== fingerprint(allocation) ||
       (row.points_reversed ?? 0) !== (plan?.movements.removed ?? 0) ||
       (row.points_restored ?? 0) !== (plan?.movements.restored ?? 0) ||
       await sales.findOne({ ...branch, _id: replacement }, { projection: { _id: 1 } })) return uncertain();
@@ -104,17 +123,20 @@ module.exports = async function retain({ db, branch, identity, scope, saved, inp
   const review = outcome => ({ status: 409, body: { message: 'Review the original return.', data: {
     submission_outcome: outcome, return_id: returnNumber, return_object_id: returnId, credit, ...details,
   } } });
-  if (allocation && saved.state !== 'releasing' && !await walletReady(db, branch, scope, saved, sale)) return uncertain();
+  if (wallet && saved.state !== 'releasing' && !await walletReady(db, branch, scope, saved, sale)) return uncertain();
   if (plan && !resume && !await rewards.returnReady(db, branch, plan)) return uncertain();
   if (operation !== 'return-only') return review(resume ? 'return_pending' : saved.state);
   let state = saved.state;
   let approvedBy = saved.approvedBy;
   if (!resume) {
+    // These amounts are a manager attestation about external records.
+    // No authorization, void or refund is sent to a terminal here.
+    if (terminal && fingerprint(input.terminalReview) !== fingerprint(terminal)) return review(state);
     const approval = verifyApproval(input.refundApproval);
     if (!approval || approval.action !== 'refund' || approval.cashier_user_id !== actor ||
         approval.entity_id !== returnId || !approval.approved_by_user_id) return review(state);
     approvedBy = approval.approved_by_user_id;
-    if (allocation || plan) {
+    if (wallet || plan) {
       const started = await commands.updateOne({ ...identity, state }, { $set: { state: 'retaining', approvedBy } });
       if (!started.matchedCount) return uncertain();
       state = 'retaining';
@@ -139,7 +161,7 @@ module.exports = async function retain({ db, branch, identity, scope, saved, inp
   }
   const at = new Date();
   const fact = { outcome: 'return_only', replacement_id: String(replacement), cashier_id: actor,
-    approved_by: approvedBy, at, proposed: row.exchange };
+    approved_by: approvedBy, at, ...(terminal ? { terminal_review: terminal } : {}), proposed: row.exchange };
   const updated = await sales.updateOne({ ...filter, updated_date: sale.updated_date,
     items_return: { $elemMatch: { returnArray: row } } },
   { $unset: { 'items_return.$.returnArray.exchange': '' },

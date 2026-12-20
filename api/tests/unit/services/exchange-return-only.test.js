@@ -81,3 +81,55 @@ test.each([
   expect((await f.run('return-only')).status).toBe(409);
   expect(f.update).not.toHaveBeenCalled();
 });
+
+function manual() {
+  const f = fixture();
+  f.scope.manualMethods = ['Card'];
+  f.saved.state = 'terminal_review';
+  f.saved.terminal = { refundCard: 36, refundCash: 0, paymentCard: 34.99, paymentCash: 0 };
+  f.input.exchangeReturn.method = 'Card';
+  f.input.cardRefundConfirmed = true;
+  f.input.cardPaymentConfirmed = true;
+  f.row.manual_refund_method = 'Card';
+  Object.assign(f.sale, { multi_payment: { Card: 72 }, manual_card_amount: 72, payment_mode: 'Card' });
+  f.drawer.multi_payment = { Card: 36 };
+  return f;
+}
+
+test('manual reconciliation needs matching external amounts and a separate manager approval', async () => {
+  const f = manual();
+  f.input.terminalReview = f.saved.terminal;
+  expect((await f.run('return-only')).status).toBe(409);
+  f.approve();
+  for (const mode of ['status', 'points', 'links', true])
+    expect((await f.run(mode)).body.data.submission_outcome).toBe('terminal_review');
+  for (const review of [undefined, {}, { ...f.saved.terminal, paymentCard: 0 }, { ...f.saved.terminal, refundCard: 35 }]) {
+    f.input.terminalReview = review;
+    expect((await f.run('return-only')).status).toBe(409);
+  }
+  expect(f.update).not.toHaveBeenCalled();
+  f.input.terminalReview = f.saved.terminal;
+  expect((await f.run('return-only')).body.data.terminal).toEqual(f.saved.terminal);
+  expect(f.update).toHaveBeenCalledTimes(2);
+  const audit = f.update.mock.calls[0][1].$set['items_return.$.returnArray.exchange_resolution'];
+  expect(audit.terminal_review).toEqual(f.saved.terminal);
+  expect(JSON.stringify(audit)).not.toContain(f.input.refundApproval);
+});
+
+test.each([
+  ['manual card disabled', f => { f.scope.manualMethods = []; }],
+  ['no manual stamp', f => { delete f.sale.manual_card_amount; }],
+  ['original tender changed', f => { f.sale.multi_payment = { Cash: 72 }; }],
+  ['wrong register tender', f => { f.drawer.multi_payment = { Cash: 36 }; }],
+  ['corrected payment', f => { f.sale.payment_corrections = [{}]; }],
+  ['refund not confirmed', f => { delete f.input.cardRefundConfirmed; }],
+  ['replacement not confirmed', f => { delete f.input.cardPaymentConfirmed; }],
+  ['missing refund method', f => { delete f.row.manual_refund_method; }],
+])('no manual reconciliation with %s', async (_, change) => {
+  const f = manual();
+  f.input.terminalReview = f.saved.terminal;
+  f.approve();
+  change(f);
+  expect((await f.run('return-only')).status).toBe(409);
+  expect(f.update).not.toHaveBeenCalled();
+});

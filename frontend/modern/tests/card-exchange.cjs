@@ -106,6 +106,8 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
         });
     }
     await capture('card-both');
+    const rejected=process.env.POSNIC_TEST_EXCHANGE_STOP==='insert';
+    if(rejected)await db.command({collMod:'sales',validator:{exchange_origin:{$exists:false}}});
     await press(next);
     if(process.env.POSNIC_TEST_RETURN==='manager'){
         const pin='#refund-approval input';
@@ -117,6 +119,91 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
         await capture('card-declined');
         await page.type(pin,fixture.managerPin);
         await key('Enter');
+    }
+    if(rejected){
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:10000});
+        await db.command({collMod:'sales',validator:{}});
+        const frozen=await snapshot();
+        assert.equal(frozen[0].length,1);
+        assert.equal(frozen[0][0].items_return_total,credit);
+        assert.equal(frozen[1].find(i=>i.name==='Danish Pastry').available_quantity,10);
+        assert.equal(frozen[2].length,before[2].length+1);
+        assert.deepEqual(frozen[3][0].register_sales.map(r=>r.multi_payment),split?
+            [{Cash:34.75,Card:5.25}]:[{Card:120-credit}]);
+        console.log('Rejected card replacement, receipts',frozen[0].length,'drawer',frozen[3][0].register_sales.map(r=>r.multi_payment));
+        await capture('rejected');
+        const toggle=async selector=>{
+            await page.waitForSelector(selector,{visible:true,timeout:5000});
+            if(touch)await page.tap(selector);
+            else{await page.focus(selector);await key('Space');}
+        };
+        const disabled=()=>page.$eval(next,e=>e.disabled);
+        assert.equal(await disabled(),true);
+        await toggle('#retain-refundCard');
+        assert.equal(await disabled(),true);
+        assert.deepEqual(await snapshot(),frozen);
+        await page.reload();
+        await page.waitForSelector('#exchange[open] .primary',{visible:true,timeout:10000});
+        await press(next);
+        await page.waitForSelector('#retain-refundCard',{visible:true,timeout:7000});
+        assert.equal(await page.$eval('#retain-refundCard',e=>e.checked),false);
+        assert.deepEqual(calls[1],['/sales/modern/exchange-status',calls[0][1]]);
+        assert.deepEqual(await snapshot(),frozen);
+        assert.ok(await page.$eval('#exchange',el=>el.querySelector('footer').getBoundingClientRect().bottom<=innerHeight &&
+            el.querySelector('.exchange-scroll').scrollWidth<=el.querySelector('.exchange-scroll').clientWidth+1 &&
+            [...el.querySelectorAll('.return-checks label')].every(label=>label.offsetHeight>=44)));
+        await toggle('#retain-refundCard');
+        assert.equal(await disabled(),true);
+        await toggle('#retain-paymentCard');
+        if(split){
+            assert.equal(await disabled(),true);
+            await toggle('#retain-paymentCash');
+            assert.equal(await disabled(),true);
+            await toggle('#retain-refundCash');
+        }
+        assert.equal(await disabled(),false);
+        await capture('verified');
+        await press(next);
+        const pin='#refund-approval input';
+        await page.waitForSelector(pin,{visible:true,timeout:6000});
+        const summary=await page.$eval('#refund-approval p',p=>p.innerText);
+        for(const amount of (split?[15.25,64.75,40,30]:[credit,price]))assert.ok(summary.includes(amount.toFixed(2)),summary);
+        await capture('manager-review');
+        await key('Escape');
+        assert.deepEqual(await snapshot(),frozen);
+        await press(next);
+        await page.waitForSelector(pin,{visible:true,timeout:6000});
+        if(touch)await page.select('#refund-approval select','card');
+        await page.type(pin,touch?fixture.managerCard:fixture.managerPin);
+        await key('Enter');
+        if(process.env.POSNIC_TEST_KEEP_LOST){
+            await page.waitForFunction(()=>document.querySelector('#exchange .primary').innerText==='Check exchange',{timeout:9000});
+            await capture('lost');
+            const approved=await snapshot();
+            await page.reload();
+            await page.waitForSelector('#exchange[open] .primary',{visible:true,timeout:10000});
+            await press(next);
+            await page.waitForSelector('#exchange .primary[hidden]',{timeout:7000});
+            assert.deepEqual(await snapshot(),approved);
+            assert.deepEqual(calls[3],['/sales/modern/exchange-status',calls[0][1]]);
+        }
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Return kept. No replacement sale.',{timeout:9000});
+        await capture('kept');
+        const kept=await snapshot();
+        assert.deepEqual(kept.slice(1),frozen.slice(1));
+        assert.equal(kept[0].length,1);
+        const returned=kept[0][0].items_return[0].returnArray;
+        assert.equal(returned.exchange,undefined);
+        assert.equal(returned.manual_refund_method,'Card');
+        assert.deepEqual(returned.exchange_resolution.terminal_review,{refundCard:split?64.75:credit,
+            refundCash:split?15.25:0,paymentCard:split?30:price,paymentCash:split?40:0});
+        assert.ok(returned.exchange_resolution.approved_by);
+        assert.equal((await verifyFloat(db,kept[3][0],split?59.75:25)).Card,split?5.25:120-credit);
+        assert.deepEqual(external,[]);
+        assert.deepEqual(calls[2],['/sales/modern/exchange-return-only',calls[0][1]]);
+        assert.equal(calls.length,process.env.POSNIC_TEST_KEEP_LOST?4:3);
+        console.log('PASS verified manual refund, abandoned replacement, no provider calls, drawer and stock unchanged',split);
+        return;
     }
     if(lost){
         await page.waitForFunction(()=>document.querySelector('#exchange .primary').innerText==='Check exchange',{timeout:8000});

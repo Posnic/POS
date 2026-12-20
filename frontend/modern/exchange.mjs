@@ -82,9 +82,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     }
     function retained(detail){
         summary.replaceChildren();
-        const cash=detail.allocation?.Cash??detail.credit;
+        const cash=detail.terminal?.refundCash??detail.allocation?.Cash??detail.credit;
         if(cash)row(summary,t('lang_exchange_recorded_cash','Cash refund recorded'),money(cash)).className='difference recorded-refund';
         if(detail.allocation?.Wallet)row(summary,t('lang_exchange_wallet_credit','Wallet credit recorded'),money(detail.allocation.Wallet)).className='difference recorded-refund';
+        if(detail.terminal?.refundCard)row(summary,t('lang_exchange_recorded_card','Card refund recorded'),money(detail.terminal.refundCard)).className='difference recorded-refund';
         rewards(detail);
     }
     function rewards(info){
@@ -100,6 +101,24 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     function verified(){
         return (!split()||split().refund.Card>0?get('#exchange-card-refund')?.checked:true) &&
             (!split()||split().payment.Card>0?get('#exchange-card-payment')?.checked:true);
+    }
+    function terminalReview(verifiedAmounts){
+        const group=add(summary,'fieldset','');
+        group.className='exchange-terminal return-checks';
+        add(group,'legend',t('lang_exchange_reconcile','Check the failed replacement'));
+        for(const [id,text] of [['refundCash',t('lang_exchange_check_refunded_cash','I verified the customer received {amount} in cash.')],
+            ['refundCard',t('lang_exchange_check_refund','I verified the original {amount} refund on the terminal.')],
+            ['paymentCard',t('lang_exchange_check_void','I verified the {amount} replacement payment was voided or reversed.')],
+            ['paymentCash',t('lang_exchange_check_cash','I verified no cash was kept from the {amount} replacement payment.')]]){
+            if(!verifiedAmounts[id])continue;
+            const label=add(group,'label','');
+            const check=add(label,'input','');
+            check.type='checkbox';
+            check.required=true;
+            check.id='retain-'+id;
+            check.onchange=()=>lock(busy);
+            add(label,'span',text.replace('{amount}',money(verifiedAmounts[id]))).dir='auto';
+        }
     }
     function terminalChecks(info){
         const group=add(summary,'fieldset','');
@@ -125,8 +144,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(get('#exchange-cash'))get('#exchange-cash').disabled=value;
         back.disabled=value || state==='unknown';
         const checks=get('.exchange-terminal');
-        if(checks)checks.disabled=value||state!=='review';
-        next.disabled=value || (state==='edit'&&!lines.size) || (state==='review'&&card()&&!verified());
+        if(checks)checks.disabled=value||(state!=='review'&&!checks.classList.contains('return-checks'));
+        next.disabled=value || !!get('.return-checks input:not(:checked)') || (state==='edit'&&!lines.size) || (state==='review'&&card()&&!verified());
     }
     const stock=item=>remainingBase(item,lines);
     const label=item=>item.name+(item.selectedUnit?' · '+item.selectedUnit:'');
@@ -414,7 +433,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 heading.textContent=t('lang_exchange_kept','Return kept. No replacement sale.');
                 retained(result);
                 get('.origin').textContent=reference(result.sale_number)+' · '+result.return_id;
-                alert.textContent=result.allocation||result.points?t('lang_exchange_account_done','Refund and account updated. Do not pay again.'):t('lang_exchange_cash_done','Cash refund recorded. Do not pay again.');
+                alert.textContent=result.terminal?t('lang_exchange_manual_done','Return kept. Do not repeat the refund or payment.'):result.allocation||result.points?t('lang_exchange_account_done','Refund and account updated. Do not pay again.'):t('lang_exchange_cash_done','Cash refund recorded. Do not pay again.');
                 next.hidden=true;
                 back.textContent=close;
                 lock(false);
@@ -462,7 +481,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                     if(links)next.textContent=t('lang_exchange_finish_links','Finish linking receipts');
                 }
                 const finishing=detail?.submission_outcome==='return_pending';
-                returnReview=(finishing||['cash_review','account_review'].includes(detail?.submission_outcome))&&
+                returnReview=(finishing||['cash_review','account_review','terminal_review'].includes(detail?.submission_outcome))&&
                     detail.credit===command.exchangeCredit&&
                     detail.return_object_id&&detail.return_id?detail:null;
                 if(returnReview){
@@ -471,6 +490,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                         t('lang_exchange_account_check','Return {number} is recorded. Check the refund and stock with a manager. No replacement was sold.'):
                         t('lang_exchange_cash_check','Return {number} is recorded for {amount}. No replacement was sold. Check the cash handed over and the returned stock with a manager.'))
                         .replace('{number}',()=>detail.return_id).replace('{amount}',money(detail.credit));
+                    if(detail.terminal&&!finishing){
+                        terminalReview(detail.terminal);
+                        alert.textContent=t('lang_exchange_manual_review','Return {number} is recorded. Posnic cannot reverse a terminal payment. Stop if any amount is uncertain.').replace('{number}',()=>detail.return_id);
+                    }
                     if(check==='return-only'&&!finishing)alert.textContent=t('lang_modern_approval_declined','Approval declined. Check the manager and try again.')+' '+alert.textContent;
                     next.textContent=finishing?t('lang_exchange_account_finish','Finish account update'):t('lang_exchange_keep','Keep return only');
                 }
@@ -488,8 +511,15 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 alert.textContent=(card()?caution()+' ':'')+t('lang_exchange_recheck','Check stock, discount and the original receipt before continuing.');
             }
             lock(false);
-            alert.scrollIntoView({block:'nearest'});
-            (next.hidden?back:next).focus();
+            const first=get('.return-checks input');
+            if(first){
+                reveal();
+                first.focus({preventScroll:true});
+                first.scrollIntoView({block:'nearest'});
+            }else{
+                alert.scrollIntoView({block:'nearest'});
+                (next.hidden?back:next).focus();
+            }
         }
     }
     on(next,'click',()=>{
@@ -509,11 +539,13 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(state==='unknown'&&returnReview){
             const detail=returnReview;
             if(detail.submission_outcome==='return_pending')return settle({},'return-only');
-            const amounts=[...summary.children].map(line=>[...line.children].map(cell=>'\u2068'+cell.textContent+'\u2069').join('  '));
+            if(detail.terminal&&(!get('.return-checks input')||get('.return-checks input:not(:checked)')))return;
+            const amounts=[...summary.querySelectorAll(':scope > div')].map(line=>[...line.children].map(cell=>'\u2068'+cell.textContent+'\u2069').join('  '));
             const label=reference(command.originalNumber)+' · '+detail.return_id+'\n'+
-                (detail.allocation||detail.points?amounts.join('\n')+'\n'+t('lang_exchange_account_approve','Verify the recorded refund and that no replacement was supplied. Finish the account update without paying again.'):
+                (detail.terminal?[...Array.from(summary.querySelectorAll('.return-checks span'),el=>el.textContent),
+                    t('lang_exchange_manual_approve','Verify the refund, stock and cancelled replacement. No new payment or refund will be sent.')].join('\n'):detail.allocation||detail.points?amounts.join('\n')+'\n'+t('lang_exchange_account_approve','Verify the recorded refund and that no replacement was supplied. Finish the account update without paying again.'):
                 t('lang_exchange_cash_approve','Confirm the customer received {amount} in cash and no replacement. Keep this return and close the exchange. This does not pay cash again.').replace('{amount}',money(detail.credit)));
-            return approve(label,refundApproval=>settle({refundApproval},'return-only'),detail.return_object_id,t('lang_exchange_keep','Keep return only'));
+            return approve(label,refundApproval=>settle({refundApproval,...(detail.terminal?{terminalReview:detail.terminal}:{})},'return-only'),detail.return_object_id,t('lang_exchange_keep','Keep return only'));
         }
         if(state==='unknown')return settle({},next.dataset.recovery||true);
         if(state!=='review')return;

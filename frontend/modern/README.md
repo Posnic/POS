@@ -3064,8 +3064,18 @@ before acting. Proposed amounts are not evidence that cash changed hands.
   and tier snapshot survive retries. Only the original claims are released.
   Existing customers and sales lanes carry the corrected account and
   receipt. No execution journal or account reservation travels to a peer.
-* Card transactions and unverified writes still need reconciliation.
-  Never delete their claims to release a blocked exchange.
+* For a stamped manual card or cash and card sale, compare the original
+  refund and the failed replacement separately. Check the actual cash paid
+  back, the original terminal refund, evidence that the replacement card
+  payment was voided or reversed, and that no replacement cash was kept.
+  Only amounts present on this exchange require a check. Posnic cannot
+  verify terminal records or send a reversal here. Stop on any discrepancy.
+  A manager verifies the amounts and the returned stock before approving.
+  The receipt stores the attested amounts in exchange_resolution.terminal_review.
+  The sales lane carries that record. No terminal credentials or approval
+  tokens travel with it. A reload requires fresh checks until approved.
+* Provider-controlled transactions and unverified writes still need
+  reconciliation. Never delete claims to release a blocked exchange.
 * Finish linking receipts is available only after the issuing API has
   checkpointed both writers and the register and verified the pair. The
   action updates receipt links and the local journal only. Check exchange
@@ -3090,3 +3100,10 @@ Use --electron --wallet-touch to interrupt the original points reversal
 after account approval. For wallet without points set POSNIC_REJECT_WALLET=1
 and omit POSNIC_WALLET_POINTS. For redeemed points, use the redeem fixture
 above with POSNIC_TEST_EXCHANGE_STOP=insert.
+
+For isolated manual card tests set POSNIC_TEST_EXCHANGE_STOP=insert and
+POSNIC_TEST_RETURN=modern. Use POSNIC_TEST_CARD_EXCHANGE=refund with
+--hold-shift-split-card or POSNIC_TEST_SPLIT_EXCHANGE=1 with
+--hold-shift-split. Run the latter with --electron --hold-shift-split-touch
+and POSNIC_TEST_KEEP_LOST=1 to exercise status after a lost response.
+All terminal checks use synthetic amounts and operator confirmations.

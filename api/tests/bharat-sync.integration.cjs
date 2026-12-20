@@ -861,6 +861,64 @@ test(
       }
       assert.equal(await foreign.collection('sales').countDocuments({ _id: mixedKey }), 0);
       console.log('PASS split refund in later shift, net cash 19.75 after replay, old drawer unchanged');
+      // Reconcile a failed replacement against this earlier-shift refund.
+      // No terminal operation or till command is transported with the audit.
+      {
+        const original = String(mixedDoc._id), actor = String(shift.userId), register = String(activeId);
+        const replacement = new ApiId(), returnId = resultMixed.data.sale_id;
+        const terminal = { refundCash: 5.25, refundCard: 14.75, paymentCash: 10, paymentCard: 20 };
+        const requestId = 'manual-exchange-review';
+        const fingerprint = require('../src/utils/order-request-fingerprint');
+        const request = { originalNumber: mixedDoc.sales_id, exchangeReturn: { id: original, method: 'Cash, Card' },
+          exchangeCredit: 20, exchangeRevision: 'review', sales_total: 30,
+          cardRefundConfirmed: true, cardPaymentConfirmed: true,
+          exchangeSplit: require('../src/services/exchange-split').breakdown({ currencyDigits: 2 }, 20, 30, allocation, 10) };
+        const command = { ...scopeFields, actor, register, terminal, allocation,
+          _id: fingerprint({ shop: String(license), branch: String(branch), actor, requestId }),
+          state: 'terminal_review', replacement, returnId, original, originalNumber: mixedDoc.sales_id,
+          returnNumber: resultMixed.data.return_id, credit: 20,
+          hash: fingerprint({ request, device: shift.deviceId, shift: register }) };
+        await source.collection('sale_exchange_commands').insertOne(command);
+        await source.collection('sales').updateOne({ _id: mixedDoc._id }, { $set: {
+          'items_return.0.returnArray.exchange': { replacement_id: String(replacement), currencyDigits: 2,
+            price: 30, difference: 10, direction: 'collect' }, updated_date: new Date() } });
+        const approval = require('../src/utils/approval-token.util').signApproval({
+          action: 'refund', cashier_user_id: actor, entity_id: returnId, approved_by_user_id: String(new ApiId()) });
+        const finish = terminalReview => require('../src/services/exchange-settlement').open(source,
+          { ...shift, register: { id: register }, manualMethods: ['Card'] },
+          { ...request, idempotencyKey: requestId, refundApproval: approval, terminalReview }, 'return-only');
+        const pull = async () => {
+          await pushCollection(a, sa, cfg('a'), 'sales');
+          await pullCollection(b, sb, cfg('b'), 'sales');
+          await pullCollection(foreign, sf, cfg('foreign'), 'sales');
+        };
+        await pull();
+        assert.ok((await b.collection('sales').findOne({ _id: mixedKey })).items_return[0].returnArray.exchange);
+        const active = await sessions.findOne({ _id: activeId });
+        assert.equal((await finish({ ...terminal, paymentCash: 0 })).response.status, 409);
+        assert.equal((await finish(terminal)).response.body.data.return_only, true);
+        assert.equal((await finish(terminal)).response.body.data.return_only, true);
+        assert.deepEqual(await sessions.findOne({ _id: activeId }), active);
+        assert.deepEqual(await sessions.findOne({ _id: previousSession._id }), previousSession);
+        await pull();
+        await sb.setPullSince('sales', null);
+        await pull();
+        for (const database of [a, cloud, b]) {
+          const bill = await database.collection('sales').findOne({ _id: mixedKey });
+          const row = bill.items_return[0].returnArray;
+          assert.equal(row.exchange, undefined);
+          assert.deepEqual(row.exchange_resolution.terminal_review, terminal);
+          assert.deepEqual(row.refund_allocation, allocation);
+          assert.equal(bill.return_refund_transactions.length, 1);
+          assert.equal(await database.collection('sales').countDocuments({ _id: new ObjectId(String(replacement)) }), 0);
+          assert.equal(repository._expectedCashAtClose(await database.collection('cashregister').findOne({ _id: activeKey })), 19.75);
+          assert.equal(await database.collection('stocklogs').countDocuments({ view_item_id: itemKey }), 5);
+          if (database !== a) assert.equal(await database.collection('sale_exchange_commands').countDocuments(), 0);
+        }
+        assert.equal(await foreign.collection('sales').countDocuments({ _id: mixedKey }), 0);
+        console.log('PASS manual terminal reconciliation replicated, cash 19.75 unchanged, mismatched review refused');
+      }
+
       // Only the issuer can credit an original wallet debit. The receipt and
       // current balance travel normally, without replicating the local journal.
       const walletId = new ApiId(), walletBuyer = new ApiId();
