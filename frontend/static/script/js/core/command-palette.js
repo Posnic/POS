@@ -450,6 +450,7 @@
         if (aclCan('sales','delete') && PosnicPro.userACL.sale?.delete !== false)
           quotes.phrases.push('delete quote','delete quotation','remove quote',PosnicPro.i18n.t('lang_quote_delete','Delete quote'));
         quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
+          'check quote sale', 'quote sale status', 'convert quote to sale', 'sell quotation',
           'accept quote', 'decline quote', 'cancel quotation', 'cancel quote', 'record quote decision',
           PosnicPro.i18n.t('lang_quote_accept','Mark accepted'), PosnicPro.i18n.t('lang_quote_decline','Mark declined'),
           PosnicPro.i18n.t('lang_quote_cancel','Cancel quote'),

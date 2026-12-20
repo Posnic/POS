@@ -113,7 +113,7 @@ class QuoteRepository extends BaseModel {
   }
 
   static editable(doc) {
-    return EDITABLE.includes(doc.status) && !doc.invoice_id && !doc.converted_sale_id;
+    return EDITABLE.includes(doc.status) && !doc.sale_pending && !doc.invoice_id && !doc.converted_sale_id;
   }
 
   // A document date is a calendar day. JS rolls impossible days into the
@@ -133,7 +133,7 @@ class QuoteRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
     const key = { _id: new ObjectId(String(id)), ...wall, ...(await demoData.filterFor('quotes', context)) };
     const result = await collection.updateOne({
-      ...key, status: { $in: EDITABLE }, invoice_id: null, converted_sale_id: null, updated_date: reviewed,
+      ...key, status: { $in: EDITABLE }, sale_pending: null, invoice_id: null, converted_sale_id: null, updated_date: reviewed,
     }, { $set: {
       ...fields, updated_date: new Date(Math.max(Date.now(), (reviewed?.getTime() || 0) + 1)),
       updated_by: String(context.userName || ''),
@@ -553,7 +553,7 @@ class QuoteRepository extends BaseModel {
       const sort = Object.hasOwn(QUOTE_SORTS, params.sort)
         ? QUOTE_SORTS[params.sort] : QUOTE_SORTS.recent;
       const options = context.quoteSummary ? {
-        projection: { quote_id: 1, status: 1, created_date: 1, valid_until: 1, total: 1,
+        projection: { quote_id: 1, status: 1, sale_pending: 1, created_date: 1, valid_until: 1, total: 1,
           ...(context.includeBuyer ? { customer_name: 1 } : {}) },
       } : {};
 
@@ -633,6 +633,17 @@ class QuoteRepository extends BaseModel {
       const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
       if (!doc) return { status: false, data: null, message: 'Quote not found' };
 
+      if (action === 'check-sale') {
+        const record = await this.getQuote(id, context);
+        const pending = record.data?.sale_pending;
+        if (!record.status || !pending || !wall.license ||
+            !await require('../services/quote-booking').recover(await BaseModel.getDb(),
+              { _id: doc._id, ...wall }, pending))
+          return { status: false, message: 'Review the updated quotation.' };
+        return { status: true, data: { id: String(doc._id) }, message: 'Quote converted' };
+      }
+      if (doc.sale_pending) return { status: false, conflict: true, message: 'Review the updated quotation.' };
+
       // Classic supplies the status and date it displayed. Modern supplies a
       // server-verified snapshot. Neither may close a quote changed meanwhile.
       const decision = ['accept', 'decline', 'cancel'].includes(action) &&
@@ -652,7 +663,7 @@ class QuoteRepository extends BaseModel {
         const original = sourceQuote || doc;
         const key = { _id: doc._id, ...wall };
         const result = await collection.updateOne(
-          { ...key, status: original.status, updated_date: original.updated_date ?? null,
+          { ...key, sale_pending: null, status: original.status, updated_date: original.updated_date ?? null,
             ...(decision ? { invoice_id: null, converted_sale_id: null } : {}) },
           update
         );
@@ -826,7 +837,7 @@ class QuoteRepository extends BaseModel {
       }
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall },
+        { _id: new ObjectId(String(id)), ...wall, sale_pending: null },
         {
           $set: {
             share: {
@@ -843,7 +854,7 @@ class QuoteRepository extends BaseModel {
       /* A shared quote has been SENT - open/draft move on; anything else
          (sent already, accepted, history) is left exactly as it is. */
       await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall, status: { $in: ['open', 'draft'] } },
+        { _id: new ObjectId(String(id)), ...wall, sale_pending: null, status: { $in: ['open', 'draft'] } },
         { $set: { status: 'sent', sent_date: new Date() } }
       );
       return { status: true, data: { rev: Number(share.rev) || 1 }, message: 'Share recorded' };
@@ -856,16 +867,20 @@ class QuoteRepository extends BaseModel {
   // An interrupted conversion may have created a sale or invoice before
   // its forward link was recorded. Never remove the source in that case.
   async removable(doc, context) {
+    return QuoteRepository.editable(doc) && !await this.hasConversion(doc, context);
+  }
+
+  async hasConversion(doc, context) {
     const wall = this._wall(context);
-    if (!wall || !QuoteRepository.editable(doc)) return false;
+    if (!wall) return true;
     const query = { ...wall, source_quote_id: { $in: [doc._id, String(doc._id)] } };
     for (const name of ['invoices', 'sales']) {
       const collection = await this.getCollection(name);
       // Most sales have no source quote. A miss should not scan the shop's history.
       await ensureIndexOnce(collection, { source_quote_id: 1 }, { sparse: true, name: name + '_source_quote' });
-      if (await collection.findOne(query, { projection: { _id: 1 } })) return false;
+      if (await collection.findOne(query, { projection: { _id: 1 } })) return true;
     }
-    return true;
+    return false;
   }
 
   async deleteQuote(id, context = {}, revision) {
@@ -879,7 +894,7 @@ class QuoteRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.deleteOne({
         _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null,
-        converted_sale_id: null, invoice_id: null,
+        converted_sale_id: null, invoice_id: null, sale_pending: null,
       });
       if (!result.deletedCount) {
         return { status: false, data: null, message: 'Only an open quote can be deleted' };

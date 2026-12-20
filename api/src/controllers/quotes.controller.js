@@ -112,6 +112,7 @@ module.exports = {
       const found = await repository.getQuote(req.params.id, ctx);
       if (!found.status) return fail(res, found.message, 404);
       const doc = found.data;
+      if (doc.sale_pending) return fail(res, 'Review the updated quotation.', 409);
       const rev = ((doc.share && doc.share.rev) || 0) + 1;
       const crypto = require('crypto');
       /*
@@ -169,7 +170,9 @@ module.exports = {
       const r = await repository.getQuote(req.params.id, ctx);
       if (!r.status) return fail(res, r.message, 404);
       const mayDelete = canDeleteSalesDocument(req.user) && await repository.removable(r.data, ctx);
-      return ok(res, { ...r.data, deleteRevision: mayDelete ? quoteRevision(r.data) : null }, r.message);
+      const saleRevision = !r.data.sale_pending && !r.data.invoice_id && !r.data.converted_sale_id &&
+        ['open', 'draft', 'sent', 'accepted'].includes(r.data.status) && can(req, 'write') ? quoteRevision(r.data) : null;
+      return ok(res, { ...r.data, saleRevision, deleteRevision: mayDelete ? saleRevision : null }, r.message);
     } catch (error) {
       console.error('Error in quotes getById:', error);
       return fail(res, error.message, 500);

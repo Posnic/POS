@@ -737,6 +737,11 @@ async function savedDocuments(req, res, next, invoices, action) {
         return res.status(422).json(unavailable());
       const Quote = require('../repositories/quote.repository');
       if (action === 'decideQuote') {
+        if (body.decision === 'check-sale') {
+          const result = await new Quote().transition(body.id, 'check-sale', {}, ctx);
+          if (!result.status) return res.status(result.uncertain ? 503 : 409).json(unavailable());
+          return res.json({ saved: true });
+        }
         if (!['accept', 'decline', 'cancel'].includes(body.decision) || typeof body.revision !== 'string')
           return res.status(422).json(unavailable());
         const repo = new Quote();
@@ -784,7 +789,7 @@ async function savedDocuments(req, res, next, invoices, action) {
     });
     const quoteDay = invoices ? null : InvoiceRepository.calendarDay(scope.branchSettings);
     const summary = invoices ? invoiceSummary : (q) => ({
-      id: String(q._id), number: q.quote_id, status: q.status, created: q.created_date,
+      id: String(q._id), number: q.quote_id, status: q.sale_pending ? 'pending' : q.status, created: q.created_date,
       valid: q.valid_until, elapsed: !!q.valid_until && new Date(q.valid_until) < quoteDay, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
     });
     async function lineOptions(doc, rights) {
@@ -971,8 +976,9 @@ async function savedDocuments(req, res, next, invoices, action) {
       }
       return res.json({
         ...(paperRevision ? { paperRevision } : {}),
+        ...(q.sale_pending && canEditQuote ? { checkSale: true } : {}),
         ...(scope.branchSettings.invoices_enable === true ? {
-          ...(['open', 'draft', 'sent', 'accepted'].includes(q.status)
+          ...(!q.sale_pending && ['open', 'draft', 'sent', 'accepted'].includes(q.status)
             ? { revision: InvoiceRepository.quoteRevision(q) } : {}),
           ...(q.invoice_id && ['invoiced', 'converted'].includes(q.status) ? { invoice: q.invoice_number } : {}),
         } : {}),

@@ -2345,3 +2345,31 @@ No deletion is queued offline or automatically retried. Other clients
 on the same branch database see the removal on reload. Independent
 installations still lack quote replication and deletion tombstones.
 No new agent, Gateway or shared-data lane is included.
+
+### Quotation sale recovery
+
+Classic Quotes → Convert to sale uses the standard New Sale checkout for
+catalogue lines. A partial load with custom rows carries no quotation link.
+A full load submits the reviewed revision with the existing submission key.
+The server checks branch, availability, validity day and priced lines. A
+current quote also requires matching unit prices and total. Ordinary sale
+approval and price permissions still apply. A lapsed quote uses current
+pricing. Editing an existing sale cannot replace its source this way.
+
+Before stock or wallet reservation the API claims the quote with the future
+sale ID. A known refusal can release the claim. If the insert outcome is
+uncertain, do not charge again or expire the claim on a timer. In Classic
+Quotes or Modern Cart → Quotes, open the document and choose Check sale
+status. This can finish a link only for the exact saved sale in the same
+shop and branch. It never resubmits payment or adjusts stock. If the match
+is absent, reconcile the sale, payment and stock before manual intervention.
+Modern currently supports recovery here. Starting the cart from the quote
+in Modern is separate work.
+
+Use matching API and assets together. Clients without a revision cannot
+submit a linked sale. Retain the API guard when switching layouts and
+resolve pending quotes before reverting to older server code. Both clients
+must use the authoritative branch database for coordination. The existing
+sales lane carries the sale document with source_quote_id and
+quote_price_honoured. Do not propagate sale_pending as a command or assume
+that a second independent database sees the reservation. No new sync lane.

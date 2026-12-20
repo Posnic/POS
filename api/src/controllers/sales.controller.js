@@ -761,6 +761,11 @@ class SalesController extends BaseController {
       // Build Context for Service
       const context = await this.buildSaleContext(req);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
+      if (payload.source_quote_id && (context.branchSettings.quotes_enable === false ||
+          req.user.access?.sale?.read === false || req.user.access?.sale?.write === false ||
+          !this.checkPermission('sales', 'read', req.user))) {
+        return this.error(res, 'Quotations unavailable.', 403);
+      }
 
       // Delegate core Add / Hold business logic to salesService.processSale,
       // which is a line-by-line port of PHP sales_model::salesInsertUpdate.

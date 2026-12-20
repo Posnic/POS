@@ -102,6 +102,7 @@ module.exports = {
           'This quote already has an invoice'
         );
       }
+      if (quote.sale_pending) return fail(res, 'Review the updated quotation.', 409);
       if (!['open', 'draft', 'sent', 'accepted'].includes(quote.status)) {
         return fail(res, 'Only an open or accepted quote can become an invoice');
       }

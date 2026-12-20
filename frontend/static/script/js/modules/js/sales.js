@@ -4655,6 +4655,7 @@ PosnicPro.sales.addSale = {
                     charges: PosnicPro.sales.charges || [],
                     // quote lineage rides only on a conversion (both cleared after save)
                     source_quote_id: PosnicPro.sales._sourceQuoteId || '',
+                    source_quote_revision: PosnicPro.sales._sourceQuoteRevision || undefined,
                     quote_price_honoured: PosnicPro.sales._sourceQuoteId
                         ? (PosnicPro.sales._quoteHonoured ? 'true' : 'false') : undefined,
                     multi_payment: payments,
@@ -4702,15 +4703,10 @@ PosnicPro.sales.addSale = {
                     (sendSms.cust_phone || { setCountry: function () {} }).setCountry(response.data.country_sort);
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
-                    // A sale born from a quote stamps it converted (fire-safe).
-                    if (PosnicPro.sales._sourceQuoteId) {
-                        var qid = PosnicPro.sales._sourceQuoteId;
-                        PosnicPro.sales._sourceQuoteId = null;
-                        PosnicPro.sales._quoteHonoured = null;
-                        var sid = (response && response.data && (response.data.id || response.data._id)) || null;
-                        PosnicPro.post({ url: 'quotes/' + qid + '/transition', data: JSON.stringify({ action: 'convert', sale_id: sid }) },
-                            function () { /* stamped */ }, function () { /* quote stays open - visible on the Quotes page */ });
-                    }
+                    // Conversion is part of the server sale operation.
+                    PosnicPro.sales._sourceQuoteId = null;
+                    PosnicPro.sales._sourceQuoteRevision = null;
+                    PosnicPro.sales._quoteHonoured = null;
                     $('#sale_tip_input').val('');
                     $('#sale_tip_in_total').prop('checked', false);
                     $("#save_submit").addClass("disabled");
@@ -7905,6 +7901,9 @@ PosnicPro.sales.setDefaults = function () {
 // "Sales cancelled" notification when isFalse is not explicitly false.
 PosnicPro.sales.clear = PosnicPro.sales.clear || {};
 PosnicPro.sales.clear.cartItems = function (isFalse) {
+    PosnicPro.sales._sourceQuoteId = null;
+    PosnicPro.sales._sourceQuoteRevision = null;
+    PosnicPro.sales._quoteHonoured = null;
     PosnicPro.sales.resetOrderRequest();
     /*
      * setDefaults fills the walk-in customer, so NOTHING before it may
@@ -10164,6 +10163,10 @@ PosnicPro.quotes = {
         PosnicPro.post({ url: 'quotes/' + q._id + '/transition', data: JSON.stringify({ action: action, reviewedStatus: q.status, reviewedAt: q.updated_date || null }) }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { PosnicPro.quotes.showDetails(String(q._id)); }
+        }, function () {
+            PosnicPro.alert('warning', action === 'check-sale'
+                ? PosnicPro.i18n.t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.')
+                : PosnicPro.i18n.t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.'));
         });
     },
     _page: 1,
@@ -10347,7 +10350,7 @@ PosnicPro.quotes = {
                 .filter('[data-id="' + String(q._id) + '"]').addClass('is-active');
             var esc = PosnicPro.quotes._esc;
             var money = PosnicPro.quotes._money;
-            var open = ['open', 'draft', 'sent'].indexOf(q.status) !== -1;
+            var open = !q.sale_pending && ['open', 'draft', 'sent'].indexOf(q.status) !== -1;
             var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
             var d = function (v) { return v ? new Date(v).toLocaleDateString('en-IN') : ''; };
             /* Inline-editable field: contenteditable on an open quote,
@@ -10515,7 +10518,7 @@ PosnicPro.quotes = {
             /* Quote -> invoice (INVOICING_MODULE_DESIGN): while the quote is
                open or accepted and the Invoices feature is on, the numbers
                can become a bill. Once it has one, the quote points at it. */
-            var canInvoice = (open || q.status === 'accepted')
+            var canInvoice = !q.sale_pending && (open || q.status === 'accepted')
                 && PosnicPro.invoices && PosnicPro.invoices._on();
             if (canInvoice) {
                 moreItems += mi('PosnicPro.invoices.fromQuote(\'' + String(q._id) + '\');', 'Create invoice', '', 'write')
@@ -10545,7 +10548,11 @@ PosnicPro.quotes = {
             }
             visible += share;
             if (moreItems) { visible += menu('More', moreItems, 'write||delete'); }
-            if (open || q.status === 'accepted') {
+            if (q.sale_pending) {
+                visible += '<span role="status">' + esc(PosnicPro.i18n.t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.')) + '</span>'
+                    + '<button type="button" id="quote-check-sale" class="btn btn-sm btn-light border" data-module="sales" data-access="write" onclick="PosnicPro.quotes.setStatus(\'check-sale\');">'
+                    + esc(PosnicPro.i18n.t('lang_invoice_check_sale','Check sale status')) + '</button>';
+            } else if (open || q.status === 'accepted') {
                 /* The accent, not green: green now means "succeeded", and
                    converting a quote is an action, not an outcome. */
                 visible += '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.quotes.convert();"><lang class="lang_convert_to_sale">Convert to sale</lang></button>';
@@ -10766,8 +10773,9 @@ PosnicPro.quotes = {
         var q = PosnicPro.quotes._current;
         if (!q) { return; }
         var lapsed = PosnicPro.quotes._elapsed(q.valid_until);
-        PosnicPro.sales._sourceQuoteId = String(q._id);
-        PosnicPro.sales._quoteHonoured = !lapsed;
+        PosnicPro.sales._sourceQuoteId = null;
+        PosnicPro.sales._sourceQuoteRevision = null;
+        PosnicPro.sales._quoteHonoured = null;
         var customCount = 0;
         var lines = [];
         (q.items || []).forEach(function (l) {
@@ -10801,6 +10809,13 @@ PosnicPro.quotes = {
                     + (q.quote_id || '') + ' stays open.');
             },
             onLoaded: function (info) {
+                // A partially loaded cart is an independent sale. Never mark
+                // a document converted if a custom line stayed behind.
+                if (!customCount) {
+                    PosnicPro.sales._sourceQuoteId = String(q._id);
+                    PosnicPro.sales._sourceQuoteRevision = q.saleRevision;
+                    PosnicPro.sales._quoteHonoured = !lapsed;
+                }
                 var extras = [];
                 if (info.chargeCount) { extras.push(info.chargeCount + ' charge(s) on the bill'); }
                 if (info.extra > 0) { extras.push('quote discount applied'); }

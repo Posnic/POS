@@ -221,6 +221,7 @@ const processSale = async (
   // The decision gate closes over the caller's trusted context. Pricing adds
   // a local copy below; retain the gate's later verified device identity.
   const decisionContext = context;
+  let quoteBooking;
   let finishCaptainEdit;
   let finishCapacityEdit;
   let wallet;
@@ -230,6 +231,12 @@ const processSale = async (
     if (data.source_invoice_id && (!id || process === 'Add') && typeof invoiceInsert !== 'function')
       return { status: false, message: 'Issue this invoice from Invoices.' };
     if (id && data.source_invoice_id) data = { ...data, source_invoice_id: undefined };
+    if (id && (data.source_quote_id || data.quote_price_honoured !== undefined)) {
+      data = { ...data, source_quote_id: undefined, quote_price_honoured: undefined };
+    }
+    if (data.source_quote_id && (process !== 'Add' || invoiceInsert || stockGrant !== undefined ||
+        !ObjectId.isValid(String(data.source_quote_id)) || !data.source_quote_revision))
+      return { status: false, message: 'Review the updated quotation.' };
     let extensionStock = null;
     let extensionSubmission = null;
     if (
@@ -298,6 +305,11 @@ const processSale = async (
     }
 
     const savedAnswer = async (saleId, saleNumber, duplicate = false) => {
+      if (duplicate && data.source_quote_id) {
+        await require('./quote-booking').recover(await BaseModel.getDb(), {
+          _id: new ObjectId(data.source_quote_id), branch_id: branchId, license: licenseId,
+        }, saleId);
+      }
       // A lost response may follow a sale insert but precede its ledger
       // write. Never acknowledge missing credit or recreate a settled debt.
       if (duplicate && data.credit_due !== undefined && ![true, 'true'].includes(data.wallet_check)) {
@@ -1965,6 +1977,12 @@ const processSale = async (
       finalSaleData.sales_id = prefixId;
       finalSaleData.receipt_quote = receiptQuote();
     }
+    if (data.source_quote_id) {
+      if (saleProcess !== 'Add' || useSeating || !data.idempotencyKey)
+        return { status: false, message: 'Review the updated quotation.' };
+      quoteBooking = await require('./quote-booking').reserve(await BaseModel.getDb(), context, data, finalSaleData);
+      if (!quoteBooking) return { status: false, message: 'Review the updated quotation.' };
+    }
     // Lock the reviewed customer funds before acquiring stock.
     if (id === '' && [true, 'true'].includes(data.wallet_check)) {
       if (extensionStock || process !== 'Add')
@@ -2093,37 +2111,44 @@ const processSale = async (
           );
         }
         if (invoiceInsert) finalSaleData._id = invoiceInsert();
+        quoteBooking?.inserting(finalSaleData);
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
         });
       } catch (error) {
-        for (const reservation of stockReservations.values()) {
-          await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+        // A committed quote sale may have lost only the acknowledgement.
+        // Prove absence before compensating stock or opening another attempt.
+        result = await quoteBooking?.checkInsert(error);
+        if (!result) {
+          for (const reservation of stockReservations.values()) {
+            await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+          }
+          await wallet?.insertFailed(error, finalSaleData._id);
+          await redemption?.insertFailed(error);
+          await couponReservation?.insertFailed(error);
+          if (submissionDb && error.code === 11000) {
+            const existing = await require('./desktop-submission').lookup(
+              submissionDb,
+              { branchId, license: licenseId },
+              String(userId || ''),
+              extensionSubmission || submittedPayload
+            );
+            if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+          }
+          if (seatingAttempt && error.code === 11000) {
+            const existing = await seatingDb.collection('sales').findOne({
+              _id: finalSaleData._id,
+              branch_id: branchId,
+              license: licenseId,
+              seating_request_id: seatingAttempt.claim.id,
+            });
+            if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+          }
+          throw error;
         }
-        await wallet?.insertFailed(error, finalSaleData._id);
-        await redemption?.insertFailed(error);
-        await couponReservation?.insertFailed(error);
-        if (submissionDb && error.code === 11000) {
-          const existing = await require('./desktop-submission').lookup(
-            submissionDb,
-            { branchId, license: licenseId },
-            String(userId || ''),
-            extensionSubmission || submittedPayload
-          );
-          if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
-        }
-        if (seatingAttempt && error.code === 11000) {
-          const existing = await seatingDb.collection('sales').findOne({
-            _id: finalSaleData._id,
-            branch_id: branchId,
-            license: licenseId,
-            seating_request_id: seatingAttempt.claim.id,
-          });
-          if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
-        }
-        throw error;
       }
+      await quoteBooking?.inserted();
     } else {
       // EDIT: load the existing document and apply the PHP-compatible
       // updateData via .save() so that the same pre-save hook used for
@@ -2642,6 +2667,11 @@ const processSale = async (
         : {}),
     };
   } finally {
+    try {
+      await quoteBooking?.release();
+    } catch {
+      console.warn('[sales] Quotation reservation requires review');
+    }
     await wallet?.release();
     if (finishCapacityEdit) {
       try {

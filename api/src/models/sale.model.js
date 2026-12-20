@@ -843,6 +843,10 @@ const saleSchema = new mongoose.Schema(
       type: Date,
     },
 
+    // Keep both sides of a quotation conversion on the actual strict model.
+    source_quote_id: { type: mongoose.Schema.Types.ObjectId },
+    quote_price_honoured: { type: Boolean },
+
     // The invoice this sale was recorded from (INVOICING_MODULE_DESIGN).
     // Same lesson as invoice_key: the schema is strict, so an undeclared
     // field is stripped without a word and the invoice never learns it was

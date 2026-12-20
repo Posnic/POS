@@ -442,7 +442,7 @@ describe('QuoteRepository', () => {
     expect(r.status).toBe(false);
     const filter = mockCollection.deleteOne.mock.calls[0][0];
     expect(filter).toEqual({ _id: doc._id, status: 'sent', updated_date: doc.updated_date,
-      branch_id: new ObjectId(BRANCH), license: new ObjectId(LICENSE), converted_sale_id: null, invoice_id: null });
+      branch_id: new ObjectId(BRANCH), license: new ObjectId(LICENSE), converted_sale_id: null, invoice_id: null, sale_pending: null });
     expect(mockRequestedCollections).toEqual(['quotes', 'invoices', 'sales', 'quotes']);
   });
 

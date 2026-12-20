@@ -1060,6 +1060,32 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteL
             await key('Escape');
             await visible(input);
         }
+        const repair=docs[4], expected=new branch_id.constructor();
+        await quotes.updateOne({_id:repair._id},{$set:{sale_pending:expected}});
+        await search(repair.quote_id);
+        await page.waitForFunction(id=>document.querySelector('#quote-browser .qb-rows button')?.dataset.id===id,
+            {timeout:6500},String(repair._id));
+        await press(row);
+        await visible('#quote-check-sale');
+        assert.equal(await page.$('#quote-delete,#quote-accept,#edit-quote-details,#quote-invoice'),null);
+        await press('#quote-check-sale');
+        await page.waitForFunction(()=>document.querySelector('#quote-browser [role=alert]').innerText.includes('Do not collect'),
+            {timeout:6000});
+        assert.equal(await page.$eval(panel,el=>el.innerText.split('Do not collect again.').length),2);
+        if(touch)await themes('sale-pending',['#quote-check-sale','[role=alert]']);
+        await capture('sale-pending');
+        assert.deepEqual((await quotes.findOne({_id:repair._id})).sale_pending,expected);
+        const actual={_id:expected,license,branch_id,source_quote_id:repair._id,sales_total:repair.total};
+        await db.collection('sales').insertOne(actual);
+        await press('#quote-check-sale');
+        await shown('Converted');
+        await capture('sale-recovered');
+        assert.deepEqual((await quotes.findOne({_id:repair._id})).converted_sale_id,expected);
+        assert.deepEqual(await db.collection('sales').find({}).toArray(),[actual]);
+        await db.collection('sales').deleteOne({_id:expected});
+        await key('Escape');
+        await visible(input);
+        console.log('PASS unresolved quotation blocks actions and exact sale recovery leaves one record');
         console.log('PASS reviewed decisions, no duplicate command, stale refusal, Escape, accept, decline and cancel', {lostReply:touch});
         await key('Escape');
         assert.equal(await cart(),active);

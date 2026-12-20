@@ -89,6 +89,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             const label=Object.hasOwn(invoiceStates,q.status)?invoiceStates[q.status]:'—';
             return q.overdue?label+' · '+t('lang_overdue','Overdue'):label;
         }
+        if(q.status==='pending')return invoiceStates.pending;
         if(['open','sent','draft'].includes(q.status) && q.elapsed)
             return labels[q.status]+' · '+t('lang_expired','Expired');
         return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
@@ -461,6 +462,29 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                         get('#edit-quote-'+(section||'details'))?.focus();
                     }
                 });
+                if(q.checkSale){
+                    const check=node('button',t('lang_invoice_check_sale','Check sale status'));
+                    check.id='quote-check-sale';
+                    const warning=t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.');
+                    const reminder=node('p',warning);
+                    detail.append(reminder,check);
+                    check.onclick=async ()=>{
+                        if(!live(request) || check.disabled)return;
+                        check.disabled=true;
+                        try{
+                            await client.decide(id,undefined,'check-sale');
+                            if(!live(request))return;
+                            refresh=true;
+                            await showDocument(id);
+                        }catch{
+                            if(!live(request))return;
+                            reminder.hidden=true;
+                            alert.textContent=warning;
+                            check.disabled=false;
+                            check.focus();
+                        }
+                    };
+                }
                 if(q.decisionRevision)offerDecision({
                     detail,q,node,t,signal,buyer:buyer(q),state:current,amount:amount(q.total),
                     validity:q.valid?valid+' '+when(q.valid,validity):'',
