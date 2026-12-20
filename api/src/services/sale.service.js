@@ -410,6 +410,9 @@ const processSale = async (
     // commas or currency/percent symbols.
     const parseLegacyNumber = (value) => {
       if (value === undefined || value === null) return null;
+      // A numeric per-unit invoice discount may use exponential notation.
+      // Only formatted strings need currency and grouping characters stripped.
+      if (typeof value === 'number') return Number.isFinite(value) ? value : null;
       const sanitized = String(value)
         .replace(/,/g, '')
         .replace(/[^0-9+\-.]/g, '')

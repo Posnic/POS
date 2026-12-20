@@ -39,7 +39,10 @@ function discountFields(line) {
   if (!d || !(Number(d.value) > 0)) return { amount: 0, percent: 0 };
   if (d.type === 'percent') return { amount: 0, percent: round2(d.value) };
   const qty = Number(line.qty) || 1;
-  return { amount: round2(Number(d.value) / qty), percent: 0 };
+  // Preserve the document's capped line amount. Rounding a unit share here
+  // loses a cent on e.g. a discount of 10 across three units.
+  const amount = Number.isFinite(d.computed) ? d.computed : Number(d.value);
+  return { amount: amount / qty, percent: 0 };
 }
 
 function saleLine(itemId, line, extra = {}) {

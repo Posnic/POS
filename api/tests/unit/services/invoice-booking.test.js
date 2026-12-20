@@ -276,6 +276,16 @@ test('discount fields: percent stays percent, an amount is spread per unit', () 
   expect(booking.discountFields({ qty: 4 })).toEqual({ amount: 0, percent: 0 });
 });
 
+test.each([
+  [3, 10, 10],
+  [7, 100, 28],
+  [100000, 0.01, 0.01],
+])('spread the computed line discount across %i units before rounding', (qty, value, computed) => {
+  const discount = { type: 'amount', value, computed };
+  const result = booking.discountFields({ qty, discount });
+  expect(result.amount * qty).toBeCloseTo(computed, 10);
+});
+
 test('an invoice originating from a markup quote books the final unit price', async () => {
   mockGetInvoice.mockResolvedValue({
     status: true,

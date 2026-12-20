@@ -1731,3 +1731,15 @@ The configured branch time zone falls back to the POS date preference.
 
 Run node --test api/tests/invoice-edit.integration.cjs plus the authenticated
 invoice issue and Classic regression modes above and --invoices-limited.
+
+### Invoice line discount precision
+
+Both layouts issue through invoice-booking. Keep the computed flat discount
+for the whole line, including the documented gross cap. Divide by quantity
+without rounding the unit share. The sale engine extends that share and
+still refuses mismatched totals. Numeric shares can be smaller than 0.000001
+and must bypass formatted-text parsing. The authenticated invoice issue
+modes check 3 × 40 less 10, a refused credit limit, one sale for 110 after
+interruption and exactly three units removed from stock. Existing branch
+sales carry the same fields. No historical rewrite or new sync lane.
+Invoice replication and cross-till reconciliation remain unverified.

@@ -10,7 +10,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
     const repo=new Repository();
     const draft=await repo.upsertInvoice({
         customer_id:customer._id,customer_name:customer.name,due_date:'2028-02-29',
-        items:[{item_id:item._id,item_name:item.name,qty:2,unit_price:40}],total:80,
+        items:[{item_id:item._id,item_name:item.name,qty:3,unit_price:40,discount:{type:'amount',value:10}}],total:110,
     },'',ctx);
     assert.equal(draft.status,true,draft.message);
     const panel='#invoice-browser',input='#invoice-query',row=panel+' .qb-rows button';
@@ -130,7 +130,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/sale total differs/);
         await capture('mismatch');
         await untouched();
-        await invoices.updateOne({},{$set:{updated_date:new Date(),total:80}});
+        await invoices.updateOne({},{$set:{updated_date:new Date(),total:110}});
         await press('#invoice-retry');
         await review();
         await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
@@ -139,7 +139,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/Credit limit exceeded/);
         await capture('credit');
         await untouched();
-        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:100}});
+        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:120}});
         await press('#invoice-retry');
         await review();
         Repository.prototype.applySaleSnapshot=async()=>({status:false,message:'Interrupted after booking'});
@@ -149,7 +149,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.equal(commands.length,4);
         assert.ok((await lookup()).issue_pending);
         assert.equal(await sales.countDocuments(),1);
-        assert.equal(await stock(),item.available_quantity-2);
+        assert.equal(await stock(),item.available_quantity-3);
         const bookedNumbers=await numbers();
         assert.notDeepEqual(bookedNumbers,initialNumbers);
         await key('Escape');
@@ -167,22 +167,26 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         const saved=await lookup();
         assert.deepEqual(await numbers(),bookedNumbers);
         assert.equal(await page.$(edit),null);
-        assert.equal(saved.balance,80);
+        assert.equal(saved.balance,110);
+        const booked=await sales.findOne({});
+        assert.equal(booked.sales_total,110);
+        assert.equal(booked.discount,10);
+        assert.equal(booked.items[0].item_discount*booked.items[0].item_quantity,10);
         assert.equal(saved.status,'unpaid');
         assert.equal(saved.issue_pending,undefined);
         assert.equal(String(saved.sale_id),String((await sales.findOne({}))._id));
         assert.equal(await sales.countDocuments(),1);
         assert.equal(await db.collection('transaction').countDocuments(),0);
-        assert.equal(await stock(),item.available_quantity-2);
+        assert.equal(await stock(),item.available_quantity-3);
         await capture('issued');
         await key('Escape');
         await rows(1);
-        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/80[.]00/);
+        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/110[.]00/);
         await key('Escape');
         assert.equal(await cart(),active);
         await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(errors,[]);
-        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 80, two stock units, unchanged cart');
+        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 110, three stock units, unchanged cart');
     }catch(error){
         console.log(await page.evaluate(()=>document.body.innerText.slice(-440)));
         await capture('failure');
