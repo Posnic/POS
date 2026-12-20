@@ -8999,6 +8999,8 @@ for (const [intent,questions] of [
       'கடைசி பில்லை பிழையைச் சரி செய்ய திறந்து வைங்க',
       'சமீபத்திய விற்பனை ரசீதை தவறைச் சரி செய்ய திறந்து வையுங்கள்',
       'கடைசி பில்லை திறந்து, பிழை இருந்தால் சரி செய்யலாம்',
+      'Abhi abhi jo bech hui thi, uss receipt ko edit karne ke liye kholo',
+      'Abhi jo bikri hui hai us bill ko correct karne ke liye khol do',
       'Abhi abhi ki sale ka receipt edit karne ke liye kholo',
       'Abhi ki sale ki invoice ko theek karne ke liye khol do',
       'Jo abhi abhi ki hui sale hai uska receipt sahi karne ke liye khol do',
@@ -9499,11 +9501,41 @@ test('whole basket language previews complete sales slips without committing ret
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('whole basket language handles polite introductions and explicit full returns',async()=>{
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+
+  for (const text of [
+    'Hey there, could you go ahead and process a full refund for everything on the latest receipt?',
+    'Just so you know, please prepare a complete return for all products listed on the previous invoice',
+    'सबसे नया बिल पूरा वापस करने के लिए तैयार करो',
+    'Abhi ki gayi poori bech ka full refund tayar karo',
+    'Mira, por favor prepara la devolución completa de todos los artículos que aparecen en el último comprobante de venta.',
+    'Salut, s’il te plaît, fais un remboursement total de tous les produits figurant sur le dernier ticket de caisse.',
+    'Also, ich brauche eine vollständige Rückerstattung für alle Artikel auf dem letzten Verkaufsbeleg.',
+  ]) {
+    for (const qualifier of [' außer Milch',' exceto leite',' somente café',' vom Montag',' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
+      assert.ok(!reference(text+qualifier)?.selectAll,text+qualifier);
+    const result=await ask(text);
+    assert.equal(result.intent,'sale_return',text+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('whole basket language binds every item and rejects qualifiers before review',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {operation}=require('../../src/services/ai-assist-receipt-language');
-  for(const q of ['Refund everything on the last sale in full except the pen',
+  for(const q of [
+    'Hey there, could you process a full refund for everything listed on the last receipt except milk?',
+    'Also, ich brauche eine vollständige Rückerstattung für alle Artikel auf dem letzten Beleg außer Tee',
+    'Mira, por favor prepara la devolución completa de todos los artículos que aparecen en el último ticket excepto leche',
+    'Salut, s’il te plaît, fais un remboursement total de tous les produits sauf le lait du dernier reçu',
+    'Abhi ki gayi poori bikri ka half refund tayar karo',
+    'Refund everything on the last sale in full except the pen',
     'Refund everything on the latest sales slip except milk',
     'கடைசி ரசீத்ல எல்லா பொருளையும் முழுமையா திரும்பத் தர தயார் செய்யுங்க பால் தவிர',
     'Storniere den gesamten letzten Beleg',
