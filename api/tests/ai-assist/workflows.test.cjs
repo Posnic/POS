@@ -167,10 +167,11 @@ beforeEach(async()=>{
   // checkout invariants hold in the full run as well as filtered reruns.
   for(const name of ['items','categories','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
-async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false}={}){
+async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false,onStatus}={}){
   const endpoint=new URL(route,url);
   assert.equal(endpoint.origin,url,'Test requests must stay on the isolated loopback server');
   const response=await nativeFetch(endpoint,{method,redirect:'error',headers:{authorization:'Bearer '+bearer,'x-branch-id':String(outlet),'content-type':'application/json'},body:body&&JSON.stringify(body)});
+  onStatus?.(response.status);
   const json=await response.json();assert.equal(response.status,status,JSON.stringify(json));return envelope?json:json.data;
 }
 const post=(route,body={},opts={})=>call(assistant+route,{method:'POST',body,...opts});
@@ -1344,6 +1345,132 @@ for (let batch = 0; batch < batches; batch++) {
     }
   });
 }
+
+// Use the same reviewed request through both access transitions. Route-level
+// checks alone cannot prove that confirmation leaves the business data intact.
+for(const [kind,question,permission] of [
+  ['create','Add Apricot Soda Rs70','item'],
+  ['price','Edit SKU 0007 to Rs75','item'],
+  ['tax','Add tax Counter GST at 7.5%','setting'],
+  ['cash','Sell 2 x Coke 300 ml for cash','sales'],
+  ['receipt-footer','Set the receipt footer to Please visit again','setting'],
+  ['receipt-auto-print','add auto print for sales','setting'],
+  ['response-language','Change response language to Tamil','setting'],
+])test('reviewed business request rechecks current mode and write permission · '+kind,async t=>{
+  const branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch});
+  const customer=new ObjectId();
+  const customers=db.collection('customers');
+  const taxName='Counter GST';
+  const taxes=db.collection('grouptax');
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},original);
+    await customers.deleteOne({_id:customer});
+    await taxes.deleteMany({license,name:taxName,created_by_id:owner});
+  });
+  await customers.insertOne({...scope,_id:customer,name:'Walk-in'});
+  await branches.updateOne({_id:branch},{$set:{default_customer:customer,printall:false,footer_print:'Original'}});
+  const id=await item('0007',{name:'Coke 300 ml',tax:10,tax_type:'exclusive'});
+  const fields=['items','sales','transaction','stocklogs','inventory_operations','grouptax','branches','printjobs','customers','cashregister'];
+  if(kind==='cash'){
+    const register=new ObjectId();
+    const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+    const {insertedId}=await db.collection('cashregister').insertOne({...scope,register_id:register,
+      register_status:'Opened',current_user_id:owner,lock_device_id:device,register_sales:[],opening_float:100});
+    t.after(()=>db.collection('cashregister').deleteOne({_id:insertedId}));
+    await branches.updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id:register}]}});
+  }
+  async function snapshot(){
+    const data={};
+    for(const name of fields)data[name]=await db.collection(name).find({}).sort({_id:1}).toArray();
+    data.language=(await db.collection('ask_posnic_preferences').findOne({license:String(license)}))?.response_language;
+    return data;
+  }
+  await setMode('ask');
+  const before=await snapshot();
+  const preview=await ask(question);
+  const setting=preview.setting_review;
+  if(setting)assert.equal(setting.route,kind);
+  else assert.match(String(preview.cash_review||preview.proposal),/^[a-f0-9]{24}$/i,preview.answer);
+  const path=setting?setting.route:kind==='cash'?'cash-sales/'+preview.cash_review+'/confirm':'reviews/'+preview.proposal+'/confirm';
+  const body=setting?{...setting.payload,...preview.setting_approval}:{};
+  const statuses=[];
+  const submit=status=>call(assistant+path,{method:setting?'PATCH':'POST',body,status,envelope:true,
+    onStatus:actual=>statuses.push(actual)});
+  const checks=[];
+  const digest=data=>crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const snapshots={before:digest(before)};
+  async function unchanged(stage){
+    const current=await snapshot();
+    for(const key of Object.keys(before))assert.deepEqual(current[key],before[key],stage+' changed '+key);
+    snapshots[stage]=digest(current);
+    checks.push(stage);
+  }
+  await unchanged('review');
+  await setMode('read');
+  await submit(403);
+  await unchanged('read-only');
+  await setMode('ask');
+  const write=enabled=>db.collection('users').updateOne({_id:owner},{$set:{['access.'+permission+'.write']:enabled}});
+  await write(false);
+  await submit(403);
+  await unchanged('permission removed');
+  await write(true);
+  const saved=await submit(200);
+  assert.equal(saved.type,'success');
+  const after=await snapshot();
+  let settlement;
+  const product=after.items.find(i=>i._id.equals(id));
+  if(kind==='cash'){
+    assert.equal(after.sales.length,1);
+    const [bill]=after.sales;
+    assert.equal(bill.sales_total,110);
+    assert.equal(bill.payment_status,'Paid');
+    assert.equal(bill.payment_mode,'Cash');
+    assert.equal(String(bill.customer_id),String(customer));
+    const expected=2*50+2*50*10/100;
+    assert.equal(product.available_quantity,8);
+    assert.equal(after.stocklogs.length,1);
+    const [movement]=after.stocklogs;
+    assert.equal(String(movement.view_item_id),String(id));
+    assert.deepEqual([movement.opening_balance,movement.closing_balance],[10,8]);
+    const payments=after.cashregister.flatMap(till=>till.register_sales);
+    assert.equal(payments.length,1);
+    assert.equal(String(payments[0].sales_id),String(bill._id));
+    assert.equal(payments[0].register_amount,expected);
+    assert.equal(Number(bill.payment_pending),0);
+    settlement={expected,paid:payments[0].register_amount,pending:bill.payment_pending,
+      paymentCount:payments.length,receiptMatched:true,opening:movement.opening_balance,closing:movement.closing_balance};
+  }else if(kind==='create'){
+    assert.deepEqual(after.items.filter(i=>i.name==='Apricot Soda').map(i=>i.selling_price),[70]);
+  }else if(kind==='price')assert.equal(product.selling_price,75);
+  else if(kind==='tax'){
+    assert.equal(after.grouptax.filter(row=>row.name===taxName).length,1);
+    assert.equal((await call(assistant+'tax-rates/'+saved.data.taxId)).rate,7.5);
+  }else if(kind==='response-language')assert.equal(after.language,'ta');
+  else{
+    const outlet=after.branches.find(row=>row._id.equals(branch));
+    if(kind==='receipt-footer')assert.equal(outlet.footer_print,'Please visit again');
+    else assert.equal(outlet.printall,true);
+  }
+  snapshots.restored=digest(after);
+  if(!setting){
+    await submit(200);
+    const replay=await snapshot();
+    assert.deepEqual(replay,after,'retry changed business records');
+    snapshots.retry=digest(replay);
+  }
+  if(process.env.ASSIST_REVIEW_MATRIX){
+    fs.appendFileSync(process.env.ASSIST_REVIEW_MATRIX,JSON.stringify({
+      kind,question,permission,checks,operation:setting?kind:kind==='cash'?'cash-sales':'reviews',
+      result:saved.type,retried:!setting,settlement,
+      snapshots,approvalStatuses:{readOnly:statuses[0],writeRemoved:statuses[1],restored:statuses[2],retry:statuses[3]},
+      records:Object.fromEntries(fields.map(name=>[name,[before[name].length,after[name].length]])),
+      price:product.selling_price,stock:product.available_quantity,total:after.sales[0]?.sales_total,
+      language:after.language
+    })+'\n');
+  }
+});
 
 test('business commits enforce read only before service dispatch and reopen after mode change',async t=>{
   const router=require('../../src/routes/ask-posnic.routes');
