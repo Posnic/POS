@@ -67,6 +67,12 @@ function parse(question) {
     if(repeatedDay && language.operation(repeatedDay[1])==='view' &&
        /(?:last|latest|most recent|newest) (?:sales? )?(?:bill|transaction|receipt|invoice) with /.test(repeatedDay[1]))
       return {field:'view',window:{calendar:true,day:days.get(repeatedDay[2]),locale:'en'}};
+    // Keep today's receipt scope even when the outlet hasn't traded yet.
+    const spokenToday=/^(?:(?:arre|arey) bhai,? )?aaj (?:ke|ki|ka) ((?:latest|last|aakhri) .+)$/u.exec(text);
+    if(spokenToday && language.operation(spokenToday[1])==='refund')
+      return {field:'return',window:{calendar:true,day:0,locale:'hi'}};
+    if(/^(?:अरे (?:भई|भैया|भाई),? )?आज (?:का|की) सबसे (?:ताज़ा|ताजा|नया|नई) (?:सेल्स )?(?:रसीद|बिल) दिखा (?:दो|दे)(?: ना)?,? (?:सारी|पूरी) डिटेल्स के साथ।?$/u.test(text))
+      return {field:'view',window:{calendar:true,day:0,locale:'hi'}};
     const hindiReturn=/^(?:अरे (?:भैया|भाई),? )?आज (?:के|का) (.+)$/u.exec(text);
     if(hindiReturn && language.operation(hindiReturn[1])==='refund' && /^(?:सबसे|आखिरी|अंतिम) /u.test(hindiReturn[1]))
       return {field:'return',window:{calendar:true,day:0,locale:'hi'}};

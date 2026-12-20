@@ -9590,6 +9590,7 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     ['Ei, abre o comprovante mais recente aí pra eu dar uma ajustada num engano.', 'sale_editor'],
     ['Could you please pull up the complete breakdown of the last transaction we recorded today?','recent_sales'],
     ['Mach den letzten Kassenbon wieder auf, dort ist ein Fehler drin','sale_editor'],
+    ['आज की सबसे ताजा रसीद दिखा दो पूरी डिटेल्स के साथ।','recent_sales'],
     ['आज की तारीख में सबसे हाल की रसीद गलती सुधारने के लिए खोल दो','sale_editor'],
     ['Show me the latest receipt, only the last one that was recorded today','recent_sales'],
     ['Hey, could you pull up the most recent receipt with all the items and units sold? Just need to see exactly what went through last.', 'recent_sales'],
@@ -9704,6 +9705,7 @@ test('calendar receipt views and returns use outlet dates across midnight withou
   }
   for(const [q,i] of [
     ['Refund the entire list of items from today’s most recent sale, all in full.',1],
+    ['Aaj ke last bill ke saare cheezon ka full-refund ready kar de',1],
     ['अरे भैया, आज के सबसे नया बिल में जितने भी सामान बिके हैं, उन सबका पूरा रिफंड तैयार कर दो।',1],
     ["Refund every item on yesterday's latest bill in full",0],
     ['Sab items ke liye poora refund taiyaar karo latest receipt ka',1],
@@ -30905,6 +30907,14 @@ test('stock snapshot compares exact reorder thresholds before limiting rows and 
       'தற்போது மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவுக்கு கீழே உள்ள பொருட்களை பட்டியலிடுங்க',
       'Hey, which products are below their reorder points today?',
       'List all products below reorder level',
+      'Get a list of goods currently below the reorder point',
+      'Which items are running low and already under their reorder levels?',
+      'स्टॉक में कौन से प्रोडक्ट रीऑर्डर पॉइंट से नीचे हैं?',
+      'Kaun se items abhi reorder point ke neeche hain?',
+      'தற்போது ரீ ஆர்டர் அளவை விட குறைவாக உள்ள தயாரிப்புகள் பட்டியல் போடுங்க',
+      'Quais itens estão abaixo do nível de reposição neste momento?',
+      'Donne-moi la liste des articles sous le seuil de réappro maintenant',
+      '¿Qué productos están por debajo del nivel mínimo para reabastecer ahora?',
       'Hey, could you just run me a quick list of what’s actually below the reorder level right now?',
       'अभी ऐसे कौन से प्रोडक्ट हैं जिनका स्टॉक रीऑर्डर लेवल से नीचे चला गया है',
       '¿Qué productos ya están por debajo del nivel mínimo de reabastecimiento?',
@@ -30970,7 +30980,8 @@ test('stock snapshot accepts today only for current levels across provider forma
     assert.equal((await choose(q,'yesterday')).tool,undefined);
     assert.equal((await choose(q,'today',true,false)).tool,undefined);
   }
-  for(const q of ['Which products dropped below the reorder point today?', 'List low stock yesterday',
+  for(const q of ['Give me a list of goods below the reorder point at airport',
+    'Which products dropped below the reorder point today?', 'List low stock yesterday',
     'Which products are low on stock today at branch West?', 'List low stock today except milk',
     'Which products have dropped below the reorder level today?',
     'Could you run a list of what is below reorder point at the airport outlet?',
@@ -54645,6 +54656,7 @@ test('combined sales preserve a single total across payment methods with recorde
   const before=await snapshot();
   for(const q of ['What’s the total amount of all recorded sales today, no matter how customers paid?',
     'What was the total sales amount we recorded yesterday across all payment methods?',
+    'Can you let us know the total sales across all payment types combined for yesterday?',
     'Show the combined value of all sales today regardless of how people paid',
     "what's the total sales amount today, all payment methods included, so far?",
     'Aaj kitna total bika, sab payment methods ke saath mila ke?']){
@@ -54657,6 +54669,7 @@ test('combined sales preserve a single total across payment methods with recorde
   for(const q of ['Show the total amount of cash sales today regardless of how customers paid',
     'Show the total sales amount we recorded yesterday by payment method',
     'Show the total amount of sales today across all payment methods except credit',
+    'Show total sales today across all payment methods combined for yesterday',
     'Show total sales yesterday across all payment methods so far'])
     assert.equal(language.combinedSales(q),false,q);
   for(const q of ['Quais produtos estão com estoque abaixo do nível de reposição hoje?',
@@ -55521,6 +55534,9 @@ test('quantity rankings preserve product scope before using an outlet leaderboar
     const ranked=await ask(day+' எந்த பொருள் மிக அதிகமான அளவில் விற்பனையானது?');
     assert.equal(ranked.intent,'top_items');
     assert.equal(ranked.ranking_category,undefined);
+    const focus=await ask(day+' எந்த தயாரிப்புதான் அதிக எண்ணிக்கையில் விற்றது?');
+    assert.equal(focus.intent,'top_items');
+    assert.equal(focus.ranking_category,undefined);
     const emphasized=await ask(day+' எந்த புக் மிக அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
     assert.equal(emphasized.ranking_category,'புக்');
     const result=await ask(day+' எந்த புக் அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
@@ -55576,6 +55592,10 @@ test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped
   const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   const before=await sales.find({}).sort({_id:1}).toArray();
   for(const q of ['Devolvé todo lo del último comprobante, nomás.',
+    'Could you prepare a full refund for all items shown on the last bill?',
+    'Vamos a reembolsarle todo al cliente del último recibo, ¿procesamos la devolución total?',
+    'Estornar tudo do último recibo, devolver todos os produtos',
+    'கடைசி பில்லில் உள்ள எல்லா பொருளுக்கும் முழு திரும்ப தர தயார் செய்',
     'Devuelva todos los productos de la última venta, por favor',
     'கடைசி ரசீத்ல் உள்ள எல்லா பொருளுக்கும் முழு திருப்பிச் செலுத்துதலை தயார் செய்யுங்க',
     'Pichle bill ke saare items ka full refund tayyar kar do, bhai']){

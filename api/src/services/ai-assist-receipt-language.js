@@ -176,6 +176,9 @@ register(spanishSlip,{
 });
 // Bind the entire refund instruction and its item scope independently
 // of the article and noun used for the sales document.
+register(spanishSlip,{
+  refund:/(?:voy|vamos) a (?:devolverle|reembolsarle) todo al cliente del @,? ¿?(?:preparamos|procesamos) la devolución (?:completa|total)/,
+});
 const spanishRefundRequest=/(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz(?:me)?|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro))/;
 const spanishRepayment=phrase`(?:${spanishRefundRequest} de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente))`;
 const spanishLines=/todos los (?:artículos|productos)(?: (?:adquiridos|indicados|incluidos|registrados|que aparecen|que figuran))?/;
@@ -330,6 +333,9 @@ register(/(?:última venda(?: registrada| efetuada| feita| constante do registro
   view: /(?:(?:ah|oi|olá),? )?(?:dá uma olhada(?: aí)?(?: rápido)?,? (?:por favor)?[:,—] )?(?:preciso ver|quero ver|mostre|mostra|abra|exiba) o (?:comprovante|recibo|cupom(?: fiscal)?) da @(?:,? com (?:todos )?os detalhes)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
 });
+register(/último (?:comprovante|recibo|cupom fiscal)(?: de venda)?/,{
+  refund:/(?:vou |vamos )?(?:estornar|reembolsar) tudo do @,? devolver todos os (?:itens|produtos)(?: comprados)?/,
+});
 const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/;
 register(portugueseSlip,{
   refund:phrase`${portugueseRefund} do @,? (?:de )?tudo (?:o )?que foi (?:comprado|vendido|registrado)`,
@@ -433,7 +439,7 @@ register(/(?:last|latest|pichli) sale (?:hui|huyi) (?:hai|thi)/,{
 // In spoken Hindi the quantity can be expressed by a pair of clauses.
 // Require both a universal subject and an explicit full repayment.
 const allGoods=/(?:jitne bhi|jo bhi) (?:saman|samaan|items|products|cheezein) (?:hain|hai),? (?:un sabka|sab ka|sabka|unka)/;
-const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full) refund (?:tayar|tayyar|taiyar|taiyaar|ready) (?:kar do|kardo|karo)/;
+const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full)[ -]refund (?:tayar|tayyar|taiyar|taiyaar|ready) (?:kar do|kardo|karo|kar de(?: na)?)/;
 // The trailing clause may explain why the cashier wants the bill opened
 // or repeat the whole-return scope. Match it in full so a condition,
 // exception or second operation cannot silently change the selection.
@@ -443,13 +449,19 @@ const fixVerb=/(?:sahi|theek|thik|correct)/;
 const correction=phrase`${errorNoun} ${fixVerb} (?:karni|karna) hai`;
 const correctionPurpose=phrase`${errorNoun} (?:sudharne|${fixVerb} karne) ke liye`;
 const giveBack=/(?:sab kuch|saara samaan|sara saman|sabhi items) (?:wapas|vaapas|return) (?:karna hai|karne hain)/;
+register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoice)/,{
+  refund:/(?:(?:alright|okay),? )?(?:(?:can|could|would) you (?:please )?)?(?:go ahead and )?(?:prepare|process|issue) (?:a )?(?:complete|full) refund for (?:every (?:item|product)|all (?:items|products)) (?:listed |shown )?(?:on|from) @/,
+});
+register(/(?:கடைசி|சமீபத்திய) (?:விற்பனை )?(?:ரசீத்ல|பில்லில்|ரசீதில்)/,{
+  refund:/@ (?:இருக்குற|உள்ள|இருக்கும்) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) முழு திரும்ப (?:கொடுக்க|தர) தயார் (?:செஞ்சிடு|செய்யுங்க|செய்)/,
+});
 // An amount instruction must explicitly cover the whole payment. If
 // goods are also mentioned, they must independently cover every line.
 const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:kar do|kardo|karo)/;
 const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
 // A speaker can introduce the complete list before identifying its
 // receipt. Require both the universal quantifier and a full repayment.
-const listedGoods=/(?:sab|sabhi|saare(?: saare)?|sare(?: sare)?|saari|sari) (?:cheezein|items|products|samaan)/;
+const listedGoods=/(?:sab|sabhi|saare(?: saare)?|sare(?: sare)?|saari|sari) (?:cheezein|cheezon|items|products|samaan)/;
 const onReceipt=/(?:pe|par|mein) (?:dikh (?:rahe|rahi) )?(?:hain|hai),? (?:unka|sab ka|sabka)/;
 register(spokenBill,{
   refund:phrase`(?:${listedGoods} @ ${onReceipt}|@ (?:ke|ki) ${listedGoods} (?:ka|ke liye)) ${fullRepayment}(?:,? (?:bhai|bhaiya))?`,

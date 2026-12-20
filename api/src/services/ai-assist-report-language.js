@@ -405,6 +405,8 @@ function combinedSales(question) {
     .replace(/, (?:straight up|please|thanks)$/,'')
     .replace(/,? so far$/,suffix=>/\btoday\b/.test(amount)?'':suffix)
     .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
+    // Move a final period next to the amount so the two-period guard still applies.
+    .replace(/ (from|across|with) (all payment (?:methods|types|modes) combined) for (today|yesterday|(?:this|last) (?:week|month|year))$/,' for $3 $1 $2')
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
@@ -421,7 +423,7 @@ function combinedSales(question) {
   const subject=inclusiveText.slice(0,scope.index)
     .replace(/^(can|could|would) u /,'$1 you ')
     .replace(/\b(today|yesterday)s (?=(?:total|overall|combined) )/,"$1's ")
-    .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
+    .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:(?:show|give|tell) (?:us|me)|let (?:us|me) know)|please) /,'')
     .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|grab|fetch|display|provide|get|show|report|tell)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
@@ -462,7 +464,7 @@ function quantityLeaderScope(question) {
   const match=/^(இன்று|இன்னைக்கு|நேற்று|நேத்து) எந்த ([\p{L}\p{M}]+(?: [\p{L}\p{M}]+){0,3}?) (?:மிக |மிகவும் )?(?:அதிக|அதிகமான) (?:எண்ணிக்கையில்|அளவில்) (?:விற்பனையாச்சு|விற்பனையானது|விற்றது|விற்பனை ஆனது)$/u.exec(text);
   if (!match) return;
   return {period:/^(?:இன்று|இன்னைக்கு)$/u.test(match[1])?'today':'yesterday',
-    category:/^(?:பொருள்|தயாரிப்பு|சரக்கு|ஐட்டம்|ப்ராடக்ட்|item|product)$/u.test(match[2]) ? undefined : match[2]};
+    category:/^(?:பொருள்(?:தான்)?|தயாரிப்பு(?:தான்)?|சரக்கு|ஐட்டம்|ப்ராடக்ட்|item|product)$/u.test(match[2]) ? undefined : match[2]};
 }
 function validRankingCategory(value) {
   return typeof value==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+'.()-]{0,79}$/u.test(value) && value===value.trim();

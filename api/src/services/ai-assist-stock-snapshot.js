@@ -10,9 +10,17 @@ const point='(?:(?:their|the) )?(?:reorder (?:points?|levels?|thresholds?)|minim
 const presentOnly=[
   new RegExp("^(?:(?:which|what) (?:items|products|goods) (?:we've|we have) (?:dipped|fallen|dropped) (?:under|below) "+point+"(?: on)?|(?:what's running low ?[—–-] ?)?(?:stuff|items|products) that(?:'s| have| has) (?:dipped|fallen|dropped) (?:under|below) "+point+") (?:right now|currently)$"),
   /^अभी (?:ऐसे )?कौन से (?:प्रोडक्ट|उत्पाद|सामान|आइटम) हैं जिनका स्टॉक रीऑर्डर (?:लेवल|पॉइंट) से नीचे (?:चला गया है|है)$/u,
+  /^(?:bhai,? )?(?:thoda )?(?:dekh ke )?(?:batao(?: na)?[ ,—–-]+)?kaun(?:-kaun)? (?:si|se) (?:cheezein|items|products) abhi (?:apne )?reorder (?:level|point) (?:ke|se) (?:neeche|niche) (?:(?:pahunch|chali|chale) (?:gayi|gaye) )?hain$/,
   /^abhi kaun (?:si|se) (?:cheezin|cheezein|items|products) (?:apne )?reorder (?:level|point) se (?:neeche|niche) (?:(?:chali gayi|chale gaye) )?hain$/,
 ];
+// Apply the same strict comparison to a bare list subject and a question.
+// Keep the entire noun phrase anchored so neither a category nor an outlet
+// qualifier can silently become an outlet-wide list.
+const listSubject=new RegExp('^(?:all )?(?:products|goods|items)(?: (?:that|which) are)? (?:currently )?(?:under|below) '+point+'$');
 const thresholds = [
+  new RegExp('^(?:which|what) (?:products|items|goods) are (?:running low and )?(?:already )?(?:under|below) '+point+'$'),
+  /^(?:अभी )?(?:स्टॉक में )?कौन(?:-कौन)? से (?:प्रोडक्ट|उत्पाद|आइटम|सामान) (?:रीऑर्डर (?:लेवल|पॉइंट)|न्यूनतम स्टॉक) से (?:नीचे|कम) हैं$/u,
+  /^(?:அட,? )?(?:இப்போதைக்கு|தற்போது|இப்போது) (?:ரீ[- ]?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கும்|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:லிஸ்ட்|பட்டியல்) (?:பண்ணித் தர முடியுமா|போடுங்க|காட்டு)$/u,
   /^(?:தற்போது )?(?:ரீ-?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட குறைவாக உள்ள பொருட்களை (?:பட்டியலிடுங்க|பட்டியலிடவும்|காட்டு)[?!.]*$/u,
   /^(?:(?:ei,? )?(?:me )?mostra )?(?:quais (?:produtos|itens) estão|mostre (?:os produtos|os itens)) com estoque abaixo do (?:nível|ponto) de reposição(?: hoje| agora)?$/u,
   /^(?:(?:தற்போது|இப்போது) )?மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவை விட(?:க்)? குறைவாக உள்ள (?:பொருட்களை|தயாரிப்புகளை) (?:பட்டியலிடு|காட்டு|காட்டுங்கள்)$/u,
@@ -23,16 +31,15 @@ const thresholds = [
   /^quais (?:produtos|itens) estão (?:agora )?abaixo do nível (?:mínimo )?(?:de reposição|que (?:a gente costuma|costumamos) repor)$/u,
   /^(?:தற்போது |இப்போது |இப்போ )?(?:ரீ-?ஆர்டர் லெவலுக்கு|மறு ?ஆர்டர் (?:அளவுக்கு|மட்டத்துக்கு|நிலைக்கு)|மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவுக்கு)(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?:(?:ப்)? பட்டியல் (?:போடு|போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)|(?:ப்)? பட்டியலிடு(?:ங்கள்|ங்க)?| எவை| என்னென்ன)$/u,
   /^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u,
-  /^(?:(?:hé,? )?tu (?:peux|pourrais) me (?:sortir|montrer|donner)|montre-moi|donne-moi) la liste des (?:produits|articles)(?: qui sont)? (?:sous le|en dessous du) (?:niveau|seuil) de réapprovisionnement$/u,
+  /^(?:(?:hé,? )?tu (?:peux|pourrais) me (?:sortir|montrer|donner)|montre-moi|donne-moi) la liste des (?:produits|articles)(?: qui sont)? (?:sous le|en dessous du) (?:niveau|seuil) de réappro(?:visionnement)?(?: maintenant)?$/u,
   new RegExp("^(?:(?:which|what) (?:products|items|goods) (?:are|sit)|what(?:'s| is)) (?:(?:currently|actually) )?(?:under|below) "+point+"$"),
   new RegExp("^(?:show|list)(?: me)? (?:all )?(?:items|products) (?:currently )?(?:under|below) "+point+"$"),
   new RegExp('^(?:was liegt|welche (?:artikel|produkte) (?:liegen|sind)) (?:(?:jetzt|aktuell) )?'+germanThreshold+'$'),
   new RegExp('^(?:zeig|zeige) mir,? was '+germanThreshold+' liegt$'),
   /^(?:quais (?:produtos|itens) (?:estão|estao)|(?:me )?mostra (?:o que|quais (?:produtos|itens)) (?:está|tá|estão)) abaixo do (?:ponto|nível) de reposição$/,
   /^(?:quels (?:articles|produits) sont|montre-moi ce qui (?:est|se trouve)) (?:sous le|en dessous du) seuil de réappro(?:visionnement)?$/,
-  /^¿?qué (?:productos|artículos) (?:ya )?están por debajo del (?:nivel mínimo de reabastecimiento|punto de reposición)$/,
+  /^(?:a ver,? )?¿?qué (?:productos|artículos) (?:ya )?están por debajo del (?:nivel mínimo (?:de reabastecimiento|para reabastecer)|punto de reposición)(?: ahora)?$/,
   /^¿?(?:qué (?:productos|artículos) están|muéstrame (?:los )?(?:productos|artículos)) (?:por debajo de|bajo) (?:su |el )?(?:punto de (?:reposición|pedido)|nivel mínimo)$/,
-  /^(?:कौन से|कौन-कौन से) (?:सामान|उत्पाद|आइटम) (?:रीऑर्डर (?:लेवल|पॉइंट)|न्यूनतम स्टॉक) से (?:कम|नीचे) हैं$/,
 ];
 const current = [
   /^(?:தற்போது |இப்போது )?குறைந்த இருப்பு(?: உள்ள|ள்ள) (?:பொருட்கள்|தயாரிப்புகள்|பொருட்களை|தயாரிப்புகளை)(?:ப்)? (?:எவை|என்ன|பட்டியலிடு(?:ங்கள்|ங்க)?|காட்டு)$/u,
@@ -52,6 +59,9 @@ function snapshot(question) {
   const subject=text.replace(/ pour aujourd'hui$/u,'').replace(day,'').replace(/ +/g,' ').trim()
     .replace(opening,'').replace(closing,'');
   const requested=subject.replace(listRequest,'');
+  if(requested!==subject && listSubject.test(requested))return {below:true};
+  const pt=subject.replace(/^(?:ei,? )?(?:dá uma olhada(?: aí)?[: ,]+)?/u,'').replace(/ neste momento$/u,'');
+  if(pt!==subject && thresholds.some(pattern=>pattern.test(pt)))return {below:true};
   if(!dates.length && presentOnly.some(pattern=>pattern.test(text.replace(listRequest,''))))return {below:true};
   if(thresholds.some(pattern=>pattern.test(subject) || (requested!==subject && pattern.test(requested))))return {below:true};
   if(current.some(pattern=>pattern.test(subject)))return {below:false};
