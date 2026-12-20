@@ -426,7 +426,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     for (const format of ['58', '80']) {
         const output = $('<div>').html(engine.render(sale, format, false));
         assert.equal(output.find('tbody td').first().text(), 'Cup <em>large</em> × 2');
-        assert.equal(output.find('tbody td').last().text(), '$ 24.00');
+        assert.equal(output.find('tbody td').last().text(), '$24.00');
         assert.equal(output.find('.rd-line-detail,em').length, 0);
         assert.equal(output.find('th').first().text(), 'Item × Qty');
         const detail = $('<div>').html(engine.render({ ...sale, items: [{ ...sale.items[0], hsn_code: '1234', item_discount_percentage: 10 }] }, format, false));
@@ -440,7 +440,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     }
     delete design.layouts['80'].blocks.find(b => b.type === 'items').itemLayout;
     sale.receipt_designs = contract.normalize(JSON.parse(JSON.stringify(design)));
-    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$ 12.00/);
+    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$12.00/);
     dom.window.close();
 });
 
@@ -1814,6 +1814,24 @@ test('fast rolls align headers, numbers and totals without dropping long descrip
             const bytes = require('../src/receipt-fast').renderFastReceipt(lines,paper);
             assert.ok(bytes.includes(Buffer.from(lines.at(-1))));
         }
+    } finally { dom.window.close(); }
+});
+
+test('large thermal type keeps the dollar tight and reserves separate rate and quantity columns', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        const layout = design.layouts['80'];
+        layout.fontSize = 16;
+        Object.assign(layout.blocks.find(b => b.type === 'items'), {itemLayout:'columns', fontSize:14});
+        sale.currency_type = '$ ';
+        const output = $('<div>').html(engine.render(sale, '80', false));
+        assert.equal(output.find('.rd-grand-total span').last().text(),'$26.00');
+        assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em/);
+        const widths = output.find('col').toArray().map(col => parseInt(col.style.width,10));
+        assert.equal(widths.reduce((a,b) => a+b),100);
+        assert.equal(widths.at(-2),14);
+        sale.currency_type = 'USD';
+        assert.match(engine.render(sale, '80', false), /USD 26\.00/);
     } finally { dom.window.close(); }
 });
 

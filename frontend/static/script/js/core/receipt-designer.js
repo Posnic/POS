@@ -186,7 +186,9 @@
                 '.rd-document{display:flow-root;padding:1mm 0;}.rd-block:last-child{margin-bottom:0;}' +
                 '.rd-document th{padding:3px 2px;}.rd-document td{padding:3px 2px;}' +
                 '.rd-document h1{margin-bottom:3px;}.rd-document p{margin:0;}' +
-                '.rd-total-row{margin:1px 0;}.rd-grand-total{padding-top:4px;margin-top:4px;}' +
+                '.rd-total-row{margin:1px 0;flex-wrap:wrap;gap:0 6px;}.rd-total-row>span:last-child{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;}' +
+                '.rd-grand-total{font-size:1em;padding-top:4px;margin-top:4px;}' +
+                '.rd-document .rd-fixed-columns th.rd-number{white-space:normal;font-size:.92em;}' +
                 '.rd-transaction{padding-bottom:4px;}.rd-divider{margin:4px 0;}' +
                 '.rd-block-logo,.rd-block-image,.rd-block-qr,.rd-block-barcode{line-height:0;}.rd-document img{vertical-align:top;}') +
             '@media print{.rd-document{max-width:none!important;}body{width:auto!important;min-width:0!important;}}';
@@ -213,7 +215,8 @@
         var columnAmount = function (v) {
             return numberLocale ? Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Number(v || 0).toFixed(2);
         };
-        var money = function (v) { return esc(currency) + ' ' + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
+        var tightDollar = !sheet && currency.trim().endsWith('$');
+        var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
         var pair = function (name, value, total) { return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"><span>' + esc(label(name)) + '</span><span>' + value + '</span></div>'; };
         var items = data.items || [];
         // Saved/reprinted receipts can supply canonical lines without legacy items.
@@ -297,6 +300,11 @@
                 var unitWidth = b.showUnit ? 10 : 0;
                 var itemWidth = (hsnColumn ? 36 : sheet ? 46 : columns ? (format === '58' ? 40 : 46) : compact ? 68 : 60) - serialWidth - unitWidth;
                 var widths = sheet ? [12, 20, 22] : columns ? (hsnColumn ? [16, 18, 8, 22] : format === '58' ? [23, 12, 25] : [20, 10, 24]) : [compact ? 32 : 40];
+                // Reserve a full character gap between rate and quantity on larger roll type.
+                if (columns && format === '80' && (b.fontSize || layout.fontSize) >= 12) {
+                    itemWidth -= 4;
+                    widths[1] += 4;
+                }
                 if (b.showUnit) widths.splice(sheet ? 1 : widths.length - 1, 0, unitWidth);
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
                 content = '<table' + (columns ? ' class="rd-fixed-columns"' : '') + '><colgroup>' + (b.showRowNumbers ? '<col style="width:' + serialWidth + '%">' : '') + '<col style="width:' + itemWidth + '%">' + widths.map(function (width) { return '<col style="width:' + width + '%">'; }).join('') + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
