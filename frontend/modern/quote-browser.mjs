@@ -434,7 +434,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
                 if(q.quoteDetails)offerQuoteDetails({
-                    q,t,node,detail,signal,amount,locale,save:client.edit,
+                    q,t,node,detail,signal,amount,locale,products:client.products,save:client.edit,
                     loadSection:async section=>{
                         const request=begin();
                         detail.hidden=true;

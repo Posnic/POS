@@ -2198,3 +2198,27 @@ is taken. Save or discard edits and close Quotes before switching to Classic.
 The branch database owns these existing fields. No additional local cache,
 command replay or sync lane was added. Independent till replication of
 quotes and invoices still needs verification.
+
+### Review quotation items before saving
+
+Classic Quotes → Edit → Items maps to Modern Cart → Quotes → select an
+editable quote → Edit quote items. Search for edit quote items, quotation
+markup, quote discount or quotation charges. The editor loads pricing
+options only when opened, with the same document visibility as Quote contact.
+
+Use the quote's existing pricing mode. In markup mode the operator edits
+the base and percentage where permitted. Markup replaces line and document
+discounts. In discount mode, a quote discount comes after line discounts.
+Percentage charges use the discounted subtotal. Branch settings and current
+operator authority govern overrides, discounts, charges and custom items.
+Products requiring a unit or scale still need New Sale. Changing the pricing
+mode and print breakdown preference remains in Classic.
+
+The shared document-lines service recalculates taxes, adjustments and totals
+on review and confirmation. The repository updates only a matching open,
+draft or sent quote and leaves the active cart, contact, layout and payment
+instructions intact. Review differing legacy totals in Classic. If a response
+is lost, reopen the saved quote before making another change. Close or
+discard pending changes before switching layouts. These edits stay on the
+existing branch document with no new sync lane or replay journal. Separate
+installations and disconnected edits still need replication testing.

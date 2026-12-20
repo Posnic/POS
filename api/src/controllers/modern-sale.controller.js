@@ -519,6 +519,24 @@ async function invoiceTaxes(scope) {
     .map(row => ({ id: String(row._id), name: String(row.name).slice(0, 40), rate: Number(row.rate) }));
 }
 
+function configureLineReview(ctx, req, scope) {
+  ctx.priceAdditions = (rows, customer) => priceInvoiceAdditions(scope, rows, customer);
+  Object.assign(ctx, invoicePricing(req, scope.branchSettings));
+  ctx.invoiceTaxes = () => invoiceTaxes(scope);
+  ctx.checkPrices = async (lines, customer) => {
+    const items = lines.map(line => ({
+      item_id: String(line.item_id), item_quantity: line.qty, sale_inline_item_price: line.unit_price,
+      item_price: line.unit_price, tax: line.tax_value, tax_type: line.tax_type,
+    }));
+    const decision = await service.previewSale({
+      items, ...(customer ? { customer_id: String(customer) } : {}),
+      ...(scope.register ? { register_id: scope.register.id } : {}),
+    }, { ...scope, allowCounterPriceOverride: true });
+    return decision.status && decision.data.items.length === items.length &&
+      decision.data.items.every((item, i) => item.unitPrice === lines[i].unit_price);
+  };
+}
+
 async function editInvoice(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -550,21 +568,7 @@ async function editInvoice(req, res, next) {
           return (await new CreditService().checkCreditLimit(id, total, scope.branchId, scope)).allowed;
         };
       }
-      ctx.priceAdditions = (rows, customer) => priceInvoiceAdditions(scope, rows, customer);
-      Object.assign(ctx, invoicePricing(req, scope.branchSettings));
-      ctx.invoiceTaxes = () => invoiceTaxes(scope);
-      ctx.checkPrices = async (lines, customer) => {
-        const items = lines.map(line => ({
-          item_id: String(line.item_id), item_quantity: line.qty, sale_inline_item_price: line.unit_price,
-          item_price: line.unit_price, tax: line.tax_value, tax_type: line.tax_type,
-        }));
-        const decision = await service.previewSale({
-          items, ...(customer ? { customer_id: String(customer) } : {}),
-          ...(scope.register ? { register_id: scope.register.id } : {}),
-        }, { ...scope, allowCounterPriceOverride: true });
-        return decision.status && decision.data.items.length === items.length &&
-          decision.data.items.every((item, i) => item.unitPrice === lines[i].unit_price);
-      };
+      configureLineReview(ctx, req, scope);
       const result = await new InvoiceRepository().editLines(body.id, body, ctx);
       if (!result.status) return res.status(result.code).json({ message: 'Check the invoice before continuing.' });
       return res.json(result.preview ? { preview: result.preview } : { saved: true });
@@ -715,6 +719,13 @@ async function savedDocuments(req, res, next, invoices, action) {
       if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id))
         return res.status(422).json(unavailable());
       const Quote = require('../repositories/quote.repository');
+      if (body.section === 'lines') {
+        configureLineReview(ctx, req, scope);
+        const result = await new Quote().editLines(body.id, { ...body.details, reviewedAt: body.reviewedAt },
+          { ...ctx, userName: req.user.username || req.user.email || '' });
+        if (!result.status) return res.status(result.code).json(unavailable());
+        return res.json(result.preview ? { preview: result.preview } : { saved: true });
+      }
       const saved = await new Quote().editDetails(body.id, body.reviewedAt, body.details,
         { ...ctx, quoteSection: body.section, userName: req.user.username || req.user.email || '' });
       if (!saved.status) return res.status(saved.conflict ? 409 : 422).json(unavailable());
@@ -747,6 +758,24 @@ async function savedDocuments(req, res, next, invoices, action) {
       id: String(q._id), number: q.quote_id, status: q.status, created: q.created_date,
       valid: q.valid_until, elapsed: !!q.valid_until && new Date(q.valid_until) < quoteDay, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
     });
+    async function lineOptions(doc, rights) {
+      const markup = !invoices && doc.pricing_mode === 'markup';
+      return {
+        ...(markup ? { markups: doc.items.map(line => ({ base: line.base_unit_price, percent: line.markup?.value })) } : {}),
+        ...(rights.editCustom ? {
+          customTaxes: await invoiceTaxes(scope),
+          customLines: doc.items.map(line => line.kind === 'custom' ? {
+            rate: line.tax_value, name: line.tax_name, mode: line.tax_type,
+          } : null),
+        } : {}),
+        ...(rights.editCharges ? { adjustments: (doc.charges || []).map(({name, sign, type, value}) =>
+          ({ name, sign, type, value })) } : {}),
+        editPrices: rights.editPrices, editDiscounts: !markup && rights.editDiscounts,
+        lineDiscounts: doc.items.map(line => line.discount || null),
+        invoiceDiscount: doc.discount || null,
+        productIds: doc.items.map(item => item.item_id || null),
+      };
+    }
     function breakdown(doc) {
       return {
         subtotal: doc.subtotal, tax: doc.tax_total, discount: doc.discount?.computed,
@@ -814,18 +843,7 @@ async function savedDocuments(req, res, next, invoices, action) {
             { reviewedAt: doc.updated_date, linkedQuote: !!doc.source_quote_id }),
           due: doc.due_date,
           ...(includeBuyer && doc.updated_date && !pending ? {
-            ...(rights.editCustom ? {
-              customTaxes: await invoiceTaxes(scope),
-              customLines: doc.items.map(line => line.kind === 'custom' ? {
-                rate: line.tax_value, name: line.tax_name, mode: line.tax_type,
-              } : null),
-            } : {}),
-            ...(rights.editCharges ? { adjustments: (doc.charges || []).map(({name, sign, type, value}) =>
-              ({ name, sign, type, value })) } : {}),
-            editPrices: rights.editPrices, editDiscounts: rights.editDiscounts,
-            lineDiscounts: doc.items.map(line => line.discount || null),
-            invoiceDiscount: doc.discount || null,
-            productIds: doc.items.map(item => item.item_id || null), details: {
+            ...await lineOptions(doc, rights), details: {
             customer_email: doc.customer_email || '', customer_phone: doc.customer_phone || '',
             customer_address: doc.customer_address || '',
             reference: doc.reference || '', terms: doc.terms || '', notes: doc.notes || '',
@@ -884,6 +902,8 @@ async function savedDocuments(req, res, next, invoices, action) {
         if (!canEditQuote) return res.status(403).json(unavailable());
         if (body.reviewedAt !== (q.updated_date ? new Date(q.updated_date).toISOString() : null))
           return res.status(409).json(unavailable());
+        if (body.section === 'lines' && QuoteRepository.editable(q))
+          return res.json({ id: String(q._id), fields: await lineOptions(q, invoicePricing(req, scope.branchSettings)) });
         const fields = QuoteRepository.section(q, body.section);
         if (!fields) return res.status(409).json(unavailable());
         return res.json({ id: String(q._id), fields });

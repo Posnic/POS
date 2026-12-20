@@ -42,6 +42,9 @@ export function offerQuoteDetails(options){
     actions.className='quote-edit-actions';
     detail.append(actions);
     offerEditor({...options,actions,quotation:true},false);
+    offerEditor({...options,actions,quotation:true,section:'lines',label:t('lang_quote_edit_items','Edit quote items'),
+        save:(id,stamp,values)=>options.save(id,stamp,values,'lines'),
+        refresh:saved=>options.refresh(saved,'lines')},true);
     for(const [section,label,fields,hint] of [
         ['contact',t('lang_quote_contact','Quote contact'),[
             ['customer_name',t('lang_quote_bill_name','Name on quote'),300],
@@ -58,7 +61,7 @@ export function offerQuoteDetails(options){
     }
 }
 
-function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products,customerMatches,quotation,section,label,fields,hint,loadSection,actions:triggers},items,buyer=false){
+function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,locale,products,customerMatches,quotation,section,label,fields,hint,loadSection,actions:triggers},items,buyer=false){
     const trigger=node('button',section?label:quotation?t('lang_quote_edit_details','Edit quote details'):buyer?t('lang_invoice_change_buyer','Change invoice customer'):items?t('lang_invoice_edit_items','Edit invoice items'):
         t('lang_invoice_edit_details','Edit invoice details'));
     trigger.id=section?'edit-quote-'+section:quotation?'edit-quote-details':buyer?'edit-invoice-buyer':items?'edit-invoice-items':'edit-invoice-details';
@@ -67,6 +70,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
     trigger.onclick=async()=>{
         const loaded=section?await loadSection(section):null;
         if(section && (!loaded || !trigger.isConnected))return;
+        const q=items && quotation?{...documentData,...loaded}:documentData;
         const dialog=node('dialog','');
         dialog.id=quotation?'quote-details':'invoice-details';
         dialog.setAttribute('aria-labelledby','invoice-details-title');
@@ -78,7 +82,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         }
         title.id='invoice-details-title';
         const form=node('form','');
-        const original=section?loaded:quotation?{...q.quoteDetails,valid_until:q.valid?.slice(0,10)||''}:items?{}:{...q.details,due_date:q.due?.slice(0,10) || ''};
+        const original=items?{}:section?loaded:quotation?{...q.quoteDetails,valid_until:q.valid?.slice(0,10)||''}:{...q.details,due_date:q.due?.slice(0,10) || ''};
         const quantities=tenderAmounts(locale,3);
         const format=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20}).format;
         const preview=node('section','');
@@ -94,9 +98,10 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             rows.push(row);
             const group=node('fieldset','');
             row.legend=node('legend',line.fresh?t('lang_invoice_custom_item','Custom line'):line.name+' · '+amount(line.price));
+            row.originalLegend=row.legend.textContent;
             group.append(row.legend);
             const fields=node('div','');
-            if(line.custom)row.custom=customLine({line,i,fields,q,node,t,locale});
+            if(line.custom)row.custom=customLine({line:{...line,price:q.markups?.[i]?.base??line.price},i,fields,q,node,t,locale});
             for(const field of ['qty','description']){
                 const qty=field==='qty';
                 const key=field+i;
@@ -253,7 +258,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         const actions=node('footer','');
         actions.append(cancel,submit);
         form.append(preview,error,actions);
-        const first=section?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
+        const first=section && !items?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
         const review=t('lang_review_changes','Review changes');
         function showReview(result,lines){
             revision=result.revision;
@@ -275,7 +280,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             const active=rows.filter(row=>!row.removed);
             lines.filter(line=>!line.remove).forEach((line,i)=>{
                 const item=result.lines[i];
-                active[i]?.money?.sync(item.price);
+                active[i]?.money?.sync(item.base??item.price);
                 if(active[i])active[i].legend.textContent=item.name+' · '+amount(item.price);
                 preview.append(node('p',item.name+' · '+format(line.qty)+' × '+amount(item.price)+
                     (item.discount?' · '+discount+' '+amount(item.discount):'')+' · '+amount(item.total)));
@@ -283,10 +288,12 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                     preview.append(node('small',t('lang_previous','Previous')+' · '+format(line.qty)+' × '+amount(line.price)+
                         (line.discount?' · '+discount+' '+amount(line.discount):'')+' · '+amount(line.total)));
                 }
+                if(item.base!==undefined)preview.append(node('small',t('lang_quote_base_unit_price','Base unit price')+
+                    ' '+amount(item.base)+' · '+t('lang_markup','Markup')+' '+format(item.percent)+'%'));
                 if(item.tax)preview.append(node('small',(item.taxType==='exclusive'?
                     t('lang_invoice_tax_added','Tax added'):t('lang_invoice_tax_included','Tax included'))+' · '+amount(item.tax)));
             });
-            if(result.discount)preview.append(node('p',t('lang_invoice_discount','Invoice discount')+' · −'+amount(result.discount)));
+            if(result.discount)preview.append(node('p',(quotation?t('lang_quote_discount','Quote discount'):t('lang_invoice_discount','Invoice discount'))+' · −'+amount(result.discount)));
             for(const c of result.charges)preview.append(node('p',c.name+' · '+amount(c.amount)));
             if(result.tax)preview.append(node('p',t('lang_tax_amount','Tax Amount')+' · '+amount(result.tax)));
             preview.append(node('p',t('lang_invoice_previous_total','Previous total')+' · '+amount(q.total)),
@@ -350,6 +357,9 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         };
         function invalidate(){
             error.textContent='';
+            if(revision)for(const row of rows){
+                row.legend.textContent=row.custom?.name.value.trim()||row.originalLegend;
+            }
             revision=null;
             preview.hidden=true;
             update();
@@ -362,7 +372,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             event.preventDefault();
             if(busy || !changed() || !form.reportValidity())return;
             const values=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]));
-            if(quotation){
+            if(quotation && !items){
                 for(const key of Object.keys(values))if(values[key]===original[key])delete values[key];
             }
             if((!quotation && !items && !buyer) || section==='contact'){
@@ -388,7 +398,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             if(items){
                 values.lines=[];
                 if(rows.every(row=>row.removed)){
-                    error.textContent=t('lang_invoice_empty_items','Keep at least one item on this invoice.');
+                    error.textContent=quotation?t('lang_add_at_least_one_line_with_a_name_and_quan','Add at least one line with a name and quantity.'):t('lang_invoice_empty_items','Keep at least one item on this invoice.');
                     picker.input.focus();
                     return;
                 }
@@ -435,7 +445,9 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 for(const input of form.elements)input.disabled=false;
                 if(buyer && [402,404,428,424,422,403].includes(e.status))invalidate();
                 if(items && [424,428].includes(e.status))invalidate();
-                error.textContent=quotation?(e.status===409?
+                error.textContent=quotation && items && e.status===412?
+                    t('lang_quote_legacy_total','The saved total or tax differs from the item breakdown. Review this quote in Classic.'):
+                    quotation && (!items || ![403,406,422,424,428].includes(e.status))?(e.status===409?
                     t('lang_quote_edit_conflict','This quote changed. Copy any edits you need, then discard changes to reload.'):
                     section?t('lang_quote_section_failed','Save not confirmed. Copy your changes and reload the quote before continuing.'):
                     t('lang_quote_edit_failed','Save not confirmed. Check the date and your access, then reload the quote before continuing.')):

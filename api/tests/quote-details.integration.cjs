@@ -26,6 +26,36 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
       base_unit_price: 100, markup: { type: 'percent', value: 20 } }] };
   await docs.insertOne(quote);
   const reviewed = updated_date.toISOString();
+  const lineContext = { ...ctx, editPrices: true, allowLines: () => true };
+  const line = { qty: 2, description: 'Box', markup: 12.5 };
+  const request = { lines: [line], reviewedAt: reviewed, confirm: null };
+  const price = (values = {}, options = {}) => repo.editLines(_id, { ...request, ...values },
+    { ...lineContext, ...options });
+  assert.equal((await price({}, { editPrices: false })).code, 403);
+  assert.equal((await price({}, { branchId: new ObjectId() })).code, 409);
+  assert.equal((await price({ buyerId: String(new ObjectId()) })).code, 422);
+  assert.equal((await price({ invoiceDiscount: { type: 'percent', value: 20 } })).code, 422);
+  for (const markup of [-1, '5', 100001, 1.234]) {
+    assert.equal((await price({ lines: [{ ...line, markup }] })).code, 422);
+  }
+  const { preview } = await price();
+  assert.equal(preview.total, 225);
+  assert.equal(preview.lines[0].price, 112.5);
+  assert.equal((await price({ lines: [{ ...line, qty: 4 }], confirm: preview.revision })).code, 409);
+  assert.deepEqual(await docs.findOne(), quote);
+  const commit = () => price({ confirm: preview.revision });
+  assert.deepEqual((await Promise.all([commit(), commit()])).map(r => r.status).sort(), [false, true]);
+  const repriced = await docs.findOne();
+  assert.equal(repriced.total, 225);
+  assert.equal(repriced.items[0].markup.computed, 25);
+  assert.equal(repriced.items[0].unit_price, 112.5);
+  assert.equal(repriced.items[0].base_unit_price, 100);
+  assert.equal(repriced.show_markup, true);
+  assert.equal(repriced.bank_details, quote.bank_details);
+  assert.equal(repriced.balance, undefined);
+  await docs.replaceOne({}, { ...quote, total: 118 });
+  assert.equal((await price()).code, 412);
+  await docs.replaceOne({}, quote);
   const save = async (values, options = ctx) =>
     (await repo.editDetails(_id, reviewed, values, options)).status;
   for (const invalid of [{ valid_until: '2026-02-29' }, { valid_until: '1/2/26' }, {},
@@ -38,6 +68,7 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
   for (const locked of [{ status: 'accepted' }, { status: 'declined' }, { status: 'cancelled' },
     { status: 'invoiced' }, { invoice_id: new ObjectId() }, { converted_sale_id: new ObjectId() }]) {
     await docs.replaceOne({}, { ...quote, ...locked });
+    assert.equal((await price()).code, 409);
     const result = await repo.editDetails(_id, reviewed, { notes: 'late' }, ctx);
     assert.equal(result.status, false);
     assert.match(result.message, locked.status ? /no longer be edited/ : /Review the updated/);

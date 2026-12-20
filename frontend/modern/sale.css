@@ -839,30 +839,30 @@
     .modern-sale :is(#invoice-details,#quote-details) form { gap:8px; }
     .modern-sale :is(#invoice-details,#quote-details) textarea { min-height:4em; }
 }
-.modern-sale #invoice-details fieldset, .modern-sale #invoice-line-review {
+.modern-sale :is(#invoice-details,#quote-details) fieldset, .modern-sale #invoice-line-review {
     min-inline-size:0; margin:0; border:var(--edge); border-radius:12px; padding:12px;
     overflow-wrap:anywhere; text-align:start;
 }
-.modern-sale #invoice-details .invoice-money { min-width:0; margin-block:6px; }
-.modern-sale #invoice-details .invoice-money summary { cursor:pointer; min-height:44px; padding-block:10px; font-weight:600; }
-.modern-sale #invoice-details .invoice-discount { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:end; gap:8px; }
-.modern-sale #invoice-details .invoice-discount label { margin:0; min-width:0; }
+.modern-sale :is(#invoice-details,#quote-details) .invoice-money { min-width:0; margin-block:6px; }
+.modern-sale :is(#invoice-details,#quote-details) .invoice-money summary { cursor:pointer; min-height:44px; padding-block:10px; font-weight:600; }
+.modern-sale :is(#invoice-details,#quote-details) .invoice-discount { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:end; gap:8px; }
+.modern-sale :is(#invoice-details,#quote-details) .invoice-discount label { margin:0; min-width:0; }
 .modern-sale #invoice-adjustments fieldset > div { display:grid; gap:6px; min-width:0; }
 .modern-sale #invoice-adjustments fieldset { margin-block:12px; }
 .modern-sale #invoice-adjustments small { display:block; margin-block:8px; }
 .modern-sale #invoice-adjustments :is(button,small)[hidden] { display:none; }
 .modern-sale #invoice-adjustments .invoice-discount { margin-block:8px; }
-.modern-sale #invoice-details select {
+.modern-sale :is(#invoice-details,#quote-details) select {
     font:inherit; border:var(--edge); border-radius:10px; background:var(--paper); color:var(--ink); min-height:46px; width:100%; min-width:0;
 }
-.modern-sale #invoice-details :is(summary,select):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.modern-sale :is(#invoice-details,#quote-details) :is(summary,select):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .modern-sale #invoice-product-matches { display:grid; gap:6px; min-width:0; }
 .modern-sale #invoice-product-matches button { text-align:start; overflow-wrap:anywhere; white-space:normal; }
-.modern-sale #invoice-details fieldset button { margin-block-start:6px; }
-.modern-sale #invoice-details legend { max-width:100%; font-weight:700; }
-.modern-sale #invoice-details fieldset label { display:grid; gap:4px; margin-block:6px; }
+.modern-sale :is(#invoice-details,#quote-details) fieldset button { margin-block-start:6px; }
+.modern-sale :is(#invoice-details,#quote-details) legend { max-width:100%; font-weight:700; }
+.modern-sale :is(#invoice-details,#quote-details) fieldset label { display:grid; gap:4px; margin-block:6px; }
 .modern-sale #invoice-line-review:focus { outline:2px solid currentColor; outline-offset:2px; }
-.modern-sale #invoice-details [role=alert]:empty { display:none; }
+.modern-sale :is(#invoice-details,#quote-details) [role=alert]:empty { display:none; }
 
 .modern-sale .invoice-linked-sale { border-block:var(--edge); padding-block:10px 2px; overflow-wrap:anywhere; }
 .modern-sale .invoice-linked-sale p { margin:6px 0; }

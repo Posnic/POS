@@ -3712,6 +3712,8 @@
   "lang_quotation_pricing": "Offerteprijzen",
   "lang_quote": "Offerte #",
   "lang_quote_bill_name": "Naam op de offerte",
+  "lang_quote_edit_items": "Offerteposten bewerken",
+  "lang_quote_legacy_total": "Het opgeslagen totaal of de belasting wijkt af van de specificatie. Controleer deze offerte in Classic.",
   "lang_quote_contact": "Contactgegevens voor de offerte",
   "lang_quote_contact_hint": "Deze gegevens komen op de offerte en op een nieuwe factuur te staan. De klantgegevens in het klantenbestand blijven ongewijzigd.",
   "lang_quote_instructions": "Betaalinstructies",

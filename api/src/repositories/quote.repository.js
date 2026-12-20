@@ -147,6 +147,23 @@ class QuoteRepository extends BaseModel {
     return Object.fromEntries(Object.keys(fields).map(key => [key, String(doc[key] ?? '')]));
   }
 
+  async editLines(id, data, context) {
+    const reviewed = docMath.dateOrNull(data?.reviewedAt);
+    const wall = this._wall(context);
+    const conflict = { status: false, code: 409 };
+    if (!wall || !ObjectId.isValid(id) || !data ||
+        (data.reviewedAt !== null && (!reviewed || reviewed.toISOString() !== data.reviewedAt))) return conflict;
+    const collection = await this.getCollection(this.collectionName);
+    const doc = await collection.findOne({
+      _id: new ObjectId(id), ...wall, ...(await demoData.filterFor('quotes', context)),
+    });
+    if (!doc || !QuoteRepository.editable(doc)) return conflict;
+    const result = await require('../services/document-lines')({ id, doc, data, context, reviewed, quotation: true });
+    if (!result.fields) return result;
+    const write = await this._writeReviewed(id, data.reviewedAt, result.fields, context);
+    return write.status ? { status: true } : conflict;
+  }
+
   // Inline saves never rebuild prices or touch the linked customer record.
   async editDetails(id, reviewedAt, data, context, classic = false) {
     const section = context.quoteSection;

@@ -446,7 +446,7 @@
         PosnicPro.i18n.t('lang_quotes_title','Quotes')];
       if (aclCan('sales','write') && aclCan('customer','read')) {
         quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
-          'quote address', 'quote email', 'quote phone', 'quotation tax ID', 'quote bank details', 'quote payment instructions',
+          'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address', 'quote email', 'quote phone', 'quotation tax ID', 'quote bank details', 'quote payment instructions',
           PosnicPro.i18n.t('lang_quote_contact','Quote contact'),
           PosnicPro.i18n.t('lang_quote_instructions','Payment instructions'),
           PosnicPro.i18n.t('lang_quote_edit_details','Edit quote details'));

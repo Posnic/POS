@@ -36,7 +36,7 @@ export function invoiceMoney({q,node,t,locale}){
         const type=node('select','');
         type.name=key+'Type';
         type.setAttribute('aria-label',charge?t('lang_invoice_charge_type','Charge type'):
-            label+' · '+t('lang_invoice_discount_type','Invoice discount type'));
+            q.quoteDetails?label+' · '+t('lang_discount_title','Discount'):label+' · '+t('lang_invoice_discount_type','Invoice discount type'));
         for(const [value,text] of [['amount',t('lang_amount_title','Amount')],['percent',t('lang_percent','Percent')]]){
             const option=node('option',text);
             option.value=value;
@@ -60,14 +60,27 @@ export function invoiceMoney({q,node,t,locale}){
     }
     function line(parent,i,product){
         const priced=q.editPrices && product.id;
-        if(!priced && !q.editDiscounts)return;
-        const section=group(parent,priced && q.editDiscounts?t('lang_invoice_pricing','Price and discount'):
+        const markup=q.markups && q.editPrices;
+        if(!priced && !q.editDiscounts && !markup)return;
+        const section=group(parent,markup?t('lang_markup','Markup'):priced && q.editDiscounts?t('lang_invoice_pricing','Price and discount'):
             priced?t('lang_unit_price','Unit price'):t('lang_line_discount','Line discount'));
-        const price=priced && field(section,'price'+i,t('lang_unit_price','Unit price'),product.price);
+        const price=priced && field(section,'price'+i,markup?t('lang_quote_base_unit_price','Base unit price'):
+            t('lang_unit_price','Unit price'),q.markups?.[i]?.base??product.price);
+        if(markup && !priced && !product.custom){
+            section.append(node('small',t('lang_quote_base_unit_price','Base unit price')+' '+
+                numbers.format(q.markups[i]?.base??product.price)));
+        }
+        const increase=markup && field(section,'markup'+i,t('lang_item_markup','Item markup (%)'),q.markups[i]?.percent??0);
         const reduction=q.editDiscounts && discount(section,'discount'+i,t('lang_line_discount','Line discount'),q.lineDiscounts?.[i]);
         return {
-            changed:()=>Boolean((price && price.changed()) || (reduction && reduction.changed())),
+            changed:()=>Boolean((increase && increase.changed()) || (price && price.changed()) || (reduction && reduction.changed())),
             read(target){
+                if(increase && increase.changed()){
+                    const value=numbers.parse(increase.input.value);
+                    if(value===null || value>10000000)return invalid(section,increase.input,
+                        t('lang_enter_a_non_negative_base_price_and_an_ite','Enter a non-negative base price and an item markup from 0 to 100000%.'));
+                    target.markup=value/100;
+                }
                 if(price && price.changed()){
                     const value=numbers.parse(price.input.value);
                     if(!value || value>100000000)return invalid(section,price.input);
@@ -82,7 +95,7 @@ export function invoiceMoney({q,node,t,locale}){
     }
     function header(parent){
         if(!q.editDiscounts)return;
-        const title=t('lang_invoice_discount','Invoice discount');
+        const title=q.quoteDetails?t('lang_quote_discount','Quote discount'):t('lang_invoice_discount','Invoice discount');
         return discount(group(parent,title),'invoiceDiscount',title,q.invoiceDiscount);
     }
     function adjustments(parent,invalidate){

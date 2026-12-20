@@ -16,7 +16,7 @@ export function customLine({line,i,fields,q,node,t,locale}){
     name.maxLength=200;
     name.dir='auto';
     name.value=line.name;
-    const price=control('customPrice',t('lang_unit_price','Unit price'));
+    const price=control('customPrice',q.markups?t('lang_quote_base_unit_price','Base unit price'):t('lang_unit_price','Unit price'));
     price.inputMode='decimal';
     price.value=line.price?amounts.format(line.price):'';
     const tax=control('customTax',t('lang_tax_name','Tax Name'),'select');
