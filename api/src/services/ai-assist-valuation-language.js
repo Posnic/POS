@@ -28,6 +28,19 @@ const locales={
     clarify:'इस शाखा के मौजूदा स्टॉक या किसी एक श्रेणी का मूल्य निकाल सकते हैं। खरीद लागत चाहिए या बिक्री मूल्य?',
     suggestions:['मौजूदा माल की खरीद लागत','मौजूदा माल का बिक्री मूल्य']
   },
+  pt:{
+    title:'Valor do estoque',source:'Estoque atual desta loja',
+    columns:['Produto','SKU','Categoria','Quantidade','Custo unitário','Custo de compra','Valor de venda','Situação'],
+    status:['Saldo compartilhado','Verificar quantidade','Saldo negativo','Verificar custo','Verificar preço de venda','Incluído'],
+    cost:'Custo de compra',retail:'Valor de venda',partial:'Parcial',excluded:'Produtos excluídos',na:'Indisponível',
+    empty:'Esta loja não tem produtos ativos com controle de estoque.',
+    result:(label,value,n,total)=>label+' · '+value+' ('+n+' de '+total+' produtos).',
+    note:'Estoque × preço unitário, com arredondamento por produto. Saldos compartilhados, negativos ou inválidos são excluídos. O valor de venda usa preços fixos antes dos descontos.',
+    more:n=>'Exibindo 50 produtos. Baixe o CSV para ver todos os '+n+'.',
+    category:'Categoria',other:'Outros',positive:'Somente valores positivos.',
+    clarify:'Posso avaliar o estoque atual desta loja ou de uma categoria. Quer o custo de compra ou o valor de venda?',
+    suggestions:['Custo de compra do estoque','Valor de venda do estoque']
+  },
   es:{
     title:'Valor del inventario',source:'Inventario actual de esta sucursal',
     columns:['Producto','SKU','Categoría','Existencias','Costo unitario','Costo de compra','Valor de venta','Estado'],
@@ -45,6 +58,7 @@ const locales={
 function language(question,preference,client){
   const code=preference && preference!=='auto' ? preference :
     /\p{Script=Tamil}/u.test(question)?'ta':/\p{Script=Devanagari}/u.test(question)?'hi':
+    /\b(?:estoque|estoques|custo|custos|preço de venda)\b/iu.test(question)?'pt':
     /[¿¡]|\b(?:inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(question)?'es':
     client?.surface==='mobile' && typeof client.locale==='string'?client.locale.toLowerCase().split(/[-_]/)[0]:'en';
   return Object.hasOwn(locales,code)?code:'en';

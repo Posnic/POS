@@ -63,16 +63,9 @@ async function authorized(req, { directory = false } = {}) {
 }
 
 function asksBranchCount(question) {
-  const text = question
-    .toLowerCase()
-    .trim()
-    .replace(/[?.!]+$/, '')
-    .trim()
-    .replace(/^(?:please |can you |could you )*(?:tell me |show me )?/, '');
-  return /^(?:how many (?:active )?(?:branches|outlets|locations)|(?:what is |what's )?(?:the )?(?:number of (?:branches|outlets)|(?:branch|outlet) count))(?: (?:are there|are available|can i access|do (?:i|we) have|does (?:this|our|my|the) (?:shop|store|business) have|(?:how |in |for |at |belong to )?(?:this|our|my|the) (?:shop|store|business)(?: has| have)?))*$/.test(
-    text
-  );
+  return require('./ai-assist-directory-language').branchCount(question);
 }
+
 async function countBranches(req) {
   const { branches, scope } = await authorized(req, { directory: true });
   const outlets = branches.map((row) => ({

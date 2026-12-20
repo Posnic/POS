@@ -114,6 +114,9 @@ const thresholds = [
   /^¿?(?:qué (?:productos|artículos) están|muéstrame (?:los )?(?:productos|artículos)) (?:por debajo de|bajo) (?:su |el )?(?:punto de (?:reposición|pedido)|nivel mínimo)$/,
 ];
 const current = [
+  /^¿?qu[eé] (?:artículos|productos) están (?:en o por debajo de|al nivel o por debajo de) (?:su |el )?(?:nivel|punto) de (?:reorden|reposición)(?: ahora| en este momento)?$/u,
+  /^quais (?:produtos|itens) estão (?:com estoque )?(?:igual ou abaixo|no nível ou abaixo) do (?:nível|ponto) de reposição(?: agora| neste momento)?$/u,
+  /^(?:தற்போது |இப்போது )?(?:மறு ஆர்டர்|மறுஆர்டர்) (?:அளவை|நிலையை) (?:எட்டியுள்ள|அடைந்துள்ள) அல்லது அதற்கு கீழ் உள்ள (?:பொருட்கள்|தயாரிப்புகள்) எவை$/u,
   /^what(?:'s| is) (?:running )?low (?:in|on) stock(?: right now| currently)? based on (?:our |the )?reorder (?:levels|points)$/,
   /^(?:தற்போது |இப்போது )?குறைந்த இருப்பு(?: உள்ள|ள்ள) (?:பொருட்கள்|தயாரிப்புகள்|பொருட்களை|தயாரிப்புகளை)(?:ப்)? (?:எவை|என்ன|பட்டியலிடு(?:ங்கள்|ங்க)?|காட்டு)$/u,
   /^(?:which|what) (?:items|products|goods) are (?:running )?low (?:on|in) stock$/,
@@ -135,6 +138,11 @@ function restatedLevel(requested) {
   if(!detail)return;
   const clause=detail.replace(/^anything /,"what's ").replace(closing,'');
   return englishLevel(clause,clause);
+}
+// Exact zero is a different report from both negative and low stock.
+function zeroNow(question) {
+  const text=question.normalize('NFC').trim().toLowerCase().replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
+  return /^(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|கையிருப்பில்|இருப்பில்) (?:பூஜ்யம்|பூஜ்ஜியம்|0) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) எவை$/u.test(text);
 }
 function snapshot(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/gu,"'").trim()
@@ -167,4 +175,4 @@ function unresolvedThreshold(question) {
   const text=question.normalize('NFC').toLowerCase();
   return /(?:reorder|restock) (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|nachbestellgrenze|nachbestellmenge|nachbestelllevel|(?:punto|nivel) de (?:reorden|reposición|pedido)|nivel mínimo de reabastecimiento|रीऑर्डर|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(text) && !resolve(question);
 }
-module.exports={snapshot:resolve,unresolvedThreshold};
+module.exports={zeroNow,snapshot:resolve,unresolvedThreshold};

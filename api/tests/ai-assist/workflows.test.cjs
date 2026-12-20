@@ -10587,6 +10587,11 @@ test('whole basket language keeps multilingual refund requests in review',async(
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   for(const text of [
+    'Could you prepare a complete return of every product on the previous bill for review?',
+    '¿Podrías tramitar una devolución total de todos los artículos del último recibo para revisión?',
+    'Poderia preparar uma devolução integral de todos os produtos da última nota fiscal para análise?',
+    'आखिरी बिल के सारे सामान की पूरी वापसी तैयार करो',
+    'கடந்த பில்லில் உள்ள எல்லா பொருட்களையும் திருப்பிக் கொடுக்கத் தயாராக்குங்கள்',
     'अभी तक के आखिरी बिल का पूरा रीफंड तैयार करो',
     'கடைசி ரசீத்ல இருக்கிற எல்லா பொருளுக்கும் முழு திரும்ப பணம் தர தயார் செய்',
     'Latest receipt ke saare samaan ka poora wapas karne ka process shuru karo.',
@@ -12122,6 +12127,10 @@ test('branch count uses current outlet assignments and excludes inactive and for
   const reply=await ask(prompt);
   assert.equal(reply.intent,'branch_count');assert.match(reply.answer,/2 active branches/);assert.match(reply.answer,/Test outlet \(current\)/);
   assert.match(reply.answer,/North/);assert.doesNotMatch(reply.answer,/Foreign|Closed|Unassigned/);
+  for(const q of ['What is the total number of outlets?', 'How many locations do we have altogether?',
+    'Quantas filiais nossa empresa possui ao todo?', '¿Cuántas tiendas tenemos en total?',
+    'हमारे पास कुल कितनी शाखाएं हैं?', 'எங்கள் நிறுவனத்தில் மொத்தம் எத்தனை கிளைகள் உள்ளன?'])
+    assert.equal((await ask(q)).answer,reply.answer,q);
   assert.match((await ask('How many outlets do we have?')).answer,/2 active branches/);
   cloud=false;assert.equal((await ask(prompt)).cloud_offer,'signup');
 });
@@ -12132,6 +12141,14 @@ test('list employees reads the outlet directory, hides private fields and checks
     {license,branch_access:[{branch_id:otherBranch}],username:'AAA elsewhere'},
     {license:new ObjectId(),branch_access:[{branch_id:branch}],username:'AAA other shop'}
   ]);
+  for(const q of ['¿Podrías mostrar los trabajadores de la tienda?', 'Mostre os colaboradores desta filial',
+    'इस शाखा के कर्मचारियों की सूची दिखाएं', 'இந்த கடையில் உள்ள பணியாளர்களின் பட்டியலை காட்டுங்கள்']){
+    const result=await ask(q);
+    assert.equal(result.intent,'employee_list',q);
+    assert.match(result.answer,/AAA sample operator/);
+    assert.doesNotMatch(result.answer,/AAA elsewhere|AAA other shop|private@example/);
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
   const reply=await ask('list employees');
   assert.equal(reply.intent,'employee_list');assert.equal(reply.link,'#/users');
   assert.match(reply.answer,/AAA sample operator/);assert.doesNotMatch(JSON.stringify(reply),/AAA elsewhere|AAA other shop|private@example/);
@@ -12373,6 +12390,10 @@ test('incoming stock is reported from dated purchase movements, with outlet and 
     {...movement,process:'Sale',item_name:'Sold only',item_quantity:100},
     {...movement,branch_id:otherBranch,item_quantity:500},
   ]);
+  const received=await ask('¿Qué productos recibimos de los proveedores hoy?');
+  assert.equal(received.intent,'stock_received');
+  assert.deepEqual(received.presentation.rows,[['Tea',5]]);
+  assert.equal((await ask('¿Qué artículos se recibieron ayer?')).period,'yesterday');
   const result=await ask('today received any items ?');
   assert.equal(result.intent,'stock_received');assert.match(result.answer,/Tea .* 5\b/);
   assert.doesNotMatch(result.answer,/Sold only|best-selling/i);assert.equal(result.link,'#/receivings');
@@ -31168,6 +31189,47 @@ test('stock snapshot accepts today only for current levels across provider forma
     for(const period of [null,'today'])assert.equal((await choose(q,period)).tool,undefined,q);
 });
 
+test('Portuguese stock valuation keeps price basis and refuses an unsupported subset',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.report.read':true}});
+  await item('PAPER',{available_quantity:3,company_price:7,selling_price:11});
+  for(const [q,basis,value] of [['Custo de compra do estoque','cost','21.00'],
+    ['Qual é o valor total do estoque pelo preço de venda?','retail','33.00']]){
+    const r=await ask(q);
+    assert.equal(r.intent,'stock_valuation',r.answer);
+    assert.equal(r.basis,basis);
+    assert.ok(r.answer.includes(value) && r.answer.includes('produtos'),r.answer);
+    assert.ok(!r.answer.includes('productos'));
+  }
+  const scoped=await ask('Valor do estoque pelo custo de compra ontem');
+  assert.notEqual(scoped.intent,'stock_valuation',scoped.answer);
+  assert.doesNotMatch(scoped.answer,/21\.00/);
+});
+test('multilingual directories and stock comparisons preserve current outlet restrictions',async()=>{
+  const directory=require('../../src/services/ai-assist-directory-language');
+  const stock=require('../../src/services/ai-assist-stock-snapshot');
+  for(const q of ['How many stores in Leeds?', 'Quantas lojas temos em Lisboa?', '¿Cuántas tiendas tenemos sin ventas?',
+    'इस दुकान में कितने आउटलेट हैं कल', 'Liste os funcionários desta loja e os salários', '¿Puedes listar los empleados de otra sucursal?']){
+    assert.equal(directory.branchCount(q),false,q);
+    assert.equal(directory.employeeList(q),false,q);
+  }
+  await item('EXACT',{available_quantity:4,reorder_point:4});
+  await item('EMPTY',{available_quantity:0,reorder_point:3});
+  await item('DEBT',{available_quantity:-1,reorder_point:1});
+  for(const q of ['Quais itens estão com estoque igual ou abaixo do ponto de reposição?',
+    '¿Qué artículos están en o por debajo del nivel de reorden ahora?',
+    'இப்போது மறுஆர்டர் நிலையை அடைந்துள்ள அல்லது அதற்கு கீழ் உள்ள தயாரிப்புகள் எவை?']){
+    assert.equal(stock.snapshot(q)?.below,false,q);
+    assert.equal(stock.snapshot(q+' at West'),undefined);
+    const r=await ask(q);
+    assert.equal(r.intent,'low_stock',q);
+    assert.deepEqual(r.metrics.map(x=>x.value),[-1,0,4]);
+  }
+  const q='இப்போது கையிருப்பில் பூஜ்ஜியம் உள்ள தயாரிப்புகள் எவை?';
+  assert.equal(stock.zeroNow(q+' except Tea'),false);
+  const r=await ask(q);
+  assert.equal(r.intent,'zero_stock');
+  assert.deepEqual(r.presentation.rows,[['Drink EMPTY','EMPTY',0]]);
+});
 test('running out reports match the native outlet watchlist at each reorder point',async()=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});
   try {

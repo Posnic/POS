@@ -402,8 +402,8 @@ function basketOrder(target, preposition, command, ending=/(?:)/) {
   });
 }
 basketOrder(wholeTarget, /on|for|against|from/,
-  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} for ${entireBasket}(?: listed| shown)?)`,
-  /(?:,? (?:please|yeah|(?:like,? )?(?:right )?now))?/);
+  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} (?:for|of) ${entireBasket}(?: listed| shown)?)`,
+  /(?: for review)?(?:,? (?:please|yeah|(?:like,? )?(?:right )?now))?/);
 basketOrder(spanishSlip, /en el|para el/,
   /¿?(?:(?:puedes|podrías) (?:hacer|preparar|tramitar)|haz|prepara) (?:una devolución (?:completa|total)|un reembolso (?:completo|total)) de todo lo que (?:salió|se vendió|figura)/);
 basketOrder(spanishSlip, /en el|para el/,
@@ -625,6 +625,22 @@ const printedTarget = /(?:last|latest|most recent) (?:printed (?:sales? )?(?:rec
 const printedLookup = phrase`^(?:the |our )?${printedTarget}(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?:,? please)?[?.!]*$`;
 const refundVerb = /(?:(?:prepare|process|start|issue) (?:a )?(?:(full|complete) )?(?:refund|return) (?:for|of)|refund|return)/;
 const refundPrinted = phrase`^(?:(?:can|could|would) you )?(?:please )?${refundVerb} (?:(${goods}) (?:on|from|in) )?(?:the |our )?${printedTarget}(?:,? please)?[.!?]*$`;
+// A review request can select a whole basket, never confirm it.
+register(spanishSlip, {
+  refund:/¿?(?:(?:puedes|podrías) )?(?:preparar|tramitar|prepara) (?:la|una) devolución (?:completa|total) de todos los (?:productos|artículos) del @(?: para revisión)?/,
+});
+register(/última (?:venda|nota fiscal)/, {
+  refund:/(?:(?:você )?(?:pode|poderia) )?(?:preparar|preparar para análise|prepare) (?:a|uma) devolução (?:completa|integral) de todos os (?:itens|produtos) da @(?: para análise)?/,
+});
+register(/(?:सबसे नवीनतम|नवीनतम|आखिरी|पिछली) (?:बिक्री )?(?:रसीद|बिल)/, {
+  refund:/@ (?:से|के) (?:सभी सामानों|सारे सामान|सभी वस्तुओं) की (?:पूर्ण|पूरी) वापसी (?:की तैयारी कर सकते हैं|तैयार करें|तैयार करो)/,
+});
+register(/(?:கடைசி|கடந்த) (?:விற்பனை )?(?:ரசீத்தில்|பில்லில்)/, {
+  refund:/@ உள்ள (?:அனைத்து|எல்லா) பொருட்களையும் (?:திரும்ப அளிக்கத்|திருப்பிக் கொடுக்கத்) (?:தயாராக்க முடியுமா|தயார் செய்ய முடியுமா|தயாராக்குங்கள்)/,
+});
+register(/(?:கடைசியாக செய்த|கடைசி|சமீபத்திய) விற்பனையின்/, {
+  view:/@ (?:முழு )?விவரங்களைக்? (?:காட்ட முடியுமா|காட்டு|காட்டுங்கள்)/,
+});
 function printedReturn(question) {
   const match = refundPrinted.exec(question.trim().toLowerCase().replace(/\s+/gu,' '));
   if (match) return {field:'return',printed:true,selectAll:!!(match[1] || match[2])};

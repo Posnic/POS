@@ -7,7 +7,14 @@ const { periodFrom } = require('./ask-posnic.service');
 const { reportWindow } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
 
+function receivedPeriod(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/[?.!]+$/u,'').trim();
+  const received=/^¿?qué (?:artículos|productos) (?:fueron recibidos|recibimos|se recibieron)(?: de (?:los )?proveedores)? (hoy|ayer)$/u.exec(text);
+  if(received)return received[1]==='ayer'?'yesterday':'today';
+}
+
 function matches(question) {
+  if (receivedPeriod(question)) return true;
   if (/\b(?:how (?:to|do|can|should)|returns?|refunds?|cash|payment|money|email)\b/i.test(question))
     return false;
   if (
@@ -35,7 +42,7 @@ async function answer(req, question, preferences) {
   const db = await BaseModel.getDb();
   const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
-  const range = reportWindow(question, periodFrom(question), branchTimezone(branch), branch);
+  const range = reportWindow(question, receivedPeriod(question) || periodFrom(question), branchTimezone(branch), branch);
   const date = { $lte: range.end_date };
   if (range.start_date) date.$gte = range.start_date;
   const rows = await db

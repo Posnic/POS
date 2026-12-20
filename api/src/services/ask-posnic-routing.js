@@ -1046,6 +1046,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
   // A fully scoped current-stock request needs no provider. The report
   // controller uses this same parser to distinguish strict and inclusive levels.
+  if (kind==='interpret' && reportAllowed && !context.lastReport && Object.hasOwn(reports,'zeroStock') &&
+      require('./ai-assist-stock-snapshot').zeroNow(question)) {
+    return {tool:{intent:reportCapabilities.zeroStock.intent,period:null}};
+  }
   if (kind==='interpret' && reportAllowed && !context.lastReport && Object.hasOwn(reports,'lowStock') &&
       require('./ai-assist-stock-snapshot').snapshot(question)) {
     return {tool:{intent:reportCapabilities.lowStock.intent,period:null}};
