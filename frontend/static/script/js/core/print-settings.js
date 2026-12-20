@@ -397,6 +397,7 @@
         if (v.printerName && !choices[v.printerName]) choices[v.printerName] = v.printerName + ' (Unavailable)';
         def.methods.forEach(function (m) { choicesMethods[m] = methods[m]; });
         var id = 'print-document-' + def.id.replace(/[^a-z0-9-]/g, '-');
+        var roll = def.id === 'product-label' && desktop() && window.PosnicShelfLabels;
         function field(label, html, key) { return '<div><label for="' + id + '-' + key + '">' + esc(label) + '</label>' + html + '</div>'; }
         function attrs(key) { return 'id="' + id + '-' + key + '" data-doc-setting="' + key + '" data-search-aliases="' + esc(def.label + '|' + methods[v.method] + '|printer|paper|printing') + '"'; }
         return '<section class="print-document-card" data-print-panel="' + esc(def.id) + '" data-doc-profile="' + esc(def.id) + '"><h5>' + esc(def.label) + '</h5><p class="text-muted small">' + esc(def.extensionName || 'POSNIC') + '</p><div class="print-fields">' +
@@ -405,7 +406,11 @@
             field('Paper size', select(def.id === 'report' ? sheets : def.id === 'product-label' ? {custom:'Custom label size',a4:'A4 label sheet'} : documentPapers, v.paperSize, attrs('paperSize')), 'paperSize') +
             field('Copies', '<input class="form-control" type="number" min="1" max="20" value="' + v.copies + '" ' + attrs('copies') + '>', 'copies') + '</div>' +
             '<div class="print-fields mt-3" data-custom-paper' + (v.paperSize === 'custom' ? '' : ' hidden') + '>' + field('Width · mm','<input class="form-control" type="number" min="15" max="300" step="0.1" value="' + Number(v.widthMm || 100) + '" ' + attrs('widthMm') + '>','widthMm') + field('Height · mm','<input class="form-control" type="number" min="15" max="1000" step="0.1" value="' + Number(v.heightMm || 150) + '" ' + attrs('heightMm') + '>','heightMm') + '</div>' +
-            '<details class="mt-3"><summary>Advanced settings</summary><div class="print-fields mt-3">' +
+            (roll ? '<div class="print-fields mt-3" data-custom-paper' + (v.paperSize === 'custom' ? '' : ' hidden') + '>' + roll.placementFields('doc-roll-',false) + '</div>' : '') +
+            '<details class="mt-3"><summary>Advanced settings</summary>' +
+            (roll ? '<div data-custom-paper' + (v.paperSize === 'custom' ? '' : ' hidden') + '><div class="print-fields mt-3">' +
+                roll.placementFields('doc-roll-',true) + '</div><small>Use the printable width, excluding the roll edges. Extra space increases the length of each label. For pre-cut rolls, calibrate the printer first.</small></div>' : '') +
+            '<div class="print-fields mt-3">' +
             field('Orientation', select({ portrait: 'Portrait', landscape: 'Landscape' }, v.landscape ? 'landscape' : 'portrait', attrs('orientation')), 'orientation') +
             field('Scaling', select({ shrink: 'Shrink to fit · never enlarge', actual: 'Actual size (100%)' }, v.scaling, attrs('scaling')), 'scaling') +
             '</div><p class="small text-muted mt-3">An unavailable printer stops the job. It will never switch to another printer automatically. PDF output keeps the document layout.</p></details>' +
@@ -456,6 +461,7 @@
             docs.map(function (d) { return '<button class="btn btn-light" type="button" id="print-tab-' + esc(d.id.replace(/[^a-z0-9-]/g, '-')) + '" data-print-tab="' + esc(d.id) + '">' + esc(d.label) + '</button>'; }).join('') +
             '</nav><div>' + pages + purchaseForm() + docs.map(documentForm).join('') + '<div class="print-settings-footer"><button type="button" class="btn btn-primary" data-print-save><lang class="lang_save_title">Save</lang></button><button type="button" class="btn btn-outline-primary" data-print-refresh><lang class="lang_print_refresh_printers">Refresh printers</lang></button><button type="button" class="btn btn-link" data-reset-print><lang class="lang_discard_edits">Discard edits</lang></button><span role="status" data-print-status></span></div></div></div>');
         if(desktop()){
+            restoreRoll();
             host.find('[data-profile="invoice"],[data-profile="quotation"]').each(function(){
                 $(this).find('[data-setting="paper"]').after('<small data-detection role="status"></small>');
             });
@@ -752,6 +758,14 @@
         });
         return next;
     }
+    function restoreRoll() {
+        if ($('#doc-roll-rotation').length) window.PosnicShelfLabels.restorePlacement('doc-roll-', $('#print-document-product-label-printerName').val());
+    }
+    function rollDraft(profile) {
+        if (!profile || profile.paperSize !== 'custom' || !$('#doc-roll-rotation').length) return;
+        var labels = window.PosnicShelfLabels, prefs = labels.readPlacement('doc-roll-');
+        return {prefs:prefs, layout:labels.rollPlacement(profile.widthMm, profile.heightMm, profile.printerName, false, prefs)};
+    }
     async function save() {
         var host = $('#document-print-settings'), button = host.find('[data-print-save]');
         if (host.find('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]').toArray().some(el=>$(el).data('lookup')?.pending)) {
@@ -761,6 +775,7 @@
         button.prop('disabled', true);
         try {
             var next = collect(), api = window.electronAPI && window.electronAPI.printer;
+            var label = next.documents['product-label'], placement = rollDraft(label);
             if (desktop()) {
                 if (!api || !api.saveDocumentSettings) throw new Error(PosnicPro.i18n.t('lang_print_update_desktop', 'Update the desktop app to save these printer settings.'));
                 var result = await api.saveDocumentSettings(next);
@@ -768,6 +783,7 @@
                 next = result.settings;
             }
             mirror(next);
+            if (placement) window.PosnicShelfLabels.savePlacement(label.printerName, placement.prefs);
             host.find('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]').each(function(){
                 $(this).removeData('autoCustom').removeData('paperEdited');
                 cancelDetection($(this));
@@ -910,6 +926,7 @@
             .on('change.documentPrint', '[data-purchase]',function(){purchasePreview(host);})
             .on('change.documentPrint','[data-document-picker]',function(){selectPanel(this.value);})
             .on('click.documentPrint', '[data-print-tab]', function () { selectPanel($(this).attr('data-print-tab')); })
+            .on('change.documentPrint', '#print-document-product-label-printerName', restoreRoll)
             .on('click.documentPrint', '[data-document-test]', async function () {
                 var id = $(this).attr('data-document-test');
                 try {
@@ -928,6 +945,14 @@
                     }
                     // Test one copy using the form values without changing live print routing.
                     var target = Object.assign({}, draft, { copies: 1 });
+                    var placement = id === 'product-label' && rollDraft(draft);
+                    if (placement) {
+                        var roll = placement.layout;
+                        sample = roll.wrap(sample);
+                        target.widthMm = roll.width;
+                        target.heightMm = roll.height;
+                        if (roll.angle) target.landscape = false;
+                    }
                     window.PosnicDocumentPreview.show({ title: 'Print test · ' + id,
                         html: sample + orderSlipStyle(id, target.paperSize),
                         onPrint: function (savePdf) { return printDocument(id, sample, savePdf, target); } });

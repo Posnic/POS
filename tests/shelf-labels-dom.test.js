@@ -253,7 +253,8 @@ test('desktop labels use a chosen printer and exact roll dimensions without a br
     $('#sl-width').val(63).trigger('change'); $('#sl-print-method').val('driver').trigger('change'); next(); next();
     await w.PosnicShelfLabels.print(true);
     assert.equal(sent.length, 0, 'must not borrow the receipt/default printer');
-    $('#sl-printer').val('POS-80C');
+    $('#sl-printer').val('POS-80C').trigger('change');
+    $('#sl-head-width').val('label').trigger('change');
     await w.PosnicShelfLabels.print(true);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].options.printerName, 'POS-80C');
@@ -556,5 +557,50 @@ test('discount labels strike valid higher MRP only and print the precise savings
     label=render(item,{...settings,discount:false});assert.equal(label.querySelector('.sl-saving'),null);
     label=render(item,{...settings,mrp:false});assert.equal(label.querySelector('.sl-saving'),null);
     label=render({...item,label_price:250.25,mrp_price:300.5});assert.equal(label.querySelector('.sl-saving').textContent,'Save Rs 50.25');
+    dom.window.close();
+});
+
+test('roll placement centres narrow labels and rotates the full design on this printer only', async () => {
+    const {dom,w,$,next}=setup(), jobs=[];
+    w.electronAPI={printer:{list:async()=>[{name:'POS-80C'},{name:'Other'}],print:async(html,options)=>{jobs.push({html,options});return {success:true};}}};
+    w.PosnicShelfLabels.open('0'); await tick(); next();
+    $('#sl-paper').val('roll').trigger('change'); await tick();
+    $('#sl-width').val(50); $('#sl-height').val(30).trigger('change'); next(); next();
+    $('#sl-printer').val('POS-80C').trigger('change');
+    $('#sl-print-method').val('pdf').trigger('change');
+    await w.PosnicShelfLabels.print(true);
+    assert.equal(jobs[0].options.pageSize.width,72000);
+    assert.match(jobs[0].html,/left:11mm/);
+    $('#sl-rotation').val('90').trigger('change');
+    assert.equal($('#sl-print-sample .sl-sheet').parent()[0].style.transform,'rotate(90deg)');
+    await w.PosnicShelfLabels.print(true);
+    assert.equal(jobs[1].options.pageSize.height,50000);
+    assert.match(jobs[1].html,/left:11mm;top:10mm;transform-origin:center;transform:rotate\(90deg\)/);
+    $('#sl-printer').val('Other').trigger('change');
+    assert.equal($('#sl-rotation').val(),'0');
+    $('#sl-printer').val('POS-80C').trigger('change');
+    assert.equal($('#sl-rotation').val(),'90');
+    $('#sl-print-method').val('thermal').trigger('change');
+    $('#sl-position').val('right').trigger('change');
+    $('#sl-rotation').val('270').trigger('change');
+    await w.PosnicShelfLabels.print(true);
+    assert.match(jobs[2].html,/left:32mm;top:10mm;transform-origin:center;transform:rotate\(270deg\)/);
+    assert.equal(jobs[2].options.thermalRaster,true);
+    assert.throws(()=>w.PosnicShelfLabels.rollPlacement(50,80,'POS-80C',true),/exceeds/);
+    dom.window.close();
+});
+
+test('roll settings keep placement visible and group adjustments and copies behind disclosures', async () => {
+    const {dom,w,$,next}=setup();
+    w.electronAPI={printer:{list:async()=>[{name:'POS-80C'}],print:async()=>({success:true})}};
+    w.PosnicShelfLabels.open('0'); await tick(); next(); next(); next();
+    for (const id of ['printer','print-method','rotation','position','test']) {
+        assert.equal($('#sl-'+id).length,1,id);
+        assert.equal($('#sl-'+id).closest('details').length,0,id);
+    }
+    for (const id of ['offset','before','after','head-width','cut-mode','batch','from','plan-products']) {
+        assert.equal($('#sl-'+id).closest('details').prop('open'),false,id);
+    }
+    assert.equal($('#sl-print-sample').closest('.sl-live-preview').length,1);
     dom.window.close();
 });
