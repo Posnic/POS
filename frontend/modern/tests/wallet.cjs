@@ -208,6 +208,9 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
         assert.fail('Unreachable '+selector);
     };
     await page.focus('#product-query');
+    if(process.env.CHECK_HEADER==='1'){
+        await require('./header.cjs')({page,capture,key,touch,pack:languagePack(mode)});
+    }
     if(process.env.CHECK_SEARCH_GUIDE==='1'){
         await require('./search-guide.cjs')({page,capture,key,touch,pack:languagePack(mode)});
     }

@@ -72,3 +72,21 @@ test('all local pack IDs survive Intl aliases and load their own checkout labels
         }
     }
 });
+
+test('shortcut editor translations and prior till wording survive catalog generation',()=>{
+    const json=file=>JSON.parse(readFileSync(new URL('../../../'+file,import.meta.url),'utf8'));
+    const active=json('languages/_english.json');
+    const legacy=json('api/src/catalogs/wording-legacy.json');
+    const {labels}=json('api/src/catalogs/wording-core.json');
+    assert.equal(labels.lang_print_this_device,active.lang_print_this_device || legacy.lang_print_this_device);
+    for(const [key,value] of Object.entries(legacy)) assert.equal(labels[key],active[key] || value,key);
+    const commands=Object.keys(active).filter(k=>k.startsWith('lang_modern_keys_'));
+    assert.ok(commands.includes('lang_modern_keys_reserved') && commands.includes('lang_modern_keys_classic'));
+    for(const code of ['ta','ar']){
+        const pack=json('languages/'+code+'.json');
+        for(const key of commands){
+            assert.equal(labels[key],active[key]);
+            assert.ok(pack[key]?.trim() && pack[key]!==active[key],code+' '+key);
+        }
+    }
+});

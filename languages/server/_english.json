@@ -564,6 +564,9 @@
   "Check the required customer details.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Check the sale date and shop time zone.": [
+    "src/services/sale.service.js"
+  ],
   "Check the sale linked to this invoice.": [
     "src/services/invoice-sync.js"
   ],
@@ -1736,6 +1739,9 @@
   "No rows to import": [
     "src/repositories/item.repository.js"
   ],
+  "No sale was saved. Choose a valid, unambiguous past time or use Now.": [
+    "src/services/sale.service.js"
+  ],
   "No sales data found for the period": [
     "src/models/dashboard.model.js"
   ],
@@ -2906,6 +2912,9 @@
   ],
   "The sample data is already here - switch Demo Data on to see it.": [
     "src/services/install.service.js"
+  ],
+  "The shop date settings changed. No sale was saved. Choose Now and review the payment.": [
+    "src/services/sale.service.js"
   ],
   "The shop has turned this phone off. Sign in again to use it.": [
     "src/middleware/auth.js"

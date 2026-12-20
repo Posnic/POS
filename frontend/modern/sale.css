@@ -271,9 +271,41 @@
 }
 .modern-sale .guide-list > div { padding-block: 8px; border-top: var(--edge); }
 .modern-sale .guide-list { margin-block-end: 12px; }
+.modern-sale #sale-guide :is(button, select, input, h2) { max-inline-size:100%; min-inline-size:0; }
+.modern-sale #sale-guide .guide-heading { flex-wrap:wrap; }
+.modern-sale #sale-guide .guide-heading h2 { margin:0; flex:1 1 8em; }
+.modern-sale #sale-guide button { overflow-wrap:anywhere; }
+.modern-sale > header { flex-wrap:wrap; }
+.modern-sale > header :is(#open-guide,#about-design) svg { display:none; }
+@media (max-width:980px) {
+    .modern-sale > header :is(#open-guide,#about-design) { padding:8px; }
+    .modern-sale > header :is(#open-guide,#about-design) bdi { display:none; }
+    .modern-sale > header :is(#open-guide,#about-design) svg { display:block; margin:auto; }
+}
+@media (max-width:480px) {
+    .modern-sale > header { justify-content:flex-end; padding:6px 10px; gap:4px; }
+    .modern-sale > header :is(#open-guide,#about-design,#open-drawer) { padding:6px; min-width:44px; }
+    .modern-sale > header strong { flex:1 0 100%; font-size:1em; }
+    .modern-sale > header > button { max-inline-size:100%; }
+}
 .modern-sale #sale-guide { max-height: 94dvh; overflow: auto; }
 .modern-sale #key-editor { margin-block-start: 16px; }
 .modern-sale #key-editor label { margin-block-end: 10px; }
+.modern-sale #key-action { width:100%; }
+@supports (appearance:base-select) {
+    .modern-sale #key-action, .modern-sale #key-action::picker(select) {
+        appearance:base-select;
+        color:var(--ink);
+        background:var(--paper);
+        border:var(--edge);
+        font:inherit;
+        white-space:normal;
+        overflow-wrap:anywhere;
+    }
+    .modern-sale #key-action::picker(select) { max-inline-size:90vw; max-block-size:60dvh; }
+    .modern-sale #key-action option { padding:10px; min-height:44px; white-space:normal; }
+    .modern-sale #key-action option:is(:focus,:hover) { background:var(--ink); color:var(--paper); }
+}
 .modern-sale #key-back { margin-block-start: 14px; }
 .modern-sale #sale-guide .guide-heading { margin-block-end: 12px; }
 .modern-sale kbd {

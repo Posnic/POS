@@ -215,6 +215,22 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+The New Sale header shows the shop or register on its own line at 480px
+and below. The keyboard and information icons open the same guide and
+design story. The Classic control still observes the cart and payment
+guards. CHECK_HEADER=1 with --wallet-split, --wallet-debt-balance-split-touch-ar
+or --wallet-debt-balance-split-touch-ta checks the 320px editor, keyboard
+navigation, conflict warning, focus return and header through 1024px.
+Use --profile and --coupon-buyer to check real overrides and reset.
+The shortcut profile remains device, branch and user scoped.
+
+Active wording is extracted into languages/_english.json. Keep earlier
+till keys in api/src/catalogs/wording-legacy.json until compatibility
+review. The catalog generator preserves these in server lookups while
+giving current wording priority. Run node scripts/build-wording-catalog.js
+--check after extraction and regeneration. No extra sync collection is
+needed for bundled labels. Shop wording continues through existing APIs.
+
 For product search recovery, run authenticated.cjs with CHECK_SEARCH_GUIDE=1
 and --wallet-split for keyboard or --wallet-debt-balance-split-touch-ar
 or --wallet-debt-balance-split-touch-ta for narrow touch. The fixture

@@ -31,7 +31,11 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const on = (node, event, fn) => node.addEventListener(event, fn, { signal: life.signal });
     root.classList.add('modern-sale');
     root.innerHTML = `
-      <header><strong></strong><span>New sale</span><button id="open-guide" aria-label="Shortcuts" aria-haspopup="dialog">Keys</button><button id="about-design" aria-haspopup="dialog">About</button><button id="classic">Classic</button></header>
+      <header><strong></strong><span>New sale</span><button id="open-guide" aria-haspopup="dialog" aria-keyshortcuts="Alt+/">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8"/></svg><bdi></bdi>
+      </button><button id="about-design" aria-haspopup="dialog">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v2m-2 2h2v6m-2 0h4"/></svg><bdi></bdi>
+      </button><button id="classic">Classic</button></header>
       <dialog id="design-story" aria-labelledby="story-title">
         <form method="dialog">
           <h2 id="story-title">Posnic</h2>
@@ -131,7 +135,16 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const get = selector => root.querySelector(selector);
     const search = get('.search input'), customer = get('select'), discount = get('.discount input');
     get('header span').textContent = t('lang_new_sale', 'New sale');
-    get('#about-design').textContent = t('lang_about', 'About');
+    function headerAction(id,label) {
+        const control=get(id);
+        control.title=label;
+        control.setAttribute('aria-label',label);
+        control.querySelector('bdi').textContent=label;
+    }
+    headerAction('#about-design',t('lang_about','About'));
+    headerAction('#open-guide',t('lang_shortcut_title','Shortcuts'));
+    get('#classic').textContent=t('lang_modern_keys_classic','Classic');
+    get('#design-story button').textContent=t('lang_close','Close');
     get('#products').setAttribute('aria-label', t('lang_products', 'Products'));
     get('label[for="product-query"]').textContent = t('lang_search_products', 'Search products');
     get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
@@ -152,7 +165,6 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     get('.cart-heading h1').textContent = cartTitle;
     get('#back-products').textContent = t('lang_modern_back_products', 'Back to products');
     get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
-    get('#open-guide').setAttribute('aria-label', t('lang_shortcut_title', 'Shortcuts'));
     search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
     const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
@@ -274,10 +286,9 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         openCart.querySelector('b').textContent = text;
     }
     let revision = 0, quote, scanning = false, cameraOpen = false, pending = false, uncertain = false, percentage = false;
-    get('strong').textContent = registerName || shop;
+    get('strong').textContent = get('strong').title = registerName || shop;
+    get('strong').dir = 'auto';
     if (registerName) {
-        get('strong').title = registerName;
-        get('strong').dir = 'auto';
         const label=get('header span');
         label.textContent = shop;
         label.title = shop;
@@ -1337,7 +1348,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
         }
     });
-    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact);
+    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t);
     shelf();
     update();
     ready();

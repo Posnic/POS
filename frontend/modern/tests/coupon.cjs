@@ -257,8 +257,18 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         await chord('/');
         await page.waitForSelector('#sale-guide[open]');
         await activate('#edit-keys');
+        // Hold and document shortcuts may sit between coupon and payment.
+        // Traverse the live list and verify every keyboard step.
+        const order=await page.$$eval('#key-action option',options=>options.map(o=>o.value));
+        const couponIndex=order.indexOf('Alt+7');
+        assert.ok(couponIndex>=0 && couponIndex<order.length-1);
+        console.log('Shortcut order',order.join(', '));
         await key('End');
-        await key('ArrowUp');
+        assert.equal(await page.$eval('#key-action',el=>el.value),order.at(-1));
+        for(let i=order.length-2;i>=couponIndex;i--){
+            await key('ArrowUp');
+            assert.equal(await page.$eval('#key-action',el=>el.value),order[i]);
+        }
         assert.equal(await page.$eval('#key-action',el=>el.value),'Alt+7');
         await key('Tab');
         await chord('j');

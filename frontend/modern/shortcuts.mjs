@@ -8,7 +8,7 @@ const standardActions = [
     ['F9', 'Review sale', '#review']
 ];
 
-export function mountShortcuts(root, bindings, on, showCart, compact) {
+export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fallback)=>fallback) {
     const get = selector => root.querySelector(selector);
     const actions = standardActions.slice();
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
@@ -19,6 +19,17 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         const button=get(selector);
         if(button)actions.splice(-1,0,[id,button.textContent,selector]);
     }
+    const labels={
+        F2:'lang_search_products', 'Alt+C':'lang_choose_customer_2',
+        'Alt+5':'lang_modern_order_discount', F9:'lang_ask_review_sale', 'Alt+B':'lang_scan_with_the_camera',
+        'Alt+7':'lang_coupon_code', F4:'lang_hold_sale'
+    };
+    // Each mounted checkout owns its locale. Do not mutate the shared action list.
+    for (const [index,[id,label,selector]] of actions.entries()) {
+        if (id==='Alt+Y') actions[index]=[id,t('lang_modern_keys_quantity','Edit quantity'),selector];
+        else if (id==='F3') actions[index]=[id,t('lang_modern_keys_add','Add customer to current sale'),selector];
+        else if (labels[id]) actions[index]=[id,t(labels[id],label),selector];
+    }
     const scope = bindings.profile();
     const guide = document.createElement('dialog');
     guide.id = 'sale-guide';
@@ -26,13 +37,13 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     guide.innerHTML = `
         <div class="guide-heading"><h2 id="guide-title">Shortcuts</h2><button id="close-guide">Close</button></div>
         <div id="key-list">
-          <p>New sale · Alt+/ opens this guide.</p>
+          <p><bdi></bdi> · <kbd dir="ltr">Alt+/</kbd></p>
           <div class="guide-list"></div>
-          <p>${root.querySelector('#ask-quantity') ? 'Edit quantity opens the current amount. Enter saves it.' : 'For quantity, use ↑ or ↓, then Enter to return to search.'}</p>
+          <p id="quantity-help"></p>
           <footer><button id="show-tips">Show KeyTips</button><button id="edit-keys">Edit shortcuts</button></footer>
         </div>
         <div id="key-editor" hidden>
-          <p>Changes apply to your profile at this branch on this device, in both layouts.</p>
+          <p></p>
           <label>Action<select id="key-action"></select></label>
           <label>New shortcut<input id="key-choice" readonly placeholder="Press keys" aria-describedby="key-message"></label>
           <p id="key-message" role="status"></p>
@@ -43,6 +54,24 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     const editor = get('#key-editor'), select = get('#key-action'), choice = get('#key-choice');
     const save = get('#key-save'), reset = get('#key-reset'), message = get('#key-message');
     const trigger = get('#open-guide');
+    const title=t('lang_shortcut_title','Shortcuts');
+    const editTitle=t('lang_modern_keys_edit','Edit shortcuts');
+    const tipsTitle=t('lang_show_keytips','Show KeyTips');
+    get('#guide-title').textContent=title;
+    get('#close-guide').textContent=t('lang_close','Close');
+    get('#key-list p bdi').textContent=t('lang_new_sale','New sale');
+    get('#quantity-help').textContent=get('#ask-quantity')
+        ? t('lang_modern_keys_enter','Edit quantity opens the current amount. Enter saves it.')
+        : t('lang_modern_keys_adjust','For quantity, use ↑ or ↓, then Enter to return to search.');
+    get('#edit-keys').textContent=editTitle;
+    get('#key-editor p').textContent=t('lang_modern_keys_scope','Changes apply to your profile at this branch on this device, in both layouts.');
+    select.parentNode.firstChild.nodeValue=t('lang_action','Action');
+    choice.parentNode.firstChild.nodeValue=t('lang_modern_keys_new','New shortcut');
+    choice.placeholder=t('lang_modern_keys_press','Press keys');
+    choice.dir='ltr';
+    save.textContent=t('lang_save_title','Save');
+    reset.textContent=t('lang_wording_restore_default','Restore default');
+    get('#key-back').textContent=t('lang_modern_keys_back','Back to shortcuts');
     const tips = [];
     const clear = () => tips.splice(0).forEach(t => t.remove());
     const keys = () => bindings.profile() === scope ? bindings.mapping() : new Map();
@@ -55,12 +84,13 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
             const target = get(selector);
             const row = document.createElement('div');
             const key = document.createElement('kbd');
+            key.dir = 'ltr';
             key.textContent = map.get(id);
             row.append(label, key);
             list.append(row);
             target?.setAttribute('aria-keyshortcuts', map.get(id).replace('Ctrl+', 'Control+'));
         }
-        get('#show-tips').textContent = [...map.values()].includes('F1') ? 'Show KeyTips' : 'Show KeyTips · F1';
+        get('#show-tips').textContent = [...map.values()].includes('F1') ? tipsTitle : tipsTitle+' · F1';
     }
     function showTips() {
         clear();
@@ -95,7 +125,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     function edit(active) {
         editor.hidden = !active;
         get('#key-list').hidden = active;
-        get('#guide-title').textContent = active ? 'Edit shortcuts' : 'Shortcuts';
+        get('#guide-title').textContent = active ? editTitle : title;
         guide.scrollTop = 0;
     }
     function open() {
@@ -105,20 +135,26 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         for (const [id,label] of actions) if (keys().has(id)) select.add(new Option(label,id));
         guide.showModal();
     }
+    function describe(label) {
+        const chord=document.createElement('bdi');
+        chord.dir='ltr';
+        chord.textContent=keys().get(select.value);
+        message.replaceChildren(label+' · ',chord);
+    }
     function prepare() {
         choice.value = '';
-        message.textContent = 'Current shortcut · ' + keys().get(select.value);
+        describe(t('lang_modern_keys_current','Current shortcut'));
         save.disabled = true;
         reset.disabled = keys().get(select.value) === select.value;
     }
     function store(value) {
         if (!bindings.save(scope, select.value, value)) {
-            message.textContent = 'Unable to save. Check the shortcut and try again.';
+            message.textContent = t('lang_modern_keys_failed','Unable to save. Check the shortcut and try again.');
             return;
         }
         refresh();
         prepare();
-        message.textContent = (value ? 'Shortcut saved · ' : 'Default restored · ') + keys().get(select.value);
+        describe(value ? t('lang_modern_keys_saved','Shortcut saved') : t('lang_modern_keys_restored','Default restored'));
         choice.focus();
     }
     on(trigger,'click',open);
@@ -131,6 +167,24 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     });
     on(get('#key-back'),'click',() => { edit(false); get('#edit-keys').focus(); });
     on(select,'change',prepare);
+    // A closed customizable select opens its picker on arrows in Chromium.
+    // Keep the native till's single-key selection, but leave the open picker,
+    // Alt+Arrow and non-customizable selects to the browser.
+    on(select,'keydown',event=>{
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+            !['Home','End','ArrowUp','ArrowDown'].includes(event.key) ||
+            getComputedStyle(select).appearance!=='base-select' || select.matches(':open')) return;
+        const last=select.options.length-1;
+        if (last<0) return;
+        event.preventDefault();
+        const step=event.key==='ArrowUp' ? -1 : 1;
+        const index=event.key==='Home' ? 0 : event.key==='End' ? last :
+            Math.max(0,Math.min(last,select.selectedIndex+step));
+        if (select.selectedIndex!==index) {
+            select.selectedIndex=index;
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+    });
     on(save,'click',() => store(choice.value));
     on(reset,'click',() => store(null));
     on(choice,'keydown',e => {
@@ -141,8 +195,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         choice.value = key;
         const {owner,reserved} = bindings.check(select.value,key);
         save.disabled = !!owner || reserved;
-        message.textContent = reserved ? 'Reserved shortcut. Try another combination.' :
-            owner ? 'Already assigned. Try another combination.' : 'Available for this action.';
+        message.textContent = reserved ? t('lang_modern_keys_reserved','Reserved shortcut. Try another combination.') :
+            owner ? t('lang_modern_keys_used','Already assigned. Try another combination.') : t('lang_modern_keys_available','Available for this action.');
     });
     on(window,'resize',clear);
     on(window,'pointerdown',clear);

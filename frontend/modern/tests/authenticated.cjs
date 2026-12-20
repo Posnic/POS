@@ -844,7 +844,8 @@ async function run() {
         }
         if (profile) {
             await key('F1');
-            assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(e=>e.textContent)),['F2','Alt+C','Alt+J','Alt+5','F10']);
+            assert.equal(await page.$eval('#hold-sale',el=>el.getAttribute('aria-keyshortcuts')),'F4');
+            assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(e=>e.textContent)),['F2','Alt+C','Alt+J','Alt+5','F4','F10']);
             await capture('tips');
             await key('Escape');
             await key('F9');
