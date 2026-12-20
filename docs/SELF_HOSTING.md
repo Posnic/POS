@@ -243,7 +243,7 @@ On a system the installer will not touch, the shape is:
 5. Write `api/.env` with `JWT_SECRET`, `SESSION_SECRET`, `ENCRYPTION_KEY`
    (16 random bytes as hex), `ENCRYPTION_IV` (8 bytes as hex), `POSNIC_KEY`,
    `POSNIC_SECRET`, `MONGODB_URI` and `PORT`.
-6. From the repository root, run `npm run setup:shop -- "My Shop" owner@example.com USD` once in a private terminal, using your own details. Save the generated password and recovery codes.
+6. From the repository root, run `npm run setup:shop -- "My Shop" owner@example.com USD` once in a private terminal, using your own details. Read the sign-in details from the private file .posnic-first-shop/owner.txt in your home directory. Move it to a password manager and remove the local copy after confirming sign-in. Never send this file to support.
 7. Run `node api/server.js` under your supervisor with `NODE_ENV=production`.
    Open `http://127.0.0.1:3000/public/` on that machine or use your HTTPS address.
 

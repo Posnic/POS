@@ -28,7 +28,7 @@ const {
 } = require('./src/middleware/errorHandler');
 const { AppError } = require('./src/utils/appError');
 const config = require('./src/config/config');
-const { isProduction } = require('./src/utils/auth-cookie');
+const { isProduction, authCookieOptions } = require('./src/utils/auth-cookie');
 
 // Import generated routes
 const { attachDb } = require('./src/db/request-db');
@@ -1020,9 +1020,8 @@ const sessionOptions = {
    */
   rolling: true,
   cookie: {
-    secure: isProduction(),
-    sameSite: isProduction() ? 'none' : 'lax',
-    httpOnly: true,
+    // Keep the supported Secure cross-site policy for production browser clients.
+    ...(isProduction() ? authCookieOptions() : { secure: 'auto', sameSite: 'lax', httpOnly: true }),
     maxAge: (process.env.POSNIC_DESKTOP === '1' ? 400 : 1) * 24 * 60 * 60 * 1000,
   },
 };
@@ -1038,7 +1037,12 @@ const loopbackSession = session({
   secret: require('node:crypto').createHmac('sha256', sessionOptions.secret[0])
     .update('posnic-loopback-session-v1').digest('hex'),
   proxy: false,
-  cookie: { ...sessionOptions.cookie, secure: false, sameSite: 'strict' },
+  cookie: {
+    maxAge: sessionOptions.cookie.maxAge,
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: 'auto',
+  },
 });
 app.use((req, res, next) =>
   (directLocal(req) ? loopbackSession : standardSession)(req, res, next)

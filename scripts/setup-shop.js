@@ -3,7 +3,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
-const { randomBytes, createHash } = require("node:crypto");
+const { randomBytes, scryptSync, timingSafeEqual } = require("node:crypto");
 const { createRequire } = require("node:module");
 const api = createRequire(path.resolve(__dirname, "../api/package.json"));
 
@@ -67,10 +67,13 @@ async function setupShop(shop, email, currency, credentialsFile) {
     };
     const interrupted =
       "First-shop setup is running or was interrupted. Inspect the local installer output and npm run recover before proceeding.";
-    const proof = (text) => createHash("sha256").update(text).digest("hex");
+    // Bind recovery to every byte, including all recovery codes, using a unique salt.
+    const proof = (text, salt) => scryptSync(text, salt, 32, {
+      N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024,
+    });
     const codes = api("./src/utils/recovery-codes");
     const bcrypt = api("bcryptjs");
-    const ownerFile = credentialsFile && path.resolve(credentialsFile);
+    const ownerFile = path.resolve(credentialsFile);
     const validPrivate = (entry) =>
       process.platform === "win32" ||
       (entry.uid === process.getuid() && (entry.mode & 0o077) === 0);
@@ -97,11 +100,24 @@ async function setupShop(shop, email, currency, credentialsFile) {
         if (e.code !== "ESRCH") throw new Error(interrupted);
       }
       checkFolder();
-      const stat = fs.lstatSync(ownerFile);
-      if (!stat.isFile() || stat.nlink !== 1 || !validPrivate(stat) || stat.size > 4096)
+      if (!/^[a-f0-9]{32}$/.test(old.salt) || !/^[a-f0-9]{64}$/.test(old.prepared))
         throw new Error(interrupted);
-      const content = fs.readFileSync(ownerFile, "utf8");
-      if (proof(content) !== old.prepared) throw new Error(interrupted);
+      let content, fd;
+      try {
+        fd = fs.openSync(ownerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        const stat = fs.fstatSync(fd);
+        const named = fs.lstatSync(ownerFile);
+        if (!stat.isFile() || !named.isFile() || stat.ino !== named.ino || stat.dev !== named.dev ||
+            stat.nlink !== 1 || !validPrivate(stat) || stat.size > 4096)
+          throw new Error(interrupted);
+        content = fs.readFileSync(fd, "utf8");
+      } catch {
+        throw new Error(interrupted);
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+      if (!timingSafeEqual(proof(content, old.salt), Buffer.from(old.prepared, "hex")))
+        throw new Error(interrupted);
       // Only this installer can have started writing. The immutable nonce
       // prevents two retries from continuing the same dead process.
       const won = await locks.updateOne(
@@ -138,7 +154,7 @@ async function setupShop(shop, email, currency, credentialsFile) {
         license = new ObjectId();
         password = randomBytes(15).toString("base64url");
         recovery = codes.enabled() ? codes.createBatch() : null;
-        if (ownerFile) {
+        {
           checkFolder();
           const content = "Owner email: " + email + "\nInitial password: " + password + "\n" +
             (recovery ? "Single-use recovery codes: " + recovery.codes.join(" ") + "\n" : "");
@@ -148,8 +164,9 @@ async function setupShop(shop, email, currency, credentialsFile) {
             const directory = fs.openSync(path.dirname(ownerFile), "r");
             try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
           }
+          const salt = randomBytes(16).toString("hex");
           const prepared = await locks.updateOne(claim, { $set: {
-            file:ownerFile, shop, email, currency, license, prepared:proof(content),
+            file:ownerFile, shop, email, currency, license, salt, prepared:proof(content, salt).toString("hex"),
           } });
           if (!prepared.matchedCount) throw new Error(interrupted);
         }
@@ -168,9 +185,8 @@ async function setupShop(shop, email, currency, credentialsFile) {
         register_demo: false,
       }, { owner, recovery });
       if (!result.status) throw new Error(result.message || "Setup failed.");
-      const recoveryCodes = result.data?.recoveryCodes || [];
       writingShop = false;
-      return { password, recoveryCodes };
+      return { existing: false };
     } finally {
       // A standalone MongoDB cannot roll back a partly seeded shop. Keep its claim for review.
       if (!writingShop) await locks.deleteOne(claim);
@@ -183,12 +199,13 @@ async function setupShop(shop, email, currency, credentialsFile) {
 async function main() {
   const args = process.argv.slice(2);
   const fileMode = args[0] === "--credentials-file";
-  const credentialsFile = fileMode ? args.splice(0, 2)[1] : undefined;
+  const credentialsFile = fileMode ? args.splice(0, 2)[1] :
+    path.join(os.homedir(), ".posnic-first-shop", "owner.txt");
   if (fileMode && !path.isAbsolute(credentialsFile || ""))
     throw new Error("Supply an absolute private credential file path.");
   if (!fileMode && !process.stdout.isTTY)
     throw new Error(
-      "Run setup in a private interactive terminal to receive your initial password.",
+      "Use --credentials-file with an absolute path in a private directory.",
     );
   const envPath = path.resolve(__dirname, "../api/.env");
   const env = api("dotenv").parse(fs.readFileSync(envPath));
@@ -202,7 +219,8 @@ async function main() {
   }
   api("dotenv").config({ path: envPath, quiet: true });
   const [shop, email, currency] = args.map((value) => value.trim());
-  const { password, recoveryCodes, existing } = await setupShop(
+  if (!fileMode) fs.mkdirSync(path.dirname(credentialsFile), { recursive: true, mode: 0o700 });
+  const { existing } = await setupShop(
     shop,
     email,
     currency,
@@ -214,20 +232,8 @@ async function main() {
     );
     return;
   }
-  if (credentialsFile) {
-    console.log(
-      "Shop created. Read the initial sign-in details in",
-      credentialsFile,
-    );
-    return;
-  }
-  console.log("Shop created. Sign in to the usual browser login with", email);
-  console.log("Initial password:", password);
-  if (recoveryCodes.length)
-    console.log(
-      "Save these single-use recovery codes privately:",
-      recoveryCodes.join(" "),
-    );
+  console.log("Shop created. Read the private sign-in file:", credentialsFile);
+
 }
 
 if (require.main === module)

@@ -297,10 +297,19 @@ test('local setup workflow', async (t) => {
       assert(!fs.existsSync(file));
       core.save(cfg, mongo.getUri('newshop'));
       assert.throws(() => core.config(dir), /already complete/);
+      const copied = path.join(dir, 'config-link');
+      fs.linkSync(file, copied);
+      try {
+        assert.throws(() => core.read(file), /Preserve/);
+      } finally {
+        fs.unlinkSync(copied);
+      }
+      assert.ok(core.read(file));
       const orig = fs.openSync;
       const noWrite = folder();
       try {
-        fs.openSync = () => {
+        fs.openSync = (file, flags, ...rest) => {
+          if (typeof flags === 'number' && !(flags & fs.constants.O_CREAT)) return orig(file, flags, ...rest);
           throw Error('denied');
         };
         assert.throws(() => core.config(noWrite), /not writable/);

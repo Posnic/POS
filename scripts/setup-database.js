@@ -34,22 +34,28 @@ function durable(folder) {
   }
 }
 function read(file) {
-  let st;
+  let fd;
+  const unsafe = 'Preserve api/.env. Check its ownership, private permissions and contents before continuing.';
   try {
-    st = fs.lstatSync(file);
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   } catch (e) {
-    if (e.code === 'ENOENT') return null;
-    throw e;
+    if (e.code === 'ENOENT' && !fs.lstatSync(file, { throwIfNoEntry: false })) return null;
+    throw new Notice(unsafe);
   }
-  check(
-    st.isFile() &&
-      st.nlink === 1 &&
-      st.size > 0 &&
-      st.size < 131072 &&
-      (process.platform === 'win32' || (st.uid === process.getuid() && !(st.mode & 0o077))),
-    'Preserve api/.env. Check its ownership, private permissions and contents before continuing.',
-  );
-  return fs.readFileSync(file, 'utf8');
+  try {
+    const st = fs.fstatSync(fd);
+    // Windows has no O_NOFOLLOW. Verify the opened handle against the named entry.
+    const named = fs.lstatSync(file);
+    check(
+      named.isFile() && named.dev === st.dev && named.ino === st.ino &&
+        st.isFile() && st.nlink === 1 && st.size > 0 && st.size < 131072 &&
+        (process.platform === 'win32' || (st.uid === process.getuid() && !(st.mode & 0o077))),
+      unsafe,
+    );
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 function write(file, text) {
   const fd = fs.openSync(file, 'wx', 0o600);

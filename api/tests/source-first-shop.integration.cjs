@@ -107,11 +107,16 @@ test('local source installer provisions one owner and preserves an existing shop
   // Even after the operator moves the initial file to a password safe, upgrades cannot reissue it.
   await fs.unlink(cred);
   assert.equal((await install('another@example.invalid')).code, 0);
-  await assert.rejects(fs.stat(cred), { code: 'ENOENT' });
+  await assert.rejects(fs.readFile(cred), { code: 'ENOENT' });
 
   await configure(mongo.getUri('independent'));
-  assert.equal((await install('first@example.invalid')).code, 0);
-  assert.equal((await fs.readFile(cred, 'utf8')).includes(password), false);
+  const independentFile = path.join(root, 'independent-owner.txt');
+  const independentRun = await install('first@example.invalid', independentFile);
+  assert.equal(independentRun.code, 0);
+  const independentText = await fs.readFile(independentFile, 'utf8');
+  assert.equal(independentText.includes(password), false);
+  const generated = independentText.match(/^Initial password: ([\w-]{20})$/m)[1];
+  assert.equal(independentRun.log.includes(generated), false);
   for (const name of [
     'users',
     'branches',
@@ -144,6 +149,10 @@ test('local source installer provisions one owner and preserves an existing shop
   const stopped = await install('partial@example.invalid', firstFile, ['--require', interrupt]);
   assert.equal(stopped.code, 73);
   const original = await fs.readFile(firstFile, 'utf8');
+  const pending = await crash.collection('source_setup').findOne({ _id: 'first-shop' });
+  assert.equal(typeof pending?.salt === 'string' && pending.salt.length === 32, true);
+  assert.equal(typeof pending?.prepared === 'string' && pending.prepared.length === 64, true);
+  assert.equal(JSON.stringify(pending).includes(original.match(/^Initial password: ([\w-]{20})$/m)[1]), false);
   const partialUsers = await crash.collection('users').find().toArray();
   assert.equal(partialUsers.length, 1);
   assert.equal(await crash.collection('branches').countDocuments(), 0);
