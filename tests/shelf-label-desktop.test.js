@@ -43,3 +43,18 @@ test('diagnostic capture never submits an A4 shelf sheet',async()=>{
  const r=await f.object.printHTML('<p>Labels</p>',{printerName:'Brother',pageSize:{width:210000,height:297000},exactPageSize:true});
  assert.equal(r.success,false);assert.equal(f.pdfs.length,0);assert.equal(f.submitted.length,0);
 });
+
+test('wide label PDFs follow physical stock without rotating the Chromium page twice', async () => {
+  for (const [width,height,wide] of [[72000,33000,true],[50000,30000,true],[30000,50000,false],[210000,297000,false]]) {
+    const f = fixture();
+    const result = await f.object.printHTML('<p>Label</p>', {
+      printerName:'Labels',pageSize:{width,height},productLabel:true,exactPageSize:true,outputMethod:'pdf'
+    });
+    assert.equal(result.success,true,result.error);
+    assert.equal(f.pdfs.length,1);
+    assert.equal(f.pdfs[0].options.wideLabel,wide);
+    assert.equal(f.pdfs[0].options.landscape,false);
+    assert.equal(f.pdfs[0].options.scaling,'actual');
+    assert.equal(f.submitted.length,0);
+  }
+});
