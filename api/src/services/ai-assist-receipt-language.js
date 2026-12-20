@@ -116,9 +116,19 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
   editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)/,
 });
 const spanishSlip = /(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/;
-register(spanishSlip, {
-  refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados|que aparecen|que figuran) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
-});
+// Bind the entire refund instruction and its item scope independently
+// of the article and noun used for the sales document.
+const spanishRepayment=/(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente))/;
+const spanishLines=/todos los (?:artículos|productos)(?: (?:adquiridos|indicados|incluidos|registrados|que aparecen|que figuran))?/;
+const spanishSale=/(?:última (?:factura(?: de venta)?|venta|transacción)|(?:factura(?: de venta)?|venta|transacción) más reciente)/;
+for(const [document,source,article] of [
+  [spanishSlip,/del|en el|según el/,/el/],
+  [spanishSale,/de la|en la|según la/,/la/],
+]){
+  register(document,{
+    refund:phrase`${spanishRepayment} (?:${spanishLines} ${source}|todo lo que (?:lleva|incluye|contiene) ${article}) @`,
+  });
+}
 register(/dernière (?:facture(?: de vente)?|vente)/, {
   refund: /(?:(?:tu (?:peux|pourrais)|vous (?:pouvez|pourriez)) )?(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) (?:tous les (?:articles|produits) (?:de la|(?:(?:figurant|indiqués|listés) )?sur la)|tout ce qui (?:était|est|figure|figurait) sur la) @/,
 });
@@ -164,7 +174,12 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
 }
 const germanFull = /eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
-const germanBasket = /für (?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
+const germanLines=/(?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
+const germanBasket=phrase`für ${germanLines}`;
+const germanRepayment=/mit (?:einer )?(?:voller|vollen|vollständiger|vollständigen|kompletter|kompletten) (?:rückzahlung|rückerstattung|erstattung)/;
+register(germanReceipt,{
+  refund:phrase`(?:bitte )?(?:storniere|stornieren sie) ${germanLines} (?:des @s|(?:auf dem|vom|aus dem) @) ${germanRepayment}`,
+});
 // A cancellation needs a separate, explicit full repayment instruction.
 register(germanReceipt, {
   refund: phrase`(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) @[,—–] (?:mit )?(?:volle|vollständige|komplette) (?:rückzahlung|rückerstattung|erstattung) (?:für alles|${germanBasket})`,
