@@ -30,6 +30,21 @@ function setup() {
     return { dom, w, $: w.$, branch, design, sale, engine: w.PosnicPro.receiptDesigner };
 }
 
+test('stored receipt labels show literal angle brackets without treating text as markup', () => {
+    const { dom, $, engine, sale, design } = setup();
+    try {
+        design.customHeading = 'Price &lt; 10';
+        const blocks = design.layouts['80'].blocks;
+        blocks.find(b => b.type === 'items').heading = 'Item &gt; name';
+        blocks.push(engine.block('text', {text:'Welcome &lt;daily&gt; & thanks'}));
+        const page = $('<div>').html(engine.render(sale, '80', false));
+        assert.match(page.text(), /Price < 10/);
+        assert.match(page.text(), /Item > name/);
+        assert.match(page.text(), /Welcome <daily> & thanks/);
+        assert.equal(page.find('daily').length, 0);
+    } finally { dom.window.close(); }
+});
+
 test('first receipt design respects stored thermal printer widths and the sheet override', () => {
     const { dom, engine } = setup();
     try {

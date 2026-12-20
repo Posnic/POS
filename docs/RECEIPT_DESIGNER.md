@@ -7,6 +7,14 @@ The blue outline marks the format being edited; a green check and **Default**
 label mark the default for receipts. Choose the default, then **Save designs**
 to apply the change. Undo restores the previous choice before saving.
 
+In the isolated Modern checkout, open **Receipts → Receipt Design →
+Your layout**. Choose a block by position, move it or change its formatting.
+Adding a block appends it to this paper only. Use Undo to recover a removal.
+Switch papers to check the other formats before saving. Use Classic to add
+a QR code or upload an image. In Classic, searching for **receipt blocks**,
+**add receipt text** or **receipt separator** focuses the matching control.
+Pressing Enter in search leaves the layout unchanged.
+
 Add text, sale fields, QR codes, images, the branch logo, receipt barcodes or
 dividers from the left. Select a block to edit its content and alignment.
 Drag its handle to reorder it, or use Move up / Move down. Undo restores recent

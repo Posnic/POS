@@ -60,5 +60,34 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   assert.deepEqual(row.receipt_designs.layouts.a5.blocks, legacy.layouts.a4.blocks);
   assert.equal(row.unrelated, true);
   assert.ok(row.updated_date instanceof Date);
+  const original = row.receipt_designs.layouts.a5.blocks;
+  original.push({ id: 'kitchen', type: 'field', field: 'table' });
+  original.push({ id: 'link', type: 'qr', text: 'Test branch', width: 35 });
+  await branches.updateOne({ _id: scope.branchId }, { $set: { receipt_designs: row.receipt_designs } });
+  const revision = (await edit(db, scope, null)).data.revision;
+  const plan = original.map(({ id, type, field }) => ({ id, type, field }));
+  const write = a5 => edit(db, scope, { ...input, revision, blocks: { a5 } });
+  for (const invalid of [
+    plan.filter(b => b.type !== 'items'), plan.filter(b => b.id !== 'kitchen'),
+    [...plan].reverse(), [...plan, plan[0]],
+    [...plan, { id: 'duplicate', type: 'store' }],
+    [...plan, { id: 'table2', type: 'field', field: 'table' }],
+    [...plan, { id: 'unknown', type: 'field', field: 'missing' }],
+    [...plan, { id: 'payload', type: 'qr', text: 'other' }],
+    [...plan, { id: 'note', type: 'text', text: 'x'.repeat(1001) }],
+    [...plan, { id: 'line', type: 'divider', thickness: 9 }],
+    [...plan, { id: 'note', type: 'text', bold: 'true' }],
+    [...plan, ...Array.from({ length: 35 }, (_, i) => ({ id: 'note' + i, type: 'text' }))],
+  ]) assert.equal((await write(invalid)).status, 400);
+  assert.equal((await edit(db, scope, null)).data.revision, revision);
+  const valid = plan.map(block => block.type === 'qr' ? { ...block, text: 'ignore', width: 55 } : block);
+  valid.push({ id: 'note', type: 'text', text: 'hello', fontSize: 18, bold: true });
+  const result = await write(valid);
+  const updated = result.data.presentation.receipt_designs.layouts.a5.blocks;
+  assert.equal(updated.find(b => b.id === 'link').text, 'Test branch');
+  assert.equal(updated.find(b => b.id === 'link').width, 55);
+  assert.equal(updated[0].extra, 'preserve');
+  assert.deepEqual(updated.at(-1),valid.at(-1));
+  assert.equal((await write(valid)).status, 409);
   assert.deepEqual(await branches.findOne({ _id: other._id }), other);
 });

@@ -9,6 +9,11 @@
 .card:has(#core-tab-payments.active #pay-sub-gateway.active) > .card-footer { display: none; }
 #receipt-designer button, #receipt-designer input, #receipt-designer select, #receipt-designer textarea { font: inherit; }
 #receipt-designer button:focus-visible, #receipt-designer input:focus-visible, #receipt-designer select:focus-visible, #receipt-designer textarea:focus-visible { outline: 3px solid #8bb6ff; outline-offset: 2px; }
+/* Centering a search result must also leave room for the fixed app header
+   and the save row above the block tools, including Electron's title bar. */
+#receipt-designer :is(.rd-topbar button, .rd-library-buttons button, #rd-first-block) {
+    scroll-margin-block-start: min(200px, 30vh);
+}
 .rd-topbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 0 0 12px; }
 .rd-topbar h3 { margin: 0; font-size: 18px; font-weight: 650; }
 .rd-library p { margin: 0; color: #66758b; font-size: 13px; }

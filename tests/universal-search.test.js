@@ -53,12 +53,12 @@ test('header search resolves action wording, settings and role changes through t
   d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
   assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
   w.PosnicPro.palette.close();
-  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading']) {
+  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'add receipt text', 'add receipt divider', 'receipt separator']) {
     matches(phrase)[0].click();
     assert.equal(routes.at(-1), 'settings/print');
   }
   w.PosnicPro.userACL.branch.write=false;
-  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading']) {
+  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'add receipt text', 'add receipt divider', 'receipt separator']) {
     assert.ok(!matches(phrase).some(row=>row.textContent.includes('Receipt Design')));
     w.PosnicPro.palette.close();
   }

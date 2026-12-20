@@ -517,6 +517,13 @@
       list.set('settings/print@rd-custom-heading', { hash: 'settings/print', control: 'rd-custom-heading',
         name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_document_title', 'Document title'),
         group: 'Settings', phrases: ['receipt heading', 'receipt document title'] });
+      for (const [control, label, phrases] of [
+        ['rd-first-block', PosnicPro.i18n.t('lang_rd_your_layout', 'Your layout'), ['receipt blocks', 'reorder receipt', 'receipt block size']],
+        ['rd-add-text', PosnicPro.i18n.t('lang_rd_text', 'Text'), ['add receipt text', 'receipt thank you message']],
+        ['rd-add-divider', PosnicPro.i18n.t('lang_rd_divider', 'Divider'), ['add receipt divider', 'receipt separator']],
+      ]) list.set('settings/print@' + control, { hash: 'settings/print', control,
+        name: receiptDesign + ' · ' + label, group: 'Settings', phrases,
+        addToExisting: phrases.filter(phrase => phrase.startsWith('add ')) });
       list.set('settings/printers', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
       for (const [id,name] of Object.entries({
         'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',

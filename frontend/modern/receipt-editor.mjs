@@ -1,3 +1,5 @@
+import { mountBlocks, blockEdits } from './receipt-blocks.mjs';
+
 // Layout drafts stay in memory until an explicit save on the active branch.
 export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,t,currency}){
     const button=document.createElement('button');
@@ -17,6 +19,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
                 <div class="re-choice"><small></small><button id="re-default"></button></div>
                 <label><span></span><select id="re-size"></select></label>
                 <label><span></span><input id="re-heading" maxlength="60" dir="auto" autocomplete="off"></label>
+                <details id="re-blocks"></details>
             </div>
             <div class="re-preview"><b></b><div class="re-page"></div></div>
         </div>
@@ -26,7 +29,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
     const paper=get('#re-paper'),size=get('#re-size'),heading=get('input'),primary=get('#re-default');
-    const body=get('.re-body'),page=get('.re-page'),status=get('[role=status]'),confirmation=get('dialog');
+    const body=get('.re-body'),page=get('.re-page'),status=get(':scope > [role=status]'),confirmation=get('dialog');
     const close=get('#re-close'),undo=get('#re-undo'),reload=get('#re-refresh'),save=get('#re-save');
     get('h2').textContent=button.textContent;
     close.textContent=t('lang_close','Close');
@@ -45,7 +48,17 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
     const failure=err=>[401,403].includes(err.status)
         ?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.')
         :t('lang_refresh_failed_try_again','Refresh failed. Try again.');
-    const dirty=()=>!!draft && JSON.stringify(draft)!==JSON.stringify(original);
+    const blocks=mountBlocks(get('#re-blocks'),{on,t,update(next,restore){
+        const edits={...draft.blocks};
+        const base=engine.contract.layoutFor(design,paper.value).blocks;
+        const same=base.length===next.length && base.every((item,i)=>item.id===next[i].id &&
+            engine.contract.blockProperties(item.type).every(key=>(item[key]??null)===(next[i][key]??null)));
+        if(same)delete edits[paper.value];
+        else edits[paper.value]=next;
+        change({blocks:edits},restore);
+    }});
+    const dirty=()=>!!draft && (draft.paper!==original.paper || draft.heading!==original.heading ||
+        Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]));
     const format=()=>engine.contract.formats[paper.value];
     function fit(){
         const frame=page.firstElementChild;
@@ -59,17 +72,20 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
     const observer=new ResizeObserver(fit);
     function controls(){
         for(const field of [close,paper,size,heading])field.disabled=saving;
+        blocks.lock(saving);
         primary.disabled=saving || draft.paper===paper.value;
         undo.disabled=saving || !history.length;
         save.disabled=saving || stale || !dirty() || !page.firstElementChild;
         reload.hidden=!stale;
         reload.disabled=saving;
     }
-    function draw(){
+    function draw(restore){
         const active=paper.value;
         const layout=engine.contract.layoutFor(design,active);
         const fontSize=draft.sizes[active];
-        const layouts={...design.layouts,[active]:{...layout,fontSize}};
+        const current=draft.blocks[active]||layout.blocks;
+        blocks.render({engine,branch:source.presentation,paper:active,blocks:current,restore});
+        const layouts={...design.layouts,[active]:{...layout,fontSize,blocks:current}};
         const receipt={...design,layouts,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
         if(heading.value!==draft.heading)heading.value=draft.heading;
         if(![...size.options].some(o=>Number(o.value)===fontSize))size.add(new Option(fontSize+' px',fontSize));
@@ -98,7 +114,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
             paper.add(new Option(engine.label(item.name),id));
         }
         paper.value=selected || design.defaultFormat;
-        draft=original={paper:design.defaultFormat,heading:design.customHeading||'',sizes};
+        draft=original={paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
         stale=false;
         body.hidden=undo.hidden=save.hidden=false;
@@ -108,6 +124,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
     function clear(){
         version++;
         observer.disconnect();
+        blocks.clear();
         page.replaceChildren();
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
         heading.value=get('strong').textContent='';
@@ -132,12 +149,12 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
             reload.focus();
         }
     }
-    function change(next){
+    function change(next,restore){
         if(saving)return;
-        history.push({active:paper.value,draft});
+        history.push({active:paper.value,draft,selected:blocks.selected});
         if(history.length>80)history.shift();
         draft={...draft,...next};
-        draw();
+        draw(restore);
     }
     function leave(action){
         if(saving)return;
@@ -146,7 +163,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
         confirmation.showModal();
     }
     on(button,'click',()=>{dialog.showModal();load();});
-    on(paper,'change',draw);
+    on(paper,'change',()=>draw());
     on(size,'change',()=>change({sizes:{...draft.sizes,[paper.value]:Number(size.value)}}));
     on(primary,'click',()=>change({paper:paper.value}));
     on(heading,'input',()=>change({heading:heading.value}));
@@ -154,7 +171,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
         const previous=history.pop();
         draft=previous.draft;
         paper.value=previous.active;
-        draw();
+        draw(previous.selected);
         if(undo.disabled)paper.focus();
     });
     on(save,'click',async()=>{
@@ -163,7 +180,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
         controls();
         status.textContent=t('lang_rd_saving_designs_','Saving designs…');
         try{
-            const result=await receiptDesign({...draft,revision:source.revision,
+            const result=await receiptDesign({...draft,blocks:blockEdits(engine.contract,design,draft.blocks),revision:source.revision,
                 ...(!source.presentation.receipt_designs?{initial:design}:{})});
             if(!dialog.open)return;
             start(result,paper.value);

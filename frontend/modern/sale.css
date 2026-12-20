@@ -945,3 +945,37 @@
     .modern-sale #receipt-editor .re-options { gap:10px; }
     .modern-sale #receipt-editor .re-page { height:245px; }
 }
+
+.modern-sale #receipt-editor .re-options { min-width:0; }
+.modern-sale #receipt-editor .re-preview { align-self:start; position:sticky; top:0; }
+.modern-sale #re-blocks { border-block-start:var(--edge); }
+.modern-sale #re-blocks summary { padding-block:12px; min-height:46px; cursor:pointer; font-weight:600; }
+.modern-sale #re-blocks fieldset,.modern-sale #re-blocks .rb-fields {
+    padding:0; border:0; margin:0; display:grid; min-width:0; gap:12px; grid-template-columns:minmax(0,1fr);
+}
+.modern-sale #re-blocks .rb-tools { display:flex; flex-wrap:wrap; gap:8px; }
+.modern-sale #re-blocks .rb-tools select { flex:1 1 9em; }
+.modern-sale #re-blocks .rb-tools button { flex:1 0 auto; }
+.modern-sale #re-blocks textarea {
+    font:inherit; font-weight:400; background:var(--paper); color:var(--ink); padding:10px;
+    border:var(--edge); border-radius:12px; min-height:70px; width:100%; resize:vertical;
+}
+.modern-sale #re-blocks label:has([type=checkbox]) { display:flex; align-items:center; gap:12px; justify-content:space-between; min-height:46px; }
+.modern-sale #re-blocks [type=checkbox] { width:44px; flex:none; margin:0; accent-color:var(--accent); }
+.modern-sale #re-blocks small:empty { display:none; }
+@media(max-width:720px){
+    .modern-sale #receipt-editor .re-preview { position:static; }
+}
+
+@media(min-width:721px) and (min-height:620px){
+    .modern-sale #receipt-editor[open]:has(#re-blocks[open]) {
+        display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; height:94dvh;
+    }
+    .modern-sale #receipt-editor:has(#re-blocks[open]) .re-options {
+        overflow:auto; padding:6px; scroll-padding:8px; scrollbar-gutter:stable;
+    }
+    .modern-sale #receipt-editor:has(#re-blocks[open]) .re-preview {
+        display:grid; grid-template-rows:auto minmax(0,1fr); align-self:stretch; min-height:0;
+    }
+    .modern-sale #receipt-editor:has(#re-blocks[open]) .re-page { height:auto; }
+}

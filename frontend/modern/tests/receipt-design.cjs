@@ -30,11 +30,21 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         await key('Enter');
         await visible('#rd-text-size');
         await page.waitForFunction(()=>document.activeElement.id==='rd-text-size',{timeout:8000});
+        const before=await page.$$eval('.rd-block-card',els=>els.length);
+        await click('#posnic-header-search');
+        await page.type('#cmdk-input','add receipt text');
+        await key('Enter');
+        await page.waitForFunction(()=>document.activeElement.id==='rd-add-text',{timeout:8000});
+        assert.equal(await page.$$eval('.rd-block-card',els=>els.length),before);
         await capture('classic');
         await click('[data-format="112"]');
         await page.select('#rd-text-size','16');
         await click('[data-default-format="112"]');
         assert.ok(await page.$eval('[data-format="112"]',el=>el.clientWidth>=96 && el.scrollWidth<=el.clientWidth));
+        assert.ok(await page.$eval('#receipt-designer [data-action=save]',button=>{
+            const box=button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+        }),'Save must clear the fixed header after navigating from search');
         await capture('edit');
         const response=page.waitForResponse(r=>r.url().includes('/setting/updateCommonSettings') && r.request().method()==='PUT');
         await click('#receipt-designer [data-action=save]');

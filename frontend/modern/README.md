@@ -1133,7 +1133,15 @@ From an empty New sale, choose Receipts and then Receipt Design. This
 entry also requires branch write permission in addition to the preview
 permissions below. Classic Core Settings > Print > Receipt Design and
 header search for receipt font size or receipt heading remain available.
-Use Classic for ordering blocks, quotes, pictures, tax options and print tests.
+Open Your layout to choose an existing block in receipt order or add text,
+a divider, an available sale field, a logo, a receipt barcode or a signature.
+Move blocks with Move up and Move down. Required blocks cannot be removed,
+and totals must follow the items. Edit text, alignment, field width, item
+layout, separators, payment visibility and per-block typography where
+available. Undo also recovers a removed block. Classic search supports
+receipt blocks, add receipt text and receipt separator without inserting
+anything. Use Classic for QR generation, uploading pictures, quote settings,
+advanced store and transaction fields, tax options and print tests.
 
 Switching the preview paper leaves the branch default intact. Set as default
 chooses the format for new previews. Text size applies to the selected paper
@@ -1144,7 +1152,11 @@ before discarding edits. Printer assignments remain local to each device.
 The review API reads a limited projection of the authorized branch and
 saves receipt_designs, print_type and updated_date on that same branch,
 as in Classic. A first save imports the shared renderer defaults. Later
-saves preserve existing blocks and materialize missing A5 and 112 mm layouts.
+saves apply order and changed properties only to the selected layouts
+and materialize missing A5 and 112 mm layouts. The server retains unknown
+properties, hidden restaurant fields and existing QR and image data on
+retained blocks. Receipt text, item headings and document titles show
+stored angle bracket entities as literal brackets, escaped on HTML output.
 A version check and conditional Mongo update protect the reviewed settings
 on that installation. A rejected or uncertain write requires reloading to
 check the current value. There is no automatic retry or offline write queue.

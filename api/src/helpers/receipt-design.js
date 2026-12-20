@@ -134,6 +134,20 @@
     'divider',
     'signature',
   ];
+  // A layout edit carries order and visible controls. Media, QR payloads and
+  // other saved properties stay with their original block on the server.
+  const insertable = ['text', 'divider', 'field', 'logo', 'barcode', 'signature'];
+  function blockProperties(type) {
+    const keys = [];
+    if (textTypes.includes(type)) keys.push('fontSize', 'bold');
+    if (!['items', 'totals', 'transaction'].includes(type)) keys.push('align');
+    if (type === 'text') keys.push('text');
+    if (type === 'items') keys.push('heading', 'showRowNumbers', 'showUnit', 'itemLayout', 'lineStyle');
+    if (type === 'totals') keys.push('showPaymentMethod');
+    if (type === 'divider') keys.push('width', 'lineStyle', 'thickness');
+    if (['field', 'image', 'qr', 'signature'].includes(type)) keys.push('width');
+    return keys;
+  }
   const required = ['store', 'transaction', 'items', 'totals'];
   const textTypes = ['store', 'transaction', 'items', 'totals', 'text', 'field', 'signature'];
   function image(value) {
@@ -381,6 +395,8 @@
     types: types,
     required: required,
     textTypes: textTypes,
+    insertable: insertable,
+    blockProperties: blockProperties,
     image: image,
     normalize: normalize,
     layoutFor: layoutFor,
