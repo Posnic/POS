@@ -1282,7 +1282,7 @@ const reviewOnlyOperations = new Set([
     'reports/cash-flow', 'reports/registers', 'reports/earnings', 'reports/business-health',
     'reports/customer-profile', 'reports/payment-reminders/verify', 'reports/supplier-balances',
     'reports/supplier-prices', 'reports/purchase-orders', 'reports/settlements',
-    'reports/product-ranking', 'reports/catalog', 'reports/sales', 'reports/item-options',
+    'reports/stock-planning', 'reports/product-ranking', 'reports/catalog', 'reports/sales', 'reports/item-options',
   ].map(path => 'POST /' + path),
 ]);
 
@@ -1533,6 +1533,7 @@ test('report permissions refresh for every registered export after access is rem
     'business-health':{},'customer-profile':{mode:'history'},'payment-reminders/verify':{perBill:true},
     'supplier-balances':{},'supplier-prices':{intent:'supplier_prices'},'purchase-orders':{page:1},
     'purchase-review':{intent:'order_match',window:'',repeat:false},
+    'stock-planning':{intent:'stock_cover',lookback_days:30,coverage_days:7,within_horizon:false},
     settlements:{},'product-ranking':{intent:'top_items'},catalog:{intent:'incomplete_catalog'},sales:{},'item-options':{query:'CONTROL'}
   };
   assert.deepEqual(routes,Object.keys(cases).sort());
@@ -22415,7 +22416,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -37693,15 +37694,44 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
     assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await panel.screenshot({path:path.join(dir,'StockTask-'+width+'-'+i+'.png')});
     await audit('stock-'+i);
+    await page.evaluate(()=>{window.exported=null;});
+    const download=await card.$('.assist-stock-export button');
+    assert.ok(download,intent);
+    await download.click();
+    await page.waitForFunction(()=>typeof window.exported==='string',{timeout:5000});
+    const csv=await page.evaluate(()=>window.exported);
+    const encode=row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',');
+    assert.equal(csv,[reply.presentation.columns,...reply.presentation.rows].map(encode).join('\r\n')+'\r\n');
+    assert.equal(await download.evaluate(el=>el.innerText),'Download full CSV');
     await field.type(' zzz');
     assert.equal((await rows()).length,0);
     await page.keyboard.press('Escape');
     assert.deepEqual(await rows(),visible);
-    runs.push({question,intent,query,visible,filtered,bounds,columns:reply.presentation.columns,rows:reply.presentation.rows,answer:reply.answer});
+    runs.push({question,intent,query,visible,filtered,bounds,csv,columns:reply.presentation.columns,rows:reply.presentation.rows,answer:reply.answer});
   }
   const after=await snapshot();
   assert.deepEqual(after,before);
-  fs.writeFileSync(path.join(dir,'StockTask-'+width+'.json'),JSON.stringify({width,fixture,before,after,runs},null,2));
+  const last=(await page.$$('.assist-business-report')).at(-1);
+  const stock=db.collection('items');
+  await stock.updateOne({_id:ids[1]},{$set:{available_quantity:4}});
+  await page.evaluate(()=>{window.exported=null;});
+  const retry=await last.$('.assist-stock-export button');
+  await retry.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await panel.screenshot({path:path.join(dir,'StockTask-'+width+'-retry.png')});
+  await retry.click();
+  await page.waitForFunction(n=>window.events.filter(e=>e.route==='ask-posnic/reports/stock-planning').length===n, {timeout:3000},cases.length+1);
+  await page.waitForSelector('.assist-stock-export [data-error=true]',{timeout:5000});
+  const stale=await last.$eval('.assist-stock-export [data-error=true]',el=>el.innerText);
+  assert.match(stale,/changed/);
+  assert.equal(await page.evaluate(()=>window.exported),null);
+  await panel.screenshot({path:path.join(dir,'StockTask-'+width+'-changed.png')});
+  await page.type('#ai-assist-chat textarea','Which items will run out within 1 day?');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(n=>window.events.filter(e=>e.route==='ask-posnic/ask').length===n,{},cases.length+1);
+  const empty=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1).response);
+  assert.equal(empty.scope.product_count,0);
+  assert.equal((await page.$$('.assist-stock-export button')).length,cases.length);
+  fs.writeFileSync(path.join(dir,'StockTask-'+width+'.json'),JSON.stringify({width,fixture,before,after,runs,stale,emptyCount:empty.scope.product_count},null,2));
 });
 
 test('stock depletion filters before the display limit and keeps precise boundary quantities',async ()=>{
@@ -37725,6 +37755,19 @@ test('stock depletion filters before the display limit and keeps precise boundar
   assert.equal(report.presentation.rows.length,500);
   assert.ok(report.presentation.rows.every(row=>row[0]!=='Item 0'&&row[5]===6));
   assert.match(report.presentation.note,/500 of 502/);
+  assert.equal(report.scope.product_count,502);
+  const params={report_branch:String(branch),intent:report.intent,...report.scope};
+  const csv=await post('reports/stock-planning',params);
+  assert.deepEqual(Object.keys(csv).sort(),['columns','report_branch','rows']);
+  assert.equal(csv.rows.length,502);
+  assert.deepEqual(csv.columns,report.presentation.columns);
+  assert.deepEqual(csv.rows.slice(0,500),report.presentation.rows);
+  assert.equal(new Set(csv.rows.map(row=>row[0])).size,502);
+  for(const change of [{report_branch:String(otherBranch)},{intent:'stock_velocity'},{within_horizon:'true'},{intent:'clearance_review'}])
+    await post('reports/stock-planning',{...params,...change},{status:400});
+  await post('reports/stock-planning',{...params,from:'previous period'},{status:409});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('reports/stock-planning',params,{status:403});
 });
 
 test('demand reports reconcile outlet stock, days left, velocity and purchases over complete local days',async t=>{

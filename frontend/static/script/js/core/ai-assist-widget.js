@@ -2955,6 +2955,26 @@ $(function () {
             (report && ['order_match','order_exceptions'].includes(intent))){
             filteredReports.set(report,{card,indices:()=>matches.slice()});
         }
+        if(view.layout==='stockPlanning' && report?.period==='reorder_planning' && scope?.branch_id &&
+            Number.isSafeInteger(scope.product_count) && scope.product_count>0 && view.rows.length){
+            const actions=$('<div class="assist-record-actions assist-stock-export">').appendTo(card);
+            downloadButton(actions,scope.branch_id,async current=>{
+                const data=await request('reports/stock-planning',{
+                    intent,report_branch:scope.branch_id,from:scope.from,to:scope.to,
+                    lookback_days:scope.lookback_days,coverage_days:scope.coverage_days,
+                    within_horizon:scope.within_horizon===true
+                });
+                if(!current())return;
+                if(data?.report_branch!==scope.branch_id || !Array.isArray(data.rows) ||
+                    data.rows.length!==scope.product_count || JSON.stringify(data.columns)!==JSON.stringify(view.columns) ||
+                    JSON.stringify(data.rows.slice(0,view.rows.length))!==JSON.stringify(view.rows) ||
+                    !data.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
+                        row.every(x=>typeof x==='string' || Number.isFinite(x))))
+                    throw new Error('Stock or sales changed. Run the report again before exporting.');
+                await saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],intent+'-'+reportPeriod(scope));
+                return data.rows.length;
+            });
+        }
         if(hourly && intent==='busy_hours' && scope?.branch_id){
             const actions=$('<div class="assist-record-actions assist-hour-export">').appendTo(card);
             downloadButton(actions,scope.branch_id,async current=>{

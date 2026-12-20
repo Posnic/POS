@@ -65,7 +65,7 @@ const reportFilters = {
   clearance_review: { stock: { $gt: 0 }, excess: { $gte: 1 } },
 };
 const intents = Object.keys(reportFilters);
-async function read(model, input, at = new Date(), intent = 'reorder_suggestions', {transfer=false,withinHorizon=false}={}) {
+async function read(model, input, at = new Date(), intent = 'reorder_suggestions', {transfer=false,withinHorizon=false,exportRows=false}={}) {
   if (!intents.includes(intent)) throw new Error('Unknown demand report.');
   if (!model?.branchId || !model?.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
@@ -222,7 +222,7 @@ async function read(model, input, at = new Date(), intent = 'reorder_suggestions
               partitionBy: { $ifNull: ['$unit', ''] },
               output: { fastest: { $max: '$sold' }, slowest: { $min: '$sold' } },
             } }] : []),
-            { $sort: { ...order[intent], name: 1, _id: 1 } }, { $limit: transfer ? 5000 : 500 }],
+            { $sort: { ...order[intent], name: 1, _id: 1 } }, { $limit: transfer || exportRows ? 5000 : 500 }],
           count: [{ $match: { valid: true, ...matches } }, { $count: 'value' }],
         } },
       ],

@@ -536,6 +536,29 @@ class AskPosnicController {
     return res.json({ type: 'success', data });
   }
 
+  async stockPlanningExport(req, res) {
+    if (!req.assistAccess.cloud)
+      return res.status(403).json({type:'error', message:'Stock planning requires Cloud access.'});
+    requireReorderAccess(req, await platform.getPreferences(req));
+    const {report_branch, intent, lookback_days, coverage_days, within_horizon, from, to} = req.body || {};
+    const model = await dashboardController.ensureContext(req);
+    if (report_branch !== String(model.branchId) || !reorder.intents.includes(intent) ||
+        intent === 'clearance_review' || !Number.isInteger(lookback_days) || !Number.isInteger(coverage_days) ||
+        typeof within_horizon !== 'boolean' || (within_horizon && intent !== 'stock_cover'))
+      return res.status(400).json({type:'error', message:'Open a stock planning report in the current outlet.'});
+    const result = await reorder.read(model, {lookback_days, coverage_days}, new Date(), intent,
+      {withinHorizon:within_horizon, exportRows:true});
+    if (from !== result.plan.from || to !== result.plan.to)
+      return res.status(409).json({type:'error', message:'The reporting period changed. Run the report again.'});
+    if (result.count !== result.rows.length)
+      return res.status(422).json({type:'error', message:'More than 5,000 products match. No partial CSV was saved.'});
+    // Only the public table is downloadable. Internal costs, identifiers and
+    // supplier details in the ordering calculation must stay on the server.
+    const {columns, rows} = reorder.answer(result, intent).presentation;
+    await platform.audit(req, 'stock_planning_export', {intent, plan:result.plan, count:rows.length});
+    return res.json({type:'success', data:{columns, rows, report_branch}});
+  }
+
   async ask(req, res) {
     try {
       const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
@@ -2170,6 +2193,7 @@ class AskPosnicController {
             branch_id: String(model.branchId),
             outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
             ...result.plan,
+            product_count: result.count,
           },
         };
         if (!purchaseOrdersAllowed(req, preferences)) delete data.action;

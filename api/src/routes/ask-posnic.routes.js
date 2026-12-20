@@ -60,7 +60,7 @@ modePolicy.post([
   '/reports/cash-flow', '/reports/registers', '/reports/earnings', '/reports/business-health',
   '/reports/customer-profile', '/reports/payment-reminders/verify', '/reports/supplier-balances',
   '/reports/supplier-prices', '/reports/purchase-orders', '/reports/settlements',
-  '/reports/product-ranking', '/reports/catalog', '/reports/sales', '/reports/item-options',
+  '/reports/stock-planning', '/reports/product-ranking', '/reports/catalog', '/reports/sales', '/reports/item-options',
 ], continueToHandler);
 const settingsGuard = access.guard('settings');
 modePolicy.use(['/schedules', '/shop-models'], (req, res, next) =>
@@ -206,6 +206,7 @@ router.post(
     res.json({ type: 'success', data });
   })
 );
+router.post('/reports/stock-planning', endpoint(controller.stockPlanningExport));
 router.post('/reports/purchase-review', endpoint(require('../services/ai-assist-order-check').checkExport));
 router.post('/reports/expenses', endpoint(require('../services/ai-assist-spending').checkExport));
 router.post('/reports/accounts', endpoint(require('../services/ai-assist-open-accounts').checkExport));
