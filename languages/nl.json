@@ -5779,5 +5779,8 @@
   "lang_salesperson": "Verkoper",
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Scan een badge bij het zoeken naar items of voer hieronder een code in.",
   "lang_seller": "verkoper",
-  "lang_starter_plans": "Startersplannen"
+  "lang_starter_plans": "Startersplannen",
+  "lang_automatically_send_whatsapp_receipts_after": "Na betaling automatisch bonnen via WhatsApp versturen",
+  "lang_could_not_save_whatsapp_receipt_settings": "Instellingen voor WhatsApp-bonnen konden niet worden opgeslagen.",
+  "lang_manage_whatsapp_templates": "WhatsApp-sjablonen beheren"
 }

@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Skenējiet emblēmu vienuma meklēšanā vai ievadiet kodu zemāk.",
   "lang_seller": "Pārdevējs",
   "lang_starter_plans": "Sākuma plāni",
-  "lang_zero_commission_up_to_the_first_threshold": "Nulles komisijas maksa līdz pirmajam slieksnim."
+  "lang_zero_commission_up_to_the_first_threshold": "Nulles komisijas maksa līdz pirmajam slieksnim.",
+  "lang_automatically_send_whatsapp_receipts_after": "Pēc maksājuma automātiski sūtīt čekus lietotnē WhatsApp",
+  "lang_could_not_save_whatsapp_receipt_settings": "Neizdevās saglabāt WhatsApp čeku iestatījumus.",
+  "lang_manage_whatsapp_templates": "Pārvaldīt WhatsApp veidnes"
 }

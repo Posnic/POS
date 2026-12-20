@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Zeskanuj plakietkę w wyszukiwaniu przedmiotów lub wprowadź kod poniżej.",
   "lang_seller": "Sprzedawca",
   "lang_starter_plans": "Plany startowe",
-  "lang_zero_commission_up_to_the_first_threshold": "Zero prowizji do pierwszego progu."
+  "lang_zero_commission_up_to_the_first_threshold": "Zero prowizji do pierwszego progu.",
+  "lang_automatically_send_whatsapp_receipts_after": "Automatycznie wysyłaj paragony przez WhatsApp po płatności",
+  "lang_could_not_save_whatsapp_receipt_settings": "Nie udało się zapisać ustawień paragonów WhatsApp.",
+  "lang_manage_whatsapp_templates": "Zarządzaj szablonami WhatsApp"
 }

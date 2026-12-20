@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Skannaa merkki kohteen haussa tai kirjoita koodi alla.",
   "lang_seller": "Myyjä",
   "lang_starter_plans": "Aloitussuunnitelmat",
-  "lang_zero_commission_up_to_the_first_threshold": "Nolla palkkio ensimmäiseen kynnykseen asti."
+  "lang_zero_commission_up_to_the_first_threshold": "Nolla palkkio ensimmäiseen kynnykseen asti.",
+  "lang_automatically_send_whatsapp_receipts_after": "Lähetä kuitit automaattisesti WhatsAppissa maksun jälkeen",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp-kuittien asetuksia ei voitu tallentaa.",
+  "lang_manage_whatsapp_templates": "Hallitse WhatsApp-malleja"
 }

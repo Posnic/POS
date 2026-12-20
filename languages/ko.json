@@ -5608,5 +5608,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "아이템 검색에서 배지를 스캔하거나 아래에 코드를 입력하세요.",
   "lang_seller": "셀러",
   "lang_starter_plans": "스타터 플랜",
-  "lang_zero_commission_up_to_the_first_threshold": "첫 번째 기준까지는 수수료가 없습니다."
+  "lang_zero_commission_up_to_the_first_threshold": "첫 번째 기준까지는 수수료가 없습니다.",
+  "lang_automatically_send_whatsapp_receipts_after": "결제 후 WhatsApp으로 영수증 자동 전송",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp 영수증 설정을 저장할 수 없습니다.",
+  "lang_manage_whatsapp_templates": "WhatsApp 템플릿 관리"
 }

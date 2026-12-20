@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "අයිතමය සෙවීමේදී ලාංඡනයක් ස්කෑන් කරන්න හෝ පහත කේතයක් ඇතුළත් කරන්න.",
   "lang_seller": "විකුණුම්කරු",
   "lang_starter_plans": "ආරම්භක සැලසුම්",
-  "lang_zero_commission_up_to_the_first_threshold": "පළමු සීමාව දක්වා ශුන්ය කොමිස් මුදල."
+  "lang_zero_commission_up_to_the_first_threshold": "පළමු සීමාව දක්වා ශුන්ය කොමිස් මුදල.",
+  "lang_automatically_send_whatsapp_receipts_after": "ගෙවීමෙන් පසු WhatsApp හරහා ස්වයංක්‍රීයව රිසිට්පත් යවන්න",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp රිසිට්පත් සැකසුම් සුරැකිය නොහැකි විය.",
+  "lang_manage_whatsapp_templates": "WhatsApp ආකෘති කළමනාකරණය කරන්න"
 }

@@ -5682,5 +5682,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Escanea una insignia en la búsqueda de artículos o introduce un código a continuación.",
   "lang_seller": "Vendedor",
   "lang_starter_plans": "Planes de inicio",
-  "lang_zero_commission_up_to_the_first_threshold": "Cero comisiones hasta el primer umbral."
+  "lang_zero_commission_up_to_the_first_threshold": "Cero comisiones hasta el primer umbral.",
+  "lang_automatically_send_whatsapp_receipts_after": "Enviar recibos automáticamente por WhatsApp después del pago",
+  "lang_could_not_save_whatsapp_receipt_settings": "No se pudo guardar la configuración de recibos de WhatsApp.",
+  "lang_manage_whatsapp_templates": "Gestionar plantillas de WhatsApp"
 }

@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "आइटम खोज में बैज स्कैन करें या नीचे एक कोड दर्ज करें।",
   "lang_seller": "विक्रेता",
   "lang_starter_plans": "स्टार्टर प्लान",
-  "lang_zero_commission_up_to_the_first_threshold": "पहली सीमा तक जीरो कमीशन।"
+  "lang_zero_commission_up_to_the_first_threshold": "पहली सीमा तक जीरो कमीशन।",
+  "lang_automatically_send_whatsapp_receipts_after": "भुगतान के बाद WhatsApp पर रसीदें अपने आप भेजें",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp रसीद की सेटिंग सेव नहीं हो सकी।",
+  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें"
 }

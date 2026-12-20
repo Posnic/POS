@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Skenirajte značko pri iskanju elementov ali vnesite kodo spodaj.",
   "lang_seller": "Prodajalec",
   "lang_starter_plans": "Začetni načrti",
-  "lang_zero_commission_up_to_the_first_threshold": "Nič provizije do prvega praga."
+  "lang_zero_commission_up_to_the_first_threshold": "Nič provizije do prvega praga.",
+  "lang_automatically_send_whatsapp_receipts_after": "Samodejno pošlji račune prek WhatsAppa po plačilu",
+  "lang_could_not_save_whatsapp_receipt_settings": "Nastavitev računov za WhatsApp ni bilo mogoče shraniti.",
+  "lang_manage_whatsapp_templates": "Upravljaj predloge WhatsApp"
 }

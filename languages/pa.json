@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "ਆਈਟਮ ਖੋਜ ਵਿੱਚ ਇੱਕ ਬੈਜ ਸਕੈਨ ਕਰੋ ਜਾਂ ਹੇਠਾਂ ਇੱਕ ਕੋਡ ਦਾਖਲ ਕਰੋ।",
   "lang_seller": "ਵਿਕਰੇਤਾ",
   "lang_starter_plans": "ਸਟਾਰਟਰ ਯੋਜਨਾਵਾਂ",
-  "lang_zero_commission_up_to_the_first_threshold": "ਪਹਿਲੇ ਥ੍ਰੈਸ਼ਹੋਲਡ ਤੱਕ ਜ਼ੀਰੋ ਕਮਿਸ਼ਨ।"
+  "lang_zero_commission_up_to_the_first_threshold": "ਪਹਿਲੇ ਥ੍ਰੈਸ਼ਹੋਲਡ ਤੱਕ ਜ਼ੀਰੋ ਕਮਿਸ਼ਨ।",
+  "lang_automatically_send_whatsapp_receipts_after": "ਭੁਗਤਾਨ ਤੋਂ ਬਾਅਦ WhatsApp ਰਾਹੀਂ ਆਪਣੇ ਆਪ ਰਸੀਦਾਂ ਭੇਜੋ",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ਰਸੀਦ ਸੈਟਿੰਗਾਂ ਸੁਰੱਖਿਅਤ ਨਹੀਂ ਹੋ ਸਕੀਆਂ।",
+  "lang_manage_whatsapp_templates": "WhatsApp ਟੈਂਪਲੇਟਾਂ ਦਾ ਪ੍ਰਬੰਧ ਕਰੋ"
 }

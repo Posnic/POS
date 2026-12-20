@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "ఐటెమ్ సెర్చ్లో బ్యాడ్జ్ను స్కాన్ చేయండి లేదా క్రింద కోడ్ను నమోదు చేయండి.",
   "lang_seller": "విక్రేత",
   "lang_starter_plans": "స్టార్టర్ ప్రణాళికలు",
-  "lang_zero_commission_up_to_the_first_threshold": "మొదటి ప్రవేశ వరకు జీరో కమీషన్."
+  "lang_zero_commission_up_to_the_first_threshold": "మొదటి ప్రవేశ వరకు జీరో కమీషన్.",
+  "lang_automatically_send_whatsapp_receipts_after": "చెల్లింపు తర్వాత WhatsApp ద్వారా రసీదులను ఆటోమేటిక్‌గా పంపండి",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp రసీదు సెట్టింగ్‌లను సేవ్ చేయలేకపోయాము.",
+  "lang_manage_whatsapp_templates": "WhatsApp టెంప్లేట్‌లను నిర్వహించండి"
 }

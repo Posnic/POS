@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Naskenujte odznak vo vyhľadávaní položiek alebo zadajte kód nižšie.",
   "lang_seller": "Predajca",
   "lang_starter_plans": "Štartovacie plány",
-  "lang_zero_commission_up_to_the_first_threshold": "Nulová provízia až do prvej prahovej hodnoty."
+  "lang_zero_commission_up_to_the_first_threshold": "Nulová provízia až do prvej prahovej hodnoty.",
+  "lang_automatically_send_whatsapp_receipts_after": "Automaticky odosielať účtenky cez WhatsApp po zaplatení",
+  "lang_could_not_save_whatsapp_receipt_settings": "Nastavenia účteniek pre WhatsApp sa nepodarilo uložiť.",
+  "lang_manage_whatsapp_templates": "Spravovať šablóny WhatsApp"
 }

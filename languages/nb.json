@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Skann et merke i varesøk eller skriv inn en kode nedenfor.",
   "lang_seller": "selger",
   "lang_starter_plans": "Startplaner",
-  "lang_zero_commission_up_to_the_first_threshold": "Null provisjon opp til første terskel."
+  "lang_zero_commission_up_to_the_first_threshold": "Null provisjon opp til første terskel.",
+  "lang_automatically_send_whatsapp_receipts_after": "Send kvitteringer automatisk via WhatsApp etter betaling",
+  "lang_could_not_save_whatsapp_receipt_settings": "Kunne ikke lagre innstillingene for WhatsApp-kvitteringer.",
+  "lang_manage_whatsapp_templates": "Administrer WhatsApp-maler"
 }

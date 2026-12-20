@@ -5608,5 +5608,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "આઇટમ શોધમાં બેજ સ્કેન કરો અથવા નીચે કોડ દાખલ કરો.",
   "lang_seller": "વિક્રેતા",
   "lang_starter_plans": "સ્ટાર્ટર યોજનાઓ",
-  "lang_zero_commission_up_to_the_first_threshold": "પ્રથમ થ્રેશોલ્ડ સુધી ઝીરો કમિશન."
+  "lang_zero_commission_up_to_the_first_threshold": "પ્રથમ થ્રેશોલ્ડ સુધી ઝીરો કમિશન.",
+  "lang_automatically_send_whatsapp_receipts_after": "ચુકવણી પછી WhatsApp પર આપમેળે રસીદો મોકલો",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp રસીદ સેટિંગ્સ સાચવી શકાઈ નથી.",
+  "lang_manage_whatsapp_templates": "WhatsApp નમૂનાઓ સંચાલિત કરો"
 }

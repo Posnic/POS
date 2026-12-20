@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Scansiona un badge nella ricerca dell'articolo o inserisci un codice qui sotto.",
   "lang_seller": "Venditore",
   "lang_starter_plans": "Piani di avviamento",
-  "lang_zero_commission_up_to_the_first_threshold": "Zero commissioni fino alla prima soglia."
+  "lang_zero_commission_up_to_the_first_threshold": "Zero commissioni fino alla prima soglia.",
+  "lang_automatically_send_whatsapp_receipts_after": "Invia automaticamente le ricevute via WhatsApp dopo il pagamento",
+  "lang_could_not_save_whatsapp_receipt_settings": "Impossibile salvare le impostazioni delle ricevute WhatsApp.",
+  "lang_manage_whatsapp_templates": "Gestisci modelli WhatsApp"
 }

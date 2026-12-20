@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "ഇനം തിരയലിൽ ഒരു ബാഡ്ജ് സ്കാൻ ചെയ്യുക അല്ലെങ്കിൽ ചുവടെ ഒരു കോഡ് നൽകുക.",
   "lang_seller": "വിൽപ്പനക്കാരൻ",
   "lang_starter_plans": "സ്റ്റാർട്ടർ പ്ലാനുകൾ",
-  "lang_zero_commission_up_to_the_first_threshold": "ആദ്യ പരിധി വരെ സീറോ കമ്മീഷൻ."
+  "lang_zero_commission_up_to_the_first_threshold": "ആദ്യ പരിധി വരെ സീറോ കമ്മീഷൻ.",
+  "lang_automatically_send_whatsapp_receipts_after": "പണമടച്ച ശേഷം WhatsApp വഴി രസീതുകൾ സ്വയമേവ അയയ്ക്കുക",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp രസീത് ക്രമീകരണങ്ങൾ സംരക്ഷിക്കാനായില്ല.",
+  "lang_manage_whatsapp_templates": "WhatsApp ടെംപ്ലേറ്റുകൾ നിയന്ത്രിക്കുക"
 }

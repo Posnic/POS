@@ -5608,5 +5608,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Öğe aramasında bir rozeti tarayın veya aşağıya bir kod girin.",
   "lang_seller": "Satıcı",
   "lang_starter_plans": "Başlangıç planları",
-  "lang_zero_commission_up_to_the_first_threshold": "İlk eşiğe kadar sıfır komisyon."
+  "lang_zero_commission_up_to_the_first_threshold": "İlk eşiğe kadar sıfır komisyon.",
+  "lang_automatically_send_whatsapp_receipts_after": "Ödemeden sonra fişleri WhatsApp üzerinden otomatik gönder",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp fiş ayarları kaydedilemedi.",
+  "lang_manage_whatsapp_templates": "WhatsApp şablonlarını yönet"
 }
