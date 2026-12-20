@@ -44,6 +44,8 @@ test('recovery identity belongs to exactly one scoped attempt and price revision
   const scope={licenseId:new ObjectId(),branchId:new ObjectId(),userId:new ObjectId()};
   const body={key:require('crypto').randomUUID(),revision:build().revision};
   const id=String(identity(scope,body));
+  expect(String(identity(scope,body,true))).not.toBe(id);
+  expect(String(identity(scope,body,true))).toBe(String(identity(scope,{...body,checkOnly:true},true)));
   expect(String(identity(scope,{...body,checkOnly:true}))).toBe(id);
   for(const key of Object.keys(scope))expect(String(identity({...scope,[key]:new ObjectId()},body))).not.toBe(id);
   expect(String(identity(scope,{...body,revision:'a'.repeat(64)}))).not.toBe(id);

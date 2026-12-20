@@ -52,3 +52,28 @@ test('invoice reads are independent of quotes and reject a change of branch duri
     assert.equal(sale.quotationClient,undefined);
     await assert.rejects(sale.invoiceClient.read({page:1}),/changed/);
 });
+
+test('invoice draft recovery sends only the scoped identity and keeps sales and quote actions separate',async()=>{
+    const local={branch_id_set:'shop',userid:'user',cash_register_id:'register'};
+    const calls=[];
+    const response={number:'INV-0042',id:'123456789012345678901234'};
+    const client={local:{get:key=>local[key]},post(options,resolve){
+        calls.push(options);
+        resolve(response);
+    }};
+    const session={branch:'shop',user:'user',register:{id:'register'},canInvoice:true};
+    assert.equal(checkout(client,session).invoiceClient.submit,undefined);
+    const {invoiceClient,quotationClient}=checkout(client,{...session,canDraftInvoice:true,canQuote:true});
+    assert.notEqual(invoiceClient.storageKey,quotationClient.storageKey);
+    const identity={key:'attempt',revision:'price'};
+    assert.deepEqual(await invoiceClient.submit({...identity,items:['ignored']}),response);
+    assert.equal(calls[0].url,'sales/modern/invoice-draft');
+    assert.deepEqual(JSON.parse(calls[0].data),{...identity,checkOnly:true,register_id:'register'});
+    for(const name of Object.keys(local)){
+        const original=local[name];
+        local[name]='changed';
+        await assert.rejects(invoiceClient.submit(identity,{items:[]}),/changed/);
+        local[name]=original;
+    }
+    assert.equal(calls.length,1);
+});

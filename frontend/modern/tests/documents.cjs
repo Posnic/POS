@@ -153,7 +153,10 @@ exports.modern = async ({page,db,capture,key,errors,mode}) => {
         const priced=()=>page.waitForSelector(button+':enabled',{timeout:5000});
         await priced();
         if(mode==='--quotation-touch'){
+            // A focused quantity control intentionally keeps the cart open on resize.
+            await page.focus('.search input');
             await page.setViewport({width:320,height:768,hasTouch:true});
+            await page.waitForSelector('#open-cart',{visible:true});
             await page.tap('#open-cart');
             await page.$eval(button,b=>b.scrollIntoView({block:'center'}));
         }
@@ -167,7 +170,11 @@ exports.modern = async ({page,db,capture,key,errors,mode}) => {
             await db.collection('items').updateOne({name:'Croissant'},{$set:{selling_price:45}});
         }
         if(mode==='--quotation-touch')await page.tap(button);
-        else{
+        else if(mode==='--quotation'){
+            await page.keyboard.down('Alt');
+            await key('s');
+            await page.keyboard.up('Alt');
+        }else{
             await page.focus(button);
             await key('Enter');
         }

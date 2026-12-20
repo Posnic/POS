@@ -122,6 +122,11 @@ test('header search resolves action wording, settings and role changes through t
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'quotes');
   }
+  for (const phrase of ['save invoice','save as invoice','create draft invoice']) {
+    assert.match(matches(phrase)[0].textContent,/New invoice/i);
+    d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    assert.equal(routes.at(-1),'invoices/new');
+  }
   for (const phrase of ['save quotation','prepare estimate','make a quote']) {
     assert.match(matches(phrase)[0].textContent,/New quotation/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
@@ -129,6 +134,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   w.PosnicPro.userACL.sales.write = false;
   assert.ok(!matches('convert quote to invoice').some(row=>row.textContent.includes('Quotes')));
+  assert.ok(!matches('save invoice').some(row=>/New invoice/i.test(row.textContent)));
   assert.ok(!matches('prepare estimate').some(row=>/New quotation/i.test(row.textContent)));
   w.PosnicPro.palette.close();
   assert.equal(matches('new sales').length, 0);

@@ -458,5 +458,14 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         scroll=list.scrollTop;
         showDocument(item.dataset.id);
     });
-    return open;
+    return {
+        button:open,
+        show(id){
+            if(panel.open || signal.aborted || open.disabled)return;
+            showList();
+            panel.showModal();
+            refresh=true;
+            showDocument(id);
+        }
+    };
 }

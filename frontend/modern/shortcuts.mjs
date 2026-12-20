@@ -15,6 +15,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
     if (get('#coupon')) actions.splice(-1,0,['Alt+7','Coupon code','#coupon']);
     if (get('#hold-sale')) actions.splice(-1,0,['F4','Hold sale','#hold-sale']);
+    for(const [id,selector] of [['Alt+S','#save-quotation'],['Alt+I','#save-invoice']]){
+        const button=get(selector);
+        if(button)actions.splice(-1,0,[id,button.textContent,selector]);
+    }
     const scope = bindings.profile();
     const guide = document.createElement('dialog');
     guide.id = 'sale-guide';
@@ -190,7 +194,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
             showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F4' || id === 'F9' || id === 'Alt+C' || id === 'F3' || id === 'Alt+7') get('#back-products').focus();
         }
-        if (id === 'F4' || id === 'F9' || id === 'F3' || id === 'Alt+7' || id === 'Alt+B' || target.matches('.edit-weight,.edit-quantity') || target.id === 'choose-customer') target.click();
+        if (id === 'F4' || id === 'F9' || id === 'F3' || id === 'Alt+7' || id === 'Alt+B' || target.matches('.edit-weight,.edit-quantity,#save-invoice,#save-quotation') || target.id === 'choose-customer') target.click();
         else target.focus();
     });
     refresh();

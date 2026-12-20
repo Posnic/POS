@@ -128,7 +128,7 @@ async function open(req, res, next) {
       digits: money.currencyDigits,
       canHold: true,
       ...(canInvoice(scope, req.user) ? {
-        canInvoice: true, invoiceBuyers: sales.checkPermission('customer', 'read', req.user),
+        canInvoice: true, canDraftInvoice: canRecordInvoice(scope, req.user), invoiceBuyers: sales.checkPermission('customer', 'read', req.user),
       } : {}),
       ...(canQuote(scope, req.user) ? {
         canQuote: true, quoteBuyers: sales.checkPermission('customer', 'read', req.user),
@@ -157,7 +157,7 @@ async function open(req, res, next) {
 
 // Only accept the fields this retail page owns. Read product names and prices
 // from the authorized catalog and never accept a caller-provided policy.
-async function total(req, res, next, savingQuote = false) {
+async function total(req, res, next, documentType = '') {
   try {
     res.set('Cache-Control', 'no-store');
     const scope = await context(req, true);
@@ -167,20 +167,27 @@ async function total(req, res, next, savingQuote = false) {
       message: 'Check your register session. Resume it on this device before continuing.',
     });
     const quotations = canQuote(scope, req.user);
-    let quoteId, recover;
-    if (savingQuote) {
-      if (!quotations) return res.status(403).json({ message: 'Quotations unavailable.' });
-      quoteId = cartQuote.identity(scope, req.body || {});
-      if (!quoteId) return res.status(422).json({ message: 'Review the quotation again.' });
+    const invoices = canRecordInvoice(scope, req.user);
+    const invoice = documentType === 'invoice';
+    const numberField = invoice ? 'invoice_id' : 'quote_id';
+    let documentId, recover;
+    const receipt = (number, existing = false) => ({
+      number, ...(invoice ? { id: String(documentId) } : {}), ...(existing ? { existing: true } : {}),
+    });
+    if (documentType) {
+      if (!(invoice ? invoices : quotations))
+        return res.status(403).json({ message: invoice ? 'Invoices unavailable.' : 'Quotations unavailable.' });
+      documentId = cartQuote.identity(scope, req.body || {}, invoice);
+      if (!documentId) return res.status(422).json({ message: 'Review the document again.' });
       const db = await BaseModel.getDb();
-      recover = () => db.collection('quotes').findOne({
-        _id: quoteId,
+      recover = () => db.collection(invoice ? 'invoices' : 'quotes').findOne({
+        _id: documentId,
         license: new ObjectId(scope.licenseId),
         branch_id: new ObjectId(scope.branchId),
-      }, { projection: { quote_id: 1 } });
+      }, { projection: { [numberField]: 1 } });
       const found = await recover();
-      if (found) return res.json({ number: found.quote_id, existing: true });
-      if (req.body.checkOnly) return res.status(404).json({ message: 'Quotation not found.' });
+      if (found) return res.json(receipt(found[numberField], true));
+      if (req.body.checkOnly) return res.status(404).json({ message: invoice ? 'Invoice not found' : 'Quotation not found.' });
     }
     const { items, customer_id, extra_discount, extra_discount_type } = req.body || {};
     const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
@@ -267,7 +274,7 @@ async function total(req, res, next, savingQuote = false) {
       return res.status(422).json({ message: 'An item is unavailable for this sale.' });
     const requested = req.body.redeem_points;
     const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
-    const documentFields = quotations && canRead
+    const documentFields = (quotations || invoices) && canRead
       ? { name: 1, phone: 1, email: 1, address: 1, gstin: 1 } : {};
     const buyer = customer_id && await db.collection('customers').findOne(
       { _id: new ObjectId(customer_id), license, branch_id: branch, is_deleted: { $ne: true } },
@@ -373,30 +380,36 @@ async function total(req, res, next, savingQuote = false) {
           sales_total: header.salesTotalForDoc,
         })
       : undefined;
-    const quotation = quotations && (customer_id && !canRead
+    const quotation = (quotations || invoices) && (customer_id && !canRead
       ? { issue: 'customer' }
       : cartQuote.prepare(result.data, buyer, linesToPrice, discountPolicy, req.body));
-    if (savingQuote) {
+    if (documentType) {
       if (!quotation.revision || quotation.revision !== req.body.revision)
-        return res.status(409).json({ message: 'The cart changed. Review the quotation again.' });
-      const QuoteRepository = require('../repositories/quote.repository');
-      const valid_until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-      const saved = await new QuoteRepository().upsertQuote(
-        { ...quotation.data, valid_until }, '', {
-          branchId: scope.branchId, licenseId: scope.licenseId, cartQuoteId: quoteId,
-          userName: req.user.username, branchName: scope.branchSettings.branch_name,
-        }
-      );
-      if (saved.status) return res.json({ number: saved.data.quote_id });
+        return res.status(409).json({ message: 'The cart changed. Review the document again.' });
+      const ctx = {
+        branchId: scope.branchId, licenseId: scope.licenseId,
+        userName: req.user.username, branchName: scope.branchSettings.branch_name,
+      };
+      let saved;
+      if (invoice) {
+        saved = await new InvoiceRepository().upsertInvoice(quotation.data, '', { ...ctx, cartInvoiceId: documentId });
+      } else {
+        const QuoteRepository = require('../repositories/quote.repository');
+        const valid_until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+        saved = await new QuoteRepository().upsertQuote({ ...quotation.data, valid_until }, '', { ...ctx, cartQuoteId: documentId });
+      }
+      if (saved.status) return res.json(receipt(saved.data[numberField]));
       const found = await recover();
-      if (found) return res.json({ number: found.quote_id, existing: true });
-      return res.status(503).json({ message: 'Could not confirm the quotation.' });
+      if (found) return res.json(receipt(found[numberField], true));
+      return res.status(503).json({ message: invoice ? 'Could not confirm the invoice.' : 'Could not confirm the quotation.' });
     }
+    const documentReview = quotation && (quotation.issue ? { issue: quotation.issue } :
+      { revision: quotation.revision, total: quotation.total });
     const wallet = canRead && !result.data.tip?.collect &&
       walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
     return res.json({
-      ...(quotation ? { quotation: quotation.issue ? { issue: quotation.issue } :
-        { revision: quotation.revision, total: quotation.total } } : {}),
+      ...(quotations ? { quotation: documentReview } : {}),
+      ...(invoices ? { invoice: documentReview } : {}),
       ...(scope.manualMethods.length ? { manualMethods: scope.manualMethods } : {}),
       subtotal,
       ...(canRead && [true, 'true'].includes(buyer?.partial_balance) && !result.data.tip?.collect &&
@@ -820,7 +833,8 @@ module.exports = {
   receipt,
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
-  quotation: (req, res, next) => total(req, res, next, true),
+  quotation: (req, res, next) => total(req, res, next, 'quotation'),
+  draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
   open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),

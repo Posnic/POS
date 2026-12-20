@@ -484,6 +484,7 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   router.post('/modern/register-resume', review.resumeRegister);
   router.post('/modern/total', review.total);
   router.post('/modern/quotation', review.quotation);
+  router.post('/modern/invoice-draft', review.draftInvoice);
   router.post('/modern/quotation-invoice', review.quotationInvoice);
   router.post('/modern/invoices', review.savedInvoices);
   router.post('/modern/invoice-payment', review.invoicePayment);

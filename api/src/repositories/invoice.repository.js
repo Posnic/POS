@@ -301,6 +301,8 @@ class InvoiceRepository extends BaseModel {
         const prior = await collection.findOne({ ...wall, source_quote_id: doc.source_quote_id });
         if (prior) return this._resumeDraft(prior, doc);
       }
+      // Only the server can supply the scoped cart submission identity.
+      if (context.cartInvoiceId instanceof ObjectId) doc._id = context.cartInvoiceId;
       doc.invoice_id = await this._nextInvoiceId(
         collection,
         wall,

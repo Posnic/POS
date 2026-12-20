@@ -36,6 +36,23 @@ export function checkout(client, session) {
         return session.automaticReceipt===true && typeof phone==='string' && phone.trim()
             ? {id,name,receiptPhone:phone.trim()} : {id,name};
     }
+    function cartDocument(invoice){
+        return {
+            storageKey: (invoice?'posnic.invoice.':'posnic.quotation.')+JSON.stringify([branch,user,register || '']),
+            async submit(identity,draft) {
+                const response=await request('post',invoice?'sales/modern/invoice-draft':'sales/modern/quotation',
+                    attachShift({...draft,key:identity.key,revision:identity.revision,checkOnly:!draft}));
+                verifyScope();
+                if(typeof response?.number!=='string'||!response.number)
+                    throw Object.assign(Error('Missing document number.'),{uncertain:true});
+                if(invoice){
+                    if(!/^[0-9a-f]{24}$/.test(response.id))throw Object.assign(Error(),{uncertain:true});
+                    return {number:response.number,id:response.id};
+                }
+                return response.number;
+            }
+        };
+    }
     const balances = new Map();
     let generation = 0;
     async function items(query, type, offset) {
@@ -205,6 +222,7 @@ export function checkout(client, session) {
         } : {}),
         ...(session.canInvoice ? {
             invoiceClient: {
+                ...(session.canDraftInvoice ? cartDocument(true) : {}),
                 buyers:session.invoiceBuyers === true,
                 async issue(id,review) {
                     const result=await request('post','sales/modern/invoice-issue',attachShift({id,...review}));
@@ -239,15 +257,7 @@ export function checkout(client, session) {
                     verifyScope();
                     return response;
                 },
-                storageKey: 'posnic.quotation.'+JSON.stringify([branch,user,register || '']),
-                async submit(identity,draft) {
-                    const response=await request('post','sales/modern/quotation',
-                        attachShift({...draft,key:identity.key,revision:identity.revision,checkOnly:!draft}));
-                    verifyScope();
-                    if(typeof response?.number!=='string'||!response.number)
-                        throw Object.assign(Error('Missing quotation number.'),{uncertain:true});
-                    return response.number;
-                }
+                ...cartDocument(false)
             }
         } : {}),
         ...(session.canHold ? {

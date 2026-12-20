@@ -51,11 +51,11 @@ function prepare(pricing, buyer, inputs, policy, draft) {
 
 // A lost response can only recover a document within this cashier's shop,
 // outlet and reviewed revision. No additional sale or payment journal entry.
-function identity(scope, body) {
+function identity(scope, body, invoice = false) {
   const { key, revision } = body;
   if (typeof key !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(key) ||
       typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) return null;
-  const hash = fingerprint({type:'cart-quotation', shop:String(scope.licenseId),
+  const hash = fingerprint({type:invoice ? 'cart-invoice' : 'cart-quotation', shop:String(scope.licenseId),
     branch:String(scope.branchId), cashier:String(scope.userId), key, revision});
   return new ObjectId(hash.slice(0,24));
 }

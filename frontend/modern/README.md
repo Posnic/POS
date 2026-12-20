@@ -1671,3 +1671,33 @@ remain unverified. No new sync collection or replay of a booking elsewhere.
 Run frontend/modern/tests/authenticated.cjs with --invoices-issue and
 --electron --invoices-issue-touch against the disposable shop. The Classic
 regression is --document-issue-classic in each client.
+
+### Transfer a priced cart into a draft invoice
+
+Classic Save as invoice maps to Cart > Save invoice. The active profile
+supplies Alt+I for invoice review and Alt+S for Save quotation by default.
+Search All for save invoice, save as invoice or create draft invoice to
+open the existing New invoice editor. Selecting a search result never
+submits the cart. The Invoices and Quotes switches are independent.
+
+Cancel keeps the cart. Save draft rechecks prices, permissions, customer
+and shift. As in Classic, a confirmed transfer clears the cart. View
+invoice opens the returned document ID even when an old number is reused.
+The shop's invoice terms and due date defaults apply. No sale, tender or
+stock movement is posted until a separate workflow. Sale-only adjustments,
+unsupported selling units and unrepresentable totals block saving.
+
+The server derives a stable invoice ID from the scope, submission ID and
+reviewed price revision, separately from quotation IDs. The review tab
+stores only the request key and revision in session storage, scoped to
+cashier, branch and register. In-session retry uses that same identity.
+Reload looks up the document without submitting items. Check Invoices on
+the originating installation if confirmation remains unavailable. This
+is not cart persistence across a closed tab or offline restart. No new
+sync lane or changes to the sale journal. Classic can reopen the local
+invoice. Cross-installation invoice delivery remains unverified.
+
+Use authenticated.cjs with --invoices-cart-buyer, --invoices-cart-reload
+and --electron --invoices-cart-touch. Repeat the reload case in Electron.
+The test creates a same-number historical fixture after checking that
+only one draft was saved, then checks exact document navigation.

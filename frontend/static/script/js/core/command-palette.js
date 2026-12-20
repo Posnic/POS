@@ -445,7 +445,8 @@
         list.set(module + '/new', {
           name: quotation ? PosnicPro.i18n.t('lang_new_quotation', name) : name,
           hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true,
-          ...(quotation ? { phrases: ['prepare estimate', 'make a quote', 'save quotation', PosnicPro.i18n.t('lang_save_quotation', 'Save quotation')] } : {}),
+          ...(quotation ? { phrases: ['prepare estimate', 'make a quote', 'save quotation', PosnicPro.i18n.t('lang_save_quotation', 'Save quotation')] } :
+            { phrases: ['save invoice', 'save as invoice', 'create draft invoice', PosnicPro.i18n.t('lang_save_invoice','Save invoice')] }),
         });
       }
     }

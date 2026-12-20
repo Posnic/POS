@@ -608,8 +608,12 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
     const browseQuotes=quotationClient && mountDocumentBrowser(root,{
         client:quotationClient,on,t,money,locale,signal:life.signal
     });
-    const quotationControl=quotationClient && mountQuotation(root,{
-        client:quotationClient,on,t,money,locale,current:()=>quote,customerLabel,ready,
+    const cartDocument=(client,invoice=false)=>mountQuotation(root,{
+        client,invoice,on,t,money,locale,current:()=>quote,customerLabel,ready,
+        view:id=>{
+            showCart(true);
+            browseInvoices.show(id);
+        },
         refresh:update,
         saved:()=>{
             resetCart();
@@ -617,15 +621,18 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             shelf();
         }
     });
+    const quotationControl=quotationClient && cartDocument(quotationClient);
+    const invoiceControl=invoiceClient?.submit && cartDocument(invoiceClient,true);
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
         if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
         if(refund) refund.find.disabled=get('#classic').disabled;
         if(balance) balance.button.disabled=get('#classic').disabled;
-        if(browseInvoices)browseInvoices.disabled=!!(cameraOpen || scanning || receipt?.pending);
-        if(browseQuotes)browseQuotes.disabled=!!(cameraOpen || scanning || receipt?.pending);
+        if(browseInvoices)browseInvoices.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
+        if(browseQuotes)browseQuotes.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
         quotationControl?.(review.disabled);
+        invoiceControl?.(review.disabled);
         holdControls?.(review.disabled,get('#classic').disabled);
     }
     function discountText(priced) {
