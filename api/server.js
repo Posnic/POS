@@ -141,9 +141,8 @@ const startServer = async () => {
        * src/services/unanswered-orders.js.
        */
       try {
-        const unanswered = require('./src/services/unanswered-orders');
-        unanswered.start();
-        if (managed) server.once('close', unanswered.stop);
+        require('./src/services/unanswered-orders').start();
+        if (managed) server.once('close', require('./src/services/unanswered-orders').stop);
         console.log('✅ Unanswered-order rule running');
       } catch (e) {
         /* A shop still takes orders without it. Never fatal at boot. */

@@ -213,11 +213,14 @@ const directLocal = require('./src/middleware/direct-local');
 app.use((req, res, next) => {
   const local = directLocal(req) && /^(GET|HEAD)$/.test(req.method) &&
     /^\/public\/(?:[^/]+\.html)?$/.test(req.path);
-  const base = local ? localBase : helmetBase;
-  const analytics = local ? localGa : helmetGa;
   getAnalytics()
-    .then((a) => (a.enabled ? analytics : base)(req, res, next))
-    .catch(() => base(req, res, next));
+    .then((a) => {
+      const policy = local
+        ? (a.enabled ? localGa : localBase)
+        : (a.enabled ? helmetGa : helmetBase);
+      return policy(req, res, next);
+    })
+    .catch(() => (local ? localBase : helmetBase)(req, res, next));
 });
 
 /*

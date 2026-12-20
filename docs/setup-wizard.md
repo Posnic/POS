@@ -95,7 +95,7 @@ one component after new trading activity.
 
 ## Developer checks
 
-With disposable MongoDB available run `node --test api/tests/setup-server.test.cjs`
+With disposable MongoDB available run `node --test api/tests/setup-server.integration.cjs`
 and `bash tests/source-installer.sh`. The latter uses mock services. Independently
 verify interactive first launch, cancellation, service activation, restart, retained
 configuration and sign-in on a disposable Ubuntu guest.
