@@ -2756,6 +2756,32 @@
   line-height:1.5;
 }
 
+/* Keep the amount beside its measure, even in the narrow chat panel.
+   Retain the table headers for assistive technology. */
+.assist-data-pane .assist-measure-table :is(th,td):last-child {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+@container (max-width: 520px) {
+    .assist-data-pane .assist-measure-table tbody tr {
+        grid-template-columns: minmax(0, 1fr) fit-content(48%);
+        align-items: baseline;
+        gap: 12px;
+        padding-block: 11px;
+    }
+    .assist-data-pane .assist-measure-table tbody td:nth-child(n) {
+        grid-column: auto;
+        font-size: inherit;
+        opacity: 1;
+        font-weight: 400;
+        overflow-wrap: anywhere;
+    }
+    .assist-data-pane .assist-measure-table tbody td:last-child {
+        font-weight: 600;
+        text-align: end;
+    }
+    .assist-data-pane .assist-measure-table td[data-label]::before { content: none; }
+}
 .assist-data-pane.assist-performance-table { max-height:none; }
 .assist-performance-table table { table-layout:fixed; width:100%; font-variant-numeric:tabular-nums; }
 .assist-data-pane.assist-performance-table :is(th,td) { text-align:right; vertical-align:middle; overflow-wrap:anywhere; padding:9px 3px; font-size:12px; }

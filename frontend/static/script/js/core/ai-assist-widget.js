@@ -2507,6 +2507,8 @@ $(function () {
             const planning = salesTrend || productEarnings || ['stockPlanning','visitHistory','customerSegments','basketCheck'].includes(view.layout);
             if (compactCatalog || planning) table.addClass('assist-product-metrics');
             if (planning) table.addClass('assist-planning-table');
+            if (view.columns.length===2 && view.columns[0]==='Measure' && ['Amount','Value'].includes(view.columns[1]))
+                table.addClass('assist-measure-table');
             if (intent==='schedule_management' && view.columns.length===5) table.addClass('assist-run-history');
             if (adjustmentReview && view.columns.length>=9)
                 table.addClass('assist-adjustment-table');

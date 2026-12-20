@@ -49,6 +49,14 @@ module.exports=async function checkProfit(t,{url,token,branch,db,verified,actual
       const layout=await capture(key+i,card);
       assert.deepEqual(layout.rows,views[i].rows.map(row=>row.map(String)));
       const pane=await card.$('.assist-data-pane');
+      const aligned=await pane.evaluate(node=>Array.from(node.querySelectorAll('tbody tr'),tr=>{
+        const [label,amount]=tr.cells;
+        const left=label.getBoundingClientRect(),right=amount.getBoundingClientRect();
+        return left.right<=right.left+1 && Math.abs(left.top-right.top)<3 &&
+          getComputedStyle(amount,'::before').content==='none' && amount.scrollWidth<=amount.clientWidth+1;
+      }));
+      assert.ok(aligned.length && aligned.every(Boolean),'Keep earnings labels and figures side by side');
+      screens.at(-1).aligned=aligned;
       await capture(key+i+'-rows',pane);
       assert.deepEqual(layout.stats,views[i].stats.map(pair=>String(pair[1])));
     }
