@@ -172,8 +172,11 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
     view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?(?:doch )?(?:mal )?(?:bitte )?@(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
   });
 }
+register(germanReceipt, {
+  editor: /(?:ich muss|wir müssen) den @ öffnen,? (?:da|dort) ist ein (?:fehler|irrtum)(?: drin)?/,
+});
 const germanFull = /eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
-const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
+const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|mach|mache|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanLines=/(?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
 const germanBasket=phrase`für ${germanLines}`;
 const germanRepayment=/mit (?:einer )?(?:voller|vollen|vollständiger|vollständigen|kompletter|kompletten) (?:rückzahlung|rückerstattung|erstattung)/;
@@ -201,6 +204,13 @@ register(germanReceipt, {
 register(/(?:letzten|neuesten|aktuellsten|zuletzt (?:erfassten|ausgestellten)) verkaufsrechnung/, {
   refund: phrase`${germanRefund} ${germanBasket} (?:der|auf der|aus der|von der) @(?: sicher| bereit| in aussicht)?`,
 });
+function purchaseRefundScope(question) {
+  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
+  if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
+  if (/^(?:faça|prepare|efetue|processe|realize) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:(?:de|referente a) todos os (?:itens|produtos) (?:(?:adquiridos|comprados|presentes|listados) )?(?:na|da) (?:última|mais recente) (?:compra|nota fiscal)|(?:de|referente a) todos os (?:itens|produtos) (?:(?:presentes|listados) )?(?:no|do) (?:último|mais recente) (?:comprovante|recibo) de compra|da (?:última|mais recente) (?:compra|nota fiscal))$/u.test(text)) return 'pt';
+  if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:(?:indicados|incluidos|registrados) )?(?:en el|del)|que (?:aparecen|figuran|constan) en el)|del) (?:último (?:recibo|comprobante|ticket) de compra|(?:recibo|comprobante|ticket) de compra más reciente)$/u.test(text)) return 'es';
+  if (/^(?:prépare|préparez|effectue|effectuez|fais|faites) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré| saisi)?$/u.test(text)) return 'fr';
+}
 const portugueseRefund = /(?:(?:só )?preciso que )?(?:consegue fazer|pode fazer|faz|faça|prepara|prepare|processe|efetue|realize) (?:(?:o |um )?(?:estorno|reembolso) (?:completo|integral|total)|(?:a |uma )?devolução (?:completa|integral|total))/;
 const portugueseBasket = /(?:de|referente a) todos os (?:itens|produtos)(?: (?:constantes|constando|listados|registrados|presentes))?/;
 // Compra alone may refer to a supplier purchase. Require an explicit sale
@@ -307,7 +317,7 @@ const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:
 const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
 // A speaker can introduce the complete list before identifying its
 // receipt. Require both the universal quantifier and a full repayment.
-const listedGoods=/(?:sabhi|saare|sare|saari|sari) (?:cheezein|items|products|samaan)/;
+const listedGoods=/(?:sab|sabhi|saare|sare|saari|sari) (?:cheezein|items|products|samaan)/;
 const onReceipt=/(?:pe|par|mein) (?:dikh (?:rahe|rahi) )?(?:hain|hai),? (?:unka|sab ka|sabka)/;
 register(spokenBill,{
   refund:phrase`${listedGoods} @ ${onReceipt} ${fullRepayment}`,
@@ -318,7 +328,7 @@ register(spokenBill,{
 });
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
 register(hindiBill,{
-  refund:/@ (?:का|पर) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें),? (?:सभी|सारे|सब) (?:सामान|आइटम्स|आइटम|उत्पाद) वापस (?:लेना है|लेने हैं)/,
+  refund:/@ (?:का|पर) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें),? (?:सभी|सारे|सब) (?:सामान|आइटम्स|आइटम|उत्पाद) वापस (?:लेना है|लेने हैं|करना है|करने हैं)/,
 });
 register(hindiBill,{
   refund:/@ (?:का पूरा पैसा|की पूरी (?:रकम|राशि)|के सारे पैसे) वापस (?:करना है|करनी है|करने हैं)(?:,? तैयार (?:करो|करें))?/,
@@ -327,7 +337,7 @@ register(/(?:கடைசி|கடைசியாக போட்ட) (?:பி
   refund:/@ (?:முழுசா|முழுமையாக|(?:முழு|மொத்த) (?:தொகையும்|தொகையையும்)) (?:திரும்ப|திருப்பி|திருப்பித்) (?:கொடுக்க|தர) (?:ஏற்பாடு|தயார்) (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்|செய்யவும்)/,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
-  refund: phrase`@ (?:pe|par|mein) ${allGoods} ${fullRepayment}`,
+  refund: phrase`@ (?:pe|par|mein) (?:${allGoods}|${listedGoods} ka) ${fullRepayment}`,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund:/@ (?:pe|par|mein) jo bhi (?:cheezein|items|products) (?:hain|hai),? (?:unki|unka) (?:poori|puri|poora|pura) (?:wapas|vaapas|refund) (?:kar do|karo)/,
@@ -377,6 +387,8 @@ function operation(question) {
     if(intro.test(text)){text=text.replace(intro,'');break;}
   }
   text=require('./ai-assist-request-prefix').strip(text);
+  // Resolve the party before matching a generic invoice as a sale.
+  if (purchaseRefundScope(text)) return undefined;
   if (repeatedRefund.test(text)) return 'refund';
   const lookup = text
     .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')
@@ -386,4 +398,4 @@ function operation(question) {
 }
 
 const { conversational } = require('./ai-assist-request-prefix');
-module.exports = { operation:conversational(operation), hasTarget, printedLookup, printedReturn:conversational(printedReturn) };
+module.exports = { purchaseRefundScope, operation:conversational(operation), hasTarget, printedLookup, printedReturn:conversational(printedReturn) };

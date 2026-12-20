@@ -9670,6 +9670,43 @@ test('whole basket language asks whether a buyback is a refund before opening a 
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('whole basket language accepts item-first refund instructions',async()=>{
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({date:1}).toArray();
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date()}});
+  const before=await snapshot();
+  const correction=await ask('Ich muss den letzten Kassenzettel öffnen, da ist ein Fehler drin.');
+  assert.equal(correction.intent,'sale_editor');
+  assert.equal(correction.receipt_context,String(rows[0]._id));
+  assert.equal(correction.refund_request,undefined);
+  for(const [target,command,exception] of [
+    ['अभी के आखिरी बिल','का पूरा रिफंड तैयार करो, सभी आइटम वापस करने हैं','दूध छोड़कर'],
+    ['Latest receipt','pe sab items ka full refund taiyaar karo','sirf ek'],
+    ['Mach eine vollständige Rückzahlung für alle Artikel','auf dem letzten Zettel bereit.','außer Milch'],
+  ]){
+    const q=target+' '+command;
+    assert.equal(reference(q)?.selectAll,true,q);
+    assert.equal(literalGoods(q,undefined,[],new Map()),entireReceipt,q);
+    for(const limit of [exception,'50%','only 1','except tea','at branch 2','if paid']){
+      for(const text of [q+' '+limit,target+' '+limit+' '+command]){
+        assert.ok(!reference(text)?.selectAll,text);
+        assert.notEqual(literalGoods(text,undefined,[],new Map()),entireReceipt,text);
+      }
+    }
+    const reply=await ask(q);
+    assert.equal(reply.intent,'sale_return',q+' '+reply.answer);
+    assert.equal(reply.receipt_context,String(rows[0]._id));
+    assert.deepEqual(reply.refund_request.selection.map(x=>x.quantity),[1,2]);
+    const quote=await post('receipts/'+reply.receipt_context+'/refund-preview',
+      {...reply.refund_request,refund_turn:reply.refund_turn});
+    assert.ok(quote.review_id,q);
+    assert.equal(quote.return_amount,1*10+2*20);
+    assert.deepEqual(await snapshot(),before);
+    assert.deepEqual(await effects(),originalEffects);
+  }
+});
 test('whole basket language distinguishes full repayment from edits and preserves prior returns',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
@@ -31347,6 +31384,7 @@ test('conversational return replies select only the requested party for review',
   const replies=[
     ['process a full refund for the latest purchase',['I meant the customer sale, please.','The supplier, please.']],
     ['Realiza la devolución total de todos los productos registrados en el último recibo de compra.', ['Al cliente, por favor','Al proveedor']],
+    ['Fais un remboursement complet pour tous les articles du dernier achat saisi.', ['Le client','Le fournisseur, merci']],
     ['Prépare un remboursement complet pour tous les articles du dernier achat.', ['Le client','Le fournisseur, merci']],
     ['Start a full refund on our latest purchase',['Customer wali sale','Supplier wali purchase']],
     ['Realize o reembolso completo de todos os itens presentes na última nota fiscal.', ['O cliente','O fornecedor, por favor']],
@@ -31359,7 +31397,7 @@ test('conversational return replies select only the requested party for review',
   for (const [question,choices] of replies) {
     for (const [index,reply] of choices.entries()) {
       const first=await ask(question);
-      assert.equal(first.intent,'clarification',first.answer);
+      assert.equal(first.intent,'clarification',question+' '+first.answer);
       const result=await post('ask',{conversation_id:first.conversation_id,question:reply});
       if (index===0) {
         assert.equal(result.intent,'sale_return',reply+' '+result.answer);
@@ -54063,6 +54101,7 @@ test('report dimensions preserve transaction units, total tender scope and expen
   const lang=require('../../src/services/ai-assist-report-language');
   const {intentFrom}=require('../../src/services/ask-posnic.service');
   for(const q of ['What is the total amount of sales recorded today across all payment methods?',
+    'How much in total did we ring up yesterday, counting all payment methods?',
     'How much did we make today total, across all payment methods?',
     'I would kindly like to request the total sales amount from yesterday, inclusive of all payment methods.',
     'Could you please show us the total value of sales last week across all tenders?',
@@ -54078,6 +54117,9 @@ test('report dimensions preserve transaction units, total tender scope and expen
   assert.equal(intentFrom('How much profit did we pull in today from sales before paying the usual running costs?'),'gross_profit');
   assert.equal(intentFrom('How much profit did we pull in today from sales after paying regular operating costs?'),'profit');
   assert.equal(intentFrom('हर लेनदेन के अनुसार आज का औसत रसीद कुल क्या है?'),'receipt_average');
+  assert.equal(intentFrom('Qual é a média do valor por compra hoje, incluindo todos os clientes?'),'receipt_average');
+  assert.notEqual(lang.averageIntent('Qual é a média do valor por compra hoje, incluindo todos os fornecedores?'),'receipt_average');
+  assert.equal(lang.inventoryIntent('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே உள்ள பொருட்களை பட்டியலிடு'),'low_stock');
   assert.equal(intentFrom('Qual é a média do valor por cupom hoje, incluindo todos os clientes que entraram na loja?'),'receipt_average');
   assert.equal(lang.inventoryIntent('இன்றைக்கு எந்த ப்ரொடக்ட்ல ஒரு யூனிட் கூட விற்கப்படல?'),'no_sale_items');
   for (const [q,period] of [

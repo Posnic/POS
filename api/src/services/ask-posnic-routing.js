@@ -88,13 +88,7 @@ function cashbackRequest(text) {
 }
 // Carry the whole basket across a clarification only when the entire
 // instruction binds to the latest purchase. Never drop a quantity or exception.
-function purchaseRefundScope(question) {
-  const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
-  if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
-  if (/^(?:faça|prepare|efetue|processe|realize) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:(?:de|referente a) todos os (?:itens|produtos) (?:(?:adquiridos|comprados|presentes|listados) )?(?:na|da) (?:última|mais recente) (?:compra|nota fiscal)|(?:de|referente a) todos os (?:itens|produtos) (?:(?:presentes|listados) )?(?:no|do) (?:último|mais recente) (?:comprovante|recibo) de compra|da (?:última|mais recente) (?:compra|nota fiscal))$/u.test(text)) return 'pt';
-  if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:(?:indicados|incluidos|registrados) )?(?:en el|del)|que (?:aparecen|figuran|constan) en el)|del) (?:último (?:recibo|comprobante|ticket) de compra|(?:recibo|comprobante|ticket) de compra más reciente)$/u.test(text)) return 'es';
-  if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
-}
+const { purchaseRefundScope } = require('./ai-assist-receipt-language');
 function returnParty(question) {
   // Match only an unqualified party. The controller checks that the
   // immediately preceding message offered a full return and rechecks access.
