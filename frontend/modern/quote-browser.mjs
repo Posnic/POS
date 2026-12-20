@@ -434,12 +434,30 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
                 if(q.quoteDetails)offerQuoteDetails({
-                    q,t,node,detail,signal,amount,locale,save:client.edit,refresh:async saved=>{
+                    q,t,node,detail,signal,amount,locale,save:client.edit,
+                    loadSection:async section=>{
+                        const request=begin();
+                        detail.hidden=true;
+                        try{
+                            const result=await client.read({id,section,reviewedAt:q.reviewedAt});
+                            if(!live(request))return;
+                            if(result.id!==id || !result.fields)throw Error();
+                            status.textContent='';
+                            detail.hidden=false;
+                            return result.fields;
+                        }catch(error){
+                            if(!live(request))return;
+                            failed(error,()=>showDocument(id));
+                            retry.textContent=t('lang_reload','Reload');
+                            alert.textContent=t('lang_quote_section_reload','Reload the quote to check for changes before editing.');
+                        }
+                    },
+                    refresh:async (saved,section)=>{
                         refresh=true;
                         await showDocument(id);
                         if(!panel.open || !retry.hidden)return;
                         if(saved)status.textContent=t('lang_modern_quote_saved','Quotation saved');
-                        get('#edit-quote-details')?.focus();
+                        get('#edit-quote-'+(section||'details'))?.focus();
                     }
                 });
                 offerDraft(q);

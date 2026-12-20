@@ -817,7 +817,15 @@
 
 .modern-sale :is(#invoice-browser,#quote-browser) .qb-detail p { overflow-wrap:anywhere; white-space:pre-line; }
 .modern-sale :is(#invoice-details,#quote-details) { width:min(34rem,95vw); max-height:92dvh; overflow:auto; }
-.modern-sale #quote-details h2 bdi { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
+.modern-sale #quote-browser .quote-edit-actions {
+    display:grid; gap:8px; margin-block:12px;
+    grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));
+}
+.modern-sale #quote-browser .quote-edit-actions button { min-width:0; min-height:46px; overflow-wrap:anywhere; }
+.modern-sale #quote-details .quote-field-hint { margin:0; font-size:.95em; line-height:1.4; }
+.modern-sale #quote-details [aria-invalid=true] { border-color:currentColor; border-width:2px; }
+.modern-sale #quote-details [role=alert] { font-weight:600; }
+.modern-sale #quote-details h2 bdi { display:block; font-size:.8em; font-weight:500; max-width:100%; overflow-wrap:anywhere; }
 .modern-sale :is(#invoice-details,#quote-details) form { grid-template-columns:minmax(0,1fr); margin-block-start:12px; gap:12px; }
 .modern-sale :is(#invoice-details,#quote-details) :is(input,textarea) {
     color:var(--ink); background:var(--paper); border:var(--edge); border-radius:10px;

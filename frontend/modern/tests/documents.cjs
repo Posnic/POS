@@ -66,6 +66,12 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         assert.equal(await page.evaluate(()=>document.activeElement.dataset.f),'valid_until');
         await typeQuote('valid_until','29/02/2028');
         await typeQuote('terms','Pay on collection');
+        await typeQuote('customer_email','orders@example.test');
+        await typeQuote('customer_phone','+91 90000 00000');
+        await typeQuote('customer_address','Market Street, Chennai');
+        await typeQuote('customer_gstin','TEST-42');
+        await typeQuote('payment_method','Bank transfer');
+        await typeQuote('bank_details','Test Bank · reference QUO');
         assert.equal((await update()).status(),200);
         await page.waitForFunction(()=>PosnicPro.quotes._current.terms==='Pay on collection');
         assert.equal(await page.$eval(quoteField('valid_until'),el=>el.textContent),'29/2/2028');
@@ -87,6 +93,14 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         await capture('saved');
         await page.click(action);
         await visible('#invoices_view_body .q-doc-title');
+        const converted=await db.collection('invoices').findOne({});
+        assert.equal(converted.customer_email,'orders@example.test');
+        assert.equal(converted.customer_phone,'+91 90000 00000');
+        assert.equal(converted.customer_address,'Market Street, Chennai');
+        assert.equal(converted.customer_gstin,'TEST-42');
+        assert.equal(converted.payment_method,'Bank transfer');
+        assert.equal(converted.bank_details,'Test Bank · reference QUO');
+        console.log('PASS Classic quote contact and payment instructions carried to invoice');
         await inspect('invoices','draft');
         await page.click('#invoices_rail_toggle');
         await page.waitForSelector('#invoices_list_card',{hidden:true});

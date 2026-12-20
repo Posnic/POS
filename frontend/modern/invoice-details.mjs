@@ -38,16 +38,35 @@ export function offerQuoteDetails(options){
         text.dir='auto';
         detail.append(node('strong',label),text);
     }
-    offerEditor({...options,quotation:true},false);
+    const actions=node('div','');
+    actions.className='quote-edit-actions';
+    detail.append(actions);
+    offerEditor({...options,actions,quotation:true},false);
+    for(const [section,label,fields,hint] of [
+        ['contact',t('lang_quote_contact','Quote contact'),[
+            ['customer_name',t('lang_quote_bill_name','Name on quote'),300],
+            ...contactFields(t),['customer_gstin',t('lang_tax_id','Tax ID'),20]
+        ],t('lang_quote_contact_hint','These details print on this quote and carry over to a new invoice. The customer account stays unchanged.')],
+        ['instructions',t('lang_quote_instructions','Payment instructions'),[
+            ['payment_method',t('lang_payment_method','Payment method'),60],
+            ['bank_details',t('lang_bank_account_routing_details','Bank account and routing details'),500]
+        ],t('lang_quote_instructions_hint','These instructions appear on the quote and a new invoice. Clearing a field leaves it blank on both. No payment is taken.')]
+    ]){
+        offerEditor({...options,actions,quotation:true,section,label,fields,hint,
+            save:(id,stamp,values)=>options.save(id,stamp,values,section),
+            refresh:saved=>options.refresh(saved,section)},false);
+    }
 }
 
-function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products,customerMatches,quotation},items,buyer=false){
-    const trigger=node('button',quotation?t('lang_quote_edit_details','Edit quote details'):buyer?t('lang_invoice_change_buyer','Change invoice customer'):items?t('lang_invoice_edit_items','Edit invoice items'):
+function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products,customerMatches,quotation,section,label,fields,hint,loadSection,actions:triggers},items,buyer=false){
+    const trigger=node('button',section?label:quotation?t('lang_quote_edit_details','Edit quote details'):buyer?t('lang_invoice_change_buyer','Change invoice customer'):items?t('lang_invoice_edit_items','Edit invoice items'):
         t('lang_invoice_edit_details','Edit invoice details'));
-    trigger.id=quotation?'edit-quote-details':buyer?'edit-invoice-buyer':items?'edit-invoice-items':'edit-invoice-details';
+    trigger.id=section?'edit-quote-'+section:quotation?'edit-quote-details':buyer?'edit-invoice-buyer':items?'edit-invoice-items':'edit-invoice-details';
     trigger.setAttribute('aria-haspopup','dialog');
-    detail.append(trigger);
-    trigger.onclick=()=>{
+    (triggers||detail).append(trigger);
+    trigger.onclick=async()=>{
+        const loaded=section?await loadSection(section):null;
+        if(section && (!loaded || !trigger.isConnected))return;
         const dialog=node('dialog','');
         dialog.id=quotation?'quote-details':'invoice-details';
         dialog.setAttribute('aria-labelledby','invoice-details-title');
@@ -55,11 +74,11 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         if(quotation){
             const number=node('bdi',q.number);
             number.dir='ltr';
-            title.replaceChildren(trigger.textContent+' · ',number);
+            title.replaceChildren(trigger.textContent,' ',number);
         }
         title.id='invoice-details-title';
         const form=node('form','');
-        const original=quotation?{...q.quoteDetails,valid_until:q.valid?.slice(0,10)||''}:items?{}:{...q.details,due_date:q.due?.slice(0,10) || ''};
+        const original=section?loaded:quotation?{...q.quoteDetails,valid_until:q.valid?.slice(0,10)||''}:items?{}:{...q.details,due_date:q.due?.slice(0,10) || ''};
         const quantities=tenderAmounts(locale,3);
         const format=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20}).format;
         const preview=node('section','');
@@ -165,21 +184,27 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             header=pricing.header(form);
             fees=pricing.adjustments(form,invalidate);
         }
-        else for(const [key,label,limit] of quotation?[
+        else for(const [key,label,limit] of fields || (quotation?[
             ['valid_until',t('lang_valid_till','Valid till')],
             ['terms',t('lang_terms','Terms'),1500],
             ['notes',t('lang_quote_print_notes','Notes (printed on the quote)'),2000]
         ]:[['due_date',t('lang_due_date','Due date')],
             ['reference',t('lang_reference_title','Reference'),60],['terms',t('lang_terms','Terms'),1500],
-            ['notes',t('lang_notes_printed_on_the_invoice','Notes (printed on the invoice)'),2000],...contactFields(t)]){
-            if(key==='customer_phone'){
+            ['notes',t('lang_notes_printed_on_the_invoice','Notes (printed on the invoice)'),2000],...contactFields(t)])){
+            if(section && key===fields[0][0]){
+                const context=node('p',hint);
+                context.className='quote-field-hint';
+                context.dir='auto';
+                form.append(context);
+            }
+            if(!quotation && key==='customer_phone'){
                 const buyer=node('strong',q.buyer||t('lang_walk_in_customer','Walk-in customer'));
                 const note=node('p',t('lang_invoice_contact_hint','These details apply to this invoice only. Blank fields use the customer record when issuing the sale.'));
                 buyer.dir=note.dir='auto';
                 form.append(buyer,note);
             }
             const wrap=node('label',label);
-            const input=node(limit>120?'textarea':'input','');
+            const input=node(limit>120 && key!=='customer_name'?'textarea':'input','');
             if(key.startsWith('customer_')){
                 input.autocomplete='off';
                 const hint=node('span','');
@@ -205,8 +230,10 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 input.maxLength=limit;
                 input.dir='auto';
             }
+            if(section==='instructions')input.autocomplete='off';
             input.name=key;
             input.value=original[key];
+            if(section)original[key]=input.value;
             controls[key]=input;
             if(!input.parentNode)wrap.append(input);
             form.append(wrap);
@@ -226,7 +253,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         const actions=node('footer','');
         actions.append(cancel,submit);
         form.append(preview,error,actions);
-        const first=buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
+        const first=section?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
         const review=t('lang_review_changes','Review changes');
         function showReview(result,lines){
             revision=result.revision;
@@ -337,8 +364,10 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             const values=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]));
             if(quotation){
                 for(const key of Object.keys(values))if(values[key]===original[key])delete values[key];
-            }else if(!items && !buyer){
+            }
+            if((!quotation && !items && !buyer) || section==='contact'){
                 for(const [key] of contactFields(t)){
+                    if(!Object.hasOwn(values,key))continue;
                     if(values[key]===original[key]){
                         delete values[key];
                         continue;
@@ -408,6 +437,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 if(items && [424,428].includes(e.status))invalidate();
                 error.textContent=quotation?(e.status===409?
                     t('lang_quote_edit_conflict','This quote changed. Copy any edits you need, then discard changes to reload.'):
+                    section?t('lang_quote_section_failed','Save not confirmed. Copy your changes and reload the quote before continuing.'):
                     t('lang_quote_edit_failed','Save not confirmed. Check the date and your access, then reload the quote before continuing.')):
                     buyer && e.status===402?t('lang_invoice_buyer_credit','Credit limit exceeded. Choose another customer or check the account.'):
                     buyer && e.status===428?t('lang_invoice_buyer_changed','Customer details or prices changed. Review again.'):

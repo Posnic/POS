@@ -58,4 +58,34 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
     { valid_until: '', terms: '  Collection  ' }, ctx)).status, true);
   assert.equal((await docs.findOne()).valid_until, null);
   assert.equal((await docs.findOne()).terms, 'Collection');
+
+  const customer_id = new ObjectId();
+  await docs.updateOne({}, { $set: { customer_id } });
+  const retained = await docs.findOne();
+  const edit = async (quoteSection, details, snapshot = retained) =>
+    repo.editDetails(_id, snapshot.updated_date.toISOString(), details, { ...ctx, quoteSection });
+  for (const [section, changes] of [
+    ['contact', { customer_email: 'a@example.test,b@example.test' }],
+    ['contact', { customer_phone: 'bad number' }], ['contact', { customer_gstin: 'X'.repeat(21) }],
+    ['contact', { customer_id: String(new ObjectId()) }], ['contact', { bank_details: 'other' }],
+    ['instructions', { bank_details: 'a'.repeat(501) }], ['instructions', { customer_name: 'other' }],
+    ['instructions', { payment_method: 'one\ntwo' }], ['instructions', { valid_until: '' }],
+    ['unknown', { terms: 'bad' }], ['classic', { layout: ['items'] }],
+  ]) assert.equal((await edit(section, changes)).status, false);
+  assert.deepEqual(await docs.findOne(), retained);
+  assert.equal(Repository.section({ ...retained, status: 'accepted' }, 'instructions'), null);
+  assert.equal(Repository.section(retained, 'instructions').customer_name, undefined);
+  assert.equal(Repository.section(retained, 'contact').bank_details, undefined);
+  const contact = { customer_phone: '+٩١ ١٢٣٤', customer_email: 'orders@example.test',
+    customer_name: 'மலர்', customer_address: 'Market\nChennai', customer_gstin: 'TEST-42' };
+  assert.equal((await edit('contact', contact)).status, true);
+  const current = await docs.findOne();
+  assert.deepEqual(current, { ...retained, ...contact, updated_date: current.updated_date });
+  assert.equal((await edit('instructions', { bank_details: 'late' })).conflict, true);
+  const instructions = { payment_method: 'Transfer', bank_details: '' };
+  assert.equal((await edit('instructions', instructions, current)).status, true);
+  const result = await docs.findOne();
+  assert.deepEqual(result, { ...current, ...instructions, updated_date: result.updated_date });
+  assert.equal(await db.collection('transaction').countDocuments(), 0);
+  assert.equal(await db.collection('customers').countDocuments(), 0);
 });

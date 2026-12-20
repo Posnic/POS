@@ -716,7 +716,7 @@ async function savedDocuments(req, res, next, invoices, action) {
         return res.status(422).json(unavailable());
       const Quote = require('../repositories/quote.repository');
       const saved = await new Quote().editDetails(body.id, body.reviewedAt, body.details,
-        { ...ctx, userName: req.user.username || req.user.email || '' });
+        { ...ctx, quoteSection: body.section, userName: req.user.username || req.user.email || '' });
       if (!saved.status) return res.status(saved.conflict ? 409 : 422).json(unavailable());
       return res.json({ saved: true });
     }
@@ -880,6 +880,14 @@ async function savedDocuments(req, res, next, invoices, action) {
       if (record.unavailable) return res.status(503).json({ message: 'Quotations unavailable.' });
       if (!record.status) return missing();
       const q = record.data;
+      if (Object.hasOwn(body, 'section')) {
+        if (!canEditQuote) return res.status(403).json(unavailable());
+        if (body.reviewedAt !== (q.updated_date ? new Date(q.updated_date).toISOString() : null))
+          return res.status(409).json(unavailable());
+        const fields = QuoteRepository.section(q, body.section);
+        if (!fields) return res.status(409).json(unavailable());
+        return res.json({ id: String(q._id), fields });
+      }
       if (body.linked === true) {
         if (scope.branchSettings.invoices_enable !== true || !['invoiced', 'converted'].includes(q.status) || !q.invoice_id)
           return missing();

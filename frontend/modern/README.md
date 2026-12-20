@@ -2178,3 +2178,23 @@ Run quote-details.integration.cjs, tests/quotation-markup.test.js with TZ set
 to America/Los_Angeles, and authenticated --quotation-list,
 --electron --quotation-list-touch, --quotation-list-limited,
 --quotation-list-invoice, --document-classic and --invoices-issue flows.
+
+### Quote contact and payment instructions
+
+Classic Quotes → preview → Bill to or Payment details → Save changes maps
+to Modern Cart → Quotes → select a quotation → Quote contact or Payment
+instructions. Search for quote address or quote bank details to find Quotes.
+Quotation access, sales read and write, and customer visibility are required.
+Only open, draft and sent quotes without a conversion link can be edited.
+
+The shared document form requests one section on demand and submits only
+changed fields against the reviewed version. Reload and review a changed
+quote before editing again. Contact edits affect the document and any new
+draft made from it. The customer account, prices and branch defaults stay
+unchanged. An explicit blank payment instruction stays blank on conversion.
+Older quotes missing a field still inherit that branch default. No payment
+is taken. Save or discard edits and close Quotes before switching to Classic.
+
+The branch database owns these existing fields. No additional local cache,
+command replay or sync lane was added. Independent till replication of
+quotes and invoices still needs verification.

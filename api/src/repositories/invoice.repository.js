@@ -300,11 +300,13 @@ class InvoiceRepository extends BaseModel {
          quotations (a shop has one bank account), the terms are the invoice's
          own, and the due date follows the shop's credit days. */
       const defaults = await this._defaults(wall);
-      if (!doc.payment_method)
+      // Keep an explicit blank on a reviewed quote. Older quotes that
+      // never stored these fields still inherit the shop defaults.
+      if (!doc.payment_method && !context.quoteHasMethod)
         doc.payment_method = String(defaults.quote_default_payment_method || '')
           .trim()
           .slice(0, 60);
-      if (!doc.bank_details)
+      if (!doc.bank_details && !context.quoteHasBank)
         doc.bank_details = String(defaults.quote_default_bank_details || '')
           .trim()
           .slice(0, 500);
@@ -441,6 +443,8 @@ class InvoiceRepository extends BaseModel {
     return this.upsertInvoice(payload, '', {
       ...context,
       quoteRevision: InvoiceRepository.quoteRevision(quote),
+      quoteHasMethod: typeof quote.payment_method === 'string',
+      quoteHasBank: typeof quote.bank_details === 'string',
     });
   }
 

@@ -32,6 +32,16 @@ const STATUSES = Object.freeze([
    it is the INVOICE that converts to the sale - which stamps the quote
    converted in turn, so the chain reads quote -> invoice -> sale. */
 const EDITABLE = Object.freeze(['open', 'draft', 'sent']);
+const CONTACT = Object.freeze({
+  customer_name: 300, customer_phone: 60, customer_address: 300, customer_email: 120, customer_gstin: 20,
+});
+const INSTRUCTIONS = Object.freeze({ payment_method: 60, bank_details: 500 });
+
+function sectionFields(section) {
+  if (section === 'contact') return CONTACT;
+  if (section === 'instructions') return INSTRUCTIONS;
+  return null;
+}
 
 class QuoteRepository extends BaseModel {
   constructor() {
@@ -130,15 +140,20 @@ class QuoteRepository extends BaseModel {
     return { status: true, data: { id: String(id) }, message: 'Quote updated' };
   }
 
+  // Return only the requested fields, never a complete customer or quote.
+  static section(doc, section) {
+    const fields = sectionFields(section);
+    if (!fields || !QuoteRepository.editable(doc)) return null;
+    return Object.fromEntries(Object.keys(fields).map(key => [key, String(doc[key] ?? '')]));
+  }
+
   // Inline saves never rebuild prices or touch the linked customer record.
   async editDetails(id, reviewedAt, data, context, classic = false) {
-    const limits = { terms: 1500, notes: 2000 };
-    if (classic) Object.assign(limits, {
-      customer_name: 300, customer_phone: 60, customer_address: 300, customer_email: 120,
-      customer_gstin: 20, payment_method: 60, bank_details: 500,
-    });
+    const section = context.quoteSection;
+    const limits = section === undefined ? { terms: 1500, notes: 2000 } : sectionFields(section);
+    if (classic && !section) Object.assign(limits, CONTACT, INSTRUCTIONS);
     const invalid = { status: false, message: 'Check the quotation details.' };
-    if (!data || typeof data !== 'object' || Array.isArray(data) || reviewedAt === undefined) return invalid;
+    if (!limits || !data || typeof data !== 'object' || Array.isArray(data) || reviewedAt === undefined) return invalid;
     const fields = {};
     for (const [key, value] of Object.entries(data)) {
       if (classic && key === 'layout' && Array.isArray(value)) {
@@ -147,11 +162,15 @@ class QuoteRepository extends BaseModel {
       }
       if (typeof value !== 'string') return invalid;
       if (key === 'valid_until') {
-        if (!QuoteRepository.validDay(value)) return invalid;
+        if (section !== undefined || !QuoteRepository.validDay(value)) return invalid;
         fields.valid_until = this._validUntil(value);
       } else {
         if (!Object.hasOwn(limits, key) || value.length > limits[key]) return invalid;
-        fields[key] = value.trim();
+        const text = value.trim();
+        if ((key === 'customer_email' && text && !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(text)) ||
+            (key === 'customer_phone' && text && !/\p{Nd}/u.test(text)) ||
+            (!['customer_address', 'bank_details', 'terms', 'notes'].includes(key) && /[\r\n]/.test(text))) return invalid;
+        fields[key] = text;
         // Old clients use note as a fallback for terms. Clearing must stick.
         if (key === 'terms' && !fields.terms) fields.note = '';
       }

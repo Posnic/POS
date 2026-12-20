@@ -373,6 +373,28 @@ describe('InvoiceRepository', () => {
     expect(calls2.sort).toEqual({ created_date: -1, _id: -1 });
   });
 
+  test.each([
+    [{}, 'Default transfer', 'Default bank'],
+    [{ payment_method: '', bank_details: '' }, '', ''],
+    [{ payment_method: 'Cheque', bank_details: '' }, 'Cheque', ''],
+    [{ bank_details: 'Quote bank' }, 'Default transfer', 'Quote bank'],
+  ])('conversion preserves quoted instructions, including explicit blanks %j', async (fields, method, bank) => {
+    mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
+    mockCollection.findOne.mockImplementation(async filter =>
+      filter.source_quote_id ? null : { quote_default_payment_method: 'Default transfer',
+        quote_default_bank_details: 'Default bank', invoice_terms: 'Invoice terms' });
+    const quote = { _id: new ObjectId(QUOTE), quote_id: 'Q-1', customer_id: new ObjectId(ITEM),
+      customer_name: 'Buyer', customer_phone: '+91 123', customer_email: 'orders@example.test',
+      customer_address: 'Chennai', customer_gstin: 'TEST-42', ...fields,
+      items: [{ item_id: new ObjectId(ITEM), item_name: 'Rice', qty: 2, unit_price: 50 }], total: 100 };
+    expect((await repo.createFromQuote(quote, ctx)).status).toBe(true);
+    expect(mockCollection.insertOne.mock.calls[0][0]).toMatchObject({
+      payment_method: method, bank_details: bank, customer_id: quote.customer_id,
+      customer_name: 'Buyer', customer_phone: '+91 123', customer_email: 'orders@example.test',
+      customer_address: 'Chennai', customer_gstin: 'TEST-42', terms: 'Invoice terms', total: 100,
+    });
+  });
+
   test('a quote becomes a draft invoice at the quoted numbers, remembering where it came from', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
     mockCollection.findOne.mockImplementation(async filter =>
