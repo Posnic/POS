@@ -790,8 +790,8 @@ async function propose(req, question, ref, prefs) {
       const db = await Base.getDb();
       const filter = await saleFilter(req, db, { includeFullyReturned: returning });
       if (customerMatch) filter.customer_id = customerMatch;
-      if (returning && ref.window) {
-        const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window,prefs.store_conversations!==false);
+      if (ref.window) {
+        const window = await require('./ai-assist-receipt-window').constrain(req,db,filter,ref.window,prefs.store_conversations!==false,ref.field);
         if (window.answer) {
           const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
           Object.assign(result,window,{mode:'clarification'});
@@ -925,7 +925,7 @@ async function propose(req, question, ref, prefs) {
         result.answer = returning
           ? 'Preview the refund for bill ' + String(sale.sales_id || sale._id) +
             (canRecordRefund(req,prefs) ? '. Select the quantities, review the amount and confirm the refund.' : '. Choose Return Sale to record it in POS.')
-          : (ref.mine ? 'Your latest bill is ' : currentId || ref.number ? 'The selected bill is ' : 'The latest sale is bill ') +
+          : (windowLabel ? 'The latest matching bill for '+result.receipt_window.label+' is ' : ref.mine ? 'Your latest bill is ' : currentId || ref.number ? 'The selected bill is ' : 'The latest sale is bill ') +
             String(sale.sales_id || sale._id) +
             '. Choose Edit this bill to make your changes in POS, then review and save.';
       } else

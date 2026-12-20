@@ -9172,6 +9172,62 @@ test('timed receipt choices cap visible matches and preserve explicit clock cont
   assert.equal(response.sales_export,undefined);
 });
 
+test('receipt corrections bind the requested interval to editor access without posting a return',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const day=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
+  const at=(h,m)=>day.clone().hour(h).minute(m).toDate();
+  for(const [i,date] of [at(15,0),at(14,0),at(14,59)].entries())
+    await sales.updateOne({_id:rows[i]._id},{$set:{date}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot(),proof=[];
+  const windows=require('../../src/services/ai-assist-receipt-window');
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['Do not edit the latest receipt','Open the last bill for editing and refund it',
+    'Open the latest receipt to fix an error if unpaid','Open the last invoice to correct a mistake for Sam',
+    'Open that last receipt for me. Do not fix it','Abra o último recibo para corrigir um erro e devolver tudo']){
+    assert.equal(language.operation(q),undefined,q);
+    assert.equal(windows.parse(q+' between 14:00 and 15:00'),undefined,q);
+  }
+  for(const [question,reply,index] of [
+    ['Hey, just a sec—could you grab that last receipt for me? Gotta sort out a mistake on it real quick.',null,0],
+    ['Só um instante, por favor — abre o último comprovante aí pra eu consertar um erro rápido.',null,0],
+    ['I need to correct an error. Please bring up the latest invoice between 14:00 and 15:00','Yesterday',1],
+    ['Edit the last sale between 2:00 and 3:00','Yesterday PM',1],
+    ['Open the last sale for editing yesterday from 14:00 to 15:00',null,1],
+    ['Abra o último recibo para corrigir um erro das 14h às 15h','Ontem',1],
+  ]){
+    const initial=await ask(question);
+    if(reply){
+      assert.equal(initial.pending_receipt_window?.field,'editor',question+' '+initial.answer);
+      assert.equal(initial.receipt_context,undefined);
+    }
+    const result=reply?await post('ask',{question:reply,conversation_id:initial.conversation_id}):initial;
+    assert.equal(result.intent,'sale_editor',question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[index]._id));
+    assert.ok(result.answer.includes(rows[index].sales_id));
+    assert.equal(result.refund_request,undefined);
+    if(index===1)assert.match(result.answer,/14:00–15:00/);
+    proof.push({question,reply,initial,result});
+  }
+  const none=await ask('Edit the most recent bill yesterday between 16:00 and 17:00');
+  assert.equal(none.receipt_context,undefined);
+  assert.match(none.answer,/No recorded sale/);
+  const question='Edit the last sale between 14:00 and 15:00';
+  const denied=await post('ask',{question},{bearer:staffToken,status:403,envelope:true});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}});
+  const guide=await ask(question);
+  assert.equal(guide.pending_receipt_window,undefined);
+  assert.match(guide.answer,/edit request/);
+  assert.doesNotMatch(guide.answer,/refund/i);
+  const after=await snapshot(),finalEffects=await effects();
+  assert.deepEqual(after,before);
+  assert.deepEqual(finalEffects,originalEffects);
+  if(process.env.EDITOR_PROOF)require('node:fs').writeFileSync(process.env.EDITOR_PROOF,
+    JSON.stringify({proof,none,guide,denied:denied.message,before,after,originalEffects,finalEffects},null,2));
+});
+
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
@@ -20976,7 +21032,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom,sharedBrowser,sessionToken=token){
-  const dashboardStyles=sharedBrowser || process.env.ASSIST_STATUS_WIDGET || process.env.ASSIST_TIMED_REFUND || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+  const dashboardStyles=sharedBrowser || process.env.ASSIST_EDITOR_WIDGET || process.env.ASSIST_STATUS_WIDGET || process.env.ASSIST_TIMED_REFUND || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=sharedBrowser || await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   if(!sharedBrowser)t.after(()=>browser.close());
@@ -22508,6 +22564,47 @@ if(process.env.ASSIST_REFUND_KEYBOARD)for(const [width,height] of [[320,568],[37
   assert.deepEqual(after,{paid:50,stock:6,refunded:16.67,returns:1,payments:1,audit:[16.67]});
   fs.writeFileSync(file+'.json',JSON.stringify({width,height,expanded,prompt,steps,keys,elapsedMs:Date.now()-start-excluded,before,reviewed,after},null,2));
 });
+if(process.env.ASSIST_EDITOR_WIDGET)for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]])
+test('timed editor link preserves the chosen receipt at '+width,async t=>{
+  const dir=process.env.ASSIST_EDITOR_WIDGET;
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const day=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
+  for(const [i,mins] of [900,875,890].entries())
+    await sales.updateOne({_id:rows[i]._id},{$set:{date:day.clone().add(mins,'minutes').toDate()}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const [prompt,choice]=width===390?['Abra o último recibo para corrigir um erro das 14h às 15h','Ontem']:
+    ['Edit the latest receipt between 14:00 and 15:00','Yesterday'];
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,prompt,false,height);
+  const capture=async stage=>{
+    await audit(stage);
+    assert.ok(await panel.evaluate(p=>p.scrollWidth<=p.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,stage+'-'+width+'.png')});
+  };
+  const pick='.assist-receipt-day button:last-child';
+  await waitText(pick,choice);
+  await page.focus(pick);
+  await capture('choose');
+  await page.keyboard.press('Enter');
+  const route='#/sales/'+rows[1]._id+'/edit';
+  const edit='.assist-record-actions a[href="'+route+'"]';
+  await waitText('.assist-feed','SHOP-002');
+  await page.waitForSelector(edit,{visible:true});
+  await page.focus(edit);
+  await capture('edit');
+  const text=await page.$eval('.assist-feed',el=>el.innerText);
+  assert.match(text,/14:00–15:00/);
+  assert.doesNotMatch(text,/REMOTE-003|MINE-001/);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(hash=>location.hash===hash,{},route);
+  const actual=await page.evaluate(()=>location.hash);
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+  fs.writeFileSync(path.join(dir,'trace-'+width+'.json'),JSON.stringify({width,height,prompt,choice,route,actual,text,receipt:String(rows[1]._id)},null,2));
+});
+
 if(process.env.ASSIST_TIMED_REFUND)for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]])
 test('timed refund day choice and confirmed payment at '+width,async t=>{
   const dir=process.env.ASSIST_TIMED_REFUND;

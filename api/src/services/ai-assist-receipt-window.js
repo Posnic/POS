@@ -50,7 +50,7 @@ function parse(question) {
   const full=/^(?:refund (?:the )?(?:latest|last|most recent) (?:receipt|bill|sale|transaction) in full|(?:prepare |process )?(?:a )?full refund (?:on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction))$/.test(action);
   // A definite article does not request the newest of multiple receipts.
   const findOne=/^(?:(?:just )?a quick (?:one|question)[,:—–-] *)?(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:sale|receipt|bill|transaction|invoice)(?: (?:that )?(?:came through|was (?:made|recorded)))?$/.test(action);
-  if(!lookup && !findOne && kind!=='view' && kind!=='refund' && !full)return;
+  if(!lookup && !findOne && kind!=='view' && kind!=='editor' && kind!=='refund' && !full)return;
   const first=meridiem(match[1]),last=meridiem(match[2]||match[3]);
   const start=match[1]?time(match[1],first||last):'00:00',end=time(match[2]||match[3],last||first);
   const locale=/^avant | et /.test(match[0])?'fr':/^zwischen /.test(match[0])?'de':/^(?:antes das|das) | (?:e|às) /.test(match[0])?'pt':
@@ -59,6 +59,7 @@ function parse(question) {
   if(findOne)window.findOne=true;
   if(locale==='en' && !first && !last && /^(?:[1-9]|1[01]):/.test(match[1]) &&
       /^(?:[1-9]|1[01]):/.test(match[2]))window.ambiguous=true;
+  if(kind==='editor')return {field:'editor',window};
   return lookup || findOne || kind==='view'?{field:'view',window}:{field:'return',selectAll:true,window};
 }
 
@@ -79,7 +80,7 @@ function reply(question,previous) {
     bounds.end=time(bounds.end,period);
     delete bounds.ambiguous;
   }
-  if(field==='view')return {field,window:bounds};
+  if(field==='view' || field==='editor')return {field,window:bounds};
   if(field==='return')return {field,selectAll:true,window:bounds};
 }
 
@@ -105,6 +106,7 @@ async function constrain(req,db,filter,window,remember,field='return') {
   }
   if(day!==0 && day!==1) {
     if(!remember){
+      if(field==='editor')return {answer:'Chat history is off. Include today or yesterday in the full edit request, or give the receipt number.'};
       if(window.findOne)return {answer:'Chat history is off. Include today or yesterday in the original receipt request.'};
       const instructions=field==='view'?{
         es:'El historial está desactivado. Ejemplo — Muestra el último recibo entre las '+start+' y '+end+' ayer.',
