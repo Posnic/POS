@@ -1699,7 +1699,11 @@ class AskPosnicController {
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', data });
       }
-      const help = assistant.answerHelp(intent);
+      // A receipt is also a sales document. Reserve layout guidance for
+      // configuration questions, and let published help answer first.
+      const receiptQuestion = intent === 'receipt_help' && /\breceipts?\b/i.test(question) &&
+        !/\b(?:design(?:er)?|customi[sz]e|settings?|format(?:ting)?|layout|logo|headers?|footers?|templates?|paper|print(?:er|ing)?|reprint|fonts?|width|margins?)\b/i.test(question);
+      const help = receiptQuestion ? null : assistant.answerHelp(intent);
       if (intent === 'features_help')return await directoryResponse(req,res,preferences,conversationId,{kind:'tasks'});
       if (
         [
@@ -1878,7 +1882,7 @@ class AskPosnicController {
         await platform.saveMessage(req, conversationId, 'assistant', saved);
         return res.json({ type: 'success', data });
       }
-      if (intent === 'unknown' || help) {
+      if (intent === 'unknown' || help || receiptQuestion) {
         await require('../services/ask-posnic-knowledge-sync.service')
           .sync(req)
           .catch(() => console.warn('[ask-posnic] published knowledge sync unavailable'));
@@ -1951,7 +1955,10 @@ class AskPosnicController {
           answer = help.answer;
           mode = 'direct';
         }
-        const clarification = !answer ? conversation.fallback(question, reason) : null;
+        const clarification = answer ? null : receiptQuestion ? {
+          answer: 'Which receipt do you mean? Give its number or choose the latest sale. You can view it, correct it or prepare a return.',
+          suggestions: ['Show last sale', 'Edit last sale', 'Return last sale'],
+        } : conversation.fallback(question, reason);
         if (clarification) {
           answer = clarification.answer;
           mode = 'clarification';

@@ -12819,6 +12819,48 @@ test('report dates survive incorrect model proposals from API through scoped per
   }
 });
 
+test('receipt help separates each follow-up action using the latest authorised sale without posting',async()=>{
+  const {rows,effects,originalEffects}=await seedReceiptReview();
+  for(const [index,intent] of ['recent_sales','sale_editor','sale_return'].entries()){
+    const prompt=await ask('That receipt from just now, can we sort it out?');
+    const question=prompt.suggestions[index];
+    const result=await post('ask',{question,conversation_id:prompt.conversation_id});
+    assert.equal(result.intent,intent,question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id),question);
+    assert.deepEqual(await effects(),originalEffects);
+  }
+});
+
+test('receipt help separates sale questions from layout and printer settings',async()=>{
+  for(const q of ['That receipt from just now, can we sort it out?', 'Latest receipt ke saare saamaan ko wapas karo']){
+    const reply=await ask(q);
+    assert.doesNotMatch(reply.answer,/Receipt Designer/i);
+    assert.equal(reply.mode,'clarification',reply.answer);
+    assert.ok(reply.suggestions.some(s=>/last sale/i.test(s)));
+    assert.notEqual(reply.link,'#/receiptdesigner');
+  }
+  for(const q of ['How do I customize the receipt layout?', 'receipt printer settings']){
+    const reply=await ask(q);
+    assert.match(reply.answer,/Receipt Designer|printer settings/i);
+  }
+});
+
+test('inclusive payment examples keep explicit overall totals and reject scoped breakdowns',async()=>{
+  const {combinedSales}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Cash, card, or anything else — what’s the total sales amount today?',
+    'UPI, cash or whatever, how much did we take in altogether yesterday?',
+    'Cash, card, or any other method — show total sales for today']){
+    const reply=await ask(q);
+    assert.equal(reply.intent,'recorded_total',reply.answer);
+    assert.equal(reply.period,q.includes('yesterday')?'yesterday':'today');
+    assert.equal(reply.sales_export?.tender??null,null);
+  }
+  for(const q of ['Cash or card, total sales today','Cash, card or anything else, total sales today by cashier',
+    'Cash, UPI or whatever, show total sales for today excluding refunds',
+    'UPI, cash or whatever, how much did we take in yesterday per method?'])
+    assert.equal(combinedSales(q),false,q);
+});
+
 test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
   const ai=require('../../src/services/ai.service');
   const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{

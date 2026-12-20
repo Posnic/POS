@@ -292,6 +292,10 @@ function openEndedSales(question) {
 // Accept only tender names and an optional open-ended closing phrase.
 // Keep exclusions, comparisons, dates and unsupported terms intact.
 const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )?card|upi)(?:(?:, |,? and )(?:cash|(?:credit |debit )?card|upi))*(?:,? (?:and|or) (?:anything else(?: rung up)?|all other (?:methods|tenders)))?$/;
+// A list of payment examples only has universal scope when it explicitly
+// includes other methods. Keep a closed list or any trailing filter intact.
+const inclusiveExamples = /^(?:cash|(?:debit |credit )?card|upi)(?:, (?:cash|(?:debit |credit )?card|upi)){0,4},? or (?:whatever|anything else|any other (?:payment )?method|all other (?:methods|tenders))(?:, | *[—–-] *)(.+)$/;
+const dailySum = /^(?:(?:(?:what's|what is|what was|show(?: me)?|give me) )?(?:the |our )?(?:full|total|overall) (?:sales(?: amount| haul)?|take|takings|revenue|turnover)|how much did (?:we|the register) (?:take in|pull in|collect|ring up) (?:altogether|overall|in total)) (?:for )?(?:today|yesterday)(?:,? straight up)?$/;
 function combinedSales(question) {
   // With all tenders combined the requested measure is a monetary total.
   // Quantity-only requests have no payment scope and must stay separate.
@@ -311,6 +315,8 @@ function combinedSales(question) {
   // The universal quantifier scopes the tenders. A breakdown, exclusion,
   // comparison or named subset must not be silently reduced to a scalar.
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
+  const exampleList = inclusiveExamples.exec(text);
+  if (exampleList && dailySum.test(exampleList[1])) return true;
   if (recordedRegisterTotal(text)) return true;
   if (/^(?:mal kurz gefragt[, —–:-]+)?wie sieht (?:denn )?(?:der |unser )?gesamtumsatz (?:für )?(?:heute|gestern) aus,? (?:also )?(?:alles )?(?:inklusive |insgesamt )?(?:aus|mit|bei) allen (?:zahlungsarten|zahlungsmethoden|zahlungsweisen)(?: bis jetzt)?$/.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:में जोड़कर|को मिलाकर) (?:बताएं|बताओ|दिखाओ)।?$/u.test(text)) return true;
