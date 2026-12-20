@@ -54399,6 +54399,56 @@ test('unnamed checkout enquiries bind to an outlet basket or offer catalog selec
   if(process.env.ASSIST_BASKET_PROOF)fs.writeFileSync(process.env.ASSIST_BASKET_PROOF,JSON.stringify({proof,start,next,split,again},null,2));
 });
 
+test('zero sales across languages exclude one-unit sellers without confusing empty shelves',async t=>{
+  const lang=require('../../src/services/ai-assist-report-language');
+  const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,
+    data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'slow',period:'today'}}})}}));
+  const sales=db.collection('sales');
+  const now=require('moment-timezone').tz('Asia/Kolkata');
+  const yesterday=now.clone().subtract(1,'day').hour(12).toDate();
+  const a=await item('A'),b=await item('B'),c=await item('C');
+  await item('Empty',{available_quantity:0});
+  for(const [id,date,extra] of [[a,now.toDate()],[b,yesterday],[c,now.toDate(),{branch_id:otherBranch}],
+    [c,yesterday,{payment_status:'Cancelled'}]]){
+    await sales.insertOne({...scope,date,sale_process:'Add',payment_status:'Paid',
+      items:[{item_id:id,item_quantity:1}],...extra});
+  }
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const samples=[];
+  for(const [question,period] of [
+    ['¿Podrías indicarme cuáles de los productos disponibles en inventario tienen cero unidades vendidas hoy?','today'],
+    ['¿Qué artículos en stock registraron 0 ventas ayer?','yesterday'],
+    ['Ayer, ¿cuáles de los productos en inventario no vendieron ni una unidad?','yesterday'],
+    ["What's sitting there untouched and hasn't moved a single unit today?",'today'],
+    ['Yesterday, which items in stock sold zero units?','yesterday'],
+    ['Which products on hand sold 0 units today?','today'],
+    ['Quels produits en stock ont enregistré zéro vente hier ?','yesterday'],
+    ['Quais itens em estoque tiveram zero vendas hoje?','today']
+  ]){
+    assert.equal(lang.inventoryIntent(question),'no_sale_items',question);
+    const reply=await ask(question);
+    assert.equal(reply.intent,'no_sale_items',question+' '+reply.answer);
+    assert.equal(reply.period,period,question);
+    assert.deepEqual(reply.presentation.rows.map(row=>row[0]).sort(),[period==='today'?'Drink B':'Drink A','Drink C'],question);
+    const {from,to}=reply.scope;
+    const body={intent:reply.intent,from,to,report_branch:String(branch),check:reply.ranking_export.check};
+    const file=await post('reports/product-ranking',body);
+    assert.deepEqual(file.rows,reply.presentation.rows,question);
+    await post('reports/product-ranking',body,{bearer:staffToken,status:403});
+    samples.push({question,period,answer:reply.answer,from,to,rows:file.rows});
+
+  }
+  for(const question of ['Which items in stock sold 1 unit today?','Yesterday, which items in stock sold zero units today?',
+    'Which products on hand sold 0 units today except milk?', '¿Qué artículos en stock registraron 0 ventas ayer en Madrid?',
+    'Quais itens em estoque tiveram poucas vendas hoje?', 'Quels produits en stock ont enregistré zéro retour hier ?',
+    'Which products on hand have 0 units today?','¿Qué artículos en stock tienen cero unidades disponibles hoy?'])
+    assert.notEqual(lang.inventoryIntent(question),'no_sale_items',question);
+  assert.equal(model.mock.callCount(),0);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  if(process.env.ASSIST_ZERO_SALES_PROOF)
+    require('node:fs').writeFileSync(process.env.ASSIST_ZERO_SALES_PROOF,JSON.stringify(samples));
+});
+
 test('unsold hours apply the outlet clock, posted sales and identical export boundaries',async t=>{
   const zone='Asia/Kolkata';
   const branches=db.collection('branches');

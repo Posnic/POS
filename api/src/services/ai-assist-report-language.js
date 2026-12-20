@@ -399,6 +399,29 @@ const unsoldStock = new RegExp([
   / (?:today|yesterday|(?:this|last) (?:week|month|year))$/,
 ].map(part=>part.source).join(''),'u');
 
+// A zero-sales request has three parts: stocked products, no sales and
+// one calendar period. Accept either date position, consuming the entire
+// request to avoid dropping qualifiers or collapsing two dates into one.
+function noSalesQuery(day, stock, measure) {
+  const subject='(?:'+stock.source+') (?:'+measure.source+')';
+  const period='(?:'+day.source+')';
+  return new RegExp('^(?:'+period+',? '+subject+'|'+subject+' '+period+')$','u');
+}
+const zeroSalesQueries=[
+  noSalesQuery(/today|yesterday|(?:this|last) (?:week|month|year)/,
+    /(?:(?:which|what|list|show me) (?:products|items|skus) (?:in stock|on hand)|what(?:['’]s| is) sitting (?:there untouched|in stock|on hand))(?: and| that| but)?/,
+    /(?:sold|have sold) (?:0|zero) units|(?:had|recorded) (?:0|zero|no) sales|(?:hasn['’]t|has not|haven['’]t|have not) (?:moved|sold|shifted) (?:a single unit|any units|even one unit)/),
+  noSalesQuery(/hoy|ayer/,
+    /¿?(?:(?:podrías|puedes) (?:indicarme|decirme|mostrarme) )?(?:cuáles de los|qué|cuáles) (?:artículos|productos) (?:disponibles )?en (?:stock|inventario|existencia)/,
+    /(?:registraron|tienen|tuvieron|han registrado) (?:cero|0) (?:unidades vendidas|ventas)|no (?:vendieron|han vendido) (?:ni una|una sola|ninguna) unidad/),
+  noSalesQuery(/aujourd['’]hui|hier/,
+    /(?:quels|liste les|affiche les) (?:articles|produits) (?:disponibles )?en (?:stock|magasin)/,
+    /(?:ont enregistré|ont eu|affichent) (?:zéro|0|aucune) (?:ventes?|unités? vendues?)/),
+  noSalesQuery(/hoje|ontem/,
+    /(?:quais|liste os|mostre os) (?:produtos|itens) (?:disponíveis )?em estoque/,
+    /(?:tiveram|registraram|têm) (?:zero|0|nenhuma) (?:vendas?|unidades? vendidas?)/),
+];
+
 function inventoryIntent(question) {
   // Keep availability and an exact zero sold quantity in the same clause.
   const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
@@ -411,7 +434,7 @@ function inventoryIntent(question) {
   if (/^(?:(?:kannst|könntest) du (?:mal )?(?:kurz )?(?:schauen|prüfen),? )?welche (?:lagerartikel|produkte auf lager) (?:heute|gestern) (?:auf|bei) (?:null|0) verkaufseinheiten stehen[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   if (/^welche (?:lagerartikel|lagerprodukte|(?:artikel|produkte) auf lager) hatten (?:heute|gestern) (?:null|0|keine) verkäufe[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
-  if (unsoldStock.test(text)) return 'no_sale_items';
+  if (unsoldStock.test(text) || zeroSalesQueries.some(query=>query.test(text))) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';
