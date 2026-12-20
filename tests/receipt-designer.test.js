@@ -1768,3 +1768,51 @@ test('saved bill-level discount prints as Discount in thermal and sheet layouts'
     }
     dom.window.close();
 });
+
+test('rapid checkouts queue distinct receipts, skip duplicate clicks and survive a failed job', async () => {
+    const { dom, w, engine, sale } = setup();
+    const ids = [], options = { propagateFailure: true, preserveWorkspace: true };
+    let release;
+    w.PosnicPro.resolveReceiptPrinter = () => 'Counter';
+    w.electronAPI = { printer: { print: async (_, opts) => {
+        ids.push(opts.receiptLog.saleId);
+        if (ids.length === 1) await new Promise(resolve => { release = resolve; });
+        if (ids.length === 2) throw new Error('Paper out');
+        return { success: true };
+    } } };
+    const send = id => engine.printSale({ ...sale, sales_id: id }, '80', false, options);
+    const first = send('A'), second = assert.rejects(send('B'), /Paper out/);
+    const duplicate = send('B'), third = send('C');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(ids, ['A']);
+    release();
+    await Promise.all([first, second, duplicate, third]);
+    assert.deepEqual(ids, ['A', 'B', 'C']);
+    dom.window.close();
+});
+
+test('fast rolls align headers, numbers and totals without dropping long descriptions', () => {
+    const { dom, engine } = setup();
+    try {
+        for (const [paper, width] of [['58',32],['80',45],['112',69]]) {
+            const name = 'Very long item name with size and description for display on a thermal receipt';
+            const html = `<article class="rd-document" data-receipt-design="${paper}">
+              <section style="text-align:center"><h1>SHOP</h1></section>
+              <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead>
+              <tbody><tr><td>Rice<div class="rd-line-detail">2 × $6</div></td><td>2</td><td>$12.00</td></tr>
+              <tr><td>${name}</td><td>100</td><td>$1,200.00</td></tr></tbody></table>
+              <div class="rd-total-row"><span>Total</span><span>$ 1,212.00</span></div></article>`;
+            const lines = engine.fastLines(html);
+            assert.equal(lines[0].indexOf('SHOP'), Math.floor((width - 4) / 2));
+            for (const end of ['Amount','$12.00','$1,200.00','$1,212.00']) {
+                assert.equal(lines.find(l => l.endsWith(end)).length, width);
+            }
+            assert.equal(lines.find(l => l.startsWith('Rice')).indexOf('2'), lines[1].indexOf('Qty') + 2);
+            assert.ok(lines.join(' ').includes(name));
+            assert.ok(lines.includes('2 x $6'));
+            assert.ok(lines.every(l => l.length <= width));
+            const bytes = require('../src/receipt-fast').renderFastReceipt(lines,paper);
+            assert.ok(bytes.includes(Buffer.from(lines.at(-1))));
+        }
+    } finally { dom.window.close(); }
+});
