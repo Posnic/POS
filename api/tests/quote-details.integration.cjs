@@ -25,6 +25,27 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
     total: 120, bank_details: 'Private', items: [{ item_name: 'Cake', unit_price: 120, qty: 1,
       base_unit_price: 100, markup: { type: 'percent', value: 20 } }] };
   await docs.insertOne(quote);
+  for (const [action, status] of [['decline', 'declined'], ['accept', 'accepted']]) {
+    assert.equal((await repo.transition(_id, action, {}, ctx)).status, true);
+    const decision = await docs.findOne();
+    assert.equal(decision.status, status);
+    assert.ok(decision[status + '_date'] instanceof Date);
+    assert.deepEqual(decision[status + '_date'], decision.updated_date);
+    assert.equal(decision.declineed_date, undefined);
+    assert.equal((await repo.transition(_id, action, {}, ctx)).status, false);
+    assert.deepEqual(await docs.findOne(), decision);
+    await docs.replaceOne({}, quote);
+  }
+  const old = { ...quote, status: 'declined', declineed_date: new Date('2025-01-01') };
+  await docs.replaceOne({}, old);
+  assert.deepEqual((await repo.getQuote(_id, ctx)).data.declined_date, old.declineed_date);
+  assert.deepEqual((await repo.listQuotes({}, { ...ctx, quoteSummary: false })).data[0].declined_date,
+    old.declineed_date);
+  assert.equal((await repo.listQuotes({}, ctx)).data[0].declined_date, undefined);
+  assert.deepEqual(await docs.findOne(), old);
+  await docs.updateOne({}, { $set: { declined_date: updated_date } });
+  assert.deepEqual((await repo.getQuote(_id, ctx)).data.declined_date, updated_date);
+  await docs.replaceOne({}, quote);
   const reviewed = updated_date.toISOString();
   const lineContext = { ...ctx, editPrices: true, allowLines: () => true };
   const changeMode = (values, options = {}) => repo.editLines(_id, { reviewedAt: reviewed, confirm: null, ...values },

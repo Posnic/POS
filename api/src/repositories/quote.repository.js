@@ -25,6 +25,13 @@ const STATUSES = Object.freeze([
   'converted',
   'cancelled',
 ]);
+// Older releases formed "declineed_date" from the action verb. Expose
+// the historical instant without rewriting closed quotes on read.
+function withDecisionDate(doc) {
+  return doc.declined_date == null && doc.declineed_date != null
+    ? { ...doc, declined_date: doc.declineed_date } : doc;
+}
+
 /* draft and sent behave like open: still editable, still convertible.
    accepted freezes edits (the promise is made); declined/converted/
    cancelled are history. invoiced (INVOICING_MODULE_DESIGN) means an
@@ -573,7 +580,7 @@ class QuoteRepository extends BaseModel {
 
       return {
         status: true,
-        data: rows,
+        data: rows.map(withDecisionDate),
         meta: {
           total,
           page,
@@ -602,7 +609,7 @@ class QuoteRepository extends BaseModel {
         _id: new ObjectId(String(id)), ...wall, ...(await demoData.filterFor('quotes', context)),
       });
       if (!doc) return { status: false, data: null, message: 'Quote not found' };
-      return { status: true, data: doc, message: 'success' };
+      return { status: true, data: withDecisionDate(doc), message: 'success' };
     } catch (error) {
       console.error('Error in QuoteRepository.getQuote:', error);
       return { status: false, data: null, unavailable: true, message: error.message };
@@ -703,8 +710,9 @@ class QuoteRepository extends BaseModel {
           };
         }
         const status = action === 'accept' ? 'accepted' : 'declined';
+        const decided = new Date();
         return await commit(
-          { $set: { status, [action + 'ed_date']: new Date(), updated_date: new Date() } },
+          { $set: { status, [status + '_date']: decided, updated_date: decided } },
           { message: 'Quote ' + status }
         );
       }
