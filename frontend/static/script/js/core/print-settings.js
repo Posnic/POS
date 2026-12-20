@@ -1054,7 +1054,7 @@
         return '<div style="box-sizing:border-box;padding:1mm;width:' + w + 'mm;height:' + (h - 0.5) + 'mm">' +
             '<div style="height:100%;box-sizing:border-box;border:0.25mm solid;display:flex;flex-direction:column;' +
             'align-items:center;justify-content:center;font:' + font + 'mm/1.25 Arial,sans-serif;white-space:nowrap">' +
-            '<b>POSNIC</b><span>' + w + ' × ' + h + ' mm</span><span>0123456789</span></div></div>';
+            '<b><lang class="lang_posnic_2">POSNIC</lang></b><span>' + w + ' × ' + h + ' mm</span><span>0123456789</span></div></div>';
     }
     async function printDocument(id, html, savePdf, testTarget) {
         var def = definitions().find(function (d) { return d.id === id; });

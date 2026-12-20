@@ -47,7 +47,52 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
     return { dom, w, $, requests, release: () => releaseBulk(), next: () => $('#sl-next-step').trigger('click'), selectAll: async () => { $('#sl-all').prop('checked', true).trigger('change'); await tick(); }, getPrint: () => printed };
 }
 
+test('no-MRP percentage styles handle currency precision and reject ineffective offers', () => {
+    const { dom, w } = setup();
+    try {
+        function render(price, digits, percent, offerStyle) {
+            return w.PosnicShelfLabels.label(w.document, { name:'Hat', label_price:price, label_currency_digits:digits },
+                { currency:'$', percent, offerStyle });
+        }
+        const compact = render(100, 0, 12.5, 'compact');
+        assert.equal(compact.querySelector('.sl-price').textContent, '$ 88');
+        assert.equal(compact.querySelector('.sl-mrp'), null);
+        const saving = render(4.125, 3, 10, 'saving');
+        assert.equal(saving.querySelector('.sl-saving').textContent, 'Save $ 0.412');
+        assert.equal(saving.querySelector('.sl-price').textContent, '$ 3.713');
+        assert.equal(render(10, 2, 100, 'compact').querySelector('.sl-price').textContent, '$ 0.00');
+        assert.throws(() => render(0.01, 2, 10, 'compare'), /does not reduce/);
+    } finally { dom.window.close(); }
+});
+
 for (const paper of ['a4', 'roll']) {
+    test('percentage offer uses selling price once and never carries over on ' + paper, async () => {
+        const { dom, w, $, next, getPrint } = setup(false, true);
+        try {
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            $('#sl-paper').val(paper).trigger('change');
+            $('#sl-mrp,#sl-discount,#sl-promo').prop('checked', true).trigger('change');
+            for (const value of ['', '-1', '0', '5.123', '101']) {
+                $('#sl-percent').val(value).trigger('input');
+                assert.match($('#sl-status').text(), /discount/);
+            }
+            $('#sl-message').val('Christmas offer').trigger('input');
+            $('#sl-percent').val('10').trigger('input');
+            assert.equal($('#sl-sample .sl-price').first().text(), '£ 1.58');
+            assert.equal($('#sl-sample .sl-original').first().text(), '£ 1.75');
+            assert.doesNotMatch($('#sl-sample').text(), /MRP/);
+            next(); next(); await w.PosnicShelfLabels.print(false);
+            const html = getPrint().printable;
+            assert.match(html, /10% OFF/);
+            assert.match(html, /Christmas offer/);
+            assert.match(html, /£ 1.58/);
+            assert.doesNotMatch(html, /MRP|<svg/);
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            assert.equal($('#sl-promo').prop('checked'), false);
+            assert.equal($('#sl-sample .sl-price').first().text(), '£ 1.75');
+        } finally { dom.window.close(); }
+    });
+
     test('batch messages are plain text, movable and cleared on reopen on ' + paper, async () => {
         const { dom, w, $, next, getPrint } = setup(false, true);
         try {
