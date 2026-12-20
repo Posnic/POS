@@ -461,7 +461,7 @@ $(document).ready(function () {
     }
     function validKey(key) {
         return typeof key === 'string' && /^(Ctrl\+)?(Meta\+)?(Alt\+)?(Shift\+)?(\S|F(?:[1-9]|1\d|2[0-4])|Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Space|Enter)$/u.test(key) &&
-            !/^(Space|Enter|Backspace|Delete|Alt\+\/|Alt\+F4|(?:Ctrl|Meta)\+(?:Enter|K|L|W|T|N|R|C|X|V|A|Z|Y|F|P)|Ctrl\+Shift\+T)$/.test(key);
+            !/^(Space|Enter|Backspace|Delete|Alt\+\/|Alt\+M|Alt\+F4|(?:Ctrl|Meta)\+(?:Enter|K|L|W|T|N|R|C|X|V|A|Z|Y|F|P)|Ctrl\+Shift\+T)$/.test(key);
     }
     function profile() {
         try {
@@ -497,13 +497,52 @@ $(document).ready(function () {
         }
         hasher.setHash(hash);
     }
+    // Focus, never submit. Only use controls exposed by the current screen.
+    const workKeys = {
+        F2: '#po_item_search,#iv2-name,#receiving_add_item_name,#qe_item_search,#ie_item_search',
+        F3: '#po_supplier_name,#iv2-price,#receiving_add_supplier_name,#qe_cust_search,#ie_cust_search,#kot_v2 [data-action="customer"]',
+        F4: '#po_expected_date,#iv2-quantity,#receiving_supplier_invoice_number,#qe_cust_name,#ie_cust_name,#kot_v2 [data-action="takeaway"]',
+        F6: '#po_notes,#iv2-barcode,#receiving_status_select,#qe_notes,#ie_due_date,#kot_v2 [data-action="new"]',
+        F7: '.po-line-qty,[id^="addReceivingLineItemQty_"],.qe-l-qty,#kot_v2 .kv2-table',
+        F9: '#po_save_ordered,#iv2-save,#receiving_submit,#qe_save,#ie_save,#kot_v2 [data-action="send"],#kot_v2 [data-action="pay"]'
+    };
+    function enabledControl(scope, selector) {
+        return $(selector).filter(function () { return $(this).closest(scope).length; }).filter(':visible').not(':disabled,.disabled,[aria-disabled=true],[readonly],[type=hidden]').filter(function () {
+            return !this.closest('[inert],[aria-hidden=true],.select2-hidden-accessible');
+        }).first()[0];
+    }
+    function focusField(el) {
+        el.focus();
+        if (el.tagName === 'INPUT' && /^(text|number|search|tel|email)$/.test(el.type)) el.select();
+        el.scrollIntoView?.({ block: 'nearest' });
+    }
+    function workTarget(key) {
+        if (!workKeys[key] || location.hash === '#/sales/new') return;
+        const target = enabledControl('.page_loader:visible', workKeys[key]);
+        if (target) return target;
+        if (key === 'F7') return enabledControl('.page_loader:visible', '#kot_v2 [data-action="filter"][data-value="all"]');
+        if (key === 'F6') return enabledControl('.page_loader:visible', '#receiving_status_wrap .select2-selection');
+    }
+    function focusWorkTarget(field) {
+        if (field.matches('#kot_v2 [data-action="filter"][data-value="all"]')) {
+            field.click();
+            field = enabledControl('.page_loader:visible', '#kot_v2 .kv2-table') ||
+                enabledControl('.page_loader:visible', '#kot_v2 [data-action="new"]');
+        }
+        if (field) focusField(field);
+    }
     function visibleControls() {
         const controls = [];
+        const hints = new Map();
+        for (const key of Object.keys(workKeys)) {
+            const field = workTarget(key);
+            if (field) hints.set(field, key);
+        }
         $('.page_loader:visible').find('button,a[href],input,select,textarea,[tabindex="0"]')
             .filter(':visible').not(':disabled,.disabled,[aria-disabled=true],[type=password]').each(function () {
                 if (this.closest('dialog,[inert],[aria-hidden=true]') || this.id === 'sale_keys_open') return;
-                const name = this.getAttribute('aria-label') || this.title || this.placeholder ||
-                    this.getAttribute('data-original-title') || this.labels?.[0]?.textContent || this.textContent;
+                const name = this.getAttribute('aria-label') || this.labels?.[0]?.textContent || this.title || this.placeholder ||
+                    this.getAttribute('data-original-title') || this.textContent;
                 if (!name?.trim()) return;
                 const element = this;
                 const page = element.closest('.page_loader');
@@ -511,7 +550,7 @@ $(document).ready(function () {
                 const stable = ([page.id, element.id].every(value => /^[a-z_-]+$/i.test(value)) ||
                     (page.id === 'items_v2' && /^iv2-[a-z_-]+$/i.test(element.id))) &&
                     document.getElementById(element.id) === element && !element.closest('tbody');
-                controls.push({ id: stable ? 'focus:' + page.id + ':' + element.id : null, label: name.trim().replace(/\s+/g, ' ').slice(0, 90), key: 'Focus',
+                controls.push({ id: stable ? 'focus:' + page.id + ':' + element.id : null, label: name.trim().replace(/\s+/g, ' ').slice(0, 90), key: hints.get(element) || 'Focus',
                     run() {
                         if (!$(element).is(':visible') || element.disabled) return;
                         element.focus();
@@ -520,7 +559,7 @@ $(document).ready(function () {
             });
         return controls;
     }
-    function showSaleKeys(manage) {
+    function showSaleKeys(manage, initialGroup) {
         const dialog = document.getElementById('sale_keys');
         if (!dialog || saleBlocked()) return;
         const scope = profile(), route = location.hash;
@@ -532,7 +571,7 @@ $(document).ready(function () {
         let editing = manage === true;
         const defaultGuide = route === '#/sales/new' ? 'sale' : (currentControls.length ? 'page' : 'nav');
         let guideGroup = defaultGuide, guideQuery = '';
-        group.val(editing ? 'sale' : defaultGuide);
+        group.val(editing ? 'sale' : initialGroup || defaultGuide);
 
         function render() {
             const keys = mapping(), mode = group.val();
@@ -552,31 +591,37 @@ $(document).ready(function () {
                 }
             } else if (mode === 'page') {
                 for (const control of currentControls) {
-                    entries.push({ ...control, key: keys.get(control.id) || 'Focus' });
+                    entries.push({ ...control, key: keys.get(control.id) || control.key });
                 }
             }
-            else if (mode === 'nav') {
+            else if (mode === 'nav' || mode === 'create') {
                 for (const page of pages()) {
+                    if (mode === 'create' && !page.hash.endsWith('/new') && page.hash !== 'kot_v2') continue;
                     const id = 'page:' + page.hash;
-                    entries.push({ id, label: page.name, key: keys.get(id) || navigation[page.hash] || 'Open',
+                    entries.push({ id, label: page.name, aliases: ({ 'quotes/new':'quote estimate', 'receivings/new':'purchase stock entry', 'items/new':'product', 'kot_v2':'restaurant tables takeaway' })[page.hash], key: keys.get(id) || navigation[page.hash] || 'Open',
                         original: navigation[page.hash] || '', run: () => openPage(page.hash) });
                 }
             } else {
-                for (const [label, key] of [['Shortcut guide','Alt+/'],['Universal search','Ctrl+K'],
+                for (const [label, key] of [['Shortcut guide','Alt+/'],['Add menu','Alt+M'],['Entry panel: first field / next field / focus Save','F2 / Tab / F9'],['Tables: focus / move / select','F7 / arrows / Enter'],['Restaurant: focus Next or payment confirmation','F9'],['Purchase or document: first quantity','F7'],['Universal search','Ctrl+K'],
                     ['Lock screen','Ctrl+L'],['Open payment','Ctrl+Enter'],['Focus payment method','Alt+1-9'],
                     ['Select payment method','Space'],['Confirm tender amount','Enter'],['Close guide','Esc']])
                     entries.push({ label, key });
             }
             const selected = action.val();
-            $('#keys_context').text(editing ? 'Select an action and press your new shortcut. Tab to Save key, then press Enter.' : mode === 'page' ? 'Focus a control, then press Enter or Space to use it. Only stable controls can have a personal key.' :
+            $('#keys_context').text(editing ? 'Select an action and press your new shortcut. Tab to Save key, then press Enter.' : mode === 'page' ? 'Alt+M to create. Focus a control, then press Enter or Space to use it. F9 focuses Save for review.' :
                 mode === 'fixed' ? 'These shortcuts are fixed. Payment keys work only in the payment panel.' :
+                mode === 'create' ? 'Type to filter. Down to select, Enter to open. Use Alt+/ on the form to find fields.' :
                 mode === 'nav' ? 'Page shortcuts keep their original keys too.' :
-                'Enter on empty search opens payment for the cart. Check the method and amount, then press Enter again to confirm.');
+                'Alt+M to create. Enter on empty search opens payment for the cart. Check the method and amount, then press Enter again to confirm.');
             action.empty();
             list.empty();
             const empty = $('<p class="text-muted p-2">No matching actions</p>');
-            const filtered = entries.filter(entry => [entry.label, entry.key, entry.original].join(' ')
+            const filtered = entries.filter(entry => [entry.label, entry.key, entry.original, entry.aliases].join(' ')
                 .toLowerCase().includes(search.val().trim().toLowerCase()));
+            if (mode === 'create' && search.val().trim()) {
+                const query = search.val().trim().toLowerCase();
+                filtered.sort((a,b) => Number(b.label.toLowerCase().includes(query)) - Number(a.label.toLowerCase().includes(query)));
+            }
             for (const entry of filtered) {
                 const edit = editing && editable && !!entry.id;
                 if (edit) action.append(new Option(entry.label, entry.id));
@@ -663,6 +708,14 @@ $(document).ready(function () {
             }
         });
         group.off('.keys').on('change.keys', () => { search.val(''); render(); });
+        list.off('keydown.keys').on('keydown.keys', 'button', function (event) {
+            if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+            event.preventDefault();
+            const rows = list.find('button:enabled').toArray(), index = rows.indexOf(this);
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 :
+                index + (event.key === 'ArrowDown' ? 1 : -1);
+            (next < 0 ? search[0] : rows[Math.min(next, rows.length - 1)])?.focus();
+        });
         search.off('.keys').on('input.keys', render).on('keydown.keys', function (event) {
             if (event.key === 'Escape') {
                 event.preventDefault();
@@ -728,7 +781,46 @@ $(document).ready(function () {
             method.focus();
             return false;
         }
+        // An entry sidebar owns focus. Never route a key to the underlying cart.
+        const plain = !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
+        if (plain && key === 'F9' && !promptOpen() && !document.querySelector('#posnic-lock.is-open,.modal.show,.select2-container--open')) {
+            const dialog = document.querySelector('dialog[open].kv2-dialog,dialog[open]#captain-payments');
+            // Re-rendering the payment step can leave focus on body.
+            if (dialog && (dialog.contains(e.target) || e.target === document.body) &&
+                document.querySelectorAll('dialog[open]').length === 1) {
+                const primary = enabledControl(dialog, 'footer button.primary[type=submit],button.cp-primary[data-action=continue],button.cp-primary[data-action=record]');
+                if (primary) { e.preventDefault(); focusField(primary); return false; }
+            }
+        }
+        if (plain && (key === 'F2' || key === 'F9') && !promptOpen() &&
+            !document.querySelector('#posnic-lock.is-open,.modal.show,.select2-container--open,dialog[open]')) {
+            const panels = $('.infobar-settings-sidebar.sidebarview:visible,.infobar-settings-sidebar.sidebarshow:visible');
+            if (panels.length === 1 && e.target?.type !== 'password') {
+                const field = enabledControl(panels, key === 'F2' ?
+                    'form input:not([type=password],[type=checkbox],[type=radio],[type=file],[type=submit]),form textarea' :
+                    'form button[type=submit],#customerSubmitForm,#supplierSubmitForm,#expenseSubmitForm,#categorySubmitForm,#clicksubmit');
+                if (field) { e.preventDefault(); focusField(field); return false; }
+            }
+        }
         if (saleBlocked()) return;
+        if (plain && key === 'ArrowDown' && e.target?.id === 'kv2-search' && !e.target.value) {
+            const first = enabledControl('.page_loader:visible', '#kot_v2 .kv2-product');
+            if (first) { e.preventDefault(); focusField(first); return false; }
+        }
+        if (plain && e.target?.matches?.('#kot_v2 .kv2-table,#kot_v2 .kv2-product') &&
+            ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(key)) {
+            const row = e.target.matches('.kv2-table') ? '.kv2-table' : '.kv2-product';
+            const cells = $('#kot_v2 ' + row + ':visible:enabled').toArray();
+            if (!cells.length) return;
+            const index = cells.indexOf(e.target);
+            const columns = cells.findIndex(item => item.offsetTop > cells[0].offsetTop);
+            const step = columns > 0 ? columns : 1;
+            const delta = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-step, ArrowDown:step };
+            const next = key === 'Home' ? 0 : key === 'End' ? cells.length - 1 : index + delta[key];
+            e.preventDefault();
+            cells[next]?.focus();
+            return false;
+        }
         if ($(e.target).is('#sales_table .cart-qty') && !e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey &&
             ['ArrowUp','ArrowDown','Enter'].includes(key)) {
             if (key === 'Enter') TILL_KEYS.F2.run();
@@ -748,12 +840,21 @@ $(document).ready(function () {
             showSaleKeys();
             return false;
         }
+        if (key === 'Alt+M' && e.target?.type !== 'password') {
+            e.preventDefault();
+            showSaleKeys(false, 'create');
+            return false;
+        }
         if (!validKey(key)) return;
         const target = e.target;
         if (target?.type === 'password') return;
         if (!e.ctrlKey && !e.altKey && !e.metaKey && !/^(?:Shift\+)?F\d+$/.test(key) &&
             (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName))) return;
         const match = [...mapping()].find(pair => pair[1] === key);
+        if (plain && !match?.[0].startsWith('focus:') && !match?.[0].startsWith('page:')) {
+            const field = workTarget(key);
+            if (field) { e.preventDefault(); focusWorkTarget(field); return false; }
+        }
         if (!match) return;
         if (match[0].startsWith('focus:')) {
             const control = visibleControls().find(item => item.id === match[0]);
