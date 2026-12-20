@@ -1127,6 +1127,49 @@ test('Assist requires a validated outlet and the authenticated operator license'
 
 // Exercise real authentication and outlet resolution on loopback. Stop at
 // the handler boundary so the positive controls cannot execute POS actions.
+for(const batch of [0,1,2])test('disabled outlet switch stops every registered Assist operation batch '+batch,async t=>{
+  const flags=db.collection('branch_features'),prior=await flags.findOne(scope);
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const set=value=>flags.updateOne(scope,{$set:{module_ai_assist_enable:value,ask_posnic_enabled:true}},{upsert:true});
+  const router=require('../../src/routes/ask-posnic.routes');
+  const operations=[];
+  let dispatches=0;
+  for(const {route} of router.stack){
+    if(!route)continue;
+    const first=route.stack[0],handle=first.handle;
+    t.mock.method(first,'handle',function(req,res,next){
+      dispatches++;
+      return handle.call(this,req,res,next);
+    });
+    for(const verb of Object.keys(route.methods)){
+      for(const action of route.path.includes(':action')?['confirm','cancel']:['']){
+        const pattern=route.path.replace(':action',action);
+        operations.push({method:verb.toUpperCase(),pattern});
+      }
+    }
+  }
+  assert.ok(operations.length>=105);
+  await set(true);
+  await call(assistant+'access');
+  assert.equal(dispatches,1);
+  await set([false,0,'0'][batch]);
+  const rows=operations.filter((_,i)=>i%3===batch);
+  assert.ok(rows.length+2<=60);
+  for(const {method,pattern} of rows){
+    const path=assistant+pattern.slice(1).replace(/:\w+/g,()=>String(new ObjectId()));
+    assert.doesNotMatch(path,/:/);
+    const response=await call(path,{method,status:403,envelope:true,body:method==='GET'?undefined:{}});
+    assert.equal(response.message,'AI Assist is disabled in Features.');
+    assert.equal(response.data,undefined);
+    assert.equal(dispatches,1);
+  }
+  await set(true);
+  await call(assistant+'access');
+  assert.equal(dispatches,2);
+  if(process.env.ASSIST_SWITCH_PROOF)fs.writeFileSync(process.env.ASSIST_SWITCH_PROOF+'.'+batch+'.json',
+    JSON.stringify({total:operations.length,rows,authorizedDispatches:dispatches,disabledDispatches:0},null,2),{flag:'wx'});
+});
+
 for(const batch of [0,1,2])test('registered Assist outlet boundary batch '+batch,async t=>{
   const other=new ObjectId(),foreign=new ObjectId();
   const branches=db.collection('branches');
@@ -2172,6 +2215,54 @@ test('feature setup follows the previous topic and checks current outlet setting
   assert.match(reply.answer,/Settings → Mobile POS/);
   assert.equal((await ask('How do I enable it?')).feature,undefined);
 });
+test('scheduled Assist reports honor the current outlet switch before preparation and delivery',async t=>{
+  const flags=db.collection('branch_features'),rows=db.collection('ask_posnic_schedules');
+  const prior=await flags.findOne(scope);
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const set=value=>flags.updateOne(scope,{$set:{module_ai_assist_enable:value,ask_posnic_enabled:true}},{upsert:true});
+  await set(true);
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const question="Every morning, send me yesterday's business summary.";
+  const reply=await ask(question);
+  assert.equal(reply.schedule_setup.report,'sales');
+  const saved=await post('schedules',{...reply.schedule_setup,request_id:reply.schedule_request_id,
+    channel:'email',destination:'schedule@example.invalid',retry_limit:2},{status:201});
+  const key={_id:new ObjectId(saved._id)};
+  const state=()=>rows.findOne(key,{projection:{last_status:1,next_run_at:1,preparation_failures:1,last_delivery:1,enabled:1}});
+  const context={licenseId:String(license),branchId:String(branch)};
+  const sends=[],steps=[];
+  const run=async(stage,expected)=>{
+    const at=(await state()).next_run_at;
+    const result=await runner.sweep({db,context,at,build:async(row,time,store)=>{
+      const report=await runner.buildReport(row,time,store);
+      if(stage==='after preparation')await set('0');
+      return report;
+    },send:async row=>{
+      sends.push(String(row._id));
+      return {status:'sent',provider:'smtp',reference:'isolated-schedule-fixture'};
+    }});
+    const stored=await state();
+    assert.deepEqual(result.map(r=>r.status),[expected]);
+    assert.equal(stored.last_status,expected);
+    assert.deepEqual(sends,expected==='sent'?[String(key._id)]:[]);
+    if(expected==='failed')assert.ok(!stored.last_delivery);
+    steps.push({stage,at,status:stored.last_status,sends:sends.length,failures:stored.preparation_failures||0});
+  };
+  for(const value of [false,'false',0,'0']){
+    await set(value);
+    await assert.rejects(runner.authorize(db,await rows.findOne(key)),/disabled/);
+    await call(assistant+'access',{status:403});
+  }
+  await run('before preparation','failed');
+  await set(true);
+  await run('after preparation','failed');
+  await set(true);
+  await run('restored','sent');
+  assert.deepEqual(steps.map(s=>s.failures),[1,2,0]);
+  if(process.env.ASSIST_SWITCH_PROOF)fs.writeFileSync(process.env.ASSIST_SWITCH_PROOF,
+    JSON.stringify({question,report:saved.report,steps},null,2),{flag:'wx'});
+});
+
 test('turning off AI Assist blocks the outlet including legacy switch values',async t=>{
   const features=db.collection('branch_features');
   const {insertedId}=await features.insertOne({...scope,module_ai_assist_enable:false});

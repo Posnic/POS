@@ -316,7 +316,7 @@ async function settingsFor(context, feature) {
   const featureEnabled =
     !['false', '0'].includes(String(flags.ai_enabled).trim().toLowerCase()) &&
     (!workflowFeatures.has(feature) ||
-      ![false, 'false', 0, '0'].includes(flags.module_ai_assist_enable));
+      require('../utils/ai-assist-switch')(flags.module_ai_assist_enable));
   if (featureEnabled && workflowFeatures.has(feature) && chosen.ai_workflow_model) {
     const id = chosen.ai_workflow_model;
     const access = await require('./ai-assist-beta').access();

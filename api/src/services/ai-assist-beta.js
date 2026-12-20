@@ -10,7 +10,7 @@ async function featureState(branchId, licenseId) {
   const values = resolved.data?.values || {};
   return {
     values,
-    enabled: resolved.status && ![false, 'false', 0, '0'].includes(values.module_ai_assist_enable),
+    enabled: resolved.status && require('../utils/ai-assist-switch')(values.module_ai_assist_enable),
     restaurant: ['true', 'enable', 'enabled', '1', 'on', 'yes'].includes(
       String(values.table_options || '')
         .trim()
