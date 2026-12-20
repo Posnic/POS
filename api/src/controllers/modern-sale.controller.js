@@ -462,6 +462,16 @@ async function savedQuotations(req, res, next) {
       id: String(q._id), number: q.quote_id, status: q.status, created: q.created_date,
       valid: q.valid_until, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
     });
+    function breakdown(doc) {
+      return {
+        subtotal: doc.subtotal, tax: doc.tax_total, discount: doc.discount?.computed,
+        items: doc.items.map(line => ({
+          name: line.item_name, description: line.description, qty: line.qty, price: line.unit_price,
+          total: line.line_total, discount: line.discount?.computed, tax: line.tax_amount,
+        })),
+        charges: (doc.charges || []).map(c => ({ name: c.name, amount: c.sign * c.computed })),
+      };
+    }
     if (Object.hasOwn(body, 'id')) {
       const missing = () => res.status(404).json({ message: 'Quotation not found.' });
       if (typeof body.id !== 'string' || !/^[0-9a-f]{24}$/i.test(body.id)) return missing();
@@ -469,18 +479,28 @@ async function savedQuotations(req, res, next) {
       if (record.unavailable) return res.status(503).json({ message: 'Quotations unavailable.' });
       if (!record.status) return missing();
       const q = record.data;
+      if (body.linked === true) {
+        if (scope.branchSettings.invoices_enable !== true || q.status !== 'invoiced' || !q.invoice_id)
+          return missing();
+        const found = await new InvoiceRepository().getInvoice(q.invoice_id, ctx);
+        if (!found.status || String(found.data.source_quote_id) !== String(q._id)) return missing();
+        const invoice = found.data;
+        const issued = ['unpaid', 'partial', 'paid'].includes(invoice.status);
+        return res.json({
+          id: String(q._id), linked: true, number: invoice.invoice_id, status: invoice.status,
+          created: invoice.created_date, total: invoice.total, ...breakdown(invoice),
+          ...(includeBuyer ? { buyer: invoice.customer_name } : {}),
+          ...(issued ? { due: invoice.due_date, paid: invoice.paid_amount, balance: invoice.balance,
+            overdue: invoice.is_overdue } : {}),
+        });
+      }
       return res.json({
         ...(scope.branchSettings.invoices_enable === true ? {
           ...(['open', 'draft', 'sent', 'accepted'].includes(q.status)
             ? { revision: InvoiceRepository.quoteRevision(q) } : {}),
           ...(q.status === 'invoiced' ? { invoice: q.invoice_number } : {}),
         } : {}),
-        ...summary(q), subtotal: q.subtotal, tax: q.tax_total, discount: q.discount?.computed,
-        items: q.items.map(line => ({
-          name: line.item_name, description: line.description, qty: line.qty, price: line.unit_price,
-          total: line.line_total, discount: line.discount?.computed, tax: line.tax_amount,
-        })),
-        charges: (q.charges || []).map(c => ({ name: c.name, amount: c.sign * c.computed })),
+        ...summary(q), ...breakdown(q),
       });
     }
     const { search = '', page = 1, from, to, status, sort } = body;

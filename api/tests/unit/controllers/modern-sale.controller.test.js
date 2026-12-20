@@ -678,3 +678,43 @@ test('cashiers without customer read see only quote number search and no buyer d
     read.mockRestore();
   }
 });
+
+test('linked invoice reads follow the stored quote, permissions and branch, never client invoice IDs', async () => {
+  const { savedQuotations } = require('../../../src/controllers/modern-sale.controller');
+  const Quotes = require('../../../src/repositories/quote.repository');
+  const Invoices = require('../../../src/repositories/invoice.repository');
+  const invoice = new ObjectId();
+  const quote = { _id: product, status: 'invoiced', invoice_id: invoice };
+  const doc = {
+    source_quote_id: product, invoice_id: 'INV-2', status: 'draft', total: 18, balance: 18,
+    items: [], customer_name: 'Private', bank_details: 'Private', terms: 'Private',
+  };
+  const settings = { _id: branch, license, cash_register_enable: false, quotes_enable: true };
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
+  });
+  sales.checkPermission.mockImplementation(module => module !== 'customer');
+  const read = jest.spyOn(Quotes.prototype, 'getQuote').mockResolvedValue({ status: true, data: quote });
+  const linked = jest.spyOn(Invoices.prototype, 'getInvoice').mockResolvedValue({ status: true, data: doc });
+  try {
+    const query = async () => {
+      const res = { set(){}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+      const body = { id: String(product), linked: true, invoice_id: String(new ObjectId()) };
+      await savedQuotations({ user: {}, body }, res, e => { throw e; });
+      return res;
+    };
+    expect((await query()).status).toHaveBeenCalledWith(404);
+    expect(linked).not.toHaveBeenCalled();
+    settings.invoices_enable = true;
+    const result = (await query()).json.mock.calls[0][0];
+    expect(linked).toHaveBeenCalledWith(invoice, expect.objectContaining({branchId: branch, licenseId: license}));
+    expect(result).toMatchObject({linked: true, number: 'INV-2', total: 18});
+    expect(result).not.toHaveProperty('balance');
+    expect(JSON.stringify(result)).not.toContain('Private');
+    doc.source_quote_id = new ObjectId();
+    expect((await query()).status).toHaveBeenCalledWith(404);
+  } finally {
+    read.mockRestore();
+    linked.mockRestore();
+  }
+});

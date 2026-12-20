@@ -681,8 +681,11 @@ class InvoiceRepository extends BaseModel {
               ' instead',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
+        const changed = { status: false, data: null, message: 'Invoice changed. Reload before cancelling.' };
+        if (data.reviewedAt && Date.parse(data.reviewedAt) !== doc.updated_date?.getTime())
+          return changed;
+        const result = await collection.updateOne(
+          { _id: doc._id, ...wall, status: 'draft', sale_id: null, updated_date: doc.updated_date ?? null },
           {
             $set: {
               status: 'cancelled',
@@ -694,6 +697,7 @@ class InvoiceRepository extends BaseModel {
             },
           }
         );
+        if (!result.matchedCount) return changed;
         return { status: true, data: { id: String(doc._id) }, message: 'Invoice cancelled' };
       }
 
@@ -783,7 +787,8 @@ class InvoiceRepository extends BaseModel {
     }
   }
 
-  /* Delete: drafts only - an issued invoice has a sale behind it. */
+  // Keep the document behind an invoiced quote. Only a refused conversion
+  // can discard its own unchanged, unlinked draft through cleanupQuote.
   async deleteInvoice(id, context = {}) {
     try {
       const wall = this._wall(context);
@@ -796,12 +801,20 @@ class InvoiceRepository extends BaseModel {
         _id: new ObjectId(String(id)),
         ...wall,
         status: { $in: EDITABLE },
+        sale_id: null,
         ...(context.cleanupQuote ? {
           source_quote_id: context.cleanupQuote,
           $expr: { $eq: ['$created_date', '$updated_date'] },
-        } : {}),
+        } : { source_quote_id: null }),
       });
       if (!result.deletedCount) {
+        const current = await collection.findOne(
+          { _id: new ObjectId(String(id)), ...wall },
+          { projection: { status: 1, source_quote_id: 1 } }
+        );
+        if (current?.status === 'draft' && current.source_quote_id) {
+          return { status: false, data: null, message: 'Cancel the draft to keep its link to the quote.' };
+        }
         return {
           status: false,
           data: null,

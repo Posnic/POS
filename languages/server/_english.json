@@ -373,6 +373,9 @@
   "Campaigns": [
     "src/services/campaign.service.js"
   ],
+  "Cancel the draft to keep its link to the quote.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Cancellation requested": [
     "src/repositories/sale.repository.js",
     "src/services/customer-order.service.js"
@@ -1325,6 +1328,9 @@
     "src/services/invoice-booking.js"
   ],
   "Invoice cancelled": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "Invoice changed. Reload before cancelling.": [
     "src/repositories/invoice.repository.js"
   ],
   "Invoice deleted": [

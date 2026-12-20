@@ -3074,6 +3074,38 @@ input:checked + .slider:before {
 .q-logo { max-height: 54px; max-width: 140px; display: block; margin-bottom: 6px; }
 .q-shop { font-weight: 700; font-size: 18px; }
 .q-muted { color: #67707f; font-size: 12.5px; line-height: 1.55; }
+#invoice-cancel {
+    width: min(26rem, 94vw);
+    padding: 1rem;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+}
+#invoice-cancel::backdrop { background: rgb(0 0 0 / 45%); }
+#invoice-cancel bdi { display: inline-block; max-width: 100%; }
+#invoice-cancel div { display: flex; flex-wrap: wrap; gap: .5rem; }
+#invoice-cancel :is(input,button) { min-height: 46px; min-width: 0; }
+#invoice-cancel :is(h4,p,label,button,input) { color: var(--theme-text-primary) !important; }
+#invoice-cancel input {
+    width: 100%;
+    background-color: var(--theme-card-bg) !important;
+    padding: .5rem;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+}
+#invoice-cancel button {
+    flex: 1 1 9rem;
+    padding: .5rem;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+}
+#invoice-cancel button:first-child { font-weight: 700; }
+#invoice-cancel :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#invoice-cancel button:disabled { opacity: .65; }
 .q-doc-title { font-weight: 700; font-size: 21px; letter-spacing: 3px; color: #2d3748; }
 .q-num { font-weight: 700; font-size: 14px; margin: 2px 0; }
 .q-title-block { text-align: right; white-space: nowrap; }

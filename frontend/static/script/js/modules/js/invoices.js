@@ -766,8 +766,10 @@ PosnicPro.invoices = {
                 + mi('hasher.setHash(\'sales/' + String(inv.sale_id) + '\');', 'Open sale ' + PosnicPro.invoices._esc(inv.sale_number || ''));
         }
         if (open) {
-            moreItems += mi('PosnicPro.invoices.cancel();', 'Cancel invoice', 'text-danger', 'write')
-                + mi('PosnicPro.invoices.remove();', 'Delete invoice', 'text-danger', 'delete');
+            moreItems += mi('PosnicPro.invoices.cancel();', PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_cancel_draft', 'Cancel invoice')), 'text-danger', 'write');
+            if (!inv.source_quote_id) {
+                moreItems += mi('PosnicPro.invoices.remove();', 'Delete invoice', 'text-danger', 'delete');
+            }
         }
 
         var visible = '';
@@ -1028,17 +1030,56 @@ PosnicPro.invoices = {
     },
     cancel: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        var reason = window.prompt('Cancel invoice ' + (inv.invoice_id || '') + '? A short reason is kept on the document (optional).', '');
-        if (reason === null) { return; }
-        PosnicPro.post({ url: 'invoices/' + inv._id + '/transition', data: JSON.stringify({ action: 'cancel', reason: reason }) }, function (r) {
-            PosnicPro.alert(r.type, r.message);
-            if (r.type === 'success') { PosnicPro.invoices.showDetails(String(inv._id)); PosnicPro.invoices.loadSummary(); }
-        });
+        if (!inv || inv.status !== 'draft' || document.getElementById('invoice-cancel')) { return; }
+        var dialog = document.createElement('dialog');
+        dialog.id = 'invoice-cancel';
+        dialog.setAttribute('aria-labelledby', 'invoice-cancel-title');
+        dialog.innerHTML = '<h4 id="invoice-cancel-title"></h4><p></p>'
+            + '<label for="invoice-cancel-reason"></label><input id="invoice-cancel-reason" maxlength="200">'
+            + '<p role="alert"></p><div><button type="button" autofocus></button><button type="button"></button></div>';
+        var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+        var buttons = dialog.querySelectorAll('button');
+        var error = dialog.querySelector('[role=alert]');
+        var input = dialog.querySelector('input');
+        var title = t('lang_invoice_cancel_draft', 'Cancel invoice');
+        var reference = document.createElement('bdi');
+        reference.dir = 'ltr';
+        reference.textContent = inv.invoice_id;
+        dialog.querySelector('h4').append(title + ' · ', reference);
+        dialog.querySelector('p').textContent = inv.source_quote_id
+            ? t('lang_invoice_keep_link', 'The cancelled draft stays linked to the quote. This cannot be undone.')
+            : t('lang_invoice_cancel_effect', 'The cancelled draft stays in your records. This cannot be undone.');
+        dialog.querySelector('label').textContent = t('lang_invoice_cancel_note', 'Reason saved on the invoice (optional)');
+        buttons[0].textContent = t('lang_invoice_keep', 'Keep draft');
+        buttons[1].textContent = title;
+        buttons[0].onclick = function () { dialog.close(); };
+        dialog.onclose = function () { dialog.remove(); };
+        dialog.oncancel = function (e) { if (buttons[0].disabled) { e.preventDefault(); } };
+        buttons[1].onclick = function () {
+            if (buttons[1].disabled) { return; }
+            buttons[0].disabled = buttons[1].disabled = input.disabled = true;
+            function failed() {
+                error.textContent = t('lang_invoice_cancel_check', 'Cancellation not confirmed. Close and reload the invoice to check its status.');
+                buttons[0].textContent = t('lang_close_title', 'Close');
+                buttons[0].disabled = false;
+                buttons[0].focus();
+            }
+            PosnicPro.post({ url: 'invoices/' + inv._id + '/transition', timeout: 20000,
+                data: JSON.stringify({ action: 'cancel', reason: input.value, reviewedAt: inv.updated_date })
+            }, function (r) {
+                if (r.type !== 'success') { failed(); return; }
+                dialog.close();
+                PosnicPro.alert(r.type, r.message);
+                if (PosnicPro.invoices._current === inv) { PosnicPro.invoices.showDetails(String(inv._id)); }
+                PosnicPro.invoices.loadSummary();
+            }, failed);
+        };
+        document.body.appendChild(dialog);
+        dialog.showModal();
     },
     remove: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
+        if (!inv || inv.source_quote_id) { return; }
         if (!window.confirm('Delete invoice ' + (inv.invoice_id || '') + ' permanently? This cannot be undone.')) { return; }
         PosnicPro.request({ method: 'DELETE', url: 'invoices/' + inv._id, data: '{}' }, function (r) {
             PosnicPro.alert(r.type, r.message);

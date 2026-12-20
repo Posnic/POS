@@ -95,15 +95,24 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     }
     function showList(){
         ++generation;
+        parentQuote=undefined;
         heading.textContent=open.textContent;
         detail.hidden=back.hidden=retry.hidden=true;
         detail.replaceChildren();
+        detail.hidden=true;
         form.hidden=list.hidden=false;
         footer.hidden=!list.childElementCount;
         alert.textContent=status.textContent='';
     }
     let refresh=false;
+    let parentQuote;
     async function returnToList(){
+        if(parentQuote){
+            const id=parentQuote;
+            await showQuote(id);
+            if(panel.open)detail.querySelector('#linked-invoice')?.focus();
+            return;
+        }
         showList();
         if(refresh){
             refresh=false;
@@ -116,9 +125,17 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         list.scrollTop=scroll;
         selected?.focus({preventScroll:true});
     }
+    function invoiceLink(id,reference){
+        const button=node('button',t('lang_modern_linked_invoice','Linked invoice')+' · ');
+        const code=node('bdi',reference);
+        code.dir='ltr';
+        button.id='linked-invoice';
+        button.append(code);
+        button.onclick=()=>showQuote(id,true);
+        detail.append(button);
+    }
     function offerDraft(q){
-        const label=t('lang_modern_linked_invoice','Linked invoice');
-        if(q.invoice)detail.append(node('strong',label+' · '+q.invoice));
+        if(q.invoice)invoiceLink(q.id,q.invoice);
         if(!q.revision)return;
         const action=node('button',t('lang_modern_create_draft','Create draft invoice'));
         action.id='quote-invoice';
@@ -140,10 +157,11 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
                 if(!live(request))return;
                 note.remove();
                 action.remove();
-                status.textContent=label+' · '+number;
+                status.textContent='';
+                invoiceLink(q.id,number);
                 detail.querySelector('strong').textContent=[state({status:'invoiced'}),buyer(q)].filter(Boolean).join(' · ');
                 back.disabled=false;
-                back.focus();
+                get('#linked-invoice').focus();
             }catch(error){
                 if(!live(request))return;
                 status.textContent='';
@@ -161,19 +179,25 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             }
         };
     }
-    async function showQuote(id){
+    const invoiceStates={
+        draft:t('lang_draft_proforma','Draft (proforma)'),cancelled:t('lang_cancelled','Cancelled'),
+        paid:t('lang_paid','Paid'),partial:t('lang_partially_paid_2','Partially paid'),unpaid:t('lang_unpaid','Unpaid')
+    };
+    async function showQuote(id,linked=false){
+        parentQuote=linked?id:undefined;
         detail.replaceChildren();
         form.hidden=list.hidden=footer.hidden=true;
         back.hidden=false;
-        heading.textContent=t('lang_quotation_2','Quotation');
+        heading.textContent=linked?t('lang_modern_linked_invoice','Linked invoice'):t('lang_quotation_2','Quotation');
         back.focus();
         const request=begin();
         try{
-            const q=await client.read({id});
+            const q=await client.read(linked?{id,linked:true}:{id});
             if(!live(request))return;
-            if(q.id!==id || !Array.isArray(q.items))throw Error();
+            if(q.id!==id || Boolean(q.linked)!==linked || !Array.isArray(q.items))throw Error();
             heading.textContent=q.number;
-            const info=node('strong',[state(q),buyer(q)].filter(Boolean).join(' · '));
+            const current=linked?invoiceStates[q.status]:state(q);
+            const info=node('strong',[linked?t('lang_invoice','INVOICE'):'',current,buyer(q)].filter(Boolean).join(' · '));
             const dates=node('p',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):''));
             const lines=node('dl','');
             const row=(name,value,extra)=>{
@@ -192,12 +216,22 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
-            offerDraft(q);
+            if(!linked)offerDraft(q);
+            else if(Number.isFinite(q.balance)){
+                row(t('lang_paid','Paid'),q.paid);
+                row(t('lang_balance_due_2','Balance due'),q.balance);
+                if(q.due && q.balance>0)detail.append(node('p',
+                    (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due)));
+            }
             status.textContent='';
             detail.hidden=false;
             detail.scrollTop=0;
             heading.focus();
-        }catch(error){if(live(request))failed(error,()=>showQuote(id));}
+        }catch(error){
+            if(!live(request))return;
+            failed(error,()=>showQuote(id,linked));
+            if(linked)alert.textContent=t('lang_invoice_link_unavailable','Linked invoice unavailable. Check the invoice list before continuing.');
+        }
     }
     function result(q){
         const button=node('button','');
@@ -249,6 +283,13 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     });
     on(close,'click',()=>panel.close());
     on(back,'click',returnToList);
+    // Navigate one level per keypress, even after repeated native close
+    // requests would stop being cancellable.
+    on(panel,'keydown',event=>{
+        if(event.key!=='Escape' || event.defaultPrevented || back.hidden)return;
+        event.preventDefault();
+        if(!back.disabled && !event.repeat)returnToList();
+    });
     on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();returnToList();}});
     on(panel,'close',()=>{
         generation++;

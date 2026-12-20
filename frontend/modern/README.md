@@ -1531,3 +1531,21 @@ The list indexes now include a stable ID tie-breaker for equal dates or
 amounts. Existing indexes and records are retained. This read path uses the
 same local database and does not replicate quote records. Remote visibility,
 independent till numbering, edits and reconnection remain separate work.
+
+### Review an invoice from its quote
+
+Classic Quotes > More > Open invoice maps to Cart > Quotes > Linked invoice.
+Header search for “view linked invoice” opens Quotes when both lists are
+available. Modern requests the current invoice from the stored quote link,
+checks the reverse reference and keeps the original quote separate. Escape
+returns to the quote, then to the selected row. A missing link needs review.
+A draft has no amount due. Issued amounts reflect the last saved invoice
+snapshot. Use Classic for payments and refresh from sale.
+
+Classic keeps permanent deletion for standalone drafts. Use More > Cancel
+invoice for linked drafts. Cancellation retains the reason and the reference
+on both documents. It does not reopen the quote. Older broken references
+need reconciliation. These operations use the existing local records only.
+No new sync channel, cross-installation conflict resolution or repair job is
+included. Concurrent issuance before the first sale has been mirrored still
+requires verification.

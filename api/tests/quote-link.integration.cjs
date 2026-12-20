@@ -77,6 +77,27 @@ test('two cashiers converting the same quote retain one linked draft', async (t)
   assert.equal(replay.data.id, winner.data.id);
   assert.equal(await drafts.countDocuments(), 1);
 
+  const Repository = require('../src/repositories/invoice.repository');
+  const repo = new Repository();
+  const ctx = { branchId: quote.branch_id, licenseId: quote.license };
+  assert.equal((await repo.deleteInvoice(winner.data.id, ctx)).status, false);
+  assert.equal(await drafts.countDocuments(), 1);
+  const standalone = { branch_id: quote.branch_id, license: quote.license, status: 'draft' };
+  const free = await drafts.insertOne({ ...standalone });
+  assert.equal((await repo.deleteInvoice(free.insertedId, ctx)).status, true);
+
+  // A stale cancellation cannot overwrite another operator's completed issue.
+  const racing = await drafts.insertOne({ ...standalone, updated_date: new Date() });
+  const write = drafts.updateOne.bind(drafts);
+  t.mock.method(drafts, 'updateOne', async (...args) => {
+    await write({ _id: racing.insertedId }, { $set: { status: 'unpaid', sale_id: new ObjectId() } });
+    return write(...args);
+  }, { times: 1 });
+  assert.equal((await repo.transition(racing.insertedId, 'cancel', {}, ctx)).status, false);
+  assert.equal((await drafts.findOne({ _id: racing.insertedId })).status, 'unpaid');
+  assert.equal((await repo.deleteInvoice(racing.insertedId, ctx)).status, false);
+  await drafts.deleteOne({ _id: racing.insertedId });
+
   // An edit before the transition reads the quote must invalidate the draft.
   const edited = new ObjectId();
   await quotes.insertOne({ ...quote, _id: edited, quote_id: 'Q-2' });

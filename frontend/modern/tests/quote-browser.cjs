@@ -161,6 +161,42 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
             assert.equal(draft.total,44);
             assert.equal(draft.status,'draft');
             assert.equal(String((await quotes.findOne({_id:id})).invoice_id),String(draft._id));
+            const linked='#linked-invoice';
+            const review=async step=>{
+                await press(linked);
+                await page.waitForFunction(ref=>document.querySelector('#quotes-heading').textContent===ref,
+                    {timeout:6000},draft.invoice_id);
+                await evaluateBounds();
+                await capture(step);
+                const text=await page.$eval(panel,el=>el.innerText);
+                assert.doesNotMatch(text,/Private fixture/);
+                return text;
+            };
+            const backToQuote=async()=>{
+                await key('Escape');
+                await visible(linked);
+                await page.waitForFunction(()=>document.activeElement.id==='linked-invoice',{timeout:4000});
+            };
+            assert.match(await review('draft'),/Draft \(proforma\)/);
+            if(touch)await themes('invoice',['h2','dt','dd','.qb-head button']);
+            await backToQuote();
+            await drafts.updateOne({_id:draft._id},{$set:{status:'cancelled'}});
+            assert.match(await review('cancelled'),/Cancelled/);
+            await backToQuote();
+            await drafts.updateOne({_id:draft._id},{$set:{status:'partial',paid_amount:14,balance:30}});
+            const partial=await review('partial');
+            assert.match(partial,/Partially paid/);
+            assert.match(partial,/30\.00/);
+            await backToQuote();
+            await drafts.updateOne({_id:draft._id},{$set:{source_quote_id:foreign._id}});
+            await press(linked);
+            await visible('#quote-retry');
+            assert.match(await page.$eval(panel,el=>el.innerText),/Linked invoice unavailable/);
+            await capture('missing');
+            await drafts.updateOne({_id:draft._id},{$set:{source_quote_id:id,status:'draft',paid_amount:0,balance:44}});
+            await press('#quote-retry');
+            await visible(panel+' .qb-detail dl');
+            await backToQuote();
             await key('Escape');
             await page.waitForFunction(sel=>document.activeElement.matches(sel),{timeout:6000},chosen);
             assert.match(await page.$eval(chosen,el=>el.innerText),/invoiced/i);

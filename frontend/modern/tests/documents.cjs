@@ -78,6 +78,52 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         assert.equal(String(invoice.source_quote_id),String(quote._id));
         assert.equal(String((await db.collection('quotes').findOne({})).invoice_id),String(invoice._id));
         assert.equal(await db.collection('invoices').countDocuments(),1);
+        const cancel='#invoices_view_card [onclick*="invoices.cancel"]';
+        const more='#invoices_view_card .btn-group:has([onclick*="invoices.cancel"]) .dropdown-toggle';
+        assert.equal(await page.$('#invoices_view_card [onclick*="invoices.remove"]'),null);
+        async function openCancel(){
+            await page.click(more);
+            await visible(cancel);
+            await page.click(cancel);
+            await visible('#invoice-cancel');
+            assert.ok(await page.$eval('#invoice-cancel',el=>el.scrollWidth<=el.clientWidth+1 &&
+                el.querySelector('button')===document.activeElement && el.innerText.includes('linked')));
+        }
+        await openCancel();
+        await capture('keep');
+        const contrast=require('./contrast.cjs');
+        const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+        for(const preset of [...presets,'custom']){
+            await page.evaluate(async preset=>{
+                document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                    ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                await document.fonts.ready;
+            },preset);
+            for(const selector of ['h4','p','label','input','button','button:last-child']){
+                const ratio=await contrast(page,'#invoice-cancel '+selector);
+                assert.ok(ratio>=4.5,preset+' '+selector+' '+ratio);
+            }
+            assert.ok(await page.$eval('#invoice-cancel',el=>el.scrollWidth<=el.clientWidth+1 &&
+                [...el.querySelectorAll('input,button')].every(b=>b.getBoundingClientRect().height>=44)),preset);
+            if(['dark','default','custom'].includes(preset))await capture('keep-'+preset);
+        }
+        console.log('PASS cancellation contrast, target height and width',presets.length,'themes plus custom RTL');
+        await page.evaluate(()=>{document.documentElement.dir='ltr';PosnicPro.themeManager.applyTheme({preset:'default',overrides:{}});});
+        await key('Escape');
+        await page.waitForSelector('#invoice-cancel',{hidden:true});
+        assert.equal((await db.collection('invoices').findOne({})).status,'draft');
+        await openCancel();
+        await page.type('#invoice-cancel-reason','Buyer withdrew');
+        await capture('cancel');
+        await page.click('#invoice-cancel button:last-child');
+        await visible('#invoices_view_body [data-status="cancelled"]');
+        await capture('cancelled');
+        const after=await db.collection('invoices').findOne({_id:invoice._id});
+        assert.equal(after.cancel_reason,'Buyer withdrew');
+        assert.equal(after.status,'cancelled');
+        assert.equal(String((await db.collection('quotes').findOne({})).invoice_id),String(invoice._id));
+        console.log('PASS Escape kept linked draft, cancellation retained reason and quote reference');
         assert.deepEqual(await inventory(),initial);
         assert.equal(await db.collection('transaction').countDocuments(),0);
         assert.equal(await db.collection('sales').countDocuments(),0);
