@@ -117,7 +117,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   w.PosnicPro.userACL.sales.read=true;
   w.PosnicPro.posCan = action => action === 'reprint_receipt';
-  for (const phrase of ['return items','refund sale','cash refund','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale', 'find receipt', 'reprint receipt', 'payment receipt','view sales','show sale','list the sales','sales view','open sales history']) {
+  for (const phrase of ['return items','refund sale','cash refund','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale', 'browse receipts', 'find receipt by customer', 'find receipt', 'reprint receipt', 'payment receipt','view sales','show sale','list the sales','sales view','open sales history']) {
     const rows = matches(phrase);
     assert.equal(rows.length,1,phrase);
     assert.match(rows[0].textContent,/Sales History/i);
@@ -197,7 +197,7 @@ test('header search resolves action wording, settings and role changes through t
   assert.match(matches('reprint receipt')[0].textContent,/Sales History/);
   w.PosnicPro.palette.close();
   w.PosnicPro.posCan = () => false;
-  for(const phrase of ['reprint returned sale','reprint receipt']){
+  for(const phrase of ['reprint returned sale','reprint receipt','browse receipts','find receipt','find receipt by customer']){
     assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')),phrase);
   }
   w.PosnicPro.palette.close();

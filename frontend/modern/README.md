@@ -1497,8 +1497,33 @@ does not trigger a second print, drawer pulse, stock change or new sale.
 After reload, use **Cart > Receipts** and enter or scan the complete
 number, optionally starting with #. Escape or Cancel abandons the lookup.
 The receipt is previewed first. Print, PDF and sharing stay explicit.
-All search maps “find receipt”, “reprint receipt” and “payment receipt”
-to the existing Sales History destination with reprint access.
+If the full number is unknown, choose **Browse receipts**. A partial
+number from the previous dialog carries over. Combine the receipt number,
+customer name and sale date, then choose Search. Clear filters returns
+to the newest sales. Escape from a selected receipt restores the focused
+row. The cart and customer selection stay intact. All search maps “find
+receipt”, “browse receipts”, “find receipt by customer”, “reprint receipt”
+and “payment receipt” to Sales History with reprint access.
+
+This is a read-only picker within New Sale. Classic Sales History remains
+the full list and correction destination. The picker uses the existing
+sales list query with receipt_picker=true. It intersects outlet, session,
+visibility and sale process before counting or paging. Ten records per
+page are sorted by business date and ID in either direction. Dates use
+the branch time zone, with the server default or UTC shown when needed.
+The first count includes matching unpaid bills. Paid sales counts and
+amounts use the existing filtered summary across all pages, grouped by
+currency and precision. An asterisk marks amounts without a stored
+currency. The picker omits contact details, line items and notes. Opening
+a row requests the current receipt by ID with the original access checks.
+No new export, mutation, route or synced record is introduced.
+
+Use a compatible API before enabling the browser assets. Older responses
+without the receipt metadata fail closed. Exact lookup stays available.
+Switching layouts discards these temporary filters. Run the authenticated
+--wallet-debt-balance-split-part-touch and --wallet-debt-balance-split-part-retry
+fixtures for filtered browsing, preview and focus restoration. Use
+--discount-cap for the restricted operator.
 
 The Modern checkout still requires the designated retail branch and
 checkout access. Number lookup checks the same read and reprint rights

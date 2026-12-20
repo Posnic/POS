@@ -609,6 +609,31 @@
     .modern-sale #balance footer { gap: 8px; }
 }
 
+.modern-sale #browse-receipts { margin-block-start:10px; width:100%; }
+.modern-sale #receipt-picker { width:min(46rem,96vw); max-height:94dvh; padding:clamp(12px,3vw,22px); }
+.modern-sale #receipt-picker :is(div:first-child,footer:not([hidden])) { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.modern-sale #receipt-picker h2 { font-size:1.15em; margin:0; }
+.modern-sale #receipt-picker form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-block:14px; align-items:end; }
+.modern-sale #receipt-picker footer[hidden] { display:none; }
+.modern-sale #receipt-picker details { grid-column:1/-1; min-width:0; }
+.modern-sale #receipt-picker summary { cursor:pointer; min-height:44px; padding-block:10px; font-weight:600; }
+.modern-sale #receipt-picker details>div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.modern-sale #receipt-picker [role=status] { margin-block:10px 4px; font-variant-numeric:tabular-nums; }
+.modern-sale #receipt-picker small:empty { display:none; }
+.modern-sale #receipt-picker small { color:var(--ink); }
+.modern-sale #receipt-picker label { display:grid; gap:4px; min-width:0; }
+.modern-sale #receipt-picker ol { display:grid; padding:0; list-style:none; gap:6px; }
+.modern-sale #receipt-picker li button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); text-align:start; gap:4px 12px; }
+.modern-sale #receipt-picker li :is(time,bdi:nth-child(3)) { font-size:.9em; font-weight:400; }
+.modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:end; font-variant-numeric:tabular-nums; }
+.modern-sale #receipt-picker :is(bdi,time) { overflow-wrap:anywhere; }
+@media(max-width:540px) {
+    .modern-sale #receipt-picker form>label { grid-column:1/-1; }
+    .modern-sale #receipt-picker details>div { grid-template-columns:minmax(0,1fr); }
+    .modern-sale #receipt-picker form button { padding-inline:6px; overflow-wrap:anywhere; }
+    .modern-sale #receipt-picker li button { grid-template-columns:1fr; }
+    .modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:start; }
+}
 .modern-sale #receipt-lookup { width:min(26rem,95vw); overflow-wrap:anywhere; }
 .modern-sale #receipt-lookup form { display:grid; gap:10px; }
 .modern-sale #receipt-lookup input { width:100%; }

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { context, allowed, fail } = require('../utils/branch-access');
 const summary = require('../helpers/sale-payment-summary');
 const Money = require('../utils/currency');
+const { trackingPolicy, tracked } = require('./held-stock');
 const hash = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const scope = (c) => ({ branch_id: c.branchId, license: c.license });
 const answer = (id) => ({
@@ -325,13 +326,19 @@ async function amend(req, payload, saleContext, options = {}) {
       fail(
         'Use a new sale for additional items. This correction can remove items or change their prices.'
       );
+  // Repricing must not overwrite the original stock policy. In particular,
+  // a removed item is absent from the quote and needs a fresh catalog check.
+  const policy = trackingPolicy([...(old.items || []), ...(after.items || [])]);
+  const changed = () => fail('Inventory tracking changed. Review the original items before correcting this bill.', 409);
+  if ([...policy.values()].includes(null)) changed();
   const stock = [];
   for (const [key, qty] of beforeQuantities) {
     const difference = qty - (afterQuantities.get(key) || 0);
     if (difference <= 0) continue;
     const item = await db.collection('items').findOne({ ...scope(c), _id: new ObjectId(key) });
     if (!item) fail('An original item is missing. Restore it before correcting this bill.');
-    if ([true, 'true'].includes(item.track_inventory))
+    if (policy.has(key) && policy.get(key) !== tracked(item)) changed();
+    if (tracked(item))
       stock.push({
         id: item._id,
         quantity: difference,

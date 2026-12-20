@@ -943,6 +943,12 @@ async function run() {
                     url:'sales/modern/receipt-lookup',data:JSON.stringify({number}),quietStatuses:[403]
                 },()=>resolve(200),xhr=>resolve(xhr.status))),recorded.sales_id);
                 assert.equal(byNumber,403);
+                assert.equal(await page.$('#browse-receipts'),null);
+                const history=await page.evaluate(()=>new Promise(resolve=>PosnicPro.get({
+                    url:'sales',data:{receipt_picker:'true',branch:PosnicPro.local.get('branch_id_set')},quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))));
+                assert.equal(history,403);
+                console.log('PASS restricted cashier cannot browse receipts');
                 console.log('PASS restricted cashier has no preview control and receipt requests by ID and number refused');
             }
             if (['--keyboard','--compact','--retry'].includes(modes[0])) {

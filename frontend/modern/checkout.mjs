@@ -194,6 +194,15 @@ export function checkout(client, session) {
                     return result.data.queued;
                 }
             },
+            async browseReceipts({number,customer,day,sort,page}) {
+                const result=await request('get','sales',{branch,receipt_picker:'true',include_summary:'true',
+                    page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day});
+                verifyScope();
+                const data=result?.data;
+                if(!data?.receiptZone || !Array.isArray(data.list) || data.current_page!==page ||
+                    !Number.isInteger(data.total) || !Number.isInteger(data.total_pages))throw Error();
+                return data;
+            },
             async findReceipt(number) {
                 const result=await request('post','sales/modern/receipt-lookup',attachShift({number}));
                 verifyScope();

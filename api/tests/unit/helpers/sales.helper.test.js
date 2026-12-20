@@ -65,3 +65,14 @@ test('order list preserves its opening time and takeaway number after later upda
   expect(result.token_id).toBe('7');
   expect(result.takeaway_number).toBe(7);
 });
+
+test.each([['KWD', 3, 12.345], ['JPY', 0, 125]])(
+  'receipt picker preserves the recorded %s precision after returns', (currencyCode, currencyDigits, remaining) => {
+    const { formatSaleListEntry } = require('../../../src/helpers/sales.helper');
+    const row = formatSaleListEntry({
+      _id: 'sale', sale_process: 'PartialReturn', sales_total: 200, items_total: remaining,
+      currencyCode, currencyDigits,
+    }, { receipt: true });
+    expect(row).toMatchObject({ currencyCode, currencyDigits, sales_total: remaining });
+  }
+);

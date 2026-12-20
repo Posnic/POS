@@ -85,3 +85,27 @@ test('enabled inventory log is written once when retried',async()=>{
  await db.collection('branches').updateOne({_id:branchId},{$set:{stock_management_log:true}});
  await apply();await apply();assert.equal(await db.collection('stocklogs').countDocuments(),1);
 });
+
+for(const initial of [true,false])test('changed tracking on removed item requires review before correction: '+initial,async()=>{
+ await db.collection('sales').updateOne({_id:id},{$set:{'items.0.track_inventory':initial}});
+ await db.collection('items').updateOne({_id:itemA},{$set:{track_inventory:!initial}});
+ const state=async()=>Promise.all(['sales','items','cashregister','captain_payment_plans'].map(
+  name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+ const before=await state();
+ await assert.rejects(apply(),error=>error.status===409 && /tracking/i.test(error.message));
+ assert.deepEqual(await state(),before);
+ await db.collection('items').updateOne({_id:itemA},{$set:{track_inventory:initial}});
+ assert.equal((await apply()).status,true);
+ await apply();
+ assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,initial?5:4);
+ assert.equal((await db.collection('sales').findOne({_id:id})).paid_bill_corrections.length,1);
+});
+test('repricing cannot silently change tracking on retained items',async()=>{
+ await db.collection('sales').updateOne({_id:id},{$set:{'items.1.track_inventory':false}});
+ afterBill.items[0].track_inventory=true;
+ await assert.rejects(apply(),error=>error.status===409 && /tracking/i.test(error.message));
+ const sale=await db.collection('sales').findOne({_id:id});
+ assert.equal(sale.sales_total,357);
+ assert.equal(sale.payment_correction_pending,undefined);
+ assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,4);
+});

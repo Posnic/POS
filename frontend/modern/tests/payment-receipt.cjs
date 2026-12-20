@@ -50,6 +50,7 @@ module.exports=async({page,db,sale,key,touch,capture,due,paid,lookup})=>{
             }
             console.log('PASS receipt lookup contrast and bounds at 320',presets.length,'presets plus custom RTL');
         }
+        await require('./receipt-picker.cjs')({db,sale,page,key,press,capture,check,touch});
         await key('F1');
         await page.waitForSelector('#receipt-lookup .sale-keytip',{timeout:4000});
         await key('Escape');

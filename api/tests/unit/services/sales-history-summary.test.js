@@ -127,3 +127,18 @@ test('legacy desktop card and Captain card payments are combined under Card', as
     { method: 'Cash', amount: 25 },
   ]);
 });
+
+test('legacy currency labels and recorded precision remain separate in receipt totals', async () => {
+  await Model.insertMany([
+    { currency_type: 'JPY', currencyDigits: 0, sales_total: 123, sale_process: 'Add', payment_status: 'Paid' },
+    { currency_text: 'KWD', currencyDigits: 3, sales_total: 1.234, sale_process: 'Add', payment_status: 'Paid' },
+    { sales_total: 2, sale_process: 'Add', payment_status: 'Paid' },
+  ]);
+  const value = await summary(Model, {});
+  expect(value.currencies).toHaveLength(3);
+  expect(value.currencies).toEqual(expect.arrayContaining([
+    expect.objectContaining({ currencyCode: 'JPY', total: 123 }),
+    expect.objectContaining({ currencyCode: 'KWD', total: 1.234 }),
+    expect.objectContaining({ currencyCode: '', total: 2 }),
+  ]));
+});

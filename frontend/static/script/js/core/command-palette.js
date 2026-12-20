@@ -267,6 +267,10 @@
       // Adding a line to an existing document starts at the document picker.
       for (const label of entry.addToExisting || []) register('new', label, entry);
     }
+    // Reserve explicit receipt lookups even without a reprint command. Otherwise
+    // the generic Sales History keyword "receipt number" matches via fuzzy search.
+    for (const phrase of ['browse receipts', 'find receipt by customer',
+      PosnicPro.i18n.t('lang_browse_receipts', 'Browse receipts')]) register('view', phrase);
     for (const [hash, labels] of Object.entries(primaryLists)) {
       const destination = entries.find((entry) => entry.hash === hash && !entry.control);
       for (const label of labels) {
@@ -422,6 +426,7 @@
     }
     if (history && aclCan('sales','read') && PosnicPro.posCan?.('reprint_receipt')) {
       history.phrases = [...(history.phrases || []), PosnicPro.i18n.t('lang_modern_receipts','Receipts'),
+        PosnicPro.i18n.t('lang_browse_receipts','Browse receipts'), 'find receipt by customer',
         'find receipt', 'reprint receipt', 'payment receipt'];
       // The matcher also indexes word prefixes. Keep "returned" out of
       // the read-only index so "return by receipt number" cannot match it.

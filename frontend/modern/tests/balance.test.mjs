@@ -71,3 +71,26 @@ test('receipt lookup is independent of collection rights and discards a response
     assert.equal(api.settleBalance,undefined);
     await assert.rejects(api.findReceipt('B-5'),/Register changed/);
 });
+
+test('receipt browsing stays on the current branch and rejects late or legacy responses',async()=>{
+    let branch='shop',response={list:[],current_page:2,total:10,total_pages:2};
+    const session={branch,user:'cashier',canPreviewReceipt:true};
+    const client={
+        local:{get:key=>({branch_id_set:branch,userid:'cashier'})[key]},
+        get(params,ok){
+            assert.equal(params.url,'sales');
+            assert.deepEqual(params.data,{branch:'shop',receipt_picker:'true',include_summary:'true',
+                page:2,limit:10,sort:'date_desc',sales_id:'B-1',customer_name:'Asha',business_day:'2026-01-02'});
+            ok({data:response});
+        }
+    };
+    assert.equal(checkout(client,{...session,canPreviewReceipt:false}).browseReceipts,undefined);
+    const input={page:2,number:'B-1',customer:'Asha',day:'2026-01-02',sort:'date_desc'};
+    const api=checkout(client,session);
+    await assert.rejects(api.browseReceipts(input));
+    response={...response,receiptZone:'Asia/Kolkata'};
+    assert.equal(await api.browseReceipts(input),response);
+    const pending=api.browseReceipts(input);
+    branch='other';
+    await assert.rejects(pending,/branch changed/);
+});
