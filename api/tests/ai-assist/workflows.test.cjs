@@ -9613,6 +9613,12 @@ test('whole basket language distinguishes full repayment from edits and preserve
   await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date()}});
   const before=await snapshot();
   for(const [target,command,exception] of [
+    ['Go ahead and ring up a full refund for all the stuff','on the latest receipt','except milk'],
+    ['Could you ring up the complete return for every product','from the previous invoice','if paid'],
+    ['Last receipt','ka poora paise wapas kar do sab cheezon ke saath','sirf ek'],
+    ['Latest bill','ka full refund karo, sabhi items ke sath','doodh ko chhod kar'],
+    ['கடைசி பில்லுக்கு','முழு தொகையும் திருப்பித் தர தயார் பண்ணுங்க','பால் தவிர'],
+    ['கடைசி ரசீதுக்கு','மொத்த தொகையையும் திரும்ப கொடுக்க தயார் செய்யுங்கள்','பாதி மட்டும்'],
     ['अभी के आखिरी बिल','का पूरा पैसा वापस करना है, तैयार करो','दूध छोड़कर'],
     ['पिछले बिल','की पूरी रकम वापस करनी है','अगर नकद था'],
     ['Last receipt','ka poora refund tayyar karo, sab kuch wapas karna hai','milk chhod ke'],

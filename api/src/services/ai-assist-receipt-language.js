@@ -204,7 +204,7 @@ const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:tra
 const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:—–-]+ */u;
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u|ya)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
-const wholeAction=/(?:prepare|start|issue|process|run|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
+const wholeAction=/(?:prepare|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
 // Compose a complete receipt reference with a complete basket command.
 // Neither side may consume free text. Reordering never removes an exception,
 // a second action, a named receipt, or a cashier restriction.
@@ -266,15 +266,19 @@ const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full) refund (?:tayar|ta
 const spokenBill=/(?:last|latest|pichla|pichle|aakhri|akhri|sabse naya|sabse naye) (?:bill|receipt|invoice)/;
 const correction=/(?:ek )?(?:mistake|galti|error) (?:sahi|theek|thik|correct) (?:karni|karna) hai/;
 const giveBack=/(?:sab kuch|saara samaan|sara saman|sabhi items) (?:wapas|vaapas|return) (?:karna hai|karne hain)/;
+// An amount instruction must explicitly cover the whole payment. If
+// goods are also mentioned, they must independently cover every line.
+const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:kar do|kardo|karo)/;
+const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
 register(spokenBill,{
   editor:phrase`@ (?:ko )?(?:kholo|khol do),? ${correction}`,
-  refund:phrase`@ (?:ka|ke|par) ${fullRepayment}(?:,? ${giveBack})?`,
+  refund:phrase`@ (?:ka|ke|par) (?:${fullRepayment}(?:,? ${giveBack})?|${wholePayment},? ${allLines})`,
 });
 register(/(?:अभी (?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/,{
   refund:/@ (?:का पूरा पैसा|की पूरी (?:रकम|राशि)|के सारे पैसे) वापस (?:करना है|करनी है|करने हैं)(?:,? तैयार (?:करो|करें))?/,
 });
 register(/(?:கடைசி|கடைசியாக போட்ட) (?:பில்லுக்கு|பில்லுக்கே|ரசீதுக்கு)/,{
-  refund:/@ (?:முழுசா|முழுமையாக) (?:திரும்ப|திருப்பி) (?:கொடுக்க|தர) ஏற்பாடு (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்)/,
+  refund:/@ (?:முழுசா|முழுமையாக|(?:முழு|மொத்த) (?:தொகையும்|தொகையையும்)) (?:திரும்ப|திருப்பி|திருப்பித்) (?:கொடுக்க|தர) (?:ஏற்பாடு|தயார்) (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்)/,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund: phrase`@ (?:pe|par|mein) ${allGoods} ${fullRepayment}`,
