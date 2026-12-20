@@ -2011,3 +2011,26 @@ all 34 item codes once, an oversized Tamil description across page breaks,
 Arabic text, last note, keyboard and touch paging, zoom scroll reset,
 and the print handoff. PROOF captures the preview and simulated printer
 bytes for independent comparison. No new stored data or sync behavior.
+
+### Invoice messages
+
+Cart → Invoices → select a record → Preview invoice message. Search
+for “invoice message” or “copy invoice message” to open the invoice list.
+The preview is read-only and uses the same buyer visibility and reviewed
+revision as PDF output. Copy checks that revision again. A changed invoice
+clears the text. Retry a failed read, or select the text manually when the
+clipboard is unavailable. Esc returns focus to the preview action.
+
+Classic Share → WhatsApp uses the same plain-text formatter with its
+existing optional document link. A cancelled invoice shows its number
+and cancellation status without a payment request. Drafts show a proforma
+total. Issued invoices distinguish sale rounding, money received and the
+open balance. No contact details, internal reasons, bank details or notes
+are added to the text. A linked PDF can contain more detail.
+
+Modern copies locally without uploading, recording a share, messaging a
+recipient or queueing anything on reconnect. No new sync fields. Classic
+remains available for email, hosted links and WhatsApp. Test with
+--invoices-paper, --invoices-limited and --document-issue-classic using
+only synthetic records, an intercepted clipboard and simulated link and
+WhatsApp handoffs. No external service credentials are required.

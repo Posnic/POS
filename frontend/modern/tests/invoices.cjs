@@ -120,6 +120,7 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         assert.doesNotMatch(text,/Private fixture/);
         assert.equal(text.includes('Maple House'),!limited);
         await evaluateBounds();
+        if(limited)assert.equal(await page.$('#invoice-preview-message'),null);
         await capture(limited?'limited':'detail');
         if(touch)await themes('detail',['h2','dt','dd','.qb-head button']);
         await key('Escape');

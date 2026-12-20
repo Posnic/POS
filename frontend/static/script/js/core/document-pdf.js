@@ -483,6 +483,40 @@ PosnicPro.documentPdf = {
             .replace(/\u20b9/g, 'Rs').replace(/\u20ac/g, 'EUR').replace(/\u00a3/g, 'GBP');
         return (sign + ' ' + Number(n || 0).toFixed(2)).trim();
     },
+    // Plain text is customer-facing. Omit contact details, bank information,
+    // private notes and cancellation reasons even when present on the record.
+    invoiceMessage: function (inv, shop, currency, link) {
+        if (!inv || inv.payment_check || inv.pending_receipt || inv.issue_pending) return '';
+        var draft = inv.status === 'draft', cancelled = inv.status === 'cancelled';
+        if (!draft && !cancelled && !(inv.sale_id && ['partial', 'paid', 'unpaid'].includes(inv.status))) return '';
+        var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+        var money = function (n) { return PosnicPro.documentPdf._pdfMoney(n, currency); };
+        var title = draft ? t('lang_proforma_invoice', 'Proforma invoice') : t('lang_invoice_3', 'Invoice');
+        var lines = [shop, title.trim() + ' ' + inv.invoice_id].filter(Boolean);
+        if (cancelled) {
+            lines.push(t('lang_cancelled', 'Cancelled'));
+        } else {
+            lines.push(t('lang_total', 'Total') + ': ' + money(inv.total));
+            if (!draft) {
+                if (Number.isFinite(inv.sale_total) && inv.sale_total !== inv.total) {
+                    lines.push(t('lang_sale_total', 'Sale total') + ': ' + money(inv.sale_total));
+                }
+                lines.push(t('lang_paid', 'Paid') + ': ' + money(inv.paid_amount));
+                if (inv.status !== 'paid') lines.push(t('lang_balance_due_2', 'Balance due') + ': ' + money(inv.balance));
+            }
+            if (inv.due_date && inv.status !== 'paid') {
+                lines.push(t('lang_due_date', 'Due date') + ': ' + new Date(inv.due_date).toISOString().slice(0, 10));
+            }
+        }
+        if (link) lines.push('', link);
+        else if (!cancelled) {
+            lines.push('', t('lang_items', 'Items'));
+            (inv.items || []).forEach(function (item) {
+                lines.push('- ' + item.item_name + ' × ' + item.qty + ' = ' + money(item.line_total));
+            });
+        }
+        return lines.join('\n');
+    },
     _pdfOpts: function (inv, currency, paper) {
         var dmy = PosnicPro.documentPdf._dmy;
         var booked = !!inv.sale_id;

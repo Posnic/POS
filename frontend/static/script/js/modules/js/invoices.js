@@ -973,22 +973,16 @@ PosnicPro.invoices = {
         });
     },
     whatsappInvoice: function () {
-        var inv = PosnicPro.invoices._current || {};
-        var shop = PosnicPro.local.get('branchname') || 'Our shop';
-        var openWa = function (msg) { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
-        var owed = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
-        var head = (inv.status === 'draft' ? PosnicPro.i18n.t('lang_proforma_invoice', 'Proforma invoice ') : PosnicPro.i18n.t('lang_invoice_3', 'Invoice ')) + (inv.invoice_id || '') + ' from ' + shop
-            + '\nTotal: ' + Number(inv.total || 0).toFixed(2)
-            + (inv.status === 'paid' ? '\nPaid - thank you' : '\nBalance due: ' + owed.toFixed(2)
-                + (inv.due_date ? ' by ' + PosnicPro.invoices._due(inv.due_date) : ''));
+        var inv = PosnicPro.invoices._current;
+        var shop = PosnicPro.local.get('branchname') || '';
+        var currency = PosnicPro.local.get('currencySign');
+        var message = PosnicPro.documentPdf.invoiceMessage;
+        var text = message(inv, shop, currency);
+        if (!text) { return; }
         PosnicPro.invoices.shareLink(function (url) {
-            if (url) {
-                openWa(head + '\n\nView or download the invoice:\n' + url);
-                return;
-            }
-            openWa(head + '\n\nItems:\n' + (inv.items || []).map(function (l) {
-                return '- ' + l.item_name + ' x' + l.qty + ' = ' + Number(l.line_total || 0).toFixed(2);
-            }).join('\n'));
+            if (PosnicPro.invoices._current !== inv) { return; }
+            var body = url ? message(inv, shop, currency, url) : text;
+            if (body) { window.open('https://wa.me/?text=' + encodeURIComponent(body), '_blank'); }
         });
     },
 

@@ -460,6 +460,25 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
             }finally{invoices._current=original;}
         });
         assert.ok(regional.unicode && regional.lines.includes('மலர் கடை') && regional.lines.includes('سوق النور'));
+        const drafts=await page.evaluate(()=>{
+            const invoices=PosnicPro.invoices,original=invoices._current,share=invoices.shareLink,open=window.open;
+            const texts=[];
+            try{
+                window.open=url=>texts.push(new URL(url).searchParams.get('text'));
+                invoices.shareLink=done=>done(null);
+                invoices.whatsappInvoice();
+                invoices._current={...original,status:'cancelled',sale_id:null,cancel_reason:'private reason'};
+                invoices.whatsappInvoice();
+                invoices._current={...original,payment_check:{amount:10}};
+                invoices.whatsappInvoice();
+                return texts;
+            }finally{invoices._current=original;invoices.shareLink=share;window.open=open;}
+        });
+        assert.equal(drafts.length,2);
+        assert.match(drafts[0],/Balance due.*50\.00/);
+        assert.match(drafts[1],/Cancelled/i);
+        assert.doesNotMatch(drafts[1],/balance|due|private reason|80\.00/i);
+        console.log('PASS Classic simulated WhatsApp partial, cancelled and pending');
         console.log('PASS Classic regional invoice name and address');
         console.log('PASS Classic invoice PDF total 80 paid 30 balance 50');
         assert.deepEqual(errors,[]);

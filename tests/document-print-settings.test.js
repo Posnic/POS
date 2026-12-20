@@ -699,6 +699,21 @@ test('shared invoice renderer keeps sale, payment and document currencies aligne
     const paper = { invoice_id:'INV-004', sale_id:true, sale_number:'S-1', status:'partial',
       created_date:'2026-12-19', due_date:'2028-02-29', paid_amount:30, balance:50, sale_total:80,
       subtotal:80.05, total:80.05, items:[{item_name:'Cake', qty:1, unit_price:80.05, line_total:80.05}] };
+    const message=api.invoiceMessage(paper,'Bakery');
+    for(const amount of ['80.05','80.00','30.00','50.00'])assert.ok(message.includes(code+' '+amount));
+    assert.match(message,/Due date: 2028-02-29/);
+    assert.match(message,/Cake/);
+    const linked=api.invoiceMessage(paper,'Bakery',sign,'https://example.test/document');
+    assert.ok(linked.includes('https://example.test/document') && !linked.includes('Cake'));
+    for(const field of ['payment_check','pending_receipt','issue_pending']){
+      assert.equal(api.invoiceMessage({...paper,[field]:{}},'Bakery'),'');
+    }
+    const draft=api.invoiceMessage({...paper,status:'draft',sale_id:null},'Bakery');
+    assert.match(draft,/Proforma invoice INV-004/);
+    assert.doesNotMatch(draft,/Balance due|Paid/);
+    assert.doesNotMatch(api.invoiceMessage({...paper,status:'paid',paid_amount:80,balance:0},'Bakery'),/Balance due|Due date/);
+    assert.equal(api.invoiceMessage({...paper,status:'cancelled',cancel_reason:'private'},'Bakery'),
+      'Bakery\nInvoice INV-004\nCancelled');
     const options = api._pdfOpts(paper);
     const output = api._buildPdf(jsPDF,paper,{name:'Sample'},null,options).output();
     for (const amount of ['80.05','80.00','30.00','50.00'])assert.ok(output.includes(code+' '+amount));

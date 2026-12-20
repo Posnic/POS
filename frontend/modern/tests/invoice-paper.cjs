@@ -155,6 +155,54 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
         await key('Escape');
         await page.waitForFunction(()=>!document.querySelector('#invoice-paper') &&
             document.activeElement?.id==='invoice-preview-pdf',{timeout:6000});
+        const message='#invoice-preview-message',dialog='#invoice-message';
+        const copy=dialog+' > button:last-child',field=dialog+' textarea';
+        await page.evaluate(()=>{
+            window.copies=[];
+            Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+                async writeText(body){
+                    if(window.denyCopy)throw Error('Unavailable');
+                    window.copies.push(body);
+                }
+            }});
+        });
+        const Repository=require('../../../api/src/repositories/invoice.repository');
+        const getInvoice=Repository.prototype.getInvoice;
+        try{
+            Repository.prototype.getInvoice=async()=>({status:false,unavailable:true});
+            await press(message);
+            await visible(dialog+' > button:nth-last-child(2)');
+            assert.ok(await page.$eval(field,el=>el.hidden && !el.value));
+            await capture('message-retry');
+        }finally{Repository.prototype.getInvoice=getInvoice;}
+        await press(dialog+' > button:nth-last-child(2)');
+        await visible(field);
+        const body=await page.$eval(field,el=>el.value);
+        for(const value of ['INV-0098','INR 1360.00','INR 50.00','INR 1310.00','2028-02-29','பால்','SKU0034'])assert.ok(body.includes(value),value);
+        assert.doesNotMatch(body,/example.test|Test office|Bay 4|LASTNOTE|PRIVATE|سوق النور|மலர் கடை/);
+        assert.deepEqual(await page.evaluate(()=>window.copies),[]);
+        if(desktop)await themes('message',[dialog+' h2',field,copy]);
+        await capture('message');
+        if(desktop)await press(copy);
+        else{await page.focus(copy);await key('Enter');}
+        await page.waitForFunction(()=>window.copies.length===1,{timeout:6000});
+        assert.deepEqual(await page.evaluate(()=>window.copies),[body]);
+        await capture('copied');
+        await page.evaluate(()=>{window.denyCopy=true;});
+        await press(copy);
+        await page.waitForFunction(()=>document.activeElement.tagName==='TEXTAREA' &&
+            document.activeElement.selectionEnd===document.activeElement.value.length,{timeout:6000});
+        await capture('manual');
+        await invoices.updateOne({_id:sample._id},{$set:{paid_amount:80,balance:1280}});
+        await page.evaluate(()=>{window.denyCopy=false;});
+        await press(copy);
+        await page.waitForSelector(field,{hidden:true,timeout:6000});
+        assert.equal(await page.$eval(field,el=>el.value),'');
+        assert.deepEqual(await page.evaluate(()=>window.copies),[body]);
+        await capture('message-changed');
+        await key('Escape');
+        await page.waitForFunction(()=>document.activeElement?.id==='invoice-preview-message',{timeout:6000});
+        console.log('PASS reviewed copy, denied clipboard fallback, stale balance refused and focus restored');
         await key('Escape');
         await visible(row);
         await key('Escape');

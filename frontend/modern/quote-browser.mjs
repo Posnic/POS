@@ -373,7 +373,24 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             if(invoices && q.paperRevision){
                 const paper=node('button',t('lang_invoice_preview_pdf','Preview invoice PDF'));
                 paper.id='invoice-preview-pdf';
-                detail.append(paper);
+                const message=node('button',t('lang_invoice_message_preview','Preview invoice message'));
+                message.id='invoice-preview-message';
+                message.setAttribute('aria-haspopup','dialog');
+                const previews=node('div','');
+                previews.className='invoice-previews';
+                previews.append(paper,message);
+                detail.append(previews);
+                message.onclick=async()=>{
+                    if(message.disabled)return;
+                    message.disabled=true;
+                    alert.textContent='';
+                    try{
+                        const module=await import('./invoice-message.mjs');
+                        if(message.isConnected && panel.open)module.previewMessage({q,client,panel,message,t,node,signal});
+                    }catch{
+                        alert.textContent=t('lang_could_not_load_invoices_try_again','Could not load invoices - try again.');
+                    }finally{message.disabled=false;}
+                };
                 paper.onclick=async()=>{
                     if(paper.disabled)return;
                     paper.disabled=true;
