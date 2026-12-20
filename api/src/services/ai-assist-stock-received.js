@@ -11,7 +11,9 @@ function receivedPeriod(question) {
   const text=require('./ai-assist-request-prefix').conversationalBody(question);
   // A completed delivery requires a historical window, never a forecast.
   const dates=[
-    /^¿?qué (?:recibimos|nos llegó) de (?:los )?proveedores (?:ya )?(hoy|ayer)$/u,
+    /^¿?qué (?:recibimos|(?:nos )?llegó) (hoy|ayer) de (?:los )?proveedores$/u,
+    /^(hoje|ontem) (?:chegou (?:alguma )?mercadoria|chegaram (?:itens|produtos)) dos fornecedores(?:[?.] quais)?$/u,
+    /^¿?qué (?:recibimos|(?:nos )?llegó) de (?:los )?proveedores (?:ya )?(hoy|ayer)$/u,
     /^(?:ah, )?quais (?:itens|produtos) (?:chegaram|vieram) dos fornecedores (hoje|ontem) mesmo$/u,
     /^(आज|कल) (?:सप्लायर|आपूर्तिकर्ता) से कौन(?: कौन)? (?:सी चीजें|से सामान) (?:आईं|आए|मिले)$/u,
     /^what (?:items |goods |stock |products )?(?:arrived|came in|was delivered) from (?:our |the )?suppliers (today|yesterday)$/,

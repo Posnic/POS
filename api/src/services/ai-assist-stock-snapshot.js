@@ -58,7 +58,7 @@ const comparisons=[
   thresholdGrammar({
     request:/(?:oye,? )?¿?(?:me (?:das|pasas|muestras)|muéstrame|dame)(?: (?:el listado|la lista) de)?/,
     subject:/(?:los |¿?qué |¿?cuáles )?(?:productos|artículos)(?: que)?(?: están| andan| se encuentran)?/,
-    strict:/por debajo del|bajo el/,inclusive:/en o por debajo del|al nivel o por debajo del/,
+    strict:/por debajo del|bajo el/,inclusive:/en o por debajo del|al nivel o por debajo del|en o bajo el/,
     point:/(?:nivel|punto) de (?:reorden|reposición|pedido)/,tail:/ahora|actualmente|en este momento/,
   }),
   thresholdGrammar({
@@ -73,14 +73,14 @@ const comparisons=[
     point:/(?:dem|ihrem) (?:nachbestelllevel|nachbestellpunkt|meldebestand|mindestbestand)/,tail:/liegen|sind/,
   }),
   thresholdGrammar({
-    request:/(?:me )?(?:mostra|mostre|diz|diga)(?: aí)?/,subject:/(?:quais|os) (?:itens|produtos)(?: estão)?(?: com estoque)?/,
-    strict:/abaixo do/,inclusive:/no nível ou abaixo do/,
+    request:/(?:me )?(?:mostra|mostre|diz|diga)(?: aí)?/,subject:/(?:quais|os) (?:itens|produtos)(?: estão| tão)?(?: com estoque)?/,
+    strict:/abaixo do/,inclusive:/no (?:nível|limite) ou abaixo do/,
     point:/(?:nível|ponto) de reposição/,tail:/agora|neste momento|atualmente/,
   }),
   // In these languages the threshold precedes the comparison.
   thresholdGrammar({
-    request:/अभी|बताओ|बताइए/,subject:/कौन(?:-कौन)? (?:से|सी) (?:सामान|आइटम|उत्पाद|चीज़ों) (?:की मात्रा|का स्टॉक)/,
-    strict:/रीऑर्डर (?:लेवल|पॉइंट) से/,inclusive:/रीऑर्डर (?:लेवल|पॉइंट) के बराबर या उससे/,
+    request:/अभी|बताओ|बताइए/,subject:/कौन(?:-कौन)? (?:से|सी) (?:सामान|आइटम|उत्पाद|प्रोडक्ट|चीज़ों)(?: की मात्रा| का स्टॉक)?/,
+    strict:/रीऑर्डर (?:लेवल|पॉइंट) से/,inclusive:/रीऑर्डर (?:लेवल|पॉइंट) (?:के बराबर|पर) या उससे/,
     point:/(?:कम|नीचे) (?:है|हैं)/,
   }),
   thresholdGrammar({
@@ -143,9 +143,13 @@ function restatedLevel(requested) {
   return englishLevel(clause,clause);
 }
 // Exact zero is a different report from both negative and low stock.
-function zeroNow(question) {
+function quantityReport(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
-  return /^(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|கையிருப்பில்|இருப்பில்) (?:சரியா(?:க)? )?(?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:உள்ள|இருக்கற) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(text);
+  const match=/^(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|ஸ்டாக்ல|ஹேண்ட்ல|கையிருப்பில்|இருப்பில்) ((?:சரியா(?:க)? )?(?:பூஜ்யம்|பூஜ்ஜியம்|0)|நெகட்டிவ்(?: குவாண்டிட்டி)?|பூஜ்யத்துக்கு கீழே) (?:உள்ள|இருக்கற|இருக்குற) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்க|ஐட்டங்கள்) (?:எவை|என்ன|என்னென்ன)$/u.exec(text);
+  if (match) return /நெகட்டிவ்|கீழே/u.test(match[1])?'negativeStock':'zeroStock';
+}
+function zeroNow(question) {
+  return quantityReport(question)==='zeroStock';
 }
 function snapshot(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/gu,"'").trim()
@@ -178,4 +182,4 @@ function unresolvedThreshold(question) {
   const text=question.normalize('NFC').toLowerCase();
   return /(?:reorder|restock) (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|nachbestellgrenze|nachbestellmenge|nachbestelllevel|(?:punto|nivel) de (?:reorden|reposición|pedido)|nivel mínimo de reabastecimiento|रीऑर्डर|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(text) && !resolve(question);
 }
-module.exports={zeroNow,snapshot:resolve,unresolvedThreshold};
+module.exports={quantityReport,zeroNow,snapshot:resolve,unresolvedThreshold};

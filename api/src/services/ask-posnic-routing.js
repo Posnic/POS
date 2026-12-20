@@ -1046,9 +1046,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
   // A fully scoped current-stock request needs no provider. The report
   // controller uses this same parser to distinguish strict and inclusive levels.
-  if (kind==='interpret' && reportAllowed && !context.lastReport && Object.hasOwn(reports,'zeroStock') &&
-      require('./ai-assist-stock-snapshot').zeroNow(question)) {
-    return {tool:{intent:reportCapabilities.zeroStock.intent,period:null}};
+  if (kind==='interpret' && reportAllowed && !context.lastReport) {
+    const quantity=require('./ai-assist-stock-snapshot').quantityReport(question);
+    if (quantity && Object.hasOwn(reports,quantity))
+      return {tool:{intent:reportCapabilities[quantity].intent,period:null}};
   }
   if (kind==='interpret' && reportAllowed && !context.lastReport && Object.hasOwn(reports,'lowStock') &&
       require('./ai-assist-stock-snapshot').snapshot(question)) {
@@ -1386,6 +1387,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
       plan.report='total';
     }
     const capability=reportCapabilities[plan.report];
+    // A forecast is not evidence that goods have arrived. Reject a provider
+    // window that conflicts with an explicit historical or current period.
+    if (plan.report==='outstandingOrders' && futureDeliveryPeriods.includes(plan.period) &&
+        require('./ask-posnic.service').activityPeriod(question,null)) return fallback;
     // Some providers emit today even for a current-only tool. Discard
     // that redundant argument only after proving the requested scope.
     const stockNow=plan.report==='lowStock' && require('./ai-assist-stock-snapshot').snapshot(question);

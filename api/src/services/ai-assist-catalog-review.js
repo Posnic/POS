@@ -195,6 +195,11 @@ async function fromChat(req, question, preferences, intent) {
     if(!pricing.bps)return {intent:'clarification',answer:'I can compare current catalog prices with a gross margin target across this outlet. Choose a percentage from 0.01% to 99.99%.',suggestions:['Suggest prices for a 25% margin']};
     intent=margin.intent;
   }
+  // Use the permission-checked catalog path, including when no model is connected.
+  if (!intent) {
+    const quantity=require('./ai-assist-stock-snapshot').quantityReport(question);
+    if (quantity) intent=require('./ai-assist-report-capabilities').reportCapabilities[quantity].intent;
+  }
   const selection=!intent && req.assistAccess.cloud ? await valuation.select(req,question) : null;
   const locale=reportLanguage.language(question,preferences.response_language,req.body?.client);
   const labels=reportLanguage.labels(locale);

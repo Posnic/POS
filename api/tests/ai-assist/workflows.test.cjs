@@ -5359,6 +5359,10 @@ for(const batch of ['stock','details'])test('catalog history preserves item-only
     saved.push({id:result.conversation_id,original,cost,question});
   };
   for(const entry of cases.slice(batch==='stock'?3:0,batch==='stock'?6:3))await collect(entry,false);
+  if(batch==='stock'){
+    await collect(['ஸ்டாக்ல பூஜ்யம் இருக்குற ஐட்டங்க என்ன?', 'zero_stock'],false);
+    await collect(['ஸ்டாக்கில் நெகட்டிவ் உள்ள பொருட்கள் எவை?', 'negative_stock'],false);
+  }
   await grant(true,true);
   for(const entry of (batch==='details'?[['Which products are incomplete?','incomplete_catalog']]:[
     ['Show items selling below cost','below_purchase_cost'],
@@ -9695,6 +9699,9 @@ test('calendar receipt views and returns use outlet dates across midnight withou
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
   const before=await snapshot();
   for(const [q,i] of [
+    ['Can you bring up the newest transaction quickly for us?',1],
+    ['Please show me the most recent sale real quick for me',1],
+    ['கடைசியா ஆன விற்பனை பற்றி சொல்லுங்க?',1],
     ['Show the complete details of the last sale we rang up yesterday',0],
     ['Hey, could you pull up the most recent sales receipt with all the items and units sold? Just need to see the full breakdown from today’s latest transaction.',1],
     ['Show the latest invoice with lines and prices. I want to see the details of yesterday’s last sale.',0],
@@ -9707,6 +9714,11 @@ test('calendar receipt views and returns use outlet dates across midnight withou
     assert.equal(r.refund_request,undefined);
   }
   for(const [q,i] of [
+    ["Right, let’s prepare a complete return of everything on the latest invoice—ready?",1],
+    ['सबसे हाल की रसीद में सारा सामान वापस लेने के लिए तैयार करो?',1],
+    ['லேட்டஸ்ட் பில்லை முழுசா ரிட்டர்ன் பண்ண முடியுமா?',1],
+    ['¿Devolvemos todo del último recibo para revisión?',1],
+    ['Vamos devolver tudo do último comprovante para revisão?',1],
     ['Refund the entire list of items from today’s most recent sale, all in full.',1],
     ['Aaj ke last bill ke saare cheezon ka full-refund ready kar de',1],
     ['अरे भैया, आज के सबसे नया बिल में जितने भी सामान बिके हैं, उन सबका पूरा रिफंड तैयार कर दो।',1],
@@ -9719,6 +9731,16 @@ test('calendar receipt views and returns use outlet dates across midnight withou
     assert.equal(r.receipt_context,String(rows[i]._id));
     assert.deepEqual(r.refund_request.selection.map(x=>x.quantity),i?[3,2]:[1,2],q);
   }
+  for(const q of ['Need to correct something on the latest transaction—could you open it?', 'அந்த லேட்டஸ்ட் சேல்ஸ் தவறு திருத்த ஓபன் பண்ண முடியுமா?']){
+    const editor=await ask(q);
+    assert.equal(editor.intent,'sale_editor',q+' '+editor.answer);
+    assert.equal(editor.receipt_context,String(rows[1]._id));
+  }
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['Prepare a full refund of everything on the last receipt except tea',
+    'Show me the last sale for Sam real quick','Need to tweak something on the latest cash transaction—open it',
+    'सबसे हाल के बिल में आधा सामान वापस लेने के लिए तैयार करो', 'லேட்டஸ்ட் பில்லை பாதி ரிட்டர்ன் பண்ண முடியுமா?'])
+    assert.equal(operation(q),undefined,q);
   assert.equal((await ask('सबसे आखिरी बिक्री का बिल खोलो, कोई गलती ठीक करनी है।')).intent,'sale_editor');
   const {parse}=require('../../src/services/ai-assist-receipt-window');
   for(const q of ["Refund every item on today's latest bill in full except milk",
@@ -12141,6 +12163,12 @@ test('list employees reads the outlet directory, hides private fields and checks
     {license,branch_access:[{branch_id:otherBranch}],username:'AAA elsewhere'},
     {license:new ObjectId(),branch_access:[{branch_id:branch}],username:'AAA other shop'}
   ]);
+  for(const q of ["Who's rostered at this outlet?",'इस दुकान में कार्यरत सभी कर्मचारियों के नाम कौन-कौन से हैं?', 'இந்த அவுட்லெட்ல யாரெல்லாம் வேலை பாக்கிறாங்க?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'employee_list',q+' '+r.answer);
+    assert.match(JSON.stringify(r),/AAA sample operator/);
+    assert.doesNotMatch(JSON.stringify(r),/private@|AAA elsewhere|AAA other shop/);
+  }
   for(const q of ['¿Podrías mostrar los trabajadores de la tienda?', 'Mostre os colaboradores desta filial',
     'इस शाखा के कर्मचारियों की सूची दिखाएं', 'இந்த கடையில் உள்ள பணியாளர்களின் பட்டியலை காட்டுங்கள்']){
     const result=await ask(q);
@@ -12397,6 +12425,12 @@ test('incoming stock is reported from dated purchase movements, with outlet and 
   const result=await ask('today received any items ?');
   assert.equal(result.intent,'stock_received');assert.match(result.answer,/Tea .* 5\b/);
   assert.doesNotMatch(result.answer,/Sold only|best-selling/i);assert.equal(result.link,'#/receivings');
+  for(const q of ['Hoje chegou alguma mercadoria dos fornecedores? Quais?', '¿Qué llegó hoy de proveedores?']){
+    const incoming=await ask(q);
+    assert.equal(incoming.intent,'stock_received',q+' '+incoming.answer);
+    assert.match(incoming.answer,/Tea .* 5\b/);
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
   const yesterday=await post('ask',{question:'what about yesterday?',conversation_id:result.conversation_id});
   assert.equal(yesterday.intent,'stock_received');assert.match(yesterday.answer,/No incoming items.*yesterday/);
   await post('ask',{question:'did any stock arrive today?'},{bearer:staffToken,status:403});
@@ -32209,6 +32243,11 @@ test('purchase delivery follow-ups filter expected calendar dates and preserve t
 
 test('future delivery windows are discoverable and restricted to scheduled purchasing reports',async()=>{
   const routing=require('../../src/services/ask-posnic-routing');
+  for(const question of ['What got unloaded yesterday?', '¿Qué descargaron hoy?', 'Was anything delivered today?']){
+    const response=await routing.clarify(question,'interpret',{reportAllowed:true,receivingReportAllowed:true},
+      async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'expected_supplier_deliveries',input:{period:'next week'}}})}}));
+    assert.notEqual(response.tool?.intent,'outstanding_orders',question);
+  }
   const future=['tomorrow','next week','next month','next year'];
   for(const receivingReportAllowed of [false,true]){
     const result=await routing.clarify('What is scheduled to arrive next week?','interpret',
@@ -56908,6 +56947,10 @@ test('spoken directory, receipt and stock requests retain filters and require re
     assert.equal(directory.employeeList(q),true,q);
     assert.equal(directory.employeeList(q+' in Paris'),false,q);
   }
+  for(const q of ['How many shops are there in our company altogether?', 'இந்த பிசினஸ்ல மொத்தம் எத்தனை அவுட்லெட்ஸ் இருக்கு?']){
+    assert.equal((await ask(q)).intent,'branch_count',q);
+    assert.equal(directory.branchCount(q+' in Pune'),false);
+  }
   for(const q of ['¿Cuántas sedes tiene nuestra empresa, pues?', 'Quantas filiais a rede possui, mesmo? ?',
     'इस व्यवसाय के कुल कितने आउटलेट हैं?', 'இந்த நிறுவனத்தில் எத்தனை ஸ்டோர்கள் உள்ளன?']){
     assert.equal(directory.branchCount(q),true,q);
@@ -56983,6 +57026,8 @@ test('Spanish receipt averages preserve the time window and reject unhandled fil
     {...bill,date:now.clone().subtract(1,'day').hour(12).toDate(),items_total:71},
   ]);
   for(const [question,period,value] of [
+    ['¿Y el promedio por cuenta en las ventas de hoy?','today',31],
+    ['Qual foi a média por conta nos pedidos de hoje, hein?','today',31],
     ['¿Cuánto fue el promedio por ticket hasta ahora, che?','today',31],
     ['¿Cuál es el promedio por recibo hoy hasta ahora?','today',31],
     ['Muéstrame el promedio por factura ayer','yesterday',71],
@@ -57021,4 +57066,27 @@ test('Tamil profit questions distinguish overhead deductions using actual expens
   const {expenseBasis}=require('../../src/services/ai-assist-income-language');
   for(const q of ['இன்று ஓவர்ஹெட் கழித்த பிறகு நேற்று லாபம் எவ்வளவு?', 'சென்னை கிளையில் இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?'])
     assert.equal(expenseBasis(q),undefined,q);
+});
+
+test('current quantity comparisons distinguish exact zero, negative and the inclusive reorder boundary',async()=>{
+  for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
+    await item(name.toUpperCase(),{name,available_quantity:n,reorder_point:4});
+  const lang=require('../../src/services/ai-assist-stock-snapshot');
+  for(const [question,intent,names] of [
+    ['ஸ்டாக்ல சரியா பூஜ்யம் இருக்குற ஐட்டங்க என்ன?', 'zero_stock',['Empty']],
+    ['கையிருப்பில் பூஜ்யம் உள்ள பொருட்கள் எவை?', 'zero_stock',['Empty']],
+    ['ஹேண்ட்ல நெகட்டிவ் குவாண்டிட்டி இருக்குற ஐட்டங்க என்ன?', 'negative_stock',['Deficit']],
+    ['ஸ்டாக்கில் பூஜ்யத்துக்கு கீழே உள்ள பொருட்கள் எவை?', 'negative_stock',['Deficit']],
+    ['अभी कौन से प्रोडक्ट रीऑर्डर लेवल पर या उससे नीचे हैं?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['¿Qué productos están en o bajo el punto de reorden ahora?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['Quais produtos tão no limite ou abaixo do ponto de reposição agora?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['बताइए कौन से उत्पाद रीऑर्डर पॉइंट से कम हैं?', 'low_stock',['Deficit','Empty']],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert.ok(r.presentation,question+JSON.stringify(r).slice(0,450));
+    assert.deepEqual(r.presentation.rows.map(row=>row[0]),names,question);
+    assert.equal(lang.quantityReport(question+' நேற்று'),undefined);
+    assert.equal(lang.snapshot(question+' दिल्ली'),undefined);
+  }
 });

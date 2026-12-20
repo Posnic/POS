@@ -41,7 +41,33 @@ const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )
 // Match whole-bill language against the full request. Keep unknown
 // qualifiers intact so a partial return cannot select the entire bill.
 register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:bill|receipt|invoice|sale)/,{
-  refund: /(?:(?:alright|okay|ok|yo),? )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start|(?:would you )?mind (?:processing|preparing)) (?:a|that|the) (?:full|complete) (?:refund|return) for (?:everything|all (?:the )?(?:goods|items|products)|every (?:item|product))(?: listed| shown)? (?:on|from) @(?:, (?:please|will (?:you|ya)))?/,
+  refund: /(?:(?:alright|okay|ok|yo|right),? )?(?:let['’]s )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start|(?:would you )?mind (?:processing|preparing)) (?:a|that|the) (?:full|complete) (?:refund|return) (?:for|of) (?:everything|all (?:the )?(?:goods|items|products)|every (?:item|product))(?: listed| shown)? (?:on|from) @(?:, (?:please|will (?:you|ya))| *[—–] *ready)?/,
+});
+// Reuse the same receipt reference for read, correction and whole-bill
+// review. Any remaining item, exception, outlet or date blocks this shortcut.
+const recentDocument=/(?:the )?(?:last|latest|newest|most recent) (?:sale|(?:sales? )?(?:transaction|receipt|bill|invoice))/;
+const quick=/(?:real quick|quickly|right away)/;
+const editSomething=/(?:tweak|correct|change|fix|edit) (?:something|an error|a mistake)/;
+register(recentDocument,{
+  view:phrase`(?:please )?(?:pull up|bring up|open|show(?: me)?|display|get) @ (?:${quick}(?: for (?:me|us))?|for (?:me|us) ${quick})`,
+  editor:phrase`(?:(?:i |we )?(?:want|need) to )?${editSomething} (?:on|in) @(?:[.!?] +|, +| *[—–] *| so )(?:(?:can|could|would) you )?(?:please )?(?:open|bring up|pull up) it(?: up)?`,
+});
+register(/(?:सबसे हाल (?:के|की)|आखिरी|पिछले) (?:बिल|रसीद)/,{
+  refund:/@ (?:में|का) (?:सारा सामान|सभी आइटम) वापस लेने के लिए तैयार (?:करो|करें|कर दो)/u,
+});
+register(/(?:அந்த )?(?:லேட்டஸ்ட்|கடைசி|கடைசியா ஆன) (?:சேல்ஸ்|விற்பனை|பில்|பில்லை)/,{
+  view:/@ பற்றி (?:சொல்லுங்க|சொல்லித் தாருங்க|காட்டுங்க)/u,
+  editor:/@ (?:தவறு|பிழை) திருத்த (?:ஓபன் பண்ண|திறக்க) முடியுமா/u,
+  refund:/@ (?:முழுசா|முழுவதும்) ரிட்டர்ன் பண்ண (?:செட் பண்ண )?முடியுமா/u,
+});
+register(/(?:último|mais recente) (?:comprovante|recibo|cupom)/,{
+  refund:/(?:bora|vamos) devolver tudo do @(?: (?:pra|para) (?:gente ver certinho|revisão))?/u,
+});
+register(/(?:último|más reciente) (?:recibo|ticket|comprobante)/,{
+  refund:/¿?(?:devolvemos|devolver|devolvamos) (?:todo|todos los artículos) del @(?: para revisión)?/u,
+});
+register(/(?:venda mais (?:nova|recente)|última venda)/,{
+  editor:/(?:me )?(?:abre|abra) a @(?: ali)?,? que tem um erro (?:pra|para) (?:ajustar|corrigir)/u,
 });
 const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:little |small )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
 // Treat a spoken playback clause as a request for receipt detail only.

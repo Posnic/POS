@@ -24,7 +24,7 @@ const inquiry=/^(?:(?:can|could|would) (?:you|ya) (?:please )?(?:let (?:me|us) k
 // Dictation can append a second punctuation mark after a spoken tag.
 // Only peel off comma-delimited courtesy tags, keeping dates, people,
 // location and conditional clauses in the text for scope validation.
-const spokenTag=/, (?:porfa|pues|che|oye|vale|a ver|eh|¿sí|mesmo|hein|então|tudo bem|sim|pode ser|pode)$/u;
+const spokenTag=/, (?:porfa|pues|che|oye|vale|a ver|eh|¿sí|mesmo|hein|né|então|tudo bem|sim|pode ser|pode)$/u;
 function conversationalBody(question) {
   return question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/[.!?। ]+$/u,'').trimEnd()

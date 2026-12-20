@@ -94,7 +94,7 @@ function averageIntent(question) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
   // Keep the calendar unit. Only absorb progress wording attached to it.
-  const scoped=text.replace(/, (?:che|por favor)$/u,'')
+  const scoped=text.replace(/, (?:che|por favor|hein)$/u,'')
     .replace(/ (?:hoy )?hasta ahora$/u,' hoy')
     .replace(/\b(today|this (?:week|month|year)) so far\b/g,'$1')
     .replace(/\baaj ab tak\b/g,'aaj');
@@ -134,6 +134,8 @@ function averageMeasure(text) {
   // Only a purchase explicitly made by shoppers is a checkout. Resolve
   // the complete unit after removing the date, before testing buyer spend.
   const checkoutMeasure=body
+    .replace(/^(?:y )?(?:el )?promedio por cuenta en las ventas$/u,'promedio por venta')
+    .replace(/média por conta nos pedidos$/u,'média por recibo')
     .replace(/ (per|for each) (?:customer|buyer|shopper) purchase$/u,' $1 transaction')
     .replace(/ por compra (?:dos|de todos os) clientes$/u,' por venda')
     .replace(/ por compra (?:de los|de todos los) clientes$/u,' por venta')
@@ -544,6 +546,10 @@ const restockQuestions = [
   /^(?:இன்று |இப்போது )?எந்த (?:பொருட்களின்|தயாரிப்புகளின்) இருப்பை (?:மீண்டும் )?நிரப்ப வேண்டும்$/,
 ];
 function inventoryIntent(question) {
+  const current=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/[?.!]+$/,'');
+  if (/^(?:any|which|what) (?:items|products|goods) (?:that )?(?:haven't|have not) (?:shifted|sold|moved)(?: at all)? (?:today|yesterday)$/.test(current) ||
+      /^(?:lista|liste|mostre) os (?:itens|produtos) que (?:estão|tão) parados(?: aqui)? (?:hoje|ontem),? sem nenhuma saída$/u.test(current))
+    return 'no_sale_items';
   if(require('./ai-assist-stock-snapshot').snapshot(question))return 'low_stock';
   // Keep availability and an exact zero sold quantity in the same clause.
   const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
