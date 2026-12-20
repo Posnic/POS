@@ -27,6 +27,11 @@ function bounds(parts) {
 function parse(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/’/g,"'").replace(/\s+/g,' ')
     .replace(/[?!.]+$/,'').trim().replace(/^(?:hey|hi)[, ]+/,'').replace(/^just checking[, —:-]+/,'');
+  const spanishClock=/^¿?(?:qué|cuáles) (?:productos|artículos) en (?:stock|bodega) (?:no se vendieron|sin ventas|no se han vendido) (?:hoy )?desde (?:las? )?(\d{1,2}:\d{2})(?: de hoy)?$/u.exec(text);
+  if(spanishClock){
+    const start=minutes(spanishClock[1]);
+    return start===null?{clarify:true,period:'today'}:{start,end:undefined,period:'today'};
+  }
   const match=/^(.+?) (since|between|from) (.+)$/.exec(text);
   if(!match || !/\d|this morning|opening at/.test(match[3]))return;
   if (/^\d{4}-\d\d-\d\d\b/.test(match[3]))return;
@@ -103,6 +108,17 @@ function morning(text) {
     if(/^(?:what's|what is|anything) (?:still )?(?:sitting )?on (?:the )?(?:shelf|shelves) (?:that )?(?:didn't move|hasn't moved|didn't sell|hasn't sold|with no sales)(?: at all)?$/.test(subject) ||
        /^(?:show|list|find) (?:me )?(?:all )?unsold (?:stock|items|products)$/.test(subject))
       return {key:'unsold',period:'today',locale:'en',morning:true,opening:true};
+  }
+  // Match only current-day opening requests. Neither the earliest sale
+  // nor the first till session establishes the outlet's opening time.
+  const spanish=shelf.replace(/^(?:oye|oiga|dime),? /,'').replace(/^¿/,'');
+  const start=/ desde (?:que (?:abrimos|abrió la tienda) hoy|la apertura de hoy|hoy al abrir)(?: hasta ahora)?$/.exec(spanish);
+  if(start){
+    const subject=spanish.slice(0,start.index);
+    const stock=/^(?:cuáles de los que tenemos|qué (?:artículos|productos)(?: que tenemos)?) en (?:bodega|stock|existencias) /;
+    const movement=/^no (?:han salido|se han vendido|se vendieron)(?: ni (?:uno|una unidad))?$/;
+    if(stock.test(subject) && movement.test(subject.replace(stock,'')))
+      return {key:'unsold',period:'today',locale:'es',morning:true,opening:true};
   }
   const languages={
     es:/^(?:oye,? )?(?:entre lo que (?:aún )?tenemos en stock,? ¿?cuáles|¿?qué productos en stock) no (?:han vendido nada|se han vendido) desde esta mañana(?: hasta ahora)?$/,

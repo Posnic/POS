@@ -1505,6 +1505,7 @@ class AskPosnicController {
         const grants = plannerReports(req, preferences);
         clarification = await routing.clarify(question, gap, {
           rememberReturn:preferences.store_conversations===true,
+          rememberReports:preferences.store_conversations===true,
           commands,
           ...grants,
           seller: gap !== 'action' && grants.reportAllowed && grants.employeeReportAllowed

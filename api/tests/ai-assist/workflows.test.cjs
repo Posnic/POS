@@ -55285,6 +55285,38 @@ test('unsold hours distinguish opening time, ambiguous clocks and unsupported fi
 });
 
 
+test('unsold hours in Spanish preserve the opening boundary or an explicit full-day choice',async()=>{
+  await item('STOCK',{name:'In stock',available_quantity:3});
+  const opening='Oiga, ¿cuáles de los que tenemos en bodega no han salido ni uno desde que abrimos hoy?';
+  const prompt=await ask(opening);
+  assert.equal(prompt.pending_calendar,'unsold',prompt.answer);
+  assert.deepEqual(prompt.suggestions,['Hoy']);
+  assert.equal(prompt.pending_stock_start,'today');
+  assert.match(prompt.answer,/hora local/);
+  const all=await post('ask',{conversation_id:prompt.conversation_id,question:prompt.suggestions[0]});
+  assert.equal(all.intent,'no_sale_items',all.answer);
+  assert.equal(all.period,'today');
+  assert.equal(all.ranking_hours,undefined);
+  const another=await ask('¿Qué productos en stock no se han vendido desde la apertura de hoy?');
+  const timed=await post('ask',{conversation_id:another.conversation_id,question:'desde 00:00'});
+  assert.equal(timed.intent,'no_sale_items',timed.answer);
+  assert.equal(timed.ranking_hours.start,0);
+  assert.deepEqual(timed.presentation.rows.map(row=>row[0]),['In stock']);
+  const {morning}=require('../../src/services/ai-assist-stock-window');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+  const offline=await ask(opening);
+  assert.match(offline.answer,/historial está desactivado/);
+  assert.equal(offline.pending_stock_start,undefined);
+  const daily=await ask(offline.suggestions[0]);
+  assert.equal(daily.intent,'no_sale_items',daily.answer);
+  assert.equal(daily.period,'today');
+  const direct=await ask('¿Qué productos en stock no se vendieron hoy desde las 00:00?');
+  assert.equal(direct.intent,'no_sale_items',direct.answer);
+  assert.equal(direct.ranking_hours.start,0);
+  for(const tail of ['desde que abrimos','desde que abrimos ayer','desde que abrimos hoy en Lima'])
+    assert.equal(morning('qué productos en stock no se vendieron '+tail),undefined);
+});
+
 test('unsold hours ask for the local morning start and accept a clock reply',async()=>{
   await item('Shelf');
   for(const question of [

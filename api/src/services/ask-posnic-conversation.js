@@ -161,7 +161,8 @@ function resolve(question, previous) {
     if(clock)return {intent:'receipt_average',period,receiptHours:{start:clock.start,period}};
   }
   if(previous?.intent==='clarification' && previous.pending_calendar==='unsold' &&
-      previous.suggestions?.length===1 && previous.suggestions[0]==='today'){
+      (previous.pending_stock_start==='today' ||
+       (previous.pending_stock_start===undefined && previous.suggestions?.length===1 && previous.suggestions[0]==='today'))){
     const stockHours=require('./ai-assist-stock-window').reply(question);
     if(stockHours)return {intent:'no_sale_items',period:'today',stockHours};
   }

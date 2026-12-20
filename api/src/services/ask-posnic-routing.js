@@ -848,9 +848,17 @@ async function clarify(question, kind, context, ask = ai.ask) {
       return {mode:'clarification',answer,suggestions:[]};
     }
     if(windowRequest.opening && key==='unsold'){
-      return {mode:'clarification',period_selection:true,pending_calendar:key,
-        answer:'What time did this outlet open today? Enter the local start time (for example, 08:00) or choose today for the full day.',
-        suggestions:[period]};
+      const spanish=locale==='es';
+      if(context.rememberReports===false)return {mode:'clarification',
+        answer:spanish
+          ? 'El historial está desactivado. Incluye la hora local de apertura en la pregunta. Por ejemplo, “¿Qué productos en stock no se vendieron hoy desde las 08:00?”'
+          : 'Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.',
+        suggestions:[spanish?'¿Qué productos en stock no se vendieron hoy?':'Show unsold items today']};
+      return {mode:'clarification',period_selection:true,pending_calendar:key,pending_stock_start:period,
+        answer:spanish
+          ? '¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.'
+          : 'What time did this outlet open today? Enter the local start time (for example, 08:00) or choose today for the full day.',
+        suggestions:[spanish?'Hoy':period]};
     }
     if(windowRequest.morning){
       const answer={
@@ -859,7 +867,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
         pt:'A partir de que horas de hoje devo verificar os produtos em estoque sem vendas? Informe a hora local (por exemplo, 08:00).',
         en:'Which hours should I check for stock without sales? Specify a single interval, for example “show unsold items '+period+' between 08:00 and 10:00”.',
       }[locale];
-      return {mode:'clarification',period_selection:true,...(locale==='en'?{}:{pending_calendar:key}),
+      return {mode:'clarification',period_selection:true,...(locale==='en'?{}:{pending_calendar:key,pending_stock_start:period}),
         answer,suggestions:locale==='en'?[]:[period]};
     }
     const day=period==='today';
