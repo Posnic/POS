@@ -332,7 +332,7 @@ $(function () {
                         .attr('aria-label',[action,label,description].join(' · ')).appendTo(host);
                     option.on('click',()=>selectEffort(id,label,description,levels,option));
                     row.on('keydown',e=>{
-                        if(e.key==='ArrowRight'&&!e.originalEvent?.isComposing){e.preventDefault();option.trigger('click');}
+                        if(e.key==='ArrowRight'&&!e.originalEvent?.isComposing){e.preventDefault();selectEffort(id,label,description,levels,row);}
                     });
                 }
                 const glyph=isModel?'spark':({read:'eye',ask:'approval',auto:'steer'})[id];

@@ -25,8 +25,11 @@ const results=[];
  await p.addStyleTag({path:path.join(root,'frontend/static/style/css/modules/ask-posnic.css')});
  await p.evaluate(()=>{
  window.PosnicPro={local:{get:k=>k==='branch_id_set'?'fixture':null},i18n:{t:(_,v)=>v},request:(obj,ok,fail)=>{
- const access={cloud:true,mode:'ask',voice:true,models:{standardLabel:'Nova 2 Lite',standardEfforts:['low','medium','high'],canConfigure:true,assigned:[{id:'first',label:'Model one',provider:'openai'},{id:'second',label:'Model two',provider:'anthropic'}]}};
- if(obj.url==='ask-posnic/ask')return fail({status:503,responseJSON:{message:'Report temporarily unavailable'}});
+ const access={cloud:true,mode:'ask',voice:true,models:{standardLabel:'Nova 2 Lite',standardEfforts:['low','medium','high'],canConfigure:true,assigned:[{id:'first',label:'Model one',provider:'openai'},{id:'22222222222222222222222222222222',label:'Model two',provider:'anthropic',efforts:['low','medium','high']}]}};
+ if(obj.url==='ask-posnic/ask'){
+   window.sentQuestion=JSON.parse(obj.data);
+   return fail({status:503,responseJSON:{message:'Report temporarily unavailable'}});
+ }
  ok({type:'success',data:obj.url==='ask-posnic/access'?access:[]});
  }};
  });
@@ -61,11 +64,12 @@ const results=[];
      const menu=panel.querySelector('.assist-picker');
      const rect=menu.getBoundingClientRect();
      const first=menu.querySelector('button.assist-picker-row');
-     const last=menu.querySelector('button.assist-picker-row:last-child');
+     const last=Array.from(menu.querySelectorAll('button.assist-picker-row')).at(-1);
      return {search:document.activeElement.matches('.assist-picker input'),
        gap:panel.querySelector('.assist-tools').getBoundingClientRect().top-rect.bottom,
        header:rect.top-panel.querySelector('header').getBoundingClientRect().bottom,
        overflow:menu.scrollWidth-menu.clientWidth,
+       edges:[rect.top,rect.bottom,first.getBoundingClientRect().top,last.getBoundingClientRect().bottom,last.clientHeight],
        rowsVisible:first.getBoundingClientRect().top>=rect.top && last.getBoundingClientRect().bottom<=rect.bottom};
    });
    row.rotation.push({width:w,height:h,...layout});
@@ -99,6 +103,22 @@ const results=[];
  await session.send('Emulation.setEmulatedMedia',{features:[]});
  await session.detach();
  row.checks.lastModel=await p.evaluate(()=>document.activeElement.innerText.includes('Model two'));
+ await key('ArrowRight');
+ await scan('reasoning');
+ const onLevel=level=>p.evaluate(value=>document.activeElement.matches('.assist-effort-editor [role=group] button')&&
+   document.activeElement.innerText===value,level);
+ row.checks.defaultEffort=await onLevel('Default');
+ await key('ArrowDown');await key('ArrowDown');
+ row.checks.mediumFocus=await onLevel('Medium');
+ await key('ArrowLeft');
+ row.checks.restoreModelRow=await focus('.assist-picker-row');
+ await key('ArrowRight');
+ row.checks.discardEffort=await onLevel('Default');
+ await key('ArrowUp');
+ row.checks.wrapEffort=await onLevel('High');
+ await key('Enter');
+ row.checks.appliedEffort=await focus('[data-picker=model]');
+ await key('Enter');
  await key('Escape');
  row.checks.restore=await focus('[data-picker=model]');
  await key('Enter');
@@ -138,6 +158,8 @@ const results=[];
  await p.keyboard.type('Show sales today');
  await key('Enter');
  await p.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('Report temporarily unavailable'));
+ row.checks.modelPayload=await p.evaluate(()=>window.sentQuestion?.assist_model==='22222222222222222222222222222222'&&
+   window.sentQuestion.assist_effort==='high'&&window.sentQuestion.question==='Show sales today');
  await scan('failure');
  await p.click('.assist-correction button');
  row.checks.retry=await p.evaluate(()=>document.activeElement.matches('.assist-correction textarea')&&document.activeElement.value==='Show sales today');
@@ -152,5 +174,5 @@ const results=[];
  await p.close();
  }
  } finally{await browser.close();fs.writeFileSync(path.join(output,'Access-check.json'),JSON.stringify(results,null,2));}
- for(const r of results){assert.equal(r.states.length,8);assert.deepEqual(r.errors,[]);assert.ok(Object.values(r.checks).every(Boolean));for(const s of r.states){assert.equal(s.violations.length+s.overflow.length,0);assert.deepEqual(s.incomplete,[]);}}
+ for(const r of results){assert.equal(r.states.length,9);assert.deepEqual(r.errors,[]);assert.ok(Object.values(r.checks).every(Boolean));for(const s of r.states){assert.equal(s.violations.length+s.overflow.length,0);assert.deepEqual(s.incomplete,[]);}}
 })().catch(e=>{console.error(e);process.exitCode=1});

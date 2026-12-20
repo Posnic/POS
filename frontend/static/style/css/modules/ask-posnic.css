@@ -1972,6 +1972,9 @@
     }
     #ai-assist-chat .assist-model-picker > :is(strong,fieldset,input,a,.assist-model-status) { grid-column:1; }
     #ai-assist-chat .assist-model-picker > div:not(.assist-model-status) { grid-column:2; grid-row:1 / -1; }
+    #ai-assist-chat .assist-model-picker .assist-picker-row { padding:3px 5px; min-height:44px; }
+    #ai-assist-chat .assist-model-picker .assist-choice-icon { display:none; }
+    #ai-assist-chat .assist-model-picker .assist-picker-row small { line-height:1.25; }
     #ai-assist-chat .assist-model-picker > a { align-self:start; }
     #ai-assist-chat .assist-model-picker > .assist-effort:not([hidden]) {
         display:grid;
