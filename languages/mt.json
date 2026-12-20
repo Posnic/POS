@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Skennja badge fit-tfittxija tal-oġġett jew daħħal kodiċi hawn taħt.",
   "lang_seller": "Bejjiegħ",
   "lang_starter_plans": "Pjanijiet tal-bidu",
-  "lang_zero_commission_up_to_the_first_threshold": "Kummissjoni żero sal-ewwel limitu."
+  "lang_zero_commission_up_to_the_first_threshold": "Kummissjoni żero sal-ewwel limitu.",
+  "lang_automatically_send_whatsapp_receipts_after": "Ibgħat l-irċevuti awtomatikament permezz ta’ WhatsApp wara l-ħlas",
+  "lang_could_not_save_whatsapp_receipt_settings": "Ma setgħux jiġu ssejvjati s-settings tal-irċevuti ta’ WhatsApp.",
+  "lang_manage_whatsapp_templates": "Immaniġġja l-mudelli ta’ WhatsApp"
 }

@@ -5608,5 +5608,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "آئٹم سرچ میں بیج اسکین کریں یا نیچے کوڈ درج کریں۔",
   "lang_seller": "بیچنے والا",
   "lang_starter_plans": "اسٹارٹر منصوبے",
-  "lang_zero_commission_up_to_the_first_threshold": "پہلی حد تک زیرو کمیشن۔"
+  "lang_zero_commission_up_to_the_first_threshold": "پہلی حد تک زیرو کمیشن۔",
+  "lang_automatically_send_whatsapp_receipts_after": "ادائیگی کے بعد WhatsApp پر رسیدیں خودکار طور پر بھیجیں",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp رسید کی ترتیبات محفوظ نہیں ہو سکیں۔",
+  "lang_manage_whatsapp_templates": "WhatsApp ٹیمپلیٹس کا نظم کریں"
 }

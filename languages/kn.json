@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "ಐಟಂ ಹುಡುಕಾಟದಲ್ಲಿ ಬ್ಯಾಡ್ಜ್ ಅನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಅಥವಾ ಕೆಳಗೆ ಕೋಡ್ ನಮೂದಿಸಿ.",
   "lang_seller": "ಮಾರಾಟಗಾರ",
   "lang_starter_plans": "ಸ್ಟಾರ್ಟರ್ ಯೋಜನೆಗಳು",
-  "lang_zero_commission_up_to_the_first_threshold": "ಮೊದಲ ಮಿತಿ ವರೆಗೆ ಶೂನ್ಯ ಆಯೋಗ."
+  "lang_zero_commission_up_to_the_first_threshold": "ಮೊದಲ ಮಿತಿ ವರೆಗೆ ಶೂನ್ಯ ಆಯೋಗ.",
+  "lang_automatically_send_whatsapp_receipts_after": "ಪಾವತಿಯ ನಂತರ WhatsApp ಮೂಲಕ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ರಸೀದಿಗಳನ್ನು ಕಳುಹಿಸಿ",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ರಸೀದಿ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಲಿಲ್ಲ.",
+  "lang_manage_whatsapp_templates": "WhatsApp ಟೆಂಪ್ಲೇಟ್‌ಗಳನ್ನು ನಿರ್ವಹಿಸಿ"
 }

@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "סרוק תג בחיפוש פריטים או הזן קוד למטה.",
   "lang_seller": "מוכר",
   "lang_starter_plans": "תוכניות למתחילים",
-  "lang_zero_commission_up_to_the_first_threshold": "עמלה אפסית עד הסף הראשון."
+  "lang_zero_commission_up_to_the_first_threshold": "עמלה אפסית עד הסף הראשון.",
+  "lang_automatically_send_whatsapp_receipts_after": "שליחת קבלות אוטומטית ב-WhatsApp לאחר התשלום",
+  "lang_could_not_save_whatsapp_receipt_settings": "לא ניתן לשמור את הגדרות הקבלות ב-WhatsApp.",
+  "lang_manage_whatsapp_templates": "ניהול תבניות WhatsApp"
 }

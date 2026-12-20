@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Відскануйте значок під час пошуку предметів або введіть код нижче.",
   "lang_seller": "Продавець",
   "lang_starter_plans": "Стартові плани",
-  "lang_zero_commission_up_to_the_first_threshold": "Нульова комісія до першого порогу."
+  "lang_zero_commission_up_to_the_first_threshold": "Нульова комісія до першого порогу.",
+  "lang_automatically_send_whatsapp_receipts_after": "Автоматично надсилати чеки через WhatsApp після оплати",
+  "lang_could_not_save_whatsapp_receipt_settings": "Не вдалося зберегти налаштування чеків WhatsApp.",
+  "lang_manage_whatsapp_templates": "Керувати шаблонами WhatsApp"
 }

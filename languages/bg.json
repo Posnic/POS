@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Сканирайте значка в търсенето на артикули или въведете код по-долу.",
   "lang_seller": "Продавач",
   "lang_starter_plans": "Стартови планове",
-  "lang_zero_commission_up_to_the_first_threshold": "Нулева комисионна до първия праг."
+  "lang_zero_commission_up_to_the_first_threshold": "Нулева комисионна до първия праг.",
+  "lang_automatically_send_whatsapp_receipts_after": "Автоматично изпращане на касови бележки по WhatsApp след плащане",
+  "lang_could_not_save_whatsapp_receipt_settings": "Настройките за бележки в WhatsApp не бяха запазени.",
+  "lang_manage_whatsapp_templates": "Управление на шаблони за WhatsApp"
 }

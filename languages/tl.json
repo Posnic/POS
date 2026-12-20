@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "I-scan ang isang badge sa paghahanap ng item o magpasok ng isang code sa ibaba.",
   "lang_seller": "Nagbebenta",
   "lang_starter_plans": "Mga plano ng pagsisimula",
-  "lang_zero_commission_up_to_the_first_threshold": "Zero komisyon hanggang sa unang limitasyon."
+  "lang_zero_commission_up_to_the_first_threshold": "Zero komisyon hanggang sa unang limitasyon.",
+  "lang_automatically_send_whatsapp_receipts_after": "Awtomatikong magpadala ng mga resibo sa WhatsApp pagkatapos magbayad",
+  "lang_could_not_save_whatsapp_receipt_settings": "Hindi na-save ang mga setting ng resibo sa WhatsApp.",
+  "lang_manage_whatsapp_templates": "Pamahalaan ang mga template ng WhatsApp"
 }

@@ -5686,5 +5686,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Scannen Sie eine Plakette in der Artikelsuche oder geben Sie unten einen Code ein.",
   "lang_seller": "Verkäufer",
   "lang_starter_plans": "Pläne für Einsteiger",
-  "lang_zero_commission_up_to_the_first_threshold": "Keine Provision bis zum ersten Schwellenwert."
+  "lang_zero_commission_up_to_the_first_threshold": "Keine Provision bis zum ersten Schwellenwert.",
+  "lang_automatically_send_whatsapp_receipts_after": "Belege nach der Zahlung automatisch per WhatsApp senden",
+  "lang_could_not_save_whatsapp_receipt_settings": "Einstellungen für WhatsApp-Belege konnten nicht gespeichert werden.",
+  "lang_manage_whatsapp_templates": "WhatsApp-Vorlagen verwalten"
 }

@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Scanadh suaitheantas i gcuardach earra nó cuir isteach cód thíos.",
   "lang_seller": "Díoltóir",
   "lang_starter_plans": "Pleananna tosaithe",
-  "lang_zero_commission_up_to_the_first_threshold": "Coimisiún nialas suas go dtí an chéad tairseach."
+  "lang_zero_commission_up_to_the_first_threshold": "Coimisiún nialas suas go dtí an chéad tairseach.",
+  "lang_automatically_send_whatsapp_receipts_after": "Seol admhálacha go huathoibríoch trí WhatsApp tar éis íocaíochta",
+  "lang_could_not_save_whatsapp_receipt_settings": "Níorbh fhéidir socruithe admhálacha WhatsApp a shábháil.",
+  "lang_manage_whatsapp_templates": "Bainistigh teimpléid WhatsApp"
 }

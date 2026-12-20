@@ -5690,5 +5690,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "பொருள் தேடலில் பேட்ஜை ஸ்கேன் செய்யவும் அல்லது கீழே குறியீட்டை உள்ளிடவும்.",
   "lang_seller": "விற்பனையாளர்",
   "lang_starter_plans": "ஸ்டார்டர் திட்டங்கள்",
-  "lang_zero_commission_up_to_the_first_threshold": "முதல் வரம்பு வரை ஜீரோ கமிஷன்."
+  "lang_zero_commission_up_to_the_first_threshold": "முதல் வரம்பு வரை ஜீரோ கமிஷன்.",
+  "lang_automatically_send_whatsapp_receipts_after": "பணம் செலுத்தியதும் WhatsApp வழியாக ரசீதுகளைத் தானாக அனுப்பவும்",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp ரசீது அமைப்புகளைச் சேமிக்க முடியவில்லை.",
+  "lang_manage_whatsapp_templates": "WhatsApp வார்ப்புருக்களை நிர்வகிக்கவும்"
 }

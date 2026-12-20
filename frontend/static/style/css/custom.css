@@ -7106,7 +7106,7 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 }
 .swal2-modal.demo-start-fresh .demo-remove {
     margin-inline-start: 10px;
-    background: #b42332 !important;
+    background: var(--theme-danger-color, #b42332) !important;
     background: color-mix(in srgb, var(--theme-danger-color) 68%, black) !important;
     border-color: transparent;
     color: white !important;

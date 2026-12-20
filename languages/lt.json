@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Nuskaitykite ženklelį prekių paieškoje arba įveskite kodą žemiau.",
   "lang_seller": "Pardavėjas",
   "lang_starter_plans": "Pradedantieji planai",
-  "lang_zero_commission_up_to_the_first_threshold": "Nulinis komisinis mokestis iki pirmosios ribos."
+  "lang_zero_commission_up_to_the_first_threshold": "Nulinis komisinis mokestis iki pirmosios ribos.",
+  "lang_automatically_send_whatsapp_receipts_after": "Po mokėjimo automatiškai siųsti kvitus per WhatsApp",
+  "lang_could_not_save_whatsapp_receipt_settings": "Nepavyko išsaugoti WhatsApp kvitų nustatymų.",
+  "lang_manage_whatsapp_templates": "Tvarkyti WhatsApp šablonus"
 }

@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Skanoni një distinktiv në kërkimin e artikullit ose futni një kod më poshtë.",
   "lang_seller": "Shitës",
   "lang_starter_plans": "Planet fillestare",
-  "lang_zero_commission_up_to_the_first_threshold": "Komision zero deri në pragun e parë."
+  "lang_zero_commission_up_to_the_first_threshold": "Komision zero deri në pragun e parë.",
+  "lang_automatically_send_whatsapp_receipts_after": "Dërgo automatikisht faturat me WhatsApp pas pagesës",
+  "lang_could_not_save_whatsapp_receipt_settings": "Cilësimet e faturave të WhatsApp nuk u ruajtën.",
+  "lang_manage_whatsapp_templates": "Menaxho shabllonet e WhatsApp"
 }

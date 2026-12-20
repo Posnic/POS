@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Σαρώστε ένα σήμα στην αναζήτηση αντικειμένων ή εισαγάγετε έναν κωδικό παρακάτω.",
   "lang_seller": "Πωλητής",
   "lang_starter_plans": "Προγράμματα εκκίνησης",
-  "lang_zero_commission_up_to_the_first_threshold": "Μηδενική προμήθεια μέχρι το πρώτο όριο."
+  "lang_zero_commission_up_to_the_first_threshold": "Μηδενική προμήθεια μέχρι το πρώτο όριο.",
+  "lang_automatically_send_whatsapp_receipts_after": "Αυτόματη αποστολή αποδείξεων μέσω WhatsApp μετά την πληρωμή",
+  "lang_could_not_save_whatsapp_receipt_settings": "Δεν ήταν δυνατή η αποθήκευση ρυθμίσεων αποδείξεων WhatsApp.",
+  "lang_manage_whatsapp_templates": "Διαχείριση προτύπων WhatsApp"
 }

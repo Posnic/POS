@@ -1334,6 +1334,9 @@
     "src/services/campaign.service.js",
     "src/utils/messaging-access.js"
   ],
+  "Missing receipt setting": [
+    "src/models/setting.model.js"
+  ],
   "Modifier group created": [
     "src/models/setting.model.js"
   ],

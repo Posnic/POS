@@ -5605,5 +5605,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "Scanați o insignă în căutarea articolelor sau introduceți un cod mai jos.",
   "lang_seller": "Vânzătorul",
   "lang_starter_plans": "Planuri pentru începători",
-  "lang_zero_commission_up_to_the_first_threshold": "Comision zero până la primul prag."
+  "lang_zero_commission_up_to_the_first_threshold": "Comision zero până la primul prag.",
+  "lang_automatically_send_whatsapp_receipts_after": "Trimite automat bonurile prin WhatsApp după plată",
+  "lang_could_not_save_whatsapp_receipt_settings": "Setările pentru bonurile WhatsApp nu au putut fi salvate.",
+  "lang_manage_whatsapp_templates": "Gestionează șabloanele WhatsApp"
 }
