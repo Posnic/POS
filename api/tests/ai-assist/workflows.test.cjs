@@ -9575,6 +9575,11 @@ test('whole basket language handles polite introductions and explicit full retur
     'Oye, procesa la devolución completa de todos los productos del último comprobante.',
     'Tiens, tu pourrais préparer le remboursement complet de tous les produits sur le dernier ticket d’achat ?',
     'Prepare um reembolso integral do último recibo',
+    "We've got to return the whole previous sale, could you prepare it?",
+    'Hey just so ya know, could ya prepare a complete refund for everything on the last ticket?',
+    'Oye, haga el favor de procesar el reembolso completo de todos los productos del último recibo.',
+    'Pourrais-tu préparer un remboursement intégral de tous les produits du dernier reçu ?',
+    'கடைசி ரசீதில் உள்ள அனைத்து பொருட்களுக்கும் முழு திரும்ப கொடுப்பதை தயார் செய்ய சொல்லுங்க',
     'Bhai, ek kaam karo — last bill par jitne bhi items hain un sabka pura refund ready kar do',
     'Latest receipt pe jo bhi samaan hai, sabka poora poora refund taiyar kardo',
     'Abhi ka akhri bill ka poora wapas karne ka process shuru karo.',
@@ -53349,6 +53354,10 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   for (const [q,kind] of [
     ['Mind opening the latest receipt so we can review all the items?', 'view'],
     ['Mach den letzten Kassenbon zum Bearbeiten auf', 'editor'],
+    ['Kannst du bitte kurz den letzten Bon öffnen, da ist ein Fehler drin?', 'editor'],
+    ['கடைசியாக பதிவான ரசீதின் விவரங்களை காண்பி', 'view'],
+    ['I have to return the entire last bill', undefined],
+    ['Könntest du den letzten Beleg öffnen, da war kein Fehler drin?', undefined],
     ['Olha, abra o recibo mais recente aqui para corrigir um engano', 'editor'],
   ]) {
     assert.equal(operation(q),kind,q);
