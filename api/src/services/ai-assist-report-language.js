@@ -297,6 +297,8 @@ function combinedSales(question) {
   // Quantity-only requests have no payment scope and must stay separate.
   if (/^(?:आज|कल) (?:कुल )?कितना बिका,? (?:सभी|सारे) (?:तरह के )?(?:पेमेंट|भुगतान)(?: तरीकों)? (?:को )?मिलाकर[।?!.]*$/u.test(question.trim().replace(/\s+/gu,' '))) return true;
   const spoken=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.?!।]+$/u,'').trim();
+  if (/^(?:नमस्ते,? )?(?:आज|कल) (?:की|का) (?:सभी|सारे) (?:(?:पेमेंट|भुगतान) )?(?:तरीकों|माध्यमों|विधियों) से हुई कुल बिक्री(?: राशि)? (?:बताओ|बताएं|बताइए|दिखाओ|दिखाइए)$/u.test(spoken)) return true;
+  if (/^(?:aaj|kal) (?:kitni|kitna) total sales hui(?: hai| thi)?,? (?:(?:sab|sabhi|saare) (?:products|items) aur )?(?:sab|sabhi|saare) payment (?:methods|modes) (?:ko )?(?:mila ke|mila kar|milakar)(?:,? (?:in rupees |inr )?mein batao)?$/.test(spoken)) return true;
   if(/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि| अमाउंट)?,? (?:सभी|सारे) (?:(?:पेमेंट|भुगतान) )?(?:तरीकों|माध्यमों|विधियों) (?:सहित|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)$/u.test(spoken))return true;
   if(/^(?:(?:bhaiya|bhai),? )?(?:aaj|kal) (?:ka|ke|ki) total (?:recorded )?sales(?: amount)? kitna (?:raha|hua|hai),? (?:sab|sabhi|saare) payment (?:methods|modes) (?:mila ke|mila kar|milakar)$/.test(spoken))return true;
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:में|से),? (?:क्या|कितनी) (?:रही|थी|हुई)[।?!.]*$/u.test(question.trim())) return true;

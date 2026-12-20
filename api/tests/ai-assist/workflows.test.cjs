@@ -7483,6 +7483,8 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts for Bob','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
     assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
+  const tamil=await ask('கடைசியா பதிவான பில்ல காண்பி, அதுல இருக்கிற எல்லா விவரமும் சொல்லு.');
+  assert.equal(tamil.recent_sales?.entries[0].receipt,'TODAY',tamil.answer);
   const latest=await ask('अभी हाल में हुई बिक्री का रसीद दिखाइए, सभी विवरण सहित।');
   assert.equal(latest.recent_sales?.entries[0].receipt,'TODAY',latest.answer);
   const details=await ask('Show me the details of the last sale we made yesterday');
@@ -9694,6 +9696,10 @@ test('whole basket language accepts item-first refund instructions',async()=>{
   assert.equal(correction.receipt_context,String(rows[0]._id));
   assert.equal(correction.refund_request,undefined);
   for(const [target,command,exception] of [
+    ['Hazme la devolución completa','del último ticket, de todos los artículos','excepto té'],
+    ['Faz a devolução completa','de tudo que foi comprado no último comprovante.','exceto chá'],
+    ['அனைத்து பொருட்களுக்கும்','கடைசி ரசீத்தில் உள்ள முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்.','பால் தவிர'],
+    ['Latest receipt','pe jo bhi cheezein hain, unki poori wapas kar do, sab wapas karna hai.','sirf ek'],
     ['Can we process a full refund for everything','on the most recent ticket?','except ice'],
     ['Fais un remboursement complet pour tout ce qui a été acheté','sur le dernier ticket.','sauf le thé'],
     ['Last bill','ka poora wapas kar do, sab wapas karo','sirf ek'],
@@ -54142,10 +54148,16 @@ test('report currency binds explicit output units to the signed-in outlet withou
   const local=await ask('Total sales today in INR');
   assert.equal(local.intent,'sales',local.answer);
   assert.match(local.answer,/72/);
-  await branches.updateOne({_id:branch},{$set:{currencyCode:'KWD'}});
-  const changed=await ask('Total sales today in INR');
-  assert.equal(changed.intent,'clarification',changed.answer);
-  assert.match(changed.answer,/KWD/);
+  const original=await branches.findOne({_id:branch},{projection:{currencyCode:1}});
+  try {
+    await branches.updateOne({_id:branch},{$set:{currencyCode:'KWD'}});
+    const changed=await ask('Total sales today in INR');
+    assert.equal(changed.intent,'clarification',changed.answer);
+    assert.match(changed.answer,/KWD/);
+  } finally {
+    await branches.updateOne({_id:branch},Object.hasOwn(original,'currencyCode')
+      ? {$set:{currencyCode:original.currencyCode}} : {$unset:{currencyCode:''}});
+  }
   assert.deepEqual(await sales.find({}).toArray(),before);
 });
 
@@ -54164,6 +54176,8 @@ test('report dimensions preserve transaction units, total tender scope and expen
   const {intentFrom}=require('../../src/services/ask-posnic.service');
   for(const q of ['What is the total amount of sales recorded today across all payment methods?',
     'Tell me the total amount recorded in sales yesterday, combining all payment methods.',
+    'नमस्ते, आज की सभी विधियों से हुई कुल बिक्री राशि बताइए।',
+    'Aaj kitni total sales hui hai, sab products aur sab payment methods ko mila ke, in rupees mein batao?',
     'How much have we rung up today across all payment methods, total?',
     'How much in total did we ring up yesterday, counting all payment methods?',
     'How much did we make today total, across all payment methods?',

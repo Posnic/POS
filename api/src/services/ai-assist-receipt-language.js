@@ -118,13 +118,17 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
 const spanishSlip = /(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/;
 // Bind the entire refund instruction and its item scope independently
 // of the article and noun used for the sales document.
-const spanishRepayment=/(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente))/;
+const spanishRefundRequest=/(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz(?:me)?|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro))/;
+const spanishRepayment=phrase`(?:${spanishRefundRequest} de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente))`;
 const spanishLines=/todos los (?:artículos|productos)(?: (?:adquiridos|indicados|incluidos|registrados|que aparecen|que figuran))?/;
 const spanishSale=/(?:última (?:factura(?: de venta)?|venta|transacción)|(?:factura(?: de venta)?|venta|transacción) más reciente)/;
-for(const [document,source,article] of [
-  [spanishSlip,/del|en el|según el/,/el/],
-  [spanishSale,/de la|en la|según la/,/la/],
+for(const [document,source,article,possessive] of [
+  [spanishSlip,/del|en el|según el/,/el/,/del/],
+  [spanishSale,/de la|en la|según la/,/la/,/de la/],
 ]){
+  register(document,{
+    refund:phrase`${spanishRefundRequest} ${possessive} @,? de ${spanishLines}`,
+  });
   register(document,{
     refund:phrase`${spanishRepayment} (?:${spanishLines} ${source}|todo lo que (?:lleva|incluye|contiene) ${article}) @`,
   });
@@ -237,7 +241,7 @@ register(portugueseSlip,{
 register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
   editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre) o @(?: aí| aqui)?(?:,? por favor,?)? (?:para|pra) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:um|o) (?:erro|equívoco|engano)(?: rápido| rapidamente)?/,
-  refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo no|do) @`,
+  refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo (?:(?:o )?que foi (?:comprado|vendido) )?no|do) @`,
 });
 
 // Bind the entire amount or basket to a single recorded sale. Keep
@@ -343,6 +347,15 @@ register(/(?:last|latest|pichli) (?:wali )?sale (?:ka|ki) (?:bill|receipt)/,{
 });
 register(/(?:अभी |सबसे )?हाल (?:ही )?में हुई (?:बिक्री|सेल) (?:का|की) (?:रसीद|बिल)/,{
   view:/@ (?:दिखाइए|दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:सभी|सारे|पूरे) (?:विवरण|ब्योरे) (?:सहित|के साथ))?/,
+});
+register(spokenBill,{
+  refund:/@ (?:pe|par|mein) (?:jo bhi|jitne bhi) (?:cheezein|items|products) (?:hain|hai),? (?:unki|unke) (?:poori|puri|full) (?:wapas|wapis) (?:kar do|karo),? sab (?:wapas|wapis) (?:karna hai|karo)/,
+});
+register(/கடைசி (?:ரசீத்தில்|ரசீதில்|பில்லில்)/,{
+  refund:/(?:அனைத்து|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்) @ உள்ள (?:முழுத் தொகையையும்|முழு தொகையையும்|மொத்த தொகையையும்) (?:திருப்பித் தர|திரும்ப கொடுக்க) ஏற்பாடு (?:செய்|செய்யுங்கள்|பண்ணுங்க)/,
+});
+register(/கடைசியா(?:க)? (?:பதிவான|பதிவு செய்த) (?:பில்ல|பில்லை|ரசீதை)/,{
+  view:/@ (?:காண்பி|காட்டு|காட்டுங்க),? (?:அதுல|அதில்) (?:இருக்கிற|உள்ள) (?:எல்லா விவரமும்|அனைத்து விவரங்களையும்) (?:சொல்லு|சொல்லுங்க|காட்டு)/,
 });
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
 register(hindiBill,{
