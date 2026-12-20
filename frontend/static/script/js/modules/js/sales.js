@@ -10161,7 +10161,7 @@ PosnicPro.quotes = {
     setStatus: function (action) {
         var q = PosnicPro.quotes._current;
         if (!q) { return; }
-        PosnicPro.post({ url: 'quotes/' + q._id + '/transition', data: JSON.stringify({ action: action }) }, function (r) {
+        PosnicPro.post({ url: 'quotes/' + q._id + '/transition', data: JSON.stringify({ action: action, reviewedStatus: q.status, reviewedAt: q.updated_date || null }) }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { PosnicPro.quotes.showDetails(String(q._id)); }
         });
@@ -10823,7 +10823,7 @@ PosnicPro.quotes = {
         var q = PosnicPro.quotes._current;
         if (!q) { return; }
         if (!window.confirm('Cancel quote ' + (q.quote_id || '') + '? The customer can no longer accept it.')) { return; }
-        PosnicPro.post({ url: 'quotes/' + q._id + '/transition', data: JSON.stringify({ action: 'cancel' }) }, function (r) {
+        PosnicPro.post({ url: 'quotes/' + q._id + '/transition', data: JSON.stringify({ action: 'cancel', reviewedStatus: q.status, reviewedAt: q.updated_date || null }) }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { hasher.setHash('quotes'); PosnicPro.quotes.showDataTablePage(); }
         });

@@ -633,6 +633,18 @@ class QuoteRepository extends BaseModel {
       const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
       if (!doc) return { status: false, data: null, message: 'Quote not found' };
 
+      // Classic supplies the status and date it displayed. Modern supplies a
+      // server-verified snapshot. Neither may close a quote changed meanwhile.
+      const decision = ['accept', 'decline', 'cancel'].includes(action) &&
+        (sourceQuote || Object.hasOwn(data, 'reviewedAt'));
+      if (decision) {
+        const expected = sourceQuote ? sourceQuote.updated_date?.toISOString() ?? null : data.reviewedAt;
+        if (!QuoteRepository.editable(doc) || (sourceQuote?.status ?? data.reviewedStatus) !== doc.status ||
+            expected !== (doc.updated_date?.toISOString() ?? null)) {
+          return { status: false, conflict: true, message: 'Quote changed. Reload it before trying again.' };
+        }
+      }
+
       // Check the state in the write itself. Invoice creation starts before
       // this read, so its guard must cover the copy used to price the draft.
       // Keep literal message properties discoverable by the server language inventory.
@@ -640,7 +652,8 @@ class QuoteRepository extends BaseModel {
         const original = sourceQuote || doc;
         const key = { _id: doc._id, ...wall };
         const result = await collection.updateOne(
-          { ...key, status: original.status, updated_date: original.updated_date ?? null },
+          { ...key, status: original.status, updated_date: original.updated_date ?? null,
+            ...(decision ? { invoice_id: null, converted_sale_id: null } : {}) },
           update
         );
         const success = { status: true, data: { id: String(doc._id) }, message };

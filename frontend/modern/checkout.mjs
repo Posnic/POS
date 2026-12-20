@@ -297,6 +297,11 @@ export function checkout(client, session) {
                     if((section==='lines' || section==='pricing') && details.confirm===null && result?.preview?.revision)return result.preview;
                     if(result?.saved!==true)throw Error();
                 },
+                async decide(id,revision,decision) {
+                    const result=await request('post','sales/modern/quotation-decision',attachShift({id,revision,decision}));
+                    verifyScope();
+                    if(result?.saved!==true)throw Error();
+                },
                 async convert(id,revision) {
                     const response=await request('post','sales/modern/quotation-invoice',attachShift({id,revision}));
                     verifyScope();

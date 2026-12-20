@@ -500,6 +500,10 @@ function editQuotation(req, res, next) {
   return savedDocuments(req, res, next, false, 'editQuote');
 }
 
+function decideQuotation(req, res, next) {
+  return savedDocuments(req, res, next, false, 'decideQuote');
+}
+
 function savedQuotations(req, res, next) {
   return savedDocuments(req, res, next, false);
 }
@@ -714,11 +718,23 @@ async function savedDocuments(req, res, next, invoices, action) {
     const shareAllowed = invoices && includeBuyer && canRecordInvoice(scope, req.user);
     const canEditQuote = !invoices && includeBuyer && req.user.access?.sales?.write !== false &&
       sales.checkPermission('sales', 'write', req.user);
-    if (action === 'editQuote') {
+    if (action === 'editQuote' || action === 'decideQuote') {
       if (!canEditQuote) return res.status(403).json(unavailable());
       if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id))
         return res.status(422).json(unavailable());
       const Quote = require('../repositories/quote.repository');
+      if (action === 'decideQuote') {
+        if (!['accept', 'decline', 'cancel'].includes(body.decision) || typeof body.revision !== 'string')
+          return res.status(422).json(unavailable());
+        const repo = new Quote();
+        const { data: reviewed, status: found } = await repo.getQuote(body.id, ctx);
+        if (!found || !reviewed) return res.status(404).json(unavailable());
+        if (!Quote.editable(reviewed) || body.revision !== InvoiceRepository.quoteRevision(reviewed))
+          return res.status(409).json(unavailable());
+        const result = await repo.transition(body.id, body.decision, {}, ctx, reviewed);
+        if (!result.status) return res.status(result.uncertain ? 503 : 409).json(unavailable());
+        return res.json({ saved: true });
+      }
       if (body.section === 'lines' || body.section === 'pricing') {
         configureLineReview(ctx, req, scope);
         const result = await new Quote().editLines(body.id, { ...body.details, reviewedAt: body.reviewedAt },
@@ -950,6 +966,7 @@ async function savedDocuments(req, res, next, invoices, action) {
         ...summary(q), ...breakdown(q),
         ...(canEditQuote && QuoteRepository.editable(q) ? {
           ...(QuoteRepository.canPrice(q, invoicePricing(req, scope.branchSettings)) ? { canPrice: true } : {}),
+          decisionRevision: InvoiceRepository.quoteRevision(q),
           reviewedAt: q.updated_date ?? null, quoteDetails: { terms: q.terms || q.note || '', notes: q.notes || '' },
         } : {}),
       });
@@ -1162,7 +1179,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, editQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, editQuotation, decideQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

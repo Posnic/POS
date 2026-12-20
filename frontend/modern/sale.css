@@ -907,3 +907,12 @@
 .modern-sale #invoice-paper select { width:auto; min-height:44px; }
 .modern-sale #invoice-paper .paper-tools strong { overflow-wrap:anywhere; font-size:1rem; }
 .modern-sale #invoice-paper button { min-height:46px; white-space:normal; }
+
+.modern-sale #quote-decision { max-height:90dvh; overflow:auto; overflow-wrap:anywhere; }
+.modern-sale #quote-decision .quote-edit-actions { margin-block-end:0; }
+.modern-sale #quote-decision-info { font-weight:600; }
+.modern-sale #quote-decision-info > span {
+    display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px;
+    margin-block:10px 6px; border-bottom:var(--edge); padding-block-end:6px;
+}
+.modern-sale #quote-decision-info > span bdi { min-width:0; }

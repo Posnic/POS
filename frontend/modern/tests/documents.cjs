@@ -122,9 +122,26 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         assert.equal((await update()).status(),409);
         assert.equal((await db.collection('quotes').findOne({})).terms,'Other till');
         await capture('details-conflict');
+        const decide=async()=>{
+            const toggle='#quotes_view_card .btn-group:has([onclick*="invoices.fromQuote"]) .dropdown-toggle';
+            const accept='#quotes_view_card [onclick*="setStatus"][onclick*="accept"]';
+            await page.click(toggle);
+            await visible(accept);
+            const reply=page.waitForResponse(r=>r.url().includes('/quotes/'+quote._id+'/transition'));
+            await page.click(accept);
+            return (await reply).status();
+        };
+        assert.equal(await decide(),400);
+        assert.equal((await db.collection('quotes').findOne({})).status,'open');
         await page.reload();
         await visible('#quotes_view_card');
         await page.waitForSelector(action,{timeout:5000});
+        assert.equal(await decide(),200);
+        await page.waitForFunction(()=>PosnicPro.quotes._current.status==='accepted',{timeout:6000});
+        await visible('#quotes_view_card .q-status');
+        await capture('accepted');
+        assert.equal((await db.collection('quotes').findOne({})).terms,'Other till');
+        console.log('PASS Classic stale acceptance refused and reviewed quote accepted');
         console.log('PASS Classic invalid date refused, leap day and terms saved, stale change refused');
         await page.click('#quotes_view_card .btn-group:has([onclick*="invoices.fromQuote"]) .dropdown-toggle');
         await visible(action);

@@ -2,7 +2,7 @@
 
 const assert=require('node:assert/strict');
 
-exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
+exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteLanguage})=>{
     const quotes=db.collection('quotes');
     const {_id:branch_id,license}=await db.collection('branches').findOne({});
     const docs=Array.from({length:26},(_,i)=>({
@@ -16,6 +16,8 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         layout:['billto','items','charges','custom','payment','terms','notes'],
         custom_blocks:[{title:'Delivery',text:'Leave at reception'},{title:'Collect by noon',text:''}]
     });
+    docs[2].status='sent';
+    docs[3].status='draft';
     await quotes.insertMany(docs);
     const foreign={...docs[0],_id:new branch_id.constructor(),branch_id:new branch_id.constructor()};
     await quotes.insertOne(foreign);
@@ -28,6 +30,41 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
     });
     try{
         await visible('#saved-quotes');
+        if(quoteLanguage){
+            const pack=require('../../../languages/'+quoteLanguage+'.json');
+            assert.deepEqual(await page.evaluate(()=>[document.documentElement.lang,document.documentElement.dir]),
+                [quoteLanguage,touch?'rtl':'ltr']);
+            if(touch)await page.setViewport({width:320,height:768,hasTouch:true});
+            if(touch && await page.$('#open-cart'))await press('#open-cart');
+            await press('#saved-quotes');
+            await rows(12);
+            await press(row);
+            await visible('#quote-decline');
+            await press('#quote-decline');
+            assert.equal(await page.$eval('#quote-decision-effect',el=>el.textContent),pack.lang_quote_decline_effect);
+            assert.equal(await page.$eval('#quote-confirm',el=>el.textContent),pack.lang_quote_decline);
+            await evaluateBounds();
+            await page.evaluate(async()=>{
+                await document.fonts.ready;
+                await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            });
+            assert.ok(await page.$eval('#quote-decision',el=>{
+                const confirm=el.querySelector('#quote-confirm').getBoundingClientRect();
+                return el.scrollWidth<=el.clientWidth+1 && confirm.bottom<=innerHeight &&
+                    document.elementFromPoint(confirm.left+10,confirm.bottom-6)?.id==='quote-confirm';
+            }));
+            // Wait for Chromium's transient touch feedback on the underlying trigger to fade.
+            if(touch)await new Promise(done=>setTimeout(done,450));
+            await capture('localized');
+            await press('#quote-confirm');
+            await page.waitForFunction(label=>document.querySelector('#quote-browser .qb-detail:not([hidden]) > strong')
+                ?.textContent.includes(label),{timeout:6500},pack.lang_declined);
+            assert.equal((await quotes.findOne({_id:docs[25]._id})).status,'declined');
+            await capture('declined');
+            assert.deepEqual(errors,[]);
+            console.log('PASS translated decision, decline and readback',quoteLanguage);
+            return;
+        }
         await page.click('[aria-label^="Croissant "]');
         await visible('#review:enabled');
         if(touch){
@@ -56,12 +93,17 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         assert.equal((await check({id:String(foreign._id)})).status,404);
         assert.equal((await check({id:String(sample._id)})).status,404);
         assert.equal((await check({search:'QUO-DEMO'})).data.rows.length,0);
+        const decide=(id,revision,decision)=>page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
+            url:'sales/modern/quotation-decision',data:JSON.stringify(body),quietStatuses:[403,404,409,422]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(id),revision,decision});
         if(limited){
+            assert.equal(await decide(docs[1]._id,'missing','accept'),403);
             assert.equal(await page.$eval('#quote-browser label span',el=>el.textContent),'Quote number');
             assert.equal((await check({search:'Maple'})).data.rows.length,0);
             const read=await check({id:String(docs[0]._id)});
             assert.equal(read.data.number,'QUO-000008');
             const open=await check({id:String(docs[1]._id)});
+            assert.ok(!Object.hasOwn(open.data,'decisionRevision'));
             assert.ok(!Object.hasOwn(open.data,'quoteDetails'));
             assert.ok(!Object.hasOwn(open.data,'paperRevision'));
             assert.equal((await check({id:String(docs[1]._id),paperRevision:'unavailable'})).status,403);
@@ -820,12 +862,86 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         await capture('layout-pdf');
         await key('Escape');
         await page.waitForFunction(()=>!document.querySelector('#invoice-paper') && document.activeElement?.id==='quote-preview-pdf',{timeout:6000});
+        const shown=async state=>page.waitForFunction(expected=>{
+            const info=document.querySelector('#quote-browser .qb-detail:not([hidden]) > strong');
+            return info?.textContent.includes(expected) && !document.querySelector('#quote-accept');
+        },{timeout:6500},state);
+        const revision=(await check({id:number})).data.decisionRevision;
+        assert.ok(revision);
+        assert.equal(await decide(foreign._id,revision,'decline'),404);
+        assert.equal(await decide(sample._id,revision,'cancel'),404);
+        assert.equal(await decide(id,revision,'convert'),422);
+        await press('#quote-cancel');
+        await visible('#quote-keep');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-keep');
+        await key('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-cancel');
+        assert.deepEqual(await read(),arranged);
+        await press('#quote-decline');
+        await press('#quote-keep');
+        await press('#quote-accept');
+        assert.match(await page.$eval('#quote-decision-info',el=>el.textContent),/QUO-000008.*60/);
+        await capture('decision');
+        if(touch)await themes('decision',['#quote-decision-title','#quote-decision-info','#quote-decision-effect','#quote-keep','#quote-confirm']);
+        await quotes.updateOne({_id:id},{$set:{terms:'Delivery before noon',updated_date:new Date(+arranged.updated_date+1)}});
+        await press('#quote-confirm');
+        await visible('#quote-retry');
+        assert.equal((await read()).status,'open');
+        assert.match(await page.$eval(panel+' [role=alert]',el=>el.textContent),/changed/);
+        await capture('decision-stale');
+        await press('#quote-retry');
+        await visible('#quote-accept');
+        const latest=await read();
+        const transition=Repository.prototype.transition;
+        let attempts=0;
+        try{
+            Repository.prototype.transition=async function(...args){
+                ++attempts;
+                const result=await transition.apply(this,args);
+                return touch?{status:false,uncertain:true}:result;
+            };
+            await press('#quote-accept');
+            await page.$eval('#quote-confirm',button=>{button.click();button.click();});
+            if(touch){
+                await visible('#quote-retry');
+                await capture('decision-unknown');
+                await press('#quote-retry');
+            }
+            await shown('Accepted');
+            assert.equal(attempts,1);
+        }finally{Repository.prototype.transition=transition;}
+        const approved=await read();
+        assert.deepEqual(approved,{...latest,status:'accepted',accepted_date:approved.updated_date,updated_date:approved.updated_date});
+        assert.equal(await decide(id,revision,'decline'),409);
+        assert.equal(await page.$('#edit-quote-details'),null);
+        await capture('accepted');
         console.log('PASS quotation section order, reset, discard, blank validation, undo, long title, title only and multiline PDF');
         console.log('PASS quotation lines, stale confirmation, removal and undo, quantity, base and markup, reviewed 67.50, preserved notes and instructions');
         console.log('PASS on-demand quote contact and payment instructions, validation, stale reload, discard, unchanged customer and prices');
         await key('Escape');
         await page.waitForFunction(id=>document.activeElement?.dataset.id===id,{timeout:6000},String(id));
         assert.equal(await page.$eval(input,el=>el.value),'Willow');
+        for(const [i,decision,state] of [[2,'decline','Declined'],[3,'cancel','Cancelled']]){
+            const record=docs[i];
+            await search(record.quote_id);
+            await page.waitForFunction(id=>document.querySelector('#quote-browser .qb-rows button')?.dataset.id===id,
+                {timeout:6500},String(record._id));
+            await press(row);
+            await visible('#quote-'+decision);
+            await press('#quote-'+decision);
+            assert.match(await page.$eval('#quote-decision-info',el=>el.textContent),i===2?/Sent/:/Draft quotation/);
+            await capture(decision+'-review');
+            await press('#quote-confirm');
+            await shown(state);
+            const changed=await quotes.findOne({_id:record._id});
+            assert.equal(changed.status,state.toLowerCase());
+            assert.equal(changed.total,record.total);
+            assert.equal(await page.$('#edit-quote-details,#quote-invoice'),null);
+            await capture(decision);
+            await key('Escape');
+            await visible(input);
+        }
+        console.log('PASS reviewed decisions, no duplicate command, stale refusal, Escape, accept, decline and cancel', {lostReply:touch});
         await key('Escape');
         assert.equal(await cart(),active);
         await press('[aria-label="Decrease Croissant"]');

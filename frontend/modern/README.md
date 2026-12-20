@@ -2294,3 +2294,29 @@ a newer revision. Classic full edits preserve omitted fields, including
 on the converted invoice. Reopen in Classic after closing the editor.
 No change to sync transport, agent configuration or payment journals.
 Independent installations and offline replication still need verification.
+
+### Quotation decisions
+
+Classic Quotes → More → Mark accepted, Mark declined and Cancel quote
+map to Modern Cart → Quotes → select a quote → the same three actions.
+Search for “accept quote”, “decline quote” or “cancel quotation” to open
+the list. Opening a result never changes a quote. Review the buyer, total,
+date and effect. Go back or press Escape to leave the document untouched.
+Acceptance locks prices and permits conversion. Decline records the
+customer's decision. Cancellation withdraws the offer. Neither closed
+state permits conversion. None of these commands collects money or
+changes stock. An expired quote retains its original state and date.
+
+The Modern command requires an editable, visible quote, a reviewed
+revision, an enabled module, sales read/write and customer read access.
+Classic sends its displayed status and timestamp. Legacy callers retain
+the previous contract. The shared repository compares the status and
+timestamp in the write and excludes already linked documents. On an
+uncertain reply, reload to see what was recorded. Do not automatically
+replay a decision. Older declineed_date values remain readable.
+
+Status and decision dates belong to the quote in the current branch
+database. Clients on the same server see the change on reload. Quote
+replication between installations is still missing. No new agent lane,
+migration, print, email, or offline replay. Install the API before the
+matching assets. Close the quotation before switching back to Classic.

@@ -1,3 +1,4 @@
+import { offerDecision } from './quote-decision.mjs';
 import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
@@ -89,7 +90,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             return q.overdue?label+' · '+t('lang_overdue','Overdue'):label;
         }
         if(['open','sent','draft'].includes(q.status) && q.elapsed)
-            return labels.open+' · '+t('lang_expired','Expired');
+            return labels[q.status]+' · '+t('lang_expired','Expired');
         return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
     }
     const buyer=q=>client.buyers?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
@@ -458,6 +459,32 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                         if(!panel.open || !retry.hidden)return;
                         if(saved)status.textContent=t('lang_modern_quote_saved','Quotation saved');
                         get('#edit-quote-'+(section||'details'))?.focus();
+                    }
+                });
+                if(q.decisionRevision)offerDecision({
+                    detail,q,node,t,signal,buyer:buyer(q),state:current,amount:amount(q.total),
+                    validity:q.valid?valid+' '+when(q.valid,validity):'',
+                    submit:async decision=>{
+                        if(!live(request) || back.disabled)return;
+                        const attempt=begin();
+                        refresh=true;
+                        back.disabled=close.disabled=true;
+                        detail.hidden=true;
+                        status.textContent=t('lang_saving','Saving ...');
+                        try{
+                            await client.decide(q.id,q.decisionRevision,decision);
+                        }catch(error){
+                            if(!live(attempt))return;
+                            failed(error,()=>showDocument(id));
+                            retry.textContent=t('lang_reload','Reload');
+                            alert.textContent=error.status===409?
+                                t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.'):
+                                t('lang_quote_decision_unknown','Decision not confirmed. Reload to check the current status.');
+                            return;
+                        }finally{
+                            back.disabled=close.disabled=false;
+                        }
+                        if(live(attempt))await showDocument(id);
                     }
                 });
                 offerDraft(q);

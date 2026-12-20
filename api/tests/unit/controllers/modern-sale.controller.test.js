@@ -652,13 +652,16 @@ test.each([undefined, false, 'true', true])('draft conversion checks both module
 });
 
 test('quote edits require the enabled module, buyer access and a writable sales role', async () => {
-  const { editQuotation } = require('../../../src/controllers/modern-sale.controller');
+  const { editQuotation, decideQuotation } = require('../../../src/controllers/modern-sale.controller');
   const settings = { _id: branch, license, cash_register_enable: false, quotes_enable: true };
   sales.buildSaleContext.mockResolvedValue({
     branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
   });
   const denied = async access => {
     const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await decideQuotation({ user: { access }, body: { id: String(product) } }, res, e => { throw e; });
+    expect(res.status).toHaveBeenCalledWith(403);
+    res.status.mockClear();
     await editQuotation({ user: { access }, body: { id: String(product) } }, res, e => { throw e; });
     expect(res.status).toHaveBeenCalledWith(403);
   };

@@ -36,6 +36,21 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
     assert.deepEqual(await docs.findOne(), decision);
     await docs.replaceOne({}, quote);
   }
+  const reviewedChoice = { reviewedAt: updated_date.toISOString(), reviewedStatus: 'sent' };
+  for (const next of [{ updated_date: new Date(+updated_date + 1) }, { status: 'open' },
+    { invoice_id: new ObjectId() }, { converted_sale_id: new ObjectId() }]) {
+    const changed = { ...quote, ...next };
+    await docs.replaceOne({}, changed);
+    for (const decision of ['accept', 'decline', 'cancel']) {
+      assert.equal((await repo.transition(_id, decision, reviewedChoice, ctx)).conflict, true);
+      assert.equal((await repo.transition(_id, decision, {}, ctx, quote)).conflict, true);
+    }
+    assert.deepEqual(await docs.findOne(), changed);
+  }
+  await docs.replaceOne({}, quote);
+  const race = await Promise.all(['accept', 'decline', 'cancel'].map(decision =>
+    repo.transition(_id, decision, reviewedChoice, ctx)));
+  assert.equal(race.filter(result => result.status).length, 1);
   const old = { ...quote, status: 'declined', declineed_date: new Date('2025-01-01') };
   await docs.replaceOne({}, old);
   assert.deepEqual((await repo.getQuote(_id, ctx)).data.declined_date, old.declineed_date);
