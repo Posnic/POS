@@ -9250,6 +9250,19 @@ test('timed receipt views keep the read-only operation after a day reply',async(
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
   const before=await snapshot(),proof=[];
   const request='Show me the last sale between 14:00 and 15:00';
+  const branches=db.collection('branches');
+  await branches.updateOne({_id:branch},{$unset:{time_zone:1}});
+  const fallback=await ask(request);
+  assert.equal(fallback.pending_receipt_window?.zone,zone,JSON.stringify(fallback));
+  const read=await post('ask',{conversation_id:fallback.conversation_id,question:'Yesterday'});
+  assert.equal(read.receipt_context,String(rows[1]._id));
+  assert.match(read.answer,/Asia\/Kolkata/);
+  for(const q of ['Edit the last sale','Refund the latest receipt in full']){
+    const blocked=await ask(q+' between 14:00 and 15:00 yesterday');
+    assert.match(blocked.answer,/time zone is unavailable/);
+    assert.ok(!blocked.refund_request && !blocked.receipt_context);
+  }
+  await branches.updateOne({_id:branch},{$set:{time_zone:zone}});
   for(const [question,day] of [
     [request,'Yesterday'],
     ['Hey just a sec, can you pull up the last sale info real quick? Like, the one that came through between 2 and 3 pm?','Yesterday'],
@@ -52711,6 +52724,7 @@ test('translated sales keep the measure when date boundaries need confirmation',
     assert.equal(result.period,period);
   }
   for (const [q,measure,intent,period] of [
+    ['कल की कुल बिक्री राशि, सभी तरीकों में जोड़कर बताएं।', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की कुल बिक्री राशि सभी तरीकों से जोड़कर दिखाओ', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की कुल बिक्री सारे पेमेंट माध्यमों को जोड़कर बताएं', /बीते कल/, 'recorded_total','yesterday'],
     ['कल की कुल बिक्री दिखाओ, सभी भुगतान विधियों को मिलाकर', /बीते कल/, 'recorded_total','yesterday'],
@@ -52875,6 +52889,8 @@ test('report measures distinguish units, money, costs and tender scope',async()=
   const language=require('../../src/services/ai-assist-report-language');
   for(const [question,intent] of [
     ['Wie hoch war der Gesamtumsatz gestern bei allen Zahlungsarten?','recorded_total'],
+    ['Mal kurz gefragt – wie sieht denn der Gesamtumsatz für heute aus, also alles inklusive aus allen Zahlungsarten bis jetzt?','recorded_total'],
+    ['आज की कुल बिक्री सभी भुगतान विधियों को मिलाकर दिखाओ','recorded_total'],
     ['நேத்து கடையில் எல்லா பேமெண்ட் முறையிலும் வந்த மொத்த சேல்ஸ் தொகை எவ்வளவு?','recorded_total'],
     ['whats the total sales so far today across all payment methods combined','recorded_total'],
     ['Qual é a média do valor por cupom hoje, incluindo todos os clientes que passaram aqui?','receipt_average'],

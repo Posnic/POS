@@ -715,12 +715,12 @@ async function timedView(req,question,ref,prefs) {
     throw Object.assign(new Error('Cloud and sales report access are required.'),{statusCode:403});
   const db=await Base.getDb();
   const filter=await saleFilter(req,db);
+  const model=await dashboard.ensureContext(req);
   const window=await require('./ai-assist-receipt-window').constrain(
-    req,db,filter,ref.window,prefs.store_conversations!==false,'view');
+    req,db,filter,ref.window,prefs.store_conversations!==false,'view',model.timeZone);
   let result;
   if(window.answer)result={intent:'receipt_help',mode:'clarification',...window};
   else {
-    const model=await dashboard.ensureContext(req);
     const report=await reports.read(req,model,'custom',question,'recent_sales',window.range,
       undefined,undefined,{count:ref.window.findOne?'11':'1',single:true});
     result={...report,intent:'recent_sales',mode:'direct',source:'Sales report'};

@@ -94,13 +94,15 @@ function reply(question,previous) {
   if(field==='return')return {field,selectAll:true,window:bounds};
 }
 
-async function constrain(req,db,filter,window,remember,field='return') {
+async function constrain(req,db,filter,window,remember,field='return',reportZone) {
   const {start,end,day,locale}=window;
   const valid=value=>typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
   if(!valid(start)||!valid(end)||start>=end)
     return {answer:'Choose a start time before the end time on the same day, or enter the receipt number.'};
   const branch=await db.collection('branches').findOne({_id:filter.branch_id,license:filter.license},{projection:{time_zone:1}});
-  const zone=branch?.time_zone||req.tenantContext.timeZone;
+  // A read-only lookup can use the same clock as Sales History. Never
+  // apply a dashboard default to a return or an edit.
+  const zone=branch?.time_zone||req.tenantContext.timeZone||(field==='view' && reportZone);
   if(!zone || !moment.tz.zone(zone))
     return {answer:'The outlet time zone is unavailable. Enter the receipt number to identify the sale.'};
   const outlet=String(filter.branch_id);
