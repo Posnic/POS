@@ -758,6 +758,10 @@ $(document).ready(function () {
         var native = e.originalEvent || e;
         if (e.repeat || native.repeat || native.isComposing ||
             e.isDefaultPrevented()) return;
+        // Plain scanner characters belong to item search. Avoid checking every
+        // dialog and key binding per digit. Enter still follows normal checkout.
+        if (e.target?.id === 'sales_new_item_name' && key?.length === 1 &&
+            !e.altKey && !e.ctrlKey && !e.metaKey) return;
         // Tender owns its own keys. Focus only, never apply or submit a payment.
         if (document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview')) {
             if (e.ctrlKey || e.metaKey || e.shiftKey || promptOpen() || document.querySelector('#posnic-lock.is-open, .modal.show, .select2-container--open, dialog[open]')) return;
@@ -852,6 +856,16 @@ $(document).ready(function () {
             (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName))) return;
         const match = [...mapping()].find(pair => pair[1] === key);
         if (plain && !match?.[0].startsWith('focus:') && !match?.[0].startsWith('page:')) {
+            // The item editor hides inactive tabs. Reveal the owning panel only
+            // on a real key press, never while the shortcuts guide is listing keys.
+            const itemId = { F2: 'iv2-name', F3: 'iv2-price', F4: 'iv2-quantity', F6: 'iv2-barcode' }[key];
+            if (itemId) {
+                const input = document.getElementById(itemId);
+                if (input?.closest('.iv2-tab-panel[hidden]') && !input.disabled &&
+                    $(input).closest('#items_v2').is(':visible')) {
+                    PosnicPro.itemsV2Workspace?.reveal(input);
+                }
+            }
             const field = workTarget(key);
             if (field) { e.preventDefault(); focusWorkTarget(field); return false; }
         }
@@ -890,8 +904,8 @@ $(document).ready(function () {
 
     $(document).bind("keydown", function (e) {
         var hash = window.location.hash.slice(1);
-        if (aclCan('sales', 'write', e) && hash === "/sales/new") {
-            if (e.ctrlKey && e.keyCode === 13 && !e.altKey && !e.metaKey && !e.shiftKey && !saleBlocked() &&
+        if (e.ctrlKey && e.keyCode === 13 && hash === "/sales/new" && aclCan('sales', 'write', e)) {
+            if (!e.altKey && !e.metaKey && !e.shiftKey && !saleBlocked() &&
                 !e.isDefaultPrevented() && !e.repeat && !(e.originalEvent && (e.originalEvent.repeat || e.originalEvent.isComposing))) {
                 e.preventDefault();
                 TILL_KEYS.F9.run();
