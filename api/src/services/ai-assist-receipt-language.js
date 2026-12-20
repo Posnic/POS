@@ -67,7 +67,7 @@ register(/abhi(?: abhi)? (?:ki hui|hui) (?:poori |puri )?sale/, {
 register(/(?:abhi ka )?(?:sabse )?(?:fresh|latest|last|recent|pichle|pichhle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   editor: /@ (?:ko )?(?:sahi|theek|thik|correct) karne ke liye (?:kholo|khol do)/,
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
-  refund: /(?:@ (?:mein|me|pe|par) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) (?:karne ki (?:taiyari|taiyaari|tayari) karo|karo|kar do)|@ (?:ke|wale) (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n|cheezon|chizon) ka (?:poora|pura|full) (?:(?:refund|paise wapas|paisa wapas) (?:karo|kar do|(?:karne ke liye )?(?:taiyaar|tayyar|taiyar|tayar) karo)|(?:refund|wapas) karne ka process shuru karo)(?: jaldi se)?|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
+  refund: /(?:@ (?:ka|ke) (?:poore|pure|saare|sabhi) (?:contents|items|products) ka (?:full|poora|pura) refund (?:tayar|taiyar|taiyaar|tayyar|ready) (?:karo|kar do)|@ (?:mein|me|pe|par) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) (?:karne ki (?:taiyari|taiyaari|tayari) karo|karo|kar do)|@ (?:ke|wale) (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n|cheezon|chizon) ka (?:poora|pura|full) (?:(?:refund|paise wapas|paisa wapas) (?:karo|kar do|(?:karne ke liye )?(?:taiyaar|tayyar|taiyar|tayar) karo)|(?:refund|wapas) karne ka process shuru karo)(?: jaldi se)?|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
 });
 register(/(?:கடைசியா(?:க)? (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|கடைசி|முந்தைய) (?:(?:சேல்ஸ்|விற்பனை) )?(?:ரசீத்ல|ரசீதில்|ரசீத்தில்|பில்லில்)/, {
   view: /@ (?:என்னென்ன |என்ன )?(?:விவரம்|விவரங்கள்) (?:இருக்குன்னு|இருக்கிறது என்று) (?:காட்டு|காட்டுங்க|காண்பி)/,
@@ -134,8 +134,13 @@ register(/(?:letzten|neuesten|aktuellsten|zuletzt (?:erfassten|ausgestellten)) v
 });
 const portugueseRefund = /(?:consegue fazer|pode fazer|faz|faça|prepara|prepare|processe|efetue|realize) (?:(?:o |um )?(?:estorno|reembolso) (?:completo|integral|total)|(?:a |uma )?devolução (?:completa|integral|total))/;
 const portugueseBasket = /(?:de|referente a) todos os (?:itens|produtos)(?: (?:constantes|constando|listados|registrados|presentes))?/;
+// Compra alone may refer to a supplier purchase. Require an explicit sale
+// predicate before treating that noun as a customer's retail transaction.
+register(/(?:última compra|compra mais recente)/, {
+  refund: phrase`${portugueseRefund} de tudo (?:o )?que foi vendido na @`,
+});
 register(/(?:última venda(?: registrada| efetuada| feita| constante do registro)?|venda mais recente)/, {
-  refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado) na) @`,
+  refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
 });
 register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,

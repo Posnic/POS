@@ -9539,6 +9539,11 @@ test('whole merchandise money-back requests preview only eligible units and pres
   const {reference}=require('../../src/services/ai-assist-receipts');
   assert.equal(reference('Issue a complete reimbursement for invoice #RECIEPT-702').number,'RECIEPT-702');
   for(const question of ['Procesa el reembolso completo de la última factura excepto té',
+    'Latest receipt ka pure contents ka full refund tayyar karo except tea',
+    'Latest bill ke saare items ka full refund mat karo',
+    'Prepara o estorno completo da última compra',
+    'Prepara o estorno completo de tudo que foi comprado na última compra',
+    'Prepare o reembolso integral de tudo que foi vendido na última compra exceto leite',
     'No proceses la devolución completa de la última venta','Latest bill ke sab items ka refund mat karo',
     'Pichle bill ke sab items ka pura refund karo except milk','Latest bill ka partial refund karo',
     '¿Podrías gestionar la devolución íntegra por la transacción más reciente si se aprueba?',
@@ -9571,6 +9576,10 @@ test('whole merchandise money-back requests preview only eligible units and pres
     ['सबसे आखिरी बिक्री के रसीद के सभी आइटम्स के लिए पूरा रिफंड तैयार करो',1],
     ['கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணு',1],
     ['Latest receipt ke saare item ka full refund taiyaar karo',1],
+    ['Latest receipt ka pure contents ka full refund tayyar karo',1],
+    ['Last bill ke poore products ka pura refund ready kar do',1],
+    ['Prepara o estorno completo de tudo que foi vendido na última compra.',1],
+    ['Faça o reembolso integral de tudo o que foi vendido na venda mais recente',1],
     ['Prepara una devolución completa de todos los artículos del último comprobante',1],
     ['Erstelle eine volle Rückzahlung für alle Artikel des letzten Bons.',1],
     ['I need to give a complete return for everything on the previous ticket',1],
