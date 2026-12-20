@@ -425,8 +425,21 @@ function quantityLeaderScope(question) {
 function validRankingCategory(value) {
   return typeof value==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+'.()-]{0,79}$/u.test(value) && value===value.trim();
 }
+// These cues can veto a proposed ranking but cannot select a report on
+// their own. Preserve qualifiers, including unsupported product filters.
+function conflictsWithRanking(question, keys) {
+  const relevant=keys.filter(key=>['items','slow','unsold'].includes(key));
+  if(!relevant.length)return false;
+  const text=question.normalize('NFC').toLowerCase().replace(/\s+/gu,' ');
+  const highest=/(?<![\p{L}\p{M}])(?:(?:most|highest|greatest|largest) (?:number of )?(?:units?|pieces)|best[- ]selling|(?:más|mais) unidades|le plus d['’]unités|meisten stück|सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस))(?![\p{L}\p{M}])/u.test(text);
+  const lowest=/(?<![\p{L}\p{M}])(?:(?:fewest|least|lowest|smallest) (?:number of )?(?:units?|pieces)|slow[- ]moving|menos unidades|le moins d['’]unités|wenigsten stück|सबसे कम (?:यूनिट|पीस))(?![\p{L}\p{M}])/u.test(text);
+  return (highest && !relevant.includes('items')) || (lowest && !relevant.includes('slow'));
+}
+
 function unitsLeader(question) {
   if (quantityLeaderScope(question)) return true;
+  const hindi=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.।]+$/u,'');
+  if (/^आज (?:कौन ?सा (?:सामान|उत्पाद|आइटम) सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस)(?: में)?|सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस) कौन ?सा (?:सामान|उत्पाद|आइटम)) (?:बिका|निकल गया)(?:,? (?:भैया|जी))?$/u.test(hindi)) return true;
   const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
 }
@@ -498,6 +511,6 @@ module.exports={
   salesHours,receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,
   revenueRanking,tradingWindow,periods,standalone,openEndedSales,recordedRegisterTotal,
   receiptAverage:conversational(receiptAverage,{report:true}),averageIntent:conversational(averageIntent,{report:true}),
-  unitsLeader:conversational(unitsLeader,{report:true}),inventoryIntent:conversational(inventoryIntent,{report:true}),
+  conflictsWithRanking,unitsLeader:conversational(unitsLeader,{report:true}),inventoryIntent:conversational(inventoryIntent,{report:true}),
   combinedSales:conversational(combinedSales,{report:true}),
 };

@@ -342,7 +342,8 @@ const measures = Object.freeze({
   latest:'last completed checkout details only, no edits or refunds',
   lowStock:'quantity running low now',
   unsold:'zero units sold in the period',
-  slow:'rank low sellers including positive sales',
+  items:'highest unit sales',
+  slow:'fewest units sold including positive sales',
   customerMatches:'duplicate customer registrations',
 });
 function reportGuidance(reports) {

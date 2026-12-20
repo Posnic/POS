@@ -1321,6 +1321,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
       const review = plan.review;
       if (Array.isArray(review.reports) && review.reports.includes('salesByTender') &&
           /\b(?:cash|card|credit|upi|refunds?|except|excluding|only|across|compare outlets|employees?|cashiers?|named|for customer|for client)\b/i.test(question)) return fallback;
+      if (Array.isArray(review.reports) &&
+          require('./ai-assist-report-language').conflictsWithRanking(question,review.reports)) return fallback;
       const components = commercePlan(review.reports);
       if (
         !components || review.reports.some(key=>!combinedKeys.includes(key)) ||
@@ -1334,6 +1336,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       return { tool: { intent: 'commerce_review', components, period } };
     }
     if (!plan || typeof plan.report!=='string' || !Object.hasOwn(reports,plan.report)) return fallback;
+    if (require('./ai-assist-report-language').conflictsWithRanking(question,[plan.report])) return fallback;
     // A currency amount and a margin percentage are distinct measures.
     if (plan.report==='grossMargin' && Object.hasOwn(reports,'grossProfit') &&
         /beneficio bruto|ganancia bruta|lucro bruto|bénéfice brut|bruttogewinn|மொத்த லாப|கிராஸ் லாப/iu.test(question) &&

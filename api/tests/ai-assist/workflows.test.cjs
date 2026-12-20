@@ -7552,6 +7552,41 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
+test('ranking direction returns the highest unit seller for spoken Hindi without mixing other outlets',async()=>{
+  const sales=db.collection('sales');
+  const line=(item_name,item_quantity)=>({item_name,item_quantity,item_id:String(new ObjectId()),total_amount:item_quantity});
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
+    items:[line('Belt',2),line('Notebook',9)]};
+  await sales.insertMany([sale,{...sale,branch_id:otherBranch,items:[line('Bottle',60)]}]);
+  for(const q of ['आज कौन सा सामान सबसे ज्यादा यूनिट में निकल गया, भैया?', 'आज सबसे ज़्यादा पीस कौनसा उत्पाद बिका?']){
+    const result=await ask(q);
+    assert.equal(result.intent,'top_items',result.answer);
+    assert.equal(result.period,'today');
+    assert.deepEqual(result.metrics.map(m=>[m.label,m.value]),[['Notebook',9],['Belt',2]]);
+  }
+  const lang=require('../../src/services/ai-assist-report-language');
+  assert.equal(lang.unitsLeader('आज कौन सा सामान सबसे ज्यादा यूनिट में बिका दिल्ली में?'),false);
+});
+
+test('ranking direction rejects contrary model measures across languages and preserves period and permissions',async()=>{
+  const {clarify}=require('../../src/services/ask-posnic-routing');
+  const options={reportAllowed:true,rankingSalesAllowed:true,catalogReportAllowed:true};
+  const route=(q,key,grants=options)=>clarify(q,'report',grants,async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:key,period:'today'}}})}
+  }));
+  for(const q of ['Which goods posted the most units today?', 'आज सबसे ज़्यादा यूनिट कौन सा सामान बिका?',
+    '¿Qué artículo vendió más unidades hoy?', 'Quel produit a vendu le plus d’unités aujourd’hui ?']){
+    assert.equal((await route(q,'slow')).tool,undefined,q);
+    assert.equal((await route(q,'unsold')).tool,undefined,q);
+  }
+  for(const q of ['Which products sold the fewest units today?', 'Welche Artikel haben heute die wenigsten Stück verkauft?',
+    'Quais os produtos que venderam menos unidades hoje?'])
+    assert.equal((await route(q,'items')).tool,undefined,q);
+  assert.equal((await route('Which goods posted the most units today?','items')).tool?.intent,'top_items');
+  assert.equal((await route('Which goods posted the most units today?','items',{...options,rankingSalesAllowed:false})).tool,undefined);
+  assert.equal((await route('Which products sold the fewest units today?','slow')).tool?.intent,'slow_items');
+});
+
 test('report guidance follows the granted catalogue and distinguishes measures for native and JSON providers',async()=>{
   const {clarify}=require('../../src/services/ask-posnic-routing');
   const {reportGates}=require('../../src/services/ai-assist-report-capabilities');
