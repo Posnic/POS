@@ -426,7 +426,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     for (const format of ['58', '80']) {
         const output = $('<div>').html(engine.render(sale, format, false));
         assert.equal(output.find('tbody td').first().text(), 'Cup <em>large</em> × 2');
-        assert.equal(output.find('tbody td').last().text(), '$ 24.00');
+        assert.equal(output.find('tbody td').last().text(), '$24.00');
         assert.equal(output.find('.rd-line-detail,em').length, 0);
         assert.equal(output.find('th').first().text(), 'Item × Qty');
         const detail = $('<div>').html(engine.render({ ...sale, items: [{ ...sale.items[0], hsn_code: '1234', item_discount_percentage: 10 }] }, format, false));
@@ -440,7 +440,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     }
     delete design.layouts['80'].blocks.find(b => b.type === 'items').itemLayout;
     sale.receipt_designs = contract.normalize(JSON.parse(JSON.stringify(design)));
-    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$ 12.00/);
+    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$12.00/);
     dom.window.close();
 });
 
@@ -1814,6 +1814,56 @@ test('fast rolls align headers, numbers and totals without dropping long descrip
             const bytes = require('../src/receipt-fast').renderFastReceipt(lines,paper);
             assert.ok(bytes.includes(Buffer.from(lines.at(-1))));
         }
+    } finally { dom.window.close(); }
+});
+
+test('large thermal type keeps the dollar tight and reserves separate rate and quantity columns', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        const layout = design.layouts['80'];
+        layout.fontSize = 16;
+        Object.assign(layout.blocks.find(b => b.type === 'items'), {itemLayout:'columns', fontSize:14});
+        sale.currency_type = '$ ';
+        const output = $('<div>').html(engine.render(sale, '80', false));
+        assert.equal(output.find('.rd-grand-total span').last().text(),'$26.00');
+        assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em/);
+        const widths = output.find('col').toArray().map(col => parseInt(col.style.width,10));
+        assert.equal(widths.reduce((a,b) => a+b),100);
+        assert.equal(widths.at(-2),14);
+        sale.currency_type = 'USD';
+        assert.match(engine.render(sale, '80', false), /USD 26\.00/);
+    } finally { dom.window.close(); }
+});
+
+test('Fast preserves designer typography and requires ink and an end marker before dispatch', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        const calls = [];
+        const pixels = new Uint8Array(384 * 4 * 4).fill(255);
+        let svg;
+        w.Image = class { async decode() { svg = decodeURIComponent(this.src); } };
+        w.HTMLCanvasElement.prototype.getContext = () => ({
+            drawImage() {}, fillRect() {}, getImageData: () => ({data:pixels})
+        });
+        w.electronAPI = { printer: { print: async (_, options) => { calls.push(options); return {success:true}; } } };
+        const html = '<style>.rd-document{font:16px/1.25 monospace}</style>' +
+            '<article class="rd-document" data-receipt-design="58"><p style="font-size:14px">Cash</p></article>';
+        const print = () => engine.print(html, '58', {sample:true,target:{name:'Till',copies:1,printMode:'fast'}});
+        for (const x of [0,192,383]) pixels[(384*2+x)*4+1] = 0;
+        await print();
+        assert.equal(calls[0].fastReceiptDesign,null);
+        pixels.fill(0,0,3);
+        await print();
+        assert.match(svg,/16px\/1\.25 monospace/);
+        assert.match(svg,/font-size:14px/);
+        const slip = calls[1].fastReceiptDesign;
+        assert.equal(slip.width,384);
+        assert.equal(slip.height,2);
+        assert.equal(Buffer.from(slip.data,'base64')[0],128);
+        pixels[384*2*4+1] = 255;
+        await print();
+        assert.equal(calls[2].fastReceiptDesign,null);
+        assert.equal(calls.length,3);
     } finally { dom.window.close(); }
 });
 

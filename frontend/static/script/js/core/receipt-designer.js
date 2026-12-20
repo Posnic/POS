@@ -186,7 +186,9 @@
                 '.rd-document{display:flow-root;padding:1mm 0;}.rd-block:last-child{margin-bottom:0;}' +
                 '.rd-document th{padding:3px 2px;}.rd-document td{padding:3px 2px;}' +
                 '.rd-document h1{margin-bottom:3px;}.rd-document p{margin:0;}' +
-                '.rd-total-row{margin:1px 0;}.rd-grand-total{padding-top:4px;margin-top:4px;}' +
+                '.rd-total-row{margin:1px 0;flex-wrap:wrap;gap:0 6px;}.rd-total-row>span:last-child{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;}' +
+                '.rd-grand-total{font-size:1em;padding-top:4px;margin-top:4px;}' +
+                '.rd-document .rd-fixed-columns th.rd-number{white-space:normal;font-size:.92em;}' +
                 '.rd-transaction{padding-bottom:4px;}.rd-divider{margin:4px 0;}' +
                 '.rd-block-logo,.rd-block-image,.rd-block-qr,.rd-block-barcode{line-height:0;}.rd-document img{vertical-align:top;}') +
             '@media print{.rd-document{max-width:none!important;}body{width:auto!important;min-width:0!important;}}';
@@ -213,7 +215,8 @@
         var columnAmount = function (v) {
             return numberLocale ? Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Number(v || 0).toFixed(2);
         };
-        var money = function (v) { return esc(currency) + ' ' + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
+        var tightDollar = !sheet && currency.trim().endsWith('$');
+        var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
         var pair = function (name, value, total) { return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"><span>' + esc(label(name)) + '</span><span>' + value + '</span></div>'; };
         var items = data.items || [];
         // Saved/reprinted receipts can supply canonical lines without legacy items.
@@ -297,6 +300,11 @@
                 var unitWidth = b.showUnit ? 10 : 0;
                 var itemWidth = (hsnColumn ? 36 : sheet ? 46 : columns ? (format === '58' ? 40 : 46) : compact ? 68 : 60) - serialWidth - unitWidth;
                 var widths = sheet ? [12, 20, 22] : columns ? (hsnColumn ? [16, 18, 8, 22] : format === '58' ? [23, 12, 25] : [20, 10, 24]) : [compact ? 32 : 40];
+                // Reserve a full character gap between rate and quantity on larger roll type.
+                if (columns && format === '80' && (b.fontSize || layout.fontSize) >= 12) {
+                    itemWidth -= 4;
+                    widths[1] += 4;
+                }
                 if (b.showUnit) widths.splice(sheet ? 1 : widths.length - 1, 0, unitWidth);
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
                 content = '<table' + (columns ? ' class="rd-fixed-columns"' : '') + '><colgroup>' + (b.showRowNumbers ? '<col style="width:' + serialWidth + '%">' : '') + '<col style="width:' + itemWidth + '%">' + widths.map(function (width) { return '<col style="width:' + width + '%">'; }).join('') + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
@@ -536,6 +544,70 @@
         if (!walk(receipt, 'left') || lines.some(line => /[^\x20-\x7e]/.test(line))) return null;
         return lines.length ? lines : null;
     }
+    // Paint short, self-contained slips in the existing renderer. Native
+    // printer fonts have only integer magnifications, losing block sizes.
+    // Keep the detached document out of the till DOM and the printer queue.
+    async function fastDesign(html, format) {
+        const width = {58:384,80:576,112:832}[format];
+        if (!width || html.length > 150000 || !window.Image) return null;
+        const page = new DOMParser().parseFromString(html, 'text/html');
+        const receipt = page.querySelector('article.rd-document');
+        const style = page.querySelector('style');
+        if (!receipt || receipt.dataset.receiptDesign !== String(format) || !style ||
+            page.querySelector('img,svg,canvas,script,iframe,object,link,video,embed') ||
+            /url\s*\(|@import|@font-face/i.test(html)) return null;
+        const height = 4096;
+        receipt.style.width = width / 8 + 'mm';
+        receipt.style.maxWidth = 'none';
+        receipt.style.margin = '0';
+        receipt.style.zoom = String(25.4 * 8 / 96);
+        if (width === 576) {
+            receipt.style.paddingLeft = '1mm';
+            receipt.style.paddingRight = '3mm';
+            receipt.style.paddingBottom = '6mm';
+        }
+        const xml = new XMLSerializer();
+        // The end marker must be present before submitting any bytes. Long
+        // bills or incomplete paints fall back to Exact design, once.
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '">' +
+            '<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">' +
+            xml.serializeToString(style) + xml.serializeToString(receipt) +
+            '<div style="height:4px;background:#ff00ff"></div></div></foreignObject></svg>';
+        const image = new Image();
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d', {willReadFrequently:true});
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0,0,width,height);
+        ctx.drawImage(image,0,0);
+        const pixels = ctx.getImageData(0,0,width,height).data;
+        canvas.width = 0;
+        const data = new Uint8Array(width * height / 8);
+        let ink = false;
+        for (let y = 0; y < height; y++) {
+            const marker = x => {
+                const i = (y * width + x) * 4;
+                return pixels[i] === 255 && pixels[i+1] === 0 && pixels[i+2] === 255;
+            };
+            if (marker(0) && marker(width - 1) && marker(width / 2)) {
+                if (!ink) return null;
+                let bytes = '';
+                const end = y * width / 8;
+                for (let i = 0; i < end; i += 8192) bytes += String.fromCharCode(...data.subarray(i, Math.min(i + 8192, end)));
+                return { width, height:y, data:btoa(bytes) };
+            }
+            for (let dot = y * width; dot < (y + 1) * width; dot++) {
+                if (pixels[dot * 4 + 1] < 128) {
+                    ink = true;
+                    data[dot >> 3] |= 128 >> (dot & 7);
+                }
+            }
+        }
+        return null;
+    }
     function printDocument(html, format, options) {
         options = options || {};
         var doc = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(label('Receipt')) + '</title></head><body>' + html + '</body></html>';
@@ -571,7 +643,9 @@
                     }
                     var roll = ['58', '80', '112'].indexOf(format) !== -1;
                     const boldRows = [];
-                    return printer.print(doc, {
+                    const lines = mode === 'fast' ? fastLines(html, boldRows) : null;
+                    const design = lines && roll ? fastDesign(html, format).catch(() => null) : null;
+                    return Promise.resolve(design).then(bitmap => printer.print(doc, {
                         printerName: name, pageSize: roll ? format + 'mm' : format,
                         copies: options.target ? options.target.copies : 1,
                         receiptLog: options.receiptLog || null, fitReceipt: roll,
@@ -579,10 +653,11 @@
                         outputMethod: mode, salesReceipt: true,
                         receiptLayout: target && target.receiptLayout,
                         receiptOutput: target && target.receiptOutput,
-                        fastReceiptLines: mode === 'fast' ? fastLines(html, boldRows) : null,
+                        fastReceiptLines: lines,
+                        fastReceiptDesign: bitmap,
                         fastReceiptBoldRows: boldRows,
                         silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' }
-                    });
+                    }));
                 })
                 .then(function (result) {
                     if (result && result.cancelled) return result;
