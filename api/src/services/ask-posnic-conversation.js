@@ -588,4 +588,29 @@ function fallback(question, reason) {
   };
 }
 
-module.exports = { earningsQuestion, needsContext, resolve, fallback, outsideScope, scopeReply };
+// Clarify the business operation before a model can turn a status query
+// into an action or substitute a static reorder point for sales velocity.
+function operationChoice(question) {
+  const text = question.normalize('NFC').toLowerCase();
+  const tamil = /திரும்ப|ரிட்டர்ன்|திருப்பி/.test(text) && /பில்|விற்பனை|ரசீது/.test(text) &&
+    /(?:தயார்|பதிவு|திருப்பி|ரிட்டர்ன்).{0,42}(?:ட்டாங்களா|ட்டார்களா|யாச்சா|ப்பட்டதா|ச்சா)/u.test(text);
+  const status = /\b(?:returns?|refunds?)\b/.test(text) && /\b(?:bill|receipt|sale|invoice)\b/.test(text) &&
+    /\b(?:has|have|was|were|did|is)\b.{0,90}\b(?:prepared|started|processed|completed|drafted|issued|submitted|recorded)\b/.test(text);
+  if (tamil || status) return {
+    answer: tamil
+      ? 'ரிட்டர்ன் நிலையை இங்கே உறுதிப்படுத்த முடியவில்லை. விற்பனை வரலாற்றில் பில்லைத் திறந்து பதிவான ரிட்டர்னைச் சரிபார்க்கவும். புதிய ரிட்டர்ன் தொடங்கவில்லை.'
+      : 'I can’t verify a pending return here. Open the receipt in Sales History to check recorded returns. No new return was started.',
+    suggestions: /\b(?:last|latest|most recent)\b|கடைசி/.test(text) ? ['Show latest sale'] : [],
+  };
+  const comparison = /\b(?:below|less than|short of|lower than|meet|cover|enough for|keep up with)\b/.test(text)
+    || /\b(?:kam|kum|ghat)\b|कम/.test(text);
+  if (comparison && /\b(?:demand|maang|mang)\b|मांग|माँग/.test(text) &&
+      /\b(?:stock|inventory|supply|supplies)\b|स्टॉक/.test(text) &&
+      !/\b(?:purchase|order|reorder|transfer|days?|weeks?|months?)\b/.test(text)) return {
+    answer: 'A reorder point alone cannot tell us whether stock will meet demand. Check how many days the current stock will last at recent sales rates, then compare that with your next delivery.',
+    suggestions: ['Calculate how many days the current inventory will last'],
+  };
+  return null;
+}
+
+module.exports = { operationChoice, earningsQuestion, needsContext, resolve, fallback, outsideScope, scopeReply };

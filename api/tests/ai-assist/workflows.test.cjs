@@ -30892,6 +30892,25 @@ test('archive from chat withdraws an exact outlet SKU and preserves refunds, sto
     nativeRestore:restore.status},null,2));
 });
 
+test('operation choice distinguishes stock demand and return status from thresholds and commands',async()=>{
+  const {operationChoice}=require('../../src/services/ask-posnic-conversation');
+  for(const q of ['Is current stock enough for demand?', 'Kaunsa stock maang se kam hai?', 'Which supplies are below expected demand?']){
+    const result=await ask(q);
+    assert.equal(result.mode,'clarification',q);
+    assert.match(result.answer,/recent sales rates/);
+    assert.equal((await ask(result.suggestions[0])).intent,'stock_cover');
+  }
+  for(const q of ['Has someone prepared the return on the last bill?', 'கடைசி பில் ரிட்டர்ன் பதிவு பண்ணிட்டாங்களா?']){
+    const result=await ask(q);
+    assert.equal(result.mode,'clarification',q);
+    assert.equal(result.intent,'help');
+    assert.deepEqual(result.suggestions,['Show latest sale']);
+    assert.equal(result.selection,undefined);
+  }
+  for(const q of ['Return everything from the last sale','Show low stock','Prepare a purchase order to cover demand','Show stock below the reorder level'])
+    assert.equal(operationChoice(q),null);
+});
+
 test('stock snapshot compares exact reorder thresholds before limiting rows and preserves branch access',async()=>{
   const items=db.collection('items');
   await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});

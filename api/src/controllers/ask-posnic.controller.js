@@ -641,6 +641,15 @@ class AskPosnicController {
         const resumed=await outletReports.resume(req,question,preferences,plannerReports(req,preferences));
         if(resumed)return res.json({type:'success',data:resumed});
       }
+      const choice = req.assistAccess.cloud && conversation.operationChoice(question);
+      if (choice) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res.status(403).json({type:'error',message:'AI Assist help is disabled for your role.'});
+        const data = { ...choice, mode:'clarification', intent:'help' };
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type:'success', data });
+      }
       if (req.assistAccess.cloud && conversation.earningsQuestion(question)) {
         if (!platform.capabilityAllowed(preferences,'insights',req.user))
           return res.status(403).json({type:'error',message:'AI Assist insights are disabled for your role.'});
