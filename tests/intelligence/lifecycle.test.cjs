@@ -1,8 +1,8 @@
 const { test } = require('node:test');
 const a = require('node:assert/strict');
-const { seal, restore } = require('./vault.cjs');
+const { seal, restore } = require('../../diagnostics/vault.cjs');
 const { randomBytes } = require('node:crypto');
-const { reporter } = require('./reporter.cjs');
+const { reporter } = require('../../diagnostics/reporter.cjs');
 test('encrypted offline upgrade, no backfill, retry and reconnect', () => {
   const v = { profiles: new Map() },
     key = randomBytes(32);

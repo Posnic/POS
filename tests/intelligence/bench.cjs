@@ -1,8 +1,8 @@
 // Compare isolated synthetic helpers. This does not launch Electron or open a database.
 const { hasUnexpiredAuthCookie } = require('../../src/startup-auth');
 const { normalizePaymentMode } = require('../../api/src/helpers/sales.helper');
-const { reporter } = require('./reporter.cjs');
-const { committed } = require('./producer.cjs');
+const { reporter } = require('../../diagnostics/reporter.cjs');
+const { committed } = require('../../diagnostics/producer.cjs');
 const cookies = [{ name: 'jwt', expirationDate: 2 }];
 const r = reporter({ profiles: new Map() }, 'test', () => true);
 let sink = 0;

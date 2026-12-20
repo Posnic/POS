@@ -1,4 +1,4 @@
-// Test adapter only. The caller supplies an installation-local vault and trusted role resolver.
+// Disabled by default. The caller supplies an installation-local vault and trusted role resolver.
 const { randomUUID: id } = require('node:crypto');
 const { validate, fields, sources, check } = require('./contract.cjs');
 const categories = ['usage', 'hardware', 'crash'];
@@ -100,6 +100,10 @@ function reporter(vault, profile, authorized, enabled = false) {
         service.revoke(s.revokes[0]);
         s.revokes.shift();
       }
+      if (now < s.next) {
+        s.retry = 0;
+        return;
+      }
       for (const x of Object.values(s.pending)) {
         if (s.sent?.[x.category + x.day] === x.batch) continue;
         const grant = s.grants[group(x.category)];
@@ -112,7 +116,16 @@ function reporter(vault, profile, authorized, enabled = false) {
           grant.since,
           grant.version,
         );
-        service.accept(grant.token, JSON.stringify(x));
+        // Expired capabilities must not wedge unrelated categories forever.
+        try {
+          service.accept(grant.token, JSON.stringify(x));
+        } catch (error) {
+          if (error?.code === 'GRANT_EXPIRED') {
+            delete grant.token;
+            // Keep the original request so server-side revocations remain binding.
+          }
+          throw error;
+        }
         s.sent ??= {};
         s.sent[x.category + x.day] = x.batch;
       }
@@ -124,6 +137,7 @@ function reporter(vault, profile, authorized, enabled = false) {
     }
   }
   return {
+    prune,
     decide,
     sample,
     flush,

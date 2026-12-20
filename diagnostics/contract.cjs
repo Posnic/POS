@@ -89,4 +89,4 @@ function validate(x) {
   if (x.category === 'performance') check(x.data.dbFailed <= x.data.starts);
   return x;
 }
-module.exports = { validate, fields, sources, check, uuid };
+module.exports = { validate, fields, sources, check, uuid, printer };

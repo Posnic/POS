@@ -55,67 +55,31 @@
   <button id="enable">Simulate enabling AI Assist</button
   ><button id="future">Simulate another feature</button
   ><button id="settings">Privacy settings</button>
-  <section hidden>
-    <h2>Share optional diagnostics?</h2>
-    <p>
-      Help Posnic improve compatibility and reliability. Choose any categories or skip. Only Posnic
-      would receive these diagnostics. Pending reports expire after seven days and stored reports
-      after 30 days. Withdraw here anytime to clear pending reports immediately and request deletion
-      on reconnect.
-    </p>
-    <label><input type="checkbox" value="usage" /> Usage · adoption and configured country</label>
-    <label
-      ><input type="checkbox" value="hardware" /> Hardware and performance · compatibility and
-      speed</label
-    >
-    <label><input type="checkbox" value="crash" /> Crash codes · session reliability</label>
-    <p>No conversations, receipts or logs. This preview uses invented values only.</p>
-    <button id="defer">Continue without sharing</button>
-    <button id="save">Save choices</button><button id="skip">Decline all and reset</button>
-    <div role="status"></div>
-    <h3>Exact pending reports</h3>
-    <pre>[]</pre>
-  </section>
+  <div id="v-pills-ai" role="tabpanel"></div>
   <script src="/fixture.js"></script>
   <script>
-    const panel = document.querySelector('section'),
-      boxes = [...document.querySelectorAll('input')];
     const vault = { profiles: new Map() },
       profile = 'demo',
       client = reporter(vault, profile, () => true, true);
-    let source;
-    function openPanel(from) {
-      if (from !== 'settings' && !client.offer()) return;
-      source = from;
-      panel.hidden = false;
-      document.querySelector('#defer').hidden = from === 'settings';
-      for (const box of boxes)
-        box.checked = vault.profiles.get(profile).receipt?.selected.includes(box.value) || false;
-    }
-    document.querySelector('#enable').onclick = () => openPanel('assist');
-    document.querySelector('#future').onclick = () => openPanel('future');
-    document.querySelector('#settings').onclick = () => openPanel('settings');
-    function save(clear) {
-      if (clear) for (const box of boxes) box.checked = false;
-      const now = Date.now();
-      client.decide(
-        boxes.filter((box) => box.checked).map((box) => box.value),
-        source,
-        now,
-      );
-      for (const [k, data] of Object.entries(fixture()))
-        client.sample(k, () => data, Math.floor(now / 86400000));
-      document.querySelector('pre').textContent = JSON.stringify(client.preview(), null, 2);
-      document.querySelector('[role=status]').textContent =
-        'Saved locally · v1 · ' + source + ' · ' + new Date(now).toISOString();
-      document.querySelector('#defer').hidden = true;
-      source = 'settings';
-    }
-    document.querySelector('#save').onclick = () => save(false);
-    document.querySelector('#defer').onclick = () => {
-      save(true);
-      panel.hidden = true;
+    const review = () => ({
+      receipt: vault.profiles.get(profile).receipt,
+      offer: client.offer(),
+      pending: client.preview(),
+    });
+    const bridge = {
+      review,
+      choose(choices, source) {
+        const now = Date.now();
+        client.decide(choices, source, now);
+        for (const [kind, data] of Object.entries(fixture()))
+          client.sample(kind, () => data, Math.floor(now / 86400000));
+        return review();
+      },
     };
-    document.querySelector('#skip').onclick = () => save(true);
+    attach(window, bridge).then((controls) => {
+      document.querySelector('#enable').onclick = controls.enabled;
+      document.querySelector('#future').onclick = () => panel(document, bridge).show('future');
+      document.querySelector('#settings').remove();
+    });
   </script>
 </html>

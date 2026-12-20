@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const a = require('node:assert/strict');
-const { reporter } = require('./reporter.cjs');
-const { validate } = require('./contract.cjs');
+const { reporter } = require('../../diagnostics/reporter.cjs');
+const { validate } = require('../../diagnostics/contract.cjs');
 const vault = () => ({ profiles: new Map() });
 const data = { country: 'IN', edition: 'Paid', build: '4.1', sales: 1, assist: 0, other: 0 };
 test('disabled, AI alone, declined, restricted and other shop have no effects', () => {
@@ -68,7 +68,7 @@ test('bounded daily queue and strict body', () => {
 });
 
 test('only local commits count and cloud linking changes no identity', () => {
-  const { committed } = require('./producer.cjs');
+  const { committed } = require('../../diagnostics/producer.cjs');
   const v = vault(),
     r = reporter(v, 'shop', () => true, true);
   r.decide(['usage'], 'assist', 1);
