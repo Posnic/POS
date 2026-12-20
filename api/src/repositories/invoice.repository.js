@@ -601,6 +601,17 @@ class InvoiceRepository extends BaseModel {
     if (data.due_date !== '' && (!due || due.toISOString().slice(0, 10) !== data.due_date))
       return { status: false, code: 422 };
     const fields = { due_date: due };
+    // Contact overrides belong to this document. Account identity and tax
+    // registration cannot be changed through the details editor.
+    for (const [key, limit] of [['customer_email', 120], ['customer_phone', 60], ['customer_address', 300]]) {
+      if (!Object.hasOwn(data, key)) continue;
+      if (typeof data[key] !== 'string' || data[key].length > limit) return { status: false, code: 422 };
+      const value = data[key].trim();
+      if ((key === 'customer_email' && value && !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(value)) ||
+          (key === 'customer_phone' && value && (!/\p{Nd}/u.test(value) || /[\r\n]/.test(value))))
+        return { status: false, code: 422 };
+      fields[key] = value;
+    }
     for (const [key, limit] of [['reference', 60], ['terms', 1500], ['notes', 2000]]) {
       if (typeof data[key] !== 'string' || data[key].length > limit) return { status: false, code: 422 };
       fields[key] = data[key].trim();

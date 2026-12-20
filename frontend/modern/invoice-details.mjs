@@ -3,6 +3,12 @@ import { invoiceMoney } from './invoice-money.mjs';
 import { invoiceProducts } from './invoice-products.mjs';
 import { tenderAmounts } from './tender.mjs';
 
+function contactFields(t){
+    return [['customer_phone',t('lang_phone_title','Phone'),60],
+        ['customer_email',t('lang_email_title','Email'),120],
+        ['customer_address',t('lang_address_title','Address'),300]];
+}
+
 export function offerInvoiceDetails(options){
     const {q,t,node,detail}=options;
     for(const [label,key] of [[t('lang_reference_title','Reference'),'reference'],
@@ -12,6 +18,12 @@ export function offerInvoiceDetails(options){
             text.dir='auto';
             detail.append(node('strong',label),text);
         }
+    }
+    for(const [key,label] of contactFields(t)){
+        if(!q.details[key])continue;
+        const text=node('p',q.details[key]);
+        text.dir='auto';
+        detail.append(node('strong',label),text);
     }
     offerEditor(options,false);
     offerEditor(options,true);
@@ -120,9 +132,32 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         }
         else for(const [key,label,limit] of [['due_date',t('lang_due_date','Due date')],
             ['reference',t('lang_reference_title','Reference'),60],['terms',t('lang_terms','Terms'),1500],
-            ['notes',t('lang_notes_printed_on_the_invoice','Notes (printed on the invoice)'),2000]]){
+            ['notes',t('lang_notes_printed_on_the_invoice','Notes (printed on the invoice)'),2000],...contactFields(t)]){
+            if(key==='customer_phone'){
+                const buyer=node('strong',q.buyer||t('lang_walk_in_customer','Walk-in customer'));
+                const note=node('p',t('lang_invoice_contact_hint','These details apply to this invoice only. Blank fields use the customer record when issuing the sale.'));
+                buyer.dir=note.dir='auto';
+                form.append(buyer,note);
+            }
             const wrap=node('label',label);
-            const input=node(limit>60?'textarea':'input','');
+            const input=node(limit>120?'textarea':'input','');
+            if(key.startsWith('customer_')){
+                input.autocomplete='off';
+                const hint=node('span','');
+                hint.id='invoice-error-'+key;
+                hint.dir='auto';
+                hint.hidden=true;
+                hint.setAttribute('role','alert');
+                input.setAttribute('aria-describedby',hint.id);
+                input.addEventListener('input',()=>{
+                    input.removeAttribute('aria-invalid');
+                    hint.hidden=true;
+                    hint.textContent='';
+                });
+                wrap.append(input,hint);
+            }
+            if(key==='customer_phone')input.type='tel';
+            if(key==='customer_email')input.inputMode='email';
             if(!limit)input.type='date';
             else{
                 input.maxLength=limit;
@@ -131,7 +166,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             input.name=key;
             input.value=original[key];
             controls[key]=input;
-            wrap.append(input);
+            if(!input.parentNode)wrap.append(input);
             form.append(wrap);
         }
         const button=(label,id)=>{
@@ -243,6 +278,25 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             event.preventDefault();
             if(busy || !changed() || !form.reportValidity())return;
             const values=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]));
+            if(!items){
+                for(const [key] of contactFields(t)){
+                    if(values[key]===original[key]){
+                        delete values[key];
+                        continue;
+                    }
+                    const value=values[key].trim();
+                    if(value && ((key==='customer_email' && !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(value)) ||
+                        (key==='customer_phone' && (!/\p{Nd}/u.test(value) || /[\r\n]/.test(value))))){
+                        const hint=form.querySelector('#invoice-error-'+key);
+                        hint.hidden=false;
+                        hint.textContent=key==='customer_email'?t('lang_enter_a_valid_email_address','Enter a valid email address.'):
+                            t('lang_enter_a_valid_phone_number','Enter a valid phone number');
+                        controls[key].setAttribute('aria-invalid','true');
+                        controls[key].focus();
+                        return;
+                    }
+                }
+            }
             if(items){
                 values.lines=[];
                 if(rows.every(row=>row.removed)){
@@ -299,7 +353,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                     items && e.status===412?t('lang_invoice_legacy_total','The saved total or tax differs from the item breakdown. Review this invoice in Classic.'):
                     items && e.status===403?t('lang_invoice_edit_denied','Check your access and discount limit before changing these items.'):
                     items && e.status===422?t('lang_invoice_check_amounts','Check quantities, prices and discounts. Discounts cannot exceed their base and the total must be positive.'):
-                    e.status===422?t('lang_invoice_bad_date','Enter a valid due date.'):
+                    e.status===422?t('lang_invoice_check_details','Check the due date and contact details.'):
                     t('lang_invoice_edit_retry','Save not confirmed. Check your connection and access, then try again.');
                 submit.focus();
             }

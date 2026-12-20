@@ -40,13 +40,23 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
   const id = created.data.id;
   const read = async () => (await repo.getInvoice(id,ctx)).data;
   const original = await read();
-  const patch = {reviewedAt:original.updated_date.toISOString(),due_date:'2028-03-12',reference:'PO-10',terms:'Net 10',notes:'Door 2'};
+  const patch = {reviewedAt:original.updated_date.toISOString(),due_date:'2028-03-12',reference:'PO-10',terms:'Net 10',notes:'Door 2',
+    customer_email:' ops@example.test ',customer_phone:'+91 000 000 0000',customer_address:'Door 2',
+    customer_id:String(new ObjectId()),customer_name:'Different account'};
+  for(const invalid of [{customer_email:'missing-at'},{customer_email:'a@b,other@b'},
+    {customer_phone:'no digits'},{customer_address:'x'.repeat(301)},{customer_email:{}}]){
+    assert.equal((await repo.editDetails(id,{...patch,...invalid},ctx)).code,422);
+  }
+  assert.deepEqual(await read(),original);
   for (const invalid of ['2027-02-29','2028-04-31','2028-03-01T00:00:00Z','bad'])
     assert.equal((await repo.editDetails(id,{...patch,due_date:invalid},ctx)).status,false);
   assert.equal((await repo.editDetails(id,patch,{...ctx,branchId:new ObjectId()})).status,false);
   const results = await Promise.all(['A','B'].map(notes=>repo.editDetails(id,{...patch,notes},ctx)));
   assert.equal(results.filter(r=>r.status).length,1);
   const saved = await read();
+  assert.equal(saved.customer_email,'ops@example.test');
+  assert.equal(saved.customer_id,original.customer_id);
+  assert.equal(saved.customer_name,original.customer_name);
   assert.deepEqual(saved.items,original.items);
   assert.equal(saved.total,80);
   assert.equal(saved.due_date.toISOString().slice(0,10),'2028-03-12');

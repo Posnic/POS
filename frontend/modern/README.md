@@ -1884,3 +1884,23 @@ records are untouched. The authoritative API stores the existing invoice
 fields and writes the existing items and sales collections. No new sync
 lane or migration. Separate till delivery, catalogue sharing, offline
 conflicts and reconnect still need verification.
+
+### Invoice contact details
+
+Cart → Invoices → select a draft → Edit invoice details. All search accepts
+“invoice contact”, “invoice email”, “invoice address” and “invoice phone”.
+The operator needs invoice write and customer read access. Phone, email and
+address are optional overrides for the selected document. Blank overrides
+use the customer record at sale booking. The editor preserves the account,
+name, tax registration, prices and credit assignment. It sends only changed
+contact fields so older drafts can retain their existing contact formatting.
+No message is sent by this editor.
+
+Save checks the reviewed draft revision. A retry can confirm matching data
+after a lost response. Resolve a conflicting edit by reopening the draft.
+Save or discard before returning to Classic on the same API. Existing
+invoice fields remain on the authoritative installation. Booking copies
+the contact snapshot to the existing branch sales record without updating
+the customer's contact profile. No new fields, migration or sync lanes.
+Separate till propagation, offline conflicts and delivery remain unverified.
+Run the invoice issue, restricted invoice and invoice edit tests above.

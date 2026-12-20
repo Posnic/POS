@@ -676,6 +676,8 @@ async function savedDocuments(req, res, next, invoices) {
             lineDiscounts: doc.items.map(line => line.discount || null),
             invoiceDiscount: doc.discount || null,
             productIds: doc.items.map(item => item.item_id || null), details: {
+            customer_email: doc.customer_email || '', customer_phone: doc.customer_phone || '',
+            customer_address: doc.customer_address || '',
             reference: doc.reference || '', terms: doc.terms || '', notes: doc.notes || '',
           } } : {}),
         } : {}),

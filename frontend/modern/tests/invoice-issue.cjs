@@ -122,6 +122,17 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         await setDate('2028-03-12');
         await page.type(form+' [name=terms]','Net 10');
         await page.type(form+' [name=notes]','Deliver to door 2');
+        const email=form+' [name=customer_email]';
+        await page.type(form+' [name=customer_phone]','+91 000 000 0000');
+        await page.type(email,'dispatch');
+        await press('#invoice-edit-save');
+        assert.equal(await page.$eval(email,el=>el===document.activeElement && el.getAttribute('aria-invalid')==='true'),true);
+        assert.equal((await lookup()).customer_email,'');
+        assert.match(await page.$eval('#invoice-error-customer_email',el=>el.innerText),/valid email/);
+        await capture('contact-error');
+        await page.type(email,'@example.test');
+        await page.type(form+' [name=customer_address]','Door 2, Market Road');
+        await capture('contact');
         if(touch)await themes('editor',['#invoice-details h2','#invoice-details label','#invoice-details textarea','#invoice-edit-save']);
         await capture('edit');
         const save=Repository.prototype.editDetails;
@@ -137,12 +148,16 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         const committed=await lookup();
         assert.equal(committed.due_date.toISOString(),'2028-03-12T00:00:00.000Z');
         assert.equal(committed.notes,'Deliver to door 2');
+        assert.equal(committed.customer_email,'dispatch@example.test');
+        assert.equal(String(committed.customer_id),String(customer._id));
+        assert.deepEqual(await db.collection('customers').findOne({_id:customer._id}),customer);
         assert.deepEqual(committed.items,original.items);
         await press('#invoice-edit-save');
         await page.waitForFunction(()=>document.querySelector('#invoice-browser [role=status]').innerText.includes('details saved'),{timeout:6500});
         assert.deepEqual(await lookup(),committed);
         await untouched();
         assert.match(await page.$eval(panel,el=>el.innerText),/12 Mar 2028|Mar 12, 2028/);
+        assert.match(await page.$eval(panel,el=>el.innerText),/dispatch@example.test/);
         await capture('edited');
         console.log('PASS west of UTC leap date, edit, discard, stale refusal, retry after save with stable revision, same items');
 
@@ -478,6 +493,11 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.equal(booked.sales_total,228.4);
         assert.equal(booked.items[0].pricing.source,'counter_override');
         assert.equal(booked.items[1].pricing.source,'catalogue');
+        assert.equal(booked.customer_email,'dispatch@example.test');
+        assert.equal(booked.customer_phone,'+91 000 000 0000');
+        assert.equal(booked.customer_address,'Door 2, Market Road');
+        assert.equal(String(booked.customer_id),String(customer._id));
+        assert.equal((await db.collection('customers').findOne({_id:customer._id})).email,customer.email);
         assert.equal(booked.items[0].item_price,42);
         assert.equal(booked.items[1].item_discount_percentage,10);
         assert.equal(booked.extra_discount,7.5);
