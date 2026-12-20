@@ -515,6 +515,7 @@ const restockQuestions = [
   /^(?:இன்று |இப்போது )?எந்த (?:பொருட்களின்|தயாரிப்புகளின்) இருப்பை (?:மீண்டும் )?நிரப்ப வேண்டும்$/,
 ];
 function inventoryIntent(question) {
+  if(require('./ai-assist-stock-snapshot').snapshot(question))return 'low_stock';
   // Keep availability and an exact zero sold quantity in the same clause.
   const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
   const restockText=inventoryText.trim().toLowerCase();

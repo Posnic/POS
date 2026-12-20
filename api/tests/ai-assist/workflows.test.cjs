@@ -30382,6 +30382,69 @@ test('archive from chat withdraws an exact outlet SKU and preserves refunds, sto
     nativeRestore:restore.status},null,2));
 });
 
+test('stock snapshot compares exact reorder thresholds before limiting rows and preserves branch access',async()=>{
+  const items=db.collection('items');
+  await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});
+  try{
+    await item('EXACT',{available_quantity:1,reorder_point:1});
+    await item('SHORT',{available_quantity:2.5,reorder_point:'3'});
+    await item('DEFAULT',{available_quantity:3});
+    await item('ENOUGH',{available_quantity:7,reorder_point:5});
+    await item('REMOTE',{available_quantity:0,reorder_point:1,branch_id:otherBranch});
+    await item('OFF',{available_quantity:0,reorder_point:5,is_active:false});
+    const query='Which items are below their reorder point today?';
+    for(const q of [query,'Was liegt heute unter dem Mindestbestand?',
+      'Quais produtos estão abaixo do ponto de reposição hoje?',
+      'Was braucht Nachschub? Zeig mir, was heute unter dem Mindestbestand liegt.',
+      'Tá faltando o que aqui no estoque, amigo? Me mostra o que tá abaixo do ponto de reposição hoje.',
+      '¿Qué artículos están hoy por debajo de su punto de reposición?',
+      'आज कौन से उत्पाद रीऑर्डर पॉइंट से नीचे हैं?',
+      'Quels articles sont sous le seuil de réapprovisionnement aujourd’hui ?']){
+      const result=await ask(q);
+      assert.equal(result.intent,'low_stock',q+' '+result.answer);
+      assert.deepEqual(result.presentation.rows,[['Drink SHORT',2.5,3],['Drink DEFAULT',3,4]],q);
+      assert.deepEqual(result.presentation.columns,['Product','On hand','Reorder point']);
+      assert.deepEqual(result.presentation.stats,[['Below reorder point',2]]);
+      assert.equal(result.scope.branch_id,String(branch));
+    }
+    const native=await call('/api/items/itemLowStockTable');
+    assert.deepEqual(native.list.map(i=>i.itemid),['EXACT','SHORT','DEFAULT']);
+    const inclusive=await ask('Show low stock');
+    assert.deepEqual(inclusive.presentation.rows.map(row=>row[0]),['Drink EXACT','Drink SHORT','Drink DEFAULT']);
+    const base=await items.findOne({...scope,itemid:'SHORT'});
+    await items.insertMany(Array.from({length:52},(_,i)=>({...base,_id:new ObjectId(),itemid:'CASE'+i,name:'Case '+i,available_quantity:1})));
+    const many=await ask(query);
+    assert.equal(many.presentation.rows.length,50);
+    assert.match(many.answer,/Showing the lowest 50/);
+    assert.deepEqual(many.presentation.stats,[['Below reorder point',54]]);
+    await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    await post('ask',{question:query},{bearer:staffToken,status:403});
+  }finally{await db.collection('branches').updateOne({_id:branch},{$unset:{notification_range:''}});}
+});
+
+test('stock snapshot accepts today only for current levels across provider formats',async()=>{
+  const {clarify}=require('../../src/services/ask-posnic-routing');
+  const choose=(q,period,native=true,grant=true)=>clarify(q,'report',{reportAllowed:true,catalogReportAllowed:grant},async()=>{
+    const input={report:'lowStock',period};
+    return {status:true,data:{text:JSON.stringify(native?{toolUse:{name:'report',input}}:input)}};
+  });
+  for(const q of ['Which products are low on stock today?', 'Was liegt heute unter dem Mindestbestand?',
+      'Me mostra o que tá abaixo do ponto de reposição hoje.',
+      'Montre-moi ce qui est sous le seuil de réappro aujourd’hui.']){
+    for(const native of [true,false]){
+      const selected=await choose(q,'today',native);
+      assert.equal(selected.tool?.intent,'low_stock',q);
+      assert.equal(selected.tool.period,null);
+    }
+    assert.equal((await choose(q,'yesterday')).tool,undefined);
+    assert.equal((await choose(q,'today',true,false)).tool,undefined);
+  }
+  for(const q of ['Which products dropped below the reorder point today?', 'List low stock yesterday',
+    'Which products are low on stock today at branch West?', 'List low stock today except milk',
+    'Welche Artikel sind heute ausverkauft?', 'What will run out tomorrow?', 'What sold zero units today?'])
+    for(const period of [null,'today'])assert.equal((await choose(q,period)).tool,undefined,q);
+});
+
 test('running out reports match the native outlet watchlist at each reorder point',async()=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});
   try {

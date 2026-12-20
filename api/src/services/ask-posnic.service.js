@@ -727,14 +727,23 @@ function answerOverview(intent, overview, period, currency) {
       value: item.qty ?? item.available_quantity ?? item.quantity ?? 0,
     }));
     const count = Number(lowStockSummary.count ?? lowStock.length);
+    const below=lowStockSummary.belowReorderPoint;
+    const thresholds=lowStock.length>0 && lowStock.every(item=>Number.isFinite(item.threshold));
     return {
-      answer: count
+      answer: below
+        ? (count ? `${count} product${count===1?' is':'s are'} below the reorder point right now.`
+          : 'No products are below the reorder point right now.') +
+          (count>preview.length ? ' Showing the lowest '+preview.length+'.' : '') +
+          ' The full low-stock report also includes products at the reorder point.'
+        : count
         ? `${count} item${count === 1 ? ' needs' : 's need'} attention. The lowest-stock items are shown below.`
         : 'No low-stock items need attention.',
       metrics: preview,
       link: '#/lowstockitems',
-      presentation: { version: 1, title: 'Items requiring attention', columns: ['Product', 'On hand'],
-        rows: preview.map(row => [row.label, row.value]), stats: [['Low-stock products', count]] },
+      presentation: { version: 1, title: below ? 'Below reorder point' : 'Items requiring attention',
+        columns: thresholds ? ['Product','On hand','Reorder point'] : ['Product','On hand'],
+        rows: preview.map((row,i) => thresholds ? [row.label,row.value,lowStock[i].threshold] : [row.label,row.value]),
+        stats: [[below?'Below reorder point':'Low-stock products', count]] },
       source: 'Live inventory',
     };
   }

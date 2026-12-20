@@ -2925,6 +2925,9 @@ class ItemRepository extends BaseModel {
 
       const match = conditions.length > 1 ? { $and: conditions } : conditions[0] || {};
 
+      const preview = context.assistStockPreview === true && resolvedBranch && resolvedLicense;
+      const comparison = preview && context.belowReorderPoint === true ? '$lt' : '$lte';
+      const threshold = { $convert: { input: '$reorder_point', to: 'double', onError: fallback, onNull: fallback } };
       const watchlist = [
         { $match: match },
         { $set: {
@@ -2932,9 +2935,7 @@ class ItemRepository extends BaseModel {
         } },
         { $match: {
           available_quantity: { $gte: -Number.MAX_VALUE, $lte: Number.MAX_VALUE },
-          $expr: { $lte: ['$available_quantity',
-            { $convert: { input: '$reorder_point', to: 'double', onError: fallback, onNull: fallback } },
-          ] },
+          $expr: { [comparison]: ['$available_quantity', threshold] },
         } },
       ];
       // Internal report consumers need every matching item. Avoid the single-document
@@ -2946,9 +2947,8 @@ class ItemRepository extends BaseModel {
           {$sort:{available_quantity:1,name:1,_id:1}},
         ],{allowDiskUse:true})};
       }
-      const preview = context.assistStockPreview === true && resolvedBranch && resolvedLicense;
       const pipeline = [...watchlist,
-        ...(preview ? [{ $project: { name: 1, item_name: 1, available_quantity: 1 } }] : []),
+        ...(preview ? [{ $project: { name: 1, item_name: 1, available_quantity: 1, threshold } }] : []),
         { $facet: {
           count: [{ $count: 'total' }],
           items: [{ $sort: { available_quantity: 1, name: 1, _id: 1 } }, { $skip: skip }, { $limit: parsedLimit }],

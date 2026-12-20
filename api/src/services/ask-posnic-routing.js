@@ -1361,6 +1361,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
       plan.report='total';
     }
     const capability=reportCapabilities[plan.report];
+    // Some providers emit today even for a current-only tool. Discard
+    // that redundant argument only after proving the requested scope.
+    const stockNow=plan.report==='lowStock' && require('./ai-assist-stock-snapshot').snapshot(question);
+    if(stockNow && plan.period==='today')plan.period=null;
     // A model may default a rolling chart to a single period. The trend
     // service reads the full count and inclusion rules from the user text.
     if (plan.period===undefined || (capability.trendWindow && periods.includes(plan.period))) plan.period=null;
@@ -1395,7 +1399,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     if (plan.report==='stockValuation' && require('./ai-assist-stock-value').unsupported(question))return fallback;
     if (['negativeStock','zeroStock','lowStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
         (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;
-    if (plan.report === 'lowStock' && (require('./ask-posnic.service').activityPeriod(question,null) !== null ||
+    if (plan.report === 'lowStock' && !stockNow && (require('./ask-posnic.service').activityPeriod(question,null) !== null ||
         /\b(?:out of stock|zero|negative|above|over|only|more than|less than \d|next|forecast)\b/i.test(question))) return fallback;
     if (plan.report === 'latest' && !supportsLatestLookup(question)) {
       if (/\bdiscounts?\b/i.test(question) && Object.hasOwn(reports,'dailyDiscounts')) return {

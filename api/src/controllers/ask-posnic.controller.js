@@ -2058,18 +2058,19 @@ class AskPosnicController {
       }
       if (usesInventoryReport(intent, reportComponents) && !planningIntents.includes(intent))
         require('../services/ai-assist-catalog').right(req, 'item', 'read');
-      async function outletLowStock() {
+      async function outletLowStock(belowReorderPoint=false) {
         const ItemService = require('../services/item.service');
         const result = await new ItemService().getLowStockItems(
-          { limit: 50 }, { branchId: model.branchId, licenseId: model.licenseId, assistStockPreview: true }
+          { limit: 50 }, { branchId: model.branchId, licenseId: model.licenseId, assistStockPreview: true, belowReorderPoint }
         );
         if (!result?.status) throw new Error('Could not read current outlet stock.');
         return assistant.answerOverview('low_stock', {
-          lowStock: { count: result.data.total, items: result.data.list },
+          lowStock: { count: result.data.total, items: result.data.list, belowReorderPoint },
         }, period);
       }
       if (intent === 'low_stock') {
-        const data = { ...await outletLowStock(), intent, mode: 'direct', conversation_id: conversationId,
+        const snapshot=require('../services/ai-assist-stock-snapshot').snapshot(question);
+        const data = { ...await outletLowStock(snapshot?.below), intent, mode: 'direct', conversation_id: conversationId,
           scope: { branch_id: String(model.branchId), as_of: new Date().toISOString() } };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, report: data.source });
