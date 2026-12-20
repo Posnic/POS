@@ -2207,18 +2207,30 @@ class AskPosnicController {
           : followup.intent === 'recorded_total' ? previous?.sales_export?.tender
           : ['receipt_average', 'sales_averages', 'daily_sales_average', 'employee_sales', 'customer_revenue'].includes(followup.intent)
             ? previous?.scope?.tender : null;
-        const receiptHours=intent==='receipt_average' && (followup.receiptHours || language.receiptHours(question));
+        const measureHours=['recorded_total','receipt_average'].includes(intent) && language.salesHours(question);
+        const receiptHours=measureHours?.intent===intent ? measureHours :
+          followup.receiptHours?.intent===intent ? followup.receiptHours :
+          intent==='receipt_average' && (followup.receiptHours || language.receiptHours(question));
         if(receiptHours){
           const day=assistant.dateRange(receiptHours.period,model.timeZone);
-          const interval=Number.isInteger(receiptHours.start) && stockWindow.resolve(receiptHours,day,model.timeZone);
-          if(!interval){
+          const pending={intent,period:receiptHours.period,branch:String(model.branchId),zone:model.timeZone};
+          if(receiptHours.branch && (pending.branch!==receiptHours.branch || pending.zone!==receiptHours.zone)){
             const data={intent:'clarification',mode:'clarification',conversation_id:conversationId,
-              answer:'Choose elapsed hours for the average bill in outlet time ('+model.timeZone+').',
-              suggestions:['Average bill yesterday between 09:00 and 17:00']};
+              answer:'The outlet or time zone changed. Ask for the report again with the day and hours.'};
             await platform.saveMessage(req,conversationId,'assistant',data);
             return res.json({type:'success',data});
           }
-          recentRange={...interval,period:'custom',label:stockWindow.label(interval,model.timeZone)};
+          const interval=Number.isInteger(receiptHours.start) && stockWindow.resolve(
+            receiptHours,day,model.timeZone,Date.now(),receiptHours.period==='today');
+          if(!interval){
+            const data={intent:'clarification',mode:'clarification',conversation_id:conversationId,
+              ...(preferences.store_conversations!==false ? {pending_sales_hours:pending} : {}),
+              answer:'Choose elapsed hours for '+(intent==='recorded_total'?'total sales':'the average bill')+' in outlet time ('+model.timeZone+').',
+              suggestions:[(intent==='recorded_total'?'Total sales':'Average bill')+' '+receiptHours.period+' between 09:00 and 17:00']};
+            await platform.saveMessage(req,conversationId,'assistant',data);
+            return res.json({type:'success',data});
+          }
+          recentRange={...interval,period:'custom',label:stockWindow.label(interval,model.timeZone,interval.partial)};
         }
         const report = await require('../services/ai-assist-largest-bill').read(
           req,

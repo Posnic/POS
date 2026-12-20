@@ -120,6 +120,14 @@ function clockFilter(text) {
 // Parse clock bounds separately from the requested measure. Keep only complete
 // product-ranking subjects, so revenue, channel and employee qualifiers cannot
 // silently become a ranking of all products by units.
+// Move a leading time clause behind its subject only when both endpoints
+// are present. Leave the rest of the request intact for scope validation.
+function clockLast(text) {
+  const lead=/^((?:between|from|entre|de|das|zwischen) (?:las |as )?\d[^,]{0,40}), *¿?(.+)$/u.exec(text);
+  const ordered=lead ? lead[2]+' '+lead[1] : text;
+  return ordered.replace(/ entre (?:las|as) (?=\d)/,' entre ');
+}
+
 function rankingHours(question) {
   if(!/\d/.test(question))return;
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim()
@@ -128,7 +136,7 @@ function rankingHours(question) {
     .replace(/^(?:haben sie kurz zeit\?|ah,? nesse (?:horário movimentado|movimento todo),|just (?:had )?a quick (?:one|question)[,:—–-]) */,'')
     .replace(/^dites-moi,? /,'')
     .replace(/^¿/,'');
-  const match=/^(.+?) (between|from|entre|das|zwischen|de) (?=\d)(.+?)(?: (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui))?$/u.exec(text);
+  const match=/^(.+?) (between|from|entre|das|zwischen|de) (?=\d)(.+?)(?: (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui))?$/u.exec(clockLast(text));
   if(!match)return;
   const [,phrase,operator,interval,after]=match;
   // A French day qualifier can introduce the measure before the clock range.
@@ -145,7 +153,7 @@ function rankingHours(question) {
      /^(?:(?:please )?(?:show|list)(?: me)? (?:the )?)?(?:top|best[- ]selling) (?:items|products|skus)(?: by (?:units|quantity))?$/.test(subject) ||
      /^(?:what|which (?:product|item|sku)) sold (?:the )?most(?: units)?$/.test(subject))locale='en';
   else if(/^(?:qual (?:foi )?o (?:produto|item) que mais (?:saiu|vendeu)|qual (?:produto|item) (?:foi )?mais vendido)$/.test(subject))locale='pt';
-  else if(/^(?:qué (?:producto|artículo) (?:se vendió más|fue el más vendido)|productos más vendidos)$/.test(subject))locale='es';
+  else if(/^(?:qué (?:producto|artículo) (?:se vendió más|fue el más vendido)|productos más vendidos|cuál (?:es|fue) el (?:producto|artículo) que más unidades (?:movió|vendió))$/.test(subject))locale='es';
   else if(/^(?:quel (?:produit|article) (?:s'est le plus vendu|a été le plus vendu)|produits les plus vendus)$/.test(subject))locale='fr';
   else if(/^was (?:war|ist)$/.test(subject) && / (?:das meistverkaufte produkt|der meistverkaufte artikel)$/.test(interval))locale='de';
   else if(/^welche[rs] (?:produkt|artikel) (?:wurde|kam)$/.test(subject) && / (?:am häufigsten raus|am meisten verkauft)$/.test(interval))locale='de';
@@ -161,6 +169,37 @@ function rankingHours(question) {
 
 // Parse the measure and both endpoints together. A named opening time
 // is not midnight and bare clock numbers have no reliable meridiem.
+function salesHours(question) {
+  if(!/\d/.test(question))return;
+  const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ')
+    .replace(/[.!?]+$/,'').trim().replace(/^(?:hey|hi|oye|mira|dites-moi)[, ]+/,'')
+    .replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'').replace(/^¿/,'');
+  const range=/^(.+?),? (today|yesterday|hoy|ayer|hier|aujourd'hui|ce matin|hoje|ontem),? (between|from|entre|das|de) (\d.+)$/.exec(clockLast(text));
+  if(!range)return;
+  const [,subject,date,operator,interval]=range;
+  let intent;
+  if(/^(?:(?:what (?:is|was)|show(?: me)?|give me) )?(?:the |our )?(?:total (?:sales|take|takings|turnover|revenue)|sales total)(?: (?:from|across|including) all (?:payments|payment methods|tenders))?(?: for)?$/.test(subject) ||
+     /^(?:(?:cuál (?:fue|es)|muestra) )?(?:el )?(?:total de ventas|ventas totales)(?: de)?$/.test(subject) ||
+     /^(?:(?:quel (?:est|était)|montre) )?(?:le )?total des ventes$/.test(subject) ||
+     /^(?:(?:qual (?:foi|é)|mostre) )?(?:o )?total (?:das|de) vendas$/.test(subject))
+    intent='recorded_total';
+  else if(/^(?:(?:quel (?:est|était)|montre) )?(?:le )?(?:montant moyen par (?:ticket|transaction)|ticket moyen)$/.test(subject) ||
+          /^(?:(?:cuál (?:fue|es)|muestra) )?(?:el )?(?:ticket medio|promedio por (?:ticket|venta))$/.test(subject) ||
+          /^(?:(?:qual (?:foi|é)|mostre) )?(?:o )?(?:valor médio por (?:cupom|venda)|ticket médio)$/.test(subject) ||
+          /^(?:(?:what (?:is|was)|show(?: me)?) )?(?:the |our )?average (?:bill|sale|receipt|ticket)(?: amount)?$/.test(subject))
+    intent='receipt_average';
+  else return;
+  const period=/^(?:yesterday|ayer|hier|ontem)$/.test(date)?'yesterday':'today';
+  const parts=interval.split(operator==='between'?/ and /:operator==='from'?/ (?:to|until|till) /:
+    operator==='entre'?/ (?:y|e|et) /:/ (?:à|às|a) /);
+  // Unsupported filters must not become a resumable, unfiltered request.
+  if(parts.length!==2 || !parts.every(t=>/^\d{1,2}(?::\d\d|h(?:\d\d)?)?(?: ?[ap]\.?m\.?| horas?)?$/.test(t)))return;
+  const bounds=require('./ai-assist-stock-window').bounds(parts);
+  if(date==='ce matin' && (!bounds || bounds.end>720))return;
+  if(!bounds)return {intent,period,clarify:true};
+  return {intent,period,...bounds};
+}
+
 function receiptHours(question) {
   const text=question.toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
     .replace(/^(?:hey|hi)[, ]+/,'').replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'')
@@ -181,6 +220,7 @@ function receiptHours(question) {
 }
 
 function tradingWindow(question) {
+  if(salesHours(question))return;
   const average=receiptHours(question);
   if(average?.opening || average?.clarify)
     return {key:'averageTransactionValue',period:average.period,locale:'en',invalidHours:!!average.clarify || !!average.closing};
@@ -351,4 +391,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={salesHours,receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

@@ -127,6 +127,8 @@ function surplusPromotion(text) {
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  if (['recorded_total','receipt_average'].includes(intent) &&
+      require('./ai-assist-report-language').salesHours(question)?.intent===intent) return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
   if (intent==='receipt_average' && require('./ai-assist-report-language').receiptHours(question)) return null;
   if (intent==='no_sale_items' && require('./ai-assist-stock-window').parse(question)) return null;

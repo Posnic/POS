@@ -312,6 +312,8 @@ function receiptCountRequest(question) {
 
 function intentFrom(question) {
   if (reportLanguage.tradingWindow(question)) return 'unknown';
+  const timedMeasure=reportLanguage.salesHours(question);
+  if(timedMeasure)return timedMeasure.intent;
   if (reportLanguage.receiptHours(question)) return 'receipt_average';
   if (require('./ai-assist-stock-window').parse(question)) return 'no_sale_items';
   if (reportLanguage.revenueRanking(question)) return 'product_revenue';

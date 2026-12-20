@@ -96,6 +96,7 @@ function relativeFollowup(question) {
 const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
 const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?: from sales)? before (?:(?:paying|covering|subtracting) )?(?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
 function needsContext(question) {
+  if(require('./ai-assist-stock-window').rangeReply(question))return true;
   if(require('./ai-assist-stock-window').reply(question))return true;
   if(ambiguousCosts.test(question.trim()))return true;
   if (staffReply.test(question.trim())) return true;
@@ -130,6 +131,13 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  const pending=previous?.pending_sales_hours;
+  if(previous?.intent==='clarification' && pending &&
+      ['recorded_total','receipt_average'].includes(pending.intent) &&
+      ['today','yesterday'].includes(pending.period)){
+    const bounds=require('./ai-assist-stock-window').rangeReply(question);
+    if(bounds)return {intent:pending.intent,period:pending.period,receiptHours:{...pending,...bounds}};
+  }
   if(previous?.intent==='clarification' && previous.pending_calendar==='averageTransactionValue' &&
       previous.suggestions?.length===1 && ['today','yesterday'].includes(previous.suggestions[0])){
     const period=previous.suggestions[0];

@@ -52828,7 +52828,54 @@ test('receipt averages respect outlet hours and distinguish combined takings fro
     assert.match(r.answer,/600\.00/);
     rows.push({question,r});
   }
-  for(const question of ['Average bill yesterday between 09:00 and 17:00','Show the mean receipt amount yesterday from 9 am to 5 pm']){
+  for(const question of [
+    'Hey, just checking—what was our total take from all payments yesterday, between 9 a.m. and 5 p.m.?',
+    'From 09:00 to 17:00, show total sales yesterday',
+    'Entre las 09:00 y 17:00, ¿cuál fue el total de ventas ayer?',
+    'Dites-moi, entre 9h et 17h, quel était le total des ventes hier ?',
+    'Qual foi o total de vendas ontem das 9h às 17h?'
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'recorded_total',question+' '+r.answer);
+    assert.equal(r.scope.from,day.clone().hour(9).toISOString());
+    assert.equal(r.scope.to,day.clone().hour(17).subtract(1,'ms').toISOString());
+    assert.match(r.answer,/160\.00/);
+    const file=await post('reports/sales',{report_branch:r.scope.branch_id,...r.scope,...r.sales_export});
+    assert.deepEqual(file.rows.map(x=>String(x._id)).sort(),before.filter(x=>
+      ['window-1','window-3'].includes(x.billing_transaction_id)).map(x=>String(x._id)).sort());
+    rows.push({question,r,file});
+  }
+  for(const q of ['Total sales yesterday from 9 to 5','Total sales today between 12:00 and 11:00']){
+    const response=await ask(q);
+    assert.equal(response.intent,'clarification',response.answer);
+    assert.ok(!response.sales_export);
+  }
+  for(const [question,reply,intent,amount] of [
+    ['Total sales yesterday from 9 to 5','9 am to 5 pm','recorded_total','160.00'],
+    ['Average bill yesterday between 9 and 5','From 09:00 to 17:00','receipt_average','80.00']
+  ]){
+    const pending=await ask(question);
+    assert.equal(pending.intent,'clarification');
+    assert.equal(pending.pending_sales_hours?.intent,intent,JSON.stringify(pending));
+    const r=await post('ask',{conversation_id:pending.conversation_id,question:reply});
+    assert.equal(r.intent,intent,JSON.stringify(r));
+    assert.equal(r.scope.from,day.clone().hour(9).toISOString());
+    assert.equal(r.scope.to,day.clone().hour(17).subtract(1,'ms').toISOString());
+    assert.ok(r.answer.includes(amount),r.answer);
+    rows.push({question,pending,reply,r});
+  }
+  for(const q of ['Show total sales yesterday from 9 am to 5 pm for Raj',
+    'Between 09:00 and 17:00, average bill yesterday except cash',
+    'Show total sales for Raj yesterday between 09:00 and 17:00'])
+    assert.equal(language.salesHours(q),undefined);
+  const ranges=require('../../src/services/ai-assist-stock-window');
+  assert.deepEqual(ranges.rangeReply('Entre las 09:00 y 17:00'),{start:540,end:1020});
+  assert.equal(ranges.rangeReply('9 am to 5 pm except cash'),undefined);
+  assert.equal(ranges.rangeReply('9 to 5'),undefined);
+  for(const question of ['Dites-moi, entre 9h et 17h, quel était le montant moyen par ticket hier ?',
+    'Entre las 09:00 y 17:00, ¿cuál fue el promedio por venta ayer?',
+    'Qual foi o valor médio por cupom ontem das 9h às 17h?',
+    'Average bill yesterday between 09:00 and 17:00','Show the mean receipt amount yesterday from 9 am to 5 pm']){
     const r=await ask(question);
     assert.equal(r.intent,'receipt_average',r.answer);
     assert.equal(r.period,'custom');
@@ -53868,6 +53915,8 @@ test('hourly best sellers rank posted units in the requested outlet interval and
     'Haben Sie kurz Zeit? Was war gestern zwischen 8 und 10 Uhr das meistverkaufte Produkt?',
     'Ah, nesse horário movimentado, qual foi o produto que mais saiu entre 8h e 10h ontem?',
     '¿Qué producto se vendió más entre 8 y 10 horas ayer?',
+    'Oye, entre las 08:00 y 10:00, ¿cuál fue el producto que más unidades movió ayer?',
+    'Between 8 and 10 am, which product sold most units yesterday?',
     'Produits les plus vendus entre 8h et 10h hier',
     'Dites-moi, parmi toutes les ventes d’hier, lequel de vos articles a eu le plus d’unités écoulées entre 8h et 10h ?',
     'Quel article s’est le plus vendu entre 08:00 et 10:00 hier ?',

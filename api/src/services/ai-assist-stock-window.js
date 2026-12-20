@@ -80,6 +80,13 @@ function label(range,zone,partial=false) {
     ' until '+finish+' (exclusive, '+zone+')';
 }
 
+function rangeReply(question) {
+  const text=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
+    .replace(/^(?:from|between|entre(?: las| as)?|de|das) /,'');
+  if(!/^\d/.test(text))return;
+  return bounds(text.split(/ (?:to|and|until|y|et|e|à|às|a|-) /));
+}
+
 function reply(question) {
   const text=question.trim().toLowerCase().replace(/^(?:since|from|desde|depuis|à partir de|a partir das) /,'');
   const start=minutes(text);
@@ -96,4 +103,4 @@ function morning(text) {
     if(pattern.test(text))return {key:'unsold',period:'today',locale,morning:true};
   }
 }
-module.exports={bounds,parse,resolve,label,reply,morning};
+module.exports={rangeReply,bounds,parse,resolve,label,reply,morning};
