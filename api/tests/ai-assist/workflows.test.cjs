@@ -6034,6 +6034,73 @@ test('receipt printing scopes exact receipts, rechecks permissions and never cre
   await post(dispatch,{confirmed:true},{status:403});
   assert.equal(await db.collection('sales').countDocuments({}),3);
 });
+for(const route of ['detail','pdf'])for(const change of ['sales read','closed session','suspension'])
+test('pending receipt '+route+' rechecks '+change+' before delivery',async t=>{
+  const sale=new ObjectId(), actor={_id:cashier},users=db.collection('users');
+  const session={...scope,user_id:cashier,is_active:true,logout_time:null,login_time:new Date(Date.now()-60000)};
+  await db.collection('user_sessions').insertOne(session);
+  await users.updateOne(actor,{$set:{'access.sales.session_filter':true}});
+  await db.collection('sales').insertOne({...scope,_id:sale,sales_id:'PRIVATE-RECEIPT',date:new Date(),
+    sale_process:'Add',payment_status:'Paid',sales_total:70,items:[{item_name:'Tea',item_quantity:1,total_amount:70}]});
+  const request=()=>nativeFetch(url+'/api/sales/'+(route==='pdf'?'salesPdf?id=':'')+sale,
+    {headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch)}});
+  const before=await request();
+  assert.equal(before.status,200);
+  await before.arrayBuffer();
+  const sales=require('../../src/services/sale.service');
+  const method=route==='pdf'?'getSaleForPdf':'getLegacySaleDetails';
+  const read=sales[method];
+  let inspected=false;
+  t.mock.method(sales,method,async function(...args){
+    const row=await read.apply(this,args);
+    assert.match(JSON.stringify(row),/PRIVATE-RECEIPT/);
+    inspected=true;
+    if(change==='closed session')await db.collection('user_sessions').updateOne({_id:session._id},{$set:{is_active:false,logout_time:new Date()}});
+    else await users.updateOne(actor,{$set:change==='suspension'?{status:'suspended'}:{'access.sales.read':false}});
+    return row;
+  });
+  const after=await request();
+  const body=Buffer.from(await after.arrayBuffer());
+  assert.ok(inspected);
+  assert.equal(after.status,403);
+  assert.doesNotMatch(body.toString(),/PRIVATE-RECEIPT|%PDF/);
+});
+
+for(const change of ['read mode','approval mode','role','session','closed shift'])
+test('pending receipt print rechecks '+change+' before queueing',async t=>{
+  const sale=new ObjectId(),shops=db.collection('branches'),jobs=db.collection('printjobs');
+  const previous=await shops.findOne({_id:branch});
+  t.after(()=>shops.replaceOne({_id:branch},previous));
+  t.after(()=>jobs.deleteMany({branch_id:branch,'payload.billNo':'PENDING-TILL'}));
+  await shops.updateOne({_id:branch},{$set:{module_mobile_pos_enable:true,'mobile_pos.tillId':'counter'}});
+  const bearer=jwt.sign({id:String(owner),device_id:'assist-mobile-test',branch_id:String(branch)},secret,{expiresIn:'1h'});
+  const setMode=mode=>call(assistant+'access',{method:'PUT',body:{mode},bearer});
+  const session={...scope,user_id:owner,is_active:true,logout_time:null,login_time:new Date(Date.now()-60000)};
+  await db.collection('user_sessions').insertOne(session);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await db.collection('sales').insertOne({...scope,_id:sale,date:new Date(),sales_id:'PENDING-TILL',sale_process:'Add',sales_total:70,payment_status:'Paid',payment_mode:'Cash'});
+  const path='receipts/'+sale+'/print',body={destination:'till',requestId:String(new ObjectId())};
+  assert.equal((await post(path,body,{bearer})).confirmationRequired,true);
+  if(change==='approval mode')await setMode('auto');
+  const mobile=require('../../src/services/mobile-pos'),context=mobile.context;
+  let pending=false;
+  t.mock.method(mobile,'context',async function(...args){
+    const value=await context.apply(this,args);
+    pending=true;
+    if(change==='read mode')await setMode('read');
+    else if(change==='approval mode')await setMode('ask');
+    else if(change==='closed shift')await db.collection('user_sessions').updateOne({_id:session._id},{$set:{is_active:false}});
+    else await db.collection('users').updateOne({_id:owner},{$set:change==='role'?{'access.pos.reprint_receipt':false}:{authVersion:1}});
+    return value;
+  });
+  const prior=await jobs.countDocuments({branch_id:branch});
+  const result=await post(path,{...body,confirmed:change!=='approval mode'},{bearer,status:change==='approval mode'?200:403,envelope:true});
+  assert.ok(pending);
+  if(change==='approval mode')assert.equal(result.data.confirmationRequired,true);
+  else assert.ok(!result.data);
+  assert.equal(await jobs.countDocuments({branch_id:branch}),prior);
+});
+
 test('paired mobile print confirmation queues one receipt at the configured till on concurrent retries',async t=>{
   const sale=new ObjectId();
   await db.collection('sales').insertOne({...scope,_id:sale,sales_id:'M-201',sale_process:'Add',sales_total:70,payment_status:'Paid',payment_mode:'Cash'});
@@ -6060,6 +6127,15 @@ test('paired mobile print confirmation queues one receipt at the configured till
   await call(assistant+'access',{method:'PUT',body:{mode:'read'},bearer});
   await db.collection('printjobs').updateOne({_id:jobs[0]._id},{$set:{status:'done'}});
   assert.equal((await call(status,{bearer})).status,'done');
+  assert.equal(await db.collection('printjobs').countDocuments({branch_id:branch}),1);
+  const mobile=require('../../src/services/mobile-pos'),context=mobile.context;
+  t.mock.method(mobile,'context',async function(...args){
+    const value=await context.apply(this,args);
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.pos.reprint_receipt':false}});
+    return value;
+  });
+  const denied=await call(status,{bearer,status:403,envelope:true});
+  assert.equal(denied.data,undefined);
   assert.equal(await db.collection('printjobs').countDocuments({branch_id:branch}),1);
 });
 test('retail cash receipt is paid once and a cash review cannot override the account, item price or outlet',async t=>{
@@ -7731,7 +7807,12 @@ if(process.env.ASSIST_RECENT_CHECK)for(const width of [320,390,768,1440])test('r
   const {page,panel,clickText,audit}=await openReviewWidget(t,width,dir,question,null);
   if(width>390)await page.click('#ai-assist-chat [data-do="expand"]');
   const status='.assist-sale-review [role=status]';
-  const wait=async()=>page.waitForFunction(s=>document.querySelector(s)?.textContent && !document.querySelector('.assist-sale-review button').disabled,{},status);
+  const wait=async()=>page.waitForFunction(s=>{
+    const message=document.querySelector(s);
+    const button=message?.parentElement.querySelector('button');
+    return message?.textContent && message.dataset.error==='true' && button && !button.disabled &&
+      !button.closest('[aria-busy="true"],[aria-disabled="true"]');
+  },{},status);
   await clickText('Download CSV');
   await page.waitForFunction(()=>window.exported);
   const csv=await page.evaluate(()=>window.exported);

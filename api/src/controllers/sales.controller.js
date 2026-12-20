@@ -340,6 +340,27 @@ async function receiptWindow(req) {
   return require('../services/ai-assist-recorded-sales').receiptSessionDates(req, await BaseModel.getDb());
 }
 
+// A view and a PDF can take several reads to prepare. Recheck the signed-in
+// operator before releasing either, including a shift closed during the read.
+async function receiptStillAllowed(req, initialWindow, controller) {
+  const auth = require('../middleware/auth');
+  // API principals are authenticated separately and have no interactive login.
+  if (req.isApiKey || req.isScopedApiToken) return true;
+  let current;
+  try {
+    current = await auth.revalidateOperator(req);
+  } catch (error) {
+    if (error.statusCode === 403) return false;
+    throw error;
+  }
+  if (!require('../services/ai-assist-operator').activeOperator(current) ||
+      !controller.checkPermission('sales', 'read', current)) return false;
+  if (current.access?.sales?.session_filter !== true) return true;
+  if (!initialWindow) return false;
+  const latest = await receiptWindow(req);
+  return !!latest && +latest.$gte === +initialWindow.$gte;
+}
+
 class SalesController extends BaseController {
   constructor() {
     super(Sale);
@@ -1298,6 +1319,8 @@ class SalesController extends BaseController {
       const sessionDates = await receiptWindow(req);
       if (sessionDates === null) return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
       const result = await salesService.getLegacySaleDetails(id, { SaleModel, sessionDates });
+      if (!await receiptStillAllowed(req, sessionDates, this))
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
 
       if (
         result &&
@@ -5771,17 +5794,19 @@ class SalesController extends BaseController {
       const branchId = sale.branch || sale.branch_id || sale.branchId;
       const branch = branchId ? await salesService.getBranchById(branchId) : null;
 
-      // Generate PDF using reusable utility
+      const wording = await require('../services/document-wording').loadDocumentWording({
+        document: sale,
+        branchId,
+        licenseId: sale.license,
+        locale: 'en',
+      });
+      if (!await receiptStillAllowed(req, sessionDates, this))
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
       generateInvoicePDF({
         data: sale,
         branch: branch,
         res: res,
-        wording: await require('../services/document-wording').loadDocumentWording({
-          document: sale,
-          branchId,
-          licenseId: sale.license,
-          locale: 'en',
-        }),
+        wording,
         config: {
           title: 'Sales Invoice.',
           idField: 'sales_id',

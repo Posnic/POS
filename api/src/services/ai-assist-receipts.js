@@ -1203,7 +1203,9 @@ async function propose(req, question, ref, prefs) {
   return result;
 }
 async function dispatch(req, res) {
-  await authorize(req, await platform.getPreferences(req));
+  const prefs = await platform.getPreferences(req);
+  await authorize(req, prefs);
+  const verify = require('./ai-assist-verified-read').begin(req, prefs);
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.sendStatus(400);
   const db = await Base.getDb();
   const queue = req.body?.destination === 'till';
@@ -1211,20 +1213,30 @@ async function dispatch(req, res) {
     return res
       .status(403)
       .json({ type: 'error', message: 'Use a paired handset and a current print request.' });
-  const sale = await db
-    .collection('sales')
-    .findOne(
-      { ...(await saleFilter(req, db)), _id: new ObjectId(req.params.id) },
-      queue ? {} : { projection: { _id: 1 } }
-    );
+  const filter = await saleFilter(req, db);
+  const sale = await db.collection('sales').findOne(
+    { ...filter, _id: new ObjectId(req.params.id) },
+    queue ? {} : { projection: { _id: 1 } }
+  );
   if (!sale)
     return res
       .status(404)
       .json({ type: 'error', message: 'This receipt is unavailable at this outlet.' });
-  const confirm = req.body.confirmed !== true && (await access.get(req)) !== 'auto';
+  const needsApproval = req.body.confirmed !== true && (await access.get(req)) !== 'auto';
+  const context = queue && !needsApproval
+    ? await require('./mobile-pos').context({ tenantContext: req.tenantContext, user: req.user, db })
+    : null;
+  // Authorization can change while the receipt and till settings are loading.
+  // Never upgrade a pending approval or dispatch a job after a shift closes.
+  await verify();
+  if (filter.date) {
+    const latest = await receiptSessionDates(req, db);
+    if (!latest || +latest.$gte !== +filter.date.$gte)
+      throw Object.assign(new Error('Open the receipt again in your current session.'), {statusCode:403});
+  }
+  const mode = await access.requireMode(req, 'write');
+  const confirm = needsApproval || (req.body.confirmed !== true && mode !== 'auto');
   if (queue && !confirm) {
-    const mobile = require('./mobile-pos');
-    const context = await mobile.context({ tenantContext: req.tenantContext, user: req.user, db });
     const jobId = handsetJobId(req, sale._id, req.body.requestId);
     const payload = require('../helpers/bill-payload').buildBillPayload(sale, context.branch);
     payload.title = 'RECEIPT';

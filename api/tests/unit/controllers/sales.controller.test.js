@@ -2,6 +2,9 @@
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 jest.mock('../../../src/services/sale.service');
+jest.mock('../../../src/middleware/auth', () => ({
+  revalidateOperator: jest.fn(async req => req.user),
+}));
 jest.mock('../../../src/services/spoilage', () => ({
   ...jest.requireActual('../../../src/services/spoilage'),
   daily: jest.fn().mockResolvedValue([]),
@@ -1972,6 +1975,18 @@ describe('SalesController', () => {
       const res = mockRes();
       await ctrl.salesPdf(mockReq({ query: { id: VALID_ID } }), res);
       expect(res.status).toHaveBeenCalledWith(404);
+    });
+
+    test('does not start the PDF stream when operator verification fails', async () => {
+      const { generateInvoicePDF } = require('../../../src/utils/pdfGenerator');
+      require('../../../src/middleware/auth').revalidateOperator.mockRejectedValueOnce(
+        Object.assign(new Error('Session expired'), { statusCode: 403 })
+      );
+      salesService.getSaleForPdf.mockResolvedValue({ _id: VALID_ID });
+      const res = mockRes();
+      await ctrl.salesPdf(mockReq({ query: { id: VALID_ID } }), res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(generateInvoicePDF).not.toHaveBeenCalled();
     });
 
     test('calls generateInvoicePDF on success', async () => {

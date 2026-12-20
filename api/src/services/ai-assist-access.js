@@ -116,6 +116,7 @@ async function requireMode(req, needed) {
       { statusCode: 403 }
     );
   }
+  return mode;
 }
 
 function guard(needed) {

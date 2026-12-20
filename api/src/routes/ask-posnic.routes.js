@@ -132,12 +132,13 @@ router.post('/restaurant/tickets/:id/confirm', endpoint(kitchen.confirm));
 router.post(
   '/printer/sample',
   endpoint(async (req, res) => {
-    await access.requireMode(req, 'write');
     const prefs = await require('../services/ask-posnic-platform.service').getPreferences(req);
     if (!require('../services/ai-assist-receipts').canPrintReceipt(req, prefs))
       return res
         .status(403)
         .json({ type: 'error', message: 'Your role needs sales and receipt reprint permission.' });
+    await verifiedRead.begin(req, prefs)();
+    await access.requireMode(req, 'write');
     return res.json({ type: 'success', data: { permitted: true } });
   })
 );
@@ -147,7 +148,7 @@ router.post('/receipts/:id/refund-preview', endpoint(require('../services/ai-ass
 router.post('/receipts/:id/print', endpoint(require('../services/ai-assist-receipts').dispatch));
 router.get(
   '/receipts/:id/print/:requestId',
-  endpoint(require('../services/ai-assist-receipts').printStatus)
+  readEndpoint(require('../services/ai-assist-receipts').printStatus)
 );
 const reviewRestaurantLines = endpoint(async (req, res) => {
   const forCart = req.path === '/restaurant/cart-line';
