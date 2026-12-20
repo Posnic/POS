@@ -40,18 +40,27 @@ const BEDROCK_PRICE = require('../../infra/ask-posnic-bedrock-pricing.json');
 const EMBEDDING_PRICE = require('../../infra/ask-posnic-embedding-pricing.json');
 
 /*
- * List prices per million tokens, in US dollars, as published September 2026.
+ * List prices per million tokens, in US dollars. Native Claude rates checked
+ * 2026-12-20 at https://platform.claude.com/docs/en/build-with-claude/prompt-caching
  *
  * Out of date the moment a provider changes them, which is why nothing
  * depends on them being right: they drive a meter and a cap, not a charge.
- * A text model that is not listed falls back to the dearest text entry, so
- * an unknown model over-counts rather than escaping the cap. The realtime
+ * Unknown text models use a fixed estimate, which may understate actual
+ * provider charges. The realtime
  * entries are AUDIO token prices; an unlisted realtime model is priced as
  * gpt-realtime, the dearest of them.
  */
 const PRICES = {
   'claude-haiku-4-5-20251001': { in: 1, out: 5 },
-  'claude-sonnet-5': { in: 3, out: 15 },
+  'claude-haiku-4-5': { in: 1, out: 5 },
+  'claude-haiku-5-5': { in: 0.1, out: 0.5 },
+  'claude-sonnet-5': { in: 2, out: 10 },
+  'claude-sonnet-5-5': { in: 2, out: 10 },
+  'claude-opus-5-5': { in: 4, out: 20 },
+  'claude-fable-5-2': { in: 8, out: 40 },
+  'claude-mythos-5-2': { in: 8, out: 40 },
+  'claude-fable-5-1': { in: 10, out: 50 },
+  'claude-mythos-5-1': { in: 10, out: 50 },
   'claude-opus-5': { in: 5, out: 25 },
   'gpt-4o-mini': { in: 0.15, out: 0.6 },
   'text-embedding-3-small': { in: 0.02, out: 0 },
@@ -64,7 +73,8 @@ const PRICES = {
 const FALLBACK_PRICE = { in: 5, out: 25 };
 const REALTIME_FALLBACK_MODEL = 'gpt-realtime';
 
-function priceFor(model, provider) {
+function priceFor(model, provider, inputTokens=0) {
+  if (model==='claude-haiku-5-5' && inputTokens>100000) return {in:0.5,out:2.5};
   // Native generateContent, standard text/image input, USD per million.
   // https://ai.google.dev/gemini-api/docs/pricing (checked 2026-12-18).
   if (provider === 'google') {
@@ -83,7 +93,7 @@ function priceFor(model, provider) {
     (process.env.AWS_REGION || 'ap-south-1') === EMBEDDING_PRICE.region
   )
     return { in: EMBEDDING_PRICE.in, out: EMBEDDING_PRICE.out };
-  if (PRICES[name]) return PRICES[name];
+  if (Object.hasOwn(PRICES,name)) return PRICES[name];
   if (/realtime/i.test(name)) return PRICES[REALTIME_FALLBACK_MODEL];
   return FALLBACK_PRICE;
 }
@@ -195,6 +205,20 @@ const COLLECTION = usageCollection;
 const monthKey = (at = new Date()) =>
   `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, '0')}`;
 
+// https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+// Calculate input-price equivalents in fortieths before applying currency.
+function pricedInput(model, tokensIn, cacheUsage) {
+  if (!cacheUsage) return tokensIn;
+  const {read,short,long}=cacheUsage;
+  const base=tokensIn-read-short-long;
+  const hit=/^claude-(?:fable|mythos)-5-[12](?:-|$)/.test(model)?1:
+    /^claude-(?:opus|sonnet)-5-5(?:-|$)/.test(model)?2:4;
+  const units=base*40+read*hit+short*50+long*80;
+  if (![read,short,long,base,units].every(n=>Number.isSafeInteger(n) && n>=0))
+    throw new Error('Inconsistent cache usage.');
+  return units/40;
+}
+
 /**
  * What one call cost, in minor units of the shop's currency (paise, fils,
  * cents), so nothing is stored as a float.
@@ -202,8 +226,9 @@ const monthKey = (at = new Date()) =>
  * @param {{model: string, tokensIn: number, tokensOut: number, rate?: number}} call
  *   `rate` is units of the shop's currency per US dollar; absent means rupees.
  */
-function costMinor({ model, provider, tokensIn, tokensOut, rate }) {
-  const price = priceFor(model, provider);
+function costMinor({ model, provider, tokensIn, tokensOut, rate, cacheUsage }) {
+  const price = priceFor(model, provider, tokensIn);
+  tokensIn = pricedInput(model, tokensIn, cacheUsage);
   const usd = ((Number(tokensIn) || 0) * price.in + (Number(tokensOut) || 0) * price.out) / 1e6;
   const perDollar = Number(rate) > 0 ? Number(rate) : USD_TO_INR;
   return Math.round(usd * perDollar * 100);
@@ -222,8 +247,9 @@ function decimalFraction(value) {
 
 // Managed allowances retain sub-cent usage between calls. Rounding each small
 // RAG answer to whole cents would make an unlimited number of calls appear free.
-function costMicrominor({ model, provider, tokensIn, tokensOut, rate, unitPrice }) {
-  const price = unitPrice || priceFor(model, provider);
+function costMicrominor({ model, provider, tokensIn, tokensOut, rate, unitPrice, cacheUsage }) {
+  const price = unitPrice || priceFor(model, provider, tokensIn);
+  tokensIn = pricedInput(model, tokensIn, cacheUsage);
   if (![price.in, price.out].every((value) => Number.isFinite(value) && value >= 0))
     throw new Error('Invalid model unit price.');
   const perDollar = Number(rate) > 0 ? Number(rate) : USD_TO_INR;
@@ -482,11 +508,11 @@ async function releaseHold({ _id, token, amount }) {
  * `calls` is one unless said otherwise: a stretch of voice line is metered
  * as seconds on the call that opened it, not as a call of its own.
  */
-async function record({ feature, model, provider, tokensIn, tokensOut, payer, seconds, calls, hold }, context) {
+async function record({ feature, model, provider, tokensIn, tokensOut, payer, seconds, calls, hold, cacheUsage }, context) {
   const db = await BaseModel.getDb();
   const currency = hold?.currency || await currencyOf(context);
-  const minor = costMinor({ model, provider, tokensIn, tokensOut, rate: currency.rate });
-  const precise = costMicrominor({ model, provider, tokensIn, tokensOut, rate: currency.rate });
+  const minor = costMinor({ model, provider, tokensIn, tokensOut, cacheUsage, rate: currency.rate });
+  const precise = costMicrominor({ model, provider, tokensIn, tokensOut, cacheUsage, rate: currency.rate });
   const callCount = calls == null ? 1 : Number(calls) || 0;
   await db.collection(usageCollection).updateOne(
     { ...(hold?.window || scope(context)), feature: String(feature || 'unknown') },
@@ -494,6 +520,11 @@ async function record({ feature, model, provider, tokensIn, tokensOut, payer, se
       $inc: {
         calls: callCount,
         attributed_calls: callCount,
+        ...(cacheUsage ? {
+          cache_read_input_tokens:cacheUsage.read,
+          cache_creation_5m_input_tokens:cacheUsage.short,
+          cache_creation_1h_input_tokens:cacheUsage.long,
+        } : {}),
         ...(payer === 'posnic' ? {
           managed_calls: callCount,
           managed_seconds: Number(seconds) || 0,

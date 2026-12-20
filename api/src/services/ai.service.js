@@ -72,6 +72,23 @@ const MAX_IMAGES = 6;
 const MAX_PROMPT_CHARS = 24000;
 const MAX_OUTPUT_TOKENS = 4000;
 const GOOGLE_DEFAULT = 'gemini-3.1-flash-lite';
+const OPENAI_DEFAULT = 'gpt-4o-mini';
+const ANTHROPIC_DEFAULT = 'claude-sonnet-5';
+
+// Cache hits and writes are separate from ordinary input. The TTL
+// breakdown subdivides writes and must not be added a second time.
+function anthropicUsage(usage) {
+  const {input_tokens:base,cache_read_input_tokens:read=0,
+    cache_creation_input_tokens:written=0,cache_creation:split}=usage;
+  if (read===0 && written===0 && split==null) return {tokensIn:base};
+  const short=split==null ? written : split.ephemeral_5m_input_tokens;
+  const long=split==null ? 0 : split.ephemeral_1h_input_tokens;
+  const tokensIn=base+read+written;
+  if (![base,read,written,short,long,tokensIn].every(n=>Number.isSafeInteger(n) && n>=0) ||
+      short+long!==written)
+    throw Object.assign(new Error('Inconsistent Claude usage'), {name:'InvalidProviderUsage'});
+  return {tokensIn,cacheUsage:{read,short,long}};
+}
 
 // GenerateContent reports prompt and tool inputs separately, as it does
 // answer and reasoning outputs. A cached prefix is already in the prompt.
@@ -140,7 +157,7 @@ const PROVIDERS = {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: model || 'claude-sonnet-5',
+        model: model || ANTHROPIC_DEFAULT,
         max_tokens: maxTokens,
         ...(system ? { system } : {}),
         messages: [{ role: 'user', content }],
@@ -153,9 +170,11 @@ const PROVIDERS = {
     });
     const body = await response.json();
     const usage = body.usage || {};
+    const {tokensIn,cacheUsage}=anthropicUsage(usage);
     return {
       text: String((body.content || []).map((part) => part.text || '').join('')).trim(),
-      tokensIn: usage.input_tokens,
+      tokensIn,
+      ...(cacheUsage ? {cacheUsage} : {}),
       tokensOut: usage.output_tokens,
     };
   },
@@ -200,7 +219,7 @@ const PROVIDERS = {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model: model || 'gpt-4o-mini',
+        model: model || OPENAI_DEFAULT,
         [url === 'https://api.openai.com/v1/chat/completions' &&
         /^(gpt-[5-9]|o[1-9])/.test(model || '')
           ? 'max_completion_tokens'
@@ -731,7 +750,9 @@ async function ask(request, context) {
     };
   }
   const { provider, key, cap, enabled } = settings;
-  const model = settings.model || (provider === 'google' ? GOOGLE_DEFAULT : settings.model);
+  // Reserve and settle for the model actually sent by the native adapter.
+  const model = settings.model || (provider === 'google' ? GOOGLE_DEFAULT :
+    provider === 'anthropic' ? ANTHROPIC_DEFAULT : provider === 'openai' ? OPENAI_DEFAULT : settings.model);
   const pricing = provider === 'google' ? { provider } : {};
   const mode = modeFor(settings);
 
@@ -853,7 +874,8 @@ async function ask(request, context) {
           error.name = 'InvalidProviderUsage';
           throw error;
         }
-        return { text, tokensIn: validInput ? tokensIn : 0, tokensOut: validOutput ? tokensOut : 0 };
+        return { text, tokensIn: validInput ? tokensIn : 0, tokensOut: validOutput ? tokensOut : 0,
+          ...(provider==='anthropic' && response?.cacheUsage ? {cacheUsage:response.cacheUsage} : {}) };
       }
     );
     providerReturned = true;
@@ -869,6 +891,7 @@ async function ask(request, context) {
           tokensIn: answer?.tokensIn || 0,
           tokensOut: answer?.tokensOut || 0,
           ...pricing,
+          ...(answer?.cacheUsage ? {cacheUsage:answer.cacheUsage} : {}),
           payer: mode === 'managed' ? 'posnic' : 'shop',
           ...(hold ? { hold } : {}),
         },
@@ -882,6 +905,7 @@ async function ask(request, context) {
         model,
         tokensIn: answer?.tokensIn || 0,
         tokensOut: answer?.tokensOut || 0,
+        ...(answer?.cacheUsage ? {cacheUsage:answer.cacheUsage} : {}),
       });
     if (!text || !text.trim())
       return { status: false, message: 'The AI service had no answer', data: null };

@@ -52848,3 +52848,96 @@ test('hourly best sellers require usable clock boundaries and keep unsupported f
     assert.ok(!reply.ranking_export);
   }
 });
+
+test('native provider defaults and Claude cache tiers reconcile with persisted usage',async t=>{
+  const ai=require('../../src/services/ai.service');
+  let provider,model='',cap,reply;
+  t.mock.method(ai._repo(),'resolveGroup',async group=>({status:true,data:{values:
+    group==='preferences'?{ai_provider:provider,ai_model:model,ai_monthly_cap:cap}:
+    group==='secrets'?{ai_api_key:'fixture'}:{}}}));
+  const sent=[],results=[];
+  t.mock.method(global,'fetch',async(url,options)=>{
+    sent.push(JSON.parse(options.body).model);
+    return Response.json(reply);
+  });
+  const run=async(usage,expected,amount)=>{
+    const context={licenseId:String(new ObjectId()),branchId:String(new ObjectId())};
+    const offset=sent.length;
+    reply=provider==='openai'?{choices:[{message:{content:'Tea'}}],usage}:{content:[{text:'Tea'}],usage};
+    const request=()=>ai.ask({feature:'description',prompt:'Describe tea'},context);
+    const response=await request();
+    const row=await db.collection('ai_usage').findOne({license:context.licenseId,branch_id:context.branchId});
+    assert.equal(sent.length,offset+1);
+    assert.equal(sent[offset],expected);
+    if(amount==null){
+      assert.equal(response.status,false);
+      assert.equal(row,null);
+      assert.equal((await request()).status,false);
+      assert.equal(sent.length,offset+1);
+      return;
+    }
+    assert.equal(response.data?.text,'Tea',response.message);
+    assert.equal(row.calls,1);
+    assert.equal(row.last_model,expected);
+    const micro=row.cost_minor*1e6+row.cost_microminor_adjustment;
+    assert.equal(micro,amount);
+    results.push({provider,model:sent[offset],usage,input:row.tokens_in,output:row.tokens_out,micro,
+      cache:[row.cache_read_input_tokens,row.cache_creation_5m_input_tokens,row.cache_creation_1h_input_tokens]});
+    return row;
+  };
+  provider='openai';
+  cap=0.5;
+  await run({prompt_tokens:100,completion_tokens:20,total_tokens:120},'gpt-4o-mini',27*8800);
+  provider='anthropic';
+  cap=100;
+  const usage={input_tokens:100,output_tokens:20,cache_read_input_tokens:600,cache_creation_input_tokens:300,
+    cache_creation:{ephemeral_5m_input_tokens:200,ephemeral_1h_input_tokens:100}};
+  const row=await run(usage,'claude-sonnet-5',((100+60+250+200)*2+20*10)*8800);
+  assert.equal(row.tokens_in,1000);
+  assert.deepEqual(results.at(-1).cache,[600,200,100]);
+  model='claude-haiku-4-5-20251001';
+  await run({input_tokens:0,cache_read_input_tokens:1000,output_tokens:20},model,200*8800);
+  await run({input_tokens:100,cache_creation_input_tokens:400,output_tokens:20},model,700*8800);
+  for(const [id,input,expected] of [
+    ['claude-sonnet-5-5',1000,300],['claude-opus-5-5',1000,600],
+    ['claude-fable-5-2',1000,1000],['claude-haiku-5-5',100000,1010],['claude-haiku-5-5',100010,5050.5]
+  ]){
+    model=id;
+    await run({input_tokens:0,cache_read_input_tokens:input,output_tokens:20},model,expected*8800);
+  }
+  model='claude-haiku-4-5-20251001';
+  cap=2;
+  for(const patch of [{cache_creation_input_tokens:201},{cache_read_input_tokens:-1},
+    {cache_creation:{ephemeral_5m_input_tokens:300,ephemeral_1h_input_tokens:null}},
+    {cache_read_input_tokens:Number.MAX_SAFE_INTEGER}])await run({...usage,...patch},model,null);
+  const managed=require('../../src/services/managed-ai-credits.service');
+  const budget=require('../../src/services/ai-budget');
+  const ctx={licenseId:String(new ObjectId()),branchId:String(new ObjectId())};
+  const account={license:ctx.licenseId,month:budget.monthKey()};
+  await db.collection(managed.COLLECTION).insertOne({...account,allowance_minor:1000,used_minor:0,reserved_minor:0,
+    currency:'INR',exchange_rate:88,holds:{}});
+  const reservation=await managed.reserve(ctx,{feature:'description',model,provider:'anthropic',promptChars:3000,maxOutputTokens:4000});
+  assert.equal(reservation.ok,true);
+  const cacheUsage={read:600,short:200,long:100};
+  const settle=()=>managed.reconcile(ctx,reservation,{model,tokensIn:1000,tokensOut:20,cacheUsage});
+  await Promise.all([settle(),settle()]);
+  const balance=await db.collection(managed.COLLECTION).findOne(account);
+  const audit=await db.collection(managed.RESERVATIONS).findOne({_id:reservation.id});
+  const saved={price:audit.unit_price,cache:audit.cache_usage,actual:audit.actual_microminor,
+    used:balance.used_microminor,reserved:balance.reserved_minor,status:audit.status};
+  assert.deepEqual(saved,{price:{in:1,out:5},cache:cacheUsage,actual:710*8800,used:710*8800,reserved:0,status:'reconciled'});
+  const large=await managed.reserve(ctx,{feature:'description',model:'claude-haiku-5-5',
+    provider:'anthropic',promptChars:300030,maxOutputTokens:4000});
+  assert.equal(large.ok,true);
+  const held=await db.collection(managed.COLLECTION).findOne(account);
+  assert.equal(held.reserved_minor,Math.ceil((100010*0.5+4000*2.5)*8800/1e6));
+  await managed.reconcile(ctx,large,{model:'claude-haiku-5-5',tokensIn:100010,tokensOut:20,
+    cacheUsage:{read:100010,short:0,long:0}});
+  const final=await db.collection(managed.COLLECTION).findOne(account);
+  const settled=await db.collection(managed.RESERVATIONS).findOne({_id:large.id});
+  const tier={reserved:held.reserved_minor,remaining:final.reserved_minor,price:settled.long_input_price,
+    amount:settled.actual_microminor,total:final.used_microminor};
+  assert.deepEqual(tier,{reserved:529,remaining:0,price:{in:0.5,out:2.5},
+    amount:5050.5*8800,total:(5050.5+710)*8800});
+  if(process.env.NATIVE_COST_PROOF)fs.writeFileSync(process.env.NATIVE_COST_PROOF,JSON.stringify({results,saved,tier}));
+});

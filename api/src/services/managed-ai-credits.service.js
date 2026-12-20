@@ -106,6 +106,7 @@ async function reserve(context, { feature, model, provider, promptChars, maxOutp
       ? { code: account.currency, rate: account.exchange_rate }
       : await budget.currencyOf(context);
   const unitPrice = { ...budget.priceFor(model, provider) };
+  const longPrice = model==='claude-haiku-5-5' ? budget.priceFor(model,provider,100001) : null;
   const worstMinor = Math.max(
     1,
     Math.ceil(
@@ -114,7 +115,7 @@ async function reserve(context, { feature, model, provider, promptChars, maxOutp
         tokensIn: Math.ceil(Number(promptChars || 0) / 3),
         tokensOut: Number(maxOutputTokens ?? 4000),
         rate: currency.rate,
-        unitPrice,
+        unitPrice: longPrice && Math.ceil(Number(promptChars || 0)/3)>100000 ? longPrice : unitPrice,
       }) / 1e6
     )
   );
@@ -127,6 +128,7 @@ async function reserve(context, { feature, model, provider, promptChars, maxOutp
     feature: String(feature || '').slice(0, 80),
     model: String(model || '').slice(0, 160),
     unit_price: unitPrice,
+    ...(longPrice ? {long_input_price:longPrice} : {}),
     reserved_minor: worstMinor,
     currency,
     status: 'reserved',
@@ -170,7 +172,7 @@ async function locate(db, context, reservation) {
     .findOne({ license, [`holds.${reservation.id}`]: { $exists: true } });
 }
 
-async function reconcile(context, reservation, { model, tokensIn, tokensOut }) {
+async function reconcile(context, reservation, { model, tokensIn, tokensOut, cacheUsage }) {
   if (!reservation?.id) return;
   const db = await BaseModel.getDb();
   const account = await locate(db, context, reservation);
@@ -185,7 +187,8 @@ async function reconcile(context, reservation, { model, tokensIn, tokensOut }) {
     tokensIn,
     tokensOut,
     rate: hold.currency.rate,
-    unitPrice: hold.unit_price,
+    unitPrice: tokensIn>100000 && hold.long_input_price || hold.unit_price,
+    cacheUsage,
   });
   const prefix = `holds.${reservation.id}`;
   const result = await db.collection(COLLECTION).findOneAndUpdate(
@@ -203,6 +206,7 @@ async function reconcile(context, reservation, { model, tokensIn, tokensOut }) {
           },
           [`${prefix}.status`]: 'reconciled',
           [`${prefix}.actual_microminor`]: actual,
+          ...(cacheUsage ? {[`${prefix}.cache_usage`]: {read:cacheUsage.read,short:cacheUsage.short,long:cacheUsage.long}} : {}),
           [`${prefix}.tokens_in`]: Number(tokensIn) || 0,
           [`${prefix}.tokens_out`]: Number(tokensOut) || 0,
           [`${prefix}.reconciled_at`]: new Date(),
