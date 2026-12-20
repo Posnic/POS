@@ -39,6 +39,23 @@ test('Classic must be empty with unchanged default customer and no unresolved su
         {saleProcess:'KOT'},{editSaleAction:true},{salesExchange:true},{defaultCustomer:false},
         {SaleTableLineItems:[{}]},{submissionJournal:() => ({pending:() => [{}]})}])
         assert.equal(emptyRegister({...client,sales:{...sale,...change}},doc),false);
+    const entry={payload:{exchangeReturn:{id:'bill'},register_id:'drawer'}};
+    const session={canExchange:true,register:{id:'drawer'}};
+    let entries=[entry];
+    sale.submissionJournal=()=>({pending:()=>entries});
+    assert.equal(emptyRegister(client,doc),false);
+    assert.equal(emptyRegister(client,doc,session),true);
+    assert.equal(emptyRegister(client,doc,{...session,canExchange:false}),false);
+    assert.equal(emptyRegister(client,doc,{...session,register:{id:'other'}}),false);
+    sale.submissionInProgress=true;
+    assert.equal(emptyRegister(client,doc,session),false);
+    sale.submissionInProgress=false;
+    for(const pending of [[entry,entry],[{}],[{payload:{register_id:'drawer'}}]]){
+        entries=pending;
+        assert.equal(emptyRegister(client,doc,session),false);
+    }
+    entries=[entry];
     doc.getElementById('extraDisc').textContent = '5';
+    assert.equal(emptyRegister(client,doc,session),false);
     assert.equal(emptyRegister(client,doc),false);
 });

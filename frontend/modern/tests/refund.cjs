@@ -201,7 +201,7 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     if(compact)await page.tap('#refund section button:last-child');
     else await key('ArrowUp');
     if(process.env.POSNIC_TEST_EXCHANGE_UI)return require('./exchange-ui.cjs')({
-        page,db,recorded,capture,compact,fixture,key,mode,press
+        page,db,recorded,capture,compact,fixture,key,mode,press,restart
     });
     await page.click(next);
     await page.waitForFunction(()=>document.querySelector('#refund section').innerText.includes('36.00'),{timeout:5000});

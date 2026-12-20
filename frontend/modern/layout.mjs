@@ -1,3 +1,11 @@
+// Only reopen the existing exchange for a status check. Other pending
+// submissions stay with Classic, as do exchanges from a different drawer.
+export function resumableExchange(pending,session){
+    const payload=pending.length===1 && pending[0]?.payload;
+    return session?.canExchange && session.register?.id && payload?.exchangeReturn?.id &&
+        payload.register_id===session.register.id ? payload : null;
+}
+
 // Storage is local to the browser profile. Include device for shared profiles.
 export function layoutPreference(storage, { shop, user, device }) {
     const scope = [shop, user, device];

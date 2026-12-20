@@ -46,6 +46,44 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
     const get=selector=>dialog.querySelector(selector);
     const paper=get('select'),message=get('[role=alert]'),retry=get('.retry'),preview=get('section');
     const title=t('lang_receipt_preview','Receipt preview');
+    const links=document.createElement('div');
+    links.className='receipt-exchanges';
+    preview.before(links);
+    function receiptLabel(element,label,value){
+        element.textContent=label+' ';
+        const number=document.createElement('bdi');
+        number.dir='ltr';
+        number.textContent='#'+value;
+        element.append(number);
+    }
+    const unavailable=t('lang_receipt_exchange_missing','Linked receipt unavailable. Check again after sync.');
+    let first,source;
+    function openRelated(sale,from){
+        if(get('button').disabled || !dialog.open)return;
+        first??=selected;
+        selected=sale;
+        source=from;
+        dialog.scrollTop=0;
+        get('button').focus();
+        load();
+    }
+    function related(exchanges){
+        for(const item of exchanges?.links||[]){
+            const button=document.createElement('button');
+            button.type='button';
+            button.dataset.kind=item.kind;
+            const label=item.kind==='original'?t('lang_receipt_original','Original receipt'):
+                t('lang_receipt_replacement','Replacement receipt');
+            receiptLabel(button,label,item.number);
+            button.onclick=()=>openRelated({_id:item.id,sale_number:item.number},selected);
+            links.append(button);
+        }
+        if(exchanges?.incomplete){
+            const notice=document.createElement('span');
+            notice.textContent=unavailable;
+            links.append(notice);
+        }
+    }
     get('h2').textContent=title;
     get('button').textContent=t('lang_close','Close');
     get('span').textContent=t('lang_print_paper_size','Paper size');
@@ -76,7 +114,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
     const correction=correctBill && mountCorrection(root,dialog,{on,t,locale,money,correctBill,requestApproval,onBusy,
         async changed(sale,result){
             corrected(sale,result);
-            refreshId=sale._id;
+            refreshId=(first||sale)._id;
             await load();
             if(!dialog.open || !data)return;
             message.textContent=result.registerReview?t('lang_retail_drawer','Bill updated. Check the drawer entry before handling more cash.'):
@@ -104,7 +142,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
                 const sale=selected;
                 workflow.open(sale,async notice=>{
                     if(!dialog.open || selected!==sale)return;
-                    refreshId=sale._id;
+                    refreshId=(first||sale)._id;
                     await load();
                     if(!dialog.open || selected!==sale)return;
                     if(notice)message.textContent=notice+(data?'':' · '+message.textContent);
@@ -119,6 +157,15 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
     function clear() {
         if(returnButton)returnButton.hidden=true;
         if(paymentButton)paymentButton.hidden=true;
+        links.replaceChildren();
+        get('h2').textContent=title;
+        if(first && first._id!==selected?._id && selected){
+            const back=document.createElement('button');
+            back.type='button';
+            receiptLabel(back,t('lang_receipt_back','Back to receipt'),first.sale_number);
+            back.onclick=()=>openRelated(first,null);
+            links.append(back);
+        }
         correction?.offer(null,null);
         share?.clear();
         output.clear();
@@ -157,9 +204,14 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             const [engine,result]=await Promise.all([renderer(),found||readReceipt(selected._id)]);
             if(version!==generation || !dialog.open)return;
             if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
+            if(source && !result.exchanges?.links.some(link=>link.id===source._id && link.number===source.sale_number)){
+                failed();
+                message.textContent=unavailable;
+                return;
+            }
             // Sync can replace the sale while the picker remains open. Refresh
             // the whole filtered page and its paid summary after preview.
-            if(listedRevision && result.data.order_revision!==listedRevision)refreshId=selected._id;
+            if(listedRevision && (source || result.data.order_revision!==listedRevision))refreshId=(first||selected)._id;
             designer=engine;
             designed=!!result.data.receipt_designs;
             presentation=JSON.stringify(result.presentation);
@@ -174,6 +226,9 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             paper.value=data.receipt_designs.defaultFormat;
             paper.disabled=false;
             message.textContent='';
+            if(result.exchanges || first)receiptLabel(get('h2'),title,selected.sale_number);
+            if(first && result.exchanges?.links.some(link=>link.id===first._id))links.replaceChildren();
+            related(result.exchanges);
             show(changed===true);
             if(data)correction?.offer({_id:selected._id,sale_number:selected.sale_number},result.correction);
             if(data && paymentButton)paymentButton.hidden=!result.canReviewBalance || balance.button.disabled ||
@@ -265,6 +320,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
     on(get('button'),'click',()=>dialog.close());
     on(dialog,'close',()=>{
         generation++;
+        first=source=null;
         clear();
         selected=null;
         listedRevision=null;

@@ -1689,6 +1689,23 @@ checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check
 status without reissuing a command. Neither path stores approval tokens.
 Verify any cash already handed over before acting on a recovered receipt.
+After an Electron restart, the existing Modern preference can resume one
+pending exchange on its original active drawer, with sales access and an
+empty Classic register. Classic still blocks changing layouts for pending
+payments, active writes, changed drafts and ambiguous submissions.
+For the restart regression run the interrupted exchange with
+POSNIC_TEST_EXCHANGE_RELOAD=1, POSNIC_TEST_EXCHANGE_RESTART=1,
+POSNIC_TEST_EXCHANGE_UI=1 and --electron --keyboard. This restarts the
+client against the same isolated local API.
+
+Open either saved bill in Receipts to see Original receipt or Replacement
+receipt. The existing reprint check and current outlet filter apply to
+both reads. Only show a number and link when the sale and matching return
+agree on IDs, completion markers and the cash difference. Recheck the
+reverse link on entry. When a sync batch is incomplete, do not infer a
+match from a printed number. Retry after the other bill arrives. Closing
+the preview returns to the original filtered page. No link controls are
+added to the printed or shared document.
 
 The normal sale writer checks live prices and reserves replacement stock.
 Before inserting the sale it uses the refund writer to restore only the

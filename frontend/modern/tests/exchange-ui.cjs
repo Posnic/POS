@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 
-module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=>{
+module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press,restart})=>{
     const kind=process.env.POSNIC_TEST_EXCHANGE_SETTLE;
     const lost=!!process.env.POSNIC_TEST_EXCHANGE_LOST;
     const reload=!!process.env.POSNIC_TEST_EXCHANGE_RELOAD;
@@ -18,10 +18,11 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     const swap='#start-exchange',search='#exchange input[type=search]',match='#exchange .matches button';
     const action='#exchange .primary',back='#exchange footer button:first-child';
     const requests=[];
-    page.on('request',r=>{
+    const track=r=>{
         const path=new URL(r.url()).pathname;
         if(path.includes('/modern/exchange-'))requests.push([path,JSON.parse(r.postData()).idempotencyKey]);
-    });
+    };
+    page.on('request',track);
     const catalog=await db.collection('items').findOne({name:'Cinnamon Roll'});
     const snapshot=()=>Promise.all(['sales','items','cashregister','stocklogs'].map(name=>
         db.collection(name).find({}).sort({_id:1}).toArray()));
@@ -137,12 +138,14 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
         const paid=await snapshot();
         if(reload){
             assert.equal(await page.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),true);
-            await page.reload();
+            if(process.env.POSNIC_TEST_EXCHANGE_RESTART)page=await restart(track);
+            else await page.reload();
             await page.waitForFunction(()=>document.querySelector('#exchange[open] .primary')?.innerText==='Check exchange',{timeout:15000});
             await capture('exchange-recovered');
             assert.equal(requests.length,1);
         }
-        await press(action);
+        if(process.env.POSNIC_TEST_EXCHANGE_RESTART)await page.click(action);
+        else await press(action);
         await page.waitForSelector('#exchange .primary[hidden]',{timeout:8000});
         assert.deepEqual(await snapshot(),paid);
     }
@@ -180,10 +183,12 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     assert.equal(items.find(row=>row.name==='Croissant').available_quantity,99);
     assert.equal(logs.length,initial[3].length+(mixed?4:2));
     assert.deepEqual(registers[0].register_sales.map(row=>row.register_amount),[36,price]);
-    await press(back);
+    if(process.env.POSNIC_TEST_EXCHANGE_RESTART)await page.click(back);
+    else await press(back);
     if(reload){
         await page.waitForSelector('#exchange:not([open])');
-        assert.ok(await page.$('#sale-cart .receipt-number'));
+        await page.waitForFunction(number=>document.querySelector('#sale-cart .receipt-number')?.textContent.includes(number),
+            {timeout:6000},replacement.sales_id);
         await page.reload();
         await page.waitForSelector('#find-return');
         assert.equal(await page.$('#exchange[open]'),null);
@@ -192,6 +197,48 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     }
     await page.waitForFunction(()=>document.activeElement.matches('#saved-receipt > button:first-of-type') &&
         !!document.querySelector('#saved-receipt iframe'),{timeout:7000});
+    const link=kind=>'#saved-receipt .receipt-exchanges button[data-kind="'+kind+'"]';
+    const checkPair=async(kind,from,to)=>{
+        await page.waitForSelector(link(kind),{visible:true,timeout:6000});
+        const [heading,button,title]=await page.evaluate(selector=>[
+            document.querySelector('#receipt-heading').innerText,document.querySelector(selector).innerText,
+            document.querySelector('#saved-receipt iframe').title],link(kind));
+        assert.ok(heading.includes(from.sales_id)&&title.includes(from.sales_id)&&button.includes(to.sales_id));
+        const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+        await frame.waitForSelector('.rd-totals',{timeout:6000});
+        assert.ok(await frame.evaluate(number=>document.body.innerText.includes(number),from.sales_id));
+        await frame.evaluate(()=>document.fonts.ready.then(()=>true));
+        assert.ok(await page.$eval('#saved-receipt',d=>d.scrollWidth<=d.clientWidth+1));
+    };
+    const beforeLinks=await snapshot();
+    await checkPair('replacement',original,replacement);
+    await capture('exchange-linked');
+    if(!compact){
+        // The outgoing preview still holds a link when the peer is superseded.
+        const sales=db.collection('sales');
+        const filter={_id:replacement._id};
+        await sales.updateOne(filter,{$set:{'exchange_origin.completed':false}});
+        try{
+            await press(link('replacement'));
+            await page.waitForSelector('#saved-receipt .retry',{visible:true,timeout:5000});
+            assert.equal(await page.$('#saved-receipt iframe'),null);
+            assert.equal(await page.$(link('original')),null);
+            await capture('exchange-incomplete');
+        }finally{
+            await sales.updateOne(filter,{$set:{'exchange_origin.completed':true}});
+        }
+        await press('#saved-receipt .retry');
+        await checkPair('original',replacement,original);
+        await press(link('original'));
+        await checkPair('replacement',original,replacement);
+    }
+    await press(link('replacement'));
+    await checkPair('original',replacement,original);
+    await capture('exchange-counterpart');
+    await press(link('original'));
+    await checkPair('replacement',original,replacement);
+    assert.deepEqual(await snapshot(),beforeLinks);
+    console.log('PASS reciprocal receipt links, no changes to sale, stock or drawer');
     await key('Escape');
     await page.waitForFunction(()=>document.activeElement.matches('#receipt-picker li button'),{timeout:7000});
     await capture('exchange-receipts');

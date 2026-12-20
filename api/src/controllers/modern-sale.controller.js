@@ -1356,7 +1356,10 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
       'bill_print_session', 'bill_print_fssai', 'bill_print_source', 'bill_print_hsn', 'bill_print_total_qty',
     ]) presentation[key] = branch[key];
     res.set('Cache-Control', 'no-store');
+    const exchanges = await require('../services/exchange-receipts').related(sales, filter, snapshot)
+      .catch(() => ({ links: [], incomplete: true }));
     return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}),
+      ...(exchanges ? { exchanges } : {}),
       ...(!projected.receipt_returns && require('../services/balance-sale').canReview(snapshot, scope)
         ? { canReviewBalance: true } : {}),
       ...(!projected.receipt_returns && canCorrect(req.user) ? {

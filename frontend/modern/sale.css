@@ -1102,6 +1102,15 @@
 }
 
 .modern-sale #correct-bill { grid-column:1/-1; }
+.modern-sale #saved-receipt :is(#receipt-heading,.receipt-exchanges) bdi {
+    display:inline-block; max-width:100%; overflow-wrap:anywhere;
+}
+.modern-sale #saved-receipt .receipt-exchanges:empty { display:none; }
+.modern-sale #saved-receipt .receipt-exchanges {
+    grid-column:1/-1; display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+    max-height:26dvh; overflow:auto; overflow-wrap:anywhere;
+}
+.modern-sale #saved-receipt .receipt-exchanges button { min-height:44px; max-width:100%; overflow-wrap:anywhere; }
 .modern-sale #saved-receipt .receipt-actions {
     grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px;
 }

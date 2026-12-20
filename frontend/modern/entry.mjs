@@ -1,6 +1,6 @@
 import { language, direction, checkoutText } from './language.mjs';
 import { mountSale } from './new-sale.mjs';
-import { layoutPreference } from './layout.mjs';
+import { layoutPreference, resumableExchange } from './layout.mjs';
 import { checkout } from './checkout.mjs';
 import { mountDesktop } from './desktop.mjs';
 
@@ -36,8 +36,7 @@ async function start() {
         server:location.origin + '/', branch:client.local.get('branch_id_set'), user:client.local.get('userid')
     }));
     const pending=journal.pending();
-    const pendingExchange=pending.length===1 && pending[0].payload.exchangeReturn &&
-        session.canExchange && pending[0].payload.register_id===session.register?.id ? pending[0].payload : null;
+    const pendingExchange=resumableExchange(pending,session);
     if (pending.length && !pendingExchange) return goClassic();
     const api = checkout(client, {
         journal,pendingExchange,

@@ -1,7 +1,7 @@
-import { layoutPreference } from './layout.mjs';
+import { layoutPreference, resumableExchange } from './layout.mjs';
 
 // Classic owns this boundary. Nothing from its cart or DOM is passed to Modern.
-export function emptyRegister(client, doc = document) {
+export function emptyRegister(client, doc = document, recoverySession) {
     const sale = client.sales;
     if (!sale || sale.SaleAction !== 'add' || ![null, 'add', 'Add'].includes(sale.saleProcess) ||
         sale.submissionInProgress || sale._loadingPaymentMethods || sale._searchScanPending ||
@@ -31,7 +31,10 @@ export function emptyRegister(client, doc = document) {
     const discount = doc.getElementById('extraDisc');
     if (!discount || Number(discount.textContent.trim()) !== 0 ||
         Number(doc.getElementById('sale_tip_input')?.value || 0) !== 0) return false;
-    try { return sale.submissionJournal().pending().length === 0; }
+    try {
+        const pending=sale.submissionJournal().pending();
+        return !pending.length || !!resumableExchange(pending,recoverySession);
+    }
     catch { return false; }
 }
 
@@ -74,9 +77,10 @@ export async function install(client) {
         refresh();
         modern.focus();
     };
+    const ready = () => emptyRegister(client,document,preference.read().modern ? session : null);
     modern.onclick = async () => {
         if (!eligible()) return refresh();
-        if (!emptyRegister(client)) {
+        if (!ready()) {
             client.alert('warning', t('lang_layout_busy','Finish or clear this sale before switching layouts.'));
             return;
         }
@@ -85,7 +89,7 @@ export async function install(client) {
         let focus;
         try { focus = await window.db?.saleAutoFocus?.get('1'); }
         catch { /* Keep the existing fallback if local settings are unavailable. */ }
-        if (!eligible() || !emptyRegister(client)) return refresh();
+        if (!eligible() || !ready()) return refresh();
         const page = new URL('modern.html', location.href);
         const scope = JSON.stringify([session.user, session.branch]);
         try {
@@ -98,7 +102,7 @@ export async function install(client) {
             client.alert('warning', t('lang_layout_storage', 'Unable to save the layout on this device.'));
             return;
         }
-        if (!preference.choose('modern', () => eligible() && emptyRegister(client))) {
+        if (!preference.choose('modern', () => eligible() && ready())) {
             client.alert('warning', t('lang_layout_storage', 'Unable to save the layout on this device.'));
             return;
         }

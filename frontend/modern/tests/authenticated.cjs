@@ -60,7 +60,7 @@ async function run() {
     const { origin, db } = fixture;
     let browser;
     try {
-        const restartCase=process.env.POSNIC_TEST_RETURN==='restart';
+        const restartCase=process.env.POSNIC_TEST_RETURN==='restart'||!!process.env.POSNIC_TEST_EXCHANGE_RESTART;
         if(restartCase)assert.ok(desktop && modes[0]==='--keyboard');
         const profilePath=restartCase?require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(),'refund-profile-')):null;
         const launch=()=>puppeteer.launch(desktop ? {
