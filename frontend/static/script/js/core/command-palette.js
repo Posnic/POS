@@ -850,13 +850,25 @@
       const key = label.trim().toLowerCase();
       destinations.set(key, destinations.has(key) && destinations.get(key) !== hash ? null : hash);
     }
-    for (const page of commands(true)) {
+    const pages = commands(true);
+    for (const page of pages) {
       if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
       for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
       if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);
       if (page.hash === 'sales') register('Sales', page.hash);
     }
-    const labels = [...destinations.keys()].filter(key => destinations.get(key) && text.toLowerCase().includes(key));
+    // The ledger and its report share a sidebar label. Match the whole task phrase
+    // even when its page is unavailable so "Money" cannot capture "Money Out".
+    const cashPages = {
+      'settings/cashbook': ['cash book', 'cashbook', 'money out', 'money in'],
+      expensesreport: ['cash book report', 'cashbook report', 'expense report'],
+    };
+    for (const [hash, phrases] of Object.entries(cashPages)) {
+      const available = pages.some(page => page.hash === hash);
+      for (const phrase of phrases) destinations.set(phrase, available ? hash : null);
+    }
+    const lowerText = text.toLowerCase();
+    const labels = [...destinations.keys()].filter(key => lowerText.includes(key));
     if (!labels.length) return;
     const escape = label => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pattern = new RegExp('(?<![\\p{L}\\p{N}_/#])(?:' +
@@ -865,6 +877,7 @@
     let end = 0;
     for (const match of text.matchAll(pattern)) {
       const label = match[0];
+      if (!destinations.get(label.toLowerCase())) continue;
       // A lowercase noun in prose ("your sales today") is rarely a navigation instruction.
       if (!label.includes(' ') && label === label.toLowerCase() && /[a-z]/i.test(label) &&
           !/\b(?:open|visit|under|choose|go to|select|in)\s+$/i.test(text.slice(0,match.index))) continue;
