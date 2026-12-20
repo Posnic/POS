@@ -215,6 +215,17 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+Run node frontend/modern/tests/offline-language.cjs after building assets.
+A disposable Chrome profile visits the built web worker, warms the Tamil
+and Arabic labels and disconnects its fixture server. The language index
+must remain available with the dictionaries. API reads must still fail
+offline. This tests an existing page and does not establish offline web
+navigation. Electron reads its own bundled language files.
+
+Use CHECK_RECEIPT_LANGUAGE=1 with --wallet-debt-balance-split-touch-ta
+or --wallet-debt-balance-split-touch-ar to check the empty cart, receipt
+browser, missing number, return lookup, Escape and subsequent payment.
+
 The New Sale header shows the shop or register on its own line at 480px
 and below. The keyboard and information icons open the same guide and
 design story. The Classic control still observes the cart and payment

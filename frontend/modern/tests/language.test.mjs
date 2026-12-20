@@ -90,3 +90,16 @@ test('shortcut editor translations and prior till wording survive catalog genera
         }
     }
 });
+
+test('Tamil and Arabic supply all active labels and preserve named amount and receipt fields',()=>{
+    const pack=code=>JSON.parse(readFileSync(new URL('../../../languages/'+code+'.json',import.meta.url),'utf8'));
+    const source=pack('_english');
+    const fields=s=>(s.match(/\{[a-z_]+\}/gi)||[]).sort();
+    for(const code of ['ta','ar']){
+        const translated=pack(code);
+        for(const [key,english] of Object.entries(source)){
+            assert.ok(translated[key]?.trim(),code+' '+key);
+            assert.deepEqual(fields(translated[key]),fields(english),code+' '+key);
+        }
+    }
+});

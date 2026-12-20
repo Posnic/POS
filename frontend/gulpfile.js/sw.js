@@ -16,7 +16,8 @@ function buildServiceWorker(cb) {
   try {
     const dir = process.cwd();
     const hash = crypto.createHash('sha256');
-    const roots = [path.join(dir, publicDir, 'script'), path.join(dir, publicDir, 'style')];
+    // Language-only updates also need a fresh cache for the first lookup.
+    const roots = ['script', 'style', 'languages'].map(name => path.join(dir, publicDir, name));
     function hashFiles(root, relative = '') {
       for (const item of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
         const name = item.name;
