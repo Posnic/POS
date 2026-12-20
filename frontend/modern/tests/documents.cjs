@@ -447,6 +447,10 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         await visible('#invoices_view_body [data-status="partial"]');
         await page.$eval('#invoices_view_body .q-grand:last-child',el=>el.scrollIntoView({block:'center'}));
         await capture('balance');
+        const copy=await page.evaluate(()=>new Promise(resolve=>PosnicPro.invoices._withDoc(doc=>resolve(doc.output()))));
+        for(const value of ['80.00','30.00','50.00'])assert.ok(copy.includes(value),value);
+        assert.equal(copy.slice(0,5),'%PDF-');
+        console.log('PASS Classic invoice PDF total 80 paid 30 balance 50');
         assert.deepEqual(errors,[]);
         console.log('PASS interrupted invoice issue recovered after reload, one sale, two stock units, 80 unpaid then 30 received and 50 outstanding',skipped);
     }catch(e){

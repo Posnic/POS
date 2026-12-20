@@ -695,13 +695,42 @@ async function savedDocuments(req, res, next, invoices) {
         charges: (doc.charges || []).map(c => ({ name: c.name, amount: c.sign * c.computed })),
       };
     }
+    // Whitelist printed fields. Never return the underlying sale, customer
+    // record, request IDs, payment journal or internal invoice metadata.
+    function paperOf(doc) {
+      const keys = ['invoice_id','status','created_date','issue_date','due_date','reference',
+        'source_quote_number','sale_number','is_overdue','customer_name','customer_address',
+        'customer_phone','customer_email','customer_gstin','payment_method','bank_details',
+        'terms','notes','layout','subtotal','tax_total','total','paid_amount','balance','sale_total'];
+      const values = Object.fromEntries(keys.map(key => [key, doc[key]]));
+      const discount = d => d && { type:d.type, value:d.value, computed:d.computed };
+      return {
+        ...values, sale_id:!!doc.sale_id, discount:discount(doc.discount),
+        custom_blocks:(doc.custom_blocks || []).map(({title,text}) => ({title,text})),
+        charges:(doc.charges || []).map(({name,sign,computed}) => ({name,sign,computed})),
+        items:doc.items.map(l => ({
+          item_name:l.item_name, description:l.description, qty:l.qty, unit_price:l.unit_price,
+          tax_name:l.tax_name, tax_type:l.tax_type, tax_value:l.tax_value, tax_amount:l.tax_amount,
+          line_total:l.line_total, discount:discount(l.discount),
+        })),
+      };
+    }
     async function invoiceDetail(doc) {
       const rights = invoicePricing(req, scope.branchSettings);
       const draft = invoices && !doc.sale_id && doc.status === 'draft' && !doc.pending_receipt &&
         !doc.paid_amount && canRecordInvoice(scope, req.user);
-      const pending = draft && (doc.issue_pending || await repository.hasBooking(doc._id, ctx));
+      const pending = invoices && doc.status === 'draft' &&
+        (doc.issue_pending || await repository.hasBooking(doc._id, ctx));
+      const printable = invoices && includeBuyer && !doc.pending_receipt && !doc.issue_pending && !pending &&
+        ((doc.status === 'draft' && !doc.sale_id && !doc.paid_amount) || doc.status === 'cancelled' ||
+          (doc.sale_id && ['unpaid','partial','paid'].includes(doc.status)));
+      const paper = printable && paperOf(doc);
+      const revision = paper && require('../utils/order-request-fingerprint')({
+        id:String(doc._id), document:JSON.parse(JSON.stringify(paper)),
+      });
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
+        ...(revision ? { paperRevision:revision, ...(body.paperRevision === revision ? { paper } : {}) } : {}),
         ...(doc.status === 'cancelled' && includeBuyer && doc.cancel_reason ? { reason: doc.cancel_reason } : {}),
         ...(draft ? {
           ...(pending ? { checkIssue: true, status: 'pending' } :
@@ -742,7 +771,14 @@ async function savedDocuments(req, res, next, invoices) {
       if (invoices) {
         const found = await repository.getInvoice(body.id, ctx);
         if (found.unavailable) return res.status(503).json(unavailable());
-        return found.status ? res.json(await invoiceDetail(found.data)) : missing();
+        if (!found.status) return missing();
+        const detail = await invoiceDetail(found.data);
+        if (Object.hasOwn(body, 'paperRevision')) {
+          if (!includeBuyer) return res.status(403).json(unavailable());
+          if (!detail.paper) return res.status(409).json(unavailable());
+          return res.json({ paper:detail.paper });
+        }
+        return res.json(detail);
       }
       const record = await repository.getQuote(body.id, ctx);
       if (record.unavailable) return res.status(503).json({ message: 'Quotations unavailable.' });

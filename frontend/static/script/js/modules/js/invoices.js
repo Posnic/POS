@@ -33,8 +33,7 @@ PosnicPro.invoices = {
     /* PROFORMA while it is a draft; once issued, the shop's own word for a
        bill - TAX INVOICE under GST, INVOICE elsewhere. */
     _title: function (inv) {
-        if (!inv || inv.status === 'draft') { return 'PROFORMA INVOICE'; }
-        return PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_tax_invoice', 'TAX INVOICE') : PosnicPro.i18n.t('lang_invoice', 'INVOICE');
+        return PosnicPro.documentPdf._title(inv);
     },
     _pill: function (inv) {
         if (inv.payment_check) { return '<span class="rs-pill hold">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status')) + '</span>'; }
@@ -732,11 +731,7 @@ PosnicPro.invoices = {
        what it is), and OVERDUE beats UNPAID because it is the thing the
        reader must act on. */
     _stamp: function (inv) {
-        if (inv.status === 'draft') { return ''; }
-        if (inv.status === 'paid') { return 'PAID'; }
-        if (inv.status === 'cancelled') { return 'CANCELLED'; }
-        if (inv.is_overdue) { return 'OVERDUE'; }
-        return inv.status === 'partial' ? PosnicPro.i18n.t('lang_partially_paid_3', 'PARTIALLY PAID') : PosnicPro.i18n.t('lang_unpaid_2', 'UNPAID');
+        return PosnicPro.documentPdf._stamp(inv);
     },
     /* One primary action per state (the quotes rule): Issue while it is a
        proforma, Record payment while it is owed. Sending copies lives under
@@ -883,38 +878,16 @@ PosnicPro.invoices = {
 
     /* --------------------------------------------------------------- PDF -- */
     _pdfMoney: function (n) {
-        return 'Rs ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return PosnicPro.documentPdf._pdfMoney(n);
     },
     _dmy: function (v) {
-        if (!v) { return ''; }
-        var dt = new Date(v);
-        if (isNaN(dt)) { return ''; }
-        var p = function (x) { return (x < 10 ? '0' : '') + x; };
-        return p(dt.getDate()) + '/' + p(dt.getMonth() + 1) + '/' + dt.getFullYear();
+        return PosnicPro.documentPdf._dmy(v);
     },
     /* The quotation sheet, told it is an invoice: title, number, the head
        lines (date, due, reference, sale), the stamp, and the paid/balance
        rows under the total. */
     _pdfOpts: function (inv) {
-        var dmy = PosnicPro.invoices._dmy;
-        var booked = PosnicPro.invoices._booked(inv);
-        return {
-            title: PosnicPro.invoices._title(inv),
-            paperSize: PosnicPro.printSettings ? PosnicPro.printSettings.get('invoice').paperSize : 'a4',
-            number: inv.invoice_id,
-            headLines: [
-                'Date: ' + dmy(inv.issue_date || inv.created_date),
-                inv.due_date ? 'Due: ' + PosnicPro.invoices._iso(inv.due_date).split('-').reverse().join('/') : '',
-                inv.reference ? 'Ref: ' + inv.reference : '',
-                inv.source_quote_number ? 'Quote: ' + inv.source_quote_number : '',
-                booked && inv.sale_number ? 'Sale: ' + inv.sale_number : ''
-            ].filter(Boolean),
-            stamp: PosnicPro.invoices._stamp(inv),
-            afterTotal: booked && !inv.payment_check ? [
-                { label: PosnicPro.i18n.t('lang_paid', 'Paid'), value: PosnicPro.invoices._pdfMoney(inv.paid_amount) },
-                { label: PosnicPro.i18n.t('lang_balance_due_2', 'BALANCE DUE'), value: PosnicPro.invoices._pdfMoney(inv.balance), bold: true }
-            ] : []
-        };
+        return PosnicPro.documentPdf._pdfOpts(inv);
     },
     _withDoc: function (use) {
         var inv = PosnicPro.invoices._current;
@@ -949,8 +922,9 @@ PosnicPro.invoices = {
         });
     },
     printNow: function () {
+        var number = (PosnicPro.invoices._current || {}).invoice_id || 'invoice';
         PosnicPro.invoices._withDoc(function (doc) {
-            PosnicPro.printPdfDocument(doc, (PosnicPro.invoices._current || {}).invoice_id || 'invoice',
+            PosnicPro.printPdfDocument(doc, number,
                 PosnicPro.i18n.t('lang_allow_pop_ups_so_the_invoice_can_print', 'Allow pop-ups so the invoice can print.'), 'invoice');
         });
     },

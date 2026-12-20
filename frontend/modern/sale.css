@@ -854,3 +854,14 @@
 .modern-sale #invoice-details fieldset label { display:grid; gap:4px; margin-block:6px; }
 .modern-sale #invoice-line-review:focus { outline:2px solid currentColor; outline-offset:2px; }
 .modern-sale #invoice-details [role=alert]:empty { display:none; }
+
+.modern-sale #invoice-paper { width:min(56rem,96vw); max-height:94dvh; padding:12px; }
+.modern-sale #invoice-paper[open] { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.modern-sale #invoice-paper :is(header,footer,nav,.paper-tools) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.modern-sale #invoice-paper :is(h2,p) { overflow-wrap:anywhere; margin:0; }
+.modern-sale #invoice-paper section { display:block; padding:0; min-width:0; width:100%; max-height:50dvh; overflow:auto; border:var(--edge); }
+.modern-sale #invoice-paper canvas { display:block; max-width:none; width:var(--paper-scale,100%); }
+.modern-sale #invoice-paper nav { width:100%; }
+.modern-sale #invoice-paper select { width:auto; min-height:44px; }
+.modern-sale #invoice-paper .paper-tools strong { overflow-wrap:anywhere; font-size:1rem; }
+.modern-sale #invoice-paper button { min-height:46px; white-space:normal; }

@@ -96,6 +96,9 @@ function copyLazyScripts(cb) {
     const pathx = require('path');
     const LAZY = [
         ['static/script/js/jspdf.umd.min.js', 'jspdf2.js'],
+        ['node_modules/pdfjs-dist/build/pdf.min.mjs', 'pdf.min.mjs'],
+        ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'pdf.worker.min.mjs'],
+        ['node_modules/pdfjs-dist/LICENSE', 'pdfjs-LICENSE.txt'],
         ['static/script/js/html2canvas.min.js', 'html2canvas.js'],
         ['static/script/js/sortable.min.js', 'sortable.js'],
         ['static/script/js/plugins/summernote/summernote-bs4.js', 'summernote.js'],
@@ -308,9 +311,9 @@ function copyReceiptContracts() {
 function copyModern() {
     // Explicit manifest keeps fixtures and tests out of the installed client.
     return src([
-        'modern/{drawer,refund,quotation,quote-browser,invoice-payment,invoice-details,invoice-custom,invoice-money,invoice-products,receipt,receipt-output,receipt-share,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
+        'modern/{drawer,refund,quotation,quote-browser,invoice-payment,invoice-details,invoice-paper,invoice-custom,invoice-money,invoice-products,receipt,receipt-output,receipt-share,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
         'static/script/js/jquery.min.js', 'static/script/js/jquery-barcode.min.js',
-        'static/script/js/core/{print-assets,print-settings,receipt-designer,receipt-design-labels,themeManager,ajax,till-keys}.js',
+        'static/script/js/core/{document-pdf,print-assets,print-settings,receipt-designer,receipt-design-labels,themeManager,ajax,till-keys}.js',
         'static/script/js/modules/js/{order-journal,weight-bridge,salesperson}.js', 'static/style/css/theme-variables.css'
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }

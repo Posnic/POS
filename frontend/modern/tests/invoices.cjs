@@ -72,6 +72,8 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         if(limited){
             const selected=(await check({id:String(docs[25]._id)})).data;
             assert.equal(selected.details,undefined);
+            assert.equal(selected.paperRevision,undefined);
+            assert.equal((await check({id:String(docs[25]._id),paperRevision:'private'})).status,403);
             assert.equal(selected.productIds,undefined);
             const denied=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({
                 url:'sales/modern/invoice-edit',data:JSON.stringify({id,lines:[{qty:2,description:''}],confirm:null,reviewedAt:new Date().toISOString()}),quietStatuses:[403]

@@ -138,6 +138,7 @@
             "static/script/js/modules/js/sales-team.js",
             "../api/src/utils/currency.js",
             "../api/src/helpers/refund-allocation.js",
+            "static/script/js/core/document-pdf.js",
             "static/script/js/modules/js/sales.js",
             "static/script/js/modules/js/payment-correction.js",
             "static/script/js/modules/js/order-recovery.js",

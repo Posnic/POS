@@ -370,6 +370,24 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 if(q.due && q.balance>0)detail.append(node('p',
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
+            if(invoices && q.paperRevision){
+                const paper=node('button',t('lang_invoice_preview_pdf','Preview invoice PDF'));
+                paper.id='invoice-preview-pdf';
+                detail.append(paper);
+                paper.onclick=async()=>{
+                    if(paper.disabled)return;
+                    paper.disabled=true;
+                    alert.textContent='';
+                    try{
+                        const module=await import('./invoice-paper.mjs');
+                        if(paper.isConnected && panel.open)await module.previewInvoice({q,client,panel,paper,t,node,signal,amount});
+                    }catch(e){
+                        if(paper.isConnected)alert.textContent=e.status===409?
+                            t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
+                            t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
+                    }finally{paper.disabled=false;}
+                };
+            }
             if(invoices && q.reviewedAt && q.details)offerInvoiceDetails({
                 q,t,node,detail,signal,amount,locale,products:client.products,customerMatches:client.customerMatches,save:client.edit,refresh:async (saved,items,buyer)=>{
                     refresh=true;

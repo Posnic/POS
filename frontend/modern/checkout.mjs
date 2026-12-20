@@ -229,6 +229,7 @@ export function checkout(client, session) {
             invoiceClient: {
                 ...(session.canDraftInvoice ? cartDocument(true) : {}),
                 buyers:session.invoiceBuyers === true,
+                currency:session.currency, shop:session.shop,
                 ...(session.invoiceBuyers===true?{customerMatches}:{}),
                 products:query=>items(query,'normal'),
                 async edit(id,reviewedAt,fields) {

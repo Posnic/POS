@@ -56,6 +56,7 @@ const ruleFor = markerReader(css);
 /* sales.js defines showDetails twice - sales history has one too - so every
    lookup starts from the quotes namespace rather than the top of the file.
    An unanchored marker here would silently test the wrong module. */
+const paperSource = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/document-pdf.js'), 'utf8');
 const quotesNamespace = blockAt(salesSource, 'PosnicPro.quotes = {');
 
 
@@ -836,7 +837,7 @@ test('the module still drops out-of-order responses', () => {
  * showing the real stored value or nobody can ever correct it.
  */
 test('a placeholder never reaches a customer-facing document', () => {
-  const real = blockAt(quotesNamespace, '_real: function (v) {');
+  const real = blockAt(paperSource, '_real: function (v) {');
   for (const p of ['not provided', 'n/a', 'nil', 'none', 'null', 'undefined']) {
     assert.ok(
       real.includes(`'${p}'`),
@@ -866,7 +867,7 @@ test('the on-screen quote omits the line rather than printing a placeholder', ()
 });
 
 test('the PDF filters the same way, and leaves no gap behind', () => {
-  const s = blockAt(quotesNamespace, '_seller: function () {');
+  const s = blockAt(paperSource, '_seller: function () {');
   for (const f of ['address', 'phone', 'email', 'gstin']) {
     assert.ok(
       s.includes(`${f}: real(PosnicPro.local.get`),
@@ -875,7 +876,7 @@ test('the PDF filters the same way, and leaves no gap behind', () => {
   }
   /* splitTextToSize('') is [''], which prints nothing and still costs 4.3mm. */
   assert.match(
-    salesSource,
+    paperSource,
     /splitTextToSize\(txt\(seller\.address\), identityWidth\)\.filter\(Boolean\)/,
     'an empty address still reserves a line of header space',
   );

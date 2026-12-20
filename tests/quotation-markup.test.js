@@ -11,6 +11,7 @@ function editor() {
     const dom = new JSDOM(fs.readFileSync(path.join(__dirname, '../frontend/modules/quotes.html'), 'utf8'));
     const $ = require('jquery')(dom.window);
     const PosnicPro = { local: { get: () => '' }, i18n: { t: (_k, fallback) => fallback }, alert: () => {} };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/document-pdf.js'), 'utf8'), { PosnicPro, window: dom.window });
     vm.runInNewContext(quoteCode, { PosnicPro, $, window: dom.window, document: dom.window.document, hasher: { setHash: () => {} } });
     const q = PosnicPro.quotes;
     q._ed = q._edBlank();

@@ -46,6 +46,16 @@ app.whenReady().then(() => {
             return drawer.afterSale(id);
         });
         const jobs=[];
+        if(scenario==='invoices-paper'){
+            profile.invoice={paperSize:'a5',printerName:'Test Office',copies:1};
+            ipcMain.handle('printer:print-pdf',(_,bytes,kind,paperSize)=>{
+                const pdf=Buffer.from(bytes);
+                if(kind!=='invoice'||paperSize!=='a5'||pdf.subarray(0,5).toString()!=='%PDF-')throw Error('Unexpected job');
+                if(process.env.PROOF)require('node:fs').writeFileSync(path.join(process.env.PROOF,'test-invoice.pdf'),pdf);
+                jobs.push({kind,paperSize,bytes:pdf.length});
+                return {success:true};
+            });
+        }
         ipcMain.handle('printer:print',async(_,html,options)=>{
             jobs.push({options,content:html.includes('Croissant') && html.includes('72.00')});
             await new Promise(resolve=>setTimeout(resolve,180));
