@@ -40,8 +40,8 @@ function __posnicDashboardSelects(fields, panel) {
         }
         var config = {width: null};
         if (panel) config.dropdownParent = panel;
+        if (this.hasAttribute('data-placeholder')) config.placeholder = this.getAttribute('data-placeholder');
         if (this.multiple && Options) {
-            if (this.hasAttribute('data-placeholder')) config.placeholder = this.getAttribute('data-placeholder');
             var Selection = new Options({placeholder: config.placeholder}, field).get('selectionAdapter');
             config.selectionAdapter = class extends Selection {
                 resizeSearch() { /* Inline input width comes from custom.css. */ }
@@ -775,7 +775,9 @@ PosnicPro = {
         $('#branch_name').html(ChangeBranchOption);
         var branch_id = PosnicPro.local.get('branch_id_set');
         $("#branch_name option[value='" + branch_id + "']").attr("selected", true);
-        $(".select-current-branches").select2().val(branch_id).trigger("change");
+        var currentBranches = $(".select-current-branches");
+        __posnicDashboardSelects(currentBranches);
+        currentBranches.val(branch_id).trigger("change");
     },
     renderBranchSwitcher: function (data) {
         var current = String(PosnicPro.local.get('branch_id_set') || '');
@@ -4744,6 +4746,9 @@ PosnicPro = {
 PosnicPro.collapseMenuForWorkspace = function () {
     if (window.matchMedia('(min-width: 768px)').matches) {
         $('.vertical-layout').addClass('toggle-menu');
+    } else {
+        // Restore this workspace's rail if a phone or split window widens.
+        $('body').data('desktopRail', location.hash);
     }
 };
 
@@ -4812,6 +4817,10 @@ PosnicPro.local = {
     get: function (key) {
         if (Object.prototype.hasOwnProperty.call(this.volatile, key)) return this.volatile[key];
         var value = billingWindowStore ? (billingWindowStore[key] ?? null) : localStorage.getItem(key);
+        // Older installs stored absent state fields as literal strings. Never
+        // offer those strings as a selectable region on a new or edited record.
+        if ((value === 'null' || value === 'undefined') &&
+            ['state_setting','edit_customer_state','edit_supplier_state','edit_branch_state'].includes(key)) return '';
         if (key === 'currencySign' && (value == null || value === 'null' || value === 'undefined')) return '';
         return value;
     },

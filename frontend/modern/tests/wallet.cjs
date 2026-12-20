@@ -793,6 +793,13 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         return;
     }
     if(mode.startsWith('--wallet-debt-collect')){
+        const large=process.env.CHECK_CATEGORY_SCALE==='1';
+        if(large){
+            const {branch_id,license}=sale;
+            const rows=Array.from({length:120},(_,i)=>({branch_id,license,name:'Account group '+i}));
+            rows[75].name='Members "A" & <Gold> • தமிழ்';
+            await db.collection('customer_category').insertMany(rows);
+        }
         const profile=process.env.PROFILE_HANDOFF==='1' && await require('./handoff-profile.cjs')(page);
         const clickStart=Date.now();
         await page.click('#classic');
@@ -816,6 +823,65 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.up('Control');
             await page.keyboard.press('Backspace');
             assert.equal(await page.$eval(input,el=>el.value),'');
+        }
+        if(large){
+            await page.waitForFunction(()=>document.querySelector('#customer_category')?.options.length>=120);
+            const result=await page.$eval('#customer_category',el=>{
+                const all=[...el.options];
+                return {count:all.length,name:all.find(o=>o.text.startsWith('Members'))?.dataset.categoryName,
+                    stray:[...el.childNodes].filter(node=>node.nodeType===3 && node.textContent.trim()).length,
+                    last:all.at(-1).value===el.value};
+            });
+            console.log('Customer category fill',result);
+            assert.equal(result.name,'Members "A" & <Gold> • தமிழ்');
+            assert.equal(result.stray,0);
+            assert.ok(result.last);
+            const viewport=page.viewport();
+            const narrow=process.env.CHECK_CATEGORY_NARROW==='1';
+            if(narrow)await page.setViewport({...viewport,width:360,height:740});
+            await page.evaluate(()=>PosnicPro.showAddModal('customer'));
+            const selection='#customer_category + .select2 .select2-selection';
+            const categorySection='#customer_add_form details.record-details:has(#customer_category)';
+            await page.waitForFunction(async()=>{await Promise.all(document.querySelector('#infobar-settings-sidebar-customer')
+                .getAnimations().map(a=>a.finished.catch(()=>{})));return true;});
+            if(!await page.$eval(categorySection,el=>el.open))await page.click(categorySection+' summary');
+            await page.waitForSelector(selection,{visible:true});
+            await page.waitForFunction(selector=>{
+                const control=document.querySelector(selector);
+                const rect=control.getBoundingClientRect();
+                return rect.right<=innerWidth && control.contains(document.elementFromPoint(
+                    rect.x+rect.width/2,rect.y+rect.height/2));
+            },{},selection);
+            assert.ok(!['null','undefined'].includes(await page.$eval('#customer_state',el=>el.value)));
+            await page.click(selection);
+            const input='.select2-container--open .select2-search__field';
+            await page.waitForSelector(input,{visible:true});
+            await page.type(input,'Members');
+            await page.waitForFunction(()=>[...document.querySelectorAll('.select2-results__option')].some(el=>
+                el.textContent.includes('Members "A" & <Gold> • தமிழ்')));
+            await capture('category-search');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('.select2-results__options',{hidden:true});
+            const expected=await page.$eval('#customer_category',el=>el.value);
+            assert.ok(expected);
+            await page.evaluate(()=>{
+                const field=$('#customer_category');
+                field.one('change.select2',()=>field.data('testRefresh',true));
+                PosnicPro.customercategory.loadSelectCustomereCategory();
+            });
+            await page.waitForFunction(()=>$('#customer_category').data('testRefresh')===true);
+            const refreshed=await page.evaluate(()=>{
+                const selected=$('#customer_category').select2('data')[0].element;
+                return [selected.dataset.categoryId,selected.dataset.categoryName,
+                    document.querySelectorAll('#customer_category + .select2').length];
+            });
+            assert.deepEqual(refreshed,[expected,result.name,1]);
+            await capture('category-retained');
+            const fits=await page.$eval('#infobar-settings-sidebar-customer',el=>el.scrollWidth<=el.clientWidth+1);
+            await page.evaluate(()=>PosnicPro.HideSideBarModal());
+            if(narrow)await page.setViewport(viewport);
+            assert.ok(fits,'Customer dialog overflows');
+            console.log('PASS category keyboard selection, literal label and refresh');
         }
         if (process.env.CHECK_SHELF_RACE === '1') {
             const qty = '#sales_new_items_table .cart-qty';

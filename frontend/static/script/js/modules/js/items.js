@@ -3897,6 +3897,7 @@ PosnicPro.items = {
                 $pick.select2('destroy');
             }
             $pick.select2({
+                width: null,
                 placeholder: rows.length
                     ? 'Choose a Supplier'
                     : 'No suppliers yet - add one from the Suppliers screen'
@@ -3947,7 +3948,7 @@ PosnicPro.items = {
                     .text(dataItem.name)[0];
             });
             categorySelect.append(options);
-            categorySelect.select2({ placeholder: "Choose a Category" });
+            categorySelect.select2({ width: null, placeholder: "Choose a Category" });
             /* AFTER init - firing change.select2 at a select that is not a
                select2 yet is the other half of the same crash. */
             categorySelect.val('').trigger('change.select2');
@@ -3975,7 +3976,7 @@ PosnicPro.items = {
                     .text(dataItem.name)[0];
             });
             variantSelect.append(vOptions);
-            variantSelect.select2({ placeholder: "Choose a Variant" });
+            variantSelect.select2({ width: null, placeholder: "Choose a Variant" });
             /* The value was set BEFORE select2 existed, so the widget never saw
                it and the change fired at a plain select. */
             variantSelect.val(1).trigger('change.select2');
@@ -4002,7 +4003,7 @@ PosnicPro.items = {
                    at page render, and re-calling select2() on a live instance
                    does NOT re-read the options. */
                 if (second.hasClass('select2-hidden-accessible')) { second.select2('destroy'); }
-                second.select2({ placeholder: PosnicPro.i18n.t('lang_choose_a_variant', 'Choose a Variant') });
+                second.select2({ width: null, placeholder: PosnicPro.i18n.t('lang_choose_a_variant', 'Choose a Variant') });
                 /* No preselection - an unopened second axis must stay empty, or
                    every plain item silently becomes a combination. */
                 second.val('').trigger('change.select2');

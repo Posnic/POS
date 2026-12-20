@@ -43,6 +43,13 @@
     function details(form, key, title, ids) {
         var box = document.createElement('details');
         box.className = 'record-details';
+        box.addEventListener('toggle', function () {
+            // An expanded field can lie behind the sticky Save row even
+            // when the summary itself was visible. Keep its label in view.
+            if (box.open && box.getClientRects().length) {
+                box.scrollIntoView({block:'nearest', inline:'nearest'});
+            }
+        });
         var summary = document.createElement('summary');
         summary.appendChild(label(key, title));
         box.appendChild(summary);

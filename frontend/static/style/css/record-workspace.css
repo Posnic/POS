@@ -12,6 +12,8 @@
     border-radius: 16px;
     box-shadow: 0 20px 70px rgba(0, 0, 0, .24) !important;
     overflow-y: auto;
+    /* Leave the sticky title and action row clear when focusing a field. */
+    scroll-padding-block: 88px 92px;
     transition: none !important;
     color: var(--theme-text-primary);
 }

@@ -896,7 +896,8 @@ PosnicPro.settings = {
                 var data = response.data;
                 let country_id = data.country_id;
                 PosnicPro.local.set('countryid', country_id);
-                PosnicPro.settings.loadSelectSettingState(country_id);
+                var shopState = data.state && data.state !== 'null' && data.state !== 'undefined' ? data.state : '';
+                PosnicPro.settings.loadSelectSettingState(country_id, shopState);
                 PosnicPro.record_id = id;
                 PosnicPro.roundoff = data.roundOff;
                 // Hidden when the module is off OR nothing is configured.
@@ -1416,8 +1417,14 @@ if ($wrapper.length) {
                 $('#dateformat_text').val(data.dateformat_text);
                 $('#server_dateformat').val(data.server_dateformat);
                 PosnicPro.local.set("dateformatset", data.client_dateformat);
-                var settingStateOPtion = '<option id="' + data.state + '" value="' + data.state + '" selected>' + data.state + '</option>';
-                $('#setting_state,#customer_state,#supplier_state,#branch_state').html(settingStateOPtion);
+                // Seed empty forms only. An open editor owns its country list
+                // and selected region, even when shop settings arrive late.
+                $('#customer_state,#supplier_state,#branch_state').each(function () {
+                    if (!this.options.length && shopState) {
+                        this.add(new Option(shopState, shopState, true, true));
+                        $(this).trigger('change.select2');
+                    }
+                });
                 $('#storedate').val(data.client_dateformat).trigger('change.select2');
                 $('#storetime').val(data.time_format).trigger('change.select2');
                 PosnicPro.local.set('timeformat', data.time_format);
@@ -1584,7 +1591,7 @@ if ($wrapper.length) {
                 $(document).trigger('posnic:country-changed');
                 PosnicPro.settings.applyCountryFields(data.country, '#settings');
                 if (PosnicPro.items && PosnicPro.items.applyTaxGate) PosnicPro.items.applyTaxGate();
-                PosnicPro.local.set("state_setting", data.state);
+                PosnicPro.local.set("state_setting", shopState);
                 PosnicPro.local.set("city_setting", data.city || "");
                 $('#setting_country').val(data.country).trigger('change.select2');
                 let stateId = $("#setting_country option[value='" + data.country + "']").data("setting-id");

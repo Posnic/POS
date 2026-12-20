@@ -215,6 +215,16 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+CHECK_CATEGORY_SCALE=1 inserts 120 synthetic customer categories before
+returning to Classic. Run with CHECK_HANDOFF_SEARCH=1 to measure the
+first product result. The fixture opens the customer panel, expands
+Category, searches a quoted multilingual name, selects with Enter and
+refreshes the list. CHECK_CATEGORY_NARROW=1 runs the panel at 360 pixels
+and restores the original viewport. Combine with CHECK_SHELF_RACE=1 to
+verify the desktop rail and both cart actions after resizing. The drawer
+state is local to the page. No branch preference or sale record is
+written by the category check.
+
 Use CHECK_HANDOFF_SEARCH=1 with --wallet-debt-collect to check initial
 focus, look up Croissant and clear the lookup before collecting payment.
 Click-to-result includes six simulated keystrokes at 100 ms intervals.

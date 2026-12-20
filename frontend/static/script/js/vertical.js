@@ -18,16 +18,21 @@ $(document).ready(function() {
         $("body").toggleClass("topbar-toggle-menu");
         $(".topbar-toggle-hamburger img").toggle();    
     });
-    /* -- Media Size -- */
-    function mediaSize() { 
-        if (window.matchMedia('(max-width: 767px)').matches) {
-            $("body").removeClass("toggle-menu");
-            $(".menu-hamburger img.menu-hamburger-close").hide();
-            $(".menu-hamburger img.menu-hamburger-collapse").show();         
+    // The same class opens a phone drawer and collapses the desktop rail.
+    // Remember the desktop choice for this route only, never the phone drawer.
+    var desktop = window.matchMedia('(min-width: 768px)');
+    var body = $('body');
+    function mediaSize() {
+        if (!desktop.matches) {
+            body.data('desktopRail', body.hasClass('toggle-menu') ? location.hash : null);
         }
-    };
-    mediaSize();
-    window.addEventListener('resize', mediaSize, false);
+        var collapsed = desktop.matches && body.data('desktopRail') === location.hash;
+        body.toggleClass('toggle-menu', collapsed);
+        $('.menu-hamburger img.menu-hamburger-close').toggle(collapsed);
+        $('.menu-hamburger img.menu-hamburger-collapse').toggle(!collapsed);
+    }
+    if (!desktop.matches) mediaSize();
+    desktop.addEventListener('change', mediaSize);
     /* -- Bootstrap Popover -- */
     $('[data-toggle="popover"]').popover();
     /* -- Bootstrap Tooltip -- */
