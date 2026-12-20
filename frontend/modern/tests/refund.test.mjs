@@ -11,20 +11,24 @@ test('return transport follows the session capability, active register and branc
     const requests=[];
     const client=checkout({local:{get:key=>state[key]},post(params,ok){
         requests.push([params.url,JSON.parse(params.data)]);
-        ok({type:'success',data:{return_id:'R1'}});
+        ok(params.url.endsWith('return-points')?{completed:true}:{type:'success',data:{return_id:'R1'}});
     }},{...session,canReviewReturn:true}).refundClient;
     await client.review({id:'sale'});
     await client.record({id:'sale',confirm:'review'});
+    await client.finishPoints({id:'sale',returnId:'R1',points:3});
     assert.deepEqual(requests,[
         ['sales/modern/return-review',{id:'sale',register_id:'till'}],
         ['sales/modern/return-record',{id:'sale',confirm:'review',register_id:'till'}],
+        ['sales/modern/return-points',{id:'sale',returnId:'R1',points:3,register_id:'till'}],
     ]);
     state.branch_id_set='other';
+    await assert.rejects(client.finishPoints({id:'sale'}),/changed/);
     await assert.rejects(client.record({id:'sale'}),/changed/);
     state.branch_id_set='shop';
     state.cash_register_id='new';
     await assert.rejects(client.review({id:'sale'}),/Register changed/);
-    assert.equal(requests.length,2);
+    await assert.rejects(client.finishPoints({id:'sale'}),/Register changed/);
+    assert.equal(requests.length,3);
 });
 
 test('exchange review preserves the current shift and cannot enter the sale journal',async()=>{
@@ -99,4 +103,47 @@ test('localized fractional quantities, safe item labels, back and double confirm
     assert.equal(mounted.pending,false);
     assert.match(get('#refund [role=alert]').textContent,/Do not refund again/);
     assert.equal(get('#refund .primary').hidden,true);
+});
+
+test('a lost points reply checks history without opening another partial refund',async t=>{
+    const dom=new JSDOM('<main dir="rtl"><div id="status"></div></main>');
+    t.after(()=>dom.window.close());
+    const {document,HTMLDialogElement}=dom.window;
+    globalThis.document=document;
+    t.after(()=>{delete globalThis.document;});
+    HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    HTMLDialogElement.prototype.close=function(){this.open=false;};
+    const root=document.querySelector('main');
+    const get=s=>root.querySelector(s);
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    let posts=0;
+    const client={
+        async review(){
+            const history=[{reference:'R1',amount:35,points:3,restored:5}];
+            return posts?{history,lines:[{quantity:1}]}:{history,unavailable:true,
+                pointsRecovery:{returnId:'r',points:3,restored:5}};
+        },
+        async finishPoints(input){
+            assert.equal(input.returnId,'r');
+            posts++;
+            throw Error('lost response');
+        }
+    };
+    const mounted=mountRefund(root,{client,t:(_,fallback)=>fallback,locale:'ar',money:String,
+        on:(node,event,fn)=>node.addEventListener(event,fn),refresh(){}});
+    mounted.open({_id:'sale',sale_number:'S1'});
+    await flush();
+    const submit=get('#refund .primary');
+    assert.equal(submit.textContent,'Finish points update');
+    assert.equal(posts,0);
+    submit.click();submit.click();
+    await flush();
+    assert.equal(submit.textContent,'Check points');
+    submit.click();
+    await flush();
+    assert.equal(posts,1);
+    assert.equal(submit.hidden,true);
+    assert.equal(get('#refund input'),null);
+    assert.match(get('#refund section').textContent,/Previous refunds/);
+    assert.match(get('#refund section').textContent,/Points given back/);
 });

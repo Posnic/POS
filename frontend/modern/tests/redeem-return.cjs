@@ -13,6 +13,11 @@ module.exports=async({page,db,touch,key,capture,sale,multiple})=>{
     const account=async()=>(await db.collection('customers').findOne({name:'Test customer'})).loyalty;
     assert.equal(sale.loyalty_award?.redeemed,5);
     await db.collection('loyalty_config').updateOne({enabled:true},{$set:{earn_amount:1,redeem_value:5}});
+    const interrupted=process.env.POSNIC_TEST_POINTS_RECOVERY==='1';
+    const requests=[];
+    page.on('response',response=>{
+        if(/return-(record|points)$/.test(response.url()))requests.push([response.url().split('/').at(-1),response.status()]);
+    });
     const cases=multiple?[[38.33,2,4,26],[38.33,1,4,24],[38.34,2,3,21]]:[[35,5,3,18]];
     for(const [index,[cash,restored,removed,before]] of cases.entries()){
         await press(trigger);
@@ -29,14 +34,50 @@ module.exports=async({page,db,touch,key,capture,sale,multiple})=>{
         await check();
         assert.equal((await account()).points,before);
         await capture('return-review-'+index);
+        const fail=interrupted && index===(multiple?1:0);
+        // Isolated synthetic DB only. Fail the second inverse insert after
+        // the customer and the first ledger entry have been committed.
+        if(fail)await db.command({collMod:'loyalty_ledger',validator:{
+            $or:[{type:{$ne:'reverse'}},{points:{$gt:0}}]
+        }});
         await press(submit);
         await wait('Refund recorded');
-        await check();
+        if(fail){
+            await wait('Check points');
+            await capture('points-incomplete');
+            const saved=await db.collection('sales').findOne({_id:sale._id});
+            assert.deepEqual(saved.items_return[index].returnArray.review_required,['loyalty']);
+            assert.equal((await account()).points,before+restored-removed);
+            assert.equal(await db.collection('loyalty_checkouts').countDocuments(),1);
+            const logs=await db.collection('stocklogs').countDocuments();
+            if(touch){
+                await press('#refund footer button:first-child');
+                await press(trigger);
+            }else await press(submit);
+            await wait('Finish points update');
+            await capture('points-resume');
+            await press(submit);
+            await wait('Points update unconfirmed');
+            await capture('points-retry');
+            await db.command({collMod:'loyalty_ledger',validator:{}});
+            await press(submit);
+            await wait('Finish points update');
+            await page.$eval(submit,el=>{el.click();el.click();});
+            await wait('Points updated');
+            await capture('points-finished');
+            assert.equal(await db.collection('stocklogs').countDocuments(),logs);
+            assert.equal(requests.filter(([name])=>name==='return-record').length,index+1);
+            assert.equal(requests.filter(([name])=>name==='return-points').length,2);
+            assert.equal(requests.at(-1)[1],200);
+            assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+            console.log('PASS interrupted after first reversal, retry and double click',JSON.stringify(requests));
+        }else await check();
         await capture('return-saved-'+index);
         const bill=await db.collection('sales').findOne({_id:sale._id});
         assert.equal(bill.items_return.length,index+1);
         const row=bill.items_return[index].returnArray;
         assert.equal(row.review_required,undefined);
+        if(fail)assert.ok(row.points_recovery?.user_id);
         assert.equal(row.itemsTotalAmount,cash);
         assert.equal(row.points_restored,restored);
         assert.equal(row.points_reversed,removed);

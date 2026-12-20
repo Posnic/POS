@@ -31,7 +31,7 @@ function redemption(sale, award, history, returned, minor, policy) {
 }
 
 // Reprice retained spend with the original earning terms and tier.
-async function quote(db, sale, refund, returned = []) {
+async function quote(db, sale, refund, returned = [], resumeId) {
   const award = sale.loyalty_award;
   if (!award) return null;
   const spending = !!(award.debit || sale.loyalty_redeem_points || sale.loyalty_redeem_value);
@@ -81,17 +81,35 @@ async function quote(db, sale, refund, returned = []) {
       prior.splice(match, 1);
     }
   }
-  if (prior.length || retained !== before || outstanding < 0) return false;
+  const expected = [-points, credit.restored].filter(Boolean);
+  if (prior.length && (!resumeId || prior.some(entry => {
+    const index = expected.indexOf(entry.points);
+    if (index < 0 || String(entry.return_id) !== String(resumeId)) return true;
+    expected.splice(index, 1);
+    return false;
+  }))) return false;
+  if (retained !== before || outstanding < 0) return false;
   const key = { _id: customer_id, license: sale.license };
   const filter = await require('./loyalty-reversal').accountFilter(key, sale.branch_id);
   const buyer = await db.collection('customers').findOne(filter,
     { projection: { loyalty: 1 } });
-  if (!Number.isSafeInteger(buyer?.loyalty?.points) ||
-      !Number.isSafeInteger(buyer.loyalty.pointsEarned) || buyer.loyalty.pointsEarned < before ||
-      (spending && (!Number.isSafeInteger(buyer.loyalty.pointsRedeemed) ||
-        buyer.loyalty.pointsRedeemed < outstanding))) return false;
   const claim = await db.collection('loyalty_checkouts').findOne(key);
-  if (claim && (claim.sale_id || !(claim.expires instanceof Date) || claim.expires > new Date())) return false;
+  const mine = resumeId && claim?.reversal && String(claim.return_id) === String(resumeId) &&
+    String(claim.sale_id) === String(sale._id) && String(claim.branch_id) === String(sale.branch_id);
+  if (claim && !mine && (claim.sale_id || !(claim.expires instanceof Date) || claim.expires > new Date())) return false;
+  // Only the original local claim may repair a partial ledger. With a
+  // complete ledger and no claim, just reconcile the receipt marker.
+  if (prior.length && expected.length && !mine) return false;
+  if (mine && (claim.reversal.earned !== points || claim.reversal.spent !== (credit.restored ?? 0) ||
+      prior.some(row => !claim.reversal.entries.some(e => String(e.id) === String(row._id) &&
+        e.points === row.points)))) return false;
+  const applied = mine ? String(buyer?.loyalty?.lastReversal) === String(claim.token) : prior.length > 0;
+  if (mine && prior.length && !applied) return false;
+  if (!Number.isSafeInteger(buyer?.loyalty?.points) ||
+      !Number.isSafeInteger(buyer.loyalty.pointsEarned) ||
+      buyer.loyalty.pointsEarned < before - (applied ? points : 0) ||
+      (spending && (!Number.isSafeInteger(buyer.loyalty.pointsRedeemed) ||
+        buyer.loyalty.pointsRedeemed < outstanding - (applied ? credit.restored : 0)))) return false;
   return { ...credit, source: award.source, amount: refund, points };
 }
 
@@ -101,4 +119,50 @@ async function post(db, sale, plan, returnId, ctx) {
   }, ctx, { ...plan, returnId });
 }
 
-module.exports = { quote, post };
+// Reconstruct the pre-return spend from the saved receipt, never from
+// client amounts. Only the latest, unlocked refund can have work pending.
+async function recovery(db, sale) {
+  const row = sale.items_return?.at(-1)?.returnArray;
+  if (!sale.loyalty_award || !Array.isArray(sale.items) || sale.return_refund_lock || row?.exchange || !row?.returnObjId ||
+      !Array.isArray(row.review_required) || !row.review_required.includes('loyalty') || !Array.isArray(row.returnValue) ||
+      !(row.points_reversed || row.points_restored) || sale.is_deleted ||
+      !['FullReturn', 'PartialReturn'].includes(sale.sale_process)) return null;
+  const policy = Money.snapshot(sale.money || sale);
+  const previous = sale.items_return.slice(0, -1);
+  const minor = amount => Money.toMinor(amount, policy);
+  const paid = previous.reduce((sum, item) => sum + minor(item.returnArray.itemsTotalAmount), 0);
+  if (paid + minor(row.itemsTotalAmount) !== minor(sale.items_return_total)) return null;
+  const original = { ...sale, items_return: previous, items_return_total: Money.fromMinor(paid, policy),
+    items: [...sale.items, ...row.returnValue] };
+  const plan = await quote(db, original, row.itemsTotalAmount, row.returnValue, row.returnObjId);
+  if (!plan || plan.points !== row.points_reversed || plan.restored !== row.points_restored) return null;
+  return { plan, row };
+}
+
+async function finish(db, scope, input) {
+  if (!scope.customerAccess || !scope.userId || ![input?.id, input?.returnId].every(
+    id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id))) return false;
+  const match = { _id: new ObjectId(input.id), branch_id: new ObjectId(scope.branchId),
+    license: new ObjectId(scope.licenseId), is_deleted: { $ne: true }, return_refund_lock: { $exists: false } };
+  const sales = db.collection('sales');
+  const sale = await sales.findOne(match);
+  const pending = sale && await recovery(db, sale);
+  if (!pending || String(pending.row.returnObjId) !== input.returnId) return false;
+  const { plan, row } = pending;
+  if (input.points !== plan.points || input.restored !== plan.restored) return false;
+  await post(db, sale, plan, row.returnObjId, scope);
+  const remaining = row.review_required.filter(name => name !== 'loyalty');
+  const path = 'items_return.' + (sale.items_return.length - 1) + '.returnArray.';
+  const now = new Date();
+  const result = await sales.updateOne({
+    ...match, customer_id: sale.customer_id, loyalty_award: sale.loyalty_award,
+    items_return: sale.items_return, items_return_total: sale.items_return_total,
+  }, {
+    $set: { updated_date: now, [path + 'points_recovery']: { user_id: scope.userId, date: now },
+      ...(remaining.length ? { [path + 'review_required']: remaining } : {}) },
+    ...(!remaining.length ? { $unset: { [path + 'review_required']: '' } } : {}),
+  });
+  return !!result.matchedCount;
+}
+
+module.exports = { quote, post, recovery, finish };

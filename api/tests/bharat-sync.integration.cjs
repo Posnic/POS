@@ -880,7 +880,7 @@ test(
         await source.collection('sales').insertOne(spent);
         await checkout.settle(spent, shift);
         const spentKey = new ObjectId(String(spent._id));
-        const publishPoints = async expected => {
+        const publishPoints = async (expected, pending = false) => {
           for (const lane of ['customers', 'sales']) {
             await pushCollection(a, sa, cfg('a'), lane);
             await pullCollection(b, sb, cfg('b'), lane);
@@ -895,11 +895,15 @@ test(
             assert.equal(account.loyalty.points, expected);
             if (expected === 28) {
               assert.equal(receipt.items_return[0].returnArray.points_restored, 5);
-              assert.equal(receipt.items_return[0].returnArray.points_reversed, 3);
+              const movement = receipt.items_return[0].returnArray;
+              assert.equal(movement.points_reversed, 3);
+              assert.deepEqual(movement.review_required, pending ? ['loyalty'] : undefined);
+              if (!pending) assert.equal(String(movement.points_recovery.user_id), String(shift.userId));
             }
             assert.equal(await database.collection('loyalty_ledger').countDocuments({ sale_id: spentKey }),
-              database === a ? (expected === 28 ? 4 : 2) : 0);
-            assert.equal(await database.collection('loyalty_checkouts').countDocuments({ _id: memberKey }), 0);
+              database === a ? (pending ? 3 : expected === 28 ? 4 : 2) : 0);
+            assert.equal(await database.collection('loyalty_checkouts').countDocuments({ _id: memberKey }),
+              database === a && pending ? 1 : 0);
           }
           assert.equal(await foreign.collection('sales').countDocuments({ _id: spentKey }), 0);
         };
@@ -908,14 +912,24 @@ test(
           35, spent.items), false);
         const full = await loyalty.quote(source, spent, 35, spent.items);
         const refundId = new ApiId();
-        await loyalty.post(source, spent, full, refundId, shift);
-        await loyalty.post(source, spent, full, refundId, shift);
         await source.collection('sales').updateOne({ _id: spent._id }, { $set: {
-          items_return_total: 35, items: [], updated_date: new Date(),
+          items_return_total: 35, items: [], updated_date: new Date(), sale_process: 'FullReturn',
           items_return: [{ returnArray: { returnObjId: refundId, points_reversed: full.points,
-            points_restored: full.restored, returnValue: spent.items } }],
+            itemsTotalAmount: 35, review_required: ['loyalty'], points_restored: full.restored, returnValue: spent.items } }],
         } });
+        await source.command({ collMod: 'loyalty_ledger', validator: {
+          $or: [{ type: { $ne: 'reverse' } }, { points: { $gt: 0 } }],
+        } });
+        await assert.rejects(loyalty.post(source, spent, full, refundId, shift), { code: 121 });
+        await source.command({ collMod: 'loyalty_ledger', validator: {} });
+        await publishPoints(28, true);
+        const recoveryInput = { id: String(spent._id), returnId: String(refundId), points: 3, restored: 5 };
+        const recoveryScope = { ...shift, customerAccess: true };
+        assert.equal(await loyalty.finish(replica, recoveryScope, recoveryInput), false);
+        assert.equal(await loyalty.finish(source, recoveryScope, recoveryInput), true);
+        assert.equal(await loyalty.finish(source, recoveryScope, recoveryInput), false);
         await publishPoints(28);
+        console.log('PASS interrupted points marker travels, replica blocked, issuer repaired exactly once');
         console.log('PASS redemption 28 to 26 to 28, issuer only and no replay on replica');
       }
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };

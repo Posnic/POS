@@ -1242,6 +1242,25 @@ async function heldSale(req, res, next, settle) {
   }
 }
 
+async function finishReturnPoints(req, res, next) {
+  try {
+    const scope = await context(req);
+    if (!scope?.userId || req.user?.access?.sales?.write !== true ||
+        !sales.checkPermission('sales', 'read', req.user) || !sales.checkPermission('customer', 'read', req.user))
+      return res.status(403).json({ message: 'Points recovery unavailable.' });
+    if (!require('../utils/pos-permission.util').canPos(req.user, 'refund') &&
+        !require('../utils/approval-token.util').isApprovedFor(req.body?.approval_token, 'refund', req.user._id))
+      return res.status(403).json({ message: 'Manager approval required.' });
+    const done = await require('../services/loyalty-return').finish(
+      await BaseModel.getDb(), { ...scope, customerAccess: true }, req.body
+    );
+    if (!done) return res.status(409).json({ message: 'Check refund history on the issuing till.' });
+    return res.status(200).json({ completed: true });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function refund(req, res, next, record) {
   try {
     const scope = await context(req);
@@ -1382,6 +1401,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
 module.exports = {
   exchangeStatus: (req, res, next) => total(req, res, next, '', 'status'),
   settleExchange: (req, res, next) => total(req, res, next, '', true),
+  finishReturnPoints,
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),
   receipt, receiptDesign,

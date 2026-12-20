@@ -134,6 +134,13 @@ async function review(db, scope, input, record) {
     review: !!row.review_required?.length || !!(row.exchange && !row.exchange.completed),
   }));
   const receipt = { id: String(sale._id), number: sale.sales_id, history };
+  if (!record && scope.customerAccess && history.at(-1)?.pointsReview) {
+    const pending = await require('./loyalty-return').recovery(db, sale);
+    if (pending && pending.row.review_required.some(name => name !== 'loyalty')) receipt.otherReview = true;
+    if (pending) receipt.pointsRecovery = {
+      returnId: String(pending.row.returnObjId), points: pending.plan.points, restored: pending.plan.restored,
+    };
+  }
   if (history.length && sale.return_receipt_origin && require('./return-receipt').project(sale))
     receipt.canReprint = true;
   // Manual terminal refunds only record an action completed separately.

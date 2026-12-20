@@ -105,6 +105,54 @@ async function savedSale() {
   return doc;
 }
 
+test.each(['before', 'partial', 'complete'])('recover %s posting only on the original receipt', async stage => {
+  const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+  try {
+    const returns = require('../../../src/services/loyalty-return');
+    const doc = await savedSale();
+    await checkout().settle(doc, context);
+    const userId = new ObjectId();
+    const scope = { ...context, userId, customerAccess: true };
+    const items = [{ total_amount: 20 }];
+    const plan = await returns.quote(db, { ...doc, items }, 10, items);
+    const returnObjId = new ObjectId();
+    const row = { returnObjId, itemsTotalAmount: 10, returnValue: items, points_reversed: 2,
+      points_restored: 20, review_required: ['loyalty', 'stock', 'register'] };
+    const fields = { items_return: [{ returnArray: row }], items: [], items_return_total: 10,
+      sale_process: 'FullReturn', payment_status: 'Paid' };
+    const sales = db.collection('sales');
+    const match = { _id: doc._id };
+    await sales.updateOne(match, { $set: fields });
+    if (stage === 'complete') await returns.post(db, doc, plan, returnObjId, scope);
+    if (stage === 'partial') {
+      const original = LoyaltyService.prototype._entry;
+      const spy = jest.spyOn(LoyaltyService.prototype, '_entry').mockImplementationOnce(original)
+        .mockRejectedValueOnce(new Error('interrupted'));
+      await expect(returns.post(db, doc, plan, returnObjId, scope)).rejects.toThrow('interrupted');
+      spy.mockRestore();
+    }
+    const command = { id: String(doc._id), returnId: String(returnObjId), points: 2, restored: 20 };
+    for (const bad of [{ customerAccess: false }, { branchId: new ObjectId() }, { licenseId: new ObjectId() }])
+      expect(await returns.finish(db, { ...scope, ...bad }, command)).toBe(false);
+    for (const bad of [{ points: 1 }, { restored: 21 }, { returnId: String(new ObjectId()) }])
+      expect(await returns.finish(db, scope, { ...command, ...bad })).toBe(false);
+    const sale = await sales.findOne(match);
+    expect(await returns.recovery(db, { ...sale, return_refund_lock: { token: 'busy' } })).toBeNull();
+    expect(await returns.recovery(db, { ...sale, items_return_total: 9 })).toBeNull();
+    expect(await returns.finish(db, scope, command)).toBe(true);
+    expect(await returns.finish(db, scope, command)).toBe(false);
+    const fixed = await sales.findOne(match);
+    expect(fixed.items_return[0].returnArray.review_required).toEqual(['stock', 'register']);
+    expect(fixed.items_return[0].returnArray.points_recovery.user_id).toEqual(userId);
+    expect(await db.collection('loyalty_ledger').countDocuments({ sale_id: doc._id })).toBe(4);
+    expect(await claims.findOne({ _id: customer._id })).toBeNull();
+    const buyer = await db.collection('customers').findOne({ _id: customer._id });
+    expect(buyer.loyalty).toMatchObject({ points: 20, pointsEarned: 0, pointsRedeemed: 0 });
+  } finally {
+    getDb.mockRestore();
+  }
+});
+
 test('redeemed points return cumulatively across uneven refunds without replaying the award', async () => {
   const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
   try {

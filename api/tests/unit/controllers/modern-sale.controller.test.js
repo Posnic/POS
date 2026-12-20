@@ -510,14 +510,29 @@ test('resuming a closed or reassigned shift stops before the register command', 
   expect(findOne).toHaveBeenCalledTimes(2);
 });
 
+test.each(['customer', 'refund'])('points repair refuses missing %s authority', async denied => {
+  const { finishReturnPoints } = require('../../../src/controllers/modern-sale.controller');
+  const user = { _id: new ObjectId(), access: { sales: { write: true }, pos: { refund: denied !== 'refund' } } };
+  sales.buildSaleContext.mockResolvedValue({
+    userId: user._id, branchId: branch, licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false },
+  });
+  sales.checkPermission.mockImplementation(area => area !== denied);
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+  await finishReturnPoints({ user, body: { id: String(product), returnId: String(new ObjectId()) } },
+    res, err => { throw err; });
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(find).not.toHaveBeenCalled();
+});
+
 test.each(['read', 'write'])('balance and refund review and writes require sales %s', async denied => {
-  const { reviewBalance, settleBalance, reviewReturn, recordReturn } = require('../../../src/controllers/modern-sale.controller');
+  const { reviewBalance, settleBalance, reviewReturn, recordReturn, finishReturnPoints } = require('../../../src/controllers/modern-sale.controller');
   sales.buildSaleContext.mockResolvedValue({
     userId: new ObjectId(), branchId: branch, licenseId: license,
     branchSettings: { _id: branch, license, cash_register_enable: false },
   });
   sales.checkPermission.mockImplementation((area, action) => area === 'sales' && action !== denied);
-  for (const handler of [reviewBalance, settleBalance, reviewReturn, recordReturn]) {
+  for (const handler of [reviewBalance, settleBalance, reviewReturn, recordReturn, finishReturnPoints]) {
     const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
     await handler({ body: { sale_number: 'S-4' } }, res, err => { throw err; });
     expect(res.status).toHaveBeenCalledWith(403);

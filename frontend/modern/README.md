@@ -2954,3 +2954,31 @@ POSNIC_TEST_LOYALTY_RETURN=1 and run
 Repeat with `--electron --hold-shift-change-touch`. The test changes the rate,
 simulates an absent ledger, checks preview and duplicate confirmation, then
 checks all three refunds, history, the customer, stock and drawer.
+
+### Finish an interrupted points update
+
+Open Returns on the original till and find the receipt, or choose Check
+points immediately after the refund. Review the recorded amount, reference
+and points. Finish points update resumes the saved adjustment. It never
+submits another refund, changes inventory or posts to the register. When a
+reply is lost, Check points reads history. Verify any remaining stock,
+wallet or register warnings separately.
+
+This is a contextual action inside Returns, with no new navigable page or
+setting. The API requires the current branch, active register where enabled,
+sales read/write, customer visibility and refund authority or approval. It
+recomputes from the original terms, matches the latest unlocked refund and
+requires the issuer ledger. A partially written ledger needs its matching
+local reservation. An already complete ledger only needs the receipt marker
+cleared. An inconsistent history or unresolved lock requires review. Never
+clear a local claim manually to force a retry.
+
+The existing sales lane carries the pending marker and recovery actor and
+date. Customers carry the balance. Other devices cannot reconstruct or
+execute an issuer command from these fields. No new sync lane. Upgrade API
+and clients together and reconcile claims on the issuing till before rollback.
+
+In the isolated redemption tests above, also set
+`POSNIC_TEST_POINTS_RECOVERY=1` to interrupt the second reversal insert,
+retry while unavailable, restore writes and confirm twice. Check for one
+refund, the original stock movement count and a reconciled account.

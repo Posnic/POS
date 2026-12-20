@@ -274,6 +274,11 @@ export function checkout(client, session) {
                     verifyScope();
                     return response;
                 },
+                async finishPoints(input) {
+                    const response=await request('post','sales/modern/return-points',attachShift(input));
+                    verifyScope();
+                    if(response?.completed!==true)throw Error('Unconfirmed');
+                },
                 async record(input) {
                     const response=await request('post','sales/modern/return-record',attachShift(input));
                     verifyScope();
