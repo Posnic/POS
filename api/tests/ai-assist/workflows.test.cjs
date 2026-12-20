@@ -9097,6 +9097,52 @@ test('saved receipt actions follow current outlet eligibility, refund identity a
   },null,2));
 });
 
+test('receipt time distinguishes processing deadlines from sale selection and read-only details',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
+  const bill=(id,h,m)=>({...rows[1],_id:new ObjectId(),date:date.clone().hour(h).minute(m).toDate(),sales_id:id});
+  const early=bill('EARLY-1',14,3),late=bill('LATE-2',14,29),spanish=bill('ES-3',15,55);
+  await sales.insertMany([early,bill('BOUNDARY-1',14,15),late,bill('BOUNDARY-2',14,30),spanish,bill('END-3',16,0)]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const reply=(p,question)=>post('ask',{conversation_id:p.conversation_id,question});
+  const deadline='Could you start a full refund for everything on the last transaction, please? It needs to be processed between 2:00 and 2:15 PM.';
+  const choice=await ask(deadline);
+  assert.match(choice.answer,/can’t schedule refunds/);
+  assert.deepEqual(choice.suggestions,['Sale time']);
+  const windows=require('../../src/services/ai-assist-receipt-window');
+  assert.equal(windows.reply('Yesterday',choice),undefined);
+  const day=await reply(choice,'Sale time');
+  assert.deepEqual(day.suggestions,['Today','Yesterday'],JSON.stringify(day));
+  const review=await reply(day,'Yesterday');
+  assert.equal(review.receipt_context,String(early._id),JSON.stringify(review));
+  const spanishQuestion='Necesito que prepares la devolución completa de todo lo comprado en la última venta, justo entre las 3 y 4 de la tarde.';
+  const dia=await ask(spanishQuestion);
+  assert.deepEqual(dia.suggestions,['Hoy','Ayer'],JSON.stringify(dia));
+  const devolucion=await reply(dia,'Ayer');
+  assert.equal(devolucion.receipt_context,String(spanish._id));
+  for(const response of [review,devolucion])
+    assert.deepEqual(response.refund_request.selection.map(x=>x.quantity),[3,2]);
+  const details='Can you show the most recent receipt that came in from 2:15 to 2:30 and display its details?';
+  const clock=await ask(details);
+  assert.deepEqual(clock.suggestions,['Today AM','Today PM','Yesterday AM','Yesterday PM'],JSON.stringify(clock));
+  const viewed=await reply(clock,'Yesterday PM');
+  assert.equal(viewed.receipt_context,String(late._id));
+  assert.equal(viewed.intent,'recent_sales');
+  for(const r of [choice,day,dia,clock,viewed])assert.equal(r.refund_request,undefined);
+  for(const q of [deadline.replace('everything','one item'),deadline.replace('last transaction','last transaction by Jane'),
+    details.replace('display its details','refund it'),spanishQuestion.replace('última venta','última venta de Ana')])
+    assert.equal(windows.parse(q),undefined);
+  const after=await snapshot(),finalEffects=await effects();
+  assert.deepEqual(before,after);
+  assert.deepEqual(originalEffects,finalEffects);
+  if(process.env.CLOCK_RECEIPTS)fs.writeFileSync(process.env.CLOCK_RECEIPTS,JSON.stringify({
+    before,after,originalEffects,finalEffects,deadline,choice,day,review,spanishQuestion,dia,devolucion,details,clock,viewed
+  }));
+});
+
 test('timed receipt ambiguity requires clock and bill selection without issuing a refund',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

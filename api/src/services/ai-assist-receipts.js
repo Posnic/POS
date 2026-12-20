@@ -887,7 +887,10 @@ async function propose(req, question, ref, prefs) {
             const draft = ref.change
               ? returnSelection.revise(ref.change,ref.prior,remaining,skus,sale.items_return,refundVersion.version(sale))
               : returnSelection.resolve(requested,remaining,skus,sale.items_return,translations);
-            result.refund_request = draft;
+            // A whole-receipt request with no resolvable line keys cannot be
+            // preselected. Keep the standard bill preview for manual review.
+            if (!ref.selectAll || draft.selection.length || ref.change)
+              result.refund_request = draft;
             if(ref.change?.operation==='quantity' || ref.change?.operation==='replace'){
               const number=String(sale.sales_id || sale._id);
               if(draft.selection.length){

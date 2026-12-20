@@ -28,6 +28,10 @@ function parse(question) {
     .replace(/,? (?:please|por favor)$/u,'');
   let day=days.get(body.split(' ').at(-1));
   const request=day===undefined?body:body.slice(0,body.lastIndexOf(' '));
+  // Only consume a second clause when it requests receipt details. A
+  // processing deadline is not a filter on the original sale date.
+  const details=/,? and (?:pull up|show(?: me)?|display|open) (?:its |the )?details(?:,? please)?$/;
+  const processing=/(?:,? please)?[.?!] (?:it|the refund) (?:needs to|must|should) be (?:processed|issued|completed)$/;
   const match=span.exec(request);
   if(!match)return;
   // An unqualified single hour can also be a quantity or a date.
@@ -37,6 +41,10 @@ function parse(question) {
     action=request.slice(match[0].length).replace(/^,? /,'');
   else if(match.index>0 && request[match.index-1]===' ' && match.index+match[0].length===request.length)
     action=request.slice(0,match.index-1).replace(/,$/,'');
+  else if(match.index>0 && request[match.index-1]===' ' &&
+      details.test(request.slice(match.index+match[0].length)) &&
+      / (?:came in|came through|was recorded|was made) $/.test(request.slice(0,match.index)))
+    action=request.slice(0,match.index-1);
   else return;
   // Allow a single day next to the action, e.g. "last sale yesterday between ...".
   const words=action.split(' ');
@@ -51,11 +59,17 @@ function parse(question) {
   // so a customer, item or payment qualifier cannot silently disappear.
   action=action.replace(/^(?:hey[, ]+)?(?:just (?:had )?a quick (?:one|question)|just a sec(?:ond)?)[,:—–-] */,'')
     .replace(/(?: real quick)?[?.,]+ (?:like,? )?the one (?:that )?came through$/,'');
+  const deadline=processing.test(action);
+  if(deadline)action=action.replace(processing,'');
   const kind=language.operation(action);
   const lookup=/^(?:(?:show(?: me)?|pull up|get|display) (?:the )?)?(?:last|latest|most recent) (?:sale|transaction|receipt|bill|invoice)(?: details)?$/.test(action);
-  const full=/^(?:refund (?:the )?(?:latest|last|most recent) (?:receipt|bill|sale|transaction) in full|(?:prepare |process )?(?:a )?full refund (?:on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction))$/.test(action);
+  const spanishFull=/^(?:antes de que llegue (?:el cliente|la clienta), )?(?:necesito que (?:prepares|hagas|proceses)|prepara|haz|procesa) (?:(?:una|la) devolución (?:completa|total)|(?:un|el) reembolso (?:completo|total)) (?:de todo lo (?:que se compró|comprado) en |de )la (?:última venta|venta más reciente)(?:,? justo)?$/.test(action);
+  const englishFull=/^(?:(?:can|could|would) you (?:please )?)?(?:start|prepare|process|issue) (?:a |the )?full (?:refund|return) (?:for (?:everything|all (?:the )?items) (?:on|from)|on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction|invoice)$/.test(action);
+  const full=spanishFull || englishFull || /^(?:refund (?:the )?(?:latest|last|most recent) (?:receipt|bill|sale|transaction) in full|(?:prepare |process )?(?:a )?full refund (?:on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction))$/.test(action);
   // A definite article does not request the newest of multiple receipts.
-  const viewRequest=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:(last|latest|most recent) )?(?:sale|receipt|bill|transaction|invoice)(?: info| details)?(?: (?:that )?(?:came through|was (?:made|recorded)))?$/.exec(action);
+  const viewRequest=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:(last|latest|most recent) )?(?:sale|receipt|bill|transaction|invoice)(?: info| details)?(?: (?:that )?(?:came in|came through|was (?:made|recorded)))?$/.exec(action);
+  if(deadline && !full && kind!=='refund')return;
+  if(details.test(request) && !viewRequest)return;
   const findOne=!!viewRequest && !viewRequest[1];
   if(!lookup && !viewRequest && kind!=='view' && kind!=='editor' && kind!=='refund' && !full)return;
   const period=match[0].endsWith(' de la mañana')?'a':match[0].endsWith(' de la tarde')?'p':undefined;
@@ -65,6 +79,7 @@ function parse(question) {
   const locale=/^avant | et /.test(match[0])?'fr':/^zwischen /.test(match[0])?'de':/^(?:antes das|das) | (?:e|às) /.test(match[0])?'pt':
     /^(?:antes de las|entre las) | y /.test(match[0])?'es':'en';
   const window={start,end,day,locale};
+  if(deadline)window.confirmSaleTime=true;
   if(findOne)window.findOne=true;
   const unclear=value=>/^(?:[1-9]|1[01])(?::|$)/.test(value);
   if(locale==='en' && !first && !last && unclear(match[1]) && unclear(match[2]))
@@ -79,6 +94,11 @@ function reply(question,previous) {
   if(previous?.intent!=='receipt_help' || !pending)return;
   const {field,...bounds}=pending;
   const text=normalize(question);
+  if(bounds.confirmSaleTime){
+    if(field!=='return' || text!=='sale time')return;
+    delete bounds.confirmSaleTime;
+    return {field,selectAll:true,window:bounds};
+  }
   const half=halfReply.exec(text);
   if(half && !bounds.ambiguous)return;
   const day=days.get(half?half[1]:text);
@@ -109,6 +129,12 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
   if(window.outlet && (window.outlet!==outlet || window.zone!==zone))
     return {answer:'The outlet or time zone changed. Please specify the receipt and time again.'};
   const pending={field,start,end,locale,outlet,zone,...(window.findOne?{findOne:true}:{})};
+  if(window.confirmSaleTime){
+    const answer='I can’t schedule refunds. Nothing has been refunded. Is this when the original sale happened?';
+    if(!remember)return {answer:answer+' Include the receipt number to review a return.'};
+    return {answer,suggestions:['Sale time'],pending_receipt_window:{...pending,day,confirmSaleTime:true,
+      ...(window.ambiguous?{ambiguous:true}:{})}};
+  }
   if(window.ambiguous){
     if(!remember)return {answer:'Include the day and use 24-hour times in the full request, for example 02:15 for morning or 14:15 for afternoon.'};
     const known=day===0 || day===1;
@@ -165,4 +191,4 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
   return {label};
 }
 
-module.exports={parse,reply,constrain,isReply:question=>days.has(normalize(question))||halfReply.test(normalize(question))};
+module.exports={parse,reply,constrain,isReply:question=>normalize(question)==='sale time'||days.has(normalize(question))||halfReply.test(normalize(question))};
