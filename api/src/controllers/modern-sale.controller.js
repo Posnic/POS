@@ -422,7 +422,7 @@ async function total(req, res, next, documentType = '') {
         saved = await new InvoiceRepository().upsertInvoice(quotation.data, '', { ...ctx, cartInvoiceId: documentId });
       } else {
         const QuoteRepository = require('../repositories/quote.repository');
-        const valid_until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+        const valid_until = new Date(InvoiceRepository.calendarDay(scope.branchSettings).getTime() + 7 * 86400000).toISOString().slice(0, 10);
         saved = await new QuoteRepository().upsertQuote({ ...quotation.data, valid_until }, '', { ...ctx, cartQuoteId: documentId });
       }
       if (saved.status) return res.json(receipt(saved.data[numberField]));
@@ -494,6 +494,10 @@ async function quotationInvoice(req, res, next) {
   } catch (error) {
     return next(error);
   }
+}
+
+function editQuotation(req, res, next) {
+  return savedDocuments(req, res, next, false, 'editQuote');
 }
 
 function savedQuotations(req, res, next) {
@@ -704,6 +708,18 @@ async function savedDocuments(req, res, next, invoices, action) {
     const body = req.body || {};
     // Only the dedicated command routes may send or publish a document.
     const shareAllowed = invoices && includeBuyer && canRecordInvoice(scope, req.user);
+    const canEditQuote = !invoices && includeBuyer && req.user.access?.sales?.write !== false &&
+      sales.checkPermission('sales', 'write', req.user);
+    if (action === 'editQuote') {
+      if (!canEditQuote) return res.status(403).json(unavailable());
+      if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id))
+        return res.status(422).json(unavailable());
+      const Quote = require('../repositories/quote.repository');
+      const saved = await new Quote().editDetails(body.id, body.reviewedAt, body.details,
+        { ...ctx, userName: req.user.username || req.user.email || '' });
+      if (!saved.status) return res.status(saved.conflict ? 409 : 422).json(unavailable());
+      return res.json({ saved: true });
+    }
     if (action === 'refresh') {
       if (!canRecordInvoice(scope, req.user)) return res.status(403).json(unavailable());
       if (!body.id) return res.status(400).json(unavailable());
@@ -726,9 +742,10 @@ async function savedDocuments(req, res, next, invoices, action) {
         overdue: doc.is_overdue,
       } : {}),
     });
+    const quoteDay = invoices ? null : InvoiceRepository.calendarDay(scope.branchSettings);
     const summary = invoices ? invoiceSummary : (q) => ({
       id: String(q._id), number: q.quote_id, status: q.status, created: q.created_date,
-      valid: q.valid_until, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
+      valid: q.valid_until, elapsed: !!q.valid_until && new Date(q.valid_until) < quoteDay, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
     });
     function breakdown(doc) {
       return {
@@ -877,6 +894,9 @@ async function savedDocuments(req, res, next, invoices, action) {
           ...(q.invoice_id && ['invoiced', 'converted'].includes(q.status) ? { invoice: q.invoice_number } : {}),
         } : {}),
         ...summary(q), ...breakdown(q),
+        ...(canEditQuote && QuoteRepository.editable(q) ? {
+          reviewedAt: q.updated_date ?? null, quoteDetails: { terms: q.terms || q.note || '', notes: q.notes || '' },
+        } : {}),
       });
     }
     const { search = '', page = 1, from, to, status, sort } = body;
@@ -1087,7 +1107,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, editQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

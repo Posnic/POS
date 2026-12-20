@@ -9623,6 +9623,20 @@ PosnicPro.sales.loadDocumentIntoCart = function (spec) {
 };
 
 PosnicPro.quotes = {
+    // Validity is inclusive through the local end of the printed calendar day.
+    _validDay: function (v) {
+        return v ? new Date(v).toLocaleDateString('en-IN', {timeZone:'UTC'}) : '';
+    },
+    _dayAfter: function (days) {
+        if (typeof moment !== 'undefined' && moment.tz && PosnicPro.timeZone) {
+            return moment().tz(PosnicPro.timeZone()).add(days, 'days').locale('en').format('YYYY-MM-DD');
+        }
+        var today = new Date();
+        return new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + days)).toISOString().slice(0, 10);
+    },
+    _elapsed: function (v) {
+        return !!v && Date.parse(v) < Date.parse(PosnicPro.quotes._dayAfter(0));
+    },
     _rows: [],
     _status: '',
     _esc: function (v) { return $('<i>').text(v == null ? '' : v).html(); },
@@ -9647,8 +9661,7 @@ PosnicPro.quotes = {
     /* ---- Quotation editor (QUOTATION_MODULE_DESIGN Q2) ---- */
     _ed: null,
     _edBlank: function () {
-        var week = new Date(Date.now() + 7 * 86400000);
-        return { pricing_mode: 'discount', show_markup: false, id: '', quote_id: '', customer_id: '', lines: [], charges: [], valid_until: week.toISOString().slice(0, 10) };
+        return { pricing_mode: 'discount', show_markup: false, id: '', quote_id: '', customer_id: '', lines: [], charges: [], valid_until: PosnicPro.quotes._dayAfter(7) };
     },
     _edShell: function () {
         PosnicPro.HideSideBarModal();
@@ -9725,6 +9738,7 @@ PosnicPro.quotes = {
             ed.show_markup = q.show_markup === true;
             ed.id = String(q._id);
             ed.quote_id = q.quote_id || '';
+            ed.reviewedAt = q.updated_date || null;
             ed.customer_id = q.customer_id ? String(q.customer_id) : '';
             ed.lines = (q.items || []).map(function (l) {
                 return {
@@ -10128,6 +10142,7 @@ PosnicPro.quotes = {
             PosnicPro.alert('error', resp.message || 'Could not save the quotation');
         };
         if (ed.id) {
+            payload.reviewedAt = ed.reviewedAt;
             PosnicPro.request({ method: 'PUT', url: 'quotes/' + ed.id, data: JSON.stringify(payload) }, done, fail);
         } else {
             PosnicPro.post({ url: 'quotes', data: JSON.stringify(payload) }, done, fail);
@@ -10210,12 +10225,12 @@ PosnicPro.quotes = {
                 : q.status === 'cancelled' || q.status === 'declined'
                     ? '<span class="rs-pill unpaid">' + label + '</span>'
                     : '<span class="rs-pill hold">' + label + '</span>';
-            var expired = q.status === 'open' && q.valid_until && new Date(q.valid_until) < new Date();
+            var expired = ['open','draft','sent'].indexOf(q.status) !== -1 && PosnicPro.quotes._elapsed(q.valid_until);
             html += '<tr class="md-row quotes-row highlight-select" data-id="' + esc(q._id) + '" style="cursor:pointer;">'
                 + '<td>' + esc(q.quote_id) + '</td>'
                 + '<td>' + esc(q.customer_name || 'Walk-in') + '</td>'
                 + '<td class="q-col-date">' + d(q.created_date) + '</td>'
-                + '<td class="q-col-valid">' + (expired ? '<span class="text-danger">' + d(q.valid_until) + '</span>' : d(q.valid_until)) + '</td>'
+                + '<td class="q-col-valid">' + (expired ? '<span class="text-danger">' + PosnicPro.quotes._validDay(q.valid_until) + '</span>' : PosnicPro.quotes._validDay(q.valid_until) || '-') + '</td>'
                 + '<td class="text-right q-col-qty">' + qty + '</td>'
                 + '<td class="text-right">' + PosnicPro.quotes._money(q.total) + '</td>'
                 + '<td class="text-center">' + pill + '</td>'
@@ -10365,7 +10380,7 @@ PosnicPro.quotes = {
                 + '<div class="q-doc-title"><lang class="lang_quotation">QUOTATION</lang></div>'
                 + '<div class="q-num">' + esc(q.quote_id) + '</div>'
                 + '<div class="q-muted">Date: ' + d(q.created_date) + '</div>'
-                + '<div class="q-muted">Valid till: ' + ed('valid_until', d(q.valid_until), 'dd/mm/yyyy') + '</div>'
+                + '<div class="q-muted">Valid till: ' + ed('valid_until', PosnicPro.quotes._validDay(q.valid_until), 'dd/mm/yyyy') + '</div>'
                 + (!open ? '<div class="q-status" data-status="' + esc(String(q.status).toLowerCase()) + '">' + esc(String(q.status).toUpperCase()) + '</div>' : '')
                 + '</div>'
                 + '</div>'
@@ -10569,6 +10584,11 @@ PosnicPro.quotes = {
         var vu = read('valid_until');
         var m = vu.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
         var vuIso = m ? (m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2)) : '';
+        if (vu && (!m || !Number.isFinite(Date.parse(vuIso)) || new Date(vuIso).toISOString().slice(0, 10) !== vuIso)) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_quote_date_error', 'Enter a valid date in DD/MM/YYYY format.'));
+            $('#quotes_view_body .q-edit[data-f="valid_until"]').focus();
+            return;
+        }
         // the preview edits only the header/footer text - lines, charges,
         // discounts and blocks pass through UNCHANGED so an inline save can
         // never strip what the editor authored
@@ -10605,6 +10625,16 @@ PosnicPro.quotes = {
             tax_total: q.tax_total,
             total: q.total
         };
+        payload.reviewedAt = q.updated_date || null;
+        payload.inlineDetails = { valid_until: vuIso };
+        if (q.layout) payload.inlineDetails.layout = q.layout;
+        $('#quotes_view_body .q-edit[data-f]').each(function () {
+            var key = $(this).attr('data-f');
+            if (key === 'valid_until') return;
+            var prior = key === 'terms' ? (q.terms || q.note) : q[key];
+            if (key === 'customer_name' && !prior && payload[key] === 'Walk-in customer') return;
+            if ((prior || '') !== payload[key]) payload.inlineDetails[key] = payload[key];
+        });
         PosnicPro.request({ method: 'PUT', url: 'quotes/' + q._id, data: JSON.stringify(payload) }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { PosnicPro.quotes.showDetails(String(q._id)); }
@@ -10726,7 +10756,7 @@ PosnicPro.quotes = {
     convert: function () {
         var q = PosnicPro.quotes._current;
         if (!q) { return; }
-        var lapsed = !!(q.valid_until && new Date(q.valid_until) < new Date());
+        var lapsed = PosnicPro.quotes._elapsed(q.valid_until);
         PosnicPro.sales._sourceQuoteId = String(q._id);
         PosnicPro.sales._quoteHonoured = !lapsed;
         var customCount = 0;
@@ -10769,7 +10799,7 @@ PosnicPro.quotes = {
                 var tail = extras.length ? ' ' + extras.join('; ') + '.' : '';
                 if (lapsed) {
                     PosnicPro.alert('warning', 'Quote ' + (q.quote_id || '') + ' lapsed on '
-                        + new Date(q.valid_until).toLocaleDateString('en-IN')
+                        + PosnicPro.quotes._validDay(q.valid_until)
                         + ' - items loaded at today\'s prices. Quoted total was '
                         + Number(q.total || 0).toFixed(2) + '.'
                         + (customCount ? ' ' + customCount + ' custom line(s) stay on the quote.' : ''));
@@ -10828,7 +10858,6 @@ PosnicPro.quotes = {
         var lines = PosnicPro.quotes._pendingLines || [];
         PosnicPro.quotes._pendingLines = null;
         if (!lines.length) { return; }
-        var week = new Date(Date.now() + 7 * 86400000);
         var payload = {
             items: lines,
             customer_id: $('#sales_new_customer_id').val() || '',
@@ -10836,7 +10865,7 @@ PosnicPro.quotes = {
             customer_phone: $('#sales_new_customer_phone').val() || '',
             customer_address: $('#sales_new_customer_address').val() || '',
             customer_gstin: $('#sales_new_customer_gst_number').val() || '',
-            valid_until: week.toISOString().slice(0, 10),
+            valid_until: PosnicPro.quotes._dayAfter(7),
             total: parseFloat(String($('#grand_total').val() || '').replace(/,/g, '')) || 0
         };
         PosnicPro.post({ url: 'quotes', data: JSON.stringify(payload) }, function (r) {
@@ -10914,7 +10943,7 @@ PosnicPro.quotes = {
         var openWa = function (msg) { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
         var head = 'Quotation ' + (q.quote_id || '') + ' from ' + shop
             + '\nTotal: ' + Number(q.total || 0).toFixed(2)
-            + (q.valid_until ? '\nValid till ' + new Date(q.valid_until).toLocaleDateString('en-IN') : '');
+            + (q.valid_until ? '\nValid till ' + PosnicPro.quotes._validDay(q.valid_until) : '');
         // link-first: the message carries the PDF's URL; servers without S3
         // fall back to the text summary, same as before
         PosnicPro.quotes.shareLink(function (url) {
@@ -13868,8 +13897,7 @@ $(document).on('click', '#qe_charges .qe-c-del', function () {
 
 $(document).on('click', '.qe-valid-chip', function () {
     var days = Number($(this).data('days')) || 7;
-    var d = new Date(Date.now() + days * 86400000);
-    $('#qe_valid_until').val(d.toISOString().slice(0, 10));
+    $('#qe_valid_until').val(PosnicPro.quotes._dayAfter(days));
     $('.qe-valid-chip').removeClass('btn-primary').addClass('btn-secondary-rgba');
     $(this).removeClass('btn-secondary-rgba').addClass('btn-primary');
     PosnicPro.quotes.edRecalc();

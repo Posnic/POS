@@ -506,6 +506,9 @@
   "Check the quantity and decimal places.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Check the quotation details.": [
+    "src/repositories/quote.repository.js"
+  ],
   "Check the receipt number and message.": [
     "src/controllers/modern-sale.controller.js"
   ],
@@ -2264,7 +2267,8 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Review the updated quotation.": [
-    "src/controllers/modern-sale.controller.js"
+    "src/controllers/modern-sale.controller.js",
+    "src/repositories/quote.repository.js"
   ],
   "Review this draft before confirming.": [
     "src/controllers/ask-posnic.controller.js"

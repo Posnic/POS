@@ -87,17 +87,26 @@ test('PDF renders markup with the shop currency, or final price only when hidden
         doc.text = (value, ...args) => { printed.push(Array.isArray(value) ? value.join(' ') : String(value)); return original(value, ...args); };
         return doc;
     }
-    const doc = { quote_id: 'QUO-001', pricing_mode: 'markup', show_markup: true, items: [
+    const doc = { quote_id: 'QUO-001', valid_until: '2028-02-29T00:00:00.000Z', pricing_mode: 'markup', show_markup: true, items: [
         { item_name: 'Installation', qty: 2, base_unit_price: 100, unit_price: 120,
           markup: { type: 'percent', value: 20, computed: 40 }, line_total: 240 }
     ], total: 240, subtotal: 240 };
     q._buildPdf(Pdf, doc, { name: 'Lira', taxLabel: 'Tax ID' }, null);
     assert.match(printed.join(' '), /Base \$ 100\.00.*20% markup.*\$ 40\.00/);
     assert.doesNotMatch(printed.join(' '), /Rs |Discount|\boff\b/);
+    assert.match(printed.join(' '), /Valid till: 29\/02\/2028/);
     doc.show_markup = false;
     q._buildPdf(Pdf, doc, { name: 'Lira', taxLabel: 'Tax ID' }, null);
     assert.doesNotMatch(printed.join(' '), /markup|100\.00/);
     assert.match(printed.join(' '), /\$ 120\.00/);
+});
+
+test('the quoted price remains valid through the branch calendar day', () => {
+    const { q } = editor();
+    q._dayAfter = () => '2028-02-29';
+    assert.equal(q._elapsed('2028-02-29T00:00:00.000Z'), false);
+    assert.equal(q._elapsed('2028-02-28T00:00:00.000Z'), true);
+    assert.equal(q._elapsed(null), false);
 });
 
 test('sale conversion uses the saved marked-up price for a valid catalogue quote', () => {

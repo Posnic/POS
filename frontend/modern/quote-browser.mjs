@@ -1,4 +1,4 @@
-import { offerInvoiceDetails } from './invoice-details.mjs';
+import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
 // A historical quote number can identify multiple documents.
@@ -88,9 +88,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             const label=Object.hasOwn(invoiceStates,q.status)?invoiceStates[q.status]:'—';
             return q.overdue?label+' · '+t('lang_overdue','Overdue'):label;
         }
-        const today=new Date();
-        const localDay=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
-        if(q.status==='open' && q.valid && Date.parse(q.valid)<localDay)
+        if(['open','sent','draft'].includes(q.status) && q.elapsed)
             return labels.open+' · '+t('lang_expired','Expired');
         return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
     }
@@ -164,8 +162,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         const action=node('button',t('lang_modern_create_draft','Create draft invoice'));
         action.id='quote-invoice';
         const note=node('p',t('lang_modern_draft_effect','This links the quote to a draft. No payment is taken and stock stays unchanged.'));
-        const now=new Date();
-        if(q.valid && Date.parse(q.valid)<Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())){
+        if(q.elapsed){
             note.prepend(node('strong',t('lang_modern_quote_elapsed','The validity date has passed. Check the agreed price.')),' ');
         }
         note.id='quote-effect';
@@ -435,7 +432,18 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
-            if(!linked && !invoices)offerDraft(q);
+            if(!linked && !invoices){
+                if(q.quoteDetails)offerQuoteDetails({
+                    q,t,node,detail,signal,amount,locale,save:client.edit,refresh:async saved=>{
+                        refresh=true;
+                        await showDocument(id);
+                        if(!panel.open || !retry.hidden)return;
+                        if(saved)status.textContent=t('lang_modern_quote_saved','Quotation saved');
+                        get('#edit-quote-details')?.focus();
+                    }
+                });
+                offerDraft(q);
+            }
             else if(Number.isFinite(q.balance)){
                 if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
                 row(t('lang_paid','Paid'),q.paid);

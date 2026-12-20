@@ -651,6 +651,27 @@ test.each([undefined, false, 'true', true])('draft conversion checks both module
   expect(res.status).toHaveBeenLastCalledWith(403);
 });
 
+test('quote edits require the enabled module, buyer access and a writable sales role', async () => {
+  const { editQuotation } = require('../../../src/controllers/modern-sale.controller');
+  const settings = { _id: branch, license, cash_register_enable: false, quotes_enable: true };
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
+  });
+  const denied = async access => {
+    const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await editQuotation({ user: { access }, body: { id: String(product) } }, res, e => { throw e; });
+    expect(res.status).toHaveBeenCalledWith(403);
+  };
+  sales.checkPermission.mockReturnValue(true);
+  await denied({ sales: { write: false } });
+  await denied({ sale: { write: false } });
+  settings.quotes_enable = false;
+  await denied({});
+  settings.quotes_enable = true;
+  sales.checkPermission.mockImplementation(module => module !== 'customer');
+  await denied({});
+});
+
 test('cashiers without customer read see only quote number search and no buyer data',async()=>{
   const {savedQuotations}=require('../../../src/controllers/modern-sale.controller');
   const Repository=require('../../../src/repositories/quote.repository');

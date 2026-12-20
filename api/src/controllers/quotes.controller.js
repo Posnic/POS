@@ -71,7 +71,13 @@ module.exports = {
   async update(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.upsertQuote(req.body || {}, req.params.id, contextOf(req));
+      if (req.user?.access?.sales?.write === false) return fail(res, 'Unauthorized access', 403);
+      const data = req.body || {};
+      const ctx = contextOf(req);
+      const r = data.inlineDetails
+        ? await repository.editDetails(req.params.id, data.reviewedAt, data.inlineDetails, ctx, true)
+        : await repository.upsertQuote(data, req.params.id, ctx);
+      if (r.conflict) return fail(res, r.message, 409);
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in quotes update:', error);

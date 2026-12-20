@@ -219,7 +219,7 @@ PosnicPro.documentPdf = {
           y = Math.max(leftY + 3, ry - 1);
         } else {
           type.write('Date: ' + dmy(q.created_date), R, rightY + 17.5, { align: 'right' });
-          if (q.valid_until) { type.write('Valid till: ' + dmy(q.valid_until), R, rightY + 21.5, { align: 'right' }); }
+          if (q.valid_until && !isNaN(new Date(q.valid_until))) { type.write('Valid till: ' + new Date(q.valid_until).toISOString().slice(0, 10).split('-').reverse().join('/'), R, rightY + 21.5, { align: 'right' }); }
           if (q.status && q.status !== 'open') {
             doc.setFont('helvetica', 'bold');
             type.write(String(q.status).toUpperCase(), R, rightY + 26, { align: 'right' });

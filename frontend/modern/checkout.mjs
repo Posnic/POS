@@ -290,6 +290,11 @@ export function checkout(client, session) {
         ...(session.canQuote ? {
             quotationClient: {
                 buyers:session.quoteBuyers === true,
+                async edit(id,reviewedAt,details) {
+                    const result=await request('post','sales/modern/quotation-edit',attachShift({id,reviewedAt,details}));
+                    verifyScope();
+                    if(result?.saved!==true)throw Error();
+                },
                 async convert(id,revision) {
                     const response=await request('post','sales/modern/quotation-invoice',attachShift({id,revision}));
                     verifyScope();

@@ -57,6 +57,14 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
             assert.equal((await check({search:'Maple'})).data.rows.length,0);
             const read=await check({id:String(docs[0]._id)});
             assert.equal(read.data.number,'QUO-000008');
+            const open=await check({id:String(docs[1]._id)});
+            assert.ok(!Object.hasOwn(open.data,'quoteDetails'));
+            const status=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({
+                url:'sales/modern/quotation-edit',data:JSON.stringify({id,reviewedAt:null,details:{terms:'blocked'}}),
+                quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),String(docs[1]._id));
+            assert.equal(status,403);
+            assert.deepEqual(await quotes.find({}).sort({_id:1}).toArray(),before);
             assert.ok(!Object.hasOwn(read.data,'buyer'));
             assert.doesNotMatch(JSON.stringify(read),/Maple House|Private fixture/);
             await search('QUO-000008');
@@ -102,6 +110,7 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         assert.doesNotMatch(text,/Private fixture|Willow Cafe/);
         await evaluateBounds();
         await capture('detail');
+        assert.equal(await page.$('#edit-quote-details'),null);
         if(invoice){
             const action='#quote-invoice:enabled';
             await visible(action);
@@ -224,8 +233,89 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         await capture('range');
         await key('Escape');
         assert.equal(await cart(),active);
-        await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(await quotes.find({}).sort({_id:1}).toArray(),before);
+        await page.emulateTimezone('America/Los_Angeles');
+        const chosenQuote=docs[1],id=chosenQuote._id,read=()=>quotes.findOne({_id:id});
+        const original=await read();
+        await press('#saved-quotes');
+        await visible(input);
+        await press(panel+' [type=reset]');
+        await rows(12);
+        await search('Willow');
+        await rows(1);
+        await press(row);
+        const trigger='#edit-quote-details',dialog='#quote-details',save=dialog+' button[type=submit]';
+        const field=name=>dialog+' [name='+name+']';
+        const edit=async()=>{
+            await visible(trigger);
+            if(touch)await press(trigger);
+            else{await page.focus(trigger);await key('Enter');}
+            await visible(dialog);
+            assert.equal(await page.evaluate(()=>document.activeElement.name),'valid_until');
+        };
+        const change=async(name,value)=>page.$eval(field(name),(el,v)=>{
+            el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));
+        },value);
+        await edit();
+        assert.equal(await page.$eval(field('valid_until'),el=>el.value),'2026-03-02');
+        assert.ok(await page.$eval(save,el=>el.disabled));
+        await change('valid_until','2028-02-29');
+        await page.focus(field('terms'));
+        await page.keyboard.type('Pay on collection');
+        await key('Escape');
+        await visible('#invoice-edit-keep');
+        await capture('unsaved');
+        await press('#invoice-edit-keep');
+        assert.equal(await page.$eval(field('terms'),el=>el.value),'Pay on collection');
+        await change('notes','Pack separately');
+        if(touch)await themes('edit',[dialog+' h2',field('terms'),field('valid_until'),save]);
+        await evaluateBounds();
+        await capture('edit');
+        const writes=[];
+        page.on('request',r=>{if(r.url().endsWith('/modern/quotation-edit'))writes.push(JSON.parse(r.postData()));});
+        await quotes.updateOne({_id:id},{$set:{updated_date:new Date(),terms:'Changed elsewhere'}});
+        await press(save);
+        await page.waitForFunction(()=>document.querySelector('#quote-details [role=alert]').innerText.includes('quote changed'),{timeout:6000});
+        await capture('conflict');
+        assert.equal((await read()).terms,'Changed elsewhere');
+        assert.equal(await page.$eval(field('notes'),el=>el.value),'Pack separately');
+        await key('Escape');
+        await press('#invoice-edit-discard');
+        await page.waitForFunction(()=>document.querySelector('#quote-browser').innerText.includes('Changed elsewhere'));
+        await edit();
+        await change('valid_until','2028-02-29');
+        await change('notes','Pack separately');
+        const Repository=require('../../../api/src/repositories/quote.repository');
+        const update=Repository.prototype.editDetails;
+        try{
+            if(touch)Repository.prototype.editDetails=async function(...args){
+                const r=await update.apply(this,args);
+                assert.equal(r.status,true);
+                return {status:false};
+            };
+            if(touch){
+                await press(save);
+                await page.waitForFunction(()=>document.querySelector('#quote-details [role=alert]').innerText.includes('Save not confirmed'),{timeout:6000});
+                await capture('uncertain-edit');
+                await key('Escape');
+                await press('#invoice-edit-discard');
+            }else await page.$eval(save,b=>{b.click();b.click();});
+            await page.waitForFunction(()=>document.activeElement?.id==='edit-quote-details' &&
+                document.querySelector('#quote-browser').innerText.includes('Pack separately'),{timeout:6500});
+        }finally{Repository.prototype.editDetails=update;}
+        assert.equal(writes.length,2);
+        assert.deepEqual(writes[1].details,{valid_until:'2028-02-29',notes:'Pack separately'});
+        const after=await read();
+        assert.deepEqual(after,{...original,valid_until:new Date('2028-02-29'),terms:'Changed elsewhere',
+            notes:'Pack separately',updated_date:after.updated_date,updated_by:'bakery'});
+        await capture('saved-edit');
+        await key('Escape');
+        await page.waitForFunction(id=>document.activeElement?.dataset.id===id,{timeout:6000},String(id));
+        assert.equal(await page.$eval(input,el=>el.value),'Willow');
+        await key('Escape');
+        assert.equal(await cart(),active);
+        await press('[aria-label="Decrease Croissant"]');
+        console.log('PASS quote calendar, unsaved protection, price preservation, stale edit, minimal write, focus and cart',touch);
         for(const name of ['sales','transaction','invoices'])assert.equal(await db.collection(name).countDocuments(),0);
         assert.deepEqual(errors,[]);
         console.log('PASS read-only saved quotes, branch isolation, 3 pages, buyer and number, duplicate selection, focus and active cart preserved');

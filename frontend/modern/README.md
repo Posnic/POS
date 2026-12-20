@@ -2147,3 +2147,34 @@ out of rollout until delete propagation and offline conflicts are verified.
 Exercise invoice-delete.integration.cjs and the authenticated --invoices,
 --electron --invoices-touch, --invoices-limited, --document-issue-classic
 and --invoices-issue flows with isolated records only.
+
+### Edit quote details
+
+Classic Quotes > preview > Save changes maps to Cart > Quotes > select the
+buyer and quotation > Edit quote details. Search quote validity or quotation
+terms. The list remains searchable by number when the user cannot see the
+customer. The Modern editor requires sales read/write and customer read.
+Open, draft and sent quotations without a linked invoice or sale are eligible.
+Check the number and buyer because two older quotes can have the same number.
+
+The document editor shares date, text, focus and unsaved-change controls
+with invoices. Valid till includes that day in the branch timezone. Creation
+timestamps remain instants. Terms and printed notes apply to that quotation.
+Saving sends changed fields only. The server keeps customer records, money,
+markup, items, tax and inventory unchanged. Classic inline edits use the
+same reviewed update path, including existing contact and layout controls.
+Classic full edits also supply the reviewed timestamp. Older tabs must
+reload before editing a timestamped document. Keep edits available to copy
+on conflict, then discard and reload before saving again.
+
+Deploy API and matching assets together. This updates existing quote fields
+on the current shop and branch database. Independent installation delivery,
+reconnection and offline conflicts still require verification. Close the
+editor and list before switching back to Classic. Modern quote line editing,
+contact, bank details, layout, status changes, sales conversion and document
+delivery remain separate workflows.
+
+Run quote-details.integration.cjs, tests/quotation-markup.test.js with TZ set
+to America/Los_Angeles, and authenticated --quotation-list,
+--electron --quotation-list-touch, --quotation-list-limited,
+--quotation-list-invoice, --document-classic and --invoices-issue flows.

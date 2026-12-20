@@ -94,12 +94,82 @@ class QuoteRepository extends BaseModel {
     return docMath.dateOrNull(value);
   }
 
+  static editable(doc) {
+    return EDITABLE.includes(doc.status) && !doc.invoice_id && !doc.converted_sale_id;
+  }
+
+  // A document date is a calendar day. JS rolls impossible days into the
+  // next month, so require a round trip before writing anything.
+  static validDay(value) {
+    if (value === '' || value == null) return true;
+    if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+    return docMath.dateOrNull(value)?.toISOString().slice(0, 10) === value;
+  }
+
+  async _writeReviewed(id, reviewedAt, fields, context) {
+    const wall = this._wall(context);
+    const reviewed = docMath.dateOrNull(reviewedAt);
+    const changed = { status: false, conflict: true, message: 'Review the updated quotation.' };
+    if (!wall || !ObjectId.isValid(String(id)) ||
+        (reviewedAt != null && (!reviewed || reviewed.toISOString() !== reviewedAt))) return changed;
+    const collection = await this.getCollection(this.collectionName);
+    const key = { _id: new ObjectId(String(id)), ...wall, ...(await demoData.filterFor('quotes', context)) };
+    const result = await collection.updateOne({
+      ...key, status: { $in: EDITABLE }, invoice_id: null, converted_sale_id: null, updated_date: reviewed,
+    }, { $set: {
+      ...fields, updated_date: new Date(Math.max(Date.now(), (reviewed?.getTime() || 0) + 1)),
+      updated_by: String(context.userName || ''),
+    } });
+    if (!result.matchedCount) {
+      const current = await collection.findOne(key, { projection: { status: 1 } });
+      if (current && !EDITABLE.includes(current.status)) {
+        return { ...changed, message: 'This quote can no longer be edited - it is accepted, converted or closed' };
+      }
+      return changed;
+    }
+    return { status: true, data: { id: String(id) }, message: 'Quote updated' };
+  }
+
+  // Inline saves never rebuild prices or touch the linked customer record.
+  async editDetails(id, reviewedAt, data, context, classic = false) {
+    const limits = { terms: 1500, notes: 2000 };
+    if (classic) Object.assign(limits, {
+      customer_name: 300, customer_phone: 60, customer_address: 300, customer_email: 120,
+      customer_gstin: 20, payment_method: 60, bank_details: 500,
+    });
+    const invalid = { status: false, message: 'Check the quotation details.' };
+    if (!data || typeof data !== 'object' || Array.isArray(data) || reviewedAt === undefined) return invalid;
+    const fields = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (classic && key === 'layout' && Array.isArray(value)) {
+        fields.layout = this._normalizeLayout(value);
+        continue;
+      }
+      if (typeof value !== 'string') return invalid;
+      if (key === 'valid_until') {
+        if (!QuoteRepository.validDay(value)) return invalid;
+        fields.valid_until = this._validUntil(value);
+      } else {
+        if (!Object.hasOwn(limits, key) || value.length > limits[key]) return invalid;
+        fields[key] = value.trim();
+        // Old clients use note as a fallback for terms. Clearing must stick.
+        if (key === 'terms' && !fields.terms) fields.note = '';
+      }
+    }
+    if (!Object.keys(fields).length) return invalid;
+    return this._writeReviewed(id, reviewedAt, fields, context);
+  }
+
   /* Create (id empty) or update - open quotes only; history is not editable. */
   async upsertQuote(data = {}, id = '', context = {}) {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
 
+      if (typeof data.valid_until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.valid_until) &&
+          !QuoteRepository.validDay(data.valid_until)) {
+        return { status: false, message: 'Check the quotation details.' };
+      }
       if (data.pricing_mode !== undefined && !['discount', 'markup'].includes(data.pricing_mode)) {
         return {
           status: false,
@@ -176,23 +246,7 @@ class QuoteRepository extends BaseModel {
       };
       if (wall.license) doc.license = wall.license;
 
-      if (id) {
-        if (!ObjectId.isValid(String(id))) {
-          return { status: false, data: null, message: 'Invalid quote id' };
-        }
-        const result = await collection.updateOne(
-          { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE } },
-          { $set: doc }
-        );
-        if (!result.matchedCount) {
-          return {
-            status: false,
-            data: null,
-            message: 'This quote can no longer be edited - it is accepted, converted or closed',
-          };
-        }
-        return { status: true, data: { id: String(id) }, message: 'Quote updated' };
-      }
+      if (id) return await this._writeReviewed(id, data.reviewedAt, doc, context);
 
       /* A new quote starts from the shop's quotation defaults (settings)
          wherever the sale screen sent nothing - each stays editable on the

@@ -51,6 +51,37 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         assert.equal(quote.total,25);
         assert.equal(quote.items[0].item_name,'Cake decoration');
         await inspect('quotes','quotation');
+        await page.emulateTimezone('America/Los_Angeles');
+        const quoteField=name=>'#quotes_view_body .q-edit[data-f="'+name+'"]';
+        const typeQuote=async(name,value)=>page.$eval(quoteField(name),(el,v)=>{
+            el.textContent=v;el.dispatchEvent(new Event('input',{bubbles:true}));
+        },value);
+        const update=async()=>{
+            const pending=page.waitForResponse(r=>r.request().method()==='PUT' && r.url().includes('/quotes/'+quote._id));
+            await page.click('#q_save_edits');
+            return await pending;
+        };
+        await typeQuote('valid_until','31/02/2028');
+        await page.click('#q_save_edits');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.f),'valid_until');
+        await typeQuote('valid_until','29/02/2028');
+        await typeQuote('terms','Pay on collection');
+        assert.equal((await update()).status(),200);
+        await page.waitForFunction(()=>PosnicPro.quotes._current.terms==='Pay on collection');
+        assert.equal(await page.$eval(quoteField('valid_until'),el=>el.textContent),'29/2/2028');
+        const saved=await db.collection('quotes').findOne({});
+        assert.equal(saved.valid_until.toISOString(),'2028-02-29T00:00:00.000Z');
+        assert.deepEqual(saved.items,quote.items);
+        await capture('details-saved');
+        await typeQuote('terms','Overwritten');
+        await db.collection('quotes').updateOne({},{$set:{updated_date:new Date(+saved.updated_date+1),terms:'Other till'}});
+        assert.equal((await update()).status(),409);
+        assert.equal((await db.collection('quotes').findOne({})).terms,'Other till');
+        await capture('details-conflict');
+        await page.reload();
+        await visible('#quotes_view_card');
+        await page.waitForSelector(action,{timeout:5000});
+        console.log('PASS Classic invalid date refused, leap day and terms saved, stale change refused');
         await page.click('#quotes_view_card .btn-group:has([onclick*="invoices.fromQuote"]) .dropdown-toggle');
         await visible(action);
         await capture('saved');

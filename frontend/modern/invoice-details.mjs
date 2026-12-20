@@ -30,20 +30,36 @@ export function offerInvoiceDetails(options){
     if(options.customerMatches)offerEditor(options,false,true);
 }
 
-function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products,customerMatches},items,buyer=false){
-    const trigger=node('button',buyer?t('lang_invoice_change_buyer','Change invoice customer'):items?t('lang_invoice_edit_items','Edit invoice items'):
+export function offerQuoteDetails(options){
+    const {q,t,node,detail}=options;
+    for(const [key,label] of [['terms',t('lang_terms','Terms')],['notes',t('lang_notes_title','Notes')]]){
+        if(!q.quoteDetails[key])continue;
+        const text=node('p',q.quoteDetails[key]);
+        text.dir='auto';
+        detail.append(node('strong',label),text);
+    }
+    offerEditor({...options,quotation:true},false);
+}
+
+function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products,customerMatches,quotation},items,buyer=false){
+    const trigger=node('button',quotation?t('lang_quote_edit_details','Edit quote details'):buyer?t('lang_invoice_change_buyer','Change invoice customer'):items?t('lang_invoice_edit_items','Edit invoice items'):
         t('lang_invoice_edit_details','Edit invoice details'));
-    trigger.id=buyer?'edit-invoice-buyer':items?'edit-invoice-items':'edit-invoice-details';
+    trigger.id=quotation?'edit-quote-details':buyer?'edit-invoice-buyer':items?'edit-invoice-items':'edit-invoice-details';
     trigger.setAttribute('aria-haspopup','dialog');
     detail.append(trigger);
     trigger.onclick=()=>{
         const dialog=node('dialog','');
-        dialog.id='invoice-details';
+        dialog.id=quotation?'quote-details':'invoice-details';
         dialog.setAttribute('aria-labelledby','invoice-details-title');
         const title=node('h2',trigger.textContent+' · '+q.number);
+        if(quotation){
+            const number=node('bdi',q.number);
+            number.dir='ltr';
+            title.replaceChildren(trigger.textContent+' · ',number);
+        }
         title.id='invoice-details-title';
         const form=node('form','');
-        const original=items?{}:{...q.details,due_date:q.due?.slice(0,10) || ''};
+        const original=quotation?{...q.quoteDetails,valid_until:q.valid?.slice(0,10)||''}:items?{}:{...q.details,due_date:q.due?.slice(0,10) || ''};
         const quantities=tenderAmounts(locale,3);
         const format=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20}).format;
         const preview=node('section','');
@@ -149,7 +165,11 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             header=pricing.header(form);
             fees=pricing.adjustments(form,invalidate);
         }
-        else for(const [key,label,limit] of [['due_date',t('lang_due_date','Due date')],
+        else for(const [key,label,limit] of quotation?[
+            ['valid_until',t('lang_valid_till','Valid till')],
+            ['terms',t('lang_terms','Terms'),1500],
+            ['notes',t('lang_quote_print_notes','Notes (printed on the quote)'),2000]
+        ]:[['due_date',t('lang_due_date','Due date')],
             ['reference',t('lang_reference_title','Reference'),60],['terms',t('lang_terms','Terms'),1500],
             ['notes',t('lang_notes_printed_on_the_invoice','Notes (printed on the invoice)'),2000],...contactFields(t)]){
             if(key==='customer_phone'){
@@ -177,7 +197,10 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             }
             if(key==='customer_phone')input.type='tel';
             if(key==='customer_email')input.inputMode='email';
-            if(!limit)input.type='date';
+            if(!limit){
+                input.type='date';
+                if(quotation){input.min='1000-01-01';input.max='9999-12-31';}
+            }
             else{
                 input.maxLength=limit;
                 input.dir='auto';
@@ -203,7 +226,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         const actions=node('footer','');
         actions.append(cancel,submit);
         form.append(preview,error,actions);
-        const first=buyer?picker.input:controls.qty0||controls.due_date;
+        const first=buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
         const review=t('lang_review_changes','Review changes');
         function showReview(result,lines){
             revision=result.revision;
@@ -312,7 +335,9 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             event.preventDefault();
             if(busy || !changed() || !form.reportValidity())return;
             const values=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]));
-            if(!items && !buyer){
+            if(quotation){
+                for(const key of Object.keys(values))if(values[key]===original[key])delete values[key];
+            }else if(!items && !buyer){
                 for(const [key] of contactFields(t)){
                     if(values[key]===original[key]){
                         delete values[key];
@@ -381,7 +406,10 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 for(const input of form.elements)input.disabled=false;
                 if(buyer && [402,404,428,424,422,403].includes(e.status))invalidate();
                 if(items && [424,428].includes(e.status))invalidate();
-                error.textContent=buyer && e.status===402?t('lang_invoice_buyer_credit','Credit limit exceeded. Choose another customer or check the account.'):
+                error.textContent=quotation?(e.status===409?
+                    t('lang_quote_edit_conflict','This quote changed. Copy any edits you need, then discard changes to reload.'):
+                    t('lang_quote_edit_failed','Save not confirmed. Check the date and your access, then reload the quote before continuing.')):
+                    buyer && e.status===402?t('lang_invoice_buyer_credit','Credit limit exceeded. Choose another customer or check the account.'):
                     buyer && e.status===428?t('lang_invoice_buyer_changed','Customer details or prices changed. Review again.'):
                     buyer && [404,422].includes(e.status)?t('lang_invoice_other_buyer','Choose a different customer from this branch.'):
                     buyer && e.status===424?t('lang_invoice_price_refused','This price is unavailable for the customer or branch. Check the item and price rules.'):
