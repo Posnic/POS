@@ -30,11 +30,18 @@ register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoi
 // both clauses in full so a different target or an extra action cannot
 // silently become a request to open the most recent receipt.
 const editIntro=/(?:(?:hey|hi|hello)[, ]+)?(?:(?:just a (?:sec(?:ond)?|moment)|quick question)[,—–: -]+)?/;
-const openBill=/(?:(?:can|could|would) you )?(?:please )?(?:open|grab|bring up|pull up|show me|get) (?:that |the )?@(?: for (?:me|us))?(?:,? (?:please|real quick))?/;
-const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
+const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )?(?:open|grab|bring up|pull up|show me|get) (?:that |the )?@(?: for (?:me|us))?(?:,? (?:please|real quick))?/;
+const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
+// Treat a spoken playback clause as a request for receipt detail only.
+// Keep the full date in the request for the report's calendar filter.
+const processed=/(?: (?:that )?(?:(?:we|i) (?:processed|ran through|rang up|recorded)|(?:just )?(?:went through|came in)))?/;
+const playback=/(?:show (?:me|you|us) (?:exactly )?what (?:went through|sold|was sold)|(?:show (?:me|you|us)|with) (?:all )?(?:the )?(?:details|items))/;
+register(/(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|ticket|bill|invoice)/,{
+  view: phrase`${openBill}${processed}(?: (?:from )?(?:today|yesterday))?(?:[, —–-]+${playback})?`,
+});
 const joinPurpose=/(?:[.!?] +|, +| *[—–] *| so | to )/;
 register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|ticket|checkout|transaction)|(?:last|latest|previous|most recent|newest) sale/, {
-  editor: phrase`${editIntro}(?:${openBill}${joinPurpose}${fixBill}|${fixBill}${joinPurpose}${openBill}|(?:edit|correct|amend|modify) (?:the )?@|${openBill} (?:for editing|to edit|in the editor))`,
+  editor: phrase`${editIntro}(?:${openBill}${joinPurpose}(?:(?:we|i) can )?${fixBill}|${fixBill}${joinPurpose}${openBill}|(?:edit|correct|amend|modify) (?:the )?@|${openBill} (?:for editing|to edit|in the editor))`,
 });
 
 register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:sales? slip|(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|ran|processed)|(?:just )?(?:came (?:through|in)|went through|happened|was rung (?:up|through))))?/, {

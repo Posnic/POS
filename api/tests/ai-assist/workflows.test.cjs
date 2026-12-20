@@ -12911,6 +12911,41 @@ test('localized stock language keeps cost substrings separate from earnings and 
   assert.equal(language.inventoryIntent('Quais itens estão abaixo do nível mínimo de reposição na filial Norte?'),undefined);
 });
 
+test('spoken receipt lookup keeps the date and distinguishes correction from inspection',async()=>{
+  const {rows,effects,originalEffects,sales}=await seedReceiptReview();
+  const language=require('../../src/services/ai-assist-receipt-language');
+  const lookups=[
+    'Let me bring up the newest bill we ran through today — show me what sold.',
+    'Lemme pull up that last receipt we processed today, show you exactly what went through.',
+    'Just get the latest ticket from today with all the details.',
+  ];
+  for(const q of lookups){
+    const result=await ask(q);
+    assert.equal(result.intent,'recent_sales',q+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.equal(result.refund_request,undefined);
+  }
+  for(const q of ['Lemme just grab the newest receipt real quick so we can sort out that mistake.',
+                  'Let me open the latest bill to correct the typo']){
+    const result=await ask(q);
+    assert.equal(result.intent,'sale_editor',q+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+  }
+  const yesterday=await ask('Let me pull up the last receipt from yesterday');
+  assert.equal(yesterday.intent,'recent_sales');
+  assert.equal(yesterday.receipt_context,undefined,yesterday.answer);
+  for(const suffix of [' for Ben',' from another outlet',' and refund it',' except the tea',' before noon']){
+    assert.equal(language.operation('Let me pull up the last bill we ran through today'+suffix),undefined);
+  }
+  assert.deepEqual(await effects(),originalEffects);
+  await sales.updateMany({},{$set:{date:new Date(Date.now()-3*86400000)}});
+  for(const q of lookups){
+    const result=await ask(q);
+    assert.equal(result.receipt_context,undefined,q+' '+result.answer);
+    assert.doesNotMatch(result.answer,/SHOP-002/);
+  }
+});
+
 test('spoken receipt lookup handles Tamil checkout wording without actions',async()=>{
   const {rows,effects,originalEffects}=await seedReceiptReview();
   for(const q of ['கடைசியா போட்ட பில்லை காட்டுங்க','கடைசியாக பதிவு செய்த ரசீதை காண்பி']){

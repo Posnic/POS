@@ -609,7 +609,11 @@ async function read(
   const tender = customerProduct ? receiptTender(invoiceSelector.tender ?? tenderQuestion) : invoiceSelector ? null : receiptTender(
     collections ? question.replace(/\bincluding split payments?\b/gi, '') : tenderQuestion
   );
-  const range = sharedRange || reportWindow(invoiceSelector?.period || question, period, timezone, branch);
+  // The single-receipt grammar already validated the entire request.
+  // “We ran through today” describes checkout, not an open date range.
+  const receiptDay = intent === 'recent_sales' && recent?.single && /^(today|yesterday)$/.test(recent.period)
+    ? recent.period : undefined;
+  const range = sharedRange || reportWindow(invoiceSelector?.period || receiptDay || question, receiptDay || period, timezone, branch);
   let start = range.start_date;
   let sessionStart;
   const end = range.end_date;

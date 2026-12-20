@@ -202,7 +202,11 @@ function recentRequest(question) {
     .replace(/^(?:please )?(?:(?:can|could|would) you )?(?:show(?: me)?|view|open|find|pull up|which was|what was) /,'');
   const printed = require('./ai-assist-receipt-language').printedLookup.exec(request);
   if (printed) return {count:'1',single:true,printed:true,period:printed[1]};
-  if (require('./ai-assist-receipt-language').operation(question) === 'view') return {count:'1',single:true};
+  if (require('./ai-assist-receipt-language').operation(question) === 'view') {
+    // Only undated lookups may inherit a prior report or search all time.
+    const period = request.match(/\b(today|yesterday)\b/)?.[1] || localPeriod(question);
+    return {count:'1',single:true,...(period ? {period} : {})};
+  }
   // The short possessive asks for a figure. Keep explicit lists and reports.
   if (/^(?:today|yesterday)['’]s\s+sales[?!.]*$/i.test(question.trim())) return null;
   const plain = question.replace(qualifiedReceipt,(_,noun)=>noun||'');
