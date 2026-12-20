@@ -7552,6 +7552,32 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
+test('report guidance follows the granted catalogue and distinguishes measures for native and JSON providers',async()=>{
+  const {clarify}=require('../../src/services/ask-posnic-routing');
+  const {reportGates}=require('../../src/services/ai-assist-report-capabilities');
+  const keys=['latest','slow','unsold','total','lowStock','salesByTender','averageCustomerSpend','averageTransactionValue'];
+  const permissions=Object.fromEntries(keys.flatMap(key=>reportGates[key]).map(key=>[key,true]));
+  for(const grants of [{reportAllowed:true},permissions]){
+    let request;
+    await clarify('How are our goods moving lately?', 'report',grants,async req=>{
+      request=req;
+      return {status:false};
+    });
+    const spec=request.tools.find(t=>t.toolSpec.name==='report').toolSpec;
+    const offered=spec.inputSchema.json.properties.report.enum;
+    const body=JSON.parse(request.prompt);
+    assert.deepEqual(offered,Object.keys(body.reports));
+    for(const key of keys){
+      if(grants===permissions)assert.ok(offered.includes(key),key);
+      assert.equal(spec.description.includes(key+'='),offered.includes(key),key);
+      assert.equal(request.system.includes(key+'='),offered.includes(key),key);
+    }
+    assert.ok(!spec.description.includes('customerMatches') || offered.includes('customerMatches'));
+    if(!offered.includes('latest'))assert.doesNotMatch(request.system,/\blatest\b/);
+    if(grants===permissions)assert.match(spec.description,/unsold=zero units/);
+  }
+});
+
 test('model receipt suggestions require a matching checkout subject and unfiltered scope',async t=>{
   const ai=require('../../src/services/ai.service');
   const {clarify}=require('../../src/services/ask-posnic-routing');

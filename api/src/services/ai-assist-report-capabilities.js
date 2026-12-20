@@ -332,6 +332,26 @@ function permittedReport(context,key) {
   return reportGates[key].every(gate => Object.hasOwn(context,gate) && context[gate] === true);
 }
 
+// Keep short disambiguation cues next to the report registry. Only
+// advertise measures that survived both role and request filtering.
+const measures = Object.freeze({
+  total:'one sales sum across all methods',
+  salesByTender:'separate amounts by payment method',
+  averageTransactionValue:'mean per purchase even when buyers are mentioned',
+  averageCustomerSpend:'mean per distinct buyer',
+  latest:'last completed checkout details only, no edits or refunds',
+  lowStock:'quantity running low now',
+  unsold:'zero units sold in the period',
+  slow:'rank low sellers including positive sales',
+  customerMatches:'duplicate customer registrations',
+});
+function reportGuidance(reports) {
+  return Object.entries(measures)
+    .filter(([key]) => Object.hasOwn(reports,key))
+    .map(([key,measure]) => key+'='+measure)
+    .join('. ');
+}
+
 function availableReports(context) {
   if (!context) return {};
   return Object.fromEntries(
@@ -408,7 +428,7 @@ function commercePlan(keys) {
 
 const stockExpiry = {
   name:'stock_expiry',
-  description:'Check merchandise on hand by recorded expiration, use-by or best-before date. Preserve the exact requested time interval, in any language. For a specific day choose yesterday, today or tomorrow. Use all_past_dates only if the operator gives no date or duration and wants every expired product. For a duration given in days, including numbers spelled out in words, choose next_days or last_days and provide the integer days. Calendar weeks begin on Monday. Choose next_week only when the request explicitly specifies the next calendar week. If no horizon is given for upcoming stock, use next_days and 30. No product or category filter.',
+  description:'Only for explicit expiration, use-by or best-before dates of stock on hand. Never infer expiry from dwindling quantities or sales inactivity. Preserve the exact requested time interval, in any language. For a specific day choose yesterday, today or tomorrow. Use all_past_dates only if the operator gives no date or duration and wants every expired product. For a duration given in days, including numbers spelled out in words, choose next_days or last_days and provide the integer days. Calendar weeks begin on Monday. Choose next_week only when the request explicitly specifies the next calendar week. If no horizon is given for upcoming stock, use next_days and 30. No product or category filter.',
   periods:['today','tomorrow','yesterday','this_week','last_week','next_week','this_month','last_month','next_month','last_days','next_days','all_past_dates'],
 };
 
@@ -461,4 +481,4 @@ function salesGrouping(question) {
   return 'outlet_comparison';
 }
 
-module.exports = { reportHistoryAllowed, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };
+module.exports = { reportGuidance, reportHistoryAllowed, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };

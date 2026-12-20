@@ -2,7 +2,7 @@
 
 const ai = require('./ai.service');
 const {
-  availableReports, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity,
+  reportGuidance, availableReports, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity,
   stockExpiry, expiryQuery, expiryPricing,
   reportCapabilities,
   commerceReports,
@@ -588,7 +588,7 @@ function providerTools(reports, operation, targets, customerView, enquiries) {
       'report',
       Object.keys(reports).length>0 && Object.keys(reports).length<=3
         ? 'Read shop data. '+Object.entries(reports).map(([name,description])=>name+' — '+description).join(' ')
-        : 'Read shop data. For directory matching and repeated registrations use customerMatches when available. Choose report=latest to display the last completed checkout, including what was just sold or rung up. Omit the period for this lookup.',
+        : 'Read shop data. '+reportGuidance(reports),
       {
         report: { type: 'string', enum: Object.keys(reports) },
         period: { type: 'string', enum: periods },
@@ -1187,7 +1187,17 @@ async function clarify(question, kind, context, ask = ai.ask) {
           ? focusedCurrent
             ? 'Choose receipt_review only for an explicit refund or sale correction on the bill already displayed. Use current, never a newer checkout. For named goods copy the exact phrase including quantities. Clarify if there are multiple tasks, conditions, other bills, a supplier, void or status request. Only prepare a review. Without tools return JSON {"command":"receipt_review","arguments":{"target":"current","operation":"return"}} or operation editor for corrections, or {} for clarification.'
             : 'Interpret a till operator in any language. Choose receipt_review for an explicit request to give money back, accept returned goods or correct a mistake on the most recent checkout. This opens a review only. For specific goods, include goods as a single verbatim excerpt containing all quantities and item names. Never translate, reformat or infer a quantity. The last customer or the bill just issued identifies the latest checkout. For a status query, a supplier purchase, a void, multiple actions or an unclear target choose clarify. Without tools respond with JSON {"command":"receipt_review","arguments":{"target":"latest","operation":"return"}} or operation editor for corrections, or {} for clarification.'
-          : 'When tools are provided, choose the single tool that satisfies the current question. If a follow-up gives only a date or time interval, apply it to lastReport, including when the operator switches language. An explicit new subject overrides the prior report. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. ' + (commands.length ? 'For a requested action return {command,arguments}. To look up the most recent completed transaction use report latest. Only for explicit refunds or edits use receipt_review(operation,target), operation return or editor, target current or latest. Never reinterpret a cancellation, deletion or void as a refund. Use only the operations offered for this request. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. ' : 'This request is read-only. Never propose commands. For the most recent completed transaction use report latest. ') + 'For a report return JSON with report, period and optionally customerName or employeeName, using only the supplied keys. For customer use the exact customer name copied from the question. For employee use the exact operator name copied from the question. Distinguish the person operating the till from the customer buying goods. Never use total for a person-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
+          : 'Choose one offered tool for the complete meaning in any language. Interpret idioms, ignore greetings and clarify uncertain requests. ' +
+            'For a date-only follow-up use lastReport, even across languages. A new subject overrides it. ' +
+            'For clearly unrelated questions use outside_scope (JSON {"outside_scope":true}). Keep unfamiliar POS features in scope. ' +
+            'Choose clarify for unsupported constraints. The application handles approvals and execution. ' +
+            (commands.length ? 'For actions return {command,arguments}. Copy arguments verbatim. Never infer cash or treat how-to questions as actions. ' :
+              'Read only. Never propose commands. ') +
+            (commands.includes('receipt_review') ? 'Only for explicit refunds or corrections use receipt_review(operation,target), operation return or editor, target current or latest. Use only offered choices. Never convert a void, deletion or cancellation to a refund. ' : '') +
+            (reportGuidance(reports) || '') +
+            ' Use only supplied keys. Without tools return JSON {report,period} or null if unsupported. ' +
+            'Copy any customerName or employeeName exactly. Distinguish buyers from operators. Never aggregate away a person, ' +
+            'filter, comparison, item, date, condition or grouping. Use null for an unspecified period. Never return numbers or execute.',
         prompt: JSON.stringify(earningsOnly ? {question,reports,periods,availableActionTools:[]} : availability ? {question,availableActionTools:[availability.tool]} : simpleLookup ? {question,availableActionTools:[]} : receiptOnly ? {question,accessMode:context.mode,availableActionTools:['receipt_review']} : {
           lastReport,
           ...(allocation ? {planningRule:'A cash constraint for replenishment is a report. The server reads the money amount from the question and computes quantities across the current outlet, prioritising stockouts. No item names or period are required.'} : {}),
