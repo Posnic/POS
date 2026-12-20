@@ -184,3 +184,18 @@ test('Classic confirms a retained cash refund only for the original receipt and 
  assert.equal(a.journal.matchesExchange({...command.payload,exchangeReturn:{id:'bill',method:'Wallet'}},data),false);
  a.dom.window.close();
 });
+
+test('retained wallet refund requires the exact original cash and wallet credit',()=>{
+ const a=app();
+ const command=a.journal.save({idempotencyKey:'retain-wallet',exchangeReturn:{id:'bill',method:'Wallet'},
+    originalNumber:'B1',exchangeCredit:40,exchangeSplit:{refund:{Cash:25,Wallet:15},wallet:{}},sales_total:70});
+ const data={return_only:true,_id:'bill',original_id:'bill',sale_number:'B1',credit:40,
+    request_id:command.id,return_id:'R1'};
+ for(const [i,allocation] of [undefined,{Wallet:40,Cash:0},{Cash:25,Wallet:15}].entries()){
+    a.recovery.retry(command);
+    assert.equal(a.calls[i][0].url,'sales/modern/exchange-status');
+    a.calls[i][1]({type:'success',data:{...data,allocation}});
+    assert.equal(a.journal.pending().length,i===2?1:2);
+ }
+ a.dom.window.close();
+});

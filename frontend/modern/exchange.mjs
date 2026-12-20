@@ -41,7 +41,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     const walletCheck=t('lang_exchange_wallet_check','Check cash and the original wallet. Do not repeat the exchange.');
     const walletLabel={collect:t('lang_exchange_wallet_less','Wallet balance decreases'),
         refund:t('lang_exchange_wallet_more','Wallet balance increases'),even:t('lang_exchange_wallet_even','No wallet balance change')};
-    let cashReview;
+    let returnReview;
     const useWallet=get('#exchange-use-wallet');
     const walletPrompt=t('lang_exchange_wallet_use','Use up to {amount} from the original wallet after the refund. Pay any remainder in cash.');
     const split=()=>command?.exchangeSplit;
@@ -80,13 +80,20 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             summary.prepend(label);
         }
     }
+    function retained(detail){
+        summary.replaceChildren();
+        const cash=detail.allocation?.Cash??detail.credit;
+        if(cash)row(summary,t('lang_exchange_recorded_cash','Cash refund recorded'),money(cash)).className='difference recorded-refund';
+        if(detail.allocation?.Wallet)row(summary,t('lang_exchange_wallet_credit','Wallet credit recorded'),money(detail.allocation.Wallet)).className='difference recorded-refund';
+        rewards(detail);
+    }
     function rewards(info){
         if(!info?.points || get('.exchange-points'))return;
         const {restored,removed,earned}=info.points;
         const format=new Intl.NumberFormat(locale,{signDisplay:'exceptZero'});
         if(restored)row(summary,t('lang_exchange_points_restore','Redeemed points returned'),format.format(restored)).className='exchange-points';
         if(removed)row(summary,t('lang_exchange_points_remove','Points from returned items'),format.format(-removed)).className='exchange-points';
-        row(summary,t('lang_exchange_points_earn','Replacement points'),format.format(earned)).className='exchange-points';
+        if(earned!==undefined)row(summary,t('lang_exchange_points_earn','Replacement points'),format.format(earned)).className='exchange-points';
         const total=get('.difference');
         if(total)total.before(...summary.querySelectorAll('.exchange-points'));
     }
@@ -405,10 +412,9 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             proposed(false);
             if(result.return_only){
                 heading.textContent=t('lang_exchange_kept','Return kept. No replacement sale.');
-                summary.replaceChildren();
-                row(summary,credit,money(result.credit));
+                retained(result);
                 get('.origin').textContent=reference(result.sale_number)+' · '+result.return_id;
-                alert.textContent=t('lang_exchange_cash_done','Cash refund recorded. Do not pay again.');
+                alert.textContent=result.allocation||result.points?t('lang_exchange_account_done','Refund and account updated. Do not pay again.'):t('lang_exchange_cash_done','Cash refund recorded. Do not pay again.');
                 next.hidden=true;
                 back.textContent=close;
                 lock(false);
@@ -438,7 +444,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             if(error.uncertain || (check && error.uncertain!==false)){
                 state='unknown';
                 if(card())get('.exchange-terminal')?.remove();
-                if(split()&&split().cash.direction!=='even')
+                if(split()&&split().cash.direction!=='even'&&get('.cash-change bdi'))
                     get('.cash-change bdi').textContent=recordedLabel[split().cash.direction];
                 const detail=error.response?.data;
                 const pending=detail?.submission_outcome==='points_pending';
@@ -455,15 +461,18 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                         .replace('{number}',()=>detail.return_id).replace('{bill}',()=>detail.sale_number);
                     if(links)next.textContent=t('lang_exchange_finish_links','Finish linking receipts');
                 }
-                cashReview=detail?.submission_outcome==='cash_review'&&detail.credit===command.exchangeCredit&&
+                const finishing=detail?.submission_outcome==='return_pending';
+                returnReview=(finishing||['cash_review','account_review'].includes(detail?.submission_outcome))&&
+                    detail.credit===command.exchangeCredit&&
                     detail.return_object_id&&detail.return_id?detail:null;
-                if(cashReview){
-                    summary.replaceChildren();
-                    row(summary,t('lang_exchange_recorded_cash','Cash refund recorded'),money(detail.credit)).className='difference recorded-refund';
-                    alert.textContent=t('lang_exchange_cash_check','Return {number} is recorded for {amount}. No replacement was sold. Check the cash handed over and the returned stock with a manager.')
+                if(returnReview){
+                    retained(detail);
+                    alert.textContent=finishing?t('lang_exchange_account_pending','Refund recorded and approved. Finish the account update. Do not pay again.'):(detail.allocation||detail.points?
+                        t('lang_exchange_account_check','Return {number} is recorded. Check the refund and stock with a manager. No replacement was sold.'):
+                        t('lang_exchange_cash_check','Return {number} is recorded for {amount}. No replacement was sold. Check the cash handed over and the returned stock with a manager.'))
                         .replace('{number}',()=>detail.return_id).replace('{amount}',money(detail.credit));
-                    if(check==='return-only')alert.textContent=t('lang_modern_approval_declined','Approval declined. Check the manager and try again.')+' '+alert.textContent;
-                    next.textContent=t('lang_exchange_keep','Keep return only');
+                    if(check==='return-only'&&!finishing)alert.textContent=t('lang_modern_approval_declined','Approval declined. Check the manager and try again.')+' '+alert.textContent;
+                    next.textContent=finishing?t('lang_exchange_account_finish','Finish account update'):t('lang_exchange_keep','Keep return only');
                 }
                 next.dataset.recovery=pending?'points':links?'links':'';
             }else{
@@ -497,10 +506,13 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
             return review(cash);
         }
-        if(state==='unknown'&&cashReview){
-            const detail=cashReview;
-            const label=reference(command.originalNumber)+' · '+detail.return_id+' · '+
-                t('lang_exchange_cash_approve','Confirm the customer received {amount} in cash and no replacement. Keep this return and close the exchange. This does not pay cash again.').replace('{amount}',money(detail.credit));
+        if(state==='unknown'&&returnReview){
+            const detail=returnReview;
+            if(detail.submission_outcome==='return_pending')return settle({},'return-only');
+            const amounts=[...summary.children].map(line=>[...line.children].map(cell=>'\u2068'+cell.textContent+'\u2069').join('  '));
+            const label=reference(command.originalNumber)+' · '+detail.return_id+'\n'+
+                (detail.allocation||detail.points?amounts.join('\n')+'\n'+t('lang_exchange_account_approve','Verify the recorded refund and that no replacement was supplied. Finish the account update without paying again.'):
+                t('lang_exchange_cash_approve','Confirm the customer received {amount} in cash and no replacement. Keep this return and close the exchange. This does not pay cash again.').replace('{amount}',money(detail.credit)));
             return approve(label,refundApproval=>settle({refundApproval},'return-only'),detail.return_object_id,t('lang_exchange_keep','Keep return only'));
         }
         if(state==='unknown')return settle({},next.dataset.recovery||true);
@@ -530,7 +542,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     });
     return {dialog,get pending(){return busy;},recover(payload){
         state='unknown';
-        cashReview=null;
+        returnReview=null;
         command=payload;
         delete next.dataset.recovery;
         original={number:payload.originalNumber,manualCard:payload.exchangeReturn.method==='Card'};
@@ -551,7 +563,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         next.focus();
     },open(value,info){
         if(dialog.open||busy)return;
-        cashReview=null;
+        returnReview=null;
         selection=value;
         original=info;
         walletOffer(info);

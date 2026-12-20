@@ -21,36 +21,70 @@ function reconciled(session, sale, saved, row) {
     return sum + minor(other.itemsTotalAmount);
   }, 0) : credit;
   const net = local ? minor(sale.sales_total) - total : -credit;
-  return Number.isFinite(entry.register_amount) && Number.isFinite(entry.registerItems_return_total) &&
-    Number.isFinite(entry.multi_payment?.Cash) && Object.keys(entry.multi_payment).length === 1 &&
-    minor(entry.registerItems_return_total) === total && minor(entry.register_amount) === net &&
-    minor(entry.multi_payment.Cash) === net;
+  const tender = entry.multi_payment;
+  if (!Number.isFinite(entry.register_amount) || !Number.isFinite(entry.registerItems_return_total) ||
+      minor(entry.registerItems_return_total) !== total || minor(entry.register_amount) !== net) return false;
+  if (!saved.allocation) return Number.isFinite(tender?.Cash) && Object.keys(tender).length === 1 &&
+    minor(tender.Cash) === net;
+  const limits = require('./return-allocation').remaining(sale, saved.register);
+  if (limits?.method !== 'Wallet' || !Number.isFinite(tender?.Wallet)) return false;
+  const single = sale.payment_mode === 'Wallet';
+  return Object.keys(tender).length === (single ? 1 : 2) &&
+    (single || Number.isFinite(tender.Cash)) &&
+    minor(tender.Cash ?? 0) === (local ? limits.cash : -minor(saved.allocation.Cash)) &&
+    minor(tender.Wallet) === (local ? limits.other : -minor(saved.allocation.Wallet));
+}
+
+const rewards = require('./exchange-points');
+const fingerprint = require('../utils/order-request-fingerprint');
+const claimKey = (branch, saved) => ({ ...branch, _id: new ObjectId(saved.walletTransfer.customer),
+  token: saved.walletTransfer.token, sale_id: saved.replacement });
+
+async function walletReady(db, branch, scope, saved, sale) {
+  const ledger = await require('./wallet-return').readLedger(db, sale, scope);
+  if (!ledger || await db.collection('transaction').findOne({ ...branch, sale_id: saved.replacement })) return false;
+  const payment = saved.walletTransfer;
+  if (!payment) return true;
+  const claim = await db.collection('wallet_checkouts').findOne(claimKey(branch, saved));
+  return !!claim && payment.customer === String(sale.customer_id) && claim.amount === payment.amount &&
+    claim.total === payment.total && claim.before === ledger.buyer.balance &&
+    String(claim.previous ?? '') === String(ledger.buyer.lastWalletSale ?? '');
 }
 
 // The origin journal proves a rejected replacement and completed compensation.
 // Never infer that outcome from a missing or not-yet-replicated sale.
 module.exports = async function retain({ db, branch, identity, scope, saved, input, operation, uncertain }) {
   const { original, originalNumber, returnId, returnNumber, credit, replacement, register, actor } = saved;
+  const { allocation, plan } = saved;
+  const details = { ...(allocation ? { allocation } : {}),
+    ...(plan ? { points: { removed: plan.movements.removed, restored: plan.movements.restored } } : {}) };
   if (!scope.register || scope.registerUnavailable || scope.register.id !== register ||
       String(scope.userId) !== actor || (input.customer_id && !scope.customerAccess) ||
       original !== input.exchangeReturn.id || originalNumber !== input.originalNumber ||
-      (input.exchangeReturn.method ?? 'Cash') !== 'Cash' || input.exchangeSplit ||
+      (input.exchangeReturn.method ?? 'Cash') !== (allocation ? 'Wallet' : 'Cash') ||
+      (allocation ? !scope.walletAccess || !input.exchangeSplit?.wallet ||
+        fingerprint(input.exchangeSplit.refund) !== fingerprint(allocation) ||
+        (saved.walletTransfer?.amount ?? 0) !== input.exchangeSplit.payment.Wallet : !!input.exchangeSplit) ||
+      (plan && (String(plan.customer) !== input.customer_id || String(plan.replacement) !== String(replacement))) ||
       !Number.isFinite(credit) || credit <= 0 || input.exchangeCredit !== credit) return uncertain();
   const success = () => ({ status: 200, body: { type: 'success', message: 'Return kept. No replacement sale.',
     data: { return_only: true, _id: original, original_id: original, sale_number: originalNumber,
-      credit, return_id: returnNumber, request_id: input.idempotencyKey } } });
+      credit, ...details, return_id: returnNumber, request_id: input.idempotencyKey } } });
   if (saved.state === 'returned') return success();
   const sales = db.collection('sales');
   const filter = { ...branch, _id: new ObjectId(original), sales_id: originalNumber, is_deleted: { $ne: true } };
   const sale = await sales.findOne(filter);
   const rows = sale?.items_return?.filter(block => String(block.returnArray?.returnObjId) === returnId);
   if (rows?.length !== 1 || sale.register_review_required || sale.payment_correction_pending ||
-      String(sale.customer_id || '') !== (input.customer_id || '') || sale.wallet_amount || sale.manual_card_amount ||
-      Object.keys(sale.multi_payment || {}).length !== 1 || sale.multi_payment.Cash !== sale.sales_total)
+      String(sale.customer_id || '') !== (input.customer_id || '') || sale.manual_card_amount ||
+      (allocation ? !sale.wallet_amount : sale.wallet_amount ||
+        Object.keys(sale.multi_payment || {}).length !== 1 || sale.multi_payment.Cash !== sale.sales_total))
     return uncertain();
   const row = rows[0].returnArray;
   if (row.returnId !== returnNumber || String(row.cashregister_id) !== register || row.itemsTotalAmount !== credit ||
-      row.review_required || row.refund_allocation || row.manual_refund_method || row.points_reversed || row.points_restored ||
+      row.review_required || row.manual_refund_method || fingerprint(row.refund_allocation) !== fingerprint(allocation) ||
+      (row.points_reversed ?? 0) !== (plan?.movements.removed ?? 0) ||
+      (row.points_restored ?? 0) !== (plan?.movements.restored ?? 0) ||
       await sales.findOne({ ...branch, _id: replacement }, { projection: { _id: 1 } })) return uncertain();
   // A lost acknowledgement after the atomic receipt change can be recovered
   // from the matching audit fact. Status checks do not write the journal.
@@ -60,27 +94,58 @@ module.exports = async function retain({ db, branch, identity, scope, saved, inp
       fact.cashier_id === actor && fact.approved_by ? success() : uncertain();
   }
   if (row.exchange?.replacement_id !== String(replacement) || row.exchange.completed ||
-      row.exchange.points || row.exchange.price !== input.sales_total) return uncertain();
+      fingerprint(row.exchange.points) !== fingerprint(plan?.movements) || row.exchange.price !== input.sales_total) return uncertain();
   const session = await db.collection('cashregister').findOne({ ...branch, _id: new ObjectId(register),
     register_status: 'Opened', lock_device_id: scope.deviceId, current_user_id: { $in: [new ObjectId(actor), actor] },
     'payment_correction_locks.0': { $exists: false } }, { projection: { register_sales: 1 } });
   if (!reconciled(session, sale, saved, row)) return uncertain();
-  const review = { status: 409, body: { message: 'Manager review required.', data: {
-    submission_outcome: 'cash_review', return_id: returnNumber, return_object_id: returnId, credit,
-  } } };
-  if (operation !== 'return-only') return review;
-  const approval = verifyApproval(input.refundApproval);
-  if (!approval || approval.action !== 'refund' || approval.cashier_user_id !== actor ||
-      approval.entity_id !== returnId || !approval.approved_by_user_id) return review;
+  const commands = db.collection('sale_exchange_commands');
+  const resume = ['retaining', 'releasing'].includes(saved.state);
+  const review = outcome => ({ status: 409, body: { message: 'Review the original return.', data: {
+    submission_outcome: outcome, return_id: returnNumber, return_object_id: returnId, credit, ...details,
+  } } });
+  if (allocation && saved.state !== 'releasing' && !await walletReady(db, branch, scope, saved, sale)) return uncertain();
+  if (plan && !resume && !await rewards.returnReady(db, branch, plan)) return uncertain();
+  if (operation !== 'return-only') return review(resume ? 'return_pending' : saved.state);
+  let state = saved.state;
+  let approvedBy = saved.approvedBy;
+  if (!resume) {
+    const approval = verifyApproval(input.refundApproval);
+    if (!approval || approval.action !== 'refund' || approval.cashier_user_id !== actor ||
+        approval.entity_id !== returnId || !approval.approved_by_user_id) return review(state);
+    approvedBy = approval.approved_by_user_id;
+    if (allocation || plan) {
+      const started = await commands.updateOne({ ...identity, state }, { $set: { state: 'retaining', approvedBy } });
+      if (!started.matchedCount) return uncertain();
+      state = 'retaining';
+    }
+  }
+  if (!approvedBy) return uncertain();
+  // Keep the original approval and movement IDs across a lost acknowledgement.
+  // A status read never posts points or releases either reservation.
+  try {
+    if (state === 'retaining') {
+      if (plan && !await rewards.postReturn(db, branch, plan, sale, row)) return uncertain();
+      const posted = await commands.updateOne({ ...identity, state }, { $set: { state: 'releasing' } });
+      if (!posted.matchedCount) return uncertain();
+      state = 'releasing';
+    }
+    if (state === 'releasing') {
+      if (saved.walletTransfer) await db.collection('wallet_checkouts').deleteOne(claimKey(branch, saved));
+      if (plan) await rewards.release(db, branch, plan);
+    }
+  } catch {
+    return review('return_pending');
+  }
   const at = new Date();
   const fact = { outcome: 'return_only', replacement_id: String(replacement), cashier_id: actor,
-    approved_by: approval.approved_by_user_id, at, proposed: row.exchange };
+    approved_by: approvedBy, at, proposed: row.exchange };
   const updated = await sales.updateOne({ ...filter, updated_date: sale.updated_date,
     items_return: { $elemMatch: { returnArray: row } } },
   { $unset: { 'items_return.$.returnArray.exchange': '' },
     $set: { 'items_return.$.returnArray.exchange_resolution': fact, updated_date: at } });
   if (!updated.matchedCount) return uncertain();
-  await db.collection('sale_exchange_commands').updateOne({ ...identity, state: 'cash_review' },
+  await commands.updateOne({ ...identity, state },
     { $set: { state: 'returned', finished_at: at } });
   return success();
 };

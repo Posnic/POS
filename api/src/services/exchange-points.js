@@ -18,6 +18,7 @@ function price({ wallet, rules, adjustment }, amount) {
   return { movements, balance, before: wallet.points, lifetime: wallet.pointsEarned,
     redeemed: wallet.pointsRedeemed ?? null, previous: wallet.lastExchangePoints ?? null,
     tier: Loyalty.tierFor(retained + earned, rules).name,
+    returnTier: Loyalty.tierFor(retained, rules).name,
     award: earned ? Loyalty.awardSnapshot(null, earned, amount, rules, tier) : null,
     adjustment };
 }
@@ -62,16 +63,33 @@ async function reserve(db, sale, plan, adjustment) {
 // After both sale writers finish, update all counters in one operation.
 // A failed ledger upsert leaves the local claim and reserved row IDs intact.
 async function post(db, branch, plan, original, replacement, row) {
+  if (String(replacement.customer_id) !== String(plan.customer) ||
+      String(replacement._id) !== String(plan.replacement) ||
+      (plan.movements.earned && (String(replacement.loyalty_award?.source) !== String(plan.award.source) ||
+        fingerprint(replacement.loyalty_award) !== fingerprint(plan.award)))) return false;
+  return apply(db, branch, plan, original, replacement, row);
+}
+
+async function returnReady(db, branch, plan) {
+  return !!await db.collection('loyalty_checkouts').findOne({ ...identity(branch, plan), exchange: true }) &&
+    !!await db.collection('customers').findOne({ ...account(branch, plan), ...before(plan) }) &&
+    !await db.collection('loyalty_ledger').findOne({ ...branch, sale_id: plan.replacement });
+}
+
+function postReturn(db, branch, plan, original, row) {
+  const { restored, removed } = plan.movements;
+  if (!plan.returnTier || row.exchange?.replacement_id !== String(plan.replacement)) return false;
+  return apply(db, branch, { ...plan, tier: plan.returnTier, award: null,
+    movements: { restored, removed, earned: 0 }, balance: plan.before + restored - removed }, original, null, row);
+}
+
+async function apply(db, branch, plan, original, replacement, row) {
   const { removed, restored, earned } = plan.movements;
   if (String(original.loyalty_award?.source) !== String(plan.adjustment.source) ||
       String(original.loyalty_award?.debit) !== String(plan.adjustment.debit) ||
       String(original.customer_id) !== String(plan.customer) ||
-      String(replacement.customer_id) !== String(plan.customer) ||
-      String(replacement._id) !== String(plan.replacement) ||
       row.points_reversed !== removed || (row.points_restored ?? 0) !== restored ||
-      row.itemsTotalAmount !== plan.adjustment.amount ||
-      (earned && (String(replacement.loyalty_award?.source) !== String(plan.award.source) ||
-        fingerprint(replacement.loyalty_award) !== fingerprint(plan.award)))) return false;
+      row.itemsTotalAmount !== plan.adjustment.amount) return false;
   const key = account(branch, plan);
   const customers = db.collection('customers');
   if (!await db.collection('loyalty_checkouts').findOne(identity(branch, plan))) return false;
@@ -88,7 +106,7 @@ async function post(db, branch, plan, original, replacement, row) {
   for (const [index, [entryId, points, value, sale]] of [
     [plan.restoreId, restored, plan.adjustment.value, original],
     [plan.removeId, -removed, plan.adjustment.amount, original],
-    [plan.award?.source, earned, replacement.sales_total, replacement],
+    [plan.award?.source, earned, replacement?.sales_total, replacement],
   ].entries()) {
     if (!points) continue;
     balance += points;
@@ -103,4 +121,4 @@ async function post(db, branch, plan, original, replacement, row) {
   return balance === plan.balance;
 }
 
-module.exports = { price, prepare, reserve, post, release };
+module.exports = { price, prepare, reserve, post, returnReady, postReturn, release };

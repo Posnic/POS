@@ -3040,7 +3040,7 @@ before acting. Proposed amounts are not evidence that cash changed hands.
   to repair this one. The sale writer releases replacement stock after a
   confirmed validation rejection for that exact missing document. An
   ambiguous write still needs investigation.
-* Keep return only requires positive proof of a cash replacement rejection,
+* Keep return only requires positive proof of a replacement rejection,
   restored reservations, a fully recorded return, an open matching drawer
   and no replacement. A manager checks the cash actually handed over,
   returned inventory and absence of replacement goods, then approves that
@@ -3053,8 +3053,19 @@ before acting. Proposed amounts are not evidence that cash changed hands.
   re-executed at another till. Classic can recognize an already completed
   resolution by checking the original request. Keep compatible API and UI
   versions on the issuing device until reconciliation is complete.
-* Card, wallet and loyalty reservations are excluded from cash-only
-  resolution. Never delete their claims to release a blocked exchange.
+* A wallet refund also requires an issuer ledger matching the customer
+  balance, original payment, credits, and any reserved replacement debit.
+  Check the wallet credit and cash separately. Approval cancels only the
+  unused debit reservation. It never credits the wallet again.
+* For loyalty, verify the original points removed and redeemed points
+  restored. No points are earned on an abandoned replacement. The issuer
+  saves the manager decision before posting. After an interruption use
+  Check exchange, then Finish account update. The same ledger identifiers
+  and tier snapshot survive retries. Only the original claims are released.
+  Existing customers and sales lanes carry the corrected account and
+  receipt. No execution journal or account reservation travels to a peer.
+* Card transactions and unverified writes still need reconciliation.
+  Never delete their claims to release a blocked exchange.
 * Finish linking receipts is available only after the issuing API has
   checkpointed both writers and the register and verified the pair. The
   action updates receipt links and the local journal only. Check exchange
@@ -3073,5 +3084,9 @@ POSNIC_TEST_EXCHANGE_STOP=insert or link. Run
 `--keyboard` with `--electron --compact`. These tests temporarily set a
 validation rule in the disposable sales collection. Set
 POSNIC_TEST_KEEP_LOST=1 with insert to lose the manager response. To verify
-the wallet and points exclusion, use the wallet fixture above with both
-payment and points set to rejected and run --wallet-part.
+wallet and points recovery, use the wallet fixture above with both
+payment and points set to rejected and run --wallet-part or --wallet-full.
+Use --electron --wallet-touch to interrupt the original points reversal
+after account approval. For wallet without points set POSNIC_REJECT_WALLET=1
+and omit POSNIC_WALLET_POINTS. For redeemed points, use the redeem fixture
+above with POSNIC_TEST_EXCHANGE_STOP=insert.

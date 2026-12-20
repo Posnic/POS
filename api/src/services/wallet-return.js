@@ -7,7 +7,7 @@ const fingerprint = require('../utils/order-request-fingerprint');
 
 // The issuing API alone owns the ledger. A synced receipt or balance is
 // insufficient authority to create credit on a different installation.
-async function inspect(db, sale, context) {
+async function readLedger(db, sale, context) {
   if (!ObjectId.isValid(String(sale.customer_id))) return null;
   const customer_id = new ObjectId(String(sale.customer_id));
   const identity = { license: sale.license, branch_id: sale.branch_id, customer_id, sale_id: sale._id };
@@ -23,13 +23,21 @@ async function inspect(db, sale, context) {
     row.amount === entry.refund_allocation.Wallet))) return null;
   const balance = await funds(db, context, customer_id, true);
   if (!balance) return null;
+  return { ...balance, identity, debitId: original[0]._id };
+}
+
+async function inspect(db, sale, context) {
+  const balance = await readLedger(db, sale, context);
+  if (!balance) return null;
+  const { identity } = balance;
+  const { customer_id } = identity;
   // Checking availability never deletes a claim. The write repeats the
   // expiry predicate atomically, so a checkout that just bound wins.
   if (await db.collection('wallet_checkouts').findOne({
     _id: customer_id, license: sale.license, $nor: [expiredReview(new Date())],
   }, { projection: { _id: 1 } })) return { pending: true };
   return { ...balance, identity, version: fingerprint({
-    buyer: String(customer_id), debit: String(original[0]._id), balance: balance.amount,
+    buyer: String(customer_id), debit: String(balance.debitId), balance: balance.amount,
     previous: balance.buyer.lastWalletSale,
   }) };
 }
@@ -54,7 +62,7 @@ async function reserve(db, sale, branchSettings, payload, returnId, transfer) {
       transfer.total, branchSettings);
     if (!offer || offer.amount !== transfer.amount || transfer.customer !== String(identity.customer_id) ||
         !(transfer.saleId instanceof ObjectId)) return null;
-    debit = { sale_id: transfer.saleId, token: new ObjectId(), total: transfer.total,
+    debit = { sale_id: transfer.saleId, token: transfer.token ?? new ObjectId(), total: transfer.total,
       paid: transfer.total, status: 'Paid', pending: 0, amount: offer.amount, before: after,
       previous: buyer.lastWalletSale ?? null, after: Money.fromMinor(
         Money.toMinor(after, branchSettings) - Money.toMinor(offer.amount, branchSettings), branchSettings) };
@@ -119,4 +127,4 @@ async function reserve(db, sale, branchSettings, payload, returnId, transfer) {
   };
 }
 
-module.exports = { inspect, account, reserve };
+module.exports = { inspect, account, reserve, readLedger };

@@ -49,7 +49,7 @@ async function open(db, scope, input, operation) {
           String(saved.plan.customer) !== input.customer_id) return uncertain();
       return operation === 'points' ? finishPoints(saved) : pending(saved.result.points);
     }
-    if (saved.state === 'cash_review' || saved.state === 'returned')
+    if (['cash_review', 'account_review', 'retaining', 'releasing', 'returned'].includes(saved.state))
       return require('./exchange-return-only')({ db, branch, identity, scope, saved, input, operation, uncertain });
     if (saved.state === 'linking') return checkLinks(saved);
     if (saved.state === 'started') {
@@ -136,7 +136,7 @@ async function open(db, scope, input, operation) {
       return (await recover()) || uncertain();
     }
     let refund, inserting = false, reserving = false, rejectedInsert = false;
-    const walletTransfer = payment.Wallet > 0 ? { customer: payload.customer_id, saleId: replacement,
+    const walletTransfer = payment.Wallet > 0 ? { customer: payload.customer_id, saleId: replacement, token: new ObjectId(),
       amount: payment.Wallet, total: review.price } : undefined;
     const exchange = {
       walletTransfer,
@@ -181,12 +181,15 @@ async function open(db, scope, input, operation) {
         return row;
       },
       async stockReleased() {
-        // The existing return is final. Only a positively rejected cash
+        // The existing return is final. Only a positively rejected
         // replacement with all its reservations restored can be abandoned.
-        if (!rejectedInsert || !refund || card || split || plan || refund.review_required?.length ||
-            input.exchangeCredit !== refund.return_amount || (input.exchangeReturn.method ?? 'Cash') !== 'Cash') return;
+        if (!rejectedInsert || !refund || card || (split && !wallet) || refund.review_required?.length ||
+            input.exchangeCredit !== refund.return_amount ||
+            (input.exchangeReturn.method ?? 'Cash') !== (wallet ? 'Wallet' : 'Cash')) return;
         await commands.updateOne({ ...identity, state: 'started' }, { $set: {
-          state: 'cash_review', returnId: refund.sale_id, returnNumber: refund.return_id,
+          state: wallet || plan ? 'account_review' : 'cash_review',
+          ...(wallet ? { allocation: split.refund, walletTransfer: walletTransfer ?? null } : {}),
+          ...(plan ? { plan } : {}), returnId: refund.sale_id, returnNumber: refund.return_id,
           credit: refund.return_amount, originalNumber: review.number,
         } });
       },

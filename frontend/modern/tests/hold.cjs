@@ -561,7 +561,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await verifyFloat(db,paid,redeemExchange?135:cardOnly?25:split?75:change?145:65);
         await capture('paid');
         if(process.env.POSNIC_TEST_EXCHANGE_POINTS)
-            return require('./exchange-points.cjs')({page,db,key,capture,verifyFloat,touch,sale:result.docs[0]});
+            return require('./exchange-points.cjs')({page,db,key,capture,verifyFloat,fixture,touch,sale:result.docs[0]});
         if(process.env.POSNIC_TEST_LOYALTY_RETURN)
             return require('./loyalty-return.cjs')({page,db,key,capture,verifyFloat,touch,sale:result.docs[0]});
         if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER)

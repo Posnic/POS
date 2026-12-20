@@ -105,6 +105,43 @@ async function savedSale() {
   return doc;
 }
 
+test('rejected replacement restores redeemed points without earning on the abandoned bill', async () => {
+  const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+  try {
+    const exchange = require('../../../src/services/exchange-points');
+    const returns = require('../../../src/services/loyalty-return');
+    const doc = await savedSale();
+    await checkout().settle(doc, context);
+    doc.items = [{ total_amount: 20 }];
+    const branch = { branch_id: doc.branch_id, license: doc.license };
+    const adjustment = await returns.quote(db, doc, 10, doc.items);
+    const account = async () => (await db.collection('customers').findOne({ _id: doc.customer_id })).loyalty;
+    const rules = { enabled: true, earn_amount: 5, earn_points: 1,
+      tiers: [{ name: 'Base', threshold: 0, multiplier: 1 }, { name: 'Plus', threshold: 2, multiplier: 3 }] };
+    const input = { wallet: await account(), rules, adjustment };
+    const quote = exchange.price(input, 15);
+    expect(quote.movements).toEqual({ restored: 20, removed: 2, earned: 3 });
+    expect(exchange.price({ ...input, rules: { ...rules, enabled: false } }, 15).award).toBeNull();
+    const id = new ObjectId();
+    const plan = exchange.prepare(quote, doc.customer_id, id, context);
+    const row = { returnObjId: new ObjectId(), points_reversed: 2, points_restored: 20,
+      itemsTotalAmount: 10, exchange: { currencyCode: 'INR', replacement_id: String(id) } };
+    expect(await exchange.reserve(db, doc, plan, adjustment)).toBe(true);
+    expect(await exchange.returnReady(db, branch, plan)).toBe(true);
+    expect(await exchange.returnReady(db, branch, { ...plan, token: new ObjectId() })).toBe(false);
+    expect(await exchange.postReturn(db, branch, plan, doc, { ...row, points_restored: 10 })).toBe(false);
+    expect((await account()).points).toBe(2);
+    await Promise.all(Array.from({ length: 6 }, () => exchange.postReturn(db, branch, plan, doc, row)));
+    expect(await account()).toMatchObject({ points: 20, pointsEarned: 0, pointsRedeemed: 0, tier: 'Base' });
+    expect(await db.collection('loyalty_ledger').countDocuments({ customer_id: doc.customer_id })).toBe(4);
+    expect(await db.collection('loyalty_ledger').countDocuments({ sale_id: id })).toBe(0);
+    await exchange.release(db, branch, plan);
+    expect(await exchange.postReturn(db, branch, plan, doc, row)).toBe(false);
+  } finally {
+    getDb.mockRestore();
+  }
+});
+
 test('exchange reserves the reviewed customer and posts both receipts only once across retries', async () => {
   const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
   try {

@@ -58,7 +58,7 @@ exports.start = async function ({
         const app = api('./app');
         const managerPin = String(require('node:crypto').randomInt(100000,1000000));
         const managerCard = randomBytes(8).toString('hex');
-        if (discountCap || refundManager || process.env.POSNIC_TEST_EXCHANGE_STOP==='insert') {
+        if (discountCap || refundManager || process.env.POSNIC_TEST_EXCHANGE_STOP==='insert' || process.env.POSNIC_WALLET_POINTS==='rejected' || process.env.POSNIC_REJECT_WALLET) {
             const id = new ObjectId();
             await db.collection('users').insertOne({_id:id,license,activate:true,username:'Manager fixture',
                 usertype:'manager',branch_access:[{branch_id:branch}],access:{pos:{discount_apply:true,refund:true}}});

@@ -925,6 +925,88 @@ test(
       assert.equal(await foreign.collection('customers').countDocuments({ _id: accountId }), 0);
       console.log('PASS wallet return credit issuer only, shared balance and receipt, replay, denied and replica read-only');
 
+      // Model the issuer crash after a verified rejection and return,
+      // using the credited wallet above. The peer has no execution leases.
+      {
+        const original = String(walletId), customer = String(walletBuyer), actor = String(shift.userId);
+        const sales = source.collection('sales'), members = source.collection('customers');
+        const service = new (require('../src/services/loyalty.service'))();
+        const rewards = require('../src/services/exchange-points');
+        const rules = { enabled: true, earn_points: 1, earn_amount: 10 };
+        // Seed the historical earning snapshot directly on this synthetic
+        // partial return. The live earn writer only stamps unreturned sales.
+        await service.earn(walletBuyer, { amount: 40, saleId: walletId, config: rules, ctx: shift });
+        const issued = await source.collection('loyalty_ledger').findOne({ sale_id: walletId, type: 'earn' });
+        const Loyalty = require('../src/services/loyalty.service');
+        const award = Loyalty.awardSnapshot(issued._id, issued.points, 40, rules, Loyalty.computeEarn(40, rules, 0).tier);
+        await sales.updateOne({ _id: walletId }, { $set: { loyalty_award: award } });
+        const bill = await sales.findOne({ _id: walletId });
+        const row = bill.items_return[0].returnArray;
+        const wallet = (await members.findOne({ _id: walletBuyer })).loyalty;
+        const replacement = new ApiId(), token = new ApiId(), returnId = String(row.returnObjId);
+        const adjustment = { points: 2, amount: 20, source: bill.loyalty_award.source };
+        const plan = rewards.prepare(rewards.price({ wallet, rules, adjustment }, 30), customer, replacement, shift);
+        assert.equal(await rewards.reserve(source, bill, plan, adjustment), true);
+        await source.collection('wallet_checkouts').insertOne({ ...scopeFields, _id: walletBuyer, sale_id: replacement,
+          token, amount: 20, total: 30, before: 20, previous: null });
+        await sales.updateOne({ _id: walletId }, { $set: { 'items_return.0.returnArray.points_reversed': 2,
+          'items_return.0.returnArray.exchange': { replacement_id: String(replacement), points: plan.movements,
+            currencyCode: 'INR', currencyDigits: 2, price: 30, difference: 10, direction: 'collect' }, updated_date: new Date() } });
+        const requestId = 'retained-wallet-exchange', register = String(activeId);
+        const fingerprint = require('../src/utils/order-request-fingerprint');
+        const draft = { exchangeReturn: { id: original, method: 'Wallet' }, exchangeRevision: 'review',
+          exchangeSplit: { refund: row.refund_allocation, payment: { Wallet: 20, Cash: 10 }, wallet: { direction: 'even' } },
+          customer_id: customer, originalNumber: bill.sales_id, exchangeCredit: 20, sales_total: 30 };
+        const command = { ...scopeFields, actor, register, plan, allocation: row.refund_allocation,
+          _id: fingerprint({ shop: String(license), branch: String(branch), actor, requestId }),
+          walletTransfer: { token, customer, amount: 20, total: 30, saleId: replacement },
+          state: 'account_review', replacement, returnId, original, originalNumber: bill.sales_id,
+          returnNumber: row.returnId, credit: 20, hash: fingerprint({ request: draft, device: shift.deviceId, shift: register }) };
+        const commands = source.collection('sale_exchange_commands');
+        await commands.insertOne(command);
+        const approval = require('../src/utils/approval-token.util').signApproval({
+          action: 'refund', cashier_user_id: actor, entity_id: returnId, approved_by_user_id: String(new ApiId()) });
+        const finish = mode => require('../src/services/exchange-settlement').open(source, { ...scopeWallet, customerAccess: true },
+          { ...draft, idempotencyKey: requestId, refundApproval: approval }, mode);
+        const sync = async () => {
+          for (const lane of ['customers', 'sales']) {
+            await pushCollection(a, sa, cfg('a'), lane);
+            await pullCollection(b, sb, cfg('b'), lane);
+            await pullCollection(foreign, sf, cfg('foreign'), lane);
+          }
+        };
+        await sync();
+        assert.equal((await finish('status')).response.body.data.submission_outcome, 'account_review');
+        const claims = source.collection('wallet_checkouts');
+        await claims.updateOne({ token }, { $set: { amount: 19 } });
+        assert.equal((await finish('return-only')).response.body.data.submission_outcome, 'review');
+        assert.equal((await commands.findOne({ _id: command._id })).state, 'account_review');
+        await claims.updateOne({ token }, { $set: { amount: 20 } });
+        assert.equal((await finish('return-only')).response.body.data.return_only, true);
+        assert.equal((await finish('return-only')).response.body.data.return_only, true);
+        await sync();
+        await sb.setPullSince('sales', null);
+        await sb.setPullSince('customers', null);
+        await sync();
+        for (const database of [a, cloud, b]) {
+          const account = await database.collection('customers').findOne({ _id: accountId });
+          assert.equal(account.balance, 20);
+          assert.equal(account.loyalty.points, 2);
+          const retained = (await database.collection('sales').findOne({ _id: billId })).items_return[0].returnArray;
+          assert.equal(retained.exchange_resolution.outcome, 'return_only');
+          assert.equal(retained.points_reversed, 2);
+          assert.equal(await database.collection('transaction').countDocuments({ sale_id: billId, type: 'in' }), database === a ? 1 : 0);
+          assert.equal(await database.collection('loyalty_ledger').countDocuments({ sale_id: billId }), database === a ? 2 : 0);
+          for (const lane of ['wallet_checkouts', 'loyalty_checkouts'])
+            assert.equal(await database.collection(lane).countDocuments({ _id: accountId }), 0);
+          assert.equal(repository._expectedCashAtClose(await database.collection('cashregister').findOne({ _id: activeKey })), 19.75);
+          assert.equal(await database.collection('stocklogs').countDocuments({ view_item_id: itemKey }), 6);
+        }
+        assert.equal(await foreign.collection('customers').countDocuments({ _id: accountId }), 0);
+        assert.equal(await foreign.collection('sales').countDocuments({ _id: billId }), 0);
+        console.log('PASS retained wallet credit 20 and points 2, mismatched reservation denied, issuer only, replay and branch isolation');
+      }
+
       {
         const loyalty = require('../src/services/loyalty-return');
         const member = new ApiId(), pointsBill = new ApiId(), part = new ApiId();

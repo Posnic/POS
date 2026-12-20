@@ -5,6 +5,7 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
     const use=process.env.POSNIC_TEST_WALLET_PAYMENT!=='cash';
     const price=process.env.POSNIC_TEST_WALLET_PAYMENT==='less'?10:70;
     const points=process.env.POSNIC_WALLET_POINTS;
+    const rejected=points==='rejected'||!!process.env.POSNIC_REJECT_WALLET;
     const balance=buyer.balance+sale.wallet_amount;
     let debit=use?Math.min(balance,price):0;
     let cash=price-debit;
@@ -117,10 +118,10 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
             Math.abs(cash-(40-sale.wallet_amount)).toFixed(2)));
         await capture('revised');
     }
-    if(points==='rejected')await db.command({collMod:'sales',validator:{exchange_origin:{$exists:false}}});
+    if(rejected)await db.command({collMod:'sales',validator:{exchange_origin:{$exists:false}}});
     if(points==='interrupt')await db.command({collMod:'loyalty_ledger',validator:{type:{$ne:'earn'}}});
     await press(next);
-    if(points==='rejected'){
+    if(rejected){
         await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:10000});
         await db.command({collMod:'sales',validator:{}});
         const frozen=await snapshot();
@@ -129,22 +130,69 @@ module.exports=async({page,db,key,capture,mobileScan:touch,sale,buyer,fixture,er
             'wallet claims',frozen[6].length,'points claims',frozen[8].length);
         assert.equal(frozen[0].length,1);
         assert.equal(frozen[3].find(i=>i.name==='Danish Pastry').available_quantity,10);
-        assert.equal(frozen[6].length,1);
-        assert.equal(frozen[8].length,1);
-        assert.equal(frozen[7].length,1);
+        assert.equal(frozen[6].length,use?1:0);
+        assert.equal(frozen[8].length,points?1:0);
+        assert.equal(frozen[7].length,points?1:0);
         assert.equal(frozen[1].length,before[1].length+1);
         assert.equal(frozen[2].find(c=>String(c._id)===String(buyer._id)).balance,balance);
-        assert.equal(await page.$eval(next,el=>el.innerText),'Check exchange');
+        assert.equal(await page.$eval(next,el=>el.innerText),'Keep return only');
         assert.equal(await page.$eval(back,el=>el.disabled),true);
+        const amounts=await page.$eval('#exchange .summary',el=>el.innerText);
+        assert.ok(amounts.includes('Wallet credit recorded')&&amounts.includes(sale.wallet_amount.toFixed(2)),amounts);
+        assert.equal(amounts.includes('-4'),!!points);
+        assert.ok(!amounts.includes('Replacement points'),amounts);
+        if(sale.wallet_amount<40)assert.ok(amounts.includes('25.00'));
         await capture('review-required');
-        await page.reload();
-        await page.waitForSelector('#exchange[open] .primary',{visible:true,timeout:10000});
-        await press(next);
-        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:8000});
-        assert.equal(await page.$eval(next,el=>el.innerText),'Check exchange');
+        async function status(){
+            await page.reload();
+            await page.waitForSelector('#exchange[open] .primary',{visible:true,timeout:10000});
+            await press(next);
+            await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:8000});
+        }
+        await status();
+        assert.equal(await page.$eval(next,el=>el.innerText),'Keep return only');
         assert.deepEqual(calls.slice(1),[['/sales/modern/exchange-status',calls[0][1]]]);
         assert.deepEqual(await snapshot(),frozen);
-        console.log('PASS pending wallet and loyalty reservations excluded from cash-only review');
+        await press(next);
+        const pin='#refund-approval input';
+        await page.waitForSelector(pin,{visible:true,timeout:6000});
+        assert.match(await page.$eval('#refund-approval p',p=>p.innerText),/Wallet credit recorded/);
+        await capture('manager');
+        if(touch){
+            await page.select('#refund-approval select','card');
+            await db.command({collMod:'loyalty_ledger',validator:{type:{$ne:'reverse'}}});
+        }
+        await page.type(pin,touch?fixture.managerCard:fixture.managerPin);
+        await key('Enter');
+        if(touch){
+            await page.waitForFunction(()=>document.querySelector('#exchange .primary').innerText==='Finish account update',{timeout:9000});
+            await capture('paused');
+            const paused=await snapshot();
+            assert.equal(paused[2].find(c=>String(c._id)===String(buyer._id)).loyalty.points,20);
+            assert.equal(paused[7].length,1);
+            assert.equal(paused[6].length,1);
+            assert.equal(paused[8].length,1);
+            await db.command({collMod:'loyalty_ledger',validator:{}});
+            await status();
+            assert.deepEqual(await snapshot(),paused);
+            assert.equal(await page.$eval(next,el=>el.innerText),'Finish account update');
+            await capture('resumed');
+            await press(next);
+        }
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Return kept. No replacement sale.',{timeout:8500});
+        await capture('kept');
+        const done=await snapshot();
+        for(const i of [1,3,4,5])assert.deepEqual(done[i],frozen[i]);
+        const customer=done[2].find(c=>String(c._id)===String(buyer._id));
+        assert.equal(customer.balance,balance);
+        if(points)assert.equal(customer.loyalty.points,20);
+        assert.equal(done[6].length+done[8].length,0);
+        assert.deepEqual(done[7].map(r=>r.points).sort((a,b)=>a-b),points?[-4,4]:[]);
+        assert.equal(done[0].length,1);
+        assert.equal(done[0][0].items_return[0].returnArray.exchange_resolution.outcome,'return_only');
+        assert.equal(calls.filter(([path])=>path.endsWith('exchange-confirm')).length,1);
+        assert.ok(calls.every(([,id])=>id===calls[0][1]));
+        console.log('PASS retained wallet',balance,points?'points 20':'no points','no duplicate payment or stock movement');
         return;
     }
     if(points==='interrupt'){

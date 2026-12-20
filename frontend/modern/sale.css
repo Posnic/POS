@@ -176,6 +176,7 @@
 .modern-sale #sale-charges li button:first-child { flex: 1; text-align: start; overflow-wrap: anywhere; }
 .modern-sale #charge-result { font-weight: 600; margin-block: 12px; }
 .modern-sale #sale-charges footer { background: var(--paper); padding-block: 8px; }
+.modern-sale #refund-approval p { white-space: pre-line; }
 .modern-sale :is(#discount-approval,#refund-approval) form { display: grid; gap: 16px; }
 .modern-sale :is(#discount-approval,#refund-approval) :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
 .modern-sale #discount-reason[hidden], .modern-sale #discount-policy:empty { display: none; }

@@ -87,7 +87,11 @@
         function matchesExchange(payload, data) {
             if (data && data.return_only === true) {
                 return !!payload.idempotencyKey && data.request_id === payload.idempotencyKey &&
-                    !payload.exchangeSplit && (!payload.exchangeReturn.method || payload.exchangeReturn.method === 'Cash') &&
+                    (payload.exchangeReturn.method === 'Wallet' ?
+                        !!payload.exchangeSplit?.wallet && !!data.allocation &&
+                        data.allocation.Wallet === payload.exchangeSplit.refund.Wallet &&
+                        data.allocation.Cash === payload.exchangeSplit.refund.Cash :
+                        !payload.exchangeSplit && !data.allocation && (!payload.exchangeReturn.method || payload.exchangeReturn.method === 'Cash')) &&
                     data._id === payload.exchangeReturn.id && data.original_id === data._id && !!data.return_id &&
                     !!data.sale_number && data.sale_number === payload.originalNumber &&
                     Number.isFinite(payload.exchangeCredit) && payload.exchangeCredit > 0 && data.credit === payload.exchangeCredit;

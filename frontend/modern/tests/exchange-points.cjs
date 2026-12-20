@@ -2,7 +2,7 @@
 
 const assert=require('node:assert/strict');
 
-module.exports=async({page,db,key,capture,verifyFloat,touch,sale})=>{
+module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale})=>{
     const trigger=(touch?'#receipt-status':'#sale-cart')+' .return-items';
     const next='#exchange footer .primary',swap='#start-exchange';
     const press=async selector=>{
@@ -51,8 +51,38 @@ module.exports=async({page,db,key,capture,verifyFloat,touch,sale})=>{
     }
     assert.equal(await page.$eval('#exchange',el=>el.scrollWidth<=el.clientWidth+1),true);
     await capture('points-review');
+    const rejected=process.env.POSNIC_TEST_EXCHANGE_STOP==='insert';
+    if(rejected)await db.command({collMod:'sales',validator:{exchange_origin:{$exists:false}}});
     if(interrupt)await db.command({collMod:'loyalty_ledger',validator:{type:{$ne:'earn'}}});
     await press(next);
+    if(rejected){
+        await page.waitForFunction(()=>document.querySelector('#exchange .primary').innerText==='Keep return only',{timeout:10000});
+        await db.command({collMod:'sales',validator:{}});
+        const details=await status();
+        assert.deepEqual(details.points,{removed:4,restored:3});
+        assert.equal(details.credit,36.67);
+        assert.equal((await buyer()).points,21);
+        await capture('return-only');
+        await press(next);
+        const pin='#refund-approval input';
+        await page.waitForSelector(pin,{visible:true,timeout:5000});
+        await capture('return-manager');
+        await page.type(pin,fixture.managerPin);
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Return kept. No replacement sale.',{timeout:9000});
+        await capture('retained');
+        assert.equal((await status()).return_only,true);
+        assert.equal(await sales.countDocuments(),1);
+        assert.deepEqual((await ledger.find().sort({date:1}).toArray()).map(r=>r.points),[-10,11,3,-4]);
+        assert.equal((await buyer()).points,20);
+        assert.equal((await buyer()).pointsRedeemed,7);
+        assert.equal((await buyer()).pointsEarned,7);
+        assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+        assert.equal((await db.collection('items').findOne({name:'Danish Pastry'})).available_quantity,10);
+        await verifyFloat(db,await db.collection('cashregister').findOne({}),98.33);
+        console.log('PASS retained partial return 36.67, points +3 -4, balance 20, drawer 98.33');
+        return;
+    }
     if(interrupt){
         await page.waitForFunction(()=>document.querySelector('#exchange .primary').textContent==='Finish points update',{timeout:9000});
         await capture('points-interrupted');
