@@ -27,6 +27,14 @@ const BaseModel = require('../models/base.model');
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+// The invoice engine stores two decimal places. Never round a mistyped
+// payment up to a settlement. An omitted amount retains the full-pay API.
+function validAmount(value) {
+  return value === undefined ||
+    (['string', 'number'].includes(typeof value) && /^(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})$/.test(String(value)) &&
+      Number(value) > 0 && Number.isSafeInteger(Math.round(Number(value) * 100)));
+}
+
 const firstNumber = (...vals) => {
   for (const v of vals) {
     const n = Number(v);
@@ -172,10 +180,10 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     await syncSale(sale._id, { invoiceId: String(invoice._id) });
     return { status: true, data: { already: true }, message: 'This invoice is already paid' };
   }
-  const requested =
-    payment.amount === undefined || payment.amount === null || payment.amount === ''
-      ? before.balance
-      : round2(payment.amount);
+  if (!validAmount(payment.amount)) {
+    return { status: false, data: null, message: 'Enter a positive amount with up to two decimal places.' };
+  }
+  const requested = payment.amount === undefined ? before.balance : round2(payment.amount);
   if (!(requested > 0)) {
     return { status: false, data: null, message: 'Enter the amount received' };
   }
@@ -319,6 +327,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
 
 module.exports = {
   snapshotFromSale,
+  validAmount,
   syncSale,
   afterSaleSaved,
   afterSaleSettled,

@@ -211,6 +211,7 @@ const processSale = async (
     beforeCommit,
     stockGrant,
     beforeStockCommit,
+    invoiceInsert,
     prepareAllocated = false,
     preparePaidEdit = false,
   } = {}
@@ -224,6 +225,11 @@ const processSale = async (
   let finishCapacityEdit;
   let wallet;
   try {
+    // Only the invoice service can bind a new sale. JSON cannot supply
+    // the internal callback which owns the reserved ID.
+    if (data.source_invoice_id && (!id || process === 'Add') && typeof invoiceInsert !== 'function')
+      return { status: false, message: 'Issue this invoice from Invoices.' };
+    if (id && data.source_invoice_id) data = { ...data, source_invoice_id: undefined };
     let extensionStock = null;
     let extensionSubmission = null;
     if (
@@ -2066,6 +2072,7 @@ const processSale = async (
             stockReservations, ([item_id, { quantity }]) => ({ item_id, quantity })
           );
         }
+        if (invoiceInsert) finalSaleData._id = invoiceInsert();
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });

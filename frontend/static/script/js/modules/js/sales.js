@@ -10527,7 +10527,7 @@ PosnicPro.quotes = {
                 moreItems += mi('PosnicPro.invoices.fromQuote(\'' + String(q._id) + '\');', 'Create invoice', '', 'write')
                     + '<div class="dropdown-divider"></div>';
             }
-            if (q.status === 'invoiced' && q.invoice_id) {
+            if ((q.status === 'invoiced' || q.status === 'converted') && q.invoice_id) {
                 moreItems += mi('hasher.setHash(\'invoices/' + String(q.invoice_id) + '\');',
                     'Open invoice ' + esc(q.invoice_number || ''));
             }

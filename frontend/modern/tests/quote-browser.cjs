@@ -183,11 +183,17 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
             await drafts.updateOne({_id:draft._id},{$set:{status:'cancelled'}});
             assert.match(await review('cancelled'),/Cancelled/);
             await backToQuote();
-            await drafts.updateOne({_id:draft._id},{$set:{status:'partial',paid_amount:14,balance:30}});
+            await drafts.updateOne({_id:draft._id},{$set:{status:'draft',issue_pending:new branch_id.constructor()}});
+            assert.match(await review('booking'),/Checking sale status/);
+            await backToQuote();
+            await quotes.updateOne({_id:id},{$set:{status:'converted'}});
+            await drafts.updateOne({_id:draft._id},{$unset:{issue_pending:''},$set:{status:'partial',paid_amount:14,balance:30}});
             const partial=await review('partial');
             assert.match(partial,/Partially paid/);
             assert.match(partial,/30\.00/);
             await backToQuote();
+            assert.match(await page.$eval(panel+' .qb-detail',el=>el.innerText),/Converted/i);
+            await quotes.updateOne({_id:id},{$set:{status:'invoiced'}});
             await drafts.updateOne({_id:draft._id},{$set:{source_quote_id:foreign._id}});
             await press(linked);
             await visible('#quote-retry');

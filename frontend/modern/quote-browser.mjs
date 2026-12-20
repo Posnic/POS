@@ -180,6 +180,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         };
     }
     const invoiceStates={
+        pending:t('lang_invoice_pending_status','Checking sale status'),
         draft:t('lang_draft_proforma','Draft (proforma)'),cancelled:t('lang_cancelled','Cancelled'),
         paid:t('lang_paid','Paid'),partial:t('lang_partially_paid_2','Partially paid'),unpaid:t('lang_unpaid','Unpaid')
     };

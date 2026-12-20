@@ -237,3 +237,160 @@ exports.modern = async ({page,db,capture,key,errors,mode}) => {
         throw e;
     }
 };
+
+// Interrupt only the status mirror in this disposable API process. The sale,
+// stock reservations and customer ledger all use the real checkout engine.
+exports.issue=async ({page,db,capture,errors})=>{
+    const Repository=require('../../../api/src/repositories/invoice.repository');
+    const repo=new Repository();
+    const item=await db.collection('items').findOne({name:'Croissant'});
+    const customer=await db.collection('customers').findOne({});
+    const ctx={branchId:item.branch_id,licenseId:item.license,userName:'bakery'};
+    const draft=await repo.upsertInvoice({
+        customer_id:customer._id,customer_name:customer.name,
+        items:[{item_id:item._id,item_name:item.name,qty:2,unit_price:40}],total:80,
+    },'',ctx);
+    assert.equal(draft.status,true,draft.message);
+    const id=draft.data.id;
+    const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:10000});
+    const mirror=Repository.prototype.applySaleSnapshot;
+    const lookup=()=>db.collection('invoices').findOne({});
+    let skipped=0;
+    try{
+        await page.evaluate(id=>{ location.hash='/invoices/'+id; },id);
+        const issue='#invoices_view_card [onclick*="invoices.issue()"]';
+        await visible(issue);
+        await capture('before');
+        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
+        page.once('dialog',dialog=>dialog.accept());
+        const blocked=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/issue'));
+        await page.click(issue);
+        const declined=await (await blocked).json();
+        assert.match(declined.message,/Credit limit exceeded/i);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal((await lookup()).issue_pending,undefined);
+        assert.equal((await db.collection('items').findOne({_id:item._id})).available_quantity,item.available_quantity);
+        await page.waitForFunction(()=>window.jQuery.active===0);
+        await capture('credit');
+        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:100}});
+        console.log('PASS invoice credit cap refused 80 against 60 before stock, cleared pending marker');
+        Repository.prototype.applySaleSnapshot=async()=>{skipped++;return {status:false,message:'Simulated outage'};};
+        page.once('dialog',dialog=>dialog.accept());
+        const posted=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/issue'),{timeout:12000});
+        const response=posted();
+        await page.click(issue);
+        const r=await response;
+        const first=await r.json();
+        assert.equal(first.type,'success',first.message);
+        assert.equal(first.data.mirrored,false);
+        await visible('#invoice-check');
+        assert.ok(skipped>0);
+        assert.equal(await page.$(issue),null);
+        assert.equal(await page.$('#invoices_view_card [onclick*="invoices.cancel"]'),null);
+        const pending=await lookup();
+        const sales=db.collection('sales');
+        const sale=await sales.findOne({});
+        assert.equal(String(pending.issue_pending),String(sale._id));
+        assert.equal(String(sale.source_invoice_id),id);
+        assert.equal(sale.sales_total,80);
+        await capture('pending');
+        Repository.prototype.applySaleSnapshot=mirror;
+        await page.setViewport({width:320,height:768,hasTouch:true});
+        await page.reload();
+        await visible('#invoice-check');
+        await page.waitForFunction(()=>window.jQuery?.isReady && window.jQuery.active===0);
+        await page.$eval('#invoice-check',el=>el.scrollIntoView({block:'center'}));
+        const contrast=require('./contrast.cjs');
+        assert.ok(await contrast(page,'#invoice-check')>=4.5);
+        await capture('check');
+        const fits=await page.$eval('#invoices_list_card .table-responsive',el=>[el.clientWidth,el.scrollWidth]);
+        console.log('Invoice list width',fits);
+        assert.ok(fits[1]<=fits[0]+1);
+        const checkAmount=async()=>assert.ok(await page.$eval('#invoices_list_card .invoices-row td.text-right',el=>{
+            const range=document.createRange();
+            range.selectNodeContents(el);
+            return el.innerText.includes('80.00') && range.getClientRects().length===1 &&
+                el.closest('table').getBoundingClientRect().right<=innerWidth;
+        }),'Keep the total together at 320px');
+        await checkAmount();
+        const answer=posted();
+        await page.focus('#invoice-check');
+        await page.keyboard.press('Enter');
+        const recovered=await (await answer).json();
+        assert.equal(recovered.type,'success',recovered.message);
+        assert.equal(recovered.data.already,true);
+        await page.waitForSelector('#invoice-check',{hidden:true,timeout:7000});
+        const saved=await lookup();
+        assert.equal(saved.status,'unpaid');
+        assert.equal(saved.balance,80);
+        assert.equal(saved.issue_pending,undefined);
+        assert.equal(String(saved.sale_id),String(sale._id));
+        assert.equal(await sales.countDocuments(),1);
+        const stock=await db.collection('items').findOne({_id:item._id});
+        assert.equal(stock.available_quantity,item.available_quantity-2);
+        // The unpaid sale carries the debt. The first payment creates its
+        // transaction pair, so issue and recovery must not write any tender.
+        assert.equal(sale.payment_pending,80);
+        assert.equal(sale.payment_status,'Unpaid');
+        assert.equal(await db.collection('transaction').countDocuments(),0);
+        const pay='#invoices_view_card [onclick*="invoices.payOpen"]';
+        await visible(pay);
+        await checkAmount();
+        await capture('recovered');
+        await page.focus(pay);
+        await page.keyboard.press('Enter');
+        await visible('#ie_pay_amount');
+        const enterAmount=async value=>{
+            await page.focus('#ie_pay_amount');
+            await page.keyboard.down('Control');
+            await page.keyboard.press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.type(value);
+            assert.equal(await page.$eval('#ie_pay_amount',el=>el.value),value);
+        };
+        let payments=0;
+        page.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/'+id+'/payment'))payments++;});
+        await enterAmount('80.0030');
+        await page.click('#ie_pay_confirm');
+        await visible('#ie_pay_error:not(:empty)');
+        await capture('invalid');
+        for(const selector of ['#ie_pay_amount','#ie_pay_confirm','#ie_pay_cancel','#ie_pay_error']){
+            assert.ok(await contrast(page,selector)>=4.5,selector);
+        }
+        assert.equal(payments,0);
+        assert.equal(await db.collection('transaction').countDocuments(),0);
+        await enterAmount('30');
+        assert.equal(await page.$eval('#ie_pay_error',el=>el.innerText),'');
+        await capture('payment');
+        const receipt=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+id+'/payment'));
+        await page.click('#ie_pay_confirm');
+        const payment=await (await receipt).json();
+        assert.equal(payment.type,'success',payment.message);
+        assert.equal(payments,1);
+        const partial=await lookup();
+        assert.equal(partial.status,'partial');
+        assert.equal(partial.paid_amount,30);
+        assert.equal(partial.balance,50);
+        const ledger=await db.collection('transaction').find({}).toArray();
+        assert.equal(ledger.length,2);
+        assert.equal(ledger.find(l=>l.type==='in').amount,30);
+        const debt=ledger.find(l=>l.type==='out');
+        assert.equal(debt.amount,30);
+        assert.equal(debt.pending,50);
+        assert.equal(String(debt.sale_id),String(sale._id));
+        assert.equal(await sales.countDocuments(),1);
+        assert.equal((await sales.findOne({})).payment_pending,50);
+        assert.equal((await db.collection('items').findOne({_id:item._id})).available_quantity,stock.available_quantity);
+        await visible('#invoices_view_body [data-status="partial"]');
+        await page.$eval('#invoices_view_body .q-grand:last-child',el=>el.scrollIntoView({block:'center'}));
+        await capture('balance');
+        assert.deepEqual(errors,[]);
+        console.log('PASS interrupted invoice issue recovered after reload, one sale, two stock units, 80 unpaid then 30 received and 50 outstanding',skipped);
+    }catch(e){
+        console.log(await page.evaluate(()=>document.body.innerText.slice(-350)));
+        await capture('failure');
+        throw e;
+    }finally{
+        Repository.prototype.applySaleSnapshot=mirror;
+    }
+};

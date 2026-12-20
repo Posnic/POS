@@ -32,6 +32,10 @@ jest.mock('../../../src/repositories/item.repository', () => {
 const mockGetInvoice = jest.fn();
 jest.mock('../../../src/repositories/invoice.repository', () => {
   return class MockInvoiceRepository {
+    async reserveIssue() {
+      return { status: true, saleId: new (require('mongodb').ObjectId)() };
+    }
+    async releaseIssue() {}
     getInvoice(...a) {
       return mockGetInvoice(...a);
     }

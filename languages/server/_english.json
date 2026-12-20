@@ -458,6 +458,9 @@
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
   ],
+  "Check invoice status before trying to issue again.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Check on the original till": [
     "src/services/credit.service.js"
   ],
@@ -502,6 +505,9 @@
   ],
   "Check the required customer details.": [
     "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the sales linked to this invoice before continuing.": [
+    "src/repositories/invoice.repository.js"
   ],
   "Check the selected return lines.": [
     "src/services/sale-return-pricing.js"
@@ -929,6 +935,9 @@
   "Enter a phone number to test": [
     "src/services/messaging.service.js"
   ],
+  "Enter a positive amount with up to two decimal places.": [
+    "src/services/invoice-sync.js"
+  ],
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -1350,6 +1359,9 @@
   ],
   "Issue the invoice first": [
     "src/services/invoice-sync.js"
+  ],
+  "Issue this invoice from Invoices.": [
+    "src/services/sale.service.js"
   ],
   "Item Data Exported": [
     "src/repositories/item.repository.js"
@@ -2132,6 +2144,10 @@
   ],
   "Register access required.": [
     "src/controllers/modern-sale.controller.js"
+  ],
+  "Reload the invoice to check its sale.": [
+    "src/repositories/invoice.repository.js",
+    "src/services/invoice-booking.js"
   ],
   "Reminders are off": [
     "src/services/credit.service.js"

@@ -1549,3 +1549,32 @@ need reconciliation. These operations use the existing local records only.
 No new sync channel, cross-installation conflict resolution or repair job is
 included. Concurrent issuance before the first sale has been mirrored still
 requires verification.
+
+### Interrupted invoice issue
+
+Classic Invoices > Issue invoice takes a conditional reservation on a
+draft before building the sale. The invoice's local issue_pending value
+is the proposed MongoDB sale ID. The core sale service accepts that ID
+only from the internal booking callback. A competing issue, edit,
+deletion or cancellation cannot change a reserved draft. The customer's
+existing checkout queue and credit limit apply on this worker. Earlier
+validation refusals release their reservation.
+
+If the sale was saved before the invoice refreshed, reopen the invoice
+and choose Check sale status. This only looks for a saved sale in the
+same shop and branch. A single matching sale restores the link and
+clears the reservation without repeating item, stock or payment writes.
+A quote still links to its invoice after the sale converts the quote.
+Check sale status also works for a reservation left by an interrupted
+request. If there is no matching sale or there are conflicting records,
+keep the reservation and reconcile locally. Do not repeat payment or
+clear a pending ID based on elapsed time. There is no automated repair
+of incomplete stock or customer postings.
+
+The issue reservation is a local execution guard. Do not replicate or
+replay it on other installations. No change to Gateway, agent or sync
+lanes. Sale and transaction records use existing paths. Separate invoice
+delivery, cross-worker credit coordination and payment interruption
+recovery still need verification. Keep the shared API guard in place
+on Classic rollback. A server rollback requires review of pending
+reservations before accepting new issues.

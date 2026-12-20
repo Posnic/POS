@@ -256,6 +256,12 @@ describe('recordPayment', () => {
     const over = await sync.recordPayment(invoice(), { amount: 250 }, {});
     expect(over.status).toBe(false);
     expect(over.message).toMatch(/more than the 200\.00 still owed/);
+    for (const amount of ['80.0030', 80.003, null, '', true, '1e2', ['12'], '3.999']) {
+      const invalid = await sync.recordPayment(invoice(), { amount }, {});
+      expect(invalid.status).toBe(false);
+    }
+    expect(sync.validAmount('0.01')).toBe(true);
+    expect(sync.validAmount(19.99)).toBe(true);
     const zero = await sync.recordPayment(invoice(), { amount: 0 }, {});
     expect(zero.status).toBe(false);
     expect(collections.transaction.insertOne).not.toHaveBeenCalled();

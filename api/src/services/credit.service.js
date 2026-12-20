@@ -8,6 +8,10 @@ const BaseModel = require('../models/base.model');
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+// Invoice issue and till checkout must wait for the same customer's
+// outstanding balance in this worker, even through different controllers.
+const checkouts = new Map();
+
 const DEFAULTS = {
   default_credit_limit: 0, // 0 = unlimited
   credit_terms_days: 0, // 0 = no due date
@@ -195,7 +199,7 @@ class CreditService {
   // Outstanding is customer-wide within the license, even for a shared customer.
   // This queue covers one worker only. It is never replicated to another till.
   async beginCheckout(license, customer) {
-    this.checkouts ??= new Map();
+    this.checkouts ??= checkouts;
     const key = JSON.stringify([String(license), String(customer).toLowerCase()]);
     const prior = this.checkouts.get(key);
     let release;

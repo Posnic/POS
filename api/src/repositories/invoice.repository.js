@@ -242,7 +242,7 @@ class InvoiceRepository extends BaseModel {
         doc.balance = money.total;
         doc.paid_amount = 0;
         const result = await collection.updateOne(
-          { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE } },
+          { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE }, sale_id: null, issue_pending: null },
           { $set: doc }
         );
         if (!result.matchedCount) {
@@ -340,7 +340,7 @@ class InvoiceRepository extends BaseModel {
     if (
       !doc._id.equals(saved._id) ||
       !doc.source_quote_id.equals(saved.source_quote_id) ||
-      saved.status !== 'draft' ||
+      saved.status !== 'draft' || saved.issue_pending ||
       saved.updated_date?.getTime() !== saved.created_date?.getTime() ||
       saved.total !== doc.total
     ) {
@@ -571,6 +571,44 @@ class InvoiceRepository extends BaseModel {
     }
   }
 
+  // Reserve the future sale ID on the authoritative invoice before any
+  // instant item or stock work. Never expire an uncertain booking on a timer.
+  async reserveIssue(invoice, context) {
+    const wall = this._wall(context);
+    if (!wall) return { status: false, message: 'Branch ID not found' };
+    const key = { ...wall, _id: invoice._id };
+    const sales = await this.getCollection('sales');
+    // Include older bookings that predate the reservation. A conflict needs
+    // reconciliation, never a guess about which sale belongs to the buyer.
+    const records = await sales.find(
+      { ...wall, source_invoice_id: invoice._id },
+      { projection: { _id: 1, sales_id: 1 } }
+    ).limit(2).toArray();
+    if (records.length > 1 ||
+        (records.length && invoice.issue_pending && !records[0]._id.equals(invoice.issue_pending)))
+      return { status: false, message: 'Check the sales linked to this invoice before continuing.' };
+    if (records.length) return { status: true, existing: records[0] };
+    const pending = { status: false, message: 'Check invoice status before trying to issue again.' };
+    if (invoice.issue_pending || context.checkIssueOnly) return pending;
+    const invoices = await this.getCollection(this.collectionName);
+    const saleId = new ObjectId();
+    const result = await invoices.updateOne(
+      { ...key, status: 'draft', sale_id: null, issue_pending: null, updated_date: invoice.updated_date ?? null },
+      { $set: { issue_pending: saleId } }
+    );
+    return result.matchedCount ? { status: true, saleId } : pending;
+  }
+
+  async releaseIssue(invoice, saleId, context) {
+    const wall = this._wall(context);
+    if (!wall || !saleId) return;
+    const invoices = await this.getCollection(this.collectionName);
+    await invoices.updateOne(
+      { ...wall, _id: invoice._id, status: 'draft', sale_id: null, issue_pending: saleId },
+      { $unset: { issue_pending: '' } }
+    );
+  }
+
   /*
    * The mirror. A snapshot of the sale's payment state (built by
    * services/invoice-sync from the sale document) becomes the invoice's
@@ -638,7 +676,14 @@ class InvoiceRepository extends BaseModel {
       if (!doc.sale_id) set.issued_date = now;
       if (status === 'paid' && !doc.paid_date) set.paid_date = now;
       if (status !== 'paid' && doc.paid_date) set.paid_date = null;
-      await collection.updateOne({ _id: doc._id }, { $set: set });
+      const result = await collection.updateOne(
+        {
+          _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null,
+          sale_id: doc.sale_id || null, issue_pending: { $in: [null, saleId] },
+        },
+        { $set: set, $unset: { issue_pending: '' } }
+      );
+      if (!result.matchedCount) return { status: false, message: 'Reload the invoice to check its sale.' };
       return {
         status: true,
         data: { id: String(doc._id), status, paid_amount: paid, balance },
@@ -685,7 +730,7 @@ class InvoiceRepository extends BaseModel {
         if (data.reviewedAt && Date.parse(data.reviewedAt) !== doc.updated_date?.getTime())
           return changed;
         const result = await collection.updateOne(
-          { _id: doc._id, ...wall, status: 'draft', sale_id: null, updated_date: doc.updated_date ?? null },
+          { _id: doc._id, ...wall, status: 'draft', sale_id: null, issue_pending: null, updated_date: doc.updated_date ?? null },
           {
             $set: {
               status: 'cancelled',
@@ -802,6 +847,7 @@ class InvoiceRepository extends BaseModel {
         ...wall,
         status: { $in: EDITABLE },
         sale_id: null,
+        issue_pending: null,
         ...(context.cleanupQuote ? {
           source_quote_id: context.cleanupQuote,
           $expr: { $eq: ['$created_date', '$updated_date'] },

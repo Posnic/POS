@@ -4296,6 +4296,44 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
 .q-status[data-status="invoiced"] { color: #245eb2; }
 /* The due date turns red only while money is still owed on it. */
 .i-overdue { color: #c53030; font-weight: 600; }
+#invoices_list_card .md-rail-rows :is(th,td) {
+    padding-inline: clamp(4px, 1.25vw, 12px) !important;
+    overflow-wrap: anywhere;
+}
+#invoices_list_card .md-rail-rows td.text-right { white-space: nowrap; }
+#invoices_list_card .rs-pill {
+    overflow-wrap: normal;
+    max-width: 100%;
+    padding-inline: 4px;
+    white-space: normal;
+    line-height: 1.25;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    border: 1px solid var(--theme-border-color);
+}
+#invoices_view_actions :is(#invoice-check,button[onclick*="payOpen"]),
+#invoices_pay_strip :is(#ie_pay_confirm,#ie_pay_cancel) {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--theme-text-primary) !important;
+    background: var(--theme-card-bg) !important;
+    border: 1px solid currentColor !important;
+}
+#invoices_view_actions :is(#invoice-check,button[onclick*="payOpen"]),
+#invoices_pay_strip #ie_pay_confirm {
+    font-weight: 700;
+    color: var(--theme-card-bg) !important;
+    background: var(--theme-text-primary) !important;
+}
+#invoices_pay_strip :is(input,button,select) { min-height: 44px; min-width: 0; }
+#invoices_pay_strip :is(input,select) {
+    background: var(--theme-card-bg) !important;
+    color: var(--theme-text-primary) !important;
+}
+#ie_pay_error:not(:empty) { margin-top: 8px; color: var(--theme-text-primary); font-weight: 600; }
+#ie_pay_amount[aria-invalid="true"] { outline: 2px solid currentColor; }
 .ie-pay-strip {
     background: rgba(43, 183, 111, 0.08);
     border: 1px solid rgba(43, 183, 111, 0.35);

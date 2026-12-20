@@ -26,6 +26,8 @@
 
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
+const CreditService = require('./credit.service');
+const creditService = new CreditService();
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -206,22 +208,28 @@ async function issueInvoice(invoiceId, context = {}) {
   const found = await repo.getInvoice(invoiceId, context);
   if (!found.status) return { status: false, data: null, message: found.message };
   const invoice = found.data;
-  if (invoice.sale_id) {
-    const again = await invoiceSync.syncSale(invoice.sale_id, { invoiceId: String(invoice._id) });
+  async function recover(saleId, number) {
+    const again = await invoiceSync.syncSale(saleId, { invoiceId: String(invoice._id) });
+    if (!again.synced) return { status: false, message: 'Reload the invoice to check its sale.' };
     return {
       status: true,
       data: {
-        sale_id: String(invoice.sale_id),
-        sale_number: invoice.sale_number,
+        sale_id: String(saleId),
+        sale_number: number,
         ...(again.data || {}),
         already: true,
       },
-      message: 'Invoice already issued as sale ' + (invoice.sale_number || ''),
+      message: 'Invoice already issued as sale ' + (number || ''),
     };
   }
+  if (invoice.sale_id) return recover(invoice.sale_id, invoice.sale_number);
   if (invoice.status !== 'draft') {
     return { status: false, data: null, message: 'Only a draft can be issued' };
   }
+
+  if (!context.checkIssueOnly && context.reviewedAt &&
+      Date.parse(context.reviewedAt) !== invoice.updated_date?.getTime())
+    return { status: false, message: 'Reload the invoice to check its sale.' };
 
   const salesService = require('./sale.service');
   const ItemRepository = require('../repositories/item.repository');
@@ -243,14 +251,31 @@ async function issueInvoice(invoiceId, context = {}) {
   };
   saleContext = await salesService.enrichSaleContext(saleContext);
 
-  let payload;
+  const claim = await repo.reserveIssue(invoice, context);
+  if (!claim.status) return claim;
+  if (claim.existing) return recover(claim.existing._id, claim.existing.sales_id);
+  let releaseCredit;
+  let inserting = false;
+  let result;
   try {
-    payload = await buildSalePayload(invoice, saleContext, itemRepository);
+    const payload = await buildSalePayload(invoice, saleContext, itemRepository);
+    releaseCredit = await creditService.beginCheckout(context.licenseId, payload.customer_id);
+    result = await salesService.processSale(payload, '', 'Add', saleContext, {
+      creditService,
+      invoiceInsert() {
+        inserting = true;
+        return claim.saleId;
+      },
+    });
   } catch (e) {
+    if (inserting) return { status: false, message: 'Reload the invoice to check its sale.' };
     return { status: false, data: null, message: e.message };
+  } finally {
+    releaseCredit?.();
+    // A failed insert acknowledgement may follow an actual sale. Release
+    // only pre-insert validation failures, never an ambiguous commit.
+    if (!inserting && !result?.status) await repo.releaseIssue(invoice, claim.saleId, context);
   }
-
-  const result = await salesService.processSale(payload, '', 'Add', saleContext);
   if (!result || result.status !== true) {
     return {
       status: false,

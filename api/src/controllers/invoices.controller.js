@@ -224,7 +224,9 @@ module.exports = {
   async issue(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await invoiceBooking.issueInvoice(req.params.id, contextOf(req));
+      const r = await invoiceBooking.issueInvoice(req.params.id, {
+        ...contextOf(req), checkIssueOnly: req.body?.checkOnly === true, reviewedAt: req.body?.reviewedAt,
+      });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices issue:', error);
@@ -270,12 +272,17 @@ module.exports = {
       let inv = found.data;
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
       if (inv.status === 'paid') return fail(res, 'This invoice is already paid');
+      if (!invoiceSync.validAmount(req.body?.amount))
+        return fail(res, 'Enter a positive amount with up to two decimal places.');
       if (!inv.sale_id) {
-        const issued = await invoiceBooking.issueInvoice(req.params.id, ctx);
+        if (Number(req.body?.amount) > inv.total)
+          return fail(res, 'Check the amount against the invoice total.');
+        const issued = await invoiceBooking.issueInvoice(req.params.id, { ...ctx, reviewedAt: inv.updated_date });
         if (!issued.status) return fail(res, issued.message);
         found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         inv = found.data;
+        if (!inv.sale_id) return fail(res, 'Reload the invoice to check its sale.', 409);
       }
       const r = await invoiceSync.recordPayment(inv, req.body || {}, ctx);
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
