@@ -1,3 +1,4 @@
+import { customLine } from './invoice-custom.mjs';
 import { invoiceMoney } from './invoice-money.mjs';
 import { invoiceProducts } from './invoice-products.mjs';
 import { tenderAmounts } from './tender.mjs';
@@ -44,9 +45,10 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
             const row={line,added:i>=q.items.length,removed:false};
             rows.push(row);
             const group=node('fieldset','');
-            row.legend=node('legend',line.name+' · '+amount(line.price));
+            row.legend=node('legend',line.fresh?t('lang_invoice_custom_item','Custom line'):line.name+' · '+amount(line.price));
             group.append(row.legend);
             const fields=node('div','');
+            if(line.custom)row.custom=customLine({line,i,fields,q,node,t,locale});
             for(const field of ['qty','description']){
                 const qty=field==='qty';
                 const key=field+i;
@@ -78,6 +80,11 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 redraw();
                 invalidate();
             };
+            if(row.custom)row.custom.name.addEventListener('input',()=>{
+                const label=row.custom.name.value.trim()||t('lang_invoice_custom_item','Custom line');
+                row.legend.textContent=label;
+                toggle.setAttribute('aria-label',toggle.textContent+' · '+label);
+            });
             toggle.onclick=row.toggle;
             group.append(toggle);
             redraw();
@@ -96,7 +103,18 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 input.focus();
                 input.select();
             }});
-            q.items.forEach((line,i)=>addRow({...line,id:q.productIds?.[i]},i));
+            if(Array.isArray(q.customTaxes)){
+                const create=node('button',t('lang_custom_line','+ Custom line'));
+                create.type='button';
+                create.id='invoice-add-custom';
+                create.onclick=()=>{
+                    addRow({fresh:true,custom:{},qty:1,name:'',price:0},rows.length);
+                    invalidate();
+                    rows.at(-1).custom.name.focus();
+                };
+                form.append(create);
+            }
+            q.items.forEach((line,i)=>addRow({...line,id:q.productIds?.[i],custom:q.customLines?.[i]},i));
             header=pricing.header(form);
             fees=pricing.adjustments(form,invalidate);
         }
@@ -146,6 +164,8 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                 active[i].legend.textContent=item.name+' · '+amount(item.price);
                 preview.append(node('p',item.name+' · '+format(line.qty)+' × '+amount(item.price)+
                     (item.discount?' · '+discount+' '+amount(item.discount):'')+' · '+amount(item.total)));
+                if(item.tax)preview.append(node('small',(item.taxType==='exclusive'?
+                    t('lang_invoice_tax_added','Tax added'):t('lang_invoice_tax_included','Tax included'))+' · '+amount(item.tax)));
             });
             if(result.discount)preview.append(node('p',t('lang_invoice_discount','Invoice discount')+' · −'+amount(result.discount)));
             for(const c of result.charges)preview.append(node('p',c.name+' · '+amount(c.amount)));
@@ -168,7 +188,7 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
         dialog.append(title,form,choice);
         detail.append(dialog);
         const changed=()=>items?fees?.changed() || header?.changed() || rows.some((row,i)=>row.removed?!row.added:
-            row.added || row.money?.changed() || ['qty','description'].some(field=>controls[field+i].value!==original[field+i])):
+            row.added || row.custom?.changed() || row.money?.changed() || ['qty','description'].some(field=>controls[field+i].value!==original[field+i])):
             Object.entries(controls).some(([key,input])=>input.value!==original[key]);
         let busy=false;
         const protect=event=>{
@@ -242,7 +262,8 @@ function offerEditor({q,t,node,detail,save,refresh,signal,amount,locale,products
                         input.reportValidity();
                         return;
                     }
-                    const entry={...(row.added?{product:row.line.id}:{}),qty:qty/1000,description:controls['description'+i].value};
+                    const entry={...(row.added && !row.custom?{product:row.line.id}:{}),qty:qty/1000,description:controls['description'+i].value};
+                    if(row.custom && !row.custom.read(entry))return;
                     if(row.money && !row.money.read(entry))return;
                     values.lines.push(entry);
                 }

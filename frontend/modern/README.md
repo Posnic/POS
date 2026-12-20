@@ -1766,8 +1766,7 @@ moves before issue.
 This uses the authoritative installation's existing invoices, with no new
 fields or lanes. Concurrency checks cover editors using the same database.
 Independent offline copies and reconciliation after reconnect remain open.
-Switch back to Classic after saving or discarding. Custom line creation
-remains in Classic.
+Switch back to Classic after saving or discarding. See Custom invoice lines below.
 
 ### Add and remove draft invoice products
 
@@ -1860,4 +1859,28 @@ amount. No new fields, lanes, stock commands or payment replay. Separate
 installation reconciliation, Gateway delivery and physical printing remain
 unverified. Use Classic with the same API after save or discard. Run the
 issue tests above. The 166 example adds 10% Freight and deducts 2.60
-Rebate for one 180 sale with two merchandise lines and four units supplied.
+Rebate for a reviewed amount of 180 before adding custom lines.
+
+### Custom invoice lines
+
+Open Cart → Invoices → Edit invoice items → + Custom line. Search terms
+include “custom invoice line” and “invoice item tax”. Modern requires
+Quick Sale enabled in the branch and the operator's quick_sale permission.
+Enter the name, unit price and quantity. When tax is enabled, select a
+branch tax and indicate whether the price includes tax. Review before
+saving. A changed rate requires a fresh review. To use Classic, finish
+or discard the edit first. Both layouts use the same API to issue.
+
+The issue fixture adds Setup at 20 plus 10% tax and Gift wrap at 22
+including 10% tax. Each contributes 2 tax. The adjusted base is 210,
+freight is 21 and the rebate stays 2.60. The unpaid sale is 228.40.
+Only the four units of merchandise affect stock.
+
+Issue stages non-stock items through pricing and credit checks. An
+unchanged retry after interrupted insertion reuses the same scoped item
+identifiers. This is not a transaction across collections. Abandoning or
+changing a draft after insertion can leave an unused item. Prior orphan
+records are untouched. The authoritative API stores the existing invoice
+fields and writes the existing items and sales collections. No new sync
+lane or migration. Separate till delivery, catalogue sharing, offline
+conflicts and reconnect still need verification.

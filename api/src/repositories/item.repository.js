@@ -3501,6 +3501,32 @@ class ItemRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       document.createdAt = now;
       document.updatedAt = now;
+      // Invoice booking prices this non-stock line before creating anything.
+      // A delayed insert acknowledgement can be retried by the same scoped
+      // draft. Never reuse a deleted, modified or unrelated catalogue item.
+      if (context.invoiceInstants instanceof Map && context.invoiceItemId instanceof ObjectId) {
+        document._id = context.invoiceItemId;
+        document.itemid = document.barcode_id = 'INST-' + String(document._id);
+        const persist = async () => {
+          try {
+            await collection.insertOne(document);
+          } catch (error) {
+            if (error.code !== 11000) throw error;
+            const prior = await collection.findOne({
+              _id: document._id, license: licenseObjectId, 'branch_access.branch_id': branchObjectId,
+              item_status: ITEM_STATUS.INSTANT, track_inventory: false, itemid: document.itemid,
+              name: document.name, selling_price: document.selling_price,
+              tax: document.tax, tax_type: document.tax_type, tax_name: document.tax_name,
+              available_for_sale: { $ne: false },
+            });
+            if (!prior) throw error;
+            return;
+          }
+          await require('../services/catalogue-sharing').automatic([document._id]);
+        };
+        context.invoiceInstants.set(String(document._id), { document, persist });
+        return { status: true, data: { _id: document._id } };
+      }
       const insertResult = await collection.insertOne(document);
       const inserted = { ...document, _id: insertResult.insertedId };
       const simplified = BaseModel.simplifyFields(inserted);

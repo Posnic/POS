@@ -470,8 +470,8 @@ class InvoiceRepository extends BaseModel {
     if (keep.length !== doc.items.length || keep.some(row => !row || row.product !== undefined) ||
         (!retained.length && !additions.length) ||
         (additions.length && retained.length + additions.length > 100) ||
-        additions.some(row => typeof row?.product !== 'string' || !/^[a-f0-9]{24}$/.test(row.product) ||
-          row.remove !== undefined) ||
+        additions.some(row => !row || row.remove !== undefined || (row.custom !== undefined
+          ? row.product !== undefined : typeof row.product !== 'string' || !/^[a-f0-9]{24}$/.test(row.product))) ||
         [...retained, ...additions].some(row => !row || !Number.isFinite(row.qty) || row.qty <= 0 ||
           !Number.isSafeInteger(Math.round(row.qty * 1000)) || Math.round(row.qty * 1000) / 1000 !== row.qty ||
           typeof row.description !== 'string' || row.description.length > 500)) return invalid;
@@ -490,14 +490,19 @@ class InvoiceRepository extends BaseModel {
     }]);
     if (additions.length) {
       const ids = new Set(proposed.map(line => String(line.item_id)));
-      for (const row of additions) {
+      const catalogue = additions.filter(row => row.product);
+      for (const row of catalogue) {
         if (ids.has(row.product)) return invalid;
         ids.add(row.product);
       }
-      const priced = await context.priceAdditions(additions, doc.customer_id);
+      const priced = catalogue.length ? await context.priceAdditions(catalogue, doc.customer_id) : [];
       if (!priced) return { status: false, code: 424 };
-      if (priced.length !== additions.length) return invalid;
-      proposed.push(...priced.map((line, i) => ({ ...line, description: additions[i].description.trim() })));
+      if (priced.length !== catalogue.length) return invalid;
+      let next = 0;
+      for (const row of additions) {
+        const source = row.product ? priced[next++] : { kind: 'custom', item_id: null, barcode_id: '' };
+        proposed.push({ ...source, description: row.description.trim(), qty: row.qty });
+      }
     }
     const denied = { status: false, code: 403 };
     const cents = value => Number.isFinite(value) && value >= 0 &&
@@ -505,8 +510,27 @@ class InvoiceRepository extends BaseModel {
     const validDiscount = value => value === null || (value && ['amount', 'percent'].includes(value.type) &&
       cents(value.value) && (value.type !== 'percent' || value.value <= 100));
     const edits = [...retained, ...additions];
+    let taxes;
     for (const [i, line] of proposed.entries()) {
-      const { price, lineDiscount } = edits[i];
+      const { price, lineDiscount, custom } = edits[i];
+      if (custom !== undefined) {
+        if (!context.editCustom) return denied;
+        if (line.kind !== 'custom' || line.item_id || typeof custom?.name !== 'string' ||
+            !custom.name.trim() || custom.name.trim().length > 200 || !cents(custom.price) ||
+            custom.price <= 0 || custom.price > 1000000 || !['inclusive', 'exclusive'].includes(custom.mode))
+          return invalid;
+        let rate = 0, name = '';
+        if (custom.tax !== '') {
+          taxes ??= await context.invoiceTaxes();
+          const current = taxes.find(tax => tax.id === custom.tax);
+          if (!current || current.rate !== custom.rate || current.name !== custom.taxName)
+            return { status: false, code: 409 };
+          rate = current.rate;
+          name = current.name;
+        }
+        Object.assign(line, { item_name: custom.name.trim(), unit_price: custom.price,
+          tax_name: name, tax_value: rate, tax_type: rate ? custom.mode : '' });
+      }
       if (price !== undefined && price !== line.unit_price) {
         if (!context.editPrices) return denied;
         if (!line.item_id || line.kind !== 'item' || !cents(price) || price <= 0 || price > 1000000) return invalid;
@@ -559,7 +583,7 @@ class InvoiceRepository extends BaseModel {
     if (data.confirm === null) return { status: true, preview: {
       revision, total: money.total, tax: money.tax_total, discount: money.discount?.computed || 0,
       charges: money.charges.map(c => ({ name: c.name, amount: c.computed * c.sign })),
-      lines: items.map(line => ({ name: line.item_name, price: line.unit_price, total: line.line_total, discount: line.discount?.computed || 0 })),
+      lines: items.map(line => ({ name: line.item_name, price: line.unit_price, tax: line.tax_amount, taxType: line.tax_type, total: line.line_total, discount: line.discount?.computed || 0 })),
     } };
     const result = await collection.updateOne({ ...filter, updated_date: reviewed }, {
       $set: { ...fields, updated_by: context.userName, updated_date: new Date(Math.max(Date.now(), reviewed.getTime() + 1)) },

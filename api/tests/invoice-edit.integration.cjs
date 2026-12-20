@@ -109,6 +109,24 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
   assert.equal((await edit({...adjustment,confirm:adjustedFees.revision})).code,403);
   assert.equal((await edit({adjustments:[],confirm:adjustedFees.revision},enabled)).code,409);
   assert.deepEqual(await current(),first);
+  const custom = {name:'Setup',price:20,tax:'local',taxName:'Local tax',rate:10,mode:'exclusive'};
+  const extra = {custom,qty:1,description:'Per order'};
+  const editor = {editCustom:true,invoiceTaxes:async()=>[{id:'local',name:'Local tax',rate:10}]};
+  const replace = {lines:[{remove:true},extra]};
+  assert.equal((await edit(replace)).code,403);
+  assert.equal((await edit(replace,{...editor,invoiceTaxes:async()=>[]})).code,409);
+  for(const delta of [{name:' '},{price:0},{price:-1},{price:0.005},{mode:'unknown'}]){
+    assert.equal((await edit({lines:[line,{...extra,custom:{...custom,...delta}}]},editor)).code,422);
+  }
+  assert.equal((await edit({lines:[{...line,custom}]},editor)).code,422);
+  assert.equal((await edit({lines:[line,{...extra,product}]},editor)).code,422);
+  const quoted = (await edit(replace,editor)).preview;
+  assert.equal(quoted.lines[0].total,22);
+  assert.equal(quoted.tax,2);
+  assert.equal((await edit({...replace,confirm:quoted.revision},{...editor,invoiceTaxes:async()=>[
+    {id:'local',name:'Local tax',rate:12},
+  ]})).code,409);
+  assert.deepEqual(await current(),first);
   const priceEdit = {lines:[{...line,price:45,lineDiscount:{type:'percent',value:10}}],
     invoiceDiscount:{type:'amount',value:5}};
   const rights = {editPrices:true,editDiscounts:true,checkPrices:async()=>true};

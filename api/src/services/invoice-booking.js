@@ -83,7 +83,11 @@ async function instantItemFor(itemRepository, spec, context) {
       items_tax_name: String(spec.tax_name || ''),
       items_quantity: 0,
     },
-    context
+    context.invoiceInstants ? { ...context, invoiceItemId: new ObjectId(
+      require('../utils/order-request-fingerprint')({
+        invoice: String(context.invoiceId), branch: String(context.branchId), license: String(context.licenseId),
+        position: context.invoiceInstants.size, spec,
+      }).slice(0, 24)) } : context
   );
   if (!r || !r.status || !r.data || !r.data._id) {
     throw new Error((r && r.message) || 'Could not create a line item for ' + spec.name);
@@ -277,12 +281,16 @@ async function issueInvoice(invoiceId, context = {}) {
     const special = invoice.items.some(line => line.counter_price_override === true);
     const discounted = invoice.discount || invoice.items.some(line => line.discount) ||
       invoice.charges?.some(charge => charge.sign < 0 && charge.computed > 0);
-    if ((special && (!context.editPrices || saleContext.branchSettings?.sale_quick_edit_enable === false)) ||
+    const custom = invoice.items.some(line => line.kind === 'custom' || !line.item_id);
+    if ((custom && (context.quickSale === false || saleContext.branchSettings?.quick_sale_enable === false)) ||
+        (special && (!context.editPrices || saleContext.branchSettings?.sale_quick_edit_enable === false)) ||
         (discounted && !context.allowLines?.(invoice))) {
       return { status: false, code: 'INVOICE_PERMISSION',
         message: 'An authorized operator must review the invoice prices and discounts.' };
     }
     if (special) saleContext.invoicePrices = new Set();
+    saleContext.invoiceId = invoice._id;
+    saleContext.invoiceInstants = new Map();
     const payload = await buildSalePayload(invoice, saleContext, itemRepository);
     releaseCredit = await creditService.beginCheckout(context.licenseId, payload.customer_id);
     result = await salesService.processSale(payload, '', 'Add', saleContext, {

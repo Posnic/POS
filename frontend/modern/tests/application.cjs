@@ -29,7 +29,7 @@ exports.start = async function ({
         const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId(), category = new ObjectId();
         const password = randomBytes(16).toString('hex');
         await db.collection('branches').insertOne({ _id:branch, license, branch_name:'Test Bakery',
-            ...(invoiceCharges ? {custom_charges_enable:true} : {}),
+            ...(invoiceCharges ? {custom_charges_enable:true,quick_sale_enable:true,module_tax_enable:true} : {}),
             ...(quotation || invoice ? {quotes_enable:quotation,invoices_enable:invoice,module_demo_data_enable:false} : {}),
             sales_prefix:'T', cash_register_enable:false, balance_view:true, register:[], first_run_decided:true,
             theme_settings:{preset:'github'}, currency:'INR', currency_symbol:'₹', stock_management:true });

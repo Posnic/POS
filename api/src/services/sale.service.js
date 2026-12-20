@@ -582,13 +582,16 @@ const processSale = async (
     const heldInventory = preview && heldCash ? new Map() : null;
     const total_available_qty_map = {}; // To track simulated deductions within this batch
 
+    // Only the invoice issuer can stage non-stock items. These objects are
+    // internal to this booking and cannot be supplied in checkout JSON.
+    const staged = typeof invoiceInsert === 'function' ? context.invoiceInstants : null;
     // Iterate Items (Validation + Calc)
     for (const item of items) {
       const itemQuantity = parseFloat(item.item_quantity);
       const itemId = item.item_id;
 
       // Fetch Item from DB via repository
-      const document = await itemRepository.findItemById(itemId);
+      const document = staged?.get(itemId)?.document || await itemRepository.findItemById(itemId);
 
       if (!document) {
         return {
@@ -1867,7 +1870,7 @@ const processSale = async (
     if (id === '' && !extensionStock) {
       const insufficientItems = [];
       for (const item of items) {
-        const doc = await itemRepository.findItemById(item.item_id);
+        const doc = staged?.get(item.item_id)?.document || await itemRepository.findItemById(item.item_id);
         if (doc && doc.track_inventory && !doc.negative_stock) {
           const requiredStock = require('../helpers/selling-units').stockQuantity(
             itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
@@ -1957,6 +1960,7 @@ const processSale = async (
     }
 
     if (invoiceInsert) {
+      if (staged) for (const entry of staged.values()) await entry.persist();
       prefixId = await nextBillNumber();
       finalSaleData.sales_id = prefixId;
       finalSaleData.receipt_quote = receiptQuote();

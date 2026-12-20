@@ -336,3 +336,16 @@ test('legacy deductions funded partly by a fee keep their original booking basis
   expect(payload.charges).toEqual([]);
   expect(payload.items[2]).toMatchObject({item_name:'Freight',item_status:'instant',item_price:40});
 });
+
+test('a restricted operator cannot issue a custom item and can still recover an existing booking', async () => {
+  const denied = await booking.issueInvoice(INVOICE, { ...ctx, quickSale: false });
+  expect(denied.code).toBe('INVOICE_PERMISSION');
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
+  mockGetInvoice.mockResolvedValue({
+    status: true, data: invoice({ status: 'unpaid', sale_id: new ObjectId(SALE), sale_number: 'S000042' }),
+  });
+  const recovery = await booking.issueInvoice(INVOICE, { ...ctx, quickSale: false, checkIssueOnly: true });
+  expect(recovery.data.already).toBe(true);
+  expect(mockProcessSale).not.toHaveBeenCalled();
+});

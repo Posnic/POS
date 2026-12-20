@@ -841,10 +841,10 @@
 .modern-sale #invoice-adjustments small { display:block; margin-block:8px; }
 .modern-sale #invoice-adjustments :is(button,small)[hidden] { display:none; }
 .modern-sale #invoice-adjustments .invoice-discount { margin-block:8px; }
-.modern-sale #invoice-details .invoice-money select {
+.modern-sale #invoice-details select {
     font:inherit; border:var(--edge); border-radius:10px; background:var(--paper); color:var(--ink); min-height:46px; width:100%; min-width:0;
 }
-.modern-sale #invoice-details .invoice-money :is(summary,select):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.modern-sale #invoice-details :is(summary,select):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .modern-sale #invoice-product-matches { display:grid; gap:6px; min-width:0; }
 .modern-sale #invoice-product-matches button { text-align:start; overflow-wrap:anywhere; white-space:normal; }
 .modern-sale #invoice-details fieldset button { margin-block-start:6px; }

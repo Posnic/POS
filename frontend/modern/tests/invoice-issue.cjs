@@ -8,6 +8,8 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
     const ctx={branchId:item.branch_id,licenseId:item.license,userName:'bakery'};
     await page.emulateTimezone('America/Los_Angeles');
     const repo=new Repository();
+    const tax=await db.collection('grouptax').insertOne({license:item.license,branch_id:item.branch_id,name:'Local tax',rate:10});
+    await db.collection('grouptax').insertOne({license:item.license,branch_id:new item._id.constructor(),name:'Other branch',rate:18});
     const draft=await repo.upsertInvoice({
         customer_id:customer._id,customer_name:customer.name,due_date:'2028-02-29',
         items:[{item_id:item._id,item_name:item.name,qty:2,unit_price:40,discount:{type:'amount',value:10}}],total:70,
@@ -65,6 +67,7 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
             await press('#edit-invoice-items');
             await visible('[name=qty0]');
             assert.equal(await page.$('[name=price0]'),null);
+            assert.equal(await page.$('#invoice-add-custom'),null);
             assert.equal(await page.$('#invoice-adjustments'),null,'charges require branch opt-in');
             const denied=await page.evaluate(({id,reviewedAt})=>new Promise(resolve=>PosnicPro.post({
                 url:'sales/modern/invoice-edit',quietStatuses:[403],
@@ -362,6 +365,42 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.equal(await page.$eval('[name=chargeSign1]',el=>el.value),'-1');
         await key('Escape');
         console.log('PASS charge validation, remove, restore, percentage on 166, deduction and reload');
+        await press(change);
+        const create='#invoice-add-custom';
+        await visible(create);
+        for(const [i,name,price,mode] of [[2,'Setup','20','exclusive'],[3,'Gift wrap','22','inclusive']]){
+            await press(create);
+            await visible('[name=customName'+i+']');
+            if(i===2){
+                await press(submit);
+                assert.equal(await page.$eval('[name=customName2]',el=>el.validity.valid),false);
+            }
+            await enter('customName'+i,name);
+            await enter('customPrice'+i,price);
+            const select='[name=customTax'+i+']';
+            assert.equal(await page.$eval(select,el=>el.options.length),2);
+            await page.select(select,String(tax.insertedId));
+            await page.select('[name=customMode'+i+']',mode);
+        }
+        if(touch)await themes('custom-lines',['[name=customName3]','[name=customPrice3]','[name=customTax3]','[name=customMode3]']);
+        await page.$eval('[name=customName3]',el=>el.closest('fieldset').scrollIntoView({block:'start'}));
+        assert.equal(await page.$eval('[name=customMode3]',el=>el.selectedOptions[0].textContent),'Tax included');
+        await capture('custom');
+        await preview();
+        const totals=await page.$eval('#invoice-line-review',el=>el.innerText);
+        for(const text of ['Tax added · ₹2.00','Tax included · ₹2.00','228.40'])assert.ok(totals.includes(text),totals);
+        await capture('tax-review');
+        await savedItems();
+        assert.equal(await countProducts(),beforeCharges);
+        const custom=await lookup();
+        assert.equal(custom.tax_total,4);
+        assert.equal(custom.total,228.4);
+        assert.equal(custom.items[2].kind,'custom');
+        await press(change);
+        await visible('[name=customTax2]');
+        assert.equal(await page.$eval('[name=customMode3]',el=>el.value),'inclusive');
+        await key('Escape');
+        console.log('PASS custom lines, branch taxes, inclusive and exclusive, no product on draft save');
         await review();
         await evaluateBounds();
         if(touch)await themes('issue',['#invoice-issue-effect','#invoice-cancel-issue','#invoice-confirm-issue']);
@@ -381,7 +420,7 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/sale total differs/);
         await capture('mismatch');
         await untouched();
-        await invoices.updateOne({},{$set:{updated_date:new Date(),total:180}});
+        await invoices.updateOne({},{$set:{updated_date:new Date(),total:228.4}});
         await press('#invoice-retry');
         await review();
         await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
@@ -390,14 +429,26 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/Credit limit exceeded/);
         await capture('credit');
         await untouched();
-        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:200}});
+        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:300}});
+        await press('#invoice-retry');
+        await review();
+        assert.equal(await countProducts(),beforeCharges,'total and credit refusals must leave no instant items');
+        const sharing=require('../../../api/src/services/catalogue-sharing');
+        const automatic=sharing.automatic;
+        try{
+            sharing.automatic=async()=>{throw Error('Interrupted after instant insert');};
+            await press('#invoice-confirm-issue');
+            await visible('#invoice-retry');
+        }finally{sharing.automatic=automatic;}
+        await untouched();
+        assert.equal(await countProducts(),beforeCharges+1);
         await press('#invoice-retry');
         await review();
         Repository.prototype.applySaleSnapshot=async()=>({status:false,message:'Interrupted after booking'});
         await page.$eval('#invoice-confirm-issue',el=>{el.click();el.click();});
         await visible('#invoice-check-sale');
         Repository.prototype.applySaleSnapshot=mirror;
-        assert.equal(commands.length,4);
+        assert.equal(commands.length,5);
         assert.ok((await lookup()).issue_pending);
         assert.equal(await sales.countDocuments(),1);
         assert.equal(await stock(),item.available_quantity-3);
@@ -412,28 +463,37 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         await page.focus('#invoice-check-sale');
         await key('Enter');
         await visible('#invoice-receive');
-        assert.equal(commands.length,5);
+        assert.equal(commands.length,6);
         assert.equal(commands.at(-1).checkOnly,true);
         assert.equal(commands.at(-1).reviewedTotal,undefined);
         const saved=await lookup();
         assert.deepEqual(await numbers(),bookedNumbers);
         assert.equal(await page.$(edit),null);
         assert.equal(await page.$(change),null);
-        assert.equal(saved.balance,180);
+        assert.equal(saved.balance,228.4);
         const inventory=async name=>(await db.collection('items').findOne({name})).available_quantity;
         assert.equal(await inventory('Cinnamon Roll'),roll.available_quantity-1);
         assert.equal(await inventory('Danish Pastry'),item.available_quantity);
         const booked=await sales.findOne({});
-        assert.equal(booked.sales_total,180);
+        assert.equal(booked.sales_total,228.4);
         assert.equal(booked.items[0].pricing.source,'counter_override');
         assert.equal(booked.items[1].pricing.source,'catalogue');
         assert.equal(booked.items[0].item_price,42);
         assert.equal(booked.items[1].item_discount_percentage,10);
         assert.equal(booked.extra_discount,7.5);
         assert.equal(booked.discount_description,'Rebate −2.60');
-        assert.deepEqual(booked.charges.map(c=>[c.name,c.amount,c.tax_amount]),[['Freight',16.6,0]]);
-        assert.equal(booked.items.length,2);
-        assert.equal(await countProducts(),beforeCharges,'fees must never create catalogue products');
+        assert.deepEqual(booked.charges.map(c=>[c.name,c.amount,c.tax_amount]),[['Freight',21,0]]);
+        assert.equal(booked.items.length,4);
+        assert.equal(await countProducts(),beforeCharges+2,'each custom line must have exactly one item');
+        assert.equal(booked.tax,4);
+        for(const line of booked.items.slice(2)){
+            assert.equal(line.tax_amount,2);
+            assert.equal(line.item_status,'instant');
+            const instant=await db.collection('items').findOne({name:line.item_name});
+            assert.equal(String(instant._id),String(line.item_id));
+            assert.equal(instant.available_quantity,0);
+            assert.equal(instant.track_inventory,false);
+        }
         assert.equal(booked.items[0].item_discount*booked.items[0].item_quantity,10);
         assert.equal(saved.status,'unpaid');
         assert.equal(saved.issue_pending,undefined);
@@ -441,15 +501,18 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         assert.equal(await sales.countDocuments(),1);
         assert.equal(await db.collection('transaction').countDocuments(),0);
         assert.equal(await stock(),item.available_quantity-3);
+        const issued=await page.$eval(panel,el=>el.innerText);
+        assert.match(issued,/Tax added ₹2[.]00/);
+        assert.match(issued,/Tax included ₹2[.]00/);
         await capture('issued');
         await key('Escape');
         await rows(1);
-        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/180[.]00/);
+        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/228[.]40/);
         await key('Escape');
         assert.equal(await cart(),active);
         await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(errors,[]);
-        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 180, four stock units, unchanged cart');
+        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 228.40, four stock units, unchanged cart');
     }catch(error){
         console.log(await page.evaluate(()=>document.body.innerText.slice(-440)));
         await capture('failure');

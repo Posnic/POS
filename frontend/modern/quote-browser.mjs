@@ -296,6 +296,8 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             for(const item of q.items){
                 const notes=[number.format(item.qty)+' × '+amount(item.price),item.description];
                 if(item.discount)notes.push(t('lang_line_discount','Line discount')+' '+amount(item.discount));
+                if(item.tax && item.taxType)notes.push((item.taxType==='exclusive'?
+                    t('lang_invoice_tax_added','Tax added'):t('lang_invoice_tax_included','Tax included'))+' '+amount(item.tax));
                 row(item.name,item.total,notes.filter(Boolean).join(' · '));
             }
             if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);

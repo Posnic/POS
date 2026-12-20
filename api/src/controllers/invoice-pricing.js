@@ -32,5 +32,7 @@ module.exports = function invoicePricing(req, branch = {}) {
       sales_sub_total: gross, sales_total: minor(fields.total),
     }).needsApproval;
   }
-  return { editPrices, editDiscounts, allowLines, editCharges: branch.custom_charges_enable === true };
+  const quickSale = canPos(req.user, 'quick_sale');
+  const editCustom = quickSale && branch.quick_sale_enable === true;
+  return { editPrices, editDiscounts, allowLines, quickSale, editCustom, editCharges: branch.custom_charges_enable === true };
 };

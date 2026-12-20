@@ -500,6 +500,17 @@ function canRecordInvoice(scope, user) {
   return canInvoice(scope, user) && user.access?.sale?.write !== false && user.access?.sales?.write !== false;
 }
 
+async function invoiceTaxes(scope) {
+  if (!taxEnabled(scope.branchSettings)) return [];
+  const db = await BaseModel.getDb();
+  const taxes = await db.collection('grouptax').find({
+    license: new ObjectId(scope.licenseId), branch_id: new ObjectId(scope.branchId),
+    del_status: { $nin: [1, '1', true] }, is_deleted: { $ne: true },
+  }, { projection: { name: 1, rate: 1 } }).sort({ name: 1, _id: 1 }).toArray();
+  return taxes.filter(row => row.name && Number(row.rate) > 0 && Number(row.rate) <= 100)
+    .map(row => ({ id: String(row._id), name: String(row.name).slice(0, 40), rate: Number(row.rate) }));
+}
+
 async function editInvoice(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -515,6 +526,7 @@ async function editInvoice(req, res, next) {
     if (Object.hasOwn(body, 'lines')) {
       ctx.priceAdditions = (rows, customer) => priceInvoiceAdditions(scope, rows, customer);
       Object.assign(ctx, invoicePricing(req, scope.branchSettings));
+      ctx.invoiceTaxes = () => invoiceTaxes(scope);
       ctx.checkPrices = async (lines, customer) => {
         const items = lines.map(line => ({
           item_id: String(line.item_id), item_quantity: line.qty, sale_inline_item_price: line.unit_price,
@@ -639,11 +651,12 @@ async function savedDocuments(req, res, next, invoices) {
         items: doc.items.map(line => ({
           name: line.item_name, description: line.description, qty: line.qty, price: line.unit_price,
           total: line.line_total, discount: line.discount?.computed, tax: line.tax_amount,
+          ...(line.tax_amount ? { taxType: line.tax_type } : {}),
         })),
         charges: (doc.charges || []).map(c => ({ name: c.name, amount: c.sign * c.computed })),
       };
     }
-    function invoiceDetail(doc) {
+    async function invoiceDetail(doc) {
       const rights = invoicePricing(req, scope.branchSettings);
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
@@ -651,6 +664,12 @@ async function savedDocuments(req, res, next, invoices) {
           ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
           due: doc.due_date,
           ...(includeBuyer && doc.updated_date && !doc.issue_pending ? {
+            ...(rights.editCustom ? {
+              customTaxes: await invoiceTaxes(scope),
+              customLines: doc.items.map(line => line.kind === 'custom' ? {
+                rate: line.tax_value, name: line.tax_name, mode: line.tax_type,
+              } : null),
+            } : {}),
             ...(rights.editCharges ? { adjustments: (doc.charges || []).map(({name, sign, type, value}) =>
               ({ name, sign, type, value })) } : {}),
             editPrices: rights.editPrices, editDiscounts: rights.editDiscounts,
@@ -677,7 +696,7 @@ async function savedDocuments(req, res, next, invoices) {
       if (invoices) {
         const found = await repository.getInvoice(body.id, ctx);
         if (found.unavailable) return res.status(503).json(unavailable());
-        return found.status ? res.json(invoiceDetail(found.data)) : missing();
+        return found.status ? res.json(await invoiceDetail(found.data)) : missing();
       }
       const record = await repository.getQuote(body.id, ctx);
       if (record.unavailable) return res.status(503).json({ message: 'Quotations unavailable.' });
@@ -688,7 +707,7 @@ async function savedDocuments(req, res, next, invoices) {
           return missing();
         const found = await new InvoiceRepository().getInvoice(q.invoice_id, ctx);
         if (!found.status || String(found.data.source_quote_id) !== String(q._id)) return missing();
-        return res.json({ ...invoiceDetail(found.data), id: String(q._id), linked: true });
+        return res.json({ ...await invoiceDetail(found.data), id: String(q._id), linked: true });
       }
       return res.json({
         ...(scope.branchSettings.invoices_enable === true ? {

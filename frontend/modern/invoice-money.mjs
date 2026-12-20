@@ -61,7 +61,8 @@ export function invoiceMoney({q,node,t,locale}){
     function line(parent,i,product){
         const priced=q.editPrices && product.id;
         if(!priced && !q.editDiscounts)return;
-        const section=group(parent,t('lang_invoice_pricing','Price and discount'));
+        const section=group(parent,priced && q.editDiscounts?t('lang_invoice_pricing','Price and discount'):
+            priced?t('lang_unit_price','Unit price'):t('lang_line_discount','Line discount'));
         const price=priced && field(section,'price'+i,t('lang_unit_price','Unit price'),product.price);
         const reduction=q.editDiscounts && discount(section,'discount'+i,t('lang_line_discount','Line discount'),q.lineDiscounts?.[i]);
         return {
