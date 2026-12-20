@@ -24,7 +24,8 @@ function encodedPdf(bytes){
     return btoa(binary);
 }
 
-export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}){
+export async function previewDocument({q,client,panel,paper,t,node,signal,amount,quotation=false}){
+    const kind=quotation?'quotation':'invoice';
     const dialog=node('dialog','');
     dialog.id='invoice-paper';
     dialog.setAttribute('aria-labelledby','invoice-paper-title');
@@ -65,9 +66,10 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
             import('../lazy/jspdf2.js')]);
         if(!active())return;
         const tools=window.PosnicPro.documentPdf;
-        const profile=settings?.invoice || window.PosnicPro.printSettings.get('invoice');
+        const profile=settings?.[kind] || window.PosnicPro.printSettings.get(kind);
         const sheet=profile.paperSize||'a4';
-        const opts=tools._pdfOpts(result.paper,client.currency,sheet);
+        const opts=quotation?{title:t('lang_quotation','QUOTATION'),currency:client.currency,paperSize:sheet}:
+            tools._pdfOpts(result.paper,client.currency,sheet);
         const seller=tools._seller();
         seller.name=client.shop || seller.name;
         const doc=tools._buildPdf(window.jspdf.jsPDF,result.paper,seller,brand,opts);
@@ -148,10 +150,10 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
         dialog.append(bar,frame,footer);
         const email=node('button',t('lang_invoice_email_pdf','Email PDF'));
         email.id='invoice-email';
-        if(client.email)footer.append(email);
+        if(!quotation && client.email)footer.append(email);
         const link=node('button',t('lang_invoice_create_link','Create PDF link'));
         link.id='invoice-link';
-        if(q.canLink)footer.append(link);
+        if(!quotation && q.canLink)footer.append(link);
         let shared;
         function showLink(preview){
             preview({q,client,panel:dialog,message:link,t,node,signal,link:shared.url});
@@ -320,10 +322,13 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
                     link.download=q.number.replace(/[^a-z0-9_-]/gi,'_')+'.pdf';
                     link.click();
                 }else if(printer){
-                    const result=await printer.printPdf(bytes,'invoice',sheet);
+                    // A queue can lose its reply after accepting a job.
+                    // Leave retry to the operator after checking the printer.
+                    let result;
+                    try{result=await printer.printPdf(bytes,kind,sheet);}catch{result=null;}
                     if(!active())return;
                     if(result?.cancelled)status.textContent=t('lang_cancelled','Cancelled');
-                    else if(!result?.success)throw Error();
+                    else if(!result?.success)status.textContent=t('lang_modern_check_printer','Check the printer before retrying.');
                     else status.textContent=result.saved?t('lang_invoice_saved_pdf','PDF saved'):
                         t('lang_invoice_sent_printer','Sent to printer. Check the printed copy.');
                 }else{
@@ -345,7 +350,8 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
             }catch(e){
                 expired=[403,404,409].includes(e.status);
                 if(expired)expire();
-                status.textContent=expired?t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
+                status.textContent=expired?(quotation?t('lang_quote_paper_changed','Quotation changed. Reopen it before printing.'):
+                    t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.')):
                     t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
             }finally{
                 busy=close.disabled=false;

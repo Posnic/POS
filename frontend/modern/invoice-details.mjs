@@ -1,3 +1,4 @@
+import { quotePricing } from './quote-pricing.mjs';
 import { customLine } from './invoice-custom.mjs';
 import { invoiceMoney } from './invoice-money.mjs';
 import { invoiceProducts } from './invoice-products.mjs';
@@ -45,6 +46,9 @@ export function offerQuoteDetails(options){
     offerEditor({...options,actions,quotation:true,section:'lines',label:t('lang_quote_edit_items','Edit quote items'),
         save:(id,stamp,values)=>options.save(id,stamp,values,'lines'),
         refresh:saved=>options.refresh(saved,'lines')},true);
+    if(q.canPrice)offerEditor({...options,actions,quotation:true,section:'pricing',label:t('lang_quote_pricing_current','Pricing for this quote'),
+        save:(id,stamp,values)=>options.save(id,stamp,values,'pricing'),
+        refresh:saved=>options.refresh(saved,'pricing')},false);
     for(const [section,label,fields,hint] of [
         ['contact',t('lang_quote_contact','Quote contact'),[
             ['customer_name',t('lang_quote_bill_name','Name on quote'),300],
@@ -144,8 +148,9 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
             if(row.added)form.insertBefore(group,form.querySelector(':scope > details')||preview);
             else form.append(group);
         }
-        let selected;
-        if(buyer){
+        let selected,mode;
+        if(section==='pricing')mode=quotePricing({form,node,t,original});
+        else if(buyer){
             const current=node('strong',q.buyer||t('lang_walk_in_customer','Walk-in customer'));
             current.dir='auto';
             const target=node('strong','');
@@ -258,7 +263,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
         const actions=node('footer','');
         actions.append(cancel,submit);
         form.append(preview,error,actions);
-        const first=section && !items?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
+        const first=mode?mode.first:section && !items?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
         const review=t('lang_review_changes','Review changes');
         function showReview(result,lines){
             revision=result.revision;
@@ -277,6 +282,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
                     preview.append(text);
                 }
             }
+            mode?.summary(preview);
             const active=rows.filter(row=>!row.removed);
             lines.filter(line=>!line.remove).forEach((line,i)=>{
                 const item=result.lines[i];
@@ -284,11 +290,11 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
                 if(active[i])active[i].legend.textContent=item.name+' · '+amount(item.price);
                 preview.append(node('p',item.name+' · '+format(line.qty)+' × '+amount(item.price)+
                     (item.discount?' · '+discount+' '+amount(item.discount):'')+' · '+amount(item.total)));
-                if(buyer && (line.price!==item.price || (line.discount||0)!==item.discount || line.total!==item.total)){
+                if((buyer || mode) && (line.price!==item.price || (line.discount||0)!==item.discount || line.total!==item.total)){
                     preview.append(node('small',t('lang_previous','Previous')+' · '+format(line.qty)+' × '+amount(line.price)+
                         (line.discount?' · '+discount+' '+amount(line.discount):'')+' · '+amount(line.total)));
                 }
-                if(item.base!==undefined)preview.append(node('small',t('lang_quote_base_unit_price','Base unit price')+
+                if(item.base!==undefined)preview.append(node('small',mode?mode.breakdown(item,amount,format):t('lang_quote_base_unit_price','Base unit price')+
                     ' '+amount(item.base)+' · '+t('lang_markup','Markup')+' '+format(item.percent)+'%'));
                 if(item.tax)preview.append(node('small',(item.taxType==='exclusive'?
                     t('lang_invoice_tax_added','Tax added'):t('lang_invoice_tax_included','Tax included'))+' · '+amount(item.tax)));
@@ -313,7 +319,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
         choice.hidden=true;
         dialog.append(title,form,choice);
         detail.append(dialog);
-        const changed=()=>buyer?!!selected:items?fees?.changed() || header?.changed() || rows.some((row,i)=>row.removed?!row.added:
+        const changed=()=>mode?mode.changed():buyer?!!selected:items?fees?.changed() || header?.changed() || rows.some((row,i)=>row.removed?!row.added:
             row.added || row.custom?.changed() || row.money?.changed() || ['qty','description'].some(field=>controls[field+i].value!==original[field+i])):
             Object.entries(controls).some(([key,input])=>input.value!==original[key]);
         let busy=false;
@@ -353,7 +359,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
         };
         const update=()=>{
             submit.disabled=busy || !changed();
-            if(items||buyer)submit.textContent=revision?t('lang_save_changes','Save changes'):review;
+            if(items||buyer||mode)submit.textContent=revision?t('lang_save_changes','Save changes'):review;
         };
         function invalidate(){
             error.textContent='';
@@ -427,13 +433,13 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
             for(const input of form.elements)input.disabled=true;
             error.textContent=t('lang_loading_3','Loading…');
             try{
-                const result=await save(q.id,q.reviewedAt,buyer?{buyerId:selected,confirm:revision}:items?{lines:values.lines,adjustments:values.adjustments,invoiceDiscount:values.invoiceDiscount,confirm:revision}:values);
+                const result=await save(q.id,q.reviewedAt,mode?mode.payload(revision):buyer?{buyerId:selected,confirm:revision}:items?{lines:values.lines,adjustments:values.adjustments,invoiceDiscount:values.invoiceDiscount,confirm:revision}:values);
                 if(!dialog.isConnected)return;
-                if((items||buyer) && !revision){
+                if((items||buyer||mode) && !revision){
                     busy=false;
                     for(const input of form.elements)input.disabled=false;
                     error.textContent='';
-                    showReview(result,buyer?q.items:values.lines);
+                    showReview(result,buyer||mode?q.items:values.lines);
                     update();
                     return;
                 }
@@ -445,9 +451,9 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
                 for(const input of form.elements)input.disabled=false;
                 if(buyer && [402,404,428,424,422,403].includes(e.status))invalidate();
                 if(items && [424,428].includes(e.status))invalidate();
-                error.textContent=quotation && items && e.status===412?
+                error.textContent=quotation && (items||mode) && e.status===412?
                     t('lang_quote_legacy_total','The saved total or tax differs from the item breakdown. Review this quote in Classic.'):
-                    quotation && (!items || ![403,406,422,424,428].includes(e.status))?(e.status===409?
+                    quotation && ((!items && !mode) || ![403,406,422,424,428].includes(e.status))?(e.status===409?
                     t('lang_quote_edit_conflict','This quote changed. Copy any edits you need, then discard changes to reload.'):
                     section?t('lang_quote_section_failed','Save not confirmed. Copy your changes and reload the quote before continuing.'):
                     t('lang_quote_edit_failed','Save not confirmed. Check the date and your access, then reload the quote before continuing.')):
@@ -458,10 +464,10 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
                     items && e.status===428?t('lang_invoice_price_changed','An item changed. Review the current prices again.'):
                     items && e.status===424?t('lang_invoice_unavailable_item','An added item is unavailable. Remove it or try again.'):
                     e.status===409?t('lang_invoice_edit_conflict','This draft changed. Copy any edits you need, then discard changes to reload.'):
-                    items && e.status===406?t('lang_invoice_price_refused','This price is unavailable for the customer or branch. Check the item and price rules.'):
+                    (items||mode) && e.status===406?t('lang_invoice_price_refused','This price is unavailable for the customer or branch. Check the item and price rules.'):
                     items && e.status===412?t('lang_invoice_legacy_total','The saved total or tax differs from the item breakdown. Review this invoice in Classic.'):
-                    (buyer||items) && e.status===403?t('lang_invoice_edit_denied','Check your access and discount limit before changing these items.'):
-                    items && e.status===422?t('lang_invoice_check_amounts','Check quantities, prices and discounts. Discounts cannot exceed their base and the total must be positive.'):
+                    (buyer||items||mode) && e.status===403?t('lang_invoice_edit_denied','Check your access and discount limit before changing these items.'):
+                    (items||mode) && e.status===422?t('lang_invoice_check_amounts','Check quantities, prices and discounts. Discounts cannot exceed their base and the total must be positive.'):
                     e.status===422?t('lang_invoice_check_details','Check the due date and contact details.'):
                     t('lang_invoice_edit_retry','Save not confirmed. Check your connection and access, then try again.');
                 submit.focus();

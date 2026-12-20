@@ -147,6 +147,11 @@ class QuoteRepository extends BaseModel {
     return Object.fromEntries(Object.keys(fields).map(key => [key, String(doc[key] ?? '')]));
   }
 
+  static canPrice(doc, rights) {
+    return !!rights.editPrices && (rights.editDiscounts ||
+      !(doc.discount || doc.items.some(line => line.discount)));
+  }
+
   async editLines(id, data, context) {
     const reviewed = docMath.dateOrNull(data?.reviewedAt);
     const wall = this._wall(context);
@@ -158,7 +163,9 @@ class QuoteRepository extends BaseModel {
       _id: new ObjectId(id), ...wall, ...(await demoData.filterFor('quotes', context)),
     });
     if (!doc || !QuoteRepository.editable(doc)) return conflict;
-    const result = await require('../services/document-lines')({ id, doc, data, context, reviewed, quotation: true });
+    const pricing = context.quotePricing === true;
+    if (pricing && !QuoteRepository.canPrice(doc, context)) return { status: false, code: 403 };
+    const result = await require('../services/document-lines')({ id, doc, data, context, reviewed, quotation: true, pricing });
     if (!result.fields) return result;
     const write = await this._writeReviewed(id, data.reviewedAt, result.fields, context);
     return write.status ? { status: true } : conflict;

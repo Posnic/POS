@@ -54,7 +54,7 @@ PosnicPro.documentPdf = {
         return rows;
     },
     _markupNote: function (l, show, money) {
-        if (!show || !l.markup) { return ''; }
+        if (show !== true || !l.markup) { return ''; }
         return PosnicPro.i18n.t('lang_quote_markup_breakdown', 'Base {base} + {percent}% markup (+{amount} on this line)')
             .replace('{base}', money(l.base_unit_price)).replace('{percent}', Number(l.markup.value))
             .replace('{amount}', money(l.markup.computed));

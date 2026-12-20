@@ -444,9 +444,12 @@
     if (quotes && aclCan('sales','read')) {
       quotes.phrases = [...(quotes.phrases || []), 'find quotation', 'saved quotes', 'view estimate',
         PosnicPro.i18n.t('lang_quotes_title','Quotes')];
+      if (aclCan('customer','read')) quotes.phrases.push('print quotation', 'download quote PDF', 'preview quote PDF',
+        PosnicPro.i18n.t('lang_quote_preview_pdf','Preview quotation PDF'));
       if (aclCan('sales','write') && aclCan('customer','read')) {
         quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
-          'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address', 'quote email', 'quote phone', 'quotation tax ID', 'quote bank details', 'quote payment instructions',
+          'edit quote pricing', 'saved quote pricing', 'change quote pricing mode', 'show quotation markup', 'hide quote markup', 'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address', 'quote email', 'quote phone', 'quotation tax ID', 'quote bank details', 'quote payment instructions',
+          PosnicPro.i18n.t('lang_quote_pricing_current','Pricing for this quote'),
           PosnicPro.i18n.t('lang_quote_contact','Quote contact'),
           PosnicPro.i18n.t('lang_quote_instructions','Payment instructions'),
           PosnicPro.i18n.t('lang_quote_edit_details','Edit quote details'));

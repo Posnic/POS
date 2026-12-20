@@ -5,18 +5,24 @@ const fingerprint = require('../utils/order-request-fingerprint');
 
 // Both editors price a fresh branch snapshot twice. Only a matching confirmation
 // yields fields for the owning repository's conditional write.
-module.exports = async function reviewLines({ id, doc, data, context, reviewed, quotation = false }) {
+module.exports = async function reviewLines({ id, doc, data, context, reviewed, quotation = false, pricing = false }) {
   const conflict = { status: false, code: 409 };
   const invalid = { status: false, code: 422 };
-  const markup = quotation && doc.pricing_mode === 'markup';
-  if (quotation && (Object.hasOwn(data, 'buyerId') || (markup && (data.invoiceDiscount !== undefined || doc.discount))))
+  if (quotation && (doc.updated_date?.getTime() ?? null) !== (reviewed?.getTime() ?? null)) return conflict;
+  const originalMarkup = quotation && doc.pricing_mode === 'markup';
+  if (pricing && (!quotation || !['discount', 'markup'].includes(data.mode) ||
+      typeof data.show !== 'boolean' || (data.show && data.mode !== 'markup') ||
+      Object.keys(data).some(key => !['mode', 'show', 'confirm', 'reviewedAt'].includes(key)))) return invalid;
+  const markup = pricing ? data.mode === 'markup' : originalMarkup;
+  const switching = markup !== originalMarkup;
+  if (pricing && !switching && (!markup || data.show === (doc.show_markup === true))) return invalid;
+  if (quotation && (Object.hasOwn(data, 'buyerId') || (markup && (data.invoiceDiscount !== undefined || (!switching && doc.discount)))))
     return invalid;
   const changeBuyer = Object.hasOwn(data, 'buyerId');
-  const rows = changeBuyer ? doc.items.map(item => ({ qty: item.qty, description: item.description || '' })) : data.lines;
+  const rows = changeBuyer || pricing ? doc.items.map(item => ({ qty: item.qty, description: item.description || '' })) : data.lines;
   if (!Array.isArray(rows) || !rows.length) return invalid;
   const revisionOf = fields => fingerprint({ id, rows, ...(changeBuyer ? { buyerId: data.buyerId } : {}), adjustments: data.adjustments, invoiceDiscount: data.invoiceDiscount, fields: JSON.parse(JSON.stringify(fields)) });
-  if ((doc.updated_date?.getTime() ?? null) !== (reviewed?.getTime() ?? null)) {
-    if (quotation) return conflict;
+  if (!quotation && doc.updated_date?.getTime() !== reviewed.getTime()) {
     const keys = ['items', 'subtotal', 'tax_total', 'discount', 'charges', 'charges_total', 'total', 'balance'];
     if (changeBuyer) keys.push('customer_id', 'customer_name', 'customer_phone', 'customer_email', 'customer_address', 'customer_gstin');
     const current = Object.fromEntries(keys.map(key => [key, doc[key]]));
@@ -38,8 +44,8 @@ module.exports = async function reviewLines({ id, doc, data, context, reviewed, 
   const calculate = lines => docMath.computeTotals({
     lines, charges: docMath.normalizeCharges(doc.charges), discount: doc.discount,
   });
-  const normalize = rows => docMath.normalizeLines(rows, quotation ? 'quote' : 'invoice', { markup }).lines;
-  const original = normalize(doc.items);
+  const normalize = (rows, useMarkup) => docMath.normalizeLines(rows, quotation ? 'quote' : 'invoice', { markup: useMarkup }).lines;
+  const original = normalize(doc.items, originalMarkup);
   if (!original || original.length !== doc.items.length) return invalid;
   const previous = calculate(original);
   if (previous.total !== doc.total || previous.tax_total !== (doc.tax_total ?? 0) ||
@@ -47,6 +53,22 @@ module.exports = async function reviewLines({ id, doc, data, context, reviewed, 
   const proposed = doc.items.flatMap((item, i) => keep[i].remove === true ? [] : [{
     ...item, qty: keep[i].qty, description: keep[i].description.trim(),
   }]);
+  // Switch from the stored base, never from an already marked-up price.
+  // Preserve product identity, tax snapshots, quantities and charge rules.
+  if (switching) {
+    doc.discount = null;
+    for (const line of proposed) {
+      line.discount = null;
+      if (markup) {
+        line.base_unit_price = line.unit_price;
+        line.markup = { type: 'percent', value: 0 };
+      } else {
+        line.unit_price = line.base_unit_price;
+        delete line.base_unit_price;
+        delete line.markup;
+      }
+    }
+  }
   let buyer;
   if (changeBuyer) {
     if (!context.resolveBuyer || !context.creditAllowed || String(doc.customer_id) === data.buyerId) return invalid;
@@ -142,7 +164,7 @@ module.exports = async function reviewLines({ id, doc, data, context, reviewed, 
     if (!context.editPrices) return denied;
     if (!await context.checkPrices(overrides, doc.customer_id)) return { status: false, code: 406 };
   }
-  const lines = normalize(proposed);
+  const lines = normalize(proposed, markup);
   if (!lines || lines.length !== proposed.length ||
       lines.some(line => !Number.isSafeInteger(Math.round(line.line_total * 100)))) return invalid;
   if (data.invoiceDiscount !== undefined) {
@@ -170,6 +192,7 @@ module.exports = async function reviewLines({ id, doc, data, context, reviewed, 
     ...(markup ? { unit_price: line.unit_price, markup: line.markup } : {}), discount: line.discount,
     line_total: line.line_total, tax_amount: line.tax_amount }));
   const fields = { items, ...money, ...(quotation ? {} : { balance: money.total, ...buyer }) };
+  if (pricing) Object.assign(fields, { pricing_mode: data.mode, show_markup: data.show });
   const revision = revisionOf(fields);
   if (data.confirm !== null && data.confirm !== revision) return additions.length || changeBuyer ? { status: false, code: 428 } : conflict;
   if (!context.allowLines(fields)) return { status: false, code: 403 };
@@ -179,7 +202,14 @@ module.exports = async function reviewLines({ id, doc, data, context, reviewed, 
     ...(changeBuyer ? { buyer } : {}),
     revision, total: money.total, tax: money.tax_total, discount: money.discount?.computed || 0,
     charges: money.charges.map(c => ({ name: c.name, amount: c.computed * c.sign })),
-    lines: items.map(line => ({ ...(markup ? { base: line.base_unit_price, percent: line.markup.value } : {}), name: line.item_name, price: line.unit_price, tax: line.tax_amount, taxType: line.tax_type, total: line.line_total, discount: line.discount?.computed || 0 })),
+    lines: items.map(line => ({
+      ...(markup && (!pricing || data.show) ? {
+        base: line.base_unit_price, percent: line.markup.value, increase: line.markup.computed,
+      } : {}),
+      name: line.item_name, price: line.unit_price, tax: line.tax_amount, taxType: line.tax_type,
+      total: line.line_total, discount: line.discount?.computed || 0,
+    })),
   } };
-  return { fields };
+  // A visibility-only save must not rewrite or normalize the stored lines.
+  return { fields: pricing && !switching ? { show_markup: data.show } : fields };
 };

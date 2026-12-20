@@ -119,14 +119,16 @@ test('header search resolves action wording, settings and role changes through t
   }
   w.PosnicPro.userACL.customer.read=true;
   w.PosnicPro.palette.close();
-  for (const phrase of ['edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address','quote email','quote phone','quotation tax ID','quote bank details','quote payment instructions','edit quote details','quote validity','quotation terms','change quote expiry','find quotation','saved quotes','view estimate','convert quote to invoice','view linked invoice']) {
-    assert.match(matches(phrase)[0].textContent,/Quotes/i);
+  assert.match(matches('quotation pricing')[0].textContent,/Pricing for new quotations/i);
+  w.PosnicPro.palette.close();
+  for (const phrase of ['print quotation','download quote PDF','preview quote PDF','pricing for this quote','edit quote pricing','saved quote pricing', 'change quote pricing mode', 'show quotation markup', 'hide quote markup', 'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address','quote email','quote phone','quotation tax ID','quote bank details','quote payment instructions','edit quote details','quote validity','quotation terms','change quote expiry','find quotation','saved quotes','view estimate','convert quote to invoice','view linked invoice']) {
+    assert.match(matches(phrase)[0].textContent,/Quotes/i,phrase);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'quotes');
   }
   delete w.PosnicPro.userACL.customer.read;
   w.PosnicPro.palette.close();
-  for (const term of ['edit quote items','quotation markup','quotation charges','quote validity','quote contact','quote bank details','quote payment instructions']) {
+  for (const term of ['print quotation','download quote PDF','preview quote PDF','pricing for this quote','edit quote pricing','saved quote pricing','show quotation markup','hide quote markup','edit quote items','quotation markup','quotation charges','quote validity','quote contact','quote bank details','quote payment instructions']) {
     assert.ok(!matches(term).some(row=>/Quotes/i.test(row.textContent)),term);
     w.PosnicPro.palette.close();
   }

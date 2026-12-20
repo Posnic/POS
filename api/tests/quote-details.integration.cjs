@@ -27,6 +27,55 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
   await docs.insertOne(quote);
   const reviewed = updated_date.toISOString();
   const lineContext = { ...ctx, editPrices: true, allowLines: () => true };
+  const changeMode = (values, options = {}) => repo.editLines(_id, { reviewedAt: reviewed, confirm: null, ...values },
+    { ...lineContext, editDiscounts: true, quotePricing: true, ...options });
+  const hide = { mode: 'markup', show: false };
+  const toDiscount = { mode: 'discount', show: false };
+  for (const values of [{ ...hide, show: 'false' }, { ...hide, lines: [] }, { mode: 'other', show: false },
+    { ...toDiscount, show: true }, { ...hide, total: 1 }]) {
+    assert.equal((await changeMode(values)).code, 422);
+  }
+  assert.equal((await changeMode(hide, { editPrices: false })).code, 403);
+  assert.equal((await changeMode(hide, { branchId: new ObjectId() })).code, 409);
+  const hidden = (await changeMode(hide)).preview;
+  assert.equal(hidden.total, 120);
+  assert.equal(hidden.lines[0].base, undefined);
+  assert.equal((await changeMode({ ...toDiscount, confirm: hidden.revision })).code, 409);
+  assert.deepEqual(await docs.findOne(), quote);
+  assert.ok((await changeMode({ ...hide, confirm: hidden.revision })).status);
+  const masked = await docs.findOne();
+  assert.deepEqual(masked, { ...quote, show_markup: false, updated_date: masked.updated_date, updated_by: ctx.userName });
+  assert.equal((await changeMode({ ...hide, confirm: hidden.revision })).code, 409);
+  await docs.replaceOne({}, quote);
+  const discounted = (await changeMode(toDiscount)).preview;
+  assert.equal(discounted.total, 100);
+  assert.ok((await changeMode({ ...toDiscount, confirm: discounted.revision })).status);
+  const reset = await docs.findOne();
+  assert.equal(reset.items[0].unit_price, 100);
+  assert.equal(reset.items[0].markup, undefined);
+  assert.equal(reset.items[0].base_unit_price, undefined);
+  assert.equal(reset.show_markup, false);
+  const reduced = { ...reset, updated_date, items: [{ ...reset.items[0], discount: { type: 'amount', value: 10, computed: 10 },
+    tax_value: 10, tax_type: 'exclusive', tax_amount: 9, line_total: 99 }],
+    discount: { type: 'amount', value: 9, computed: 9 }, subtotal: 99, tax_total: 9,
+    charges: [{ name: 'Delivery', type: 'percent', sign: 1, value: 10, computed: 9 }], charges_total: 9, total: 99 };
+  await docs.replaceOne({}, reduced);
+  assert.equal((await changeMode(hide, { editDiscounts: false })).code, 403);
+  const increase = (await changeMode(hide)).preview;
+  assert.equal(increase.total, 121);
+  assert.equal(increase.tax, 10);
+  assert.equal(increase.charges[0].amount, 11);
+  assert.equal((await changeMode({ ...hide, show: true, confirm: increase.revision })).code, 409);
+  assert.deepEqual(await docs.findOne(), reduced);
+  assert.ok((await changeMode({ ...hide, confirm: increase.revision })).status);
+  const marked = await docs.findOne();
+  assert.equal(marked.items[0].base_unit_price, 100);
+  assert.equal(marked.items[0].markup.value, 0);
+  assert.equal(marked.items[0].discount, null);
+  assert.equal(marked.discount, null);
+  assert.equal(marked.total, 121);
+  assert.equal(marked.notes, quote.notes);
+  await docs.replaceOne({}, quote);
   const line = { qty: 2, description: 'Box', markup: 12.5 };
   const request = { lines: [line], reviewedAt: reviewed, confirm: null };
   const price = (values = {}, options = {}) => repo.editLines(_id, { ...request, ...values },
@@ -69,6 +118,7 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
     { status: 'invoiced' }, { invoice_id: new ObjectId() }, { converted_sale_id: new ObjectId() }]) {
     await docs.replaceOne({}, { ...quote, ...locked });
     assert.equal((await price()).code, 409);
+    assert.equal((await changeMode(hide)).code, 409);
     const result = await repo.editDetails(_id, reviewed, { notes: 'late' }, ctx);
     assert.equal(result.status, false);
     assert.match(result.message, locked.status ? /no longer be edited/ : /Review the updated/);

@@ -95,10 +95,12 @@ test('PDF renders markup with the shop currency, or final price only when hidden
     assert.match(printed.join(' '), /Base \$ 100\.00.*20% markup.*\$ 40\.00/);
     assert.doesNotMatch(printed.join(' '), /Rs |Discount|\boff\b/);
     assert.match(printed.join(' '), /Valid till: 29\/02\/2028/);
-    doc.show_markup = false;
-    q._buildPdf(Pdf, doc, { name: 'Lira', taxLabel: 'Tax ID' }, null);
-    assert.doesNotMatch(printed.join(' '), /markup|100\.00/);
-    assert.match(printed.join(' '), /\$ 120\.00/);
+    for (const show of [false, undefined, null, 'false', 'true', 1]) {
+        doc.show_markup = show;
+        q._buildPdf(Pdf, doc, { name: 'Lira', taxLabel: 'Tax ID' }, null);
+        assert.doesNotMatch(printed.join(' '), /markup|100\.00/);
+        assert.match(printed.join(' '), /\$ 120\.00/);
+    }
 });
 
 test('the quoted price remains valid through the branch calendar day', () => {

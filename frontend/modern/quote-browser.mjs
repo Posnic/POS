@@ -470,15 +470,18 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
             if(invoices && q.linkedSale)offerLinkedSale(q);
-            if(invoices && q.paperRevision){
-                const paper=node('button',t('lang_invoice_preview_pdf','Preview invoice PDF'));
-                paper.id='invoice-preview-pdf';
+            if(!linked && q.paperRevision){
+                const paper=node('button',invoices?t('lang_invoice_preview_pdf','Preview invoice PDF'):
+                    t('lang_quote_preview_pdf','Preview quotation PDF'));
+                paper.id=invoices?'invoice-preview-pdf':'quote-preview-pdf';
+                paper.setAttribute('aria-haspopup','dialog');
                 const message=node('button',t('lang_invoice_message_preview','Preview invoice message'));
                 message.id='invoice-preview-message';
                 message.setAttribute('aria-haspopup','dialog');
                 const previews=node('div','');
                 previews.className='invoice-previews';
-                previews.append(paper,message);
+                previews.append(paper);
+                if(invoices)previews.append(message);
                 detail.append(previews);
                 message.onclick=async()=>{
                     if(message.disabled)return;
@@ -497,10 +500,11 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     alert.textContent='';
                     try{
                         const module=await import('./invoice-paper.mjs');
-                        if(paper.isConnected && panel.open)await module.previewInvoice({q,client,panel,paper,t,node,signal,amount});
+                        if(paper.isConnected && panel.open)await module.previewDocument({q,client,panel,paper,t,node,signal,amount,quotation:!invoices});
                     }catch(e){
                         if(paper.isConnected)alert.textContent=e.status===409?
-                            t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
+                            (invoices?t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
+                                t('lang_quote_paper_changed','Quotation changed. Reopen it before printing.')):
                             t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
                     }finally{paper.disabled=false;}
                 };

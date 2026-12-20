@@ -719,10 +719,10 @@ async function savedDocuments(req, res, next, invoices, action) {
       if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id))
         return res.status(422).json(unavailable());
       const Quote = require('../repositories/quote.repository');
-      if (body.section === 'lines') {
+      if (body.section === 'lines' || body.section === 'pricing') {
         configureLineReview(ctx, req, scope);
         const result = await new Quote().editLines(body.id, { ...body.details, reviewedAt: body.reviewedAt },
-          { ...ctx, userName: req.user.username || req.user.email || '' });
+          { ...ctx, quotePricing: body.section === 'pricing', userName: req.user.username || req.user.email || '' });
         if (!result.status) return res.status(result.code).json(unavailable());
         return res.json(result.preview ? { preview: result.preview } : { saved: true });
       }
@@ -789,21 +789,29 @@ async function savedDocuments(req, res, next, invoices, action) {
     }
     // Whitelist printed fields. Never return the underlying sale, customer
     // record, request IDs, payment journal or internal invoice metadata.
-    function paperOf(doc) {
+    function paperOf(doc, quotation = false) {
       const keys = ['invoice_id','status','created_date','issue_date','due_date','reference',
         'source_quote_number','sale_number','is_overdue','customer_name','customer_address',
         'customer_phone','customer_email','customer_gstin','payment_method','bank_details',
         'terms','notes','layout','subtotal','tax_total','total','paid_amount','balance','sale_total'];
       const values = Object.fromEntries(keys.map(key => [key, doc[key]]));
       const discount = d => d && { type:d.type, value:d.value, computed:d.computed };
+      const disclose = quotation && doc.pricing_mode === 'markup' && doc.show_markup === true;
+      if (quotation) {
+        for (const key of ['invoice_id','issue_date','due_date','reference','source_quote_number','sale_number',
+          'is_overdue','paid_amount','balance','sale_total']) delete values[key];
+        Object.assign(values, { quote_id: doc.quote_id, valid_until: doc.valid_until,
+          terms: doc.terms || doc.note || '', show_markup: disclose });
+      }
       return {
-        ...values, sale_id:!!doc.sale_id, discount:discount(doc.discount),
+        ...values, ...(!quotation ? { sale_id:!!doc.sale_id } : {}), discount:discount(doc.discount),
         custom_blocks:(doc.custom_blocks || []).map(({title,text}) => ({title,text})),
         charges:(doc.charges || []).map(({name,sign,computed}) => ({name,sign,computed})),
         items:doc.items.map(l => ({
           item_name:l.item_name, description:l.description, qty:l.qty, unit_price:l.unit_price,
           tax_name:l.tax_name, tax_type:l.tax_type, tax_value:l.tax_value, tax_amount:l.tax_amount,
           line_total:l.line_total, discount:discount(l.discount),
+          ...(disclose && l.markup ? { base_unit_price:l.base_unit_price, markup:discount(l.markup) } : {}),
         })),
       };
     }
@@ -904,6 +912,14 @@ async function savedDocuments(req, res, next, invoices, action) {
           return res.status(409).json(unavailable());
         if (body.section === 'lines' && QuoteRepository.editable(q))
           return res.json({ id: String(q._id), fields: await lineOptions(q, invoicePricing(req, scope.branchSettings)) });
+        if (body.section === 'pricing' && QuoteRepository.editable(q)) {
+          const rights = invoicePricing(req, scope.branchSettings);
+          if (!QuoteRepository.canPrice(q, rights)) return res.status(403).json(unavailable());
+          const markup = q.pricing_mode === 'markup';
+          return res.json({ id: String(q._id), fields: {
+            mode: markup ? 'markup' : 'discount', show: markup && q.show_markup === true,
+          } });
+        }
         const fields = QuoteRepository.section(q, body.section);
         if (!fields) return res.status(409).json(unavailable());
         return res.json({ id: String(q._id), fields });
@@ -915,7 +931,17 @@ async function savedDocuments(req, res, next, invoices, action) {
         if (!found.status || String(found.data.source_quote_id) !== String(q._id)) return missing();
         return res.json({ ...await invoiceDetail(found.data), id: String(q._id), linked: true });
       }
+      const paper = includeBuyer && paperOf(q, true);
+      const paperRevision = paper && require('../utils/order-request-fingerprint')({
+        id:String(q._id), document:JSON.parse(JSON.stringify(paper)),
+      });
+      if (Object.hasOwn(body, 'paperRevision')) {
+        if (!paper) return res.status(403).json(unavailable());
+        if (body.paperRevision !== paperRevision) return res.status(409).json(unavailable());
+        return res.json({ id:String(q._id), paperRevision, paper });
+      }
       return res.json({
+        ...(paperRevision ? { paperRevision } : {}),
         ...(scope.branchSettings.invoices_enable === true ? {
           ...(['open', 'draft', 'sent', 'accepted'].includes(q.status)
             ? { revision: InvoiceRepository.quoteRevision(q) } : {}),
@@ -923,6 +949,7 @@ async function savedDocuments(req, res, next, invoices, action) {
         } : {}),
         ...summary(q), ...breakdown(q),
         ...(canEditQuote && QuoteRepository.editable(q) ? {
+          ...(QuoteRepository.canPrice(q, invoicePricing(req, scope.branchSettings)) ? { canPrice: true } : {}),
           reviewedAt: q.updated_date ?? null, quoteDetails: { terms: q.terms || q.note || '', notes: q.notes || '' },
         } : {}),
       });

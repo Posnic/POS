@@ -46,6 +46,17 @@ app.whenReady().then(() => {
             return drawer.afterSale(id);
         });
         const jobs=[];
+        if(scenario==='quotation-list-touch'){
+            profile.quotation={paperSize:'a5',printerName:'Quote fixture',copies:1};
+            ipcMain.handle('printer:print-pdf',(_,bytes,kind,paperSize)=>{
+                const pdf=Buffer.from(bytes);
+                if(kind!=='quotation'||paperSize!=='a5'||pdf.subarray(0,5).toString()!=='%PDF-')throw Error('Unexpected job');
+                jobs.push({kind,paperSize,bytes:pdf.length});
+                if(jobs.length===1)return {success:false,error:'Fixture offline'};
+                if(process.env.PROOF)require('node:fs').writeFileSync(path.join(process.env.PROOF,'test-quotation.pdf'),pdf);
+                return {success:true};
+            });
+        }
         if(scenario==='invoices-paper'){
             profile.invoice={paperSize:'a5',printerName:'Test Office',copies:1};
             ipcMain.handle('printer:print-pdf',(_,bytes,kind,paperSize)=>{

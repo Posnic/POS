@@ -2211,8 +2211,8 @@ the base and percentage where permitted. Markup replaces line and document
 discounts. In discount mode, a quote discount comes after line discounts.
 Percentage charges use the discounted subtotal. Branch settings and current
 operator authority govern overrides, discounts, charges and custom items.
-Products requiring a unit or scale still need New Sale. Changing the pricing
-mode and print breakdown preference remains in Classic.
+Products requiring a unit or scale still need New Sale. Use Pricing for this quote to
+change the pricing mode or the printed breakdown.
 
 The shared document-lines service recalculates taxes, adjustments and totals
 on review and confirmation. The repository updates only a matching open,
@@ -2244,3 +2244,34 @@ on Chrome and Electron (quotation-list-invoice-touch for Electron). The
 shared quotation-tax fixture checks the saved line breakdown in both
 documents, including after a rate change. The invoice-issue fixtures
 exercise the shared editor with invoice-specific controls.
+
+### Pricing and the customer copy
+
+Classic Quotes → Edit → Quotation pricing maps to Modern Cart → Quotes →
+select an editable quote → Pricing for this quote. Search for saved quote
+pricing or edit quote pricing. Quotation pricing also finds the setting
+for future quotes. Existing sales write, customer visibility, branch quick
+edit and price override rules apply. Changing a discounted quote requires
+discount authority. Only open, draft or sent quotes without a linked sale
+or invoice can change.
+
+Changing mode clears both line and document discounts or resets markup
+to zero, starting from the stored base. The review shows prior prices
+and totals alongside the recalculated quote. Taxes and percentage charges
+follow the new amounts. Save changes confirms the exact review. Cancel
+or discard before saving to leave the quote unchanged. After a conflict
+or uncertain reply reopen the current quote before proceeding.
+
+Use Preview quotation PDF to inspect the customer copy. The shared local
+PDF tools load on demand and use the quotation printer profile. Buyer
+access is required. Base prices, percentages and increases only appear
+in the printed projection after explicit opt-in on a markup quote.
+Changing only this preference leaves all stored prices and lines intact.
+The app checks the document again before downloading or submitting a
+print. Close the preview and list before switching to Classic.
+
+These are existing quote fields on the current branch database. Keep
+printer settings and print jobs local. No new sync lanes or automatic
+print retries. Independent till replication is still unverified. Local
+tests use a browser print frame and an isolated Electron print queue.
+Physical output and installed clients require separate verification.

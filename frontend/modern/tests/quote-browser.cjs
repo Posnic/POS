@@ -59,7 +59,9 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
             assert.equal(read.data.number,'QUO-000008');
             const open=await check({id:String(docs[1]._id)});
             assert.ok(!Object.hasOwn(open.data,'quoteDetails'));
-            for(const section of ['contact','instructions','lines']){
+            assert.ok(!Object.hasOwn(open.data,'paperRevision'));
+            assert.equal((await check({id:String(docs[1]._id),paperRevision:'unavailable'})).status,403);
+            for(const section of ['contact','instructions','lines','pricing']){
                 const result=await check({id:String(docs[1]._id),section,reviewedAt:null});
                 assert.equal(result.status,403);
             }
@@ -569,6 +571,186 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         assert.equal(priced.balance,undefined);
         assert.equal(priced.show_markup,true);
         await capture('lines-saved');
+        const paperButton='#quote-preview-pdf',canvas='#invoice-paper canvas';
+        assert.equal(await page.evaluate(()=>!!PosnicPro.documentPdf),false);
+        await page.evaluate(()=>{
+            const create=URL.createObjectURL.bind(URL);
+            window.fileClicks=[];
+            const append=Element.prototype.append;
+            Element.prototype.append=function(...nodes){
+                const result=append.apply(this,nodes);
+                for(const child of nodes)if(child.tagName==='IFRAME' && this.id==='invoice-paper'){
+                    child.contentWindow.print=()=>{window.printPages=child.contentDocument.querySelectorAll('canvas').length;};
+                }
+                return result;
+            };
+            HTMLAnchorElement.prototype.click=function(){window.fileClicks.push([this.href,this.download]);};
+            URL.createObjectURL=blob=>{
+                const url=create(blob);
+                if(blob.type==='application/pdf')window.previewBytes=blob.arrayBuffer();
+                return url;
+            };
+        });
+        const checkPaper=async visibleMarkup=>{
+            const summary=(await check({id:number})).data;
+            assert.ok(summary.paperRevision && !summary.paper);
+            const payload=(await check({id:number,paperRevision:summary.paperRevision})).data.paper;
+            assert.equal(payload.show_markup,visibleMarkup);
+            assert.equal(Object.hasOwn(payload.items[0],'base_unit_price'),visibleMarkup);
+            assert.equal(Object.hasOwn(payload.items[0],'markup'),visibleMarkup);
+            for(const key of ['_id','branch_id','license','updated_by','invoice_id','customer_id'])
+                assert.ok(!Object.hasOwn(payload,key));
+            await press(paperButton);
+            await visible(canvas);
+            assert.equal(await page.$('#invoice-email,#invoice-link'),null);
+            const text=await page.$eval(canvas,el=>el.getAttribute('aria-label'));
+            assert.match(text,/QUO-000008/);
+            assert.match(text,/67[.]50/);
+            assert.match(text,/22[.]50/);
+            if(visibleMarkup)assert.match(text,/20[.]00.*12[.]5%.*7[.]50/);
+            else assert.doesNotMatch(text,/markup|20[.]00|12[.]5%/i);
+            const bytes=Buffer.from(await page.evaluate(async()=>Array.from(new Uint8Array(await window.previewBytes))));
+            assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
+            if(!visibleMarkup)assert.doesNotMatch(bytes.toString('latin1'),/markup|12[.]5%/i);
+            const step=visibleMarkup?'pdf-shown':'pdf-hidden';
+            if(process.env.PROOF)require('node:fs').writeFileSync(require('node:path').join(process.env.PROOF,(touch?'electron-':'chrome-')+step+'.pdf'),bytes);
+            await capture(step);
+            await press('#invoice-download');
+            await page.waitForFunction(count=>window.fileClicks.length===count,{timeout:6000},visibleMarkup?1:2);
+            assert.equal(await page.evaluate(()=>window.fileClicks.at(-1)[1]),'QUO-000008.pdf');
+            if(!visibleMarkup){
+                await page.select('#invoice-paper select','200');
+                await page.waitForFunction(()=>{
+                    const el=document.querySelector('#invoice-paper canvas');
+                    return Math.abs(el.clientWidth-el.parentElement.clientWidth*2)<=2;
+                },{timeout:3000});
+                await capture('pdf-zoom');
+                await page.select('#invoice-paper select','100');
+                const print='#invoice-print';
+                await press(print);
+                await visible(print+':enabled');
+                if(touch){
+                    assert.match(await page.$eval('#invoice-paper [role=status]',el=>el.textContent),/Check the printer before retrying/);
+                    await capture('pdf-offline');
+                    await press(print);
+                    await visible(print+':enabled');
+                    const job={kind:'quotation',paperSize:'a5',bytes:bytes.length};
+                    assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs')),[job,job]);
+                    assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events')),[]);
+                    assert.match(await page.$eval('#invoice-paper [role=status]',el=>el.textContent),/Sent to printer/);
+                    console.log('PASS isolated A5 quote queue failure and retry, no drawer pulse');
+                }else{
+                    assert.equal(await page.evaluate(()=>window.printPages),1);
+                    console.log('PASS A4 print frame contains only one quotation page');
+                }
+                await capture('pdf-output');
+                await quotes.updateOne({_id:id},{$set:{notes:'Concurrent edit'}});
+                await press('#invoice-download');
+                await page.waitForFunction(()=>document.querySelector('#invoice-paper [role=status]').textContent.includes('Quotation changed'),{timeout:6000});
+                assert.ok(await page.$eval('#invoice-print',b=>b.disabled));
+                assert.equal(await page.evaluate(()=>window.fileClicks.length),2);
+                assert.equal(await page.$(canvas),null);
+                await capture('pdf-stale');
+                await quotes.updateOne({_id:id},{$set:{notes:priced.notes}});
+            }
+            await key('Escape');
+            await page.waitForFunction(()=>!document.querySelector('#invoice-paper') && document.activeElement?.id==='quote-preview-pdf',{timeout:6000});
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-preview-pdf');
+        };
+        await checkPaper(true);
+        const pricing='#edit-quote-pricing',mode=field('pricingMode'),show=field('showMarkup');
+        const openPricing=()=>openSection(pricing,'pricingMode');
+        const reviewPrice=async()=>{
+            await press(save);
+            await visible(review);
+            return page.$eval(review,el=>el.innerText);
+        };
+        const acceptPrice=async()=>{
+            if(touch)await press(save);
+            else await page.$eval(save,b=>{b.click();b.click();});
+            await savedSection(pricing);
+            return read();
+        };
+        await openPricing();
+        assert.equal(await page.$eval(mode,el=>el.value),'markup');
+        assert.ok(await page.$eval(show,el=>el.checked));
+        assert.ok(await page.$eval(save,el=>el.disabled));
+        if(touch)await themes('pricing',[mode,'.quote-disclosure span','#quote-display-hint']);
+        await capture('pricing');
+        if(touch)await press('.quote-disclosure');
+        else{await key('Tab');await key('Space');}
+        assert.ok(!await page.$eval(show,el=>el.checked));
+        const hidden=await reviewPrice();
+        assert.doesNotMatch(hidden,/20[.]00|12[.]5%/);
+        assert.match(hidden,/67[.]50/);
+        await capture('hidden');
+        const masked=await acceptPrice();
+        assert.deepEqual(masked,{...priced,updated_date:masked.updated_date,show_markup:false});
+        await checkPaper(false);
+        console.log('PASS quote PDF lazy local rendering, opt-in markup, hidden fields omitted, stale download refused, print disabled and focus restored');
+        await openPricing();
+        await press('.quote-disclosure');
+        const published=await reviewPrice();
+        assert.match(published,/20[.]00.*12[.]5%.*7[.]50/);
+        await capture('visible');
+        assert.deepEqual(await read(),masked);
+        await page.select(mode,'discount');
+        assert.ok(await page.$eval(review,el=>el.hidden));
+        await visible('#quote-mode-notice');
+        assert.equal(await page.$eval(show,el=>el.offsetWidth),0);
+        await capture('switch');
+        const changedPrice=await reviewPrice();
+        assert.match(changedPrice,/60[.]00/);
+        assert.match(changedPrice,/67[.]50/);
+        assert.deepEqual(await read(),masked);
+        await capture('price-review');
+        await key('Escape');
+        await visible('#invoice-edit-discard');
+        await press('#invoice-edit-discard');
+        await savedSection(pricing);
+        assert.deepEqual(await read(),masked);
+        await openPricing();
+        await page.select(mode,'discount');
+        await reviewPrice();
+        const base=await acceptPrice();
+        assert.equal(base.pricing_mode,'discount');
+        assert.equal(base.total,60);
+        assert.equal(base.items[0].unit_price,20);
+        assert.equal(base.items[0].markup,undefined);
+        assert.equal(base.show_markup,false);
+        await openSection(lines,'qty0');
+        await press(dialog+' fieldset summary');
+        await change('discount0','5');
+        await reviewPrice();
+        await press(save);
+        await savedSection(lines);
+        assert.equal((await read()).total,55);
+        await openPricing();
+        await page.select(mode,'markup');
+        assert.equal(await page.$eval(show,el=>el.checked),false);
+        const resetPrice=await reviewPrice();
+        assert.match(resetPrice,/55[.]00/);
+        assert.match(resetPrice,/60[.]00/);
+        await capture('clear-discount');
+        const reverted=await acceptPrice();
+        assert.equal(reverted.total,60);
+        assert.equal(reverted.items[0].markup.value,0);
+        assert.equal(reverted.items[0].discount,null);
+        assert.equal(reverted.items[0].base_unit_price,20);
+        assert.equal(reverted.show_markup,false);
+        await openPricing();
+        await press('.quote-disclosure');
+        await reviewPrice();
+        await quotes.updateOne({_id:id},{$set:{updated_date:new Date(+reverted.updated_date+1),notes:'New agreement'}});
+        await press(save);
+        await page.waitForFunction(()=>document.querySelector('#quote-details [role=alert]').innerText.includes('changed'),{timeout:6000});
+        await capture('pricing-conflict');
+        await key('Escape');
+        await press('#invoice-edit-discard');
+        await savedSection(pricing);
+        assert.equal((await read()).show_markup,false);
+        assert.equal((await read()).notes,'New agreement');
+        console.log('PASS reviewed disclosure only, stale refusal, markup to discount and back, undo, base 20, totals 67.50 / 60 / 55 / 60');
         console.log('PASS quotation lines, stale confirmation, removal and undo, quantity, base and markup, reviewed 67.50, preserved notes and instructions');
         console.log('PASS on-demand quote contact and payment instructions, validation, stale reload, discard, unchanged customer and prices');
         await key('Escape');
