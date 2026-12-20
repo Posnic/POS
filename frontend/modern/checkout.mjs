@@ -140,6 +140,11 @@ export function checkout(client, session) {
                     return result.data.queued;
                 }
             },
+            async findReceipt(number) {
+                const result=await request('post','sales/modern/receipt-lookup',attachShift({number}));
+                verifyScope();
+                return result;
+            },
             async readReceipt(id) {
                 const result=await request('get','sales/modern/receipt/'+encodeURIComponent(id),attachShift({}));
                 verifyScope();

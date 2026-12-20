@@ -92,7 +92,8 @@ test('header search resolves action wording, settings and role changes through t
     assert.equal(routes.at(-1), route);
   }
   w.PosnicPro.userACL.sales.read=true;
-  for (const phrase of ['return items','refund sale','cash refund','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale','view sales','show sale','list the sales','sales view','open sales history']) {
+  w.PosnicPro.posCan = action => action === 'reprint_receipt';
+  for (const phrase of ['return items','refund sale','cash refund','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale', 'find receipt', 'reprint receipt', 'payment receipt','view sales','show sale','list the sales','sales view','open sales history']) {
     const rows = matches(phrase);
     assert.equal(rows.length,1,phrase);
     assert.match(rows[0].textContent,/Sales History/i);
@@ -114,8 +115,20 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.userACL.sales.write = false;
   assert.equal(matches('new sales').length, 0);
   w.PosnicPro.palette.close();
-  for (const phrase of ['refund sale','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale']) {
-    assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')));
+  for (const phrase of ['refund sale','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund']) {
+    assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')),phrase);
+  }
+  // Viewing existing receipts does not grant permission to change a sale.
+  assert.match(matches('reprint receipt')[0].textContent,/Sales History/);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.posCan = () => false;
+  for(const phrase of ['reprint returned sale','reprint receipt']){
+    assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')),phrase);
+  }
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.sales.read=false;
+  for(const phrase of ['find receipt','payment receipt','reprint receipt']){
+    assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')),phrase);
   }
   w.PosnicPro.userACL.branch.write = false;
   w.PosnicPro.palette.close();

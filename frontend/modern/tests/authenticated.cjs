@@ -873,7 +873,12 @@ async function run() {
                     url:'sales/modern/receipt/'+id,quietStatuses:[403]
                 },()=>resolve(200),xhr=>resolve(xhr.status))),String(recorded._id));
                 assert.equal(code,403);
-                console.log('PASS restricted cashier has no preview control and receipt request refused');
+                assert.equal(await page.$('#find-receipt'),null);
+                const byNumber=await page.evaluate(number=>new Promise(resolve=>PosnicPro.post({
+                    url:'sales/modern/receipt-lookup',data:JSON.stringify({number}),quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),recorded.sales_id);
+                assert.equal(byNumber,403);
+                console.log('PASS restricted cashier has no preview control and receipt requests by ID and number refused');
             }
             if (['--keyboard','--compact','--retry'].includes(modes[0])) {
                 const trigger=compact?'#receipt-status button':'#sale-cart > [role=status] button';

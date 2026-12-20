@@ -20,7 +20,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, receiptShare, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, findReceipt, receiptShare, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -140,7 +140,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
-    const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt,receiptShare,onBusy:controls});
+    const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt,findReceipt,receiptShare,onBusy:controls});
     const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,refresh:refreshPrices});
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
@@ -555,11 +555,23 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     const precision=digits ?? new Intl.NumberFormat(locale,{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
     const scaleMoney=10**precision;
     const amounts=tenderAmounts(locale,precision);
+    function appendNumber(value,...targets){
+        for(const target of targets){
+            const number=document.createElement('bdi');
+            number.dir='ltr';
+            number.className='receipt-number';
+            number.textContent='#'+value;
+            target.append(' ',number);
+        }
+    }
     const balance=reviewBalance && mountBalance(root,{
         on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
-        saved:message=>{
-            status.textContent=get('#receipt-status').textContent=message;
+        saved:(message,bill)=>{
+            const mobileStatus=get('#receipt-status');
+            status.textContent=mobileStatus.textContent=message;
+            appendNumber(bill.sale_number,status,mobileStatus);
+            receipt?.offer(bill,status,mobileStatus);
             showCart(false);
             ready();
         }
@@ -591,6 +603,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+        if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
         if(refund) refund.find.disabled=get('#classic').disabled;
         if(balance) balance.button.disabled=get('#classic').disabled;
         holdControls?.(review.disabled,get('#classic').disabled);
@@ -1059,12 +1072,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
             const mobileStatus=get('#receipt-status');
             mobileStatus.textContent=status.textContent;
             if (saved?.sale_number) {
-                const number=document.createElement('bdi');
-                number.dir='ltr';
-                number.className='receipt-number';
-                number.textContent='#'+saved.sale_number;
-                status.append(' ',number);
-                mobileStatus.append(' ',number.cloneNode(true));
+                appendNumber(saved.sale_number,status,mobileStatus);
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
                 if (refund && saved._id && !credit && !(wallet && allocation) &&
                     (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
@@ -1155,7 +1163,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     update();
     ready();
     return () => {
-        if (refund?.dialog.open || receipt?.pending || receipt?.dialog.open || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         sellerMount.replaceChildren();
         clearTimeout(searchTimer);

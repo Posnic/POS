@@ -14,7 +14,7 @@ jest.mock('../../../src/services/sale.service', () => ({ previewSale: jest.fn() 
 
 const { ObjectId } = require('mongodb');
 jest.mock('../../../src/repositories/sale.repository', () => ({ getLegacyDetails: jest.fn() }));
-const { open, total, prepareCustomer, receipt } = require('../../../src/controllers/modern-sale.controller');
+const { open, total, prepareCustomer, receipt, findReceipt } = require('../../../src/controllers/modern-sale.controller');
 const sales = require('../../../src/controllers/sales.controller');
 const service = require('../../../src/services/sale.service');
 const base = require('../../../src/models/base.model');
@@ -538,6 +538,40 @@ describe('saved receipt preview', () => {
       _id: id, license, branch_id: branch, is_deleted: { $ne: true }, sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
     });
     expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  test.each([0, 1, 2])('exact receipt search requires one live match in this outlet, found %i', async count => {
+    const snapshot = { _id: id, sales_id: 'S.1' };
+    const req = { body: { number: ' S.1 ' }, user: { access: { pos: { reprint_receipt: true } } } };
+    const res = { set: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const limit = jest.fn(() => ({ toArray: async () => Array(count).fill(snapshot) }));
+    const lookup = jest.fn(() => ({ limit }));
+    base.getDb.mockResolvedValue({ collection: () => ({ find: lookup }) });
+    const repo = require('../../../src/repositories/sale.repository');
+    repo.getLegacyDetails.mockResolvedValue({ status: true, data: snapshot });
+    await findReceipt(req, res, error => { throw error; });
+    expect(lookup).toHaveBeenCalledWith({
+      sales_id: 'S.1', license, branch_id: branch, is_deleted: { $ne: true },
+      sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
+    });
+    expect(limit).toHaveBeenCalledWith(2);
+    if (count !== 1) {
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(repo.getLegacyDetails).not.toHaveBeenCalled();
+    } else {
+      expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(res.json.mock.calls[0][0]).toMatchObject({ receiptId: String(id), data: snapshot });
+    }
+  });
+
+  test('receipt number search checks the reprint grant before accessing bills', async () => {
+    const req = { body: { number: 'S1' }, user: { access: { pos: { reprint_receipt: false } } } };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const lookup = jest.fn();
+    base.getDb.mockResolvedValue({ collection: () => ({ find: lookup }) });
+    await findReceipt(req, res, error => { throw error; });
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   test('projects the authorized snapshot once and prevents caching', async () => {

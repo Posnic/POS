@@ -1019,6 +1019,8 @@ async function installments({page,mode,db,activate,key,capture,sale,receipt,ledg
     console.log('After collection',await page.$eval('#balance [role=alert]',el=>el.textContent));
     await check(22.1,17.9,15.85,6.25,1);
     await capture('first');
+    const copy=require('./payment-receipt.cjs');
+    await copy({page,db,sale,key,touch,capture,due:'17.90',paid:'22.10'});
     await reopen('17.90');
     await enter('7.89');
     await capture('second');
@@ -1031,4 +1033,6 @@ async function installments({page,mode,db,activate,key,capture,sale,receipt,ledg
     await page.waitForSelector('#balance:not([open])');
     await check(40,0,33.75,6.25,2);
     await capture('paid');
+    await copy({page,db,sale,key,touch,capture,due:'0.00',paid:'40.00',lookup:true});
+    await check(40,0,33.75,6.25,2);
 }

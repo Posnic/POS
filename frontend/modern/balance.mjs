@@ -148,8 +148,10 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
                 .map(([method,amount])=>'\u2068'+(method==='Cash'?t('lang_cash','Cash'):method)+'\u2069 '+money(amount)).join(' · ');
             const status=result.balance_changed ? t('lang_modern_balance_changed','Payment already saved. Reopen the receipt to check the latest balance.') :
                 attempt.remaining ? t('lang_modern_part_saved','Partial payment saved')+' · '+remaining+' '+money(attempt.remaining) : t('lang_modern_balance_paid','Balance paid');
-            saved(status+' · \u2066#'+info.number+'\u2069 · '+breakdown+
-                (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):''));
+            saved(status+' · '+breakdown+
+                (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):''),{
+                    _id:info.id,sale_number:info.number
+                });
         } catch(err) {
             // A failed read can always be repeated or cancelled. No payment was sent.
             unknown=!!attempt && (!!err.uncertain || (unknown && err.response?.data?.submission_outcome!=='not_saved'));

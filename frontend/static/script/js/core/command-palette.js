@@ -412,7 +412,14 @@
     if (history && aclCan('sales','read') && aclCan('sales','write')) {
       history.phrases = [...(history.phrases || []),
         PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund',
-        'return by receipt number', 'find receipt for refund', 'record card refund', 'wallet refund', 'reprint returned sale'];
+        'return by receipt number', 'find receipt for refund', 'record card refund', 'wallet refund'];
+    }
+    if (history && aclCan('sales','read') && PosnicPro.posCan?.('reprint_receipt')) {
+      history.phrases = [...(history.phrases || []), PosnicPro.i18n.t('lang_modern_receipts','Receipts'),
+        'find receipt', 'reprint receipt', 'payment receipt'];
+      // The matcher also indexes word prefixes. Keep "returned" out of
+      // the read-only index so "return by receipt number" cannot match it.
+      if (aclCan('sales','write')) history.phrases.push('reprint returned sale');
     }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {

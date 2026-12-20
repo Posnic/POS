@@ -495,21 +495,31 @@ async function shareOption(user, scope, snapshot) {
   };
 }
 
-async function receipt(req, res, next, sharing = false) {
+async function receipt(req, res, next, sharing = false, byNumber = false) {
   try {
     const scope = await context(req);
     if (!scope || !canPreviewReceipt(req.user))
       return res.status(403).json({ message: 'Receipt printing is not permitted for this user.' });
     const missing = () => res.status(404).json({ message: 'Receipt not found in this outlet.' });
-    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return missing();
+    const number = byNumber && typeof req.body?.number === 'string' ? req.body.number.trim() : '';
+    if (byNumber ? (!number || number.length > 128) : !/^[a-f0-9]{24}$/i.test(req.params.id))
+      return missing();
     const db = await BaseModel.getDb();
-    const snapshot = await db.collection('sales').findOne({
-      _id: new ObjectId(req.params.id),
+    const sales = db.collection('sales');
+    const filter = {
       license: new ObjectId(scope.licenseId),
       branch_id: new ObjectId(scope.branchId),
       is_deleted: { $ne: true },
       sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
-    });
+    };
+    let snapshot;
+    if (byNumber) {
+      const matches = await sales.find({ ...filter, sales_id: number }).limit(2).toArray();
+      if (matches.length !== 1) return missing();
+      [snapshot] = matches;
+    } else {
+      snapshot = await sales.findOne({ ...filter, _id: new ObjectId(req.params.id) });
+    }
     if (!snapshot) return missing();
     const projected = require('../services/return-receipt').project(snapshot);
     if (!projected) return missing();
@@ -528,7 +538,7 @@ async function receipt(req, res, next, sharing = false) {
       return require('./whatsapp.controller').sendMessage(req, res, { link, revision });
     }
     // Use the same saved receipt projection as Classic, without recycle-bin fallback.
-    const result = await require('../repositories/sale.repository').getLegacyDetails(req.params.id, { snapshot: projected });
+    const result = await require('../repositories/sale.repository').getLegacyDetails(String(snapshot._id), { snapshot: projected });
     if (!result.status || !result.data) return missing();
     if (projected.receipt_returns) result.data.receipt_returns = projected.receipt_returns;
     const branch = scope.branchSettings;
@@ -541,7 +551,8 @@ async function receipt(req, res, next, sharing = false) {
       'bill_print_session', 'bill_print_fssai', 'bill_print_source', 'bill_print_hsn', 'bill_print_total_qty',
     ]) presentation[key] = branch[key];
     res.set('Cache-Control', 'no-store');
-    return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}) });
+    return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}),
+      ...(byNumber ? { receiptId: String(snapshot._id) } : {}) });
   } catch (error) {
     return next(error);
   }
@@ -551,6 +562,7 @@ module.exports = {
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),
   receipt,
+  findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   open, total, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),

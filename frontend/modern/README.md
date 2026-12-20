@@ -1370,6 +1370,29 @@ and wallet_checkouts locally. No Gateway or agent change is required.
 Use authenticated.cjs --wallet-full with POSNIC_TEST_RETURN=changed,
 --wallet-part with replica, or --electron --wallet-touch with lost.
 
+### Payment receipts and finding a previous bill
+
+After **Take payment**, use **Receipt preview** to review the updated
+bill. It shows all payments to date and the current balance. Collection
+does not trigger a second print, drawer pulse, stock change or new sale.
+After reload, use **Cart > Receipts** and enter or scan the complete
+number, optionally starting with #. Escape or Cancel abandons the lookup.
+The receipt is previewed first. Print, PDF and sharing stay explicit.
+All search maps “find receipt”, “reprint receipt” and “payment receipt”
+to the existing Sales History destination with reprint access.
+
+The Modern checkout still requires the designated retail branch and
+checkout access. Number lookup checks the same read and reprint rights
+as direct receipt preview. It rejects ambiguous numbers and excludes
+deleted bills, other branches and parked orders. Printing rechecks the
+resolved ID and document. There is no new stored preference or sync lane.
+The existing sales lane supplies the bill. An offline till can display
+only its latest local copy until it reconnects.
+
+Run authenticated.cjs --wallet-debt-balance-split-part or --electron
+--wallet-debt-balance-split-part-touch for the end-to-end sequence.
+--discount-cap checks denial by ID and number.
+
 ### Reprints after returns
 
 After a return, open **Returns** by receipt number and choose **Receipt

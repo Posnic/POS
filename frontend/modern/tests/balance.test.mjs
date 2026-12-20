@@ -53,3 +53,21 @@ test('a partial collection journals only the received amount and requires an ins
     assert.deepEqual(attempts,[{settle_balance:'receipt',sale_number:'R-4',revision:'part:snapshot',
         sales_total:10.1,multi_payment,idempotencyKey:'partial'}]);
 });
+
+test('receipt lookup is independent of collection rights and discards a response after a shift change',async()=>{
+    let shift='shift';
+    const session={branch:'shop',user:'cashier',canCollect:false,register:{id:shift}};
+    const client={
+        local:{get:key=>({branch_id_set:'shop',userid:'cashier',cash_register_id:shift})[key]},
+        post(params,ok){
+            assert.equal(params.url,'sales/modern/receipt-lookup');
+            assert.deepEqual(JSON.parse(params.data),{number:'B-5',register_id:'shift'});
+            shift='other';
+            ok({receiptId:'id'});
+        }
+    };
+    assert.equal(checkout(client,{...session,canCollect:true}).findReceipt,undefined);
+    const api=checkout(client,{...session,canPreviewReceipt:true});
+    assert.equal(api.settleBalance,undefined);
+    await assert.rejects(api.findReceipt('B-5'),/Register changed/);
+});

@@ -609,6 +609,12 @@
     .modern-sale #balance footer { gap: 8px; }
 }
 
+.modern-sale #receipt-lookup { width:min(26rem,95vw); overflow-wrap:anywhere; }
+.modern-sale #receipt-lookup form { display:grid; gap:10px; }
+.modern-sale #receipt-lookup input { width:100%; }
+.modern-sale #receipt-lookup footer { display:flex; flex-wrap:wrap; gap:8px; align-items:stretch; }
+.modern-sale #receipt-lookup .primary { flex:1 1 9em; }
+.modern-sale #receipt-lookup [role=alert]:empty { display:none; }
 .modern-sale #saved-receipt[open] {
     display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center; gap:12px;
     width:min(900px,96vw); padding:16px; max-height:94dvh; overflow:auto;

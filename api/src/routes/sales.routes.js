@@ -479,6 +479,7 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   const review = require('../controllers/modern-sale.controller');
   router.get('/modern/context', review.open);
   router.get('/modern/receipt/:id', review.receipt);
+  router.post('/modern/receipt-lookup', review.findReceipt);
   router.post('/modern/share/:id', require('../utils/messaging-access').requireActions('send_whatsapp'), review.share);
   router.post('/modern/register-resume', review.resumeRegister);
   router.post('/modern/total', review.total);

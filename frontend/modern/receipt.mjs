@@ -21,7 +21,7 @@ async function renderer() {
     return client.receiptDesigner;
 }
 
-export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy}) {
+export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receiptShare,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -98,12 +98,12 @@ export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy
             sizePage();
         } catch { failed(); }
     }
-    async function load(changed=false) {
+    async function load(changed=false,found) {
         const version=++generation;
         clear();
         message.textContent=t('lang_loading_3','Loading…');
         try {
-            const [engine,result]=await Promise.all([renderer(),readReceipt(selected._id)]);
+            const [engine,result]=await Promise.all([renderer(),found||readReceipt(selected._id)]);
             if(version!==generation || !dialog.open)return;
             if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
             designer=engine;
@@ -124,7 +124,73 @@ export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy
         }
     }
     on(paper,'change',show);
-    on(retry,'click',load);
+    let find,lookup;
+    if(findReceipt){
+        find=document.createElement('button');
+        find.id='find-receipt';
+        find.type='button';
+        find.textContent=t('lang_modern_receipts','Receipts');
+        find.setAttribute('aria-haspopup','dialog');
+        root.querySelector('.cart-heading').append(find);
+        lookup=document.createElement('dialog');
+        lookup.id='receipt-lookup';
+        lookup.setAttribute('aria-labelledby','receipt-search-title');
+        lookup.innerHTML='<form><h2 id="receipt-search-title"></h2><label for="receipt-query"></label>'+
+            '<input id="receipt-query" aria-describedby="receipt-query-hint" dir="ltr" required maxlength="129" autocomplete="off" spellcheck="false">'+
+            '<small id="receipt-query-hint"></small><div role="alert"></div>'+
+            '<footer><button type="button"></button><button class="primary"></button></footer></form>';
+        root.append(lookup);
+        const field=lookup.querySelector('input'),action=lookup.querySelector('.primary');
+        const error=lookup.querySelector('[role=alert]');
+        const search=t('lang_modern_find_receipt','Find receipt');
+        lookup.querySelector('h2').textContent=search;
+        lookup.querySelector('label').textContent=t('lang_rd_receipt_number','Receipt number');
+        lookup.querySelector('small').textContent=t('lang_modern_receipt_hint','Enter the full number printed on the receipt.');
+        lookup.querySelector('button').textContent=t('lang_cancel','Cancel');
+        let request=0;
+        on(find,'click',()=>{
+            ++request;
+            field.disabled=action.disabled=false;
+            field.value=error.textContent='';
+            action.textContent=search;
+            lookup.showModal();
+            field.focus();
+        });
+        on(lookup.querySelector('button'),'click',()=>lookup.close());
+        on(lookup.querySelector('form'),'submit',async event=>{
+            event.preventDefault();
+            if(action.disabled)return;
+            const number=field.value.trim().replace(/^#/,'').trim();
+            const missing=t('lang_receipt_lookup_missing','Check the receipt number and branch. No unique receipt was found.');
+            if(!number||number.length>128){
+                error.textContent=missing;
+                field.select();
+                return;
+            }
+            const id=++request;
+            field.disabled=action.disabled=true;
+            error.textContent='';
+            action.textContent=t('lang_loading_3','Loading…');
+            try{
+                const result=await findReceipt(number);
+                if(!lookup.open||id!==request)return;
+                if(!result?.receiptId||result.data?.sales_id!==number)throw Error();
+                lookup.close();
+                selected={_id:result.receiptId,sale_number:number};
+                dialog.showModal();
+                load(false,result);
+            }catch(err){
+                if(!lookup.open||id!==request)return;
+                error.textContent=err.status===404?missing:
+                    t('lang_could_not_load_this_sale_to_print_check_th','Could not load this sale to print. Check that you are still signed in, then try again.');
+                field.disabled=action.disabled=false;
+                action.textContent=search;
+                field.focus();
+                field.select();
+            }
+        });
+    }
+    on(retry,'click',()=>load());
     on(get('button'),'click',()=>dialog.close());
     on(dialog,'close',()=>{generation++;clear();selected=null;});
     // Serialize the configured copies. The shared designer rejects concurrent
@@ -166,7 +232,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy
         });
         if(!outcome?.success)throw Error();
     }
-    return {dialog,get pending(){return pending>0;},offer({_id,sale_number,print,duplicate},...targets){
+    return {dialog,find,get searching(){return !!lookup?.open;},get pending(){return pending>0;},offer({_id,sale_number,print,duplicate},...targets){
         const auto=print===true || print==='true';
         let job;
         if(auto && duplicate)warn(sale_number);
