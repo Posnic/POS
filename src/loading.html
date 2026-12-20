@@ -208,10 +208,11 @@
         <div class="error-actions" id="errorActions">
             <button class="primary" id="btnRetry">Restart App</button>
             <button id="btnHardware">Hardware Manager</button>
-            <button id="btnBackup">Backup Manager</button>
+            <button id="btnBackup">View backups</button>
             <button id="btnOpenLog">Open Log</button>
         </div>
 
+        <p id="careHint" hidden>For repair, backup restore or an earlier version, open Posnic Care separately.</p>
         <p id="recoveryFeedback" role="status" aria-live="polite"></p>
         <div class="status-list">
             <div class="status-item active" id="status-mongo">
@@ -240,6 +241,7 @@
             if (stage === 'error') {
                 clearInterval(progressInterval);
                 document.body.classList.add('has-error');
+            document.getElementById('careHint').hidden = false;
                 statusText.textContent = text || 'Something went wrong during startup';
                 statusDetails.textContent = details || 'Restart the app. If this repeats, open the log file and contact support.';
                 return;

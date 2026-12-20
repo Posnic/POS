@@ -393,7 +393,6 @@ contextBridge.exposeInMainWorld('electron', {
   getBackupConfig: () => ipcRenderer.invoke('backup:get-config'),
   runBackupNow: (force) => ipcRenderer.invoke('backup:run-now', force),
   listBackups: () => ipcRenderer.invoke('backup:list'),
-  restoreBackup: (folderPath, options) => ipcRenderer.invoke('backup:restore', folderPath, options),
   deleteBackup: (folderPath) => ipcRenderer.invoke('backup:delete', folderPath),
   getBackupHistory: () => ipcRenderer.invoke('backup:get-history'),
   // The operating-system scheduler commands, with this machine's real paths in
@@ -418,11 +417,6 @@ contextBridge.exposeInMainWorld('electron', {
     saveConfig: (patch) => ipcRenderer.invoke('update:config-save', patch),
     // No token bridge. Releases are public, and a point of sale should never
     // be asking a shopkeeper for a GitHub credential. See update-service.js.
-    // Going back to the previous version: a pointer move and a restart, so it
-    // works on a machine that cannot reach the network.
-    revertStatus: () => ipcRenderer.invoke('update:revert-status'),
-    revert:       () => ipcRenderer.invoke('update:revert'),
-
     onStatus: (cb) => {
       const h = (_e, d) => cb(d);
       ipcRenderer.on('update:status', h);

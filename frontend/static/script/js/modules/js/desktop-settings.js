@@ -1,4 +1,4 @@
-/* Settings and the independent recovery windows use the same desktop services.
+/* Settings and the desktop windows use the same desktop services.
    No machine preference is written to the shop's shared settings document. */
 (function () {
     'use strict';
@@ -8,7 +8,7 @@
         hardware: ['Devices & Printing', 'Printer connections and accessories on this computer.'],
         app: ['App Settings', 'Choose how Posnic starts on this computer.'],
         updates: ['Software Updates', 'Update preferences for this installation.'],
-        backups: ['Backup & Recovery', 'Protect the local shop database with scheduled backups.'],
+        backups: ['Backups', 'Protect the local shop database with scheduled backups.'],
         cloudsync: ['Cloud Sync', 'Connection and synchronization for this computer.'],
         systemstatus: ['System Status', 'Diagnostics and support when something needs attention.'],
         kitchen: ['Kitchen Printing', 'Automatically print tickets for the selected branch on this computer.']
@@ -19,7 +19,7 @@
         case "receipt_default": return PosnicPro.i18n.t('lang_desktop_receipt_default', 'Use receipt printer');
         case "unavailable": return PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable');
         case "receipts": return PosnicPro.i18n.t('lang_desktop_receipts', 'Receipts and documents');
-        case "print_location": return PosnicPro.i18n.t('lang_desktop_print_location', 'Choose printers, paper and copies in Core Settings → Print → Printer Settings.');
+        case "print_location": return PosnicPro.i18n.t('lang_desktop_print_location', 'Choose printers, paper and copies in Core Settings â†’ Print â†’ Printer Settings.');
         case "printer_settings": return PosnicPro.i18n.t('lang_desktop_printer_settings', 'Printer Settings');
         case "test_printers": return PosnicPro.i18n.t('lang_desktop_test_printers', 'Test printers & view print history');
         case "cash_drawer": return PosnicPro.i18n.t('lang_desktop_cash_drawer', 'Cash drawer');
@@ -50,11 +50,11 @@
         case "stable": return PosnicPro.i18n.t('lang_desktop_stable', 'Stable releases');
         case "beta": return PosnicPro.i18n.t('lang_desktop_beta', 'Test builds');
         case "channel_help": return PosnicPro.i18n.t('lang_desktop_channel_help', 'Use stable releases on a working till. Switching back does not undo a test build already installed; it waits for a newer stable release.');
-        case "update_recovery": return PosnicPro.i18n.t('lang_desktop_update_recovery', 'Updates & recovery');
-        case "update_recovery_help": return PosnicPro.i18n.t('lang_desktop_update_recovery_help', 'Check, download or revert an update in the independent update window. You can open it from the desktop menu even when this screen is unavailable.');
-        case "open_updates": return PosnicPro.i18n.t('lang_desktop_open_updates', 'Open Updates & Recovery');
+        case "update_recovery": return PosnicPro.i18n.t('lang_care_update_recovery', 'Software updates');
+        case "update_recovery_help": return PosnicPro.i18n.t('lang_care_update_recovery_help', 'Check for updates and install a newer version. Use Posnic Care to return to an earlier version.');
+        case "open_updates": return PosnicPro.i18n.t('lang_care_open_updates', 'Open updates');
         case "cloud_backup": return PosnicPro.i18n.t('lang_desktop_cloud_backup', 'Cloud installation');
-        case "cloud_backup_help": return PosnicPro.i18n.t('lang_desktop_cloud_backup_help', 'Local database backup and restore are available for Community installations. Manage cloud data recovery with your cloud provider.');
+        case "cloud_backup_help": return PosnicPro.i18n.t('lang_care_cloud_backup_help', 'Local database backups are available for Community installations. Manage cloud data recovery with your cloud provider.');
         case "backup_schedule": return PosnicPro.i18n.t('lang_desktop_backup_schedule', 'Backup schedule');
         case "auto_backups": return PosnicPro.i18n.t('lang_desktop_auto_backups', 'Create backups automatically');
         case "backup_folder": return PosnicPro.i18n.t('lang_desktop_backup_folder', 'Backup folder');
@@ -71,10 +71,10 @@
         case "friday": return PosnicPro.i18n.t('lang_friday', 'Friday');
         case "saturday": return PosnicPro.i18n.t('lang_saturday', 'Saturday');
         case "retention": return PosnicPro.i18n.t('lang_desktop_retention', 'Keep backups for (days)');
-        case "backup_restore": return PosnicPro.i18n.t('lang_desktop_backup_restore', 'Backup & restore');
-        case "restore_help": return PosnicPro.i18n.t('lang_desktop_restore_help', 'Restore replaces shop data. The independent recovery window shows available backups and asks you to confirm before restoring.');
+        case "backup_restore": return PosnicPro.i18n.t('lang_care_backup_restore', 'Backups');
+        case "restore_help": return PosnicPro.i18n.t('lang_care_restore_help', 'Use the standalone Posnic Care app to restore a backup.');
         case "backup_now": return PosnicPro.i18n.t('lang_desktop_backup_now', 'Back up now');
-        case "browse_restore": return PosnicPro.i18n.t('lang_desktop_browse_restore', 'Browse backups & restore');
+        case "browse_restore": return PosnicPro.i18n.t('lang_care_browse_restore', 'Browse backups');
         case "sync_status": return PosnicPro.i18n.t('lang_desktop_sync_status', 'Sync status');
         case "connection": return PosnicPro.i18n.t('lang_connection', 'Connection');
         case "connected": return PosnicPro.i18n.t('lang_desktop_connected', 'Connected');
@@ -108,17 +108,17 @@
         case "kitchen_sound": return PosnicPro.i18n.t('lang_desktop_kitchen_sound', 'Kitchen sound');
         case "desktop_only": return PosnicPro.i18n.t('lang_desktop_desktop_only', 'Open Posnic on this computer to manage connected devices and desktop settings.');
         case "permission": return PosnicPro.i18n.t('lang_desktop_permission', 'An administrator must open these settings.');
-        case "loading": return PosnicPro.i18n.t('lang_desktop_loading', 'Loading settings…');
+        case "loading": return PosnicPro.i18n.t('lang_desktop_loading', 'Loading settingsâ€¦');
         case "this_computer": return PosnicPro.i18n.t('lang_desktop_this_computer', 'This computer');
         case "retry": return PosnicPro.i18n.t('lang_desktop_retry', 'Try again');
         case "folder_required": return PosnicPro.i18n.t('lang_desktop_folder_required', 'Choose a backup folder.');
         case "retention_invalid": return PosnicPro.i18n.t('lang_desktop_retention_invalid', 'Choose between 1 and 365 days.');
         case "time_required": return PosnicPro.i18n.t('lang_desktop_time_required', 'Choose a backup time.');
-        case "backup_complete": return PosnicPro.i18n.t('lang_desktop_backup_complete', 'Backup completed. Open Browse backups & restore to view it.');
+        case "backup_complete": return PosnicPro.i18n.t('lang_care_backup_complete', 'Backup completed. Open Browse backups to view it.');
         case "copies_invalid": return PosnicPro.i18n.t('lang_print_valid_copies', 'Choose between 1 and 20 copies.');
         case "kitchen_required": return PosnicPro.i18n.t('lang_desktop_kitchen_required', 'Choose a branch and at least one kitchen printer.');
         case "saved": return PosnicPro.i18n.t('lang_desktop_saved', 'Settings saved.');
-        case "working": return PosnicPro.i18n.t('lang_desktop_working', 'Working…');
+        case "working": return PosnicPro.i18n.t('lang_desktop_working', 'Workingâ€¦');
         case "unsaved": return PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes');
         case "hardware": return PosnicPro.i18n.t('lang_desktop_devices', 'Devices & Printing');
         case "hardware_help": return PosnicPro.i18n.t('lang_desktop_devices_help', 'Printer connections and accessories on this computer.');
@@ -126,7 +126,7 @@
         case "app_help": return PosnicPro.i18n.t('lang_desktop_app_help', 'Choose how Posnic starts on this computer.');
         case "updates": return PosnicPro.i18n.t('lang_desktop_updates', 'Software Updates');
         case "updates_help": return PosnicPro.i18n.t('lang_desktop_updates_help', 'Update preferences for this installation.');
-        case "backups": return PosnicPro.i18n.t('lang_desktop_backups', 'Backup & Recovery');
+        case "backups": return PosnicPro.i18n.t('lang_care_backups', 'Backups');
         case "backups_help": return PosnicPro.i18n.t('lang_desktop_backups_help', 'Protect the local shop database with scheduled backups.');
         case "cloudsync": return PosnicPro.i18n.t('lang_desktop_cloudsync', 'Cloud Sync');
         case "cloudsync_help": return PosnicPro.i18n.t('lang_desktop_cloudsync_help', 'Connection and synchronization for this computer.');
@@ -150,7 +150,7 @@
     function value(key, name) { return host(key).find('[data-field="' + name + '"]').val(); }
     function checked(key, name) { return host(key).find('[data-field="' + name + '"]').prop('checked'); }
     function success(result) { if (result && (result.success === false || result.ok === false)) throw new Error(result.error || t('save_failed', 'Could not save. Please try again.')); return result; }
-    function rows(items) { return '<dl class="desktop-status-list">' + items.map(function (row) { return '<div><dt>' + esc(row[0]) + '</dt><dd>' + esc(row[1] == null ? '—' : row[1]) + '</dd></div>'; }).join('') + '</dl>'; }
+    function rows(items) { return '<dl class="desktop-status-list">' + items.map(function (row) { return '<div><dt>' + esc(row[0]) + '</dt><dd>' + esc(row[1] == null ? 'â€”' : row[1]) + '</dd></div>'; }).join('') + '</dl>'; }
     function card(title, body) { return '<section class="desktop-settings-card"><h5>' + esc(title) + '</h5>' + body + '</section>'; }
     function printerChoices(printers, saved) {
         var choices = { '': t('receipt_default', 'Use receipt printer') };
@@ -158,50 +158,12 @@
         if (saved && !choices[saved]) choices[saved] = saved + ' (' + t('unavailable', 'Unavailable') + ')';
         return choices;
     }
-    var maintenanceOwner = false;
-    function maintenanceUrl(suffix) {
-        var base = new URL(typeof API_URL === 'string' ? API_URL : '/api/', location.href);
-        return new URL('/api/maintenance/' + suffix, base).href;
-    }
-    async function ownerRequest(command, body) {
-        var headers = {}, options = { cache: 'no-store', credentials: 'include', headers: headers };
-        var token = localStorage.getItem('posnic_jwt_token');
-        if (token) headers.Authorization = 'Bearer ' + token;
-        if (body) {
-            headers['Content-Type'] = 'application/json';
-            if (PosnicPro.csrfToken) headers['X-XSRF-TOKEN'] = PosnicPro.csrfToken;
-            options.method = 'POST';
-            options.body = JSON.stringify(body);
-        }
-        var response = await fetch(maintenanceUrl('owner' + (command ? '/' + command : '')), options);
-        var result = await response.json();
-        if (!response.ok) throw new Error(result.error || result.message || 'Owner confirmation required.');
-        return result;
-    }
-    function maintenanceCard() {
-        return card('Maintenance access', '<p>One technician credential for this desktop profile. Issuing a new credential replaces the previous one.</p>' +
-            '<p>Technician panel: <code>' + esc(maintenanceUrl('panel')) + '</code></p>' +
-            field('supportEmail', 'Technician email', input('supportEmail', '', 'email')) +
-            field('ownerPassword', 'Confirm owner password', input('ownerPassword', '', 'password', 'autocomplete="current-password"')) +
-            field('approvalMinutes', 'Approve update installation for 0 to 60 minutes', input('approvalMinutes', 15, 'number', 'min="0" max="60"')) +
-            '<div id="desktop-maintenance-access" tabindex="-1">' + button('maintenance-status', 'Check access') + ' ' +
-            button('maintenance-issue', 'Issue or replace credential') + ' ' + button('maintenance-elevate', 'Set approval') + ' ' +
-            button('maintenance-revoke', 'Revoke maintenance access') + '</div>');
-    }
-    async function checkMaintenanceOwner() {
-        maintenanceOwner = false;
-        if (!api || !api.desktop || !PosnicPro.local || !PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) return false;
-        try {
-            maintenanceOwner = (await ownerRequest('')).available === true;
-        } catch (_) { /* Hosted APIs may have no local desktop service. */ }
-        return maintenanceOwner;
-    }
     async function content(key) {
         var data, html, printers;
         if (key === 'hardware') {
             var loaded = await Promise.all([api.cashDrawer.loadConfig(), api.printer.list()]);
             data = loaded[0] || {}; printers = loaded[1] || []; states[key] = data;
-            return card(t('receipts', 'Receipts and documents'), '<p>' + esc(t('print_location', 'Choose printers, paper and copies in Core Settings → Print → Printer Settings.')) + '</p>' + button('print-settings', t('printer_settings', 'Printer Settings')) + ' ' + open('hardware:receipt', t('test_printers', 'Test printers & view print history'))) +
+            return card(t('receipts', 'Receipts and documents'), '<p>' + esc(t('print_location', 'Choose printers, paper and copies in Core Settings â†’ Print â†’ Printer Settings.')) + '</p>' + button('print-settings', t('printer_settings', 'Printer Settings')) + ' ' + open('hardware:receipt', t('test_printers', 'Test printers & view print history'))) +
                 card(t('cash_drawer', 'Cash drawer'), '<div class="desktop-settings-grid">' + field('drawerPrinter', t('printer', 'Printer'), select('drawerPrinter', printerChoices(printers, data.printerName), data.printerName || '')) + field('drawerPin', t('drawer_pin', 'Drawer connector pin'), select('drawerPin', { '0': 'Pin 2', '1': 'Pin 5' }, data.pin || 0)) + '</div>' + check('drawerManual', t('drawer_manual', 'Allow manual opening from Sales'), data.manualOpen !== false) + check('drawerAuto', t('drawer_auto', 'Open the cash drawer after a sale'), !!data.autoOpenOnSale) + button('save-devices', t('save', 'Save settings'), true) + ' ' + open('hardware:cash', t('drawer_test', 'Test cash drawer'))) +
                 card(t('other_devices', 'Other devices'), '<p>' + esc(t('device_tools_help', 'Open the device panel to connect, calibrate or test hardware. These tools also remain available from the desktop menu.')) + '</p><div class="desktop-actions">' + open('hardware:weight', t('scales', 'Weighing scale')) + open('hardware:scanner', t('scanner', 'Barcode scanner')) + open('hardware:mobile', t('mobile', 'Mobile devices')) + '</div>');
         }
@@ -211,25 +173,21 @@
         }
         if (key === 'updates') {
             var result = success(await window.electron.update.getConfig()); data = result.config || {}; states[key] = data;
-            return card(t('update_preferences', 'Update preferences'), check('autoCheck', t('auto_check', 'Check for updates automatically'), data.autoCheck !== false) + field('checkFrequency', t('check_frequency', 'How often'), select('checkFrequency', { daily: t('daily', 'Every day'), weekly: t('weekly', 'Every week') }, data.checkFrequency || 'daily')) + check('installOnQuit', t('install_quit', 'Install updates when I close Posnic'), data.installOnQuit !== false) + field('updateChannel', t('update_channel', 'Release channel'), select('updateChannel', { stable: t('stable', 'Stable releases'), beta: t('beta', 'Test builds') }, data.channel || 'stable'), t('channel_help', 'Use stable releases on a working till. Switching back does not undo a test build already installed; it waits for a newer stable release.')) + button('save-updates', t('save', 'Save settings'), true)) + card(t('update_recovery', 'Updates & recovery'), '<p>' + esc(t('update_recovery_help', 'Check, download or revert an update in the independent update window. You can open it from the desktop menu even when this screen is unavailable.')) + '</p>' + open('update', t('open_updates', 'Open Updates & Recovery')));
+            return card(t('update_preferences', 'Update preferences'), check('autoCheck', t('auto_check', 'Check for updates automatically'), data.autoCheck !== false) + field('checkFrequency', t('check_frequency', 'How often'), select('checkFrequency', { daily: t('daily', 'Every day'), weekly: t('weekly', 'Every week') }, data.checkFrequency || 'daily')) + check('installOnQuit', t('install_quit', 'Install updates when I close Posnic'), data.installOnQuit !== false) + field('updateChannel', t('update_channel', 'Release channel'), select('updateChannel', { stable: t('stable', 'Stable releases'), beta: t('beta', 'Test builds') }, data.channel || 'stable'), t('channel_help', 'Use stable releases on a working till. Switching back does not undo a test build already installed; it waits for a newer stable release.')) + button('save-updates', t('save', 'Save settings'), true)) + card(t('update_recovery', 'Software updates'), '<p>' + esc(t('update_recovery_help', 'Check for updates and install a newer version. Use Posnic Care to return to an earlier version.')) + '</p>' + open('update', t('open_updates', 'Open updates')));
         }
         if (key === 'backups') {
             var capabilities = await api.desktop.capabilities();
-            if (!capabilities.backup) return card(t('cloud_backup', 'Cloud installation'), '<p>' + esc(t('cloud_backup_help', 'Local database backup and restore are available for Community installations. Manage cloud data recovery with your cloud provider.')) + '</p>');
+            if (!capabilities.backup) return card(t('cloud_backup', 'Cloud installation'), '<p>' + esc(t('cloud_backup_help', 'Local database backups are available for Community installations. Manage cloud data recovery with your cloud provider.')) + '</p>');
             var config = success(await backup.getBackupConfig()); data = config.config || {}; states[key] = data;
-            return card(t('backup_schedule', 'Backup schedule'), check('backupEnabled', t('auto_backups', 'Create backups automatically'), data.enabled) + field('backupPath', t('backup_folder', 'Backup folder'), '<div class="desktop-inline-field">' + input('backupPath', data.path || '') + button('browse-backup', t('browse', 'Browse')) + '</div>') + '<div class="desktop-settings-grid">' + field('backupFrequency', t('frequency', 'Frequency'), select('backupFrequency', { hourly: t('hourly', 'Hourly'), daily: t('daily', 'Daily'), weekly: t('weekly', 'Weekly') }, data.frequency || 'daily')) + field('backupTime', t('time', 'Time'), input('backupTime', data.time || '02:00', 'time')) + field('backupDay', t('day', 'Day of week'), select('backupDay', { 0: t('sunday', 'Sunday'), 1: t('monday', 'Monday'), 2: t('tuesday', 'Tuesday'), 3: t('wednesday', 'Wednesday'), 4: t('thursday', 'Thursday'), 5: t('friday', 'Friday'), 6: t('saturday', 'Saturday') }, data.dayOfWeek || 0)) + field('backupRetention', t('retention', 'Keep backups for (days)'), input('backupRetention', data.retentionDays || 30, 'number', 'min="1" max="365"')) + '</div>' + button('save-backups', t('save', 'Save settings'), true)) + card(t('backup_restore', 'Backup & restore'), '<p>' + esc(t('restore_help', 'Restore replaces shop data. The independent recovery window shows available backups and asks you to confirm before restoring.')) + '</p><div class="desktop-actions">' + button('backup-now', t('backup_now', 'Back up now')) + open('backup', t('browse_restore', 'Browse backups & restore')) + '</div>');
+            return card(t('backup_schedule', 'Backup schedule'), check('backupEnabled', t('auto_backups', 'Create backups automatically'), data.enabled) + field('backupPath', t('backup_folder', 'Backup folder'), '<div class="desktop-inline-field">' + input('backupPath', data.path || '') + button('browse-backup', t('browse', 'Browse')) + '</div>') + '<div class="desktop-settings-grid">' + field('backupFrequency', t('frequency', 'Frequency'), select('backupFrequency', { hourly: t('hourly', 'Hourly'), daily: t('daily', 'Daily'), weekly: t('weekly', 'Weekly') }, data.frequency || 'daily')) + field('backupTime', t('time', 'Time'), input('backupTime', data.time || '02:00', 'time')) + field('backupDay', t('day', 'Day of week'), select('backupDay', { 0: t('sunday', 'Sunday'), 1: t('monday', 'Monday'), 2: t('tuesday', 'Tuesday'), 3: t('wednesday', 'Wednesday'), 4: t('thursday', 'Thursday'), 5: t('friday', 'Friday'), 6: t('saturday', 'Saturday') }, data.dayOfWeek || 0)) + field('backupRetention', t('retention', 'Keep backups for (days)'), input('backupRetention', data.retentionDays || 30, 'number', 'min="1" max="365"')) + '</div>' + button('save-backups', t('save', 'Save settings'), true)) + card(t('backup_restore', 'Backups'), '<p>' + esc(t('restore_help', 'Use the standalone Posnic Care app to restore a backup.')) + '</p><div class="desktop-actions">' + button('backup-now', t('backup_now', 'Back up now')) + open('backup', t('browse_restore', 'Browse backups')) + '</div>');
         }
         if (key === 'cloudsync') {
             data = await api.cloud.status(); var sync = data.sync || {};
-            return card(t('sync_status', 'Sync status'), rows([[t('connection', 'Connection'), data.connected ? t('connected', 'Connected') : t('not_connected', 'Not connected')], [t('sync', 'Sync'), !data.connected ? '—' : sync.cloudPaused ? PosnicPro.i18n.t('lang_paused', 'Paused') : sync.online ? t('online', 'Online') : t('offline_retry', 'Offline / retrying')], [t('last_sync', 'Last successful sync'), sync.lastSuccessAt ? new Date(sync.lastSuccessAt).toLocaleString() : '—'], [t('pending', 'Waiting to upload'), sync.pending]]) + (sync.pauseReason === 'TRIAL_EXPIRED' ? '<p>Your cloud trial has ended. You can continue using Posnic Community offline. Cloud sync is paused.</p>' : '') + (sync.lastError && !sync.cloudPaused ? '<p class="text-danger">' + esc(sync.lastError) + '</p>' : '') + '<div class="desktop-actions">' + button('refresh', t('refresh', 'Refresh status')) + open('cloud', sync.cloudPaused && sync.canCheckAccess ? 'Check cloud access' : t('manage_cloud', 'Manage cloud connection')) + '</div>');
+            return card(t('sync_status', 'Sync status'), rows([[t('connection', 'Connection'), data.connected ? t('connected', 'Connected') : t('not_connected', 'Not connected')], [t('sync', 'Sync'), !data.connected ? 'â€”' : sync.cloudPaused ? PosnicPro.i18n.t('lang_paused', 'Paused') : sync.online ? t('online', 'Online') : t('offline_retry', 'Offline / retrying')], [t('last_sync', 'Last successful sync'), sync.lastSuccessAt ? new Date(sync.lastSuccessAt).toLocaleString() : 'â€”'], [t('pending', 'Waiting to upload'), sync.pending]]) + (sync.pauseReason === 'TRIAL_EXPIRED' ? '<p>Your cloud trial has ended. You can continue using Posnic Community offline. Cloud sync is paused.</p>' : '') + (sync.lastError && !sync.cloudPaused ? '<p class="text-danger">' + esc(sync.lastError) + '</p>' : '') + '<div class="desktop-actions">' + button('refresh', t('refresh', 'Refresh status')) + open('cloud', sync.cloudPaused && sync.canCheckAccess ? 'Check cloud access' : t('manage_cloud', 'Manage cloud connection')) + '</div>');
         }
         if (key === 'systemstatus') {
             data = await api.desktop.capabilities();
-            var supportControls = '';
-            if (await checkMaintenanceOwner()) {
-                supportControls = maintenanceCard();
-            }
-            return card(t('installation', 'This installation'), rows([[t('version', 'Installed version'), data.version], [t('platform', 'Operating system'), { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[api.platform] || api.platform], [t('edition', 'Installation'), data.cloudConnected ? PosnicPro.i18n.t('lang_cloud', 'Cloud') : PosnicPro.i18n.t('lang_community', 'Community')]]) + '<div class="desktop-actions">' + open('log', t('view_logs', 'View application logs')) + open('hardware', t('hardware_diagnostics', 'Hardware diagnostics')) + open('about', t('about', 'About Posnic')) + '</div>') + supportControls;
+            return card(t('installation', 'This installation'), rows([[t('version', 'Installed version'), data.version], [t('platform', 'Operating system'), { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[api.platform] || api.platform], [t('edition', 'Installation'), data.cloudConnected ? PosnicPro.i18n.t('lang_cloud', 'Cloud') : PosnicPro.i18n.t('lang_community', 'Community')]]) + '<div class="desktop-actions">' + open('log', t('view_logs', 'View application logs')) + open('hardware', t('hardware_diagnostics', 'Hardware diagnostics')) + open('about', t('about', 'About Posnic')) + '</div>');
         }
         if (key === 'kitchen') {
             var loadedKitchen = await Promise.all([api.kot.getConfig(), api.kot.getStatus(), api.printer.list()]);
@@ -254,7 +212,7 @@
         var stamp = revision[key] = (revision[key] || 0) + 1;
         if (!api || !api.desktop) { host(key).html('<p class="text-muted">' + esc(t('desktop_only', 'Open Posnic on this computer to manage connected devices and desktop settings.')) + '</p>'); return; }
         if (!allowed()) { host(key).html('<p>' + esc(t('permission', 'An administrator must open these settings.')) + '</p>'); return; }
-        host(key).html('<p role="status">' + esc(t('loading', 'Loading settings…')) + '</p>');
+        host(key).html('<p role="status">' + esc(t('loading', 'Loading settingsâ€¦')) + '</p>');
         try {
             var body = await content(key);
             if (revision[key] !== stamp) return;
@@ -272,16 +230,6 @@
     }
     async function action(key, name) {
         if (!allowed()) throw new Error(t('permission', 'An administrator must open these settings.'));
-        if (name.startsWith('maintenance-')) {
-            var ownerBody = { password: value(key, 'ownerPassword'), email: value(key, 'supportEmail'), minutes: Number(value(key, 'approvalMinutes')) };
-            host(key).find('[data-field="ownerPassword"]').val('');
-            var grant = await ownerRequest(name.slice('maintenance-'.length), ownerBody);
-            var message = grant.credential ? 'Copy this credential now: ' + grant.credential :
-                grant.enabled === false ? 'Maintenance access is disabled.' :
-                (grant.email || 'Maintenance access') + (grant.elevatedUntil > Date.now() ? '. Installation approved until ' + new Date(grant.elevatedUntil).toLocaleString() : '. Installation approval is off.');
-            note(key, message);
-            return;
-        }
         if (name === 'refresh') return load(key);
         if (name === 'print-settings') { PosnicPro.settings.openSection('general'); $('#core_settings_tabs a[href="#core-tab-print"]').tab('show'); $('#print-printers-tab').tab('show'); return; }
         if (name === 'browse-backup') { var folder = await backup.browseBackupFolder(); if (folder) host(key).find('[data-field="backupPath"]').val(folder); return; }
@@ -301,7 +249,7 @@
             if (!/^\d{2}:\d{2}$/.test(cfg.time)) throw new Error(t('time_required', 'Choose a backup time.'));
             success(await backup.saveBackupConfig(cfg));
         }
-        if (name === 'backup-now') { success(await backup.runBackupNow(false)); note(key, t('backup_complete', 'Backup completed. Open Browse backups & restore to view it.')); return; }
+        if (name === 'backup-now') { success(await backup.runBackupNow(false)); note(key, t('backup_complete', 'Backup completed. Open Browse backups to view it.')); return; }
         if (name === 'pause-kitchen') { success(await api.kot.stopPolling()); return load(key); }
         if (name === 'save-kitchen') {
             // A second window may have resumed the worker since this page loaded.
@@ -324,7 +272,7 @@
     }
     $(document).on('click.desktopSettings', '[data-desktop-action]', async function () {
         var key = $(this).closest('[data-desktop-page]').attr('data-desktop-page'), el = $(this);
-        el.prop('disabled', true); note(key, t('working', 'Working…'));
+        el.prop('disabled', true); note(key, t('working', 'Workingâ€¦'));
         try { await action(key, el.attr('data-desktop-action')); } catch (error) { note(key, error.message, true); }
         finally { el.prop('disabled', false); }
     }).on('click.desktopSettings', '[data-desktop-open]', async function () {
@@ -335,7 +283,6 @@
         var key = $(this).closest('[data-desktop-page]').attr('data-desktop-page'); frequency(key); note(key, t('unsaved', 'Unsaved changes'));
     }).on('shown.bs.tab.desktopSettings', '#restaurantprinting-tab-line', function () { load('kitchen'); });
     $(function () {
-        checkMaintenanceOwner();
         $('[data-desktop-only]').toggle(!!(api && api.desktop));
         if (api && api.desktop && api.desktop.onNavigate) api.desktop.onNavigate(function (section) {
             if (['shop:print', 'shop:captainapp', 'shop:devices', 'shop:tableorder'].indexOf(section) !== -1) {
@@ -345,7 +292,5 @@
             if (sections[section] && section !== 'kitchen') hasher.setHash('settings/' + section);
         });
     });
-    PosnicPro.desktopSettings = { load: load, canManageMaintenance: function () {
-        return maintenanceOwner && PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'));
-    } };
+    PosnicPro.desktopSettings = { load: load };
 }());

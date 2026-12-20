@@ -415,14 +415,6 @@
         ['team-rules','Salesperson at checkout','required default cashier'],
       ]) list.set('settings/salesteam@'+control,{hash:'settings/salesteam',control,name,keywords,group:'Settings'});
     } else list.delete('settings/salesteam');
-    if (PosnicPro.desktopSettings?.canManageMaintenance?.() && aclCan('branch', 'write') && list.has('settings/systemstatus')) {
-      list.set('settings/systemstatus@desktop-maintenance-access', {
-        hash: 'settings/systemstatus', control: 'desktop-maintenance-access',
-        name: 'Manage maintenance access', group: 'Settings',
-        phrases: ['technician access', 'temporary installation approval', 'revoke maintenance access'],
-        keywords: 'support account permissions backups updates technician'
-      });
-    }
     if (aclCan('branch', 'write')) {
       const activeBranch = PosnicPro.local.get('branch_id_set');
       if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) && /^[a-f0-9]{24}$/i.test(activeBranch)) {

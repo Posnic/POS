@@ -76,8 +76,7 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.palette.close();
   delete w.PosnicPro.userACL.user;
   w.PosnicPro.desktopSettings = { canManageMaintenance: () => true };
-  matches('technician access')[0].click();
-  assert.equal(routes.at(-1), 'settings/systemstatus');
+  assert.equal(matches('technician access').length, 0);
   w.PosnicPro.desktopSettings.canManageMaintenance = () => false;
   assert.ok(!matches('technician access').some(row => row.textContent.includes('Manage maintenance access')));
   for (const [q, route] of [

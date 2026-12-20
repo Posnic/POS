@@ -37,14 +37,13 @@ const suppliersRoutes = require('./src/routes/suppliers.routes');
 
 // Start express app
 const app = express();
-// Support credentials are valid exclusively for the maintenance action router.
+// Retired technician credentials are rejected on every route.
 app.use((req, res, next) => {
   if (/^Bearer branchadm_/i.test(req.get('authorization') || '') &&
       !(req.method === 'POST' && /^\/api\/branch-administration\/actions\/[a-z-]+$/.test(req.path))) {
     return res.sendStatus(403);
   }
-  if (/^Bearer maint_/i.test(req.get('authorization') || '') &&
-      !(req.method === 'POST' && /^\/api\/maintenance\/actions\/[a-z-]+$/.test(req.path))) {
+  if (/^Bearer maint_/i.test(req.get('authorization') || '')) {
     return res.sendStatus(403);
   }
   next();
@@ -1549,7 +1548,6 @@ app.post(['/push/test', '/api/push/test'], sseProtect, async (req, res) => {
 
 // Mount API routes under /api
 app.use('/api/branch-administration', require('./src/routes/branch-administration.routes'));
-app.use('/api/maintenance', require('./src/routes/maintenance.routes'));
 app.use('/api', apiRouter);
 
 // Root API endpoint - provides basic API info and prevents 404 on /api

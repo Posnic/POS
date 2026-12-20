@@ -65,8 +65,8 @@ test('the application log viewer can read its log through the guarded bridge', (
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 test('desktop recovery tools remain independent of the app renderer', () => {
   const main = read('src/main.js');
-  assert.match(main, /recoveryMenu.label = 'Help && Recovery'/);
-  assert.match(main, /recoveryMenu.submenu.unshift\(\.\.\.recoveryItems/);
+  assert.match(main, /label: 'Tools'/);
+  assert.match(main, /toolsMenu.submenu.unshift\(\.\.\.toolsItems/);
   for (const handler of ['openHardwareManager', 'openBackupManager', 'openCloudManager', 'openUpdateManager', 'openLogFolder']) assert.match(main, new RegExp(handler + '\\('));
   assert.match(main, /accelerator: 'CmdOrCtrl\+R'/);
 });

@@ -100,7 +100,7 @@ test('all backup IPC rejects other windows and child frames before touching a ma
     ),
     context,
   );
-  assert.equal(handlers.size, 10);
+  assert.equal(handlers.size, 9);
   for (const handler of handlers.values()) {
     for (const event of [
       { sender: {}, senderFrame: frame },
@@ -116,8 +116,8 @@ test('all backup IPC rejects other windows and child frames before touching a ma
   );
   const mainEvent = { sender: mainContents, senderFrame: mainFrame };
   assert.equal(handlers.get('backup:get-config')(mainEvent).success, true);
-  for (const name of ['backup:restore', 'backup:delete'])
-    await assert.rejects(async () => handlers.get(name)(mainEvent), /Open Backup Manager/);
+  assert.equal(handlers.has('backup:restore'), false);
+  await assert.rejects(async () => handlers.get('backup:delete')(mainEvent), /Open Backup Manager/);
 });
 test('restore refuses a junction to an unselected folder', (t) => {
   const { m, root } = fixture(t);

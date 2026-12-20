@@ -3,19 +3,6 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-/*
- * The maintenance tools live in the shell, and have to keep living there.
- *
- * Every one of them is for the case where the app itself is misbehaving - a
- * stuck cache, a window dragged onto a screen that is no longer attached, a log
- * somebody needs to send. A page inside the app cannot be relied upon to open
- * at exactly the moment these are wanted, so if one of these ever migrates into
- * the SPA it stops being a maintenance tool and becomes another thing that
- * breaks when the app breaks.
- *
- * main.js is not requireable outside Electron, so this reads it - which is
- * enough to hold the arrangement and to catch a handler wired to nothing.
- */
 const ROOT = path.join(__dirname, '..');
 const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
 
@@ -25,20 +12,16 @@ function menuLabels() {
   return main.slice(start, end);
 }
 
-test('there is a Maintenance menu in the shell', () => {
-  assert.match(menuLabels(), /label: 'Maintenance'/);
+test('there is a Tools menu in the shell', () => {
+  assert.match(menuLabels(), /label: 'Tools'/);
 });
 
 test('it carries the tools support actually asks for', () => {
   const menu = menuLabels();
   for (const label of [
-    'Clear Cache',
-    'Clear Cookies && Sign-in',
     'Open Log Folder',
     'Copy Diagnostics',
     'Save Support Bundle...',
-    'Revert Last Update',
-    'Reset Window Size && Position',
   ]) {
     assert.ok(menu.includes(label), 'Maintenance menu lost: ' + label);
   }
@@ -48,11 +31,8 @@ test('every maintenance handler exists', () => {
   // A menu entry wired to a function that was renamed throws on click, in
   // front of somebody already having a bad day.
   for (const fn of [
-    'clearHistoryAndCache',
-    'clearCookiesAndStorage',
     'openLogFolder',
     'collectDiagnostics',
-    'resetWindowState',
     'openAboutWindow',
     'tailLog',
   ]) {
@@ -102,4 +82,14 @@ test("and does not put the maker's name under someone else's brand", () => {
     /d\.app\.name === 'Posnic'/,
     'the maker line must be shown only when the build is unbranded',
   );
+});
+
+test('desktop does not expose manual repair or technician access', () => {
+  assert.doesNotMatch(main, /clearHistoryAndCache|clearCookiesAndStorage|resetWindowState|removeFullAccountData|maintenanceAccess|confirmFullAccountRemoval/);
+  const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  assert.doesNotMatch(read('src/backup-manager.html'), /restoreModal|restoreBackup|data-action="restore"/);
+  assert.doesNotMatch(read('src/preload.js'), /backup:restore/);
+  assert.doesNotMatch(read('api/app.js'), /maintenance\.routes/);
+  assert.doesNotMatch(read('src/server.js'), /maintenanceAccess/);
+  assert.doesNotMatch(read('package.json'), /maintenance-access\.js/);
 });

@@ -26,7 +26,7 @@ const {
  * pin-lock-ipc.js wraps it again itself.
  *
  * There were 78 handlers across this file and three others, and not one looked
- * at event.senderFrame. backup:restore and backup:delete were among them.
+ * at event.senderFrame. backup:delete was among them.
  */
 const ipcMain = require('./ipc-guard').guard(rawIpcMain);
 require('./billing-windows').register({ ipcMain, BrowserWindow });
@@ -2310,10 +2310,6 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
 
       return result;
     },
-
-    /* So the Updates window can offer "go back" beside the button that applied
-       the update, rather than only from a menu a shopkeeper never opens. */
-    assetUpdater,
   });
 
   // Make updateMenuBadge available globally for UpdateService
@@ -2696,8 +2692,6 @@ function createMenu() {
             openCloudManager();
           }
         },
-        // Cache, sign-out, DevTools and the reset now live under Maintenance,
-        // together, rather than scattered down File where nobody found them.
         { type: 'separator' },
         {
           label: 'Reload',
@@ -2738,25 +2732,8 @@ function createMenu() {
       ]
     },
     {
-      /*
-       * Maintenance lives in the shell, not in a page.
-       *
-       * Every item here is for the case where the app itself is misbehaving -
-       * a stuck cache, a window dragged off a screen that is no longer
-       * attached, a log somebody needs to send. A page inside the app cannot
-       * be relied on to open at exactly the moment these are wanted.
-       */
-      label: 'Maintenance',
+      label: 'Tools',
       submenu: [
-        {
-          label: 'Clear Cache',
-          click: () => { clearHistoryAndCache(); }
-        },
-        {
-          label: 'Clear Cookies && Sign-in',
-          click: () => { clearCookiesAndStorage(); }
-        },
-        { type: 'separator' },
         {
           label: 'Open Log Folder',
           click: () => { openLogFolder(); }
@@ -2815,56 +2792,6 @@ function createMenu() {
             if (focusedWindow) focusedWindow.webContents.toggleDevTools();
           }
         },
-        { type: 'separator' },
-        {
-          /*
-           * Undo the last update, without needing a network.
-           *
-           * A pointer move and a restart. The machine most likely to need this
-           * is the one that cannot reach us, so it must not depend on being
-           * able to download anything.
-           */
-          label: 'Revert Last Update',
-          click: async () => {
-            const { dialog } = require('electron');
-            const status = assetUpdater.status();
-            if (!status.active) {
-              dialog.showMessageBox(mainWindow, {
-                type: 'info',
-                title: 'Nothing to Revert',
-                message: 'This installation is running the version it was installed with.',
-              });
-              return;
-            }
-            const target = status.previous || 'the installed version';
-            const answer = await dialog.showMessageBox(mainWindow, {
-              type: 'warning',
-              buttons: ['Revert & Restart', 'Cancel'],
-              defaultId: 1,
-              title: 'Revert Last Update',
-              message: `Go back to ${target}?`,
-              detail: `Currently running ${status.active}.\n\n`
-                + 'Only the application files change. Sales, items, customers '
-                + 'and settings are not touched.',
-            });
-            if (answer.response !== 0) return;
-            const result = assetUpdater.revert();
-            if (!result.ok) {
-              dialog.showErrorBox('Could not revert', result.reason || 'unknown');
-              return;
-            }
-            app.relaunch();
-            app.exit(0);
-          }
-        },
-        {
-          label: 'Reset Window Size && Position',
-          click: () => { resetWindowState(); }
-        },
-        {
-          label: 'Remove Account && Reset Installation',
-          click: () => { confirmFullAccountRemoval(); }
-        }
       ]
     },
     {
@@ -2892,11 +2819,10 @@ function createMenu() {
 
   // Keep the independent tools available when the page fails, in one place.
   const fileMenu = template.find(item => item.label === 'File');
-  const recoveryMenu = template.find(item => item.label === 'Maintenance');
-  const recoveryItems = fileMenu.submenu.filter(item => item.label && !['App Settings', 'Exit'].includes(item.label));
+  const toolsMenu = template.find(item => item.label === 'Tools');
+  const toolsItems = fileMenu.submenu.filter(item => item.label && !['App Settings', 'Exit'].includes(item.label));
   fileMenu.submenu = fileMenu.submenu.filter(item => ['App Settings', 'Exit'].includes(item.label));
-  recoveryMenu.label = 'Help && Recovery';
-  recoveryMenu.submenu.unshift(...recoveryItems, { type: 'separator' });
+  toolsMenu.submenu.unshift(...toolsItems, { type: 'separator' });
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
 }
@@ -3588,115 +3514,6 @@ function openLogFolder() {
   }
 }
 
-/*
- * Put the window back to a sane size and position.
- *
- * For the case where a till is left with a window dragged half off a screen
- * that is no longer attached, which cannot be fixed from inside the window.
- */
-function resetWindowState() {
-  if (!mainWindow) return;
-  try {
-    mainWindow.unmaximize();
-    mainWindow.setFullScreen(false);
-    mainWindow.setSize(1280, 800);
-    mainWindow.center();
-    mainWindow.show();
-    mainWindow.focus();
-  } catch (e) {
-    console.warn('[Maintenance] could not reset window:', e.message);
-  }
-}
-
-/*
- * Sign this machine out without touching anything else.
- *
- * Separate from Clear History & Cache because the two are wanted at different
- * times: cache is a "it is behaving oddly" fix, cookies is "somebody else needs
- * to sign in here".
- */
-function clearCookiesAndStorage() {
-  const { dialog, session } = require('electron');
-  dialog.showMessageBox(mainWindow, {
-    type: 'warning',
-    buttons: ['Clear & Restart', 'Cancel'],
-    defaultId: 1,
-    title: 'Clear Cookies & Sign-in',
-    message: 'Sign this machine out?',
-    detail: 'Clears cookies and stored sign-in for this device.\n\n'
-      + 'Sales, items and settings are NOT affected - nothing is deleted from '
-      + 'the database. Whoever uses the till next will need to sign in.',
-  }).then(async (result) => {
-    if (result.response !== 0) return;
-    try {
-      await session.defaultSession.clearStorageData({
-        storages: ['cookies', 'localstorage', 'indexdb', 'websql', 'serviceworkers'],
-      });
-      console.log('[Maintenance] cookies and storage cleared');
-    } catch (e) {
-      console.error('[Maintenance] clear failed:', e.message);
-    }
-    app.relaunch();
-    app.exit(0);
-  });
-}
-
-// Clear history and cache (only Electron cache, NOT database)
-function clearHistoryAndCache() {
-  const { dialog } = require('electron');
-
-  dialog.showMessageBox(mainWindow, {
-    type: 'warning',
-    buttons: ['Clear & Restart', 'Cancel'],
-    defaultId: 1,
-    title: 'Clear History & Cache',
-    message: 'Clear application cache?',
-    detail: 'This will:\n• Clear application cache\n• Clear local storage\n• Clear session data\n• Restart the application\n\nNote: Database will NOT be affected.'
-  }).then(async result => {
-    if (result.response !== 0) return;
-
-    // User clicked "Clear & Restart"
-    try {
-      console.log('🧹 Clearing cache and local storage...');
-      await clearRendererStorage();
-      console.log('✅ Cache and storage cleared');
-
-      // app.exit() below skips 'before-quit', so the API server, mongoose
-      // connection and bundled MongoDB process are never released here.
-      // The relaunched instance then fails to rebind those same ports.
-      // Run the same graceful shutdown used by account reset / app quit
-      // before relaunching so the new instance starts on a clean slate.
-      console.log('🛑 Shutting down services before restart...');
-      await performGracefulShutdown();
-
-      console.log('🔄 Restarting application...');
-      app.relaunch();
-      app.exit(0);
-    } catch (error) {
-      console.error('❌ Error clearing history:', error);
-      dialog.showErrorBox('Error', 'Failed to clear history and cache: ' + error.message);
-    }
-  });
-}
-
-function removePathIfExists(targetPath) {
-  if (!targetPath || !fs.existsSync(targetPath)) return false;
-  fs.rmSync(targetPath, { recursive: true, force: true });
-  return true;
-}
-
-function assertResetPathIsSafe(targetPath, allowedRoots) {
-  const resolvedTarget = path.resolve(targetPath);
-  const isAllowed = allowedRoots
-    .filter(Boolean)
-    .map(root => path.resolve(root))
-    .some(root => resolvedTarget === root || resolvedTarget.startsWith(root + path.sep));
-
-  if (!isAllowed) {
-    throw new Error(`Refusing to remove unexpected path: ${resolvedTarget}`);
-  }
-}
-
 async function clearRendererStorage() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
@@ -3708,87 +3525,6 @@ async function clearRendererStorage() {
   ]);
 }
 
-async function dropPosnicDatabase(resetUri) {
-  const { MongoClient } = require('mongodb');
-  const uri = resetUri || process.env.MONGODB_URI || `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`;
-  const client = new MongoClient(uri, {
-    serverSelectionTimeoutMS: 5000,
-    connectTimeoutMS: 5000
-  });
-
-  await client.connect();
-  try {
-    await client.db('PosnicPro').dropDatabase();
-  } finally {
-    await client.close();
-  }
-}
-
-async function removeFullAccountData(resetUri) {
-  console.log('[AccountReset] Full account removal started');
-
-  if (backupManager) backupManager.stopScheduler();
-  await clearRendererStorage();
-  await withTimeout(
-    'Account reset API server',
-    closeApiServer,
-    SHUTDOWN_TIMEOUTS.apiServer
-  );
-
-  if (global.mongooseConnection) {
-    await withTimeout(
-      'Account reset MongoDB connection',
-      () => global.mongooseConnection.close(false),
-      SHUTDOWN_TIMEOUTS.mongoose
-    );
-  }
-
-  try {
-    await dropPosnicDatabase(resetUri);
-    console.log('[AccountReset] PosnicPro database dropped');
-  } catch (error) {
-    if (resetUri) throw error;
-    console.warn('[AccountReset] Database drop failed; local data files will still be removed if available:', error.message);
-  }
-
-  if (mongoDBManager) {
-    await withTimeout(
-      'Account reset bundled MongoDB process',
-      () => mongoDBManager.stop(),
-      SHUTDOWN_TIMEOUTS.bundledMongoDB
-    );
-  }
-
-  const userDataPath = app.getPath('userData');
-  const safeRoots = [
-    path.join(userDataPath, 'mongodb'),
-    path.join(__dirname, '..', 'mongodb')
-  ];
-
-  const pathsToRemove = [
-    path.join(userDataPath, '.mongodb-credentials.json'),
-    path.join(userDataPath, '.mongodb-setup-done'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-setup-done'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
-    mongoDBManager?.dataPath,
-    mongoDBManager?.logPath ? path.dirname(mongoDBManager.logPath) : null
-  ].filter(Boolean);
-
-  for (const targetPath of pathsToRemove) {
-    const isMongoFolder = targetPath.includes(`${path.sep}mongodb${path.sep}`);
-    if (isMongoFolder) {
-      assertResetPathIsSafe(targetPath, safeRoots);
-    }
-
-    if (removePathIfExists(targetPath)) {
-      console.log('[AccountReset] Removed:', targetPath);
-    }
-  }
-
-  console.log('[AccountReset] Full account removal finished; relaunching');
-}
-
 ipcMain.handle('cloud:manage-shops', event => {
   const page = require('url').fileURLToPath(event.senderFrame.url);
   if (event.senderFrame !== event.sender.mainFrame || !['install-wizard.html', 'cloud-setup.html'].some(name => page === path.join(__dirname, name))) {
@@ -3796,48 +3532,6 @@ ipcMain.handle('cloud:manage-shops', event => {
   }
   openShopProfiles();
 });
-
-function confirmFullAccountRemoval() {
-  const { dialog } = require('electron');
-  const focused = BrowserWindow.getFocusedWindow() || mainWindow;
-
-  dialog.showMessageBox(focused, {
-    type: 'warning',
-    buttons: ['Cancel', 'Continue'],
-    defaultId: 0,
-    cancelId: 0,
-    title: 'Remove Account & Reset Installation',
-    message: 'Remove this Posnic account and database?',
-    detail: 'This will permanently remove the local Posnic database, login/session data, and installation setup state. Backup folders in Documents\\Posnic-Backups will not be deleted.'
-  }).then(first => {
-    if (first.response !== 1) return;
-
-    return dialog.showMessageBox(focused, {
-      type: 'error',
-      buttons: ['Cancel', 'Remove Account'],
-      defaultId: 0,
-      cancelId: 0,
-      title: 'Final Confirmation',
-      message: 'This action cannot be undone.',
-      detail: 'After removal, Posnic will restart and show the installation wizard again. Use this only when you intentionally want a fresh account.'
-    });
-  }).then(second => {
-    if (!second || second.response !== 1) return;
-
-    removeFullAccountData()
-      .then(() => {
-        app.relaunch();
-        app.exit(0);
-      })
-      .catch(error => {
-        console.error('[AccountReset] Failed:', error);
-        dialog.showErrorBox('Account Removal Failed', error.message);
-      });
-  }).catch(error => {
-    console.error('[AccountReset] Confirmation failed:', error);
-    dialog.showErrorBox('Account Removal Failed', error.message);
-  });
-}
 
 // Only the local setup page can initiate a fresh setup. No business data is synced
 // by these handlers; recovery files stay local and outside the active database.
@@ -4112,54 +3806,6 @@ ipcMain.handle('backup:list', (event) => {
   }
 });
 
-// Restore from backup
-ipcMain.handle('backup:restore', async (event, folderPath, options) => {
-  requireBackupWindow(event, true);
-  try {
-    // Restoring an older local snapshot while connected could upload stale
-    // records into the cloud. Make a backup freely, but detach deliberately
-    // before replacing local data. Never silently unlink or reset a device.
-    if (fs.existsSync(CLOUD_CONFIG_FILE)) {
-      return { success: false, error: 'Disconnect this device from Cloud before restoring a local backup. Restoring while connected could overwrite newer cloud data.' };
-    }
-    const result = await getBackupManager().restoreBackup(folderPath, options || {});
-
-    // After successful restore: full app restart for a clean state.
-    // Why a full restart? Because the live app has cached state at multiple layers:
-    //   • web: JWT token in localStorage, in-memory React/JS state
-    //   • API server: Mongoose connection pool, query caches, schema validators
-    //   • Auth: JWT tokens signed pre-restore that reference old user IDs
-    // Clearing only browser storage is not enough; the API server keeps stale
-    // mongoose models/connections that cause 401s and crashes.
-    // A clean restart guarantees everything reloads with the restored data.
-    if (result.success) {
-      // Schedule restart AFTER returning the success response to the renderer,
-      // so the UI can show the success toast first.
-      setTimeout(() => {
-        try {
-          console.log('🔄 Restore complete - restarting app for clean state...');
-
-          // Clear all storage caches just to be safe
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.session.clearStorageData({
-              storages: ['localstorage', 'sessionstorage', 'cookies', 'indexdb', 'cachestorage']
-            }).catch(() => { });
-          }
-
-          app.relaunch();
-          app.exit(0);
-        } catch (e) {
-          console.error('Failed to restart app:', e.message);
-        }
-      }, 2000); // 2 second delay so user sees the success toast
-    }
-
-    return result;
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
-});
-
 // Delete a backup
 ipcMain.handle('backup:delete', (event, folderPath) => {
   requireBackupWindow(event, true);
@@ -4318,7 +3964,7 @@ function createTray() {
         { label: 'App Settings', click: () => openAppSettings('app') },
         { label: 'Hardware Manager', click: () => openHardwareManager() },
         { label: 'Backup Manager', click: () => openBackupManager() },
-        { label: 'Updates & Recovery', click: () => openUpdateManager() },
+        { label: 'Software Updates', click: () => openUpdateManager() },
         { label: 'Posnic Cloud...', click: () => openCloudManager() },
         { type: 'separator' },
         {
@@ -5512,11 +5158,6 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
-    maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
-      app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(
-        { manager: getBackupManager(), updateService, version: app.getVersion() }, action, input
-      )
-    ),
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {

@@ -117,8 +117,6 @@
 
         /* Going back is deliberately not styled as a primary action - it is the
            right answer sometimes, not the expected one. */
-        .btn-revert   { background: #fff; color:#b45309; border:1px solid #fcd34d; width:100%; }
-        .btn-revert:hover:not(:disabled) { background:#fffbeb; border-color:#f59e0b; }
 
         /* panels */
         .panel {
@@ -233,7 +231,7 @@
         <div class="hdr-icon">🔄</div>
         <div class="hdr-text">
             <h1>Software Updates</h1>
-            <p>Keep this installation current, or return to a previous version.</p>
+            <p>Keep this installation current.</p>
         </div>
     </div>
 
@@ -290,22 +288,6 @@
         <pre class="release-notes" id="releaseNotes"></pre>
     </div>
 
-    <!--
-      Going back, kept beside the button that applied the update.
-      Hidden entirely when there is nothing to go back to, so it never offers
-      an action that would fail.
-    -->
-    <div class="panel" id="revertPanel" style="display:none;">
-        <div class="panel-head">
-            <span class="panel-title">Something wrong with this version?</span>
-        </div>
-        <p class="panel-note" id="revertNote"></p>
-        <button class="btn btn-revert" id="btnRevert" onclick="doRevert()">↩️ Go back to the previous version</button>
-        <p class="panel-hint">
-            Only the application files change. Sales, items, customers and
-            settings are not touched. This works without internet.
-        </p>
-    </div>
 
     <!-- Settings -->
     <div class="panel">
@@ -429,7 +411,6 @@
             }
         } catch (e) { /* ignore */ }
 
-        await refreshRevert();
 
         /*
          * Only check on our own if the shop has left automatic checking on.
@@ -580,41 +561,6 @@
             .catch(() => toast('Could not open the releases page'));
     }
 
-    // ── Going back ──────────────────────────────────────────────────────────
-
-    async function refreshRevert() {
-        try {
-            const r = await upd.revertStatus();
-            const panel = document.getElementById('revertPanel');
-            if (!r || !r.success || !r.available) {
-                panel.style.display = 'none';
-                return;
-            }
-            document.getElementById('revertNote').textContent =
-                `Currently running ${r.active}. You can go back to ${r.previous}.`;
-            panel.style.display = '';
-        } catch (e) {
-            document.getElementById('revertPanel').style.display = 'none';
-        }
-    }
-
-    async function doRevert() {
-        const btn = document.getElementById('btnRevert');
-        if (!confirm('Go back to the previous version and restart now?\n\n'
-            + 'Sales, items, customers and settings are not affected.')) return;
-
-        btn.disabled = true;
-        btn.textContent = 'Going back…';
-        try {
-            const r = await upd.revert();
-            if (!r || !r.success) throw new Error((r && r.error) || 'could not revert');
-            btn.textContent = 'Restarting…';
-        } catch (e) {
-            btn.disabled = false;
-            btn.textContent = '↩️ Go back to the previous version';
-            toast('Could not go back: ' + e.message);
-        }
-    }
 
     // Clean up interval when window closes
     window.addEventListener('beforeunload', () => {

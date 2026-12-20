@@ -84,7 +84,7 @@
     if (kind && header) {
       var eyebrow = document.createElement('span');
       eyebrow.className = 'desktop-eyebrow';
-      eyebrow.textContent = kind === 'update' ? 'Updates & recovery' : 'This computer';
+      eyebrow.textContent = kind === 'update' ? 'Software updates' : 'This computer';
       header.prepend(eyebrow);
     }
     if (kind) {

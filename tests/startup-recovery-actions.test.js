@@ -22,6 +22,7 @@ test('startup recovery actions pass the IPC guard without a running API', async 
   try {
     const d = dom.window.document;
     assert.ok(d.body.classList.contains('has-error'));
+    assert.equal(d.getElementById('careHint').hidden, false);
     assert.equal(d.getElementById('statusDetails').textContent, '<img src=x onerror=alert(1)>');
     assert.equal(d.querySelector('#statusDetails img'), null);
     for (const id of ['btnRetry', 'btnHardware', 'btnBackup', 'btnOpenLog']) { d.getElementById(id).click(); await tick(); }

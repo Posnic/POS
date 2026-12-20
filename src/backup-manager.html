@@ -625,28 +625,6 @@
         </div>
     </div>
 
-    <!-- Modal: Restore Confirmation -->
-    <div class="modal-backdrop" id="restoreModal">
-        <div class="modal">
-            <h2>⚠️ Confirm Restore</h2>
-            <p id="restoreModalText">Are you sure you want to restore this backup? This will replace existing data.</p>
-            <div class="checkbox-row">
-                <input type="checkbox" id="restoreDropExisting" checked>
-                <label for="restoreDropExisting">Drop existing collections before restore (recommended)</label>
-            </div>
-            <div class="alert alert-warning">
-                <strong>⚠️ Warning:</strong> Existing data will be replaced. We recommend running a fresh backup before restoring.
-            </div>
-            <div class="alert alert-info">
-                <strong>� Note:</strong> After restore, the application will automatically restart to ensure all data and sessions are refreshed cleanly. Please log in again afterwards.
-            </div>
-            <div class="modal-actions">
-                <button class="btn btn-secondary" id="restoreCancelBtn">Cancel</button>
-                <button class="btn btn-danger" id="restoreConfirmBtn">🔄 Restore Now</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Modal: Delete Confirmation -->
     <div class="modal-backdrop" id="deleteModal">
         <div class="modal">
@@ -931,9 +909,6 @@
                     <td>${formatBytes(b.size)}</td>
                     <td>
                         <div class="row-actions">
-                            <button class="btn btn-success btn-sm" data-action="restore" data-path="${encodeURIComponent(b.path)}" data-ts="${b.timestamp}">
-                                🔄 Restore
-                            </button>
                             <button class="btn btn-danger btn-sm" data-action="delete" data-path="${encodeURIComponent(b.path)}" data-ts="${b.timestamp}">
                                 🗑️
                             </button>
@@ -1032,8 +1007,7 @@
                     const action = btn.dataset.action;
                     const path = decodeURIComponent(btn.dataset.path);
                     const ts = btn.dataset.ts;
-                    if (action === 'restore') openRestoreModal(path, ts);
-                    else if (action === 'delete') openDeleteModal(path, ts);
+                    if (action === 'delete') openDeleteModal(path, ts);
                 });
             });
         }
@@ -1068,52 +1042,6 @@
         }
 
         document.getElementById('btnRefreshBackups').addEventListener('click', loadBackups);
-
-        // ============== RESTORE MODAL ==============
-        let currentRestorePath = null;
-
-        function openRestoreModal(path, timestamp) {
-            currentRestorePath = path;
-            document.getElementById('restoreModalText').innerHTML = 
-                `Restore backup from <strong>${formatDate(timestamp)}</strong>?`;
-            document.getElementById('restoreModal').classList.add('show');
-        }
-
-        document.getElementById('restoreCancelBtn').addEventListener('click', () => {
-            document.getElementById('restoreModal').classList.remove('show');
-            currentRestorePath = null;
-        });
-
-        document.getElementById('restoreConfirmBtn').addEventListener('click', async () => {
-            if (!currentRestorePath) return;
-            
-            const confirmBtn = document.getElementById('restoreConfirmBtn');
-            const dropExisting = document.getElementById('restoreDropExisting').checked;
-            
-            confirmBtn.disabled = true;
-            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring...';
-            showToast('Restore started... do not close the app', 'info');
-            
-            try {
-                const result = await api.restoreBackup(currentRestorePath, { dropExisting });
-                
-                if (result.success) {
-                    const restoredCount = (result.restored || []).filter(r => !r.error).length;
-                    const sizeMB = (result.size / 1024 / 1024).toFixed(2);
-                    const durationSec = (result.durationMs / 1000).toFixed(1);
-                    showToast(`✅ Restored ${restoredCount} collections, ${result.totalDocuments} docs (${sizeMB} MB, ${durationSec}s)! App will restart in 2 seconds...`, 'success', 10000);
-                    document.getElementById('restoreModal').classList.remove('show');
-                } else {
-                    showToast(`Restore failed: ${result.error}`, 'error', 6000);
-                }
-            } catch (err) {
-                showToast(`Error: ${err.message}`, 'error', 6000);
-            } finally {
-                confirmBtn.disabled = false;
-                confirmBtn.innerHTML = '🔄 Restore Now';
-                currentRestorePath = null;
-            }
-        });
 
         // ============== DELETE MODAL ==============
         let currentDeletePath = null;

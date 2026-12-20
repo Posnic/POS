@@ -30,7 +30,7 @@ function page(t, changes = {}) {
   return { w, $, calls, load: key => w.PosnicPro.desktopSettings.load(key), click: async action => { $(`[data-desktop-action="${action}"]`).trigger('click'); await tick(); await tick(); } };
 }
 
-test('owner maintenance controls use the configured API and clear the confirmation password', async t => {
+test('system status does not offer technician access', async t => {
   const requests = [];
   const p = page(t, { setup(w) {
     w.PosnicPro.local = { get: () => 'super_admin' };
@@ -41,13 +41,8 @@ test('owner maintenance controls use the configured API and clear the confirmati
     };
   } });
   await p.load('systemstatus');
-  p.$('[data-field="ownerPassword"]').val('test-confirmation');
-  await p.click('maintenance-revoke');
-  const [url, options] = requests.find(([url]) => url.endsWith('/revoke'));
-  assert.equal(url, 'http://localhost:5107/api/maintenance/owner/revoke');
-  assert.equal(JSON.parse(options.body).password, 'test-confirmation');
-  assert.equal(p.$('[data-field="ownerPassword"]').val(), '');
-  assert.match(p.$('[data-desktop-status]').text(), /disabled/);
+  assert.equal(requests.length, 0);
+  assert.equal(p.$('[data-field="ownerPassword"]').length, 0);
 });
 
 test('printer settings and design are separate panes without disclosure controls', () => {
