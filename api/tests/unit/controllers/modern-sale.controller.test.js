@@ -514,6 +514,20 @@ test.each(['read', 'write'])('balance and refund review and writes require sales
   expect(find).not.toHaveBeenCalled();
 });
 
+test.each([{ sale: { write: false } }, { sales: { read: false } }, { sales: { write: false } },
+  { pos: { reprint_receipt: false } }])('cash correction checks permissions on review and confirmation %j', async access => {
+  const { reviewRetail, confirmRetail } = require('../../../src/controllers/modern-sale.controller');
+  sales.buildSaleContext.mockResolvedValue({
+    userId: new ObjectId(), branchId: branch, licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false },
+  });
+  for (const handler of [reviewRetail, confirmRetail]) {
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await handler({ user: { access }, body: {} }, res, error => { throw error; });
+    expect(res.status).toHaveBeenCalledWith(403);
+  }
+});
+
 describe('saved receipt preview', () => {
   const id = new ObjectId();
   async function read(allowed, snapshot) {

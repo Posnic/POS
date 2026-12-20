@@ -194,6 +194,11 @@ export function checkout(client, session) {
                     return result.data.queued;
                 }
             },
+            async correctBill(save,input){
+                const result=await request('post','sales/modern/retail-'+(save?'confirm':'review'),attachShift(input));
+                verifyScope();
+                return result;
+            },
             async browseReceipts({number,customer,day,sort,page}) {
                 const result=await request('get','sales',{branch,receipt_picker:'true',include_summary:'true',
                     page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day});

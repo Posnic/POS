@@ -1491,7 +1491,27 @@ Use authenticated.cjs --wallet-full with POSNIC_TEST_RETURN=changed,
 
 ### Paid retail corrections during transition
 
-The receipt browser remains read-only. For ordinary retail corrections,
+In Modern, open a saved receipt from the sale confirmation or **Cart >
+Receipts > Browse receipts**. Choose **Correct quantities** for an eligible
+direct cash bill in the active branch and original shift. Enter changed
+quantities, review the server total, verify the cash difference and explicitly
+confirm. Review and Cancel leave the original bill untouched. After a lost
+reply, close the warning and reconcile the refreshed bill and drawer before
+handling any more cash. There is no automatic refund, payment or print.
+Search for “correct quantities”, “correct paid bill” or “change receipt
+quantity” with sales read, write and receipt access to open Sales History.
+Search cannot choose or change a bill.
+
+The editor submits quantities and review references. The API reconstructs
+the saved lines and buyer and compares the exact snapshot at save. Keep
+customer, seller, cashier, date and receipt identifiers. Use the existing
+sale process for calculation, inventory, change log and register projection.
+Split tenders, adjusted prices, discounts, linked balances, loyalty entries,
+returns and restaurant orders need their own review paths. Install matching
+API and web assets. Earlier APIs omit the edit offer. Run authenticated.cjs
+with --hold-paid-edit, --hold-paid-edit-touch and --hold-paid-edit-lost.
+
+For full retail editing,
 open **Classic > Sales History > Edit** with sales write access. On a
 loaded paid Add or Edit bill F2 focuses item search and F9 opens the visible
 Pay control. These follow the existing till mappings. F4 and Clear stay
@@ -1534,7 +1554,7 @@ receipt”, “browse receipts”, “find receipt by customer”, “reprint re
 and “payment receipt” to Sales History with reprint access.
 
 This is a read-only picker within New Sale. Classic Sales History remains
-the full list and correction destination. The picker uses the existing
+the full list and general editing destination. The picker uses the existing
 sales list query with receipt_picker=true. It intersects outlet, session,
 visibility and sale process before counting or paging. Ten records per
 page are sorted by business date and ID in either direction. Dates use

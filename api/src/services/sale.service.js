@@ -205,6 +205,7 @@ const processSale = async (
     redemption,
     creditService,
     heldCash,
+    retailCash,
     balanceCash,
     quoteChargeTax = false,
     quotedRate,
@@ -273,7 +274,7 @@ const processSale = async (
       return { status: false, message: 'Unsupported decision commit' };
     if (
       preview &&
-      ((heldCash ? !id || process !== 'Edit' : id !== '' || process !== 'Add') ||
+      ((heldCash || retailCash ? !id || process !== 'Edit' : id !== '' || process !== 'Add') ||
         !Array.isArray(data?.items) ||
         data.items.length < 1 ||
         data.items.length > 100)
@@ -600,7 +601,7 @@ const processSale = async (
       });
     }
     const itemsale = [];
-    const heldInventory = preview && heldCash ? new Map() : null;
+    const heldInventory = preview && (heldCash || retailCash) ? new Map() : null;
     const originalPolicy = paidRetailEdit || existingSale?.sale_process === 'Hold'
       ? heldStock.trackingPolicy(heldCash?.snapshot?.items || existingSale.items || [])
       : null;
@@ -1219,7 +1220,7 @@ const processSale = async (
     }
     const reviewingZero = !preview && id === '' && data.zero_due_review !== undefined;
     const decisionPricing =
-      preview || heldCash?.pricing || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || heldCash?.pricing || retailCash || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1240,6 +1241,15 @@ const processSale = async (
             })),
           }
         : null;
+    if (retailCash && (!paidRetailEdit || decisionPricing.items.length !== retailCash.snapshot.items.length ||
+        decisionPricing.items.some((line, i) => {
+          const original = retailCash.snapshot.items[i];
+          return line.itemId !== String(original.item_id) || line.unitPrice !== original.item_price ||
+            line.quantity !== data.items[i].item_quantity || line.discountAmount ||
+            line.taxRate !== original.tax || line.taxType !== original.tax_type;
+        }) || (!preview && (decisionPricing.header.salesTotalForDoc !== retailCash.total ||
+          require('../utils/order-request-fingerprint')(decisionPricing) !== retailCash.pricing))))
+      return { status: false, message: 'Review the bill again.', data: { code: 'retail_price_changed' } };
     if (heldCash?.pricing &&
         require('../utils/order-request-fingerprint')(decisionPricing) !== heldCash.pricing)
       return { status: false, message: 'Held sale pricing changed.' };
@@ -2246,7 +2256,21 @@ const processSale = async (
           line.name = line.item_name;
         }
       }
-      if (heldCash) {
+      const repricedFields = ['items', 'changes', 'total', 'sales_total', 'sales_round_off', 'round_off',
+        'subtotal', 'sales_sub_total', 'items_total', 'items_subtotal', 'total_companyprice',
+        'tax', 'gst', 'discount', 'sale_extra_discount', 'extra_discount', 'number_of_items'];
+      if (retailCash) {
+        if (!paidRetailEdit || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
+            effectiveDue !== retailCash.total || updateData.sales_total !== retailCash.total)
+          return { status: false, message: 'Review the bill again.', data: { code: 'retail_bill_changed' } };
+        const expected = { ...retailCash.snapshot, ...finishCaptainEdit?.lease };
+        doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
+        heldMovements = heldStock.changes(retailCash.snapshot.items, itemsale);
+        // Keep the original date, cashier, seller, customer, notes and receipt.
+        doc.set(Object.fromEntries([...repricedFields, 'updated_date', 'updated_by', 'updated_by_id',
+          'sale_process', 'payment_status', 'payment_pending', 'partial_balance', 'partial_check',
+          'payment_mode', 'multi_payment'].map(field => [field, updateData[field]])));
+      } else if (heldCash) {
         // Only a separately reviewed quantity edit may change the saved lines.
         if ((!heldCash.pricing && changes_items.length) || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
             effectiveDue !== heldCash.total || updateData.sales_total !== heldCash.total)
@@ -2260,10 +2284,7 @@ const processSale = async (
         if (heldCash.pricing) {
           heldMovements = heldStock.changes(heldCash.snapshot.items, itemsale);
           // Keep the original customer, notes, receipt and other bill metadata.
-          const fields = ['items', 'changes', 'total', 'sales_total', 'sales_round_off', 'round_off',
-            'subtotal', 'sales_sub_total', 'items_total', 'items_subtotal', 'total_companyprice',
-            'tax', 'gst', 'discount', 'sale_extra_discount', 'extra_discount', 'number_of_items'];
-          doc.set(Object.fromEntries(fields.map(field => [field, updateData[field]])));
+          doc.set(Object.fromEntries(repricedFields.map(field => [field, updateData[field]])));
         }
         doc.set({
           ...Object.fromEntries(['date', 'updated_date', 'updated_by', 'updated_by_id', 'user_id',

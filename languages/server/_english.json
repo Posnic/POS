@@ -2241,6 +2241,9 @@
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the bill again.": [
+    "src/services/sale.service.js"
+  ],
   "Review the changed balance.": [
     "src/services/sale.service.js"
   ],

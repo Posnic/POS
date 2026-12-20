@@ -1100,3 +1100,19 @@
     .modern-sale #receipt-editor.re-expanded .re-page { height:65dvh; }
     .modern-sale #receipt-editor .re-scale select { flex-grow:1; }
 }
+
+.modern-sale #correct-bill { grid-column:1/-1; }
+.modern-sale #bill-correction { width:min(490px,96vw); max-height:94dvh; padding:clamp(14px,3vw,24px); }
+.modern-sale #bill-correction form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.modern-sale #bill-correction :is(dl,p) { margin:0; }
+.modern-sale #bill-correction label {
+    border-block-end:var(--edge); display:grid; padding-block:12px;
+    align-items:center; grid-template-columns:minmax(0,1fr) minmax(7em,35%); gap:6px;
+}
+.modern-sale #bill-correction small { grid-column:2; text-align:end; }
+.modern-sale #bill-correction small:empty { display:none; }
+.modern-sale #bill-correction dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+.modern-sale #bill-correction dd { margin:0; text-align:end; font-weight:600; }
+.modern-sale #bill-correction :is(dt,dd):last-of-type { font-size:1.18em; font-weight:700; }
+.modern-sale #bill-correction footer { display:flex; gap:10px; flex-wrap:wrap; }
+.modern-sale #bill-correction footer button { flex:auto; }

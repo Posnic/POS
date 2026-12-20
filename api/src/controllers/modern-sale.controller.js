@@ -1145,6 +1145,24 @@ async function balance(req, res, next, settle) {
   }
 }
 
+function canCorrect(user) {
+  return canPreviewReceipt(user) && user.access?.sales?.read !== false && user.access?.sales?.write !== false &&
+    user.access?.sale?.write !== false && user.access?.sale?.read !== false;
+}
+
+async function retail(req, res, next, save) {
+  try {
+    const scope = await context(req);
+    if (!scope?.userId || !canCorrect(req.user)) return res.status(403).json({ code: 'unavailable' });
+    const result = await require('../services/retail-correction').correct(
+      await BaseModel.getDb(), scope, req.body || {}, save, service.processSale
+    );
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function heldSale(req, res, next, settle) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -1280,6 +1298,9 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
     ]) presentation[key] = branch[key];
     res.set('Cache-Control', 'no-store');
     return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}),
+      ...(!projected.receipt_returns && canCorrect(req.user) ? {
+        correction: await require('../services/retail-correction').offer(db, snapshot, scope).catch(() => null),
+      } : {}),
       ...(byNumber ? { receiptId: String(snapshot._id) } : {}) });
   } catch (error) {
     return next(error);
@@ -1297,6 +1318,8 @@ module.exports = {
   open, total, quotationInvoice, emailQuotation, shareQuotation, savedQuotations, editQuotation, decideQuotation, deleteQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
+  reviewRetail: (req, res, next) => retail(req, res, next, false),
+  confirmRetail: (req, res, next) => retail(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
   settleHold: (req, res, next) => heldSale(req, res, next, true),
 };

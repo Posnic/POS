@@ -1,3 +1,4 @@
+import { mountCorrection } from './retail-correction.mjs';
 import { mountReceiptPicker } from './receipt-picker.mjs';
 import { zoomOptions } from './receipt-view.mjs';
 import { mountEditor } from './receipt-editor.mjs';
@@ -35,7 +36,7 @@ function receiptFrame(html,format,title){
     return frame;
 }
 
-export function mountReceipt(root,{on,t,locale,currency,digits,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
+export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -72,7 +73,18 @@ export function mountReceipt(root,{on,t,locale,currency,digits,browseReceipts,re
         return designer.render(updated,paper.value,false)===current.html;
     }});
     const share=receiptShare && mountShare(dialog,{on,t,client:receiptShare});
+    const correction=correctBill && mountCorrection(root,dialog,{on,t,locale,money,correctBill,onBusy,
+        async changed(sale,result){
+            corrected(sale,result);
+            refreshId=sale._id;
+            await load();
+            if(!dialog.open || !data)return;
+            message.textContent=result.registerReview?t('lang_retail_drawer','Bill updated. Check the drawer entry before handling more cash.'):
+                result.saved?t('lang_retail_updated','Bill updated'):t('lang_retail_check','Check this bill');
+            get('button').focus();
+        }});
     function clear() {
+        correction?.offer(null,null);
         share?.clear();
         output.clear();
         observer.disconnect();
@@ -122,13 +134,14 @@ export function mountReceipt(root,{on,t,locale,currency,digits,browseReceipts,re
             paper.disabled=false;
             message.textContent='';
             show(changed===true);
+            if(data)correction?.offer({_id:selected._id,sale_number:selected.sale_number},result.correction);
             if(data && result.share)share?.offer(selected,result.share);
         } catch {
             if(version===generation && dialog.open)failed();
         }
     }
     on(paper,'change',show);
-    let find,lookup,editor;
+    let find,lookup,editor,picker,refreshId;
     if(findReceipt){
         find=document.createElement('button');
         find.id='find-receipt';
@@ -146,8 +159,9 @@ export function mountReceipt(root,{on,t,locale,currency,digits,browseReceipts,re
         root.append(lookup);
         if(receiptDesign)editor=mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,previewReceiptQr,on,t,currency});
         const field=lookup.querySelector('input'),action=lookup.querySelector('.primary');
-        const browse=browseReceipts && mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,
+        picker=browseReceipts && mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,
             open:sale=>{selected=sale;dialog.showModal();load();}});
+        const browse=picker?.trigger;
         const error=lookup.querySelector('[role=alert]');
         const search=t('lang_modern_find_receipt','Find receipt');
         lookup.querySelector('h2').textContent=search;
@@ -205,7 +219,13 @@ export function mountReceipt(root,{on,t,locale,currency,digits,browseReceipts,re
     }
     on(retry,'click',()=>load());
     on(get('button'),'click',()=>dialog.close());
-    on(dialog,'close',()=>{generation++;clear();selected=null;});
+    on(dialog,'close',()=>{
+        generation++;
+        clear();
+        selected=null;
+        if(refreshId)picker?.refresh(refreshId);
+        refreshId=null;
+    });
     // Serialize the configured copies. The shared designer rejects concurrent
     // batches, and a later checkout may finish while an earlier job is pending.
     let queue=Promise.resolve(),pending=0;
@@ -245,7 +265,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,browseReceipts,re
         });
         if(!outcome?.success)throw Error();
     }
-    return {dialog,find,get searching(){return !!lookup?.open;},get pending(){return pending>0 || !!editor?.pending;},offer({_id,sale_number,print,duplicate},...targets){
+    return {dialog,find,get searching(){return !!lookup?.open;},get pending(){return pending>0 || !!editor?.pending || !!correction?.pending;},offer({_id,sale_number,print,duplicate},...targets){
         const auto=print===true || print==='true';
         let job;
         if(auto && duplicate)warn(sale_number);

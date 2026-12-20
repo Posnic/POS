@@ -45,7 +45,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
             minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
     }
-    let version=0,page=1;
+    let version=0,page=1,restore;
     function resetResults(){
         ++version;
         rows.replaceChildren();
@@ -75,6 +75,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 total.textContent=amount(sale,sale.sales_total);
                 name.textContent=sale.customer_name;
                 when.textContent=sale.date?date.format(new Date(sale.date)):'—';
+                if(restore===sale._id)button.dataset.restore='true';
                 button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id});
                 li.append(button);
                 list.append(li);
@@ -123,5 +124,15 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     on(fields.sort,'change',()=>query(1));
     on(prev,'click',()=>{status.focus();query(page-1);});
     on(next,'click',()=>{status.focus();query(page+1);});
-    return trigger;
+    return {trigger,async refresh(id){
+        if(!dialog.open)return;
+        const top=dialog.scrollTop,offset=rows.scrollTop;
+        restore=id;
+        await query(page);
+        restore=null;
+        if(!dialog.open)return;
+        dialog.scrollTop=top;
+        rows.scrollTop=offset;
+        (get('[data-restore]')||status).focus({preventScroll:true});
+    }};
 }
