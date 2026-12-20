@@ -478,7 +478,7 @@ function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
   if (unsoldStock.test(text) || zeroSalesQueries.some(query=>query.test(text))) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
-  if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
+  if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos|a gente tem) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|nem uma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:ப்ரொடக்ட்ல|பொருள்|பொருளில்|ஐட்டம்) (?:ஒரு|ஒன்று) (?:யூனிட்|பீஸ்) கூட (?:விற்கப்படல|விற்கப்படவில்லை|விக்கல|விற்கவில்லை)$/u.test(text)) return 'no_sale_items';
   // German negation modifies the sale, while the relative clause
@@ -487,7 +487,7 @@ function inventoryIntent(question) {
   if (/^(?:இப்போது |இப்போ |தற்போது )?(?:ரீஆர்டர்|ரீ ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக|குறைவாய்) (?:இருக்கிற|இருக்கும்|உள்ள) (?:பொருட்களை|தயாரிப்புகளை|பொருள்களை) (?:பட்டியல் (?:போடு|போடுங்க|போடுங்கள்)|காட்டுங்க|காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(text))return 'low_stock';
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
-  if (/^quais (?:produtos|itens) estão (?:agora )?abaixo do nível (?:de reposição|que (?:a gente costuma|costumamos) repor)$/u.test(text)) return 'low_stock';
+  if (/^quais (?:produtos|itens) estão (?:agora )?abaixo do nível (?:mínimo )?(?:de reposição|que (?:a gente costuma|costumamos) repor)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீ-?ஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு)(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?: பட்டியல் (?:போடு|போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடு(?:ங்கள்)?| எவை| என்னென்ன)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';

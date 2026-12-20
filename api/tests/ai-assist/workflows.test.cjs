@@ -12831,6 +12831,35 @@ test('receipt help separates each follow-up action using the latest authorised s
   }
 });
 
+test('localized stock language keeps cost substrings separate from earnings and inventory measures',async()=>{
+  const svc=require('../../src/services/ask-posnic.service');
+  for(const q of ['costume','customary costume sales','costuma','costumé','costos','acostumamos','profiteroles'])
+    assert.notEqual(svc.intentFrom(q),'profit',q);
+  for(const q of ['profit','profits today','costs yesterday','cost']) assert.equal(svc.intentFrom(q),'profit',q);
+  const language=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Quais itens estão abaixo do nível mínimo que costumamos repor?',
+    'Quais produtos estão agora abaixo do nível mínimo de reposição?']){
+    const res=await ask(q);
+    assert.equal(res.intent,'low_stock',res.answer);
+  }
+  for(const [word,period] of [['hoje','today'],['ontem','yesterday']]){
+    const res=await ask('Quais itens que a gente tem em estoque não venderam nem uma unidade '+word+'?');
+    assert.equal(res.intent,'no_sale_items',res.answer);
+    assert.equal(res.period,period);
+  }
+  assert.equal(language.inventoryIntent('Quais itens estão abaixo do nível mínimo de reposição na filial Norte?'),undefined);
+});
+
+test('spoken receipt lookup handles Tamil checkout wording without actions',async()=>{
+  const {rows,effects,originalEffects}=await seedReceiptReview();
+  for(const q of ['கடைசியா போட்ட பில்லை காட்டுங்க','கடைசியாக பதிவு செய்த ரசீதை காண்பி']){
+    const result=await ask(q);
+    assert.equal(result.intent,'recent_sales',result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+  }
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('receipt help separates sale questions from layout and printer settings',async()=>{
   for(const q of ['That receipt from just now, can we sort it out?', 'Latest receipt ke saare saamaan ko wapas karo']){
     const reply=await ask(q);

@@ -663,7 +663,9 @@ function intentFrom(question) {
   if (marginMetric(text)) return marginMetric(text);
   // Per-product costs and earnings need a product report, never the outlet's net profit.
   if (/\b(?:merchandise|products?|items?|skus?)\b/.test(text) && /\b(?:costs?|profit\w*|earn\w*)\b/.test(text)) return 'unknown';
-  if (/profit|cost/.test(text)) return 'profit';
+  // Match complete words across scripts. An English stem inside a product
+  // name or a verb in another language is not a financial request.
+  if (/(?<![\p{L}\p{M}\p{N}_])(?:profits?|profitability|costs?|costing)(?![\p{L}\p{M}\p{N}_])/u.test(text)) return 'profit';
   // A shop-wide total cannot answer a question about a particular product.
   if (product && /\b(?:sales?|sold|revenue|takings)\b/.test(text)) return 'unknown';
   if (/sales?|revenue|takings|sold|what did we sell|best sell|top item/.test(text))
