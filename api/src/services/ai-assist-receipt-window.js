@@ -7,14 +7,14 @@ const days = new Map([
   ['yesterday',1],['ayer',1],['ontem',1],['gestern',1],['hier',1],
 ]);
 const normalize = text => text.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
-const clock = /(?:[01]?\d|2[0-3])(?::[0-5]\d(?: ?[ap]\.?m\.?)?|h(?:[0-5]\d)?)/;
-const span = new RegExp('(?:between|zwischen|entre(?: las)?|from|das) ('+clock.source+') (?:and|und|y|e|et|to|às) ('+clock.source+')(?: uhr)?|(?:before|avant|antes de las|antes das) ('+clock.source+')','u');
+const clock = /(?:[01]?\d|2[0-3])(?:h(?:[0-5]\d)?|(?::[0-5]\d)?(?: ?[ap]\.?m\.?)?)/;
+const span = new RegExp('(?:between|zwischen|entre(?: las)?|from|das) ('+clock.source+') (?:and|und|y|e|et|to|às) ('+clock.source+')(?: uhr| de la (?:mañana|tarde))?|(?:before|avant|antes de las|antes das) ('+clock.source+')','u');
 const meridiem=value=>value?.match(/([ap])\.?m\.?$/)?.[1];
 const time = (value,half) => {
   const [hour,minute]=value.replace(/ ?[ap]\.?m\.?$/,'').split(/[:h]/);
   if(half){
     if(Number(hour)<1 || Number(hour)>12)return null;
-    return String(Number(hour)%12+(half==='p'?12:0)).padStart(2,'0')+':'+minute;
+    return String(Number(hour)%12+(half==='p'?12:0)).padStart(2,'0')+':'+(minute || '00');
   }
   return hour.padStart(2,'0')+':'+(minute || '00');
 };
@@ -30,6 +30,8 @@ function parse(question) {
   const request=day===undefined?body:body.slice(0,body.lastIndexOf(' '));
   const match=span.exec(request);
   if(!match)return;
+  // An unqualified single hour can also be a quantity or a date.
+  if(match[3] && /^\d+$/.test(match[3]))return;
   let action;
   if(match.index===0 && /^,? /.test(request.slice(match[0].length)))
     action=request.slice(match[0].length).replace(/^,? /,'');
@@ -45,22 +47,30 @@ function parse(question) {
     day=days.get(words.shift().replace(/,$/,''));
     action=words.join(' ');
   }
+  // Remove conversational framing only at the edges. Keep the full subject
+  // so a customer, item or payment qualifier cannot silently disappear.
+  action=action.replace(/^(?:hey[, ]+)?(?:just (?:had )?a quick (?:one|question)|just a sec(?:ond)?)[,:—–-] */,'')
+    .replace(/(?: real quick)?[?.,]+ (?:like,? )?the one (?:that )?came through$/,'');
   const kind=language.operation(action);
   const lookup=/^(?:(?:show(?: me)?|pull up|get|display) (?:the )?)?(?:last|latest|most recent) (?:sale|transaction|receipt|bill|invoice)(?: details)?$/.test(action);
   const full=/^(?:refund (?:the )?(?:latest|last|most recent) (?:receipt|bill|sale|transaction) in full|(?:prepare |process )?(?:a )?full refund (?:on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction))$/.test(action);
   // A definite article does not request the newest of multiple receipts.
-  const findOne=/^(?:(?:just )?a quick (?:one|question)[,:—–-] *)?(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:sale|receipt|bill|transaction|invoice)(?: (?:that )?(?:came through|was (?:made|recorded)))?$/.test(action);
-  if(!lookup && !findOne && kind!=='view' && kind!=='editor' && kind!=='refund' && !full)return;
-  const first=meridiem(match[1]),last=meridiem(match[2]||match[3]);
+  const viewRequest=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:(last|latest|most recent) )?(?:sale|receipt|bill|transaction|invoice)(?: info| details)?(?: (?:that )?(?:came through|was (?:made|recorded)))?$/.exec(action);
+  const findOne=!!viewRequest && !viewRequest[1];
+  if(!lookup && !viewRequest && kind!=='view' && kind!=='editor' && kind!=='refund' && !full)return;
+  const period=match[0].endsWith(' de la mañana')?'a':match[0].endsWith(' de la tarde')?'p':undefined;
+  const first=meridiem(match[1]),last=meridiem(match[2]||match[3])||period;
+  if(period && (meridiem(match[2]) || first))return;
   const start=match[1]?time(match[1],first||last):'00:00',end=time(match[2]||match[3],last||first);
   const locale=/^avant | et /.test(match[0])?'fr':/^zwischen /.test(match[0])?'de':/^(?:antes das|das) | (?:e|às) /.test(match[0])?'pt':
     /^(?:antes de las|entre las) | y /.test(match[0])?'es':'en';
   const window={start,end,day,locale};
   if(findOne)window.findOne=true;
-  if(locale==='en' && !first && !last && /^(?:[1-9]|1[01]):/.test(match[1]) &&
-      /^(?:[1-9]|1[01]):/.test(match[2]))window.ambiguous=true;
+  const unclear=value=>/^(?:[1-9]|1[01])(?::|$)/.test(value);
+  if(locale==='en' && !first && !last && unclear(match[1]) && unclear(match[2]))
+    window.ambiguous=true;
   if(kind==='editor')return {field:'editor',window};
-  return lookup || findOne || kind==='view'?{field:'view',window}:{field:'return',selectAll:true,window};
+  return lookup || viewRequest || kind==='view'?{field:'view',window}:{field:'return',selectAll:true,window};
 }
 
 const halfReply=/^(?:(today|yesterday) )?(am|pm|morning|afternoon)$/;

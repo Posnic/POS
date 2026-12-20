@@ -9134,6 +9134,17 @@ test('timed receipt ambiguity requires clock and bill selection without issuing 
   assert.deepEqual(again.recent_sales,multiple.recent_sales);
   const latest=await ask('Show the last sale between 2:15 and 2:30 pm yesterday');
   assert.equal(latest.receipt_context,String(late._id));
+  for(const q of [
+    'Just had a quick one—could you pull up the details of the latest sale that came through between 2:15 and 2:30?',
+    'Hey, just a sec—could you pull up the last sale that came through between 2:15 and 2:30?',
+    'Can you find the most recent bill between 2:15 and 2:30?'
+  ]){
+    const clarify=await ask(q);
+    assert.deepEqual(clarify.suggestions,picker.suggestions,JSON.stringify(clarify));
+    const found=await reply(clarify,'Yesterday PM');
+    assert.equal(found.receipt_context,String(late._id),JSON.stringify(found));
+    assert.equal(found.refund_request,undefined);
+  }
   const refund=await ask('Full refund for the latest sale between 2:15 and 2:30 yesterday');
   assert.equal(refund.refund_request,undefined);
   const review=await reply(refund,'PM');
@@ -9241,6 +9252,9 @@ test('timed receipt views keep the read-only operation after a day reply',async(
   const request='Show me the last sale between 14:00 and 15:00';
   for(const [question,day] of [
     [request,'Yesterday'],
+    ['Hey just a sec, can you pull up the last sale info real quick? Like, the one that came through between 2 and 3 pm?','Yesterday'],
+    ['Show the latest receipt from 2 p.m. to 3 p.m.','Yesterday'],
+    ['Entre las 2 y 3 de la tarde, muestra el último recibo','Ayer'],
     ['Mostre o último recibo das 14h às 15h','Ontem'],
     ['Montre le dernier reçu entre 14h et 15h','Hier'],
     ['Mira, entre las 14:00 y 15:00, ¿puedes mostrarme el último comprobante de venta con todos sus detalles?','Ayer'],
@@ -9263,11 +9277,21 @@ test('timed receipt views keep the read-only operation after a day reply',async(
     assert.equal(detail.receipt_context,String(rows[1]._id),JSON.stringify(detail));
     assert.equal(detail.refund_request,undefined);
   }
+  const morning=await ask('Mira, entre las 9:00 y 11:00 de la mañana, ¿puedes mostrarme el último comprobante de venta con todos sus detalles?');
+  assert.equal(morning.pending_receipt_window?.start,'09:00',JSON.stringify(morning));
+  assert.equal(morning.pending_receipt_window.end,'11:00');
+  const morningResult=await post('ask',{conversation_id:morning.conversation_id,question:'Ayer'});
+  assert.equal(morningResult.recent_sales.entries.length,0);
+  assert.equal(morningResult.receipt_context,undefined);
   const empty=await ask('Show the latest receipt between 16:00 and 17:00 yesterday');
   assert.equal(empty.recent_sales.entries.length,0);
   assert.equal(empty.receipt_context,undefined);
   const windows=require('../../src/services/ai-assist-receipt-window');
   assert.equal(windows.reply('Yesterday',{intent:'receipt_help',pending_receipt_window:{start:'14:00',end:'15:00'}}),undefined);
+  assert.equal(windows.parse('Show the latest receipt before 2'),undefined);
+  assert.equal(windows.parse('Show the last sale between 2 and 3').window.ambiguous,true);
+  assert.equal(windows.parse('Show the last sale between 2 and 3 pm for Admin'),undefined);
+  assert.equal(windows.parse('Show the last sale for Cash between 2 and 3 pm'),undefined);
   for(const suffix of [' and refund it',' at another outlet',' and print',' if paid'])
     assert.equal(windows.parse(request+suffix),undefined);
   const prefs=db.collection('ask_posnic_preferences');
