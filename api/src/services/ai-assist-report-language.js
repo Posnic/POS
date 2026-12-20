@@ -253,14 +253,14 @@ function receiptHours(question) {
   const text=question.toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
     .replace(/^(?:hey|hi)[, ]+/,'').replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:please )?(?:tell me |show me )?/,'');
-  const range=/^(.+?) (today|yesterday),? (between|from|since) (.+)$/.exec(text);
+  const range=/^(.+?) (today|yesterday),? (?:(?:counting|including) (?:every (?:transaction|sale|receipt)|all (?:transactions|sales|receipts)) )?(between|from|since) (.+)$/.exec(text);
   if(!range)return;
   const [,subject,period,operator,interval]=range;
   const measure=subject.replace(/^(?:what(?:'s| is| was)?|how much(?:'s| is| was)?|show(?: me)?) (?:the |our )?/,'')
     .replace(/^(?:the |our )?/,'').replace(/ (?:has )?been(?: runnin[g']?)?$/,'');
-  if(!/^(?:average|mean|avg) (?:sale|transaction|bill|receipt|ticket|checkout|invoice)(?: amount| value| size)?$/.test(measure))return;
+  if(!/^(?:average|mean|avg) (?:sale|transaction|bill|receipt|ticket|checkout|invoice)(?: amount| value| size| total)?(?: per (?:sale|transaction|bill|receipt))?$/.test(measure))return;
   const parts=operator==='since'?[interval]:interval.split(operator==='between'?/ and /:/ (?:to|until|till) /);
-  if(parts.length===(operator==='since'?1:2) && /^(?:opening|open|when we opened)$/.test(parts[0]) &&
+  if(parts.length===(operator==='since'?1:2) && /^(?:opening|open|(?:when )?(?:we|the (?:store|shop|outlet)) opened)$/.test(parts[0]) &&
       (parts.length===1 || /^(?:now|closing|close)$/.test(parts[1])))return {period,opening:true,closing:parts[1]==='close' || parts[1]==='closing'};
   if(!parts.every(t=>/^\d{1,2}(?::\d\d)?(?:\s*[ap]\.?m\.?)?$/.test(t)))return;
   const clock=require('./ai-assist-stock-window');
@@ -404,7 +404,10 @@ function combinedSales(question) {
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
   // A statement of inclusion modifies one total. A request for individual
   // tender amounts, or a list limited to specific methods, stays separate.
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?(?:, (?:in total|total|overall))?$/.exec(inclusiveText)
+  // Summing every transaction is an aggregation, even if a speaker also
+  // states that tender type is irrelevant. Keep subsets and splits intact.
+  const scope=/,? (?:(?:when (?:we|you) (?:add up|sum) (?:every(?: single)? transaction|all transactions),? )?(?:no matter|regardless of) (?:the )?(?:payment (?:method|type|mode)|tender type))$/.exec(inclusiveText)
+    || /,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?(?:, (?:in total|total|overall))?$/.exec(inclusiveText)
     || /,? (?:no matter|regardless of) how (?:our )?(?:customers|buyers|people|shoppers|they) (?:paid|pay|have paid)$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
@@ -419,7 +422,7 @@ function combinedSales(question) {
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
     .replace(/\b(total|overall|combined) (?:amount|money|sum) (?:we (?:took in|collected|received)|we(?:'ve| have) (?:taken in|collected|received))$/,'$1 takings')
     .replace(/ (?:we )?recorded$/,'')
-    .replace(/\b(total|overall|combined) (?:amount|value|sum) (?:of|recorded in|in) (?:the |all )?(?:recorded )?(sales|revenue|turnover)$/,'$1 $2');
+    .replace(/\b(total|overall|combined) (?:amount|value|sum) (?:of|(?:(?:we(?:'ve| have)? )?recorded )?in) (?:the |all )?(?:recorded )?(sales|revenue|turnover)$/,'$1 $2');
   return /^how much(?: in total| altogether| overall)? (?:(?:did )?we (?:sell|take in|ring up|make|collect|receive)|have we (?:sold|taken in|rung up|made|collected|received))(?: in total| total| overall| altogether)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover|take|takings|cash in)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }

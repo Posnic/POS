@@ -9529,6 +9529,30 @@ test('receipt corrections bind the requested interval to editor access without p
     JSON.stringify({proof,none,guide,denied:denied.message,before,after,originalEffects,finalEffects},null,2));
 });
 
+test('whole receipt previews preserve all lines across localized refund constructions',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const q of [
+    'Remboursez entièrement tous les produits indiqués sur le dernier reçu, s’il vous plaît',
+    'Latest bill par poore bill ka full refund ready kar do',
+    'கடைசி ரசீத்ல இருக்குற எல்லா பொருளையும் திருப்பி கொடுக்க ஒரு முழு ரீஃபண்ட் தயார் பண்ணுங்க',
+    'Veranlasse bitte eine vollständige Rückzahlung für sämtliche Positionen auf der letzten Quittung',
+    'Faça o reembolso total de todos os produtos do último recibo de venda, sem exceções',
+  ]){
+    assert.equal(language.operation(q),'refund',q);
+    const result=await ask(q);
+    assert.equal(result.intent,'sale_return',result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2],q);
+    for(const qualifier of [' except one',' 50%',' SKU 123',' if paid in cash'])
+      assert.notEqual(language.operation(q+qualifier),'refund');
+  }
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('as-of receipt lookup includes earlier days and excludes later transactions',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
@@ -13449,6 +13473,8 @@ test('combined tender subtotal counts split portions once and excludes other pay
   }
   for(const question of ['What was the total amount recorded in sales yesterday across all payment methods?',
     'Report the total amount recorded in sales yesterday, combining all payment methods.',
+    'What is the overall amount we have recorded in revenue yesterday across all tenders?',
+    'What was yesterday’s total sales amount when you sum every transaction, regardless of payment type?',
     'Please report the total sales yesterday across all tenders',
     'Show total value recorded in revenue yesterday across all tenders']){
     const reply=await ask(question);
@@ -54272,6 +54298,20 @@ test('receipt averages respect outlet hours and distinguish combined takings fro
     assert.equal(r.intent,'clarification',r.answer);
     assert.match(r.answer,/average bill/i);
     rows.push({question,r});
+  }
+  // Opening is an outlet-specific time. Resolve it before computing any
+  // average so pre-opening receipts cannot silently change the result.
+  for(const wording of [
+    'Average ticket size per sale yesterday, counting every transaction since the store opened',
+    'Average receipt total yesterday since the shop opened',
+    'Mean bill value yesterday including all sales since we opened',
+  ]){
+    const pending=await ask(wording);
+    assert.equal(pending.intent,'clarification',pending.answer);
+    const result=await post('ask',{question:'09:00',conversation_id:pending.conversation_id});
+    assert.equal(result.intent,'receipt_average',result.answer);
+    assert.equal(result.scope.from,day.clone().hour(9).toISOString());
+    assert.match(result.answer,/120\.00/);
   }
   const opening='Average transaction yesterday since opening';
   const original=await ask(opening);

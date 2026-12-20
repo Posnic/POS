@@ -137,7 +137,7 @@ const tamilCorrection = /(?:தவறு|தப்பு|பிழை|தவற�
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க|குறிப்பிட்டுள்ள) )?(?:அனைத்து(?:ப்)?|எல்லா(?:ப்)?) (?:பொருட்களுக்கும்|பொருளையும்|பொருட்களையும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
 const tamilRepayment = /முழு திரும்ப (?:கொடுக்க|தர) (?:தயாராக்குங்க|தயாராக்கவும்|தயார் (?:செய்|செய்யவும்|செய்யுங்க|பண்ணுங்க|பண்ணு))|(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திருப்பிக் கொடுக்க|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்|ச்|க்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க|செலுத்த) (?:ஏற்பாடு|தயார்) (?:செய்யவும்|செய்|பண்ணுங்க)))/;
 register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:(?:விற்பனை|சேல்ஸ்) )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|ரசீத்துல்|ரசீத்துல|பில்லில்|பில்லுக்கு)/, {
-  refund: phrase`@ ${tamilBasket} ${tamilRepayment}`,
+  refund: phrase`@ ${tamilBasket} (?:(?:திருப்பி|திரும்ப) (?:கொடுக்க|தர) (?:ஒரு )?)?${tamilRepayment}`,
 });
 register(/(?:கடைசி|முந்தைய|கடைசியா(?:க)? (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|சமீபத்திய) பில்/, {
   editor: phrase`@லை ${tamilCorrection}`,
@@ -181,7 +181,7 @@ register(/(?:le dernier (?:article|produit|truc) vendu|la dernière vente)/, {
 });
 const frenchSlip = /(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse| d['’]achat)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/;
 register(frenchSlip, {
-  refund: /(?:procède|procédez) à un remboursement (?:intégral|total|complet) de tous les (?:articles|produits) (?:figurant |indiqués )?sur le @/,
+  refund: /(?:(?:procède|procédez) à un remboursement (?:intégral|total|complet) de|(?:rembourse|remboursez)(?:-moi)? (?:intégralement|entièrement|complètement)) tous les (?:articles|produits) (?:figurant |indiqués )?sur le @(?:,? s['’]il (?:te|vous) plaît)?/,
 });
 register(frenchSlip, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
@@ -237,6 +237,9 @@ const germanLines=/(?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
 register(germanReceipt, {
   refund:phrase`(?:mach|mache|erstelle|veranlasse) (?:bitte )?${germanFull} für (?:alles|${germanLines}) (?:auf dem|vom|aus dem) @`,
 });
+register(/(?:letzten|neuesten|aktuellsten) (?:verkaufsquittung|quittung|verkaufsrechnung)/,{
+  refund:phrase`(?:(?:klar|ja|okay),? )?(?:mach|mache|erstelle|veranlasse) (?:bitte )?(?:die|eine) (?:volle|vollständige|komplette) (?:erstattung|rückerstattung|rückzahlung) für ${germanLines} (?:auf|von|aus) der @`,
+});
 const germanBasket=phrase`für ${germanLines}`;
 const germanRepayment=/mit (?:einer )?(?:voller|vollen|vollständiger|vollständigen|kompletter|kompletten) (?:rückzahlung|rückerstattung|erstattung)/;
 register(germanReceipt,{
@@ -277,6 +280,9 @@ function purchaseRefundScope(question) {
 }
 const portugueseRefund = /(?:(?:só )?preciso que )?(?:consegue fazer|pode fazer|faz|faça|prepara|prepare|processe|efetue|realize) (?:(?:o |um )?(?:estorno|reembolso) (?:completo|integral|total)|(?:a |uma )?devolução (?:completa|integral|total))/;
 const portugueseBasket = /(?:de|referente a) todos os (?:itens|produtos)(?: (?:constantes|constando|listados|registrados|presentes))?/;
+register(/(?:último|mais recente) (?:comprovante|recibo|cupom fiscal) de venda/,{
+  refund:phrase`${portugueseRefund} ${portugueseBasket} (?:do|no) @(?:,? sem exceções)?`,
+});
 // Compra alone may refer to a supplier purchase. Require an explicit sale
 // predicate before treating that noun as a customer's retail transaction.
 register(/última (?:nota fiscal|fatura)(?: de venda)?/, {
@@ -450,7 +456,7 @@ register(/(?:கடைசி|கடைசியாக போட்ட) (?:பி
   refund:/@ (?:முழுசா|முழுமையாக|(?:முழு|மொத்த) (?:தொகையும்|தொகையையும்)) (?:திரும்ப|திருப்பி|திருப்பித்) (?:கொடுக்க|தர) (?:ஏற்பாடு|தயார்) (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்|செய்யவும்)/,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
-  refund: phrase`@ (?:pe|par|mein|ke) (?:${allGoods}|${listedGoods} ka) ${fullRepayment}`,
+  refund: phrase`@ (?:pe|par|mein|ke) (?:${allGoods}|${listedGoods} ka|(?:pure|poore|poori|puri) (?:sale|bill|invoice) ka) ${fullRepayment}`,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund:/@ (?:pe|par|mein) jo bhi (?:cheezein|items|products) (?:hain|hai),? (?:unki|unka) (?:poori|puri|poora|pura) (?:wapas|vaapas|refund) (?:kar do|karo)/,
