@@ -1048,6 +1048,29 @@ guard. Run --hold-delete-guard with the authenticated harness, then
 --hold-settle-edit to check payment and the retained original reservation.
 Explicit release of reserved stock still needs a separate reconciled flow.
 
+### Lost confirmation while parking
+
+For a new ordinary hold the API allocates the sale ID before insertion.
+When the write result is uncertain it checks the primary for that ID in
+the same branch and license, with the recorded reservation and submission
+identity if present. A match continues normal stock logging and register
+processing. It does not put reserved items back on the shelf. A confirmed
+insert rejection can release the attempted reservation. An inconclusive
+read returns HTTP 503 so Modern retains the original request key.
+
+Check Parked, stock and the register before entering another sale. A
+missing document after a connection failure cannot prove that the write
+was rejected. If no hold ever appears, the separate stock deduction may
+need reconciliation. A process crash between writes or a failed read
+followed by a replay can also leave a missing stock log. Do not infer a
+release amount from these records or cancel the hold by deleting it.
+
+Keep this API change when switching layouts. Existing sales and stock
+sync carry the same branch data. No new command or replicated field is
+needed. With POSNIC_TEST_HOLD_ACK=lost run the authenticated harness with
+--hold-delete-guard, --hold-classic or --electron --hold-reload. The last
+case additionally loses the HTTP response after successful reconciliation.
+
 ### Concurrent edits on parked sales
 
 When two tills use the same API database, an edit priced against an unpaid

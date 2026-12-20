@@ -1602,6 +1602,18 @@ describe('SalesController', () => {
       expect(salesService.processSale).not.toHaveBeenCalled();
     });
 
+    test('unknown hold write keeps the cashier on the original retry key', async () => {
+      salesService.processSale.mockResolvedValueOnce({
+        status: false, message: 'Check hold', data: { submission_outcome: 'unknown' },
+      });
+      const res = mockRes();
+      await ctrl.holdSale(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'error', data: { submission_outcome: 'unknown' },
+      }));
+    });
+
     test('200 success with hold message', async () => {
       const res = mockRes();
       const next = mockNext();

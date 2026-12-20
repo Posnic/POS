@@ -15,7 +15,7 @@ exports.start = async function ({
         process.env[key] = randomBytes(length).toString('hex');
     const mongo = await MongoMemoryServer.create({instance:{launchTimeout:60000}});
     process.env.MONGODB_URI = mongo.getUri('new_sale_review');
-    let server;
+    let server, lostHoldAck = false;
     async function close() {
         server?.closeAllConnections();
         if (server) await new Promise(resolve => server.close(resolve));
@@ -131,10 +131,30 @@ exports.start = async function ({
                 next();
             });
         }
+        if (process.env.POSNIC_TEST_HOLD_ACK === 'lost') {
+            // Lose the insert acknowledgement below the HTTP layer. The real
+            // sale and its original stock deduction are already in MongoDB.
+            const sales = api('./src/repositories/sale.repository');
+            const create = sales.create.bind(sales);
+            sales.create = async (...args) => {
+                const saved = await create(...args);
+                if (saved.sale_process === 'Hold') {
+                    sales.create = create;
+                    lostHoldAck = true;
+                    console.log('Fixture lost acknowledgement for committed hold');
+                    throw Object.assign(new Error('Insert acknowledgement lost'), { name: 'MongoNetworkError' });
+                }
+                return saved;
+            };
+        }
         host.use(app);
         server = host.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');
-        return { db, close, password, managerPin, managerCard, customer, branch, paymentStarted, resume:() => resume(),
+        return { db, close: async () => {
+            await close();
+            if (process.env.POSNIC_TEST_HOLD_ACK === 'lost' && !lostHoldAck)
+                throw new Error('Expected a committed hold with a lost acknowledgement');
+        }, password, managerPin, managerCard, customer, branch, paymentStarted, resume:() => resume(),
             origin:'http://127.0.0.1:' + server.address().port };
     } catch (error) {
         await close();

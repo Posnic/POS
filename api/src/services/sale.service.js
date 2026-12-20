@@ -2121,6 +2121,7 @@ const processSale = async (
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
     let result;
     if (id === '') {
+      let holdInsert;
       // ADD: create a new Sale document so that the pre-save hook can
       // normalize the payload into a PHP-style 1:1 document.
       try {
@@ -2179,6 +2180,22 @@ const processSale = async (
         if (invoiceInsert) finalSaleData._id = invoiceInsert();
         if (exchange) await exchange.bind(finalSaleData);
         quoteBooking?.inserting(finalSaleData);
+        if (saleProcess === 'Hold' && !finalSaleData._id && !quoteBooking && !exchange) {
+          // Identify this exact write, not another till's successful duplicate
+          // with the same request key. Keep the ID across bill-number retries.
+          finalSaleData._id = new ObjectId();
+          holdInsert = {
+            _id: finalSaleData._id, license: licenseId, branch_id: branchId,
+            sale_process: 'Hold', payment_status: 'Unpaid',
+            ...(finalSaleData.idempotency_key ? {
+              idempotency_key: finalSaleData.idempotency_key,
+              submission_payload_hash: finalSaleData.submission_payload_hash,
+            } : {}),
+            ...(finalSaleData.hold_initial_reservations ? {
+              hold_initial_reservations: finalSaleData.hold_initial_reservations,
+            } : {}),
+          };
+        }
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
@@ -2187,6 +2204,26 @@ const processSale = async (
         // A committed quote sale may have lost only the acknowledgement.
         // Prove absence before compensating stock or opening another attempt.
         result = exchange ? await exchange.checkInsert(error) : await quoteBooking?.checkInsert(error);
+        if (holdInsert && error.name !== 'ValidationError' &&
+            !(error.name === 'MongoServerError' && (
+              (error.code === 11000 && !error.keyPattern?._id) ||
+              (error.code === 121 && String(error.errInfo?.failingDocumentId) === String(holdInsert._id))
+            ))) {
+          // A timeout does not prove rejection. A matching insert continues
+          // normal logging once. Never release stock on an inconclusive read.
+          try {
+            const db = submissionDb || await BaseModel.getDb();
+            result = await db.collection('sales').findOne(holdInsert, {
+              projection: { _id: 1, sales_id: 1 }, readPreference: 'primary',
+            });
+          } catch {
+            // Keep the original request pending while the database is offline.
+          }
+          if (!result) return {
+            status: false, data: { submission_outcome: 'unknown' },
+            message: 'Hold status unknown. Check the parked sale and stock before starting another sale.',
+          };
+        }
         if (!result) {
           let released = true;
           for (const reservation of stockReservations.values()) {

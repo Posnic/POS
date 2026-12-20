@@ -1294,6 +1294,47 @@ describe('SalesService', () => {
       expect(kotNotifications).toEqual([]);
     });
 
+    test.each(['committed', 'missing', 'unreadable', 'other rejection', 'duplicate ID'])('lost hold acknowledgement with %s insert evidence', async state => {
+      const findOne = jest.fn(async filter => {
+        if (state === 'unreadable') throw new Error('offline');
+        return state === 'committed' ? { ...filter, sales_id: 'INV-HOLD' } : null;
+      });
+      BaseModel.getDb.mockResolvedValue({ collection: () => ({ findOne }) });
+      const error = new Error('lost acknowledgement');
+      if (state === 'other rejection') Object.assign(error, {
+        name: 'MongoServerError', code: 121, errInfo: { failingDocumentId: ITEM_ID },
+      });
+      if (state === 'duplicate ID') Object.assign(error, {
+        name: 'MongoServerError', code: 11000, keyPattern: { _id: 1 },
+      });
+      salesRepository.create.mockRejectedValueOnce(error);
+      const result = await salesService.processSale(makeSaleData(), '', 'Hold', makeContext());
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).toHaveBeenCalledTimes(1);
+      expect(mockItemRepositoryInstance.updateStock).not.toHaveBeenCalled();
+      const inserted = salesRepository.create.mock.calls[0][0];
+      expect(String(inserted._id)).toMatch(/^[a-f0-9]{24}$/);
+      expect(findOne).toHaveBeenCalledWith(expect.objectContaining({
+        _id: inserted._id, branch_id: inserted.branch_id, license: inserted.license,
+        hold_initial_reservations: [{ item_id: ITEM_ID, quantity: 2 }],
+      }), expect.anything());
+      expect(result.status).toBe(state === 'committed');
+      if (state !== 'committed') expect(result.data.submission_outcome).toBe('unknown');
+      expect(mockStockLogsRepositoryInstance.createStockLog).toHaveBeenCalledTimes(state === 'committed' ? 1 : 0);
+    });
+
+    test.each([11000, 121])('confirmed Mongo rejection %i returns the held quantity once', async code => {
+      salesRepository.create.mockImplementationOnce(async doc => {
+        throw Object.assign(new Error('rejected'), {
+          code, name: 'MongoServerError', errInfo: { failingDocumentId: doc._id },
+        });
+      });
+      const result = await salesService.processSale(makeSaleData(), '', 'Hold', makeContext());
+      expect(result.status).toBe(false);
+      expect(mockItemRepositoryInstance.updateStock).toHaveBeenCalledTimes(1);
+      expect(mockItemRepositoryInstance.updateStock).toHaveBeenCalledWith(expect.anything(), 2);
+      expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+    });
+
     test('a changed hold total stops before reserving stock', async () => {
       const result = await salesService.processSale(makeSaleData({
         sales_total: 1, payment_mode: '', hold_request: true, idempotencyKey: 'hold-review',

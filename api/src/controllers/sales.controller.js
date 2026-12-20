@@ -876,6 +876,8 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (processValue === 'Hold' && result.data?.submission_outcome === 'unknown')
+          return this.error(res, result.message, 503, result.data);
         if (decisionOptions && result.decisionError) {
           return res
             .status(result.decisionError.status)
