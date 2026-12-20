@@ -12,7 +12,34 @@ const unavailable = () => ({ status: 409, body: { message: 'Review the parked sa
 
 // Only the installation which reserved these units can authorize release.
 // Old sales, changed quantities and post-insert deductions are not proof.
-async function proof(db, sale, digest) {
+async function proof(db, sale, digest, scope) {
+  const pending = sale.hold_cancellation;
+  if (pending) {
+    const original = { ...sale, updated_date: pending.originalDate };
+    delete original.hold_cancellation;
+    if (pending.state !== 'releasing' || pending.revision !== digest ||
+        revision(original) !== digest || await db.collection('transaction').findOne(
+          { license: sale.license, sale_id: sale._id }, { projection: { _id: 1 } }
+        )) return false;
+  }
+  // A new shift can finish an existing release, never start one against
+  // another drawer. The original zero entry remains on its closed shift.
+  if (sale.cashregister_id) {
+    const id = String(sale.cashregister_id);
+    const same = id === scope.register?.id;
+    if (!scope.register?.id || scope.registerUnavailable || (!same && !pending) ||
+        !/^[a-f0-9]{24}$/.test(id)) return false;
+    const drawer = await db.collection('cashregister').findOne({
+      _id: new ObjectId(id), license: sale.license, branch_id: sale.branch_id,
+      register_status: same ? 'Opened' : 'Closed',
+    }, { projection: { register_sales: { $filter: {
+      input: { $ifNull: ['$register_sales', []] }, as: 'row',
+      cond: { $in: [{ $ifNull: ['$$row.sales_id', '$$row.sale_id'] }, [sale._id, String(sale._id)]] },
+    } } } });
+    const entries = drawer?.register_sales;
+    if (entries?.length !== 1 || entries[0].register_amount !== 0 ||
+        entries[0].register_paymentmode || Object.keys(entries[0].multi_payment || {}).length) return false;
+  }
   if (!sale.idempotency_key || !sale.submission_payload_hash || !sale.hold_initial_reservations?.length ||
       !sale.items?.length || sale.items.some(line => line.track_inventory !== true)) return false;
   const reserved = sale.hold_initial_reservations;
@@ -47,7 +74,7 @@ async function cancel(db, scope, input, log) {
     number: sale.sales_id, duplicate } });
   if (sale.hold_cancellation?.revision === input.revision && sale.hold_cancellation.state === 'complete')
     return success(true);
-  if (!await proof(db, sale, input.revision)) return unavailable();
+  if (!await proof(db, sale, input.revision, scope)) return unavailable();
   if (!sale.hold_cancellation) {
     const review = await require('./held-sale').reviewOrSettle(db, scope, {
       settle_hold: input.id, register_id: input.register_id,
@@ -70,12 +97,6 @@ async function cancel(db, scope, input, log) {
     if (!sale) return unavailable();
   }
   const mark = sale.hold_cancellation;
-  if (mark.revision !== input.revision || mark.state !== 'releasing' ||
-      (sale.cashregister_id && String(sale.cashregister_id) !== scope.register?.id)) return unavailable();
-  // Reconstruct the reviewed document before trusting a pending release.
-  const original = { ...sale, updated_date: mark.originalDate };
-  delete original.hold_cancellation;
-  if (revision(original) !== mark.revision) return unavailable();
   const items = db.collection('items');
   const token = 'cancel_hold_' + sale._id;
   const field = 'extension_stock_effects.' + token;

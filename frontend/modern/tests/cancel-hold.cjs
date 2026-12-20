@@ -5,9 +5,12 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
     const id=String(sale._id);
     let posts=0;
     page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/modern/hold-cancel')posts++;});
-    const post=(url,data)=>page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
+    const shifts=db.collection('cashregister');
+    const original=sale.cashregister_id && await shifts.findOne({});
+    let register=original && String(original._id), drawers;
+    const post=(url,body)=>page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
         url:'sales/'+url,data:JSON.stringify(data),quietStatuses:[403,409],timeout:12000
-    },reply=>resolve({status:200,reply}),xhr=>resolve({status:xhr.status}))),{url,data});
+    },reply=>resolve({status:200,reply}),xhr=>resolve({status:xhr.status}))),{url,data:register?{register_id:register,...body}:body});
     const review=await post('modern/hold-review',{settle_hold:id});
     assert.equal(review.status,200);
     console.log('Review',JSON.stringify(review.reply));
@@ -77,6 +80,44 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
             await db.collection('settings').insertOne({_id:'parked-clear:'+id,license:sale.license,
                 kind:'parked_sale_clearance',branch_id:sale.branch_id,parked_sale_id:sale._id});
             await page.click('#keep-parked-sale');
+            if(original){
+                const {_id,...old}=original;
+                await shifts.updateOne({_id},{$set:{register_status:'Closed',register_closedate:new Date()}});
+                assert.equal((await post('modern/hold-cancel',input)).status,403);
+                const next=await shifts.insertOne({...old,register_sales:[],opening_float:30,register_opendate:new Date()});
+                register=String(next.insertedId);
+                // Never infer an unpaid reservation from a closed drawer alone.
+                async function refused(fields){
+                    if(Object.keys(fields).length)await shifts.updateOne({_id},{$set:fields});
+                    const check=await post('modern/hold-review',{settle_hold:id});
+                    assert.equal(check.status,200);
+                    assert.equal(check.reply.cancelling,true);
+                    assert.equal(check.reply.canCancel,undefined);
+                    assert.equal((await post('modern/hold-cancel',input)).status,409);
+                    assert.equal((await state('Refused')).logs,1);
+                }
+                await refused({register_sales:[]});
+                await refused({register_sales:[...old.register_sales,...old.register_sales]});
+                await refused({register_sales:[{...old.register_sales[0],register_amount:40}]});
+                await refused({register_sales:[{...old.register_sales[0],multi_payment:{Cash:40}}]});
+                await shifts.updateOne({_id},{$set:{register_sales:old.register_sales}});
+                const payment=await db.collection('transaction').insertOne({license:sale.license,sale_id:sale._id});
+                await refused({});
+                await db.collection('transaction').deleteOne({_id:payment.insertedId});
+                const commands=db.collection('sale_hold_commands');
+                const local=await commands.findOne({saleId:sale._id});
+                await commands.deleteOne({_id:local._id});
+                await refused({});
+                await commands.insertOne(local);
+                drawers=await shifts.find().sort({_id:1}).toArray();
+                const resumed=await post('modern/hold-review',{settle_hold:id});
+                console.log('Replacement shift',resumed.status,resumed.reply?.canCancel);
+                assert.equal(resumed.reply?.canCancel,true);
+                assert.equal(resumed.reply.eligible,false);
+                await page.evaluate(value=>localStorage.setItem('cash_register_id',value),register);
+                await page.reload();
+                await page.waitForSelector('#parked',{visible:true,timeout:60000});
+            }
             await page.click('#parked');
             await page.waitForSelector('#parked-list div button',{visible:true});
             await page.click('#parked-list div button');
@@ -84,13 +125,20 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
             assert.ok(await page.$eval('#collect-held',el=>el.hidden));
             await capture('reopened');
         }
+        const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-cancel');
         await page.click('#release-parked');
+        assert.equal((await reply).status(),200);
     }
     await page.waitForFunction(label=>document.querySelector('#receipt-status').textContent.includes(label),{},labels.lang_hold_cancelled);
     await capture('cancelled');
     const retry=await post('modern/hold-cancel',input);
     assert.equal(retry.reply?.duplicate,true);
     const result=await state('Cancelled');
+    if(drawers){
+        assert.deepEqual(await shifts.find().sort({_id:1}).toArray(),drawers);
+        assert.equal(result.docs[0].cashregister_id,String(original._id));
+        console.log('PASS closed and open drawer unchanged after retry');
+    }
     assert.equal(result.stock,10);
     assert.equal(result.logs,2);
     assert.equal(result.ledger,0);

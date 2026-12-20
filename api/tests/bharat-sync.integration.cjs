@@ -1453,11 +1453,43 @@ test(
       }
 
       const cancelled = new ObjectId();
-      await a.collection('sales').insertOne({
+      const release = require('../src/services/hold-cancellation');
+      const savedHold = {
         _id: cancelled, license, branch_id: branch, sales_id: 'CANCEL-TEST', sale_process: 'Hold',
-        payment_status: 'Unpaid', status: 'cancelled', updated_date: new Date(Date.now() + 90000),
-        hold_cancellation: { state: 'complete' },
+        payment_status: 'Unpaid', updated_date: new Date(Date.now() + 90000), sales_total: 40,
+        payment_pending: 40, idempotency_key: 'cancel-test', submission_payload_hash: 'saved-hold',
+        items: [{ item_id: itemId, track_inventory: true, item_quantity: 1, total_amount: 40 }],
+        hold_initial_reservations: [{ item_id: String(itemId), quantity: 1 }],
+      };
+      const digest = release.revision(savedHold);
+      await a.collection('sale_hold_commands').insertOne({
+        _id: String(license) + ':cancel-test', license, branch_id: branch,
+        saleId: cancelled, state: 'saved', payload: 'saved-hold', revision: digest,
       });
+      await a.collection('sales').insertOne({
+        ...savedHold, updated_date: new Date(Date.now() + 91000),
+        hold_cancellation: { state: 'releasing', revision: digest, originalDate: savedHold.updated_date },
+      });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      const peerDb = apiClient.db('till_b');
+      const peerContext = { userId: String(new ObjectId()), licenseId: String(license), branchId: String(branch),
+        canCancelHold: true, branchSettings: {} };
+      const held = require('../src/services/held-sale');
+      const check = await held.reviewOrSettle(peerDb, peerContext, { settle_hold: String(cancelled) }, false);
+      assert.equal(check.body.cancelling, true);
+      assert.equal(check.body.eligible, false);
+      assert.equal(check.body.canCancel, undefined);
+      const peerItem = await b.collection('items').findOne({ _id: itemId });
+      const attempt = await release.cancel(peerDb, peerContext, {
+        id: String(cancelled), revision: digest, confirmed: true,
+      });
+      assert.equal(attempt.status, 409);
+      assert.deepEqual(await b.collection('items').findOne({ _id: itemId }), peerItem);
+      console.log('PASS replicated pending release is visible but cannot be repeated by the peer');
+      await a.collection('sales').updateOne({ _id: cancelled }, { $set: {
+        status: 'cancelled', updated_date: new Date(Date.now() + 92000), 'hold_cancellation.state': 'complete',
+      } });
       await pushCollection(a, sa, cfg('a'), 'sales');
       await sb.setPullSince('sales', null);
       await pullCollection(b, sb, cfg('b'), 'sales');

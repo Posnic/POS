@@ -1073,7 +1073,18 @@ arbitrate concurrent offline writes from independent databases.
 
 Run the authenticated harness with POSNIC_TEST_CANCEL_HOLD set to 1,
 interrupt, lost, race or paid and --hold-delete-guard. Use --hold-modern
-for the restricted cashier. The --resume theme suite exercises confirmation
+for the restricted cashier. To test a closed shift, use
+POSNIC_TEST_CANCEL_HOLD=interrupt with --hold-settle-edit-shift. This
+fixture opens the first shift at login, interrupts the response after the
+item write, simulates closing and replacing the shift in the isolated
+database and reloads the till. Only a previously claimed cancellation
+can continue this way. The cashier needs an active authorized shift on
+the issuing API. The prior shift must be closed with one unpaid zero row.
+The recovery leaves both drawers and the original sale assignment alone.
+Another installation can show the pending status but cannot replay the
+release. Run bharat-sync.integration.cjs for that boundary.
+
+The --resume theme suite exercises confirmation
 and keyboard return without sending a cancellation.
 
 ### Interrupted deduction before parking

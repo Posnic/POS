@@ -109,7 +109,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     return { status: 200, body: {
       ...(cancellation ? { cancelling: true } : {}),
       ...(scope.canCancelHold && (cancellation || (eligible && !trackingChanged)) &&
-        await require('./hold-cancellation').proof(db, sale, revision) ? { canCancel: true } : {}),
+        await require('./hold-cancellation').proof(db, sale, revision, scope) ? { canCancel: true } : {}),
       id, revision, eligible: eligible && !trackingChanged, ...(trackingChanged ? { trackingChanged } : {}),
       ...attribution, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
       items: (sale.items || []).map(item => ({
