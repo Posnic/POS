@@ -53321,7 +53321,8 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
       : await budgetFixture(t);
     // Android's shell input method accepts ASCII currency codes.
     const packed=process.env.ASSIST_MOBILE_PACKS==='1';
-    const question=packed?'Prepare purchase orders for fast-moving products within ₹400, packs of 2, minimum 3 per item':process.env.ASSIST_ANDROID_BUDGET==='1'?original.replace('₹','INR '):original;
+    const prompt=packed?'Prepare purchase orders for fast-moving products within ₹400, packs of 2, minimum 3 per item':original;
+    const question=process.env.ASSIST_ANDROID_BUDGET==='1'?prompt.replace('₹','INR '):prompt;
     const orders=db.collection('purchase_orders');
     const ledgers=['payments','receivings','stocklogs','inventory_operations','expenses','sales','quotes'];
     const snapshot=async()=>Object.fromEntries(await Promise.all(
