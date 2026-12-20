@@ -1090,6 +1090,16 @@ test('printing order cannot be inferred from checkout time',()=>{
   expect(receiptListChoice('Show the latest printed invoice').clarification).toMatch(/receipt number/);
   expect(receiptListChoice('View the logo on the last printed receipt')).toBeUndefined();
 });
+test.each(['குறைந்த இருப்பு உள்ள பொருட்கள் எவை?', 'Which items are low on stock?', 'List low-stock products'])(
+  'current inventory resolves locally with catalog access only · %s',async question=>{
+    const provider=jest.fn();
+    const allowed=await clarify(question,'interpret',{reportAllowed:true,catalogReportAllowed:true},provider);
+    expect(allowed.tool).toEqual({intent:'low_stock',period:null});
+    expect(provider).not.toHaveBeenCalled();
+    const denied=await clarify(question,'interpret',{reportAllowed:true,catalogReportAllowed:false},provider);
+    expect(denied.tool).toBeUndefined();
+  }
+);
 test('zero sales and low inventory preserve the requested measure and period',async()=>{
   const read=text=>clarify(text,'interpret',{catalogReportAllowed:true,rankingSalesAllowed:true,reportAllowed:true},jest.fn());
   expect((await read('Which in-stock items sold zero units yesterday?')).tool).toEqual({intent:'no_sale_items',period:'yesterday'});

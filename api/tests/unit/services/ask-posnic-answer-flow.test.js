@@ -38,7 +38,7 @@ jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
   asksBranchCount: () => false,
 }));
-jest.mock('../../../src/services/ask-posnic-reorder.service', () => ({}));
+jest.mock('../../../src/services/ask-posnic-reorder.service', () => ({ coverWindow: jest.fn() }));
 
 const platform = require('../../../src/services/ask-posnic-platform.service');
 const ai = require('../../../src/services/ai.service');

@@ -1044,6 +1044,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  // A fully scoped current-stock request needs no provider. The report
+  // controller uses this same parser to distinguish strict and inclusive levels.
+  if (kind==='interpret' && reportAllowed && !context.lastReport && Object.hasOwn(reports,'lowStock') &&
+      require('./ai-assist-stock-snapshot').snapshot(question)) {
+    return {tool:{intent:reportCapabilities.lowStock.intent,period:null}};
+  }
   if (reportAllowed && Object.hasOwn(reports,'total') && /^कल /u.test(question.trim()) &&
       require('./ai-assist-report-language').combinedSales(question) &&
       require('./ask-posnic.service').activityPeriod(question,null)!=='yesterday') {
