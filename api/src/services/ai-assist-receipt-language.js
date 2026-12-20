@@ -60,7 +60,7 @@ register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की)|पिछ
 register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की|का)|(?:सबसे )?नवीनतम|सबसे (?:हालिया|नया|नई|नए|नयी)|(?:सबसे )?ताज़?ा|पिछली|अंतिम|(?:सबसे )?आखिरी) (?:(?:बिक्री|सेल) (?:(?:की|के|का) )?)?(?:रसीद|बिल)/, {
   view: /@(?: (?:के|का) (?:पूरा )?(?:विवरण|ब्योरा))? (?:दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:उसके )?(?:सारे |सभी |सारी )?(?:विवरण|ब्योरे|डिटेल्स|जानकारी) के साथ)?/,
   editor: /(?:@ को (?:गलती )?(?:सुधारने|ठीक करने) के लिए|(?:गलती )?(?:सुधारने|सुधार करने|ठीक करने) (?:के लिए|हेतु) @(?: को)?) (?:खोलो|खोलें)/,
-  refund: /(?:(?:अभी (?:तक )?के )?@ (?:का|पर) (?:पूरा|पूर्ण) (?:रीफंड|रिफंड|रिफ़ंड) तैयार (?:करो|करें)|(?:अभी के |थोड़ी देर पहले (?:दिए गए|बने) )?@ (?:(?:पर|में)(?: लगे| मौजूद| दर्ज| शामिल)?|के|की) (?:सभी|सारे|सब|सारी) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान(?:ों)?|चीज़?ों) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड|धनवापसी) (?:(?:की व्यवस्था|की कार्रवाई|तैयार) )?(?:करो|करें|कर दो)(?:,? अभी)?)/,
+  refund: /(?:(?:अभी (?:तक )?के )?@ (?:का|पर) (?:पूरा|पूर्ण) (?:रीफंड|रिफंड|रिफ़ंड) तैयार (?:करो|करें)|(?:अभी (?:तक )?के |थोड़ी देर पहले (?:दिए गए|बने) )?@ (?:(?:पर|में)(?: लगे| मौजूद| दर्ज| शामिल)?|के|की) (?:सभी|सारे|सब|सारी) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान(?:ों)?|चीज़?ों) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड|धनवापसी) (?:(?:की व्यवस्था|की कार्रवाई|तैयार) )?(?:करो|करें|कर दो)(?:,? अभी)?)/,
 });
 register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|banaya gaya) (?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do)(?:,? (?:saare |sabhi )?details ke saath)?/,
@@ -120,7 +120,7 @@ register(/(?:கடைசில (?:எடுத்த|ஆன|நடந்த|ப
 });
 register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el (?:recibo|comprobante|ticket)(?: de venta)? más (?:reciente|actual))/, {
   view: /(?:muéstrame|muestra|abre|ver|preséntame|¿?(?:puedes|podrías|puede|podría) (?:mostrarme|enseñarme)) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?(?:detalles|datos)(?: completos)?|toda la información(?: detallada)?))?/,
-  editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)/,
+  editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir|abro)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)(?:,? ¿?está bien)?/,
 });
 const spanishSlip = /(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/;
 // Bind the entire refund instruction and its item scope independently
@@ -255,7 +255,7 @@ register(portugueseSlip,{
 });
 register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
-  editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre) o @(?: aí| aqui)?(?:,? por favor,?)? (?:para|pra) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:um|o) (?:erro|equívoco|engano)(?: rápido| rapidamente)?/,
+  editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre)(?: aí| aqui)? o @(?: aí| aqui)?(?:,? por favor)?[,]? (?:para|pra|preciso) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:(?:um|o) (?:erro|equívoco|engano)|(?:uma|a) falha)(?: rápido| rapidamente)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo (?:(?:o )?que foi (?:comprado|vendido) )?no|do) @`,
 });
 

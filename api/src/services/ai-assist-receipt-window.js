@@ -8,6 +8,15 @@ const days = new Map([
 ]);
 const normalize = text => text.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
 const clock = /(?:[01]?\d|2[0-3])(?:h(?:[0-5]\d)?|(?::[0-5]\d)?(?: ?[ap]\.?m\.?)?)/;
+// Each qualifier must follow a receipt reference. The remaining action
+// still has to match a complete operation in the receipt language registry.
+const receiptDays=[
+  /\b(receipt|ticket|bill|invoice|sale|checkout|transaction) from (today|yesterday)\b/u,
+  /\b((?:recibo|comprobante|ticket|venta|factura)(?: más reciente)?) de (hoy|ayer)\b/u,
+  /\b((?:recibo|comprovante|cupom(?: fiscal)?|venda)(?: mais recente)?) de (hoje|ontem)\b/u,
+  /\b(verkaufsbeleg|kassenbon|bon|beleg|verkauf) von (heute|gestern)\b/u,
+  /\b(reçu|ticket(?: de caisse)?|vente) (?:d['’](aujourd['’]hui|hier))\b/u,
+];
 const span = new RegExp('(?:between|zwischen|entre(?: las)?|from|das) ('+clock.source+') (?:and|und|y|e|et|to|às) ('+clock.source+')(?: uhr| de la (?:mañana|tarde))?|(?:before|avant|antes de las|antes das) ('+clock.source+')','u');
 const meridiem=value=>value?.match(/([ap])\.?m\.?$/)?.[1];
 const time = (value,half) => {
@@ -23,7 +32,29 @@ const time = (value,half) => {
 // A missing date is a clarification, never permission to use the latest bill.
 function parse(question) {
   const text=normalize(question);
-  if(!span.test(text))return;
+  if(!span.test(text)){
+    // Bind an explicit provenance phrase to the receipt noun. A bare
+    // "today" after a command may instead be a deadline for a refund.
+    let date;
+    for(const pattern of receiptDays){
+      date=pattern.exec(text);
+      if(date)break;
+    }
+    if(!date)return;
+    const action=text.replace(date[0],date[1]);
+    if(receiptDays.some(pattern=>pattern.test(action)))return;
+    const kind=language.operation(action);
+    if(kind!=='editor' && kind!=='refund')return;
+    const locale=['hoy','ayer'].includes(date[2])?'es':['hoje','ontem'].includes(date[2])?'pt':
+      ['heute','gestern'].includes(date[2])?'de':['today','yesterday'].includes(date[2])?'en':'fr';
+    // "Recibo" is shared by Portuguese and Spanish. A mismatched day
+    // qualifier needs clarification before considering any selection.
+    if(locale==='es' && /\b(?:faça|uma|um|devolução|estorno|todos os|do último)\b/u.test(text))return;
+    if(locale==='pt' && /\b(?:haz|una|un|devolución|todos los|del último)\b/u.test(text))return;
+    const window={day:days.get(date[2]),calendar:true,locale};
+    // A calendar-qualified reference alone cannot select any goods.
+    return {field:kind==='editor'?'editor':'return',window};
+  }
   const body=text.replace(/^(?:kurz mal was:|mira|desculpe(?: o movimento aqui)?(?:,? mas)?|por favor|please),? /u,'')
     .replace(/,? (?:please|por favor)$/u,'');
   let day=days.get(body.split(' ').at(-1));
@@ -117,7 +148,9 @@ function reply(question,previous) {
 async function constrain(req,db,filter,window,remember,field='return',reportZone) {
   const {start,end,day,locale}=window;
   const valid=value=>typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
-  if(!valid(start)||!valid(end)||start>=end)
+  const calendar=window.calendar===true && (field==='editor'||field==='return') &&
+    (day===0||day===1) && start===undefined && end===undefined;
+  if(!calendar && (!valid(start)||!valid(end)||start>=end))
     return {answer:'Choose a start time before the end time on the same day, or enter the receipt number.'};
   const branch=await db.collection('branches').findOne({_id:filter.branch_id,license:filter.license},{projection:{time_zone:1}});
   // A read-only lookup can use the same clock as Sales History. Never
@@ -171,6 +204,11 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
       pending_receipt_window:pending};
   }
   const date=moment.tz(zone).subtract(day,'days').startOf('day');
+  const dayFilter={date:{$gte:date.toDate(),$lt:date.clone().add(1,'day').startOf('day').toDate(),$lte:new Date()}};
+  if(calendar){
+    filter.$and.push(dayFilter);
+    return {label:date.format('YYYY-MM-DD')+' ('+zone+')',calendarDay:day};
+  }
   const label=date.format('YYYY-MM-DD')+' · '+start+'–'+end+' ('+zone+')';
   if(field==='view'){
     // The sales report accepts inclusive instants. Only convert wall times
@@ -186,7 +224,7 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
   // Intersect the staff session with the outlet day. Local wall time also
   // handles both occurrences of a repeated hour when daylight saving ends.
   const local={$dateToString:{date:'$date',timezone:zone,format:'%H:%M'}};
-  filter.$and.push({date:{$gte:date.toDate(),$lt:date.clone().add(1,'day').toDate(),$lte:new Date()}},
+  filter.$and.push(dayFilter,
     {$expr:{$and:[{$gte:[local,start]},{$lt:[local,end]}]}});
   return {label};
 }

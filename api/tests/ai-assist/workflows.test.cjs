@@ -9483,6 +9483,48 @@ test('timed receipt views keep the read-only operation after a day reply',async(
   },null,2));
 });
 
+test('calendar receipt actions bind the sale day before selecting or editing goods',async()=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const midnight=require('moment-timezone').tz(zone).startOf('day');
+  const yesterday=midnight.clone().subtract(1,'ms').toDate();
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:yesterday}});
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:midnight.toDate()}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [q,index,edit] of [
+    ['Open the last bill from yesterday to fix a mistake',0,true],
+    ['Ouvrez le dernier reçu d’hier pour rectifier une erreur',0,true],
+    ['Öffne den letzten Kassenbon von gestern um den Fehler zu korrigieren',0,true],
+    ['Mostra aí o comprovante mais recente da venda de hoje, preciso consertar uma falha.',1,true],
+    ['Abra o último recibo de ontem para corrigir um erro',0,true],
+    ['Abre el ticket más reciente de ayer para arreglar un error',0,true],
+    ['Abro el ticket más reciente para arreglar un error, ¿está bien?',1,true],
+    ['Prepare a full refund for the last receipt from yesterday',0,false],
+    ['Refund all items from the latest bill from today',1,false],
+    ['अभी तक के आखिरी बिल में सारी चीजों का पूरा रिफंड तैयार करो',1,false],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,edit?'sale_editor':'sale_return',q+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[index]._id),q);
+    if(edit)assert.equal(result.refund_request,undefined);
+    else assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),index?[3,2]:[1,2],q);
+  }
+  const parse=require('../../src/services/ai-assist-receipt-window').parse;
+  for(const tail of [' except milk',' if still in stock',' at another branch',' and pay it',' from today'])
+    assert.equal(parse('Refund everything from the last receipt from yesterday'+tail),undefined);
+  assert.equal(parse('Prepare a full refund for the latest receipt by today'),undefined);
+  assert.equal(parse('Prepare um reembolso integral do último recibo de ayer'),undefined);
+  assert.equal(parse('Prepare a full refund for the last receipt from yesterday').selectAll,undefined);
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:midnight.clone().subtract(3,'days').toDate()}});
+  const empty=await ask('Open the latest receipt from yesterday to correct an error');
+  assert.match(empty.answer,/No recorded sale/);
+  assert.equal(empty.receipt_context,undefined);
+});
+
 test('receipt windows resolve a missing day and never widen a timed refund',async()=>{
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

@@ -812,6 +812,10 @@ async function propose(req, question, ref, prefs) {
           await platform.saveMessage(req,conversation_id,'assistant',result);
           return {...result,conversation_id};
         }
+        // Only promote a complete calendar return after the outlet day
+        // was intersected with the operator's authorised sales filter.
+        if(returning && ref.window.calendar && window.calendarDay!==undefined &&
+            window.calendarDay===ref.window.day) ref={...ref,selectAll:true};
         windowLabel=window.label;
       }
       const previous = ref.current
