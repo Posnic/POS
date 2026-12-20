@@ -434,7 +434,7 @@
     }
     // Compile only the already-rendered visible content: hidden fields stay hidden.
     // Unsupported graphics/text are handled by Exact design before submission.
-    function fastLines(html) {
+    function fastLines(html, boldRows = []) {
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var receipt = doc.querySelector('.rd-document');
         if (!receipt || receipt.querySelector('img,svg,canvas')) return null;
@@ -496,6 +496,7 @@
                 const title = value(name);
                 // Never split an amount, truncate a product, or push a price onto another paper line.
                 if (title.length > widths[item]) emit(title, 'left');
+                if (row.parentElement.tagName === 'THEAD') boldRows.push(lines.length);
                 lines.push(Array.from(row.cells, (cell, i) => i === item
                     ? (title.length > widths[i] ? '' : title).padEnd(widths[i])
                     : value(cell).padStart(widths[i])).join(' ').trimEnd());
@@ -505,11 +506,16 @@
             return true;
         }
         function walk(el, align) {
+            const first = lines.length;
+            function emphasize() {
+                for (let i = first; i < lines.length; i++) boldRows.push(i);
+            }
             align = el.style.textAlign || align;
             if (el.tagName === 'TABLE') return table(el);
             if (el.tagName === 'HR') { lines.push('-'.repeat(width)); return true; }
             if (el.matches('.rd-total-row,.rd-transaction') && el.children.length === 2) {
                 pair(value(el.children[0]), value(el.children[1]));
+                if (el.classList.contains('rd-grand-total')) emphasize();
                 return true;
             }
             let text = '';
@@ -524,6 +530,7 @@
                 }
             }
             emit(text, align);
+            if (el.tagName === 'H1') emphasize();
             return true;
         }
         if (!walk(receipt, 'left') || lines.some(line => /[^\x20-\x7e]/.test(line))) return null;
@@ -563,6 +570,7 @@
                         mode = PosnicPro.printSettings.receiptMode(name);
                     }
                     var roll = ['58', '80', '112'].indexOf(format) !== -1;
+                    const boldRows = [];
                     return printer.print(doc, {
                         printerName: name, pageSize: roll ? format + 'mm' : format,
                         copies: options.target ? options.target.copies : 1,
@@ -571,7 +579,8 @@
                         outputMethod: mode, salesReceipt: true,
                         receiptLayout: target && target.receiptLayout,
                         receiptOutput: target && target.receiptOutput,
-                        fastReceiptLines: mode === 'fast' ? fastLines(html) : null,
+                        fastReceiptLines: mode === 'fast' ? fastLines(html, boldRows) : null,
+                        fastReceiptBoldRows: boldRows,
                         silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' }
                     });
                 })

@@ -24,13 +24,17 @@ test('33 mm Windows form would cut a 94 mm PDF but a long roll fits', () => {
     assert.equal(shortRollForm({paperHeightMm:height},{height:94000}),short);
   }
 });
-test('80 mm fast text is taller without expanding or losing the last column', () => {
-  const line = 'TOTAL GBP'.padEnd(41)+'4.50';
-  const bytes = renderFastReceipt([line], '80');
-  assert.ok(bytes.includes(Buffer.from([29,33,1,27,69,1])));
-  assert.ok(bytes.includes(Buffer.from(line+'\n')));
-  assert.ok(bytes.includes(Buffer.from([29,33,0,27,69,0])));
-  assert.equal(bytes.indexOf(Buffer.from([27,112])), -1);
+test('fast receipts keep native proportions, legible leading and aligned amounts', () => {
+  for (const [paper, width] of [['58',32], ['80',45], ['112',69]]) {
+    const line = 'TOTAL GBP'.padEnd(width - 4) + '4.50';
+    const bytes = renderFastReceipt(['Shop', 'Tea', line], paper, [0,2]);
+    assert.ok(bytes.includes(Buffer.from([29,33,0,27,51,36])));
+    assert.equal(bytes.indexOf(Buffer.from([29,33,1])), -1);
+    const on = Buffer.from([27,69,1]), off = Buffer.from([27,69,0]);
+    assert.ok(bytes.includes(Buffer.concat([on, Buffer.from('Shop\n'), off,
+      Buffer.from('Tea\n'), on, Buffer.from(line+'\n'), off, Buffer.from([27,50])])));
+    assert.equal(bytes.indexOf(Buffer.from([27,112])), -1);
+  }
 });
 test('early observation requires an exact Windows job and releases the watcher', async () => {
   for (const [document,status,expected] of [['named','Printing','spooled'],['other','Printing','unknown'],['named','Error','blocked']]) {
