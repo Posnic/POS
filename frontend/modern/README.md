@@ -1997,3 +1997,17 @@ authoritative API. No local draft cache or print replay on reconnect.
 Close the preview to return to Classic. Test with --invoices-paper in
 both hosts, --invoices-limited and --document-issue-classic. Verify
 regional fonts and long documents before rollout.
+
+Classic and Modern use the same offline PDF writer. For lines outside
+the built-in Western font, the browser shapes text using installed fonts
+at roughly 305 dpi. The PDF stores the image and Unicode ActualText.
+The preview uses the page text directly for its accessible name. This
+avoids downloading fonts or adding another shaping library. Confirm
+glyph coverage on each target OS and test PDF reader support for search,
+copy and assistive technology. This is not a tagged PDF implementation.
+
+Run --invoices-paper on both hosts with the synthetic database. Check
+all 34 item codes once, an oversized Tamil description across page breaks,
+Arabic text, last note, keyboard and touch paging, zoom scroll reset,
+and the print handoff. PROOF captures the preview and simulated printer
+bytes for independent comparison. No new stored data or sync behavior.

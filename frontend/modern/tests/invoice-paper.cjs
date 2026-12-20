@@ -90,9 +90,73 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
         await capture('expired');
         assert.equal(await page.evaluate(()=>window.fileClicks.length),1);
         await key('Escape');
-        await visible(open);
+        await page.waitForFunction(()=>!document.querySelector('#invoice-paper') &&
+            document.activeElement?.id==='invoice-preview-pdf',{timeout:6000});
         await key('Escape');
-        await rows(1);
+        await visible(row);
+        const items=Array.from({length:34},(_,i)=>({
+            item_name:'SKU'+String(i+1).padStart(4,'0')+(i===0?' பால்':''),
+            description:i===0?'قهوة عربية':i===9?'பால் '.repeat(980)+'WRAPEND':'',
+            qty:1,unit_price:40,line_total:40
+        }));
+        await invoices.updateOne({_id:sample._id},{$set:{
+            customer_name:'மலர் கடை',customer_address:'سوق النور',items,
+            subtotal:1360,total:1360,sale_total:1360,balance:1310,notes:'LASTNOTE'
+        }});
+        await press(row);
+        await visible(open);
+        await press(open);
+        await visible(frame);
+        const regional=Buffer.from(await page.evaluate(async()=>Array.from(new Uint8Array(await window.previewBytes))));
+        if(process.env.PROOF)require('node:fs').writeFileSync(require('node:path').join(process.env.PROOF,desktop?'desktop-regional.pdf':'browser-regional.pdf'),regional);
+        const nav='#invoice-paper nav ',back=nav+'button:first-child',next=nav+'button:last-child';
+        await visible(back+':disabled');
+        const count=Number(await page.$eval(nav+'span',el=>el.textContent.split('/')[1]));
+        assert.ok(count>2);
+        const labels=[];
+        const turn=async(button,number)=>{
+            if(desktop)await press(button);
+            else{await page.focus(button);await key('Enter');}
+            await page.waitForFunction(expected=>document.querySelector('#invoice-paper nav span').textContent===expected,
+                {timeout:6000},number+' / '+count);
+            assert.ok(await page.$eval(frame,el=>!el.parentElement.scrollTop && !el.parentElement.scrollLeft));
+            if(!desktop)assert.ok(await page.$eval(button,el=>document.activeElement===(el.disabled?document.querySelector('#invoice-paper section'):el)));
+        };
+        for(let i=1;i<=count;i++){
+            if(i>1)await turn(next,i);
+            const label=await page.$eval(frame,el=>el.getAttribute('aria-label'));
+            assert.ok(label.includes('Page '+i+' of '+count));
+            labels.push(label);
+            if(i===1){
+                for(const value of ['மலர் கடை','سوق النور','பால்','قهوة عربية'])assert.ok(label.includes(value),value);
+                await capture('regional-first');
+                await page.select('#invoice-paper select','200');
+                await page.$eval(frame,el=>el.parentElement.scrollTo(150,180));
+            }
+            if(i===2){
+                await capture('regional-next');
+                await page.select('#invoice-paper select','100');
+            }
+        }
+        await visible(next+':disabled');
+        await capture('regional-last');
+        const contents=labels.join(' ');
+        for(const item of items)assert.equal(contents.split(item.item_name).length,2,item.item_name);
+        for(const value of ['WRAPEND','LASTNOTE','INR 1310.00'])assert.ok(contents.includes(value),value);
+        await turn(back,count-1);
+        await press('#invoice-print');
+        await visible('#invoice-print:enabled');
+        if(desktop){
+            const jobs=await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs'));
+            assert.equal(jobs.length,2);
+            assert.deepEqual(jobs[1],{kind:'invoice',paperSize:'a5',bytes:regional.length});
+        }else assert.equal(await page.evaluate(()=>window.printPages),count);
+        console.log('PASS multilingual preview, navigation and print staging',count,'pages',regional.length,'bytes');
+        await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#invoice-paper') &&
+            document.activeElement?.id==='invoice-preview-pdf',{timeout:6000});
+        await key('Escape');
+        await visible(row);
         await key('Escape');
         assert.equal(await cart(),active);
         assert.equal(await db.collection('sales').countDocuments(),0);

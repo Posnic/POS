@@ -450,6 +450,17 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         const copy=await page.evaluate(()=>new Promise(resolve=>PosnicPro.invoices._withDoc(doc=>resolve(doc.output()))));
         for(const value of ['80.00','30.00','50.00'])assert.ok(copy.includes(value),value);
         assert.equal(copy.slice(0,5),'%PDF-');
+        const regional=await page.evaluate(async()=>{
+            const invoices=PosnicPro.invoices,original=invoices._current;
+            try{
+                invoices._current={...original,customer_name:'மலர் கடை',customer_address:'سوق النور'};
+                return await new Promise(resolve=>invoices._withDoc(doc=>resolve({
+                    lines:doc.documentPageText.flat(),unicode:doc.output().includes('/ActualText')
+                })));
+            }finally{invoices._current=original;}
+        });
+        assert.ok(regional.unicode && regional.lines.includes('மலர் கடை') && regional.lines.includes('سوق النور'));
+        console.log('PASS Classic regional invoice name and address');
         console.log('PASS Classic invoice PDF total 80 paid 30 balance 50');
         assert.deepEqual(errors,[]);
         console.log('PASS interrupted invoice issue recovered after reload, one sale, two stock units, 80 unpaid then 30 received and 50 outstanding',skipped);

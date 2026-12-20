@@ -82,7 +82,7 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
             canvas.height=Math.ceil(viewport.height);
             await page.render({canvas,viewport}).promise;
             canvas.setAttribute('role','img');
-            canvas.setAttribute('aria-label',(await page.getTextContent()).items.map(item=>item.str).join(' '));
+            canvas.setAttribute('aria-label',doc.documentPageText[number-1].join(' ').replace('{tp}',String(pdf.numPages)));
             return canvas;
         };
         const zoom=node('select','');
@@ -98,17 +98,22 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
         count.setAttribute('role','status');
         let current=0;
         async function show(number){
+            const trigger=document.activeElement;
             prev.disabled=next.disabled=true;
             try{
                 const canvas=await pageImage(number,2);
                 if(!active())return;
                 frame.replaceChildren(canvas);
                 frame.scrollTop=0;
+                frame.scrollLeft=0;
                 current=number;
                 count.textContent=number+' / '+pdf.numPages;
             }finally{
                 prev.disabled=current<=1;
                 next.disabled=current>=pdf.numPages;
+                if(active() && (trigger===prev || trigger===next)){
+                    (trigger.disabled?frame:trigger).focus({preventScroll:true});
+                }
             }
         }
         const failed=()=>{status.textContent=t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');};

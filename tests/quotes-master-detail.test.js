@@ -877,7 +877,7 @@ test('the PDF filters the same way, and leaves no gap behind', () => {
   /* splitTextToSize('') is [''], which prints nothing and still costs 4.3mm. */
   assert.match(
     paperSource,
-    /splitTextToSize\(txt\(seller\.address\), identityWidth\)\.filter\(Boolean\)/,
+    /type\.wrap\(txt\(seller\.address\), identityWidth\)\.filter\(Boolean\)/,
     'an empty address still reserves a line of header space',
   );
 });

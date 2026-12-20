@@ -51,7 +51,7 @@ app.whenReady().then(() => {
             ipcMain.handle('printer:print-pdf',(_,bytes,kind,paperSize)=>{
                 const pdf=Buffer.from(bytes);
                 if(kind!=='invoice'||paperSize!=='a5'||pdf.subarray(0,5).toString()!=='%PDF-')throw Error('Unexpected job');
-                if(process.env.PROOF)require('node:fs').writeFileSync(path.join(process.env.PROOF,'test-invoice.pdf'),pdf);
+                if(process.env.PROOF)require('node:fs').writeFileSync(path.join(process.env.PROOF,jobs.length?'test-regional.pdf':'test-invoice.pdf'),pdf);
                 jobs.push({kind,paperSize,bytes:pdf.length});
                 return {success:true};
             });
