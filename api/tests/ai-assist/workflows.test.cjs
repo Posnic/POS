@@ -53164,6 +53164,22 @@ test('report measures distinguish units, money, costs and tender scope',async()=
   assert.equal(language.inventoryIntent('இப்போ மறுஆர்டர் அளவுக்கு கீழே உள்ள பொருட்கள் எவை கடை 2'),undefined);
 });
 
+test('unsold hours preserve exact stock predicates across wording and reject additional constraints',()=>{
+  const {inventoryIntent}=require('../../src/services/ai-assist-report-language');
+  for(const subject of ['Which products we got','List the items still','What’s sitting','Show me the SKUs we have'])
+    for(const stock of ['on hand','in stock'])
+      for(const predicate of ['did not sell','haven’t moved at all','didn’t shift even one unit','had zero sales','sold nothing'])
+        for(const day of ['today','yesterday','this month']){
+          const q=subject+' '+stock+' that '+predicate+' '+day;
+          assert.equal(inventoryIntent(q),'no_sale_items',q);
+          for(const limit of [' except tea',' at another outlet',' before lunch',' under 10 rupees'])
+            assert.notEqual(inventoryIntent(q+limit),'no_sale_items',q+limit);
+        }
+  for(const q of ['Which products on hand moved only one unit today?', 'List items in stock with slow sales today',
+    'Which products on hand did not move ten units today?', 'Which items on hand had zero returns today?'])
+    assert.notEqual(inventoryIntent(q),'no_sale_items',q);
+});
+
 test('spoken sales measures distinguish sentence breaks and zero sales from slow sellers',async()=>{
   const language=require('../../src/services/ai-assist-report-language');
   const moving=await item('Sold');
@@ -53191,7 +53207,9 @@ test('spoken sales measures distinguish sentence breaks and zero sales from slow
   }
   for(const q of ['कल कितना बिका?', 'कल कितना बिकेगा, सभी पेमेंट मिलाकर?', 'Sales today. All payment methods separately','Total sales today. All payment types combined except cash'])
     assert.equal(language.combinedSales(q),false,q);
-  for(const question of ['Na, wie sieht’s aus – welche Lagerartikel hatten heute null Verkäufe?',
+  for(const question of ["Hey uh, which products we got on hand didn't move even one unit today.",
+    'Which items in stock have not shifted a single unit today?',
+    'Na, wie sieht’s aus – welche Lagerartikel hatten heute null Verkäufe?',
     'Welche Produkte auf Lager hatten gestern keine Verkäufe?']){
     const result=await ask(question);
     assert.equal(result.intent,'no_sale_items',result.answer);

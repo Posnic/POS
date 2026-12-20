@@ -388,14 +388,24 @@ function unitsLeader(question) {
   const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
 }
+// Compose a complete stock question. Keep explicit time, product and
+// quantity constraints intact instead of reducing any mention of movement
+// to a ranking. A stock phrase alone never establishes zero sales.
+const unsoldStock = new RegExp([
+  /^(?:(?:hey|hi)[, ]+)?(?:(?:uh|um|just checking)[, ]+)?/,
+  /(?:what(?:['’]s| is) (?:sitting )?|(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?(?:sitting )?))/,
+  /(?:on hand|in stock),? (?:but |that |and |which )?/,
+  /(?:(?:didn['’]?t|did not|haven['’]?t|have not) (?:sell|move|shift|sold|moved|shifted)(?: at all| any(?: units?)?| a single unit| even one unit)|(?:didn['’]?t|did not) sell|had (?:zero|no) sales|sold (?:none|nothing|zero units))/,
+  / (?:today|yesterday|(?:this|last) (?:week|month|year))$/,
+].map(part=>part.source).join(''),'u');
+
 function inventoryIntent(question) {
   // A zero-sales predicate excludes slow movers with any posted units.
   const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :—–-]+/u,'');
   if (/^welche (?:lagerartikel|lagerprodukte|(?:artikel|produkte) auf lager) hatten (?:heute|gestern) (?:null|0|keine) verkäufe[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
-  if (/^(?:hey,? )?(?:what(?:['’]s| is)|which (?:items|products) are) (?:sitting )?(?:on hand|in stock) but (?:didn['’]t|did not) (?:move|sell) (?:a single unit|even one unit|any units|at all) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
-  if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any(?: units?)?| at all)?|(?:move|shift) (?:at all|any units?|a single unit))|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
+  if (unsoldStock.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';
