@@ -330,7 +330,7 @@ function combinedSales(question) {
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
@@ -400,6 +400,10 @@ const unsoldStock = new RegExp([
 ].map(part=>part.source).join(''),'u');
 
 function inventoryIntent(question) {
+  // Keep availability and an exact zero sold quantity in the same clause.
+  const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
+  if (/^(?:இன்று|நேற்று) (?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:அலகுகள்|யூனிட்கள்) (?:விற்பனையான|விற்ற) (?:ஸ்டாக்கில்|கையிருப்பில்) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(inventoryText)) return 'no_sale_items';
+  if (/^(?:தற்போது |இப்போது )?(?:மறுஆர்டர்|மறு ஆர்டர்|மீள்பதிவு) அளவுக்குக் கீழே உள்ள (?:பொருட்களின்|தயாரிப்புகளின்) பட்டியலை (?:கொடுக்க|கொடு|காட்டவும்|கொடுங்கள்)$/u.test(inventoryText)) return 'low_stock';
   // A zero-sales predicate excludes slow movers with any posted units.
   const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :—–-]+/u,'');

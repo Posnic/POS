@@ -9569,6 +9569,12 @@ test('whole basket language handles polite introductions and explicit full retur
   for (const text of [
     'Just so we’re clear, I’ll need you to set up a full refund for all items listed on the most recent sales receipt.',
     'Set up a full refund for the last transaction',
+    'Just got word—process a complete refund for all products on the latest bill',
+    'Hey quick one, could you sort a full refund for everything on the previous invoice?',
+    'கடைசி பில்லில் உள்ள அனைத்து பொருட்களுக்கும் முழு திரும்ப பணம் தர தயார் செய்க',
+    'Oye, procesa la devolución completa de todos los productos del último comprobante.',
+    'Tiens, tu pourrais préparer le remboursement complet de tous les produits sur le dernier ticket d’achat ?',
+    'Prepare um reembolso integral do último recibo',
     'Abhi ka akhri bill ka poora wapas karne ka process shuru karo.',
     'கடைசி பில்லுல இருக்கிற எல்லா பொருளுக்கும் முழு தொகையும் திரும்ப கொடுக்க தயார் பண்ணு',
     'Salut, pourrais-tu organiser un remboursement total sur tous les produits de la dernière facture ?',
@@ -53325,6 +53331,29 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   assert.equal(intentFrom('How much profit did we make today from sales before covering the regular expenses?'),'gross_profit');
   assert.equal(intentFrom('How much profit did we make after covering regular expenses today?'),'profit');
   assert.equal(activityPeriod('कल की बिक्री कितनी रही?',null),'yesterday');
+  for (const q of [
+    'Hey just a second, can you tell me the total sales amount yesterday. All payment methods combined.',
+    'Hey, just need a quick figure—what’s the total sales yesterday, all payment methods included?',
+    'How much did we ring up yesterday across all payments?',
+  ]) {
+    assert.equal(language.combinedSales(q),true,q);
+    assert.equal(language.combinedSales(q+' except cash'),false);
+    const report=await ask(q);
+    assert.equal(report.intent,'recorded_total',q+' '+report.answer);
+    assert.equal(report.period,'yesterday');
+  }
+  for (const q of ['Show yesterday by payment method','What were total sales yesterday and today across all payments','Cash sales only across all payments'])
+    assert.equal(language.combinedSales(q),false,q);
+  for (const [q,kind] of [
+    ['Mind opening the latest receipt so we can review all the items?', 'view'],
+    ['Mach den letzten Kassenbon zum Bearbeiten auf', 'editor'],
+    ['Olha, abra o recibo mais recente aqui para corrigir um engano', 'editor'],
+  ]) {
+    assert.equal(operation(q),kind,q);
+    assert.equal(operation(q+' except tea'),undefined);
+  }
+  assert.equal(language.inventoryIntent('இன்று 0 அலகுகள் விற்ற கையிருப்பில் உள்ள தயாரிப்புகள் எவை?'),'no_sale_items');
+  assert.equal(language.inventoryIntent('மறுஆர்டர் அளவுக்குக் கீழே உள்ள பொருட்களின் பட்டியலை காட்டவும்'),'low_stock');
   assert.equal(activityPeriod('Kal kitna rahega?',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री?',null),undefined);
   for (const q of ['What were our total sales yesterday across all payment methods?',
