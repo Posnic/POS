@@ -551,7 +551,7 @@
                         printerName: name, pageSize: thermal ? '80mm' : { width: Math.round(g.width * 1000), height: Math.round(g.height * 1000) },
                         outputMethod: outputMethod === 'driver' ? 'html' : outputMethod,
                         thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: configured ? configured.copies : 1, landscape: configured ? configured.landscape : false,
-                        fitLabelWidth: !!configured && configured.scaling === 'shrink',
+                        productLabel: true, fitLabelWidth: !!configured && configured.scaling === 'shrink',
                         printBackground: true, margins: { marginType: 'none' }
                     });
                     if (result && result.cancelled) { $('#sl-status').text(PosnicPro.i18n.t('lang_cancelled_nothing_was_submitted', 'Cancelled. Nothing was submitted.')); return false; }

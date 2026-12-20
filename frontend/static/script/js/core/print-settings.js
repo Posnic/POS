@@ -923,6 +923,9 @@
                         '<p>' + word('lang_qty_title', 'Qty') + ' 1</p><div class="invoice-total" style="text-align:right">' + word('lang_total_title', 'Total') + ' 123.45</div><hr>' +
                         '<div style="display:flex;justify-content:space-between"><b>' + word('lang_left', 'Left') + '</b><b>' + word('lang_right', 'Right') + '</b></div></article>' :
                         '<h2><lang class="lang_posnic_print_test">POSNIC PRINT TEST</lang></h2><p><lang class="lang_sample_document_not_a_sale">Sample document - not a sale.</lang></p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>';
+                    if (id === 'product-label' && draft.paperSize === 'custom') {
+                        sample = labelTestSample(draft.widthMm, draft.heightMm);
+                    }
                     // Test one copy using the form values without changing live print routing.
                     var target = Object.assign({}, draft, { copies: 1 });
                     window.PosnicDocumentPreview.show({ title: 'Print test · ' + id,
@@ -1015,6 +1018,19 @@
     function documentPreview(id, html) {
         return html + orderSlipStyle(id, documentValue(id).paperSize);
     }
+    // The generic document test has headings and paragraphs that paginate on
+    // small rolls. Leave a millimetre for Chromium's page rounding at each edge.
+    function labelTestSample(width, height) {
+        var w = Number(width), h = Number(height);
+        if (!Number.isFinite(w) || !Number.isFinite(h) || w < 15 || h < 15 || w > 300 || h > 1000) {
+            throw Error('Choose a paper size in Print settings.');
+        }
+        var font = Math.min(4, (w - 4) / 10, (h - 4) / 4);
+        return '<div style="box-sizing:border-box;padding:1mm;width:' + w + 'mm;height:' + (h - 0.5) + 'mm">' +
+            '<div style="height:100%;box-sizing:border-box;border:0.25mm solid;display:flex;flex-direction:column;' +
+            'align-items:center;justify-content:center;font:' + font + 'mm/1.25 Arial,sans-serif;white-space:nowrap">' +
+            '<b>POSNIC</b><span>' + w + ' × ' + h + ' mm</span><span>0123456789</span></div></div>';
+    }
     async function printDocument(id, html, savePdf, testTarget) {
         var def = definitions().find(function (d) { return d.id === id; });
         if (!def) throw Error('This document is no longer available. Reopen Print settings.');
@@ -1033,7 +1049,7 @@
         if (method === 'exact' && !['58mm','80mm'].includes(paper)) throw Error('Thermal image printing requires receipt roll paper.');
         var policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
         var document = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"></head><body>' + html + orderSlipStyle(id, value.paperSize) + '<style>@page{size:' + size[0]/1000 + 'mm ' + size[1]/1000 + 'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
-        return api.print(document, { printerName: value.printerName, copies: value.copies, ...(narrow ? {rollDots:512} : {}), pageSize: /mm$/.test(paper) ? paper : {width:size[0],height:size[1]}, outputMethod:method, thermalRaster:method==='exact', fitReceipt:/mm$/.test(paper), fitLabelWidth:value.scaling==='shrink', landscape:value.landscape, strictPrinter:true, exactPageSize:true, silent:true, printBackground:true });
+        return api.print(document, { printerName: value.printerName, copies: value.copies, ...(narrow ? {rollDots:512} : {}), pageSize: /mm$/.test(paper) ? paper : {width:size[0],height:size[1]}, outputMethod:method, thermalRaster:method==='exact', fitReceipt:/mm$/.test(paper), productLabel:id==='product-label', fitLabelWidth:value.scaling==='shrink', landscape:value.landscape, strictPrinter:true, exactPageSize:true, silent:true, printBackground:true });
     }
     function browserLayout(html,target) {
         var m=target?.receiptLayout, out=target?.receiptOutput || {};

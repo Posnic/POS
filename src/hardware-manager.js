@@ -686,7 +686,11 @@ class HardwareManager {
         });
         const pdfResult = await require('./print-pdf').printPdfDocument(pdf, {
           printerName: deviceName, copies: printOpts.copies, method: outputMethod,
-          paperSize: 'document', landscape: options.landscape === true
+          paperSize: 'document', landscape: options.landscape === true,
+          ...(options.productLabel === true && customSize ? {
+            wideLabel: pageSize.width > pageSize.height,
+            scaling: options.fitLabelWidth === true ? 'shrink' : 'actual'
+          } : {})
         });
         if (!pdfResult.cancelled) receiptAttempts.push({ name: deviceName, status: pdfResult.success ? 'success' : 'failed', reason: pdfResult.error });
         else capturedOnly = true;

@@ -688,3 +688,28 @@ test('driver details stay plain text and paper detection respects explicit therm
   assert.equal(row.find('[data-setting=paper]').val(),'80mm');
   assert.match(note.text(),/58 mm/);
 });
+
+test('product label test uses a single bounded sample at the selected roll size', async t => {
+  const p = page(t);
+  let preview, job;
+  p.w.PosnicDocumentPreview = {show: options => { preview = options; }};
+  p.w.electronAPI.printer.print = async (html,options) => { job = {html,...clone(options)}; return {success:true}; };
+  await p.settings.mount({});
+  p.$('[data-print-tab="product-label"]').trigger('click');
+  const form = p.$('[data-doc-profile="product-label"]');
+  form.find('[data-doc-setting="printerName"]').val('Office');
+  for (const [w,h] of [[50,30],[72,33],[30,50]]) {
+    form.find('[data-doc-setting="widthMm"]').val(w);
+    form.find('[data-doc-setting="heightMm"]').val(h);
+    form.find('[data-document-test]').trigger('click');
+    assert.ok(preview,p.$('[data-print-status]').text());
+    await preview.onPrint(true);
+    assert.equal(job.productLabel,true);
+    assert.equal(job.outputMethod,'save-pdf');
+    assert.deepEqual(job.pageSize,{width:w*1000,height:h*1000});
+    assert.ok(job.html.includes(preview.html));
+    assert.ok(job.html.includes(w+' × '+h+' mm'));
+    assert.equal(job.copies,1);
+    assert.doesNotMatch(job.html, /<h2>/);
+  }
+});
