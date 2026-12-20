@@ -34,10 +34,12 @@ const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )
 const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
 // Treat a spoken playback clause as a request for receipt detail only.
 // Keep the full date in the request for the report's calendar filter.
-const processed=/(?: (?:that )?(?:(?:we|i) (?:processed|ran through|rang up|recorded)|(?:just )?(?:went through|came in)))?/;
-const playback=/(?:show (?:me|you|us) (?:exactly )?what (?:went through|sold|was sold)|(?:show (?:me|you|us)|with) (?:all )?(?:the )?(?:details|items))/;
+const processed=/(?: (?:that )?(?:(?:we|i) (?:processed|ran(?: through)?|rang up|recorded)|(?:just )?(?:went through|came in)))?/;
+const playback=/(?:show (?:me|you|us) (?:exactly )?what (?:just )?(?:went through|sold|was sold)|(?:show (?:me|you|us)|with) (?:all )?(?:the )?(?:details|items))/;
 register(/(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|ticket|bill|invoice)/,{
-  view: phrase`${openBill}${processed}(?: (?:from )?(?:today|yesterday))?(?:[, —–-]+${playback})?`,
+  // A single day can modify the receipt or the detail clause. Never
+  // resolve two competing dates by taking the first one.
+  view: phrase`${openBill}${processed}(?: (?:from )?(?:today|yesterday)(?:[, —–-]+${playback})?|[, —–-]+${playback}(?: (?:today|yesterday))?)?`,
 });
 const joinPurpose=/(?:[.!?] +|, +| *[—–] *| so | to )/;
 register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|ticket|checkout|transaction)|(?:last|latest|previous|most recent|newest) sale/, {

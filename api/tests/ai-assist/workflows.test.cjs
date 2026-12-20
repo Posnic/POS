@@ -9501,6 +9501,8 @@ test('calendar receipt actions bind the sale day before selecting or editing goo
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
   const before=await snapshot();
   for(const [q,index,edit] of [
+    ['Aaj ke latest receipt ke saare items ka full refund tayyar kar do, bhai.',1,false],
+    ['Sabse naya receipt kholo, galti theek karni hai aaj ke sale ka.',1,true],
     ['Open the last bill from yesterday to fix a mistake',0,true],
     ['Ouvrez le dernier reçu d’hier pour rectifier une erreur',0,true],
     ['Öffne den letzten Kassenbon von gestern um den Fehler zu korrigieren',0,true],
@@ -9530,6 +9532,15 @@ test('calendar receipt actions bind the sale day before selecting or editing goo
   assert.deepEqual(await snapshot(),before);
   assert.deepEqual(await effects(),originalEffects);
   await sales.updateOne({_id:rows[0]._id},{$set:{date:midnight.clone().subtract(3,'days').toDate()}});
+  for(const q of ['Kal ke latest bill ka full refund ready karo',
+    'Aaj ke latest bill ka full refund ready karo except milk',
+    'Aaj ke latest bill ka full refund ready karo aaj ke sale ka'])
+    assert.equal(parse(q),undefined,q);
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:midnight.clone().subtract(2,'days').toDate()}});
+  const missing=await ask('Aaj ke latest bill ke sab items ka full refund ready karo');
+  assert.match(missing.answer,/No recorded sale/);
+  assert.equal(missing.receipt_context,undefined);
+  assert.equal(missing.refund_request,undefined);
   const empty=await ask('Open the latest receipt from yesterday to correct an error');
   assert.match(empty.answer,/No recorded sale/);
   assert.equal(empty.receipt_context,undefined);
@@ -12970,6 +12981,9 @@ test('spoken receipt lookup keeps the date and distinguishes correction from ins
     'Let me bring up the newest bill we ran through today — show me what sold.',
     'Lemme pull up that last receipt we processed today, show you exactly what went through.',
     'Just get the latest ticket from today with all the details.',
+    'Let me pull up the latest receipt real quick—show you exactly what just went through today.',
+    'Lemme pull up the last receipt we ran today—show you what sold.',
+    'Grab the newest bill, show me what just sold today.',
   ];
   for(const q of lookups){
     const result=await ask(q);
@@ -12983,6 +12997,7 @@ test('spoken receipt lookup keeps the date and distinguishes correction from ins
     assert.equal(result.intent,'sale_editor',q+' '+result.answer);
     assert.equal(result.receipt_context,String(rows[1]._id));
   }
+  assert.equal(language.operation('Get the last bill yesterday, show me what sold today'),undefined);
   const yesterday=await ask('Let me pull up the last receipt from yesterday');
   assert.equal(yesterday.intent,'recent_sales');
   assert.equal(yesterday.receipt_context,undefined,yesterday.answer);

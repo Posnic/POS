@@ -40,7 +40,17 @@ function parse(question) {
       date=pattern.exec(text);
       if(date)break;
     }
-    if(!date)return;
+    if(!date){
+      // Aaj ke ... or ... aaj ke sale ka binds the day to the sale.
+      // Keep ambiguous "kal" and instructions to process a refund today
+      // out of this path. The entire remaining action must still match.
+      const prefix=/^aaj (?:ki|ka|ke) /u;
+      const suffix=/ aaj (?:ki|ka|ke) (?:sale|bill|receipt|invoice) (?:ki|ka|ke)$/u;
+      if(prefix.test(text)===suffix.test(text))return;
+      const kind=language.operation(text.replace(prefix,'').replace(suffix,''));
+      if(kind!=='editor' && kind!=='refund')return;
+      return {field:kind==='editor'?'editor':'return',window:{day:0,calendar:true,locale:'hi'}};
+    }
     const action=text.replace(date[0],date[1]);
     if(receiptDays.some(pattern=>pattern.test(action)))return;
     const kind=language.operation(action);
