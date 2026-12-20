@@ -92,7 +92,38 @@ test(
         r.body = { revision: (await service.read(r)).revision, requestId: String(new ApiId()),
           payments: [{ method: 'Cash', amount: 15.25 }, { method: 'Card', amount: 24.75 }],
           reason: 'Mixed payment missed' };
-        await service.save(r, session);
+        // Lose the local write response between receipt and drawer, and again
+        // immediately after drawer projection. Neither checkpoint may skip a job.
+        const local = r.db;
+        for (const phase of ['before', 'after']) {
+          r.db = { collection(name) {
+            const coll = local.collection(name);
+            if (name !== 'cashregister') return coll;
+            return new Proxy(coll, { get(target, key) {
+              if (key === 'updateOne') return async (filter, update, options) => {
+                if (!update.$inc?.payment_correction_revision) return target.updateOne(filter, update, options);
+                if (phase === 'after') await target.updateOne(filter, update, options);
+                throw Error('interrupted drawer');
+              };
+              const value = target[key];
+              return typeof value === 'function' ? value.bind(target) : value;
+            } });
+          } };
+          await assert.rejects(service.save(r, session), /interrupted drawer/);
+          r.db = local;
+          for (const name of lanes) {
+            await pushCollection(issuer, stateA, cfg('split-a'), name);
+            await pullCollection(peer, stateB, cfg('split-b'), name);
+          }
+          for (const db of [target, peer]) {
+            const bill = await db.collection('sales').findOne({ _id: sid });
+            const shift = await db.collection('cashregister').findOne({ _id: rid });
+            assert.equal(Boolean(bill.payment_correction_pending), false, 'local recovery journal crossed tills');
+            assert.equal(bill.payment_mode, 'Cash');
+            assert.equal(shift.register_sales[0].register_paymentmode, 'Cash');
+            assert.equal(shift.payment_correction_locks?.length || 0, 0);
+          }
+        }
         assert.equal((await service.save(r, session)).duplicate, true);
         assert.equal((await peer.collection('sales').findOne({ _id: sid })).payment_mode, 'Cash');
         await exchange();
@@ -105,6 +136,7 @@ test(
           assert.equal(drawer.register_sales.length, 1);
           assert.deepEqual(drawer.register_sales[0].multi_payment, bill.multi_payment);
           assert.equal(drawer.register_sales[0].payment_correction_id, r.body.requestId);
+          assert.equal(drawer.payment_correction_revision, 1);
           assert.equal(drawer.payment_correction_locks?.length || 0, 0);
         }
         for (const db of [issuer, target, peer]) await checkSplit(db);
@@ -115,6 +147,25 @@ test(
           assert.equal(await outside.collection(name).countDocuments(), 0);
         }
         await checkSplit(peer);
+        // Cloud-originated jobs may unlock with the very same timestamp.
+        // The peer must resume at that row, before any later receipt.
+        for (const name of lanes) {
+          const pending = name === 'sales' ? { payment_correction_pending: { id: 'cloud' } } :
+            { payment_correction_locks: ['cloud'] };
+          const first = new ObjectId(), busy = new ObjectId(), last = new ObjectId();
+          const updated_date = new Date(Date.now() + 1000);
+          const records = target.collection(name);
+          await records.insertMany([first, busy, last].map(_id =>
+            ({ ...base, _id, updated_date, ...(_id === busy ? pending : {}) })));
+          await pullCollection(peer, stateB, cfg('split-b'), name);
+          assert.ok(await peer.collection(name).findOne({ _id: first }));
+          assert.equal(await peer.collection(name).findOne({ _id: busy }), null);
+          assert.equal(await peer.collection(name).findOne({ _id: last }), null);
+          await records.updateOne({ _id: busy }, { $unset: { [Object.keys(pending)[0]]: '' } });
+          await pullCollection(peer, stateB, cfg('split-b'), name);
+          assert.equal(await peer.collection(name).countDocuments({ _id: { $in: [first, busy, last] } }), 3);
+        }
+        console.log('PASS interrupted receipt and register jobs stayed local in both directions and resumed in order');
         console.log('PASS offline split correction converged on receipt and drawer after retry, replay and branch isolation');
       }
       const sa = new SyncState(a),
