@@ -95,10 +95,23 @@ module.exports = {
         String(quote._id),
         'invoice',
         { invoice_id: created.data.id, invoice_number: created.data.invoice_id },
-        ctx
+        ctx,
+        quote
       );
       if (!stamped.status) {
-        await repository.deleteInvoice(created.data.id, ctx);
+        // A lost acknowledgement can mean the quote already points to this
+        // draft. Never delete the linked invoice on an uncertain outcome.
+        if (stamped.uncertain) {
+          return fail(
+            res,
+            'Could not confirm conversion. Check the quote and invoices before retrying.',
+            503
+          );
+        }
+        const removed = await repository.deleteInvoice(created.data.id, ctx);
+        if (!removed.status) {
+          return fail(res, 'Check the extra invoice draft before continuing.', 409);
+        }
         return fail(res, stamped.message);
       }
       return ok(

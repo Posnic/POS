@@ -61,6 +61,7 @@ describe('QuoteRepository', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
     mockCollection.find.mockReturnValue(mkFindChain([]));
@@ -698,6 +699,7 @@ describe('QuoteRepository invoiced', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
     mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });

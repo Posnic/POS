@@ -474,7 +474,7 @@ class QuoteRepository extends BaseModel {
    * converted quote with the SAME sale id is a replay and succeeds;
    * with a different sale id it is refused - one quote, one sale.
    */
-  async transition(id, action, data = {}, context = {}) {
+  async transition(id, action, data = {}, context = {}, sourceQuote = null) {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
@@ -484,6 +484,36 @@ class QuoteRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
       if (!doc) return { status: false, data: null, message: 'Quote not found' };
+
+      // Check the state in the write itself. Invoice creation starts before
+      // this read, so its guard must cover the copy used to price the draft.
+      const commit = async (update, message) => {
+        const original = sourceQuote || doc;
+        const key = { _id: doc._id, ...wall };
+        const result = await collection.updateOne(
+          { ...key, status: original.status, updated_date: original.updated_date ?? null },
+          update
+        );
+        const success = { status: true, data: { id: String(doc._id) }, message };
+        if (result.matchedCount) return success;
+        const current = await collection.findOne(key);
+        const target = update.$set;
+        if (current?.status === target.status) {
+          if (action === 'send') return success;
+          if (target.invoice_id && target.invoice_id.equals(current.invoice_id)) return success;
+          if (
+            target.converted_sale_id &&
+            target.converted_sale_id.equals(current.converted_sale_id)
+          ) {
+            return success;
+          }
+        }
+        return {
+          status: false,
+          data: null,
+          message: 'Quote changed. Reload it before trying again.',
+        };
+      };
 
       if (action === 'cancel') {
         if (doc.status === 'converted' || doc.status === 'cancelled') {
@@ -496,11 +526,10 @@ class QuoteRepository extends BaseModel {
             message: 'This quote became an invoice - cancel the invoice instead',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
-          { $set: { status: 'cancelled', updated_date: new Date() } }
+        return await commit(
+          { $set: { status: 'cancelled', updated_date: new Date() } },
+          'Quote cancelled'
         );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote cancelled' };
       }
 
       /*
@@ -515,11 +544,10 @@ class QuoteRepository extends BaseModel {
         if (!EDITABLE.includes(doc.status)) {
           return { status: false, data: null, message: 'This quote is closed - nothing to send' };
         }
-        await collection.updateOne(
-          { _id: doc._id },
-          { $set: { status: 'sent', sent_date: new Date(), updated_date: new Date() } }
+        return await commit(
+          { $set: { status: 'sent', sent_date: new Date(), updated_date: new Date() } },
+          'Quote marked sent'
         );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote marked sent' };
       }
 
       /* The customer said yes / no. Accepting freezes edits - the numbers
@@ -533,11 +561,10 @@ class QuoteRepository extends BaseModel {
           };
         }
         const status = action === 'accept' ? 'accepted' : 'declined';
-        await collection.updateOne(
-          { _id: doc._id },
-          { $set: { status, [action + 'ed_date']: new Date(), updated_date: new Date() } }
+        return await commit(
+          { $set: { status, [action + 'ed_date']: new Date(), updated_date: new Date() } },
+          'Quote ' + status
         );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote ' + status };
       }
 
       /*
@@ -565,8 +592,7 @@ class QuoteRepository extends BaseModel {
             message: 'Only an open or accepted quote can become an invoice',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
+        return await commit(
           {
             $set: {
               status: 'invoiced',
@@ -575,9 +601,9 @@ class QuoteRepository extends BaseModel {
               invoiced_date: new Date(),
               updated_date: new Date(),
             },
-          }
+          },
+          'Quote invoiced'
         );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote invoiced' };
       }
 
       if (action === 'convert') {
@@ -605,8 +631,7 @@ class QuoteRepository extends BaseModel {
             message: 'Only an open or accepted quote can be converted',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
+        return await commit(
           {
             $set: {
               status: 'converted',
@@ -614,15 +639,15 @@ class QuoteRepository extends BaseModel {
               converted_date: new Date(),
               updated_date: new Date(),
             },
-          }
+          },
+          'Quote converted'
         );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote converted' };
       }
 
       return { status: false, data: null, message: 'Unknown action' };
     } catch (error) {
       console.error('Error in QuoteRepository.transition:', error);
-      return { status: false, data: null, message: error.message };
+      return { status: false, data: null, uncertain: true, message: error.message };
     }
   }
 

@@ -1,0 +1,129 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+const BaseModel = require('../src/models/base.model');
+
+test('two cashiers converting the same quote retain one linked draft', async (t) => {
+  const mongo = await MongoMemoryServer.create();
+  const client = new MongoClient(mongo.getUri());
+  t.after(async () => {
+    await client.close();
+    await mongo.stop();
+  });
+  const db = client.db('conversion');
+  const quotes = db.collection('quotes');
+  const drafts = db.collection('invoices');
+  t.mock.method(BaseModel.prototype, 'initializeDB', async () => db);
+  t.mock.method(BaseModel.prototype, 'getCollection', async (name) =>
+    name === 'quotes' ? quotes : name === 'invoices' ? drafts : db.collection(name)
+  );
+  const invoices = require('../src/controllers/invoices.controller');
+  const quote = {
+    _id: new ObjectId(),
+    branch_id: new ObjectId(),
+    license: new ObjectId(),
+    updated_date: new Date(),
+    status: 'open',
+    quote_id: 'Q-1',
+    items: [{ item_id: new ObjectId(), item_name: 'Rice', qty: 2, unit_price: 10 }],
+    subtotal: 20,
+    total: 20,
+  };
+  await quotes.insertOne(quote);
+  const convert = async (id = quote._id) => {
+    const req = {
+      params: { quoteId: String(id) },
+      user: {
+        license: quote.license,
+        branch_id: quote.branch_id,
+        access: { sale: { write: true } },
+      },
+    };
+    return invoices.fromQuote(req, {
+      status() {
+        return this;
+      },
+      json(body) {
+        return body;
+      },
+    });
+  };
+
+  // Interleave after the first cashier reads the quote but before the write.
+  const update = quotes.updateOne.bind(quotes);
+  let winner;
+  t.mock.method(
+    quotes,
+    'updateOne',
+    async (...args) => {
+      winner = await convert();
+      return update(...args);
+    },
+    { times: 1 }
+  );
+  const delayed = await convert();
+  assert.equal(winner?.type, 'success', delayed.message);
+  assert.equal(delayed.type, 'error');
+  assert.equal(await drafts.countDocuments(), 1);
+  const saved = await quotes.findOne({ _id: quote._id });
+  assert.equal(String(saved.invoice_id), winner.data.id);
+  assert.equal((await drafts.findOne()).invoice_id, saved.invoice_number);
+  const replay = await convert();
+  assert.equal(replay.data.existing, true);
+  assert.equal(replay.data.id, winner.data.id);
+  assert.equal(await drafts.countDocuments(), 1);
+
+  // An edit before the transition reads the quote must invalidate the draft.
+  const edited = new ObjectId();
+  await quotes.insertOne({ ...quote, _id: edited, quote_id: 'Q-2' });
+  const insert = drafts.insertOne.bind(drafts);
+  t.mock.method(
+    drafts,
+    'insertOne',
+    async (...args) => {
+      const result = await insert(...args);
+      await update(
+        { _id: edited },
+        {
+          $set: {
+            updated_date: new Date(quote.updated_date.getTime() + 1000),
+            'items.0.unit_price': 12,
+            subtotal: 24,
+            total: 24,
+          },
+        }
+      );
+      return result;
+    },
+    { times: 1 }
+  );
+  assert.equal((await convert(edited)).type, 'error');
+  assert.equal((await quotes.findOne({ _id: edited })).status, 'open');
+  assert.equal(await drafts.countDocuments(), 1);
+
+  // The write reached Mongo but the response did not. Retrying should find
+  // the same draft, never a dangling reference to a deleted invoice.
+  const interrupted = new ObjectId();
+  await quotes.insertOne({ ...quote, _id: interrupted, quote_id: 'Q-3' });
+  t.mock.method(
+    quotes,
+    'updateOne',
+    async (...args) => {
+      await update(...args);
+      throw new Error('simulated lost acknowledgement');
+    },
+    { times: 1 }
+  );
+  const lost = await convert(interrupted);
+  assert.equal(lost.type, 'error');
+  assert.match(lost.message, /check the quote/i);
+  const recovered = await convert(interrupted);
+  assert.equal(recovered.data.existing, true);
+  assert.ok(
+    await drafts.findOne({ _id: new ObjectId(recovered.data.id), source_quote_id: interrupted })
+  );
+  assert.equal(await drafts.countDocuments(), 2);
+});
