@@ -9568,6 +9568,19 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     assert.equal(r.intent,'recent_sales',q+' '+r.answer);
     assert.equal(r.receipt_context,String(rows[i]._id),q);
   }
+  for(const [q,expected] of [
+    ['Mach den letzten Kassenbon wieder auf, dort ist ein Fehler drin','sale_editor'],
+    ['आज की तारीख में सबसे हाल की रसीद गलती सुधारने के लिए खोल दो','sale_editor'],
+    ['Show me the latest receipt, only the last one that was recorded today','recent_sales'],
+    ['Could you pull up the most recent sales receipt with all its details? I need the full breakdown of the last transaction.','recent_sales'],
+    ['Reembolsa por completo todos los productos del último recibo emitido hoy','sale_return'],
+    ['Refund every product shown on today’s latest sales invoice','sale_return'],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,expected,q+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id),q);
+    if(expected==='sale_return')assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2],q);
+  }
   const editor=await ask('Ich muss den letzten Zettel öffnen, da war ein Fehler drin.');
   assert.equal(editor.intent,'sale_editor');
   assert.equal(editor.receipt_context,String(rows[1]._id));

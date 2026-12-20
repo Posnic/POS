@@ -63,6 +63,9 @@ register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:sale
   view: /(?:please )?(?:(?:show(?: me)?|let me see|(?:can|could|may) i see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|(?:can|could|may) i (?:see|get a look at|have a look at)|open|(?:(?:can|could|would) you )?(?:pull up|bring up|display|get)|would you mind (?:kindly )?(?:showing me|pulling up|bringing up|displaying)) @(?:,? (?:showing (?:all items|everything) (?:purchased|that was bought)|(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|(?:along )?with (?:(?:everything|all (?:the )?(?:bits|details|items)) on it|(?:all )?(?:(?:the|its) )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| listed| displayed| on the (?:receipt|bill))?)|i (?:want|need) to see it))?)(?:,? please)?/,
   refund: /(?:(?:i|we) (?:want|need) to )?(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|the whole (?:thing|lot|basket)|every (?:item|product)) (?:from|on) @(?: in full)?(?:,? (?:so )?(?:start|prepare) a full (?:return|refund) for (?:that|this) (?:sale|transaction))?|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:(?:give back|refund|return) (?:the )?(?:full|entire) amount|(?:give|do|prepare|issue|start|initiate|process|run|arrange) (?:a )?(?:full|complete) (?:refund|return|reimbursement)) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products|stuff)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@(?:,? please|(?: *[—–-] *|, )(?:start|do|prepare) (?:that|it) now)?/,
 });
+register(/(?:सबसे हाल (?:ही )?(?:का|की)|आखिरी|पिछली|पिछला|नवीनतम) (?:(?:सेल्स|बिक्री की) )?(?:रसीद|बिल|इनवॉइस)/,{
+  editor:/@ (?:को )?(?:गलती|त्रुटि) (?:ठीक करने|सुधारने) के लिए (?:खोलो|खोल दो|खोलें)/,
+});
 register(/(?:सबसे हाल में बने|सबसे हाल में बनाए गए|आखिरी बने) (?:बिल|इनवॉइस)/, {
   editor: /@ को (?:गलती|त्रुटि) सुधारने के लिए (?:खोलो|खोलें)/,
 });
@@ -189,6 +192,9 @@ register(frenchSlip, {
   refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|(?:veuillez )?(?:organiser|préparer|effectuer)|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est |était |a été acheté |a été vendu )?sur le) @/,
 });
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
+register(germanReceipt,{
+  editor:/(?:mach|mache) (?:bitte )?den @ (?:nochmal |noch mal |wieder )?auf,? (?:da|dort) (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
+});
 const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:verkaufsrechnung|verkaufsquittung)/;
 // Relative clauses put recency after the receipt. Printing is a
 // separate event and cannot be used as a synonym for issuing a sale.
@@ -490,7 +496,7 @@ const byBill=phrase`(?:(?:we|i) (?:gotta|need to|want to) )?(?:return|refund) ${
 const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?:wants|needs|would like) to return ${goods}`;
 // Bind universal quantities to one receipt. Modifiers outside this
 // grammar require a selection instead of defaulting to every line.
-const lastDocument=/(?:the |our )?(?:last|latest|most recent|previous) (?:receipt|bill|transaction|sale)/;
+const lastDocument=/(?:the |our )?(?:last|latest|most recent|previous) (?:sales? (?:receipt|bill|invoice)|receipt|bill|transaction|sale)/;
 const everyLine=phrase`(?:${goods}|(?:each|every) (?:item|product|line))`;
 register(lastDocument,{
   refund:phrase`(?:please )?(?:return|refund) ${everyLine}(?: listed| shown| recorded)? (?:on|from|in) @(?: fully| in full)?`,
@@ -522,11 +528,16 @@ function operation(question) {
   // Resolve the party before matching a generic invoice as a sale.
   if (purchaseRefundScope(text)) return undefined;
   if (repeatedRefund.test(text)) return 'refund';
-  const lookup = text
+  // Only fold a second request when it repeats the same latest-record
+  // detail lookup. Dates, customer names and a second action stay intact.
+  const repeatView=/^(.+?)[.?!] (?:it(?:'s| is) now past (?:morning|noon),? and )?(?:i(?:'d| would) like to see|show me|please show|i need) (?:the )?(?:full |complete )?(?:breakdown|details) of (?:the )?(?:latest|last|most recent) (?:transaction|sale|receipt|bill)$/.exec(text);
+  const lookup = (repeatView ? repeatView[1] : text)
     .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')
     .replace(/ (?:like )?(?:right |just )?now$/,'')
     .replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!—.–-]\s*/u, '');
-  return patterns.find(([kind, pattern]) => pattern.test(kind === 'view' ? lookup : text))?.[0];
+  return patterns.find(([kind, pattern]) => kind === 'view'
+    ? pattern.test(lookup)
+    : !repeatView && pattern.test(text))?.[0];
 }
 
 const { conversational } = require('./ai-assist-request-prefix');

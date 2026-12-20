@@ -13,6 +13,7 @@ const clock = /(?:[01]?\d|2[0-3])(?:h(?:[0-5]\d)?|(?::[0-5]\d)?(?: ?[ap]\.?m\.?)
 const receiptDays=[
   /\b(receipt|ticket|bill|invoice|sale|checkout|transaction) from (today|yesterday)\b/u,
   /\b((?:recibo|comprobante|ticket|venta|factura)(?: más reciente)?) de (hoy|ayer)\b/u,
+  /\b((?:recibo|comprobante|ticket)(?: de venta)?) (?:emitido|registrado) (hoy|ayer)\b/u,
   /\b((?:recibo|comprovante|cupom(?: fiscal)?|venda)(?: mais recente)?) de (hoje|ontem)\b/u,
   /\b(verkaufsbeleg|kassenbon|bon|beleg|verkauf) von (heute|gestern)\b/u,
   /\b(reçu|ticket(?: de caisse)?|vente) (?:d['’](aujourd['’]hui|hier))\b/u,
@@ -52,6 +53,14 @@ function parse(question) {
       return {field:'view',window:{calendar:true,asOf:true,day:days.get(asOf[2]),locale:'en'}};
     const datedView=/^(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) details (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?details)? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)$/.exec(text);
     if(datedView)return {field:'view',window:{calendar:true,day:days.get(datedView[1]),locale:'en'}};
+    // A repeated reference can qualify the first with a calendar day.
+    // Require a complete view operation, never a write or another filter.
+    const restated=/^(.+?)\s*(?:[—–]|,)\s*(?:just |only )?(?:the )?(?:latest|last|most recent) one (?:that )?(?:came in|was recorded|was issued) (today|yesterday)$/.exec(text);
+    if(restated && language.operation(restated[1])==='view')
+      return {field:'view',window:{calendar:true,day:days.get(restated[2]),locale:'en'}};
+    const hindiDay=/^(?:आज की तारीख में|आज का|आज की) (.+)$/u.exec(text);
+    if(hindiDay && language.operation(hindiDay[1])==='editor' && /(?:बिल|रसीद|इनवॉइस)/u.test(hindiDay[1]))
+      return {field:'editor',window:{calendar:true,day:0,locale:'hi'}};
     const ownedDay=/\b(today|yesterday)['’]s (?=(?:last|latest|most recent|newest) (?:sales? )?(?:bill|receipt|sale|transaction|invoice)\b)/u.exec(text);
     if(ownedDay){
       const action=text.replace(ownedDay[0],'the ');
