@@ -606,7 +606,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         invoices:true,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt
     });
     const browseQuotes=quotationClient && mountDocumentBrowser(root,{
-        client:quotationClient,on,t,money,locale,signal:life.signal
+        client:quotationClient,on,t,money,locale,signal:life.signal,startSale:reviewQuotation
     });
     const cartDocument=(client,invoice=false)=>mountQuotation(root,{
         client,invoice,on,t,money,locale,current:()=>quote,customerLabel,ready,
@@ -939,12 +939,44 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         if (!quote || pending || uncertain || !quote.pricing.wallet) return;
         showTender(!quote.wallet);
     });
-    on(review, 'click', () => {
+    // A quotation opens the same tender review without populating or
+    // overwriting the editable basket. Closing it drops this temporary draft.
+    async function reviewQuotation(q,active,done) {
+        const occupied=()=>cart.size || customer.value || discount.value || deferred || pending ||
+            uncertain || scanning || cameraOpen || receipt?.pending || quote;
+        if(occupied())throw Error(t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.'));
+        if(seller && !seller.valid())throw Error(t('lang_choose_a_valid_salesperson_before_payment','Choose a valid salesperson before payment.'));
+        const fromQuotation={id:q.id,revision:q.saleRevision};
+        const pricing=await preview({fromQuotation});
+        if(!active() || occupied())return;
+        const draft=pricing.saleDraft;
+        const total=pricing.header?.salesTotalForDoc;
+        if(draft?.source_quote_id!==q.id || draft.source_quote_revision!==q.saleRevision ||
+            !Number.isFinite(total) || total<0 || (draft.quote_price_honoured && total!==q.total))
+            throw Error(t('lang_modern_quote_mismatch','The quotation cannot match this cart. Your cart is unchanged.'));
+        const label=[q.number,draft.quote_price_honoured?'':t('lang_expired','Expired')+' · '+money(q.total),
+            draft.customer_id?draft.customer_name:walkIn].filter(Boolean).join(' · ');
+        const tender=approval=>{
+            if(!active() || occupied())return;
+            quote={draft,pricing,total,key:crypto.randomUUID(),approval,fromQuotation,label,done};
+            try{openReview();}
+            finally{if(!dialog.open)quote=null;}
+        };
+        if(pricing.discountPolicy?.needsApproval){
+            if(!requestApproval)throw Error(t('lang_modern_approval_declined','Approval declined. Check the manager and try again.'));
+            const summary=pricing.items.map(line=>line.name+' × '+line.quantity+' '+discountText(line));
+            const discountLabel=t('lang_modern_order_discount','Order discount')+' '+money(pricing.header.salesExtraDiscount);
+            const totalLabel=t('lang_sale_total','Sale total')+' '+money(total);
+            requestApproval([label,...summary,discountLabel,totalLabel].join(' · '),tender);
+        }else tender();
+    }
+    on(review, 'click', openReview);
+    function openReview() {
         if (!quote || pending) return;
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
         if(seller)quote.sellerCode=seller.value();
-        get('#cash p').textContent = [customerLabel(),sellerLabel(seller?.label()),registerName].filter(Boolean).join(' · ');
+        get('#cash p').textContent = [quote.label || customerLabel(),sellerLabel(seller?.label()),registerName].filter(Boolean).join(' · ');
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
@@ -1004,6 +1036,12 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         showTender(false);
         get('#cash [role=alert]').textContent = '';
         dialog.showModal();
+    }
+    on(dialog,'close',()=>{
+        if(!dialog.open && quote?.fromQuotation){
+            quote=null;
+            get('#quote-to-sale')?.focus();
+        }
     });
     on(get('#cancel'), 'click', () => dialog.close());
     on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
@@ -1023,11 +1061,18 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             walletButton.disabled=true;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
-            if ((allocation || credit || wallet || total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
+            if ((quote.fromQuotation || allocation || credit || wallet || total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
-                    fresh=await preview(draft);
+                    fresh=await preview(quote.fromQuotation?{fromQuotation:quote.fromQuotation}:draft);
+                    if(quote.fromQuotation && (JSON.stringify(fresh.saleDraft)!==JSON.stringify(draft) ||
+                        JSON.stringify(fresh.items)!==JSON.stringify(quote.pricing.items) ||
+                        JSON.stringify(fresh.discountPolicy)!==JSON.stringify(quote.pricing.discountPolicy) ||
+                        fresh.header.salesTotalForDoc!==total))
+                        throw Error(t('lang_invoice_price_changed','An item changed. Review the current prices again.'));
                 } catch (cause) {
+                    if(quote.fromQuotation && cause.status===409)
+                        throw Error(t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.'));
                     if ((draft.redeem_points || draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
                         dialog.close();
                         await update();
@@ -1036,6 +1081,9 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
                 }
+                if(quote.fromQuotation && ((allocation && Object.keys(allocation).some(name=>name!=='Cash' && !fresh.manualMethods?.includes(name))) ||
+                    (credit && !fresh.customerCredit) || (wallet && JSON.stringify(fresh.wallet)!==JSON.stringify(quote.pricing.wallet))))
+                    throw Error(t('lang_modern_quote_changed','Check the cart and current prices before saving again.'));
                 if(allocation && Object.keys(allocation).some(name=>name!=='Cash' && !fresh.manualMethods?.includes(name))){
                     dialog.close();
                     await update();
@@ -1081,6 +1129,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             const quoteCustomer=quote.pricing.loyalty;
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
             const saved=await pay(attributed,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
+            quote.done?.();
             drawer?.afterSale(saved);
             uncertain = false;
             confirm.textContent = t('lang_modern_confirm_cash', 'Confirm cash');
@@ -1136,7 +1185,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
                 correctCredit=true;
                 return;
             }
-            if (declined && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
+            if (declined && !quote.fromQuotation && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 dialog.close();
                 await update();
                 refreshPrices();
@@ -1144,7 +1193,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
                 (review.disabled ? get(points?'#points':tip?'#staff-tip':'#coupon') || discount : review).focus();
                 return;
             }
-            if (!error.uncertain && error.status === 403 && quote.approval) {
+            if (!quote.fromQuotation && !error.uncertain && error.status === 403 && quote.approval) {
                 quote.approval = undefined;
                 dialog.close();
                 review.textContent = 'Request manager approval';
@@ -1190,7 +1239,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
     update();
     ready();
     return () => {
-        if (refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         sellerMount.replaceChildren();
         clearTimeout(searchTimer);

@@ -2363,8 +2363,22 @@ Quotes or Modern Cart → Quotes, open the document and choose Check sale
 status. This can finish a link only for the exact saved sale in the same
 shop and branch. It never resubmits payment or adjusts stock. If the match
 is absent, reconcile the sale, payment and stock before manual intervention.
-Modern currently supports recovery here. Starting the cart from the quote
-in Modern is separate work.
+
+Modern Cart → Quotes → Convert to sale opens the same payment review as
+New Sale. Search “sale from quote” or “quotation checkout” to open the
+list. Finish or hold any ongoing basket first. Back returns to the selected
+document. No draft sale, stock or payment is written during preview.
+The server reloads the branch document by ID and reviewed revision, including
+the selected customer account. A contact without an account stays a walk-in.
+Customer read and sale write access are required. Custom and mixed documents
+stay out of direct checkout. Products that need a missing selling unit or a
+price the operator cannot honour must be reviewed separately.
+
+The current document must match the priced tax and line totals as well as
+the amount due. For expired offers the old total appears beside Expired,
+and the actual tender uses current prices without quote adjustments. Review
+runs again before submission. If the response is lost, retry uses the same
+saved request and ID. It never rebuilds a new payment from the quotation.
 
 Use matching API and assets together. Clients without a revision cannot
 submit a linked sale. Retain the API guard when switching layouts and

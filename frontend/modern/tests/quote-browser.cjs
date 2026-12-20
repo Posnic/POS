@@ -93,6 +93,15 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteL
         assert.equal((await check({id:String(foreign._id)})).status,404);
         assert.equal((await check({id:String(sample._id)})).status,404);
         assert.equal((await check({search:'QUO-DEMO'})).data.rows.length,0);
+        if(limited){
+            const id=String(docs[0]._id);
+            assert.equal((await check({id})).data.saleRevision,undefined);
+            const result=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({
+                url:'sales/modern/total',data:JSON.stringify({fromQuotation:{id,revision:'old'}}),quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),id);
+            assert.equal(result,403);
+            console.log('PASS restricted cashier cannot start quotation sale');
+        }
         const erase=(id,revision)=>page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
             url:'sales/modern/quotation-delete',data:JSON.stringify(body),quietStatuses:[403,409,422]
         },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(id),revision});

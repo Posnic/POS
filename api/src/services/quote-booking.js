@@ -40,7 +40,7 @@ async function recover(db, key, saleId) {
   return !!result.matchedCount;
 }
 
-async function reserve(db, context, data, sale) {
+async function reviewed(context, data) {
   const repo = new Quote();
   const record = await repo.getQuote(data.source_quote_id, context);
   const quote = record.data;
@@ -48,6 +48,39 @@ async function reserve(db, context, data, sale) {
       !['open', 'sent', 'draft', 'accepted'].includes(quote.status) ||
       data.source_quote_revision !== revision(quote) || await repo.hasConversion(quote, context)) return null;
   const honour = !quote.valid_until || new Date(quote.valid_until) >= Invoice.calendarDay(context.branchSettings);
+  return { quote, honour };
+}
+
+// Build the counter request from the authorized document. The normal price
+// engine still decides whether the operator can honour a different price.
+async function prepare(context, reference) {
+  if (typeof reference?.id !== 'string' || typeof reference.revision !== 'string') return null;
+  const source = { source_quote_id: reference.id, source_quote_revision: reference.revision };
+  const found = await reviewed(context, source);
+  if (!found) return null;
+  const { quote, honour } = found;
+  if (!quote.items?.length || quote.items.some(line => !line.item_id || line.kind === 'custom')) return null;
+  const items = quote.items.map(line => ({
+    item_id: String(line.item_id), item_quantity: line.qty,
+    ...(honour ? { sale_inline_item_price: line.unit_price } : {}),
+    ...(honour && line.discount ? {
+      sale_inline_discount_value: line.discount.type === 'amount' ? line.discount.computed / line.qty : 0,
+      sale_inline_discount_pervalue: line.discount.type === 'percent' ? line.discount.value : 0,
+    } : {}),
+  }));
+  const charges = honour && quote.charges?.map(c => ({ name: c.name, amount: c.sign * c.computed, taxed: false }));
+  return { quote, draft: {
+    ...source, quote_price_honoured: honour, items, dine_type: '',
+    customer_id: String(quote.customer_id || ''),
+    extra_discount: honour ? quote.discount?.computed || 0 : 0, extra_discount_type: 'price',
+    ...(charges?.length ? { charges } : {}),
+  } };
+}
+
+async function reserve(db, context, data, sale) {
+  const found = await reviewed(context, data);
+  if (!found) return null;
+  const { quote, honour } = found;
   if (honour !== (String(data.quote_price_honoured) === 'true') || !matches(quote, sale, honour)) return null;
 
   const key = { _id: quote._id, branch_id: quote.branch_id, license: quote.license };
@@ -87,4 +120,4 @@ async function reserve(db, context, data, sale) {
   };
 }
 
-module.exports = { reserve, recover };
+module.exports = { reserve, recover, prepare };

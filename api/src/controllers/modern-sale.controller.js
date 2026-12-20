@@ -209,6 +209,15 @@ async function total(req, res, next, documentType = '') {
     });
     const quotations = canQuote(scope, req.user);
     const invoices = canRecordInvoice(scope, req.user);
+    let conversion;
+    if (req.body?.fromQuotation !== undefined) {
+      if (documentType || !quotations || req.user.access?.sales?.write === false ||
+          !sales.checkPermission('customer', 'read', req.user))
+        return res.status(403).json({ message: 'Quotations unavailable.' });
+      conversion = await require('../services/quote-booking').prepare(scope, req.body.fromQuotation);
+      if (!conversion) return res.status(409).json({ message: 'Review the updated quotation.' });
+      scope.allowCounterPriceOverride = sales.canOverrideCounterPrice(req, {});
+    }
     const invoice = documentType === 'invoice';
     const numberField = invoice ? 'invoice_id' : 'quote_id';
     let documentId, recover;
@@ -230,7 +239,8 @@ async function total(req, res, next, documentType = '') {
       if (found) return res.json(receipt(found[numberField], true));
       if (req.body.checkOnly) return res.status(404).json({ message: invoice ? 'Invoice not found' : 'Quotation not found.' });
     }
-    const { items, customer_id, extra_discount, extra_discount_type } = req.body || {};
+    const inputDraft = conversion?.draft || req.body || {};
+    const { items, customer_id, extra_discount, extra_discount_type } = inputDraft;
     const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
     if (
       !Array.isArray(items) ||
@@ -250,42 +260,42 @@ async function total(req, res, next, documentType = '') {
     )
       return res.status(422).json({ message: 'Check the items and discount.' });
     let tip;
-    if (req.body.tip_amount !== undefined || req.body.tip_in_total !== undefined) {
-      const { tip_amount, tip_in_total } = req.body;
+    if (inputDraft.tip_amount !== undefined || inputDraft.tip_in_total !== undefined) {
+      const { tip_amount, tip_in_total } = inputDraft;
       if (!Number.isFinite(tip_amount) || tip_amount <= 0 || typeof tip_in_total !== 'boolean')
         return res.status(422).json({ message: 'Check the staff tip amount and collection method.' });
       tip = { tip_amount, tip_in_total };
     }
     let coupon;
-    if (req.body.coupon_code !== undefined) {
+    if (inputDraft.coupon_code !== undefined) {
       if (scope.branchSettings.module_marketing_enable !== true)
         return res.status(403).json({ message: 'Coupons are disabled for this branch.' });
-      if (typeof req.body.coupon_code !== 'string' || !req.body.coupon_code.trim())
+      if (typeof inputDraft.coupon_code !== 'string' || !inputDraft.coupon_code.trim())
         return res.status(422).json({ message: 'Enter a coupon code.' });
-      coupon = req.body.coupon_code.trim();
+      coupon = inputDraft.coupon_code.trim();
     }
     let charges;
-    if (req.body.charges !== undefined) {
+    if (inputDraft.charges !== undefined) {
       if (scope.branchSettings.custom_charges_enable !== true)
         return res.status(403).json({ message: 'Additional charges are disabled for this branch.' });
-      if (!Array.isArray(req.body.charges) || req.body.charges.length > 20 ||
-          req.body.charges.some((c) => typeof c?.name !== 'string' ||
+      if (!Array.isArray(inputDraft.charges) || inputDraft.charges.length > 20 ||
+          inputDraft.charges.some((c) => typeof c?.name !== 'string' ||
             !Number.isFinite(c.amount) || typeof c.taxed !== 'boolean'))
         return res.status(422).json({ message: 'Check the charge names and amounts.' });
-      if (!taxEnabled(scope.branchSettings) && req.body.charges.some((c) => c.taxed))
+      if (!taxEnabled(scope.branchSettings) && inputDraft.charges.some((c) => c.taxed))
         return res.status(422).json({ message: 'Remove tax from charges before continuing.' });
-      charges = req.body.charges.map(({ name, amount, taxed }) => ({ name, amount, taxed }));
+      charges = inputDraft.charges.map(({ name, amount, taxed }) => ({ name, amount, taxed }));
     }
     const db = await BaseModel.getDb();
     const license = new ObjectId(scope.licenseId);
     const branch = new ObjectId(scope.branchId);
-    if (req.body.create_customer_on_save === true) {
+    if (inputDraft.create_customer_on_save === true) {
       if (!sales.checkPermission('customer', 'write', req.user))
         return res.status(403).json({ message: 'Customer creation unavailable.' });
       const fields = checkoutFields(scope.branchSettings);
       let plan;
       try {
-        plan = await require('../services/sale-customer').plan(db, { branchId: branch, license }, req.body, fields);
+        plan = await require('../services/sale-customer').plan(db, { branchId: branch, license }, inputDraft, fields);
       } catch (error) {
         if (error.code !== 'customer_review') throw error;
         return res.status(422).json({
@@ -296,10 +306,11 @@ async function total(req, res, next, documentType = '') {
         return res.status(422).json({ message: 'Choose the saved customer or enter a different name.' });
     }
     const ids = [...new Set(items.map((line) => line.item_id))].map((id) => new ObjectId(id));
-    const products = await saleProducts(db, license, branch, ids);
+    const visible = conversion ? await require('../services/demo-data').filterFor('items', scope) : {};
+    const products = await saleProducts(db, license, branch, ids, visible);
     if (products.length !== ids.length)
       return res.status(422).json({ message: 'An item is unavailable for this sale.' });
-    const requested = req.body.redeem_points;
+    const requested = inputDraft.redeem_points;
     const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
     const documentFields = (quotations || invoices) && canRead
       ? { name: 1, phone: 1, email: 1, address: 1, gst_number: 1, gstin: 1 } : {};
@@ -329,6 +340,7 @@ async function total(req, res, next, documentType = '') {
         )
           return res.status(422).json({ message: 'Check the quantity and decimal places.' });
         const line = { item_id, item_quantity };
+        if (conversion?.draft.quote_price_honoured) line.sale_inline_item_price = input.sale_inline_item_price;
         const fixed = input.sale_inline_discount_value;
         const percent = input.sale_inline_discount_pervalue;
         if (fixed !== undefined || percent !== undefined) {
@@ -352,11 +364,11 @@ async function total(req, res, next, documentType = '') {
           line.item_unit = item_unit.trim();
           line.line_id = input.line_id;
         }
-        const conversion = sellingUnits.resolve(product, line.item_unit);
-        const choice = JSON.stringify([item_id, conversion.unit]);
+        const unitChoice = sellingUnits.resolve(product, line.item_unit);
+        const choice = JSON.stringify([item_id, unitChoice.unit]);
         if (choices.has(choice)) throw new Error('Combine quantities for the same selling unit.');
         choices.add(choice);
-        quantities.push(sellingUnits.stockQuantity({ unit_conversion: conversion }, item_quantity));
+        quantities.push(sellingUnits.stockQuantity({ unit_conversion: unitChoice }, item_quantity));
         linesToPrice.push(line);
       }
       orderLine.validate(linesToPrice);
@@ -395,6 +407,19 @@ async function total(req, res, next, documentType = '') {
         ...(coupon && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });
     const { header, items: lines, subtotal } = result.data;
+    if (conversion) {
+      const { draft, quote } = conversion;
+      if (draft.quote_price_honoured && (header.salesTotalForDoc !== quote.total ||
+          lines.length !== quote.items.length || lines.some((line, i) =>
+            line.unitPrice !== quote.items[i].unit_price || line.total !== quote.items[i].line_total ||
+            (line.taxAmount || 0) !== (quote.items[i].tax_amount || 0))))
+        return res.status(409).json({ message: 'Review the updated quotation.', data: { code: 'quote_amount' } });
+      draft.customer_name = buyer?.name || 'Walk-In-Customer';
+      draft.items = linesToPrice.map((line, i) => ({ ...line, item_name: lines[i].name }));
+      if (charges) draft.charges = result.data.charges;
+      if (result.data.zeroDueReview) draft.zero_due_review = result.data.zeroDueReview;
+      draft.sales_sub_total = subtotal;
+    }
     const discounted = linesToPrice.some(
       (line) => line.sale_inline_discount_value > 0 || line.sale_inline_discount_pervalue > 0
     );
@@ -409,7 +434,7 @@ async function total(req, res, next, documentType = '') {
       : undefined;
     const quotation = (quotations || invoices) && (customer_id && !canRead
       ? { issue: 'customer' }
-      : cartQuote.prepare(result.data, buyer, linesToPrice, discountPolicy, req.body));
+      : cartQuote.prepare(result.data, buyer, linesToPrice, discountPolicy, inputDraft));
     if (documentType) {
       if (!quotation.revision || quotation.revision !== req.body.revision)
         return res.status(409).json({ message: 'The cart changed. Review the document again.' });
@@ -435,6 +460,7 @@ async function total(req, res, next, documentType = '') {
     const wallet = canRead && !result.data.tip?.collect &&
       walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
     return res.json({
+      ...(conversion ? { saleDraft: conversion.draft } : {}),
       ...(quotations ? { quotation: documentReview } : {}),
       ...(invoices ? { invoice: documentReview } : {}),
       ...(scope.manualMethods.length ? { manualMethods: scope.manualMethods } : {}),
@@ -977,6 +1003,10 @@ async function savedDocuments(req, res, next, invoices, action) {
       return res.json({
         ...(paperRevision ? { paperRevision } : {}),
         ...(q.sale_pending && canEditQuote ? { checkSale: true } : {}),
+        ...(canEditQuote && !q.sale_pending && !q.invoice_id && !q.converted_sale_id &&
+          ['open', 'draft', 'sent', 'accepted'].includes(q.status) && q.items?.length &&
+          q.items.every(line => line.item_id && line.kind !== 'custom')
+          ? { saleRevision: InvoiceRepository.quoteRevision(q) } : {}),
         ...(scope.branchSettings.invoices_enable === true ? {
           ...(!q.sale_pending && ['open', 'draft', 'sent', 'accepted'].includes(q.status)
             ? { revision: InvoiceRepository.quoteRevision(q) } : {}),

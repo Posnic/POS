@@ -91,6 +91,11 @@ test('two tills cannot book the same quote or delete it during payment', async t
     await quotes.insertOne(record);
     return record;
   };
+  const load = (doc, ctx = context) => require('../src/services/quote-booking').prepare(ctx, {
+    id: String(doc._id), revision: revision(doc),
+  });
+  assert.equal(await load(quote, { ...context, branchId: String(new ObjectId()) }), null);
+  assert.equal(await load(quote, { ...context, licenseId: String(new ObjectId()) }), null);
   const first = command(quote, 'quote-sale-attempt-01');
   const second = command(quote, 'quote-sale-attempt-02');
   assert.equal((await pay({ ...first, source_quote_revision: 'stale' })).status, false);
@@ -129,11 +134,29 @@ test('two tills cannot book the same quote or delete it during payment', async t
   assert.equal(await stock(), 11);
   assert.equal(await sales.countDocuments(), 1);
 
+  assert.equal(await load(await quotes.findOne()), null);
+  const mixed = await snapshot({ items: [...quote.items, { kind: 'custom', item_name: 'Setup', qty: 1 }] });
+  assert.equal(await load(mixed), null);
+  const priced = await snapshot({
+    items: [{ ...quote.items[0], qty: 2, discount: { type: 'amount', value: 0.5, computed: 0.5 } }],
+    discount: { type: 'percent', value: 10, computed: 0.15 },
+    charges: [{ name: 'Delivery', sign: 1, computed: 2 }, { name: 'Credit', sign: -1, computed: 1 }],
+    total: 2.35,
+  });
+  const { draft } = await load(priced);
+  assert.equal(draft.items[0].sale_inline_discount_value, 0.25);
+  assert.equal(draft.extra_discount, 0.15);
+  assert.deepEqual(draft.charges.map(c => c.amount), [2, -1]);
+  assert.equal(await load({ ...priced, total: 1 }), null);
+  assert.equal(await stock(), 11);
   const mismatch = await snapshot({ total: 2 });
   assert.equal((await pay(command(mismatch, 'quote-mismatch'))).status, false);
   assert.equal(await stock(), 11);
   const lapsed = await snapshot({ valid_until:new Date('2020-01-01'), total: 2 });
   assert.equal((await pay(command(lapsed, 'expired-promise'))).status, false);
+  const expiredDraft = (await load(lapsed)).draft;
+  assert.equal(expiredDraft.quote_price_honoured, false);
+  assert.equal(expiredDraft.items[0].sale_inline_item_price, undefined);
   const today = await pay({ ...command(lapsed, 'expired-today'), quote_price_honoured:false });
   assert.equal(today.status, true, JSON.stringify(today));
   assert.equal((await sales.findOne({ source_quote_id:lapsed._id })).quote_price_honoured, false);
@@ -157,6 +180,7 @@ test('two tills cannot book the same quote or delete it during payment', async t
   assert.equal((await pay(command(unknown, 'quote-unknown'))).status, false);
   const waiting = await quotes.findOne({ _id:unknown._id });
   assert.ok(waiting.sale_pending);
+  assert.equal(await load(waiting), null);
   assert.equal((await repo.transition(unknown._id, 'check-sale', {}, context)).status, false);
   assert.equal((await pay(command(unknown, 'quote-unknown-again'))).status, false);
   assert.deepEqual(await quotes.findOne({ _id:unknown._id }), waiting);

@@ -3,7 +3,7 @@ import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
 // A historical quote number can identify multiple documents.
-export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amounts,locale,signal,receipt}) {
+export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
     const open=document.createElement('button');
     const kind=invoices?'invoice':'quote';
     open.id='saved-'+kind+'s';
@@ -435,6 +435,39 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             detail.replaceChildren(info,dates,lines);
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
+                if(q.saleRevision && startSale){
+                    const convert=node('button',t('lang_convert_to_sale','Convert to sale'));
+                    convert.id='quote-to-sale';
+                    convert.className='primary';
+                    convert.setAttribute('aria-haspopup','dialog');
+                    detail.append(convert);
+                    const active=()=>live(request) && convert.isConnected;
+                    on(convert,'click',async()=>{
+                        if(convert.disabled)return;
+                        alert.textContent='';
+                        convert.disabled=true;
+                        try{
+                            await startSale(q,active,()=>panel.close());
+                        }catch(error){
+                            if(!active())return;
+                            if(error.status===409){
+                                alert.textContent=error.response?.data?.code==='quote_amount'
+                                    ? t('lang_quote_legacy_total','The saved total or tax differs from the item breakdown. Review this quote in Classic.')
+                                    : t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.');
+                                again=()=>showDocument(id);
+                                retry.textContent=t('lang_reload','Reload');
+                                retry.hidden=false;
+                                convert.hidden=true;
+                                retry.focus();
+                            }else alert.textContent=error.message;
+                        }finally{
+                            if(active() && !convert.hidden){
+                                convert.disabled=false;
+                                if(!root.querySelector('#cash[open],#discount-approval[open]'))convert.focus();
+                            }
+                        }
+                    });
+                }
                 if(q.quoteDetails)offerQuoteDetails({
                     q,t,node,detail,signal,amount,locale,products:client.products,save:client.edit,
                     loadSection:async section=>{
