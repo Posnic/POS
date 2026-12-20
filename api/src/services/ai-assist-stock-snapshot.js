@@ -16,7 +16,9 @@ const presentOnly=[
 // Bind the whole subject, comparison and threshold independently. A bare
 // product group is valid only after a list request. Unconsumed words may
 // describe an outlet, an exclusion or a past event and must survive.
-const comparison=new RegExp(' (at or below|at or under|no higher than|below|under|lower than) '+point+'$');
+const strictLevel=/below|under|lower than/;
+const inclusiveLevel=/at or below|at or under|no higher than|(?:below|under|running low) or (?:(?:right|exactly) )?at/;
+const comparison=new RegExp(' (?:('+inclusiveLevel.source+')|(?:'+strictLevel.source+')) '+point+'$');
 const noun='(?:items|products|goods|skus)';
 const listSubject=new RegExp('^(?:all )?'+noun+'(?: (?:that|which) are)?$');
 const questionSubject=new RegExp("^(?:(?:which|what) "+noun+" (?:are|sit|remain)|what(?:'s| is))$");
@@ -28,7 +30,7 @@ function englishLevel(subject,requested) {
     .replace(/ (?:sitting|running low and|standing)$/,'')
     .replace(/ (?:currently|right now)$/,'');
   if(!questionSubject.test(group) && !(subject!==requested && listSubject.test(group)))return;
-  return {below:!['at or below','at or under','no higher than'].includes(op[1])};
+  return {below:op[1]===undefined};
 }
 // Match an explicit current-time marker before accepting a change verb.
 const currentLevel=[
@@ -51,8 +53,8 @@ function thresholdGrammar({request,subject,strict,inclusive,point,tail}) {
 const comparisons=[
   thresholdGrammar({
     request:/(?:(?:yo|hey|hi),? )?(?:(?:any chance you (?:can|could)|(?:can|could|would) you) (?:please )?)?(?:give|grab|show|shoot|pull up|fetch|get)(?: me)?(?: (?:a|the) (?:quick )?list of)?/,
-    subject:/(?:what(?:'s| is)|(?:which |what |all )?(?:items|products|goods|skus)(?: that are| are)?)(?: currently| right now)?(?: sitting| standing)?/,
-    strict:/below|under|lower than/, inclusive:/at or below|at or under|no higher than/,
+    subject:/(?:what(?:'s| is)|(?:which |what |all )?(?:items|products|goods|skus|bits)(?: that are| are)?)(?: currently| right now)?(?: sitting| standing)?/,
+    strict:strictLevel, inclusive:inclusiveLevel,
     point:new RegExp(point), tail:/right now|currently|now/,
   }),
   thresholdGrammar({

@@ -7778,6 +7778,21 @@ test('model receipt suggestions require a matching checkout subject and unfilter
     checks.push({question,intent:result.intent,answer:result.answer,actions});
   }
   const options={reportAllowed:true,invoiceReportAllowed:true};
+  for(const [question,label] of [
+    ['¿Puedes mostrarme el último movimiento?', 'Mostrar la última venta'],
+    ['Pode me mostrar o que saiu por último agora pouco?', 'Mostrar a última venda'],
+  ]){
+    const result=await clarify(question,'report',options,async()=>answer);
+    assert.equal(result.mode,'clarification');
+    assert.equal(result.tool,undefined);
+    assert.deepEqual(result.suggestions,[label]);
+    const calls=ai.ask.mock.callCount();
+    const chosen=await ask(label);
+    assert.equal(ai.ask.mock.callCount(),calls,label);
+    assert.equal(chosen.intent,'recent_sales',label+' '+chosen.answer);
+    assert.equal(chosen.receipt_context,String(sale._id));
+    assert.equal(chosen.refund_request,undefined);
+  }
   for(const question of ['What was our last purchase?','Show me the latest discount',
     'Review the previous customer','Show our newest transaction for John','Show the most recent receipt from yesterday',
     'Open the latest sale in Chennai','Refund the most recent transaction','Show my last receipt over 500',
@@ -57078,6 +57093,9 @@ test('current quantity comparisons distinguish exact zero, negative and the incl
     ['ஹேண்ட்ல நெகட்டிவ் குவாண்டிட்டி இருக்குற ஐட்டங்க என்ன?', 'negative_stock',['Deficit']],
     ['ஸ்டாக்கில் பூஜ்யத்துக்கு கீழே உள்ள பொருட்கள் எவை?', 'negative_stock',['Deficit']],
     ['अभी कौन से प्रोडक्ट रीऑर्डर लेवल पर या उससे नीचे हैं?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['Which bits are running low or right at the reorder point right now?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['What goods are below or at their restock levels?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['List products below or exactly at the reorder threshold', 'low_stock',['Deficit','Empty','Boundary']],
     ['¿Qué productos están en o bajo el punto de reorden ahora?', 'low_stock',['Deficit','Empty','Boundary']],
     ['Quais produtos tão no limite ou abaixo do ponto de reposição agora?', 'low_stock',['Deficit','Empty','Boundary']],
     ['बताइए कौन से उत्पाद रीऑर्डर पॉइंट से कम हैं?', 'low_stock',['Deficit','Empty']],

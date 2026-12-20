@@ -1448,6 +1448,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
       if (/सामान्य दर|औसत|சராசரி|\b(?:average|mean)\b/iu.test(question)) return {
         mode:'clarification',answer:'Which period should I use for the average bill?',suggestions:['Show average bill today','Show average bill yesterday'],
       };
+      // A movement may refer to a sale, inventory or money. Ask for the
+      // record type before any lookup, even if the model proposed latest.
+      if (/^(?:¿?(?:puedes )?(?:mostrarme|muéstrame|ver|abrir) |¿?)(?:el )?(?:último movimiento|movimiento más reciente)(?:,? porfa)?[?.!]*$/iu.test(question.trim()))
+        return {mode:'clarification',answer:'¿Buscas una venta, un movimiento de inventario o una entrada de caja?',suggestions:['Mostrar la última venta']};
+      if (/^(?:(?:pode |poderia )?(?:me )?mostrar )?o que saiu por último(?: agora pouco)?[?.!]*$/iu.test(question.trim()))
+        return {mode:'clarification',answer:'Você quer ver a última venda, uma saída de estoque ou uma saída de caixa?',suggestions:['Mostrar a última venda']};
       return {mode:'clarification',answer:'I couldn’t identify a specific receipt. Include a receipt number or describe the report and period you need.',suggestions:[]};
     }
     if (plan.report === 'loyaltyPoints' && require('./ai-assist-loyalty').unsupported.test(question)) return fallback;

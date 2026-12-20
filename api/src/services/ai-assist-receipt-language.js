@@ -60,6 +60,12 @@ register(/(?:அந்த )?(?:லேட்டஸ்ட்|கடைசி|க�
   editor:/@ (?:தவறு|பிழை) திருத்த (?:ஓபன் பண்ண|திறக்க) முடியுமா/u,
   refund:/@ (?:முழுசா|முழுவதும்) ரிட்டர்ன் பண்ண (?:செட் பண்ண )?முடியுமா/u,
 });
+register(/(?:última venta|venta más reciente)/,{
+  view:/(?:ver|mostrar|muéstrame|abrir) (?:la )?@/u,
+});
+register(/(?:última venda|venda mais recente)/,{
+  view:/(?:ver|mostrar|mostre|abrir) (?:a )?@/u,
+});
 register(/(?:último|mais recente) (?:comprovante|recibo|cupom)/,{
   refund:/(?:bora|vamos) devolver tudo do @(?: (?:pra|para) (?:gente ver certinho|revisão))?/u,
 });
