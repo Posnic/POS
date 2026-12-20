@@ -27,6 +27,7 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  /^(?:har (?:ek )?(?:customer|buyer|grahak) ne )?(?:average|avg|ausat) kitna kharch(?:a)? kiya(?: hai| tha)? (?:bill|receipt|transaction|invoice) ke hisa{1,2}b se$/,
   /^how much (?:are (?:people|customers|shoppers) spending|do (?:people|customers|shoppers) spend) on average (?:per|for each) (?:bill|sale|receipt|transaction|checkout)$/,
   /^(?:(?:what's|what is|what was|show me|show) )?(?:the )?(?:average|mean|avg) (?:amount spent|spend|amount|value|sales|revenue) (?:per|for each) (?:sale|checkout|transaction|invoice|ticket|bill|receipt)$/,
   /^(?:एक |हर )?औसत (?:बिल|रसीद) (?:में|पर) कितन[ाी] (?:खर्च|राशि|पैसा) (?:आया|था|हुआ|है|थी)$/u,
@@ -43,7 +44,7 @@ const transactionMean = [
 ];
 const customerMean = [
   /^(?:(?:what's|what is|what was|show|show me) )?(?:the )?(?:average|avg|mean) (?:sales|spend|spending|purchase value|revenue|amount spent) per (?:unique |distinct |identified )?(?:customer|buyer|shopper)$/,
-  /^how much (?:did|does) (?:each|a) customer spend on average$/,
+  /^how much (?:did|does) (?:each|a) (?:unique |distinct |identified )?(?:customer|shopper|buyer) spend on average$/,
   /^(?:qual (?:é|foi) |mostre )?(?:a |o )?(?:média (?:do valor|de vendas)|valor médio|gasto médio) por cliente$/,
   /^(?:cuál (?:es|fue) |muestra )?(?:el |la )?(?:promedio (?:del valor|de ventas)|gasto medio|valor promedio) por cliente$/,
   /^(?:quel (?:est|était) )?(?:le )?(?:montant moyen|chiffre d'affaires moyen) par client$/,
@@ -51,6 +52,7 @@ const customerMean = [
 // Include guests only when the question already identifies a receipt
 // denominator. Never remove a name, payment restriction or date here.
 const allBuyers = [
+  /,? (?:including|counting) (?:both )?(?:walk[- ]ins and (?:regulars|regular customers)|(?:regulars|regular customers) and walk[- ]ins)$/,
   /,? वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर$/u,
   /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que (?:passaram(?: no caixa| na loja| aqui)?|entraram na loja))?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
   /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|every walk[- ]in and (?:sale|transaction|receipt|bill)(?: so far)?|customers who (?:just )?walked in)$/u,
@@ -58,11 +60,14 @@ const allBuyers = [
 function averageIntent(question) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
+  // Keep the calendar unit. Only absorb progress wording attached to it.
+  const scoped=text.replace(/\b(today|this (?:week|month|year)) so far\b/g,'$1')
+    .replace(/\baaj ab tak\b/g,'aaj');
   for (const suffix of allBuyers) {
-    const match=suffix.exec(text);
-    if (match) return averageMeasure(text.slice(0,match.index))==='receipt_average' ? 'receipt_average' : undefined;
+    const match=suffix.exec(scoped);
+    if (match) return averageMeasure(scoped.slice(0,match.index))==='receipt_average' ? 'receipt_average' : undefined;
   }
-  return averageMeasure(text);
+  return averageMeasure(scoped);
 }
 function averageMeasure(text) {
   // The denominator is the bill even when the speaker mentions a buyer.
@@ -83,7 +88,10 @@ function averageMeasure(text) {
     else return false;
   }
   if (transactionMean.some(pattern=>pattern.test(body))) return 'receipt_average';
-  if (customerMean.some(pattern=>pattern.test(body))) return 'customer_average';
+  // In "per buyer across receipts" the receipts are the source. Keep
+  // the buyer as denominator, and leave any filtered subset to the planner.
+  const buyerMeasure=body.replace(/ (?:on|across) (?:all )?(?:their )?(?:receipts|bills|invoices|transactions|purchases)$/,'');
+  if (customerMean.some(pattern=>pattern.test(buyerMeasure))) return 'customer_average';
 }
 function receiptAverage(question) {
   return averageIntent(question)==='receipt_average';

@@ -299,11 +299,20 @@ function average(data, period) {
       ' because the recorded amounts are incomplete or use different currencies or precision.'};
   const unit = {currency:code,currencyDigits:digits};
   const total = amounts.reduce((sum, a) => sum + BigInt(toMinor(a.value,unit)), 0n);
-  const count = BigInt(customers);
-  const absolute = total < 0n ? -total : total;
-  const rounded = (absolute + count / 2n) / count;
-  const money = minor => code + ' ' + fromMinor(Number(minor),unit).toFixed(digits);
-  const value = money(total < 0n ? -rounded : rounded);
+  // The combined total can exceed Number's safe range even when each
+  // segment fits. Divide once per denominator and format in minor units.
+  const money = minor => {
+    const raw = String(minor < 0n ? -minor : minor).padStart(digits + 1, '0');
+    return code + ' ' + (minor < 0n ? '-' : '') +
+      (digits ? raw.slice(0,-digits) + '.' + raw.slice(-digits) : raw);
+  };
+  const mean = denominator => {
+    const count = BigInt(denominator);
+    const absolute = total < 0n ? -total : total;
+    const rounded = (absolute + count / 2n) / count;
+    return money(total < 0n ? -rounded : rounded);
+  };
+  const value = mean(customers);
   return {
     ...result,
     answer: 'Average spend per identified customer for ' + period + ' was ' + value + '.' + excluded,
@@ -312,7 +321,8 @@ function average(data, period) {
       version:1, title:'Customer spending',
       columns:['Identified customers','Bills','Recorded sales'],
       rows:[[customers,bills,money(total)]],
-      stats:[['Average per customer',value],['Unidentified bills excluded',guests]],
+      stats:[['Average per customer',value],['Average per identified bill',mean(bills)],
+        ['Unidentified bills excluded',guests]],
       note:'Each customer counts once, even with multiple purchases.',
     },
   };

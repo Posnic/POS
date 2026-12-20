@@ -52477,6 +52477,21 @@ test('stock quantity and sales activity remain separate across Tamil and Hinglis
   assert.equal(model.mock.callCount(),0);
 });
 
+test('customer spending formats combined segment totals beyond safe integers and signed means',()=>{
+  const {average}=require('../../src/services/ai-assist-customer-segments');
+  for (const [code,digits,first,next,total,customer,bill] of [
+    ['JPY',0,5000000000000000,5000000000000001,'10000000000000001','5000000000000001','3333333333333334'],
+    ['KWD',3,-1,-0.001,'-1.001','-0.501','-0.334'],
+    ['INR',2,0,0.01,'0.01','0.01','0.00'],
+  ]) {
+    const amount=value=>[{code,digits,value}];
+    const result=average({rows:[{segment:'repeat',customers:1,transactions:2},
+      {segment:'single',customers:1,transactions:1}],amounts:{repeat:amount(first),single:amount(next)}},'today');
+    assert.deepEqual(result.presentation.rows,[[2,3,code+' '+total]]);
+    assert.deepEqual(result.presentation.stats.slice(0,2).map(row=>row[1]),[code+' '+customer,code+' '+bill]);
+  }
+});
+
 test('distinct customer spending separates receipt value, guest sales and calendar windows',async t=>{
   const ai=require('../../src/services/ai.service');
   const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
@@ -52495,13 +52510,24 @@ test('distinct customer spending separates receipt value, guest sales and calend
   const {averageIntent}=require('../../src/services/ai-assist-report-language');
   for (const qualified of ['Average spend per customer by cashier today',
     'Average spend per customer today and yesterday','Gasto médio por cliente em Lisboa',
-    'Average revenue per customer for Ana','Average spend per customer with cash today'])
+    'Average revenue per customer for Ana','Average spend per customer with cash today',
+    'Average bill for cash today so far','Average bill today including walk-ins only',
+    'Average spend per customer today including walk-ins and regulars',
+    'Average spend per customer on UPI receipts today so far',
+    'Aaj ab tak har customer ne average kitna kharcha kiya cash bill ke hisaab se?'])
     assert.ok(!averageIntent(qualified),qualified);
   let conversation_id;
   for(const [question,intent,expected] of [
     ['Qual foi a média do valor por cliente hoje?','customer_average','INR 50.51'],
     ['E ontem?','customer_average','INR 45.00'],
     ['Average spend per distinct customer today','customer_average','INR 50.51'],
+    ['How much did each unique customer spend on average across all their receipts today?', 'customer_average','INR 50.51'],
+    ['Mean revenue per buyer across invoices today so far','customer_average','INR 50.51'],
+    ['What’s the average spend per customer on receipts today so far?', 'customer_average','INR 50.51'],
+    ['Average bill size per customer today, including walk-ins and regulars?', 'receipt_average','INR 140.20'],
+    ['Show the mean ticket value today so far, counting regular customers and walk-ins', 'receipt_average','INR 140.20'],
+    ['Aaj ab tak har ek customer ne average kitna kharcha kiya hai receipt ke hisaab se?', 'receipt_average','INR 140.20'],
+    ['Har customer ne avg kitna kharch kiya bill ke hisab se aaj?', 'receipt_average','INR 140.20'],
     ['¿Cuál es el promedio del valor de cada cuenta de cliente hoy?','receipt_average','INR 140.20'],
     ["What's the average bill size per customer today?",'receipt_average','INR 140.20'],
     ['आज का एक ग्राहक के बिल का औसत कितना है?','receipt_average','INR 140.20'],
@@ -52515,6 +52541,8 @@ test('distinct customer spending separates receipt value, guest sales and calend
     if(expected==='INR 50.51'){
       assert.deepEqual(r.presentation.rows,[[2,3,'INR 101.01']]);
       assert.match(r.answer,/Excluded 2 unidentified bills/);
+      assert.deepEqual(r.presentation.stats,[['Average per customer','INR 50.51'],
+        ['Average per identified bill','INR 33.67'],['Unidentified bills excluded',2]]);
     }
     events.push({question,intent,answer:r.answer,period:r.period,presentation:r.presentation});
   }
