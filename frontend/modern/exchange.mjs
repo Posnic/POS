@@ -15,7 +15,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
           <h3></h3><div class="replacements"></div>
           <label class="reduction"><span></span><input inputmode="decimal" placeholder="0"></label>
         </div>
-        <div class="summary"></div><p role="alert"></p>
+        <div class="summary"></div><p role="alert" dir="auto"></p>
         <footer><button type="button"></button><button type="button" class="primary"></button></footer>`;
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
@@ -28,6 +28,13 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         even:t('lang_exchange_even','Even exchange')};
     const recordedLabel={collect:t('lang_exchange_due_from','Cash due from customer'),
         refund:t('lang_exchange_due_to','Cash due to customer'),even:amountLabel.even};
+    const cardLabel={collect:t('lang_exchange_card_more','Net card increase'),
+        refund:t('lang_exchange_card_less','Net card decrease'),even:t('lang_exchange_card_even','No net card change')};
+    const terminalWarning=t('lang_exchange_terminal_check','Check both terminal records. Do not repeat the refund or payment.');
+    const terminalRecord=t('lang_exchange_terminal_record','Record only a completed card refund and a separate completed payment. Posnic does not move money.');
+    const cardPayment=t('lang_exchange_payment_verified','I verified the new card payment of {amount}.');
+    const cardRefund=t('lang_modern_terminal_verified','I verified the card refund of {amount}.');
+    const card=()=>original?.manualCard===true;
     const reference=value=>'\u2066#'+value+'\u2069';
     const confirm=t('lang_exchange_confirm','Confirm exchange');
     const retry=t('lang_exchange_check','Check exchange');
@@ -51,12 +58,32 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         add(line,'bdi',value);
         return line;
     }
+    function verified(){
+        return get('#exchange-card-refund')?.checked && get('#exchange-card-payment')?.checked;
+    }
+    function terminalChecks(info){
+        const group=add(summary,'fieldset','');
+        group.className='exchange-terminal';
+        add(group,'legend',t('lang_card','Card'));
+        add(group,'p',terminalRecord).dir='auto';
+        for(const [id,text,value] of [['refund',cardRefund,info.credit],['payment',cardPayment,info.price]]){
+            const label=add(group,'label','');
+            const check=add(label,'input','');
+            check.id='exchange-card-'+id;
+            check.type='checkbox';
+            check.required=true;
+            check.onchange=()=>lock(busy);
+            add(label,'span',text.replace('{amount}',money(value))).dir='auto';
+        }
+    }
     function lock(value){
         busy=value;
         dialog.setAttribute('aria-busy',String(value));
         basket.inert=value;
         back.disabled=value || state==='unknown';
-        next.disabled=value || (state==='edit'&&!lines.size);
+        const checks=get('.exchange-terminal');
+        if(checks)checks.disabled=value||state!=='review';
+        next.disabled=value || (state==='edit'&&!lines.size) || (state==='review'&&card()&&!verified());
     }
     const stock=item=>remainingBase(item,lines);
     const label=item=>item.name+(item.selectedUnit?' · '+item.selectedUnit:'');
@@ -189,8 +216,9 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         try{
             const priced=await client.previewExchange(selection,draft);
             const info=priced.exchangeReview;
-            if(info.credit!==original.amount||!amountLabel[info.direction]||!(info.price>0))throw Error();
+            if((info.manualCard===true)!==card()||info.credit!==original.amount||!amountLabel[info.direction]||!(info.price>0))throw Error();
             command={...draft,exchangeReturn:selection,exchangeRevision:info.revision,originalNumber:original.number,
+                ...(card()?{exchangeCredit:info.credit}:{}),
                 direction:info.direction,difference:info.difference,sales_total:info.price,idempotencyKey:crypto.randomUUID()};
             price=priced;
             state='review';
@@ -210,24 +238,31 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             if(amount)row(summary,t('lang_discount_title','Discount'),money(-amount));
             if(priced.header.roundOffForDoc)row(summary,t('lang_round_off','Round off'),money(priced.header.roundOffForDoc));
             row(summary,t('lang_total','Total'),money(info.price)).className='subtotal';
-            row(summary,amountLabel[info.direction],money(info.difference)).className='difference';
+            row(summary,(card()?cardLabel:amountLabel)[info.direction],money(info.difference)).className='difference';
+            if(card())terminalChecks(info);
             back.textContent=t('lang_back','Back');
-            next.textContent=confirm;
+            next.textContent=card()?t('lang_exchange_card_record','Record card exchange'):confirm;
             heading.focus();
         }catch{
             alert.textContent=t('lang_exchange_recheck','Check stock, discount and the original receipt before continuing.');
         }finally{lock(false);}
     }
     async function settle(credentials,check=false){
-        if(busy||state!==(check?'unknown':'review'))return;
+        if(busy||state!==(check?'unknown':'review')||(!check&&card()&&!verified()))return;
         lock(true);
         alert.textContent='';
         try{
+            if(card()&&!check){
+                command={...command,cardRefundConfirmed:true,cardPaymentConfirmed:true};
+            }
             result=await client.exchange(command,credentials,check);
             state='done';
             heading.textContent=t('lang_exchange_done','Exchange recorded');
             get('.origin').textContent=reference(original.number)+' → '+reference(result.sale_number);
-            if(check){
+            if(card()){
+                get('.exchange-terminal')?.remove();
+                alert.textContent=terminalWarning;
+            }else if(check){
                 get('.difference bdi').textContent=recordedLabel[result.direction];
                 alert.textContent=t('lang_exchange_verify_cash','Already recorded. Check cash handed over before moving any money.');
             }
@@ -238,7 +273,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         }catch(error){
             if(error.uncertain || (check && error.uncertain!==false)){
                 state='unknown';
-                alert.textContent=warning;
+                if(card())get('.exchange-terminal')?.remove();
+                alert.textContent=card()?terminalWarning:warning;
                 next.textContent=retry;
             }else{
                 if(selection)edit();
@@ -247,7 +283,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                     next.hidden=true;
                     back.textContent=close;
                 }
-                alert.textContent=t('lang_exchange_recheck','Check stock, discount and the original receipt before continuing.');
+                alert.textContent=(card()?terminalWarning+' ':'')+t('lang_exchange_recheck','Check stock, discount and the original receipt before continuing.');
             }
             lock(false);
             (next.hidden?back:next).focus();
@@ -258,7 +294,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(state==='edit')return review();
         if(state==='unknown')return settle({},true);
         if(state!=='review')return;
-        const description=reference(original.number)+' · '+amountLabel[command.direction]+' '+money(command.difference);
+        if(card()&&!verified())return;
+        const description=reference(original.number)+' · '+(card()?
+            t('lang_card','Card')+' · '+money(original.amount)+' → '+money(command.sales_total):
+            amountLabel[command.direction]+' '+money(command.difference));
         const authorize=discountApproval=>{
             if(price.exchangeReview.approval)approve(description,refundApproval=>settle({discountApproval,refundApproval}));
             else settle({discountApproval});
@@ -277,14 +316,15 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     return {dialog,get pending(){return busy;},recover(payload){
         state='unknown';
         command=payload;
-        original={number:payload.originalNumber};
+        original={number:payload.originalNumber,manualCard:payload.exchangeReturn.method==='Card'};
         heading.textContent=title;
         get('.origin').textContent=reference(original.number);
         basket.hidden=true;
         for(const item of payload.items)row(summary,item.item_name,Number(item.item_quantity).toLocaleString(locale)+(item.item_unit?" "+item.item_unit:""));
+        if(card())row(summary,credit,money(payload.exchangeCredit));
         row(summary,replacement,money(payload.sales_total));
-        row(summary,amountLabel[payload.direction],money(payload.difference)).className='difference';
-        alert.textContent=warning;
+        row(summary,(card()?cardLabel:amountLabel)[payload.direction],money(payload.difference)).className='difference';
+        alert.textContent=card()?terminalWarning:warning;
         next.textContent=retry;
         back.textContent=close;
         lock(false);
@@ -298,7 +338,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         lines.clear();
         search.value=discount.value=status.textContent='';
         list.replaceChildren();
-        get('.origin').textContent=reference(info.number)+' · '+credit+' '+money(info.amount);
+        get('.origin').textContent=reference(info.number)+' · '+(card()?t('lang_card','Card')+' · ':'')+credit+' '+money(info.amount);
         dialog.showModal();
         edit();
     }};

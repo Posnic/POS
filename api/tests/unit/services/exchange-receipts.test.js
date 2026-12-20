@@ -51,6 +51,17 @@ test.each([
     expect(await related(fixture(original, replacement), filter, row)).toEqual({ incomplete: true, links: [] });
 });
 
+test('a manual refund cannot link to a cash payment or an unverified terminal amount', async () => {
+  const { original, replacement } = pair();
+  const sales = fixture(original, replacement);
+  original.items_return[0].returnArray.manual_refund_method = 'Card';
+  expect((await related(sales, filter, original)).incomplete).toBe(true);
+  Object.assign(replacement, { manual_card_amount: 12.35, payment_mode: 'Card', multi_payment: { Card: 12.35 } });
+  expect((await related(sales, filter, original)).incomplete).toBe(false);
+  replacement.multi_payment.Card = 12;
+  expect((await related(sales, filter, replacement)).incomplete).toBe(true);
+});
+
 test('missing, duplicate and incomplete return links cannot establish a pair', async () => {
   const { original, replacement } = pair();
   const missing = { incomplete: true, links: [] };

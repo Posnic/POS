@@ -20,6 +20,11 @@ function verified(original, replacement) {
       String(row.returnObjId) !== source.return_object_id || source.price !== replacement.sales_total ||
       source.credit !== row.itemsTotalAmount || source.price !== link.price ||
       source.direction !== link.direction || source.difference !== link.difference) return false;
+  if (row.manual_refund_method === 'Card' || replacement.manual_card_amount > 0) {
+    if (row.manual_refund_method !== 'Card' || replacement.payment_mode !== 'Card' ||
+        replacement.manual_card_amount !== source.price || replacement.multi_payment?.Card !== source.price)
+      return false;
+  }
   const policy = Money.snapshot(link);
   const minor = value => Money.toMinor(value, policy);
   const amounts = [source.credit, source.price, source.difference];
@@ -39,8 +44,9 @@ async function related(sales, filter, current) {
   }
   if (!refs.length) return;
   const ids = refs.map(([, id]) => id).filter(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id));
-  const projection = { sales_id: 1, sales_total: 1, exchange_origin: 1 };
-  for (const key of ['exchange', 'returnObjId', 'returnId', 'itemsTotalAmount', 'review_required'])
+  const projection = { sales_id: 1, sales_total: 1, exchange_origin: 1,
+    payment_mode: 1, manual_card_amount: 1, 'multi_payment.Card': 1 };
+  for (const key of ['exchange', 'manual_refund_method', 'returnObjId', 'returnId', 'itemsTotalAmount', 'review_required'])
     projection['items_return.returnArray.' + key] = 1;
   const records = ids.length ? await sales.find({ ...filter, _id: { $in: ids.map(id => new ObjectId(id)) } },
     { projection }).toArray() : [];
@@ -59,4 +65,4 @@ async function related(sales, filter, current) {
   return { links, incomplete: links.length !== refs.length };
 }
 
-module.exports = { related };
+module.exports = { related, verified };

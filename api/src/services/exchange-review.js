@@ -14,10 +14,12 @@ async function review(db, scope, selection, replacement) {
   const result = await returns.review(db, scope, { id, revision, lines }, false);
   if (result.status !== 200) return result;
   const original = result.body;
-  // A terminal, wallet or split tender needs its own settlement decision.
-  // Never silently turn a return on those methods into a cash credit.
-  if (!original.confirm || original.manualCard || original.wallet || original.allocation ||
-      original.limits || original.unavailable) return stale;
+  // The cashier must explicitly request the saved manual channel. A Card
+  // label alone is not proof of an independently completed terminal sale.
+  const card = original.manualCard === true;
+  if (!original.confirm || !original.canExchange || original.wallet || original.allocation ||
+      original.limits || original.unavailable || (card ? selection.method !== 'Card' :
+        selection.method !== undefined && selection.method !== 'Cash')) return stale;
   const policy = money.policy(scope.branchSettings);
   const credit = original.amount;
   const price = replacement.header.salesTotalForDoc;
@@ -37,6 +39,7 @@ async function review(db, scope, selection, replacement) {
       id: original.id,
       number: original.number,
       selected: original.selected,
+      ...(card ? { manualCard: true } : {}),
       credit,
       price,
       direction: difference > 0 ? 'collect' : difference < 0 ? 'refund' : 'even',

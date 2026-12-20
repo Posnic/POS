@@ -249,6 +249,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const result=await client.review(input);
             if(swapping){
                 if(!result.canExchange||!result.confirm) {await load();return;}
+                if(result.manualCard)input.method='Card';
                 exchange.open(input,result);
                 return;
             }

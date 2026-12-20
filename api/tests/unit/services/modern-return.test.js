@@ -86,6 +86,45 @@ test('exchange cannot convert a manual terminal refund to cash', async () => {
   expect(result.status).toBe(409);
 });
 
+test('manual card exchange requires its original method and both completed terminal actions', async () => {
+  const { scope, call, findOne } = fixture({
+    payment_mode: 'Card', manual_card_amount: 72, multi_payment: { Card: 72 },
+  });
+  scope.userId = new ObjectId();
+  scope.deviceId = 'test-terminal';
+  scope.manualMethods = ['Card'];
+  const db = { collection: () => ({ findOne }) };
+  const { body } = await call();
+  const exchangeReturn = { id: body.id, revision: body.revision, method: 'Card',
+    lines: [{ key: body.lines[0].key, quantity: 1 }] };
+  const preview = input => require('../../../src/services/exchange-review').review(
+    db, scope, input, { header: { salesTotalForDoc: 40 } }
+  );
+  expect((await preview({ ...exchangeReturn, method: 'Cash' })).status).toBe(409);
+  const reviewed = await preview(exchangeReturn);
+  expect(reviewed.body).toMatchObject({ manualCard: true, price: 40, credit: 36, difference: 4 });
+  const authorize = jest.fn(() => false);
+  const commands = { findOne: jest.fn(async () => null), insertOne: jest.fn() };
+  const store = { collection: name => name === 'sales' ? { findOne } : commands };
+  const attempt = async flags => {
+    const gate = await require('../../../src/services/exchange-settlement').open(store, scope, {
+      exchangeReturn, exchangeCredit: 36, exchangeRevision: reviewed.body.revision, idempotencyKey: 'test-manual-exchange-001', ...flags,
+    });
+    return gate.settle({ reviewed, authorize });
+  };
+  for (const flags of [{}, { exchangeCredit: 90, cardRefundConfirmed: true, cardPaymentConfirmed: true },
+    { cardRefundConfirmed: true }, { cardPaymentConfirmed: true },
+    { cardRefundConfirmed: true, cardPaymentConfirmed: 'true' }]) {
+    expect((await attempt(flags)).status).toBe(422);
+  }
+  expect(authorize).not.toHaveBeenCalled();
+  expect((await attempt({ cardPaymentConfirmed: true, cardRefundConfirmed: true })).status).toBe(403);
+  expect(authorize).toHaveBeenCalledTimes(1);
+  expect(commands.insertOne).not.toHaveBeenCalled();
+  scope.manualMethods = [];
+  expect((await preview(exchangeReturn)).status).toBe(409);
+});
+
 test('an exact scoped receipt number can start review only when unique', async () => {
   const { call, scope, sale, find, limit } = fixture();
   const input = { id: undefined, number: ' TEST-1 ' };

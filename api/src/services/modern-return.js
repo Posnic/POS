@@ -205,7 +205,7 @@ async function review(db, scope, input, record) {
   }));
   const body = { ...receipt, lines, revision: version, ...(manualCard ? { manualCard: true } : {}) };
   if (wallet) body.wallet = true;
-  if (scope.register && !manualCard && !wallet && !split && tender.Cash > 0)
+  if (scope.register && !wallet && !split && (manualCard || tender.Cash > 0))
     body.canExchange = true;
   if (!input.lines) return record ? stale : { status: 200, body };
   if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > lines.length)

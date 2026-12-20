@@ -246,6 +246,8 @@ export function checkout(client, session) {
                             const data=result?.data;
                             if(!data?._id || !data.sale_number || !data.return_id ||
                                 data.original_id!==payload.exchangeReturn.id || data.price!==payload.sales_total ||
+                                (data.manualCard===true)!==(payload.exchangeReturn.method==='Card') ||
+                                (data.manualCard && data.credit!==payload.exchangeCredit) ||
                                 data.direction!==payload.direction || data.difference!==payload.difference)
                                 throw Error('Check the exchange receipts.');
                             session.journal.confirm(entry,result);
@@ -261,9 +263,9 @@ export function checkout(client, session) {
                         }
                     }
                 } : {}),
-                async previewExchange({id,revision,lines},draft){
+                async previewExchange({id,revision,lines,method},draft){
                     const response=await request('post',session.previewRoute,
-                        attachShift({...draft,exchangeReturn:{id,revision,lines}}));
+                        attachShift({...draft,exchangeReturn:{id,revision,lines,method}}));
                     verifyScope();
                     const result=response?.exchangeReview;
                     if(!result?.revision || result.id!==id || result.price!==response.header?.salesTotalForDoc)

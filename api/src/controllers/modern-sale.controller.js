@@ -223,10 +223,10 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
         return res.status(coordinator.response.status).json(coordinator.response.body);
       if (settleExchange === 'status')
         return res.status(409).json({ message: 'Check the original till before continuing.' });
-      // Only an ordinary walk-in cash basket is supported by this writer.
+      // Only an ordinary walk-in replacement basket is supported by this writer.
       if (req.body.customer_id !== '' || req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
           req.body.charges !== undefined || req.body.coupon_code !== undefined || req.body.tip_amount !== undefined)
-        return res.status(422).json({ message: 'Use a walk-in cash replacement without additional charges.' });
+        return res.status(422).json({ message: 'Use a walk-in replacement without additional charges.' });
     }
     // Only explicit pre-write refusals may release this till's pending
     // exchange. A status lookup never enters the pricing or write path.

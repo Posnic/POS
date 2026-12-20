@@ -6086,6 +6086,7 @@ class SalesController extends BaseController {
     await writeSaleAudit(req, 'refund', review.id, 'Exchange return recorded', {
       return_id: refund.return_id, amount: refund.return_amount, items: refund.returned_items,
       replacement_id: String(replacementId), replacement_total: review.price,
+      ...(review.manualCard ? { manual_refund_method: 'Card', replacement_method: 'Card' } : {}),
       direction: review.direction, difference: review.difference,
     });
   }

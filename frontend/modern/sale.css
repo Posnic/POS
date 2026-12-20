@@ -1153,6 +1153,14 @@
 .modern-sale #exchange .reduction input { width: 8em; text-align: end; }
 .modern-sale #exchange .summary>div { padding-block: 5px; }
 .modern-sale #exchange .subtotal { font-weight: 650; }
+.modern-sale #exchange .exchange-terminal {
+    min-width: 0; margin: 12px 0 0; padding: 10px 12px; border: var(--edge); border-radius: 10px;
+}
+.modern-sale #exchange .exchange-terminal legend { font-weight: 650; padding-inline: 6px; }
+.modern-sale #exchange .exchange-terminal label {
+    min-height: 48px; grid-template-columns: auto 1fr; gap: 10px; align-items: center; cursor: pointer;
+}
+.modern-sale #exchange .exchange-terminal input { width: 22px; height: 22px; min-height: 22px; margin: 0; accent-color: var(--accent); }
 .modern-sale #exchange .difference { margin-block-start: 12px; border-block-start: var(--edge); font-size: 1.2em; font-weight: 700; }
 .modern-sale #exchange [role=alert]:not(:empty) { margin-block-start: 12px; font-weight: 600; }
 .modern-sale #exchange footer { margin-block-start: 18px; }

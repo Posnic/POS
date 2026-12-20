@@ -1654,16 +1654,16 @@ the original bill, replacement total, credit, amount to collect or return,
 approval requirement and review revision. A missing review on an older
 server is an error. Discard the response on a branch or shift change.
 
-### Linked cash exchange settlement
+### Linked cash and manual card exchanges
 
-The internal modern/exchange-confirm API accepts a reviewed walk-in cash
+The internal modern/exchange-confirm API accepts a reviewed walk-in
 basket and the original selection on an open register. It requires sales
 read and write access, discount approval when applicable and the same
-refund permission or manager approval as a return. From a paid cash
+refund permission or manager approval as a return. From an eligible paid
 receipt, choose Return items, set the quantity and choose Exchange items.
 Alternatively open Returns and enter the receipt number. The exchange
 basket is separate from New Sale. Search by name or code, add replacements,
-check quantities and any amount discount, then review the cash difference.
+check quantities and any amount discount, then review the difference.
 Cancel before confirmation to keep the original sale unchanged. The
 classic Sales History search index includes exchange items and swap an item.
 
@@ -1683,8 +1683,29 @@ recorded unit conversions. For the simulated desktop scale add
 POSNIC_TEST_EXCHANGE_SCALE=1 with --electron --compact and manager card
 approval. Let 0.305 kg expire, request a new reading and edit to 0.5 kg.
 
-Card, split, credit, wallet, customer, charge and coupon handling
-require separate settlement decisions. An interrupted confirmation is
+On an explicitly enabled manual Card method, a paid card-only sale with
+a matching manual_card_amount can be exchanged on the same tender. Record
+only two completed external transactions, a refund for the full selected
+credit and a payment for the full replacement price. Verify each amount,
+even on a zero net difference. Do not enter a single net terminal movement
+here. Posnic makes no provider call. Changing the basket clears both checks.
+If recording is interrupted, check both terminal records before proceeding.
+Backing out cannot reverse money already moved externally.
+
+The original return retains manual_refund_method and the new sale uses
+the existing manual tender writer. Both amounts reach the register's Card
+tally. The cash float stays unchanged. The existing branch sales, register,
+stock, stock log and audit paths remain authoritative. The terminal
+acknowledgements and credit in the local submission journal support status
+lookup only. Do not replay the command on a second device.
+
+Run authenticated.cjs --hold-shift-split-card with POSNIC_TEST_CARD_EXCHANGE
+set to collect, refund or even. Add --electron with POSNIC_TEST_RETURN=manager
+for the approval and touch checks. POSNIC_TEST_EXCHANGE_LOST=1 exercises a
+lost reply and the even scenario reloads before status lookup.
+
+Provider-controlled card payments, split, credit, wallet, customer, charge
+and coupon exchanges require separate settlement decisions. An interrupted confirmation is
 checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check
 status without reissuing a command. Neither path stores approval tokens.

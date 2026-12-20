@@ -15,6 +15,21 @@ function app(header=false){
  w.$=fn=>fn();w.eval(source);
  return {dom,w,scope,journal,entry,calls,alerts,recovery:w.PosnicPro.orderRecovery};
 }
+test('manual card exchange recovery requires matching method and refund credit',()=>{
+ const a=app();
+ const command=a.journal.save({idempotencyKey:'manual-exchange',exchangeReturn:{id:'bill',method:'Card'},
+    originalNumber:'B1',exchangeCredit:40,sales_total:70,cardRefundConfirmed:true,cardPaymentConfirmed:true});
+ a.recovery.show();
+ assert.match(a.w.document.querySelector('dialog').textContent,/Do not repeat/);
+ for(const [i,data] of [{credit:40},{credit:30,manualCard:true},{credit:40,manualCard:true}].entries()){
+    a.recovery.retry(command);
+    assert.equal(a.calls[i][0].url,'sales/modern/exchange-status');
+    a.calls[i][1]({type:'success',data:{_id:'replacement',original_id:'bill',price:70,return_id:'r',...data}});
+    assert.equal(a.journal.pending().length,i===2?1:2);
+ }
+ a.dom.window.close();
+});
+
 test('exchange recovery reads status only and drops both approval credentials',()=>{
  const a=app();
  const command=a.journal.save({idempotencyKey:'exchange-id',exchangeReturn:{id:'bill'},sales_total:60,
