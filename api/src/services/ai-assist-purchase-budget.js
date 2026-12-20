@@ -7,7 +7,7 @@ function moneyMention(text){
   return /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rupees?|dollars?|euros?)\b/i.test(text)
     || (text.match(/\b[A-Za-z]{3}(?=\s*\d)/g)||[]).some(word=>currencies.has(word.toUpperCase()));
 }
-const follow=/^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakh|rupees?|inr)?[?!]*$/i;
+const follow=/^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakh|rupees?|inr)?[?!]*$/i;
 // Money and a replenishment goal disambiguate an allocation from a stock count.
 function allocationTopic(text){
   return /\b(?:stock|inventory|restock\w*|reorder\w*|replenish\w*|procurement|shelves|shortages?)\b/i.test(text)
@@ -19,7 +19,7 @@ function matches(text){
      (!moneyMention(text) || !/\b(?:purchas\w*|restock\w*|reorder\w*|replenish\w*|buy|buying|procurement)\b/i.test(text)))return false;
   return /\b(?:stock|inventory|purchas(?:e|es|ing)|restock\w*|reorder\w*|replenish\w*|buy|buying|procurement)\b/i.test(text)
     && (/\b(?:budget|spending limit|spend up to|cap)\b/i.test(text) ||
-      /\b(?:with|under|within|up to|afford|worth|spend|less than|no more than)\s*(?:a\s+)?(?:₹|rs\.?\s*\d|[A-Za-z]{3}\s*\d|\d|\$|€|£)/i.test(text));
+      /\b(?:with|under|below|within|up to|afford|worth|spend|less than|no more than)\s*(?:a\s+)?(?:₹|rs\.?\s*\d|[A-Za-z]{3}\s*\d|\d|\$|€|£)/i.test(text));
 }
 function parse(text,currency,previous){
   const code=currency.currencyCode;
@@ -49,8 +49,15 @@ function parse(text,currency,previous){
   const n=amount.replace(/,/g,'');
   if(n.length>16 || (n.split('.')[1]||'').length>currency.currencyDigits)return invalid;
   if(Number(n)*scale*currency.factor>Number.MAX_SAFE_INTEGER)return invalid;
-  const limit=toMinor(n,currency)*scale;
-  return Number.isSafeInteger(limit)&&limit>0?{limit}:invalid;
+  // The signed review and edited draft both use an inclusive minor-unit cap.
+  // Bind the comparison to the money amount, not a stock threshold elsewhere.
+  const prefix=clean.slice(0,clean.indexOf(amount)).replace(/\s+/g,' ').replace(/(?:[₹€£$]|\b(?:rs\.?|[A-Za-z]{3}))\s*$/i,'').trim();
+  if(/[<>≤≥]/.test(clean))return invalid;
+  if(/\b(?:no|not)\s+(?:less than|under|below)$|\b(?:over|above|at least|more than|greater than)$/i.test(prefix)
+      && !/\b(?:no|not)\s+(?:more than|over|above)$/i.test(prefix))return invalid;
+  const strict=/\b(?:under|below|less than)$/i.test(prefix) && !/\b(?:at|equal to)\s+or\s+(?:under|below)$/i.test(prefix);
+  const limit=toMinor(n,currency)*scale-(strict?1:0);
+  return Number.isSafeInteger(limit)&&limit>0?{limit,strict}:invalid;
 }
 
 // Unit benefit is one fully covered SKU. Within each urgency tier, ascending
@@ -87,7 +94,7 @@ function eligible(rows,fast){
 
 // A supplier constraint is resolved against the same scoped shortages
 // used for the draft. Never widen an unknown or ambiguous name to all items.
-const supplierClause=/(?:^|\s)(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+(.+?)(?=\s+(?:within|under|with|up to|for the next|for next|budget|spending limit)\s+|[?!.]*$)/i;
+const supplierClause=/(?:^|\s)(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+(.+?)(?=\s+(?:within|under|below|less than|no more than|with|up to|for the next|for next|budget|spending limit)\s+|[?!.]*$)/i;
 const supplierFollow=/^(?:(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+.+|(?:include\s+)?all suppliers)[?!.]*$/i;
 function supplierScope(question,prior){
   const text=question.trim();
@@ -152,7 +159,7 @@ async function plan(req,model,settings,question,prior){
     throw Object.assign(new Error('Reopen the plan in its original outlet.'),{statusCode:403});
   const currency=policy(branch),code=currency.currencyCode;
   const request=supplierScope(question,prior?.budget || prior?.pendingBudget);
-  const {limit,error,missing:needsAmount}=parse(request.text,currency,prior?.budget);
+  const {limit,strict,error,missing:needsAmount}=parse(request.text,currency,prior?.budget);
   const clarify=answer=>({intent:'clarification',answer,source:'Purchase planning'});
   if(error){
     if(needsAmount){
@@ -174,6 +181,7 @@ async function plan(req,model,settings,question,prior){
   const {lines,left}=allocate(eligible(scoped,fast),limit,currency);
   const filter=fast?'Top sellers among products that need stock, ranked separately by unit. Ties included. ':'';
   const money=n=>fromMinor(n,currency).toFixed(currency.currencyDigits);
+  const capNote=strict?'To stay under '+code+' '+money(limit+1)+', the maximum is '+code+' '+money(limit)+'. ':'';
   const full=lines.filter(l=>l.buy===l.qty).length;
   const missing=lines.filter(l=>!l.unit).length;
   const unassigned=lines.filter(l=>l.buy && !l.r.supplier_name).length;
@@ -184,12 +192,12 @@ async function plan(req,model,settings,question,prior){
         products:lines.map(({r})=>({id:r.item_id,supplier:r.supplier_name}))}
     }:{}),
     source:'Outlet purchase costs, tracked stock, synced sales and incoming orders',link:'#/purchaseorders',
-    answer:(supplier?'Supplier · '+supplier+'. ':'')+filter+(lines.length?'Estimated spend '+code+' '+money(limit-left)+' of '+money(limit)+'. '+full+' fully covered, '+partial+' partly funded and '+(lines.length-full-partial)+' deferred.':
+    answer:capNote+(supplier?'Supplier · '+supplier+'. ':'')+filter+(lines.length?'Estimated spend '+code+' '+money(limit-left)+' of '+money(limit)+'. '+full+' fully covered, '+partial+' partly funded and '+(lines.length-full-partial)+' deferred.':
       'No eligible items need replenishment.')+' '+money(left)+' '+code+' remains. No order was created.'+
       (unassigned?' Assign suppliers to '+unassigned+' funded products before ordering them.':'')+
       (missing?' '+missing+' items need a valid purchase cost.':'')+(result.excluded?' '+result.excluded+' invalid stock records excluded.':''),
     ...(lines.length?{presentation:{version:1,layout:'stockPlanning',paginate:true,currency:code,currencyDigits:currency.currencyDigits,
-      warning:'Estimate before tax and shipping. Budget '+money(limit)+' '+code+'. '+result.excluded+' stock records excluded.',
+      warning:'Estimate before tax and shipping. '+(capNote || 'Budget '+money(limit)+' '+code+'. ')+result.excluded+' stock records excluded.',
       title:(fast?'Fast-moving products · ':'Purchase plan · ')+code+(supplier?' · '+supplier:''),stats:[['Budget',money(limit)],['Estimated spend',money(limit-left)],['Unallocated',money(left)],['Fully covered',full+' / '+lines.length]],
       columns:['Item','Need','Buy','Unit cost','Spend','Status'],
       rows:lines.map(({r,qty,buy,unit})=>[r.item_name+(r.barcode_id && r.barcode_id!==r.item_name?' · '+r.barcode_id:'')+(r.unit?' ('+r.unit+')':''),qty,buy,unit?money(unit):'—',money(buy*unit),

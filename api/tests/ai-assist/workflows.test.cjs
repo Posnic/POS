@@ -44478,6 +44478,56 @@ async function budgetFixture(t){
   return {products,question:'Prepare purchase orders for fast-moving products within ₹350.'};
 }
 
+test('purchase limits respect strict and inclusive comparisons through supplier changes and draft edits',async t=>{
+  await budgetFixture(t);
+  const question='Restock from Tea Supply under ₹200';
+  const report=await ask(question);
+  const check=(response,cap,qty)=>{
+    assert.equal(response.intent,'purchase_budget',JSON.stringify(response).slice(0,300));
+    assert.equal(response.scope.budget.limit,cap);
+    assert.deepEqual(response.presentation.rows[0].slice(1,5),[5,qty,'40.00',(40*qty).toFixed(2)]);
+    assert.equal(response.presentation.stats[2][1],((cap-4000*qty)/100).toFixed(2));
+  };
+  check(report,19999,4);
+  assert.match(report.answer,/under INR 200\.00, the maximum is INR 199\.99/);
+  const follow=question=>post('ask',{conversation_id:report.conversation_id,question});
+  const inclusive=await follow('Up to ₹200');
+  check(inclusive,20000,5);
+  const strict=await follow('Less than ₹200');
+  check(strict,19999,4);
+  const budget={...strict.scope.budget,version:1,snapshot:strict.budget_review.snapshot,quantities:[4]};
+  const responses=[];
+  const draft=(budget,status)=>post('actions/draft',{type:'purchase_order',payload:{source:'demand',budget}},{status,onStatus:code=>responses.push({code,limit:budget.limit,quantities:budget.quantities})});
+  await draft({...budget,quantities:[5]},400);
+  await draft({...budget,limit:20000,quantities:[5]},400);
+  const preview=await draft(budget,201);
+  assert.ok(preview.token);
+  const changed=await follow('Only from Coffee Supply');
+  assert.equal(changed.scope.budget.limit,19999);
+  assert.equal(changed.presentation.rows[0][2],3);
+  const orders=await db.collection('purchase_orders').countDocuments(scope);
+  assert.equal(orders,0);
+  if(process.env.STRICT_PLAN_PROOF)fs.writeFileSync(process.env.STRICT_PLAN_PROOF,JSON.stringify({
+    question,report,inclusive,strict,changed,responses,orders},null,2));
+});
+
+test('purchase comparisons use the smallest currency unit and clarify lower bounds',()=>{
+  const {parse}=require('../../src/services/ai-assist-purchase-budget');
+  const {policy}=require('../../src/utils/currency');
+  for(const [code,factor] of [['INR',100],['JPY',1],['KWD',1000]]){
+    for(const op of ['below','under','less than','within','up to','no more than','at or below']){
+      const strict=['below','under','less than'].includes(op);
+      for(const amount of [code+' 200','200']){
+        const result=parse('Purchase budget '+op+' '+amount,policy(code));
+        assert.equal(result.limit,200*factor-Number(strict),code+' '+op+' '+amount);
+      }
+    }
+  }
+  for(const op of ['at least','more than','no less than','above','over','>','<'])
+    assert.ok(parse('Purchase budget '+op+' ₹200',policy('INR')).error,op);
+  assert.ok(parse('Purchase budget under ₹0.01',policy('INR')).error);
+});
+
 test('supplier purchase budget retains the selected supplier and rejects stale assignments',async t=>{
   const {products}=await budgetFixture(t);
   const question='Restock from Tea Supply within ₹150';
@@ -44519,15 +44569,17 @@ test('supplier purchase budget retains the selected supplier and rejects stale a
   await post('ask',{question},{bearer:staffToken,status:403});
 });
 
-if(process.env.ASSIST_SUPPLIER_BUDGET)for(const width of [320,390,768,1440])
-test('supplier purchase budget widget verifies a single scoped draft at '+width,async t=>{
-  const dir=process.env.ASSIST_SUPPLIER_BUDGET;
+if(process.env.ASSIST_SUPPLIER_BUDGET)for(const strict of [false,true])for(const width of [320,390,768,1440])
+test('supplier purchase budget widget verifies a single scoped draft at '+width+(strict?' strict':''),async t=>{
+  const dir=path.join(process.env.ASSIST_SUPPLIER_BUDGET,strict?'strict':'');
+  fs.mkdirSync(dir,{recursive:true});
   const {products}=await budgetFixture(t);
   const catalog=db.collection('items'),orders=db.collection('purchase_orders');
   const {supplier_id}=await catalog.findOne({_id:products[0]});
   await catalog.updateOne({_id:products[1]},{$set:{supplier_id,supplier_name:'Tea Supply'}});
   await item('Other outlet',{supplier_name:'Tea Supply',supplier_id:new ObjectId(),branch_id:otherBranch,reorder_point:6,available_quantity:0,company_price:1});
-  const question='Plan stock purchases within ₹350 from Tea Supply';
+  const question=strict?'Plan stock purchases under ₹380 from Tea Supply':'Plan stock purchases within ₹350 from Tea Supply';
+  const cap=strict?'379.99':'350.00';
   const snapshot=async()=>({orders:await orders.countDocuments(scope),
     stock:await Promise.all(products.map(async _id=>(await catalog.findOne({_id})).available_quantity))});
   const before=await snapshot();
@@ -44539,18 +44591,19 @@ test('supplier purchase budget widget verifies a single scoped draft at '+width,
   const editor='.assist-budget',fields=editor+' input',button=editor+' button';
   await page.waitForSelector(fields,{timeout:4500}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
   assert.deepEqual(await page.$$eval(fields,nodes=>nodes.map(e=>e.value)),['5','2']);
-  await waitText(editor,'INR 320.00 of INR 350.00');
+  if(strict)await waitText('.assist-business-report','under INR 380.00, the maximum is INR 379.99');
+  await waitText(editor,'INR 320.00 of INR '+cap);
   await page.$eval(editor,e=>e.scrollIntoView({block:'end'}));
   await capture('plan');
   await page.focus(fields);
   await page.keyboard.press('Home');
   await page.keyboard.press('Delete');
   await page.keyboard.type('3');
-  await waitText(editor,'INR 240.00 of INR 350.00');
+  await waitText(editor,'INR 240.00 of INR '+cap);
   await page.click(button);
   const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
   await page.waitForSelector(save,{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
-  await waitText('.assist-feed','Drafts total · INR 240.00 of 350.00');
+  await waitText('.assist-feed','Drafts total · INR 240.00 of '+cap);
   const reviewed=await snapshot();
   assert.deepEqual(reviewed,before);
   await capture('review');
