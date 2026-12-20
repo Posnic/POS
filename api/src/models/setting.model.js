@@ -3131,7 +3131,7 @@ class SettingModel extends BaseModel {
       // The backup helper reports write failures without throwing.
       const backup = await BaseModel.deletedDocumentBackup(this.paymentCollection, doc);
       if (!backup?.status) {
-        return { status: false, data: 0, message: 'Could not record payment method removal. Retry.' };
+        return { status: false, statusCode: 503, data: 0, message: 'Could not record payment method removal. Retry.' };
       }
       const result = await collection.deleteOne(filter);
 

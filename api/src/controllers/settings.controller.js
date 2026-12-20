@@ -1709,6 +1709,9 @@ class SettingController extends BaseController {
 
   async deletePayment(req, res) {
     try {
+      if (!this.checkPermission('branch', 'delete', req.user)) {
+        return res.status(403).json({ type: 'error', message: 'Payment method removal is not permitted.' });
+      }
       const settingModel = this.createModelWithContext(req);
       settingsService.setModel(settingModel);
 
@@ -1719,11 +1722,12 @@ class SettingController extends BaseController {
           .status(200)
           .json({ type: 'success', message: result.message, data: result.data });
       } else {
-        return res.status(404).json({ type: 'error', message: result.message, data: result.data });
+        return res.status(result.statusCode === 503 ? 503 : 404)
+          .json({ type: 'error', message: result.message, data: result.data });
       }
     } catch (error) {
       console.error('Error in deletePayment:', error);
-      return res.status(500).json({ type: 'error', message: error.message });
+      return res.status(500).json({ type: 'error', message: 'Could not remove payment method.' });
     }
   }
 

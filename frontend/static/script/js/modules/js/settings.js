@@ -3799,23 +3799,42 @@ PosnicPro.payment = {
         PosnicPro.payment.deletePaymentField(id);
     },
     paymentTable: function () {
-        var loader = $(".loader-table-tax");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
         var table = $('#view_payment');
+        const spinner = $("<div class='loadingSpinner'></div>").appendTo(table.closest('.loader-table-payment'));
         var params = {
             url: 'setting/getPaymentAll'
         };
         PosnicPro.get(params, function (response) {
+            spinner.remove();
             if (response.type === 'success') {
                 table.children('tbody').text('');
                 var data = response.data;
                 PosnicPro.configPaymentType = [];
                 for (var i = 0; i < data.length; i++) {
                     let row = data[i];
-                    let edit = '<a href="#/settings/payment/' + row.payment_id + '/edit" id="setting_payment_edit_' + row.payment_id + '" data-toggle="tooltip" title="Edit Payment" data-t-title="lang_edit_payment" class="btn btn-primary-rgba mobile_tooltip mb-1 mr-1" data-module = "branch" data-access = "write" data-paymentvalue="' + row.payment_value + '" ><i class="feather icon-edit"></i></a>';
-                    let deleted = '<a href="#/settings/payment/' + row.payment_id + '/delete" id="setting_payment_delete_' + row.payment_id + '" data-toggle="tooltip" title="Delete Payment" data-t-title="lang_delete_payment" class="btn btn-danger-rgba mobile_tooltip mb-1 mr-1" data-module = "branch" data-access = "delete" data-paymentvalue="' + row.payment_value + '" ><i class="feather icon-trash"></i></a>';
-                    let trow = '<tr> <td scope="row" width="10%">' + (i + 1) + '</td><td width="10%" class="text-right">' + row.payment_value + '</td><td width="40%" class="text-center">' + edit + ' ' + deleted + '</td> </tr>';
-                    $('#view_payment').children('tbody').append(trow);
+                    const tr = $('<tr>').appendTo(table.children('tbody'));
+                    $('<td scope="row" width="10%">').text(i + 1).appendTo(tr);
+                    $('<td width="10%" class="text-right">').text(row.payment_value).appendTo(tr);
+                    const actions = $('<td width="40%" class="text-center">').appendTo(tr);
+                    const action = function (verb, access, color, icon, title) {
+                        const link = $('<a>').attr({
+                            href: '#/settings/payment/' + encodeURIComponent(row.payment_id) + '/' + verb,
+                            id: 'setting_payment_' + verb + '_' + row.payment_id,
+                            'data-module': 'branch', 'data-access': access, 'data-paymentvalue': row.payment_value,
+                            'data-toggle': 'tooltip', 'data-t-title': 'lang_' + verb + '_payment',
+                            title: title, 'aria-label': title + ' ' + row.payment_value
+                        }).addClass('btn mobile_tooltip mb-1 mr-1 btn-' + color + '-rgba').appendTo(actions);
+                        $('<i aria-hidden="true">').addClass('feather icon-' + icon).appendTo(link);
+                        return link;
+                    };
+                    action('edit', 'write', 'primary', 'edit', PosnicPro.i18n.t('lang_edit_payment', 'Edit Payment'));
+                    if (PosnicPro.checkAccess('branch', 'delete')) {
+                        action('delete', 'delete', 'danger', 'trash', PosnicPro.i18n.t('lang_delete', 'Delete'))
+                            .on('click', function (event) {
+                                event.preventDefault();
+                                PosnicPro.payment.deletePaymentField(row.payment_id);
+                            });
+                    }
                     const toggle = $('<input type="checkbox">').prop('checked', row.enabled !== false);
                     const label = $('<label class="mr-3"></label>').append(toggle, document.createTextNode(' ' + PosnicPro.i18n.t('lang_enabled', 'Enabled')));
                     table.find('tbody tr:last td:last').prepend(label);
@@ -3843,13 +3862,15 @@ PosnicPro.payment = {
                     }
                 }
                 $('span.number').number(true, 2);
-                loader.find(".loadingSpinner:first").remove();
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            spinner.remove();
+            if (!xhr.responseJSON || !xhr.responseJSON.message) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_something_went_wrong_try_again_and_check_t',
+                    'Something went wrong. Try again, and check the network if it keeps happening.'));
+            }
         });
     },
     addPaymentField: function () {
@@ -3915,31 +3936,44 @@ PosnicPro.payment = {
         });
     },
     deletePaymentField: function (id) {
-        if (PosnicPro.deleteConfirmation) {
-            PosnicPro.callbackRegistry = {};
-            PosnicPro.delete('setting/deletePayment?id=' + id, function (response) {
-                if (response.type === 'success') {
-                    PosnicPro.deleteConfirmation = false;
-                    PosnicPro.payment.paymentTable();
-                    $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
-                    $("#infobar-settings-sidebar-tax").removeClass("sidebarshow");
-                    hasher.setHash('settings');
-                }
-                PosnicPro.alert(response.type, response.message);
-            });
-        } else {
-            PosnicPro.callbackRegistry = {
-                name: 'deletePaymentField',
-                arguments: id
-            };
-            $('#delete_payment_modal').modal('show');
-        }
-        $('.mobile_tooltip').tooltip('hide');
+        // A failed request must never authorize the next removal, here or in another module.
+        const dialog = $('#delete_payment_modal');
+        const trigger = document.getElementById('setting_payment_delete_' + id);
+        if (!trigger || !PosnicPro.checkAccess('branch', 'delete') ||
+            dialog.data('pending') || dialog.data('selection')) return;
+        $(trigger).tooltip('hide');
+        $('#payment-delete-name').text(trigger.getAttribute('data-paymentvalue'));
+        const selection = { id, trigger };
+        dialog.data('selection', selection).one('hidden.bs.modal', function () {
+            dialog.removeData('selection');
+            $('#payment-delete-name').empty();
+            if (selection.removed) $('a[href="#pay-sub-modes"]:visible').trigger('focus');
+            else if (trigger.isConnected && $(trigger).is(':visible')) trigger.focus();
+        }).modal('show');
     },
     deletePaymentConfirmed: function () {
-        $('#delete_payment_modal').modal('hide');
-        PosnicPro.deleteConfirmation = true;
-        window['PosnicPro']['payment']['' + PosnicPro.callbackRegistry.name](PosnicPro.callbackRegistry.arguments);
+        const dialog = $('#delete_payment_modal');
+        const selection = dialog.data('selection');
+        if (!selection || dialog.data('pending')) return;
+        dialog.removeData('selection').modal('hide');
+        if (!selection.trigger.isConnected || !PosnicPro.checkAccess('branch', 'delete')) return;
+        dialog.data('pending', true);
+        PosnicPro.delete('setting/deletePayment?id=' + encodeURIComponent(selection.id), function (response) {
+            dialog.removeData('pending');
+            if (response.type === 'success') {
+                selection.removed = true;
+                if (document.activeElement === selection.trigger) $('a[href="#pay-sub-modes"]:visible').trigger('focus');
+                PosnicPro.payment.paymentTable();
+            }
+            PosnicPro.alert(response.type, response.message);
+        }, function (xhr) {
+            dialog.removeData('pending');
+            // The common request handler already announces server messages.
+            if (!xhr.responseJSON || !xhr.responseJSON.message) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_something_went_wrong_try_again_and_check_t',
+                    'Something went wrong. Try again, and check the network if it keeps happening.'));
+            }
+        });
     },
     paymentClearForm: function () {
         $("#payment_add_form").trigger("reset");

@@ -282,6 +282,8 @@ async function run() {
             await db.collection('branches').updateOne({},{$set:{time_zone:process.env.CHECK_DATE_POLICY==='gap'?'America/New_York':'Asia/Kathmandu'}});
         }
         if (modes.includes('--branch-reference')) {
+            if(process.env.CHECK_METHOD_REMOVAL)
+                await require('./payment-removal.cjs').seed(db,process.env.CHECK_METHOD_REMOVAL==='limited');
             // An installed branch has a supplier. With no pointer the settings
             // API intentionally provisions one on first read.
             const {_id:branch_id,license}=await db.collection('branches').findOne({});
@@ -411,6 +413,8 @@ async function run() {
         await page.waitForSelector('#modern-checkout',{visible:true});
         await page.waitForFunction(() => window.jQuery.active === 0);
         if (modes.includes('--branch-reference')) {
+            if(process.env.CHECK_METHOD_REMOVAL)
+                return await require('./payment-removal.cjs').exercise({page,db,capture,key,limited:process.env.CHECK_METHOD_REMOVAL==='limited'});
             const branch=await db.collection('branches').findOne({});
             await page.evaluate(id=>{location.hash='#/branches/'+id+'/edit';},String(branch._id));
             await page.waitForSelector('#setting_add button[type=submit]:enabled',{visible:true});

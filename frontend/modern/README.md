@@ -215,6 +215,24 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+### Payment method removal in Classic
+
+Run authenticated.cjs --branch-reference with CHECK_METHOD_REMOVAL=owner or
+CHECK_METHOD_REMOVAL=limited, with --electron for the desktop host. Enter
+Core Settings from Modern checkout, then Payments and Payment Modes. The
+owner test cancels with Escape, simulates a failed removal by occupying the
+synthetic recycle-bin ID, then clears only that fixture and confirms again
+by touch. The limited editor can write branch settings but cannot remove
+methods. Check the missing control, API refusal and unchanged records.
+
+A payment-method removal requires branch delete access and its own fresh
+confirmation. It records the deletion before removing the method. The
+existing payment_method and recycle_bin lanes carry changes. Applying
+removals on peers requires compatible Gateway and agent versions with
+delete propagation enabled for the tenant. This change does not enable it.
+
+### Receipt lookup recovery
+
 Run authenticated.cjs with --wallet-debt-balance-split-part in Chrome or
 --electron --wallet-debt-balance-split-part-touch for the narrow receipt list.
 The test simulates a page-two outage after the authorized query. Retry must
