@@ -269,8 +269,13 @@ function combinedSales(question) {
     const subject=text.slice(0,pagamentos.index);
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
   }
-  const inclusiveText=text.replace(tenderExamples,'');
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
+  // A leading all-tender clause can also qualify a single amount in Spanish.
+  if (/^(?:(?:a ver|oye|mira),? )?(?:entre|con) tod(?:as las formas|os los (?:métodos|medios)) de pago,? ¿?cuánto (?:llevamos|tenemos|sumamos) en ventas(?: totales)? (?:hoy(?: hasta ahora)?|ayer)$/.test(text)) return true;
+  const inclusiveText=text.replace(tenderExamples,'')
+    .replace(/^(?:hey|hi)[, ]+/,'')
+    .replace(/^(?:just checking|just wondering|quick question|just a quick one)[,: —–-]+/,'')
+    .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.

@@ -9552,6 +9552,9 @@ test('whole merchandise money-back requests preview only eligible units and pres
   const {reference}=require('../../src/services/ai-assist-receipts');
   assert.equal(reference('Issue a complete reimbursement for invoice #RECIEPT-702').number,'RECIEPT-702');
   for(const question of ['Procesa el reembolso completo de la última factura excepto té',
+    'Refund the whole lot on the latest ticket except tea',
+    'Latest receipt pe pure transaction ka full refund mat bana do',
+    'सबसे ताज़ा बिल पर पूरा रीफंड तैयार मत करो',
     'Latest receipt ka pure contents ka full refund tayyar karo except tea',
     'Latest bill ke saare items ka full refund mat karo',
     'Prepara o estorno completo da última compra',
@@ -9590,6 +9593,10 @@ test('whole merchandise money-back requests preview only eligible units and pres
     ['கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணு',1],
     ['Latest receipt ke saare item ka full refund taiyaar karo',1],
     ['Latest receipt ka pure contents ka full refund tayyar karo',1],
+    ['Refund the whole thing on the latest ticket',1],
+    ['Return the whole basket from the last sale',1],
+    ['सबसे ताज़ा बिल पर पूरा रीफंड तैयार करो',1],
+    ['Latest receipt pe pure transaction ka full refund bana do',1],
     ['Last bill ke poore products ka pura refund ready kar do',1],
     ['Prepara o estorno completo de tudo que foi vendido na última compra.',1],
     ['Faça o reembolso integral de tudo o que foi vendido na venda mais recente',1],
@@ -52788,6 +52795,10 @@ test('receipt averages respect outlet hours and distinguish combined takings fro
   const language=require('../../src/services/ai-assist-report-language');
   for(const q of ['Show the total amount we collected yesterday by payment method',
     'Compare the total amount we received today across all tenders except cash',
+    'Hey, just checking—show sales by cashier covering all payment methods',
+    'Could you quickly check yesterday’s total sales across all payment methods except card?',
+    'Hey, show total sales for today covering all payment methods between 9 and 5',
+    'A ver, entre todas las formas de pago, ¿cuánto llevamos en ventas totales hoy solo de Ana?',
     'Total money we took in yesterday and today across all payment methods'])
     assert.equal(language.combinedSales(q),false,q);
   for(const q of ['Average bill today between 8 and 10 am for Ben','Average sale yesterday from 8 am to 10 am excluding cash',
@@ -52808,6 +52819,9 @@ test('receipt averages respect outlet hours and distinguish combined takings fro
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
   const before=await snapshot(),rows=[];
   for(const question of ['What was the total amount we took in yesterday, across all payment methods?',
+    'Hey, just checking—could you tell me the total sales for yesterday, covering all payment methods?',
+    'Could you quickly check yesterday’s total sales across all payment methods?',
+    'A ver, entre todas las formas de pago, ¿cuánto sumamos en ventas totales ayer?',
     'Show our combined money we collected yesterday across all tenders']){
     const r=await ask(question);
     assert.equal(r.intent,'recorded_total',r.answer);
@@ -52888,6 +52902,8 @@ test('gross profit basis survives a trailing request for the margin',async()=>{
 test('report measures distinguish units, money, costs and tender scope',async()=>{
   const language=require('../../src/services/ai-assist-report-language');
   for(const [question,intent] of [
+    ['Hey, just checking—could you tell me the total sales for today so far, covering all payment methods?','recorded_total'],
+    ['A ver, entre todas las formas de pago, ¿cuánto llevamos en ventas totales hoy hasta ahora?','recorded_total'],
     ['Wie hoch war der Gesamtumsatz gestern bei allen Zahlungsarten?','recorded_total'],
     ['Mal kurz gefragt – wie sieht denn der Gesamtumsatz für heute aus, also alles inklusive aus allen Zahlungsarten bis jetzt?','recorded_total'],
     ['आज की कुल बिक्री सभी भुगतान विधियों को मिलाकर दिखाओ','recorded_total'],
