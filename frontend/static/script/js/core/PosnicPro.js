@@ -6018,14 +6018,22 @@ PosnicPro.demoSamples = {
      * longer has them.
      */
     remove: function (done) {
+        var warning = PosnicPro.i18n.t('lang_demo_start_fresh_warning', 'This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers.\nEvery sale with a sample product is removed, including mixed sales with your own products.\nSales containing only your own products stay.\nYou cannot undo this here.');
         swal({
-            title: PosnicPro.i18n.t('lang_demo_start_fresh_q', 'Start fresh and remove sample data?'),
-            text: PosnicPro.i18n.t('lang_demo_start_fresh_warning', 'This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers. It also removes every sale containing a sample product, including mixed sales with your own products. Sales containing only your own products stay. You cannot undo this here.'),
+            title: PosnicPro.i18n.t('lang_demo_start_fresh_q', 'Start fresh?'),
+            text: warning,
+            html: warning.split('\n').map(function (line) {
+                return '<p>' + line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>';
+            }).join(''),
+            customClass: 'demo-start-fresh',
             showCancelButton: true,
-            confirmButtonClass: 'btn btn-danger',
-            cancelButtonClass: 'btn btn-light m-l-10',
-            confirmButtonText: PosnicPro.i18n.t('lang_demoremove_button', 'Remove the sample data'),
-            cancelButtonText: PosnicPro.i18n.t('lang_keep_the_samples', 'Keep the samples')
+            reverseButtons: true,
+            focusCancel: true,
+            buttonsStyling: false,
+            confirmButtonClass: 'demo-remove',
+            cancelButtonClass: 'demo-cancel',
+            confirmButtonText: PosnicPro.i18n.t('lang_demoremove_button', 'Remove sample data'),
+            cancelButtonText: PosnicPro.i18n.t('lang_cancel_title', 'Cancel')
             /* SweetAlert v6 REJECTS on cancel; without the second handler a
                declined question is an unhandled rejection. */
         }).then(function () {
