@@ -3,6 +3,17 @@ const assert=require('node:assert/strict');
 
 exports.exercise=async({page,db,capture,key,errors,desktop})=>{
     const invoices=db.collection('invoices');
+    const transport=require('../../../api/src/utils/email');
+    const resolveShopTransport=transport.resolveShopTransport;
+    const mails=[];
+    let accepted=true,configured=true;
+    transport.resolveShopTransport=branch=>{
+        assert.equal(branch.branch_name,'Test Bakery');
+        return {from:'test@example.test',transporter:{options:{jsonTransport:!configured},async sendMail(mail){
+            mails.push(mail);
+            return accepted?{accepted:[mail.to],messageId:'synthetic'}:{rejected:[mail.to]};
+        }}};
+    };
     const {_id:branch_id,license}=await db.collection('branches').findOne({});
     const created_date=new Date('2026-12-19T09:30:00.000Z');
     const sample={branch_id,license,invoice_id:'INV-0098',status:'partial',created_date,updated_date:created_date,
@@ -61,6 +72,40 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
         await page.waitForFunction(()=>document.querySelector('#invoice-paper canvas').clientWidth>200);
         await capture('preview');
         if(desktop)await themes('paper',['#invoice-paper-title','#invoice-paper p','#invoice-paper strong','#invoice-print']);
+        const email='#invoice-email',address='#invoice-recipient',send='#invoice-send';
+        const review='#invoice-email-review footer button:last-child';
+        const openEmail=async()=>{
+            await press(email);
+            await visible(address);
+            assert.equal(await page.$eval(address,el=>el.value),'orders@example.test');
+        };
+        await openEmail();
+        await page.$eval(address,el=>{el.value='invalid';});
+        await press(review);
+        await visible(address+'[aria-invalid=true]');
+        await capture('email-invalid');
+        await page.$eval(address,el=>{el.value='reviewed.invoice+one@example.test';});
+        await press(review);
+        await visible(send);
+        assert.equal(await page.$eval('#invoice-email-review [dir=ltr]',el=>el.textContent),'reviewed.invoice+one@example.test');
+        assert.equal(mails.length,0);
+        await key('Escape');
+        await visible(address);
+        await press(review);
+        await visible(send);
+        await capture('email-review');
+        if(desktop)await themes('email',['#invoice-paper-title','#invoice-email-review p','#invoice-send']);
+        await page.$eval(send,el=>{el.click();el.click();});
+        await page.waitForSelector(email+':disabled');
+        await page.waitForSelector(address,{hidden:true});
+        await page.waitForFunction(()=>document.querySelector('#invoice-paper [role=status]').textContent.includes('accepted'),{timeout:6000});
+        assert.equal(mails.length,1);
+        assert.equal(mails[0].to,'reviewed.invoice+one@example.test');
+        assert.equal(mails[0].attachments[0].filename,'INV-0098.pdf');
+        assert.deepEqual(mails[0].attachments[0].content,bytes);
+        await capture('email-accepted');
+        assert.equal((await invoices.findOne({_id:sample._id})).customer_email,'orders@example.test');
+        console.log('PASS reviewed recipient, single simulated provider acceptance and exact preview bytes',bytes.length);
         await page.select('#invoice-paper select','200');
         await page.waitForFunction(()=>{
             const el=document.querySelector('#invoice-paper canvas');
@@ -83,6 +128,47 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
             await visible('#invoice-print:enabled');
             assert.equal(await page.evaluate(()=>window.printPages),1);
         }
+        const reopen=async()=>{
+            await key('Escape');
+            await page.waitForFunction(()=>!document.querySelector('#invoice-paper') &&
+                document.activeElement?.id==='invoice-preview-pdf',{timeout:6000});
+            await press(open);
+            await visible(frame);
+        };
+        await reopen();
+        await openEmail();
+        await press(review);
+        await visible(send);
+        accepted=false;
+        await press(send);
+        await page.waitForFunction(()=>document.querySelector('#invoice-paper [role=status]').textContent.includes('unconfirmed'),{timeout:6000});
+        await page.waitForSelector(email+':disabled');
+        assert.equal(mails.length,2);
+        await capture('email-unknown');
+        await reopen();
+        configured=false;
+        await openEmail();
+        await press(review);
+        await visible(send);
+        if(desktop)await press(send);
+        else{await page.focus(send);await key('Enter');}
+        await page.waitForFunction(()=>document.querySelector('#invoice-paper [role=status]').textContent.includes('not configured'),{timeout:6000});
+        await visible('#invoice-download:enabled');
+        assert.equal(mails.length,2);
+        await capture('email-unconfigured');
+        configured=true;
+        await reopen();
+        await openEmail();
+        await press(review);
+        await visible(send);
+        await invoices.updateOne({_id:sample._id},{$set:{paid_amount:50,balance:30}});
+        await press(send);
+        await page.waitForSelector(frame,{hidden:true,timeout:6000});
+        assert.equal(mails.length,2);
+        await capture('email-stale');
+        console.log('PASS no automatic resend after missing acknowledgement, stale invoice refused before transport');
+        await invoices.updateOne({_id:sample._id},{$set:{paid_amount:30,balance:50}});
+        await reopen();
         await invoices.updateOne({_id:sample._id},{$set:{paid_amount:50,balance:30}});
         await press('#invoice-download');
         await visible('#invoice-download:disabled');
@@ -218,5 +304,5 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
         }));
         await capture('failure');
         throw error;
-    }
+    }finally{transport.resolveShopTransport=resolveShopTransport;}
 };

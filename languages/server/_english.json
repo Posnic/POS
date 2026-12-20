@@ -914,8 +914,11 @@
   "Duplicate key error": [
     "src/middleware/async.js"
   ],
+  "Email acceptance could not be confirmed. Check before sending again.": [
+    "src/services/document-email.js"
+  ],
   "Email is not configured on this server - the PDF was generated but not sent": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Email is required": [
     "src/controllers/users.controller.js"
@@ -960,7 +963,7 @@
     "src/repositories/invoice.repository.js"
   ],
   "Enter a valid email address": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Enter a valid non-negative parcel charge.": [
     "src/repositories/item.repository.js"
@@ -1482,6 +1485,7 @@
     "src/services/whatsapp.service.js"
   ],
   "Messaging permission required.": [
+    "app.js",
     "src/services/campaign.service.js",
     "src/utils/messaging-access.js"
   ],
@@ -2178,13 +2182,13 @@
     "src/controllers/modern-sale.controller.js"
   ],
   "Report PDF missing or too large": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Report email setting updated": [
     "src/models/setting.model.js"
   ],
   "Report emailed": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Report failed": [
     "app.js"

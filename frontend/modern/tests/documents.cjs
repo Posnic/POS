@@ -478,6 +478,34 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         assert.match(drafts[0],/Balance due.*50\.00/);
         assert.match(drafts[1],/Cancelled/i);
         assert.doesNotMatch(drafts[1],/balance|due|private reason|80\.00/i);
+        const transport=require('../../../api/src/utils/email');
+        const originalTransport=transport.resolveShopTransport;
+        const jobs=[];
+        try{
+            transport.resolveShopTransport=branch=>{
+                assert.equal(branch.branch_name,'Test Bakery');
+                return {from:'test@example.test',transporter:{async sendMail(mail){
+                    jobs.push(mail);
+                    return {accepted:[mail.to],messageId:'synthetic'};
+                }}};
+            };
+            await page.evaluate(()=>{
+                const link=document.querySelector('a[onclick*="invoices.emailInvoice"]');
+                if(!link)throw Error('Classic email action unavailable');
+                link.click();
+            });
+            await visible('#report_email_to');
+            await page.$eval('#report_email_to',el=>{el.value='classic@example.test';});
+            await capture('email');
+            const sentMail=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/reports/email'),{timeout:10000});
+            await page.click('#report_email_send');
+            const reply=await sentMail;
+            assert.equal(reply.status(),200);
+            assert.equal(jobs.length,1);
+            assert.equal(jobs[0].to,'classic@example.test');
+            assert.ok(jobs[0].attachments[0].content.toString('latin1').includes('50.00'));
+            console.log('PASS Classic invoice email provider accepted one attachment');
+        }finally{transport.resolveShopTransport=originalTransport;}
         console.log('PASS Classic simulated WhatsApp partial, cancelled and pending');
         console.log('PASS Classic regional invoice name and address');
         console.log('PASS Classic invoice PDF total 80 paid 30 balance 50');

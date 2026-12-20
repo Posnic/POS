@@ -589,6 +589,7 @@
   "Reminders are off": "நினைவூட்டல்கள் முடக்கப்பட்டுள்ளன",
   "Report PDF missing or too large": "PDF இல்லை அல்லது மிகப் பெரியதாக தெரிவிக்கவும்",
   "Report email setting updated": "மின்னஞ்சல் அமைப்பு புதுப்பிக்க",
+  "Email acceptance could not be confirmed. Check before sending again.": "மின்னஞ்சல் ஏற்கப்பட்டதை உறுதிப்படுத்த முடியவில்லை. மீண்டும் அனுப்பும் முன் சரிபார்க்கவும்.",
   "Report emailed": "மின்னஞ்சல் அனுப்பப்பட்டது",
   "Report failed": "அறிக்கை தோல்வியது",
   "Request body is too complex or invalid": "கோரிக்கை உடல் மிகவும் சிக்கலானது அல்லது தவறானது",

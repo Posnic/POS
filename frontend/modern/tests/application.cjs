@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    invoiceCharges = false, invoice = false, limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    invoiceEmail = false, invoiceCharges = false, invoice = false, limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -37,7 +37,7 @@ exports.start = async function ({
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
             activate:true, usertype:limitedQuotes || restricted || discountCap || refundManager ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
+            access:{...(invoiceEmail ? {branch:{write:true},messaging:{send_email:true}} : {}),sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
                 ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();

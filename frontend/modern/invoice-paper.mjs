@@ -32,7 +32,7 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
     header.append(heading,close);
     dialog.append(header,status);
     panel.append(dialog);
-    let url,loader,busy=false;
+    let url,loader,backToPaper,busy=false;
     const active=()=>dialog.open && panel.open && !signal.aborted;
     function dispose(){
         loader?.destroy();
@@ -48,7 +48,7 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
     panel.addEventListener('close',dispose,{once:true});
     close.onclick=()=>dialog.close();
     dialog.onclose=dispose;
-    dialog.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!busy)dialog.close();}};
+    dialog.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!busy && !e.repeat){if(backToPaper)backToPaper();else dialog.close();}}};
     dialog.oncancel=e=>{e.stopPropagation();if(busy)e.preventDefault();};
     dialog.showModal();
     const printer=window.electronAPI?.printer;
@@ -140,9 +140,117 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
             bar.append(nav);
         }
         dialog.append(bar,frame,footer);
+        const email=node('button',t('lang_invoice_email_pdf','Email PDF'));
+        email.id='invoice-email';
+        if(client.email)footer.append(email);
+        function expire(){
+            frame.remove();
+            bar.remove();
+            print.disabled=download.disabled=email.disabled=true;
+            status.textContent=t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.');
+            close.focus();
+        }
+        email.onclick=()=>{
+            if(busy || backToPaper)return;
+            const recipient=node('input','');
+            recipient.id='invoice-recipient';
+            recipient.type='email';
+            recipient.dir='ltr';
+            recipient.maxLength=254;
+            recipient.autocomplete='off';
+            recipient.required=true;
+            recipient.value=result.paper.customer_email || '';
+            const label=node('label',t('lang_recipient','Recipient'));
+            label.htmlFor=recipient.id;
+            const filename=q.number.replace(/[^a-z0-9_-]/gi,'').slice(0,60) || 'report';
+            const summary=node('p',filename+'.pdf · '+amount(q.total));
+            const review=node('button',t('lang_invoice_email_review','Review email'));
+            const back=node('button',t('lang_back','Back'));
+            const controls=node('footer','');
+            controls.append(back,review);
+            const fields=node('div','');
+            fields.id='invoice-email-review';
+            fields.append(summary,label,recipient,controls);
+            bar.hidden=frame.hidden=footer.hidden=true;
+            dialog.append(fields);
+            const original=status.textContent;
+            status.textContent=email.textContent;
+            recipient.focus();
+            function restore(){
+                fields.remove();
+                bar.hidden=frame.hidden=footer.hidden=false;
+                backToPaper=null;
+                status.textContent=original;
+                email.focus();
+            }
+            backToPaper=back.onclick=restore;
+            const address=node('p','');
+            address.dir='ltr';
+            const send=node('button',t('lang_send','Send'));
+            send.id='invoice-send';
+            review.onclick=()=>{
+                const to=recipient.value.trim();
+                if(!recipient.validity.valid || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)){
+                    status.textContent=t('lang_enter_a_valid_email_address_2','Enter a valid email address');
+                    recipient.setAttribute('aria-invalid','true');
+                    recipient.focus();
+                    return;
+                }
+                recipient.removeAttribute('aria-invalid');
+                address.textContent=to;
+                status.textContent=t('lang_invoice_email_confirm','Send this PDF to the address below?');
+                fields.replaceChildren(summary,address,controls);
+                // Put Back where Review was to avoid sending on double tap.
+                controls.replaceChildren(send,back);
+                back.focus();
+                back.onclick=backToPaper=()=>{
+                    if(busy)return;
+                    controls.replaceChildren(back,review);
+                    fields.replaceChildren(summary,label,recipient,controls);
+                    status.textContent=email.textContent;
+                    back.onclick=backToPaper=restore;
+                    recipient.focus();
+                };
+            };
+            send.onclick=async()=>{
+                if(busy || !send.isConnected)return;
+                const to=address.textContent;
+                busy=close.disabled=back.disabled=true;
+                send.disabled=true;
+                status.textContent=t('lang_loading_3','Loading…');
+                let stale=false;
+                try{
+                    let binary='';
+                    for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+                    const pdf=btoa(binary);
+                    await client.email(q.id,q.paperRevision,to,pdf);
+                    if(!active())return;
+                    restore();
+                    status.textContent=t('lang_invoice_email_accepted','Mail provider accepted the PDF for delivery.')+' '+to;
+                }catch(error){
+                    if(!active())return;
+                    restore();
+                    stale=[403,404,409].includes(error.status);
+                    if(stale)expire();
+                    else if(error.response?.code==='email_unconfigured'){
+                        status.textContent=t('lang_invoice_email_setup','Email is not configured. Download the PDF instead.');
+                    }
+                    else status.textContent=error.status===400 || error.status===413 ?
+                        t('lang_invoice_email_invalid','Email not sent. Check the address and attachment size.') :
+                        t('lang_invoice_email_unknown','Delivery unconfirmed. Check with the recipient before trying again.');
+                }finally{
+                    busy=close.disabled=false;
+                    email.disabled=true;
+                    email.hidden=true;
+                    if(active())(stale?close:download).focus();
+                }
+            };
+        };
         async function run(save){
             if(busy)return;
             busy=close.disabled=print.disabled=download.disabled=true;
+            const wasDisabled=email.disabled;
+            email.disabled=true;
             let expired=false;
             try{
                 await read();
@@ -177,15 +285,13 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
                 }
             }catch(e){
                 expired=[403,404,409].includes(e.status);
-                if(expired){
-                    frame.remove();
-                    bar.remove();
-                }
+                if(expired)expire();
                 status.textContent=expired?t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
                     t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
             }finally{
                 busy=close.disabled=false;
                 print.disabled=download.disabled=expired;
+                email.disabled=expired || wasDisabled;
                 (expired?close:save?download:print).focus();
             }
         }

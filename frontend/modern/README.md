@@ -2034,3 +2034,35 @@ remains available for email, hosted links and WhatsApp. Test with
 --invoices-paper, --invoices-limited and --document-issue-classic using
 only synthetic records, an intercepted clipboard and simulated link and
 WhatsApp handoffs. No external service credentials are required.
+
+### Email an invoice PDF
+
+Classic Share → Email maps to Cart → Invoices → select an invoice →
+Preview invoice PDF → Email PDF. Search for “email invoice PDF” or
+“send invoice by email” to reach the invoice list. Open the document,
+review its PDF, check or change the recipient for this copy and choose
+Review email. Back and Escape allow corrections. Only Send submits.
+The branch and buyer records keep their saved addresses.
+
+Modern requires the invoice feature, sale and customer access, the active
+register where applicable, branch write and messaging.send_email. The
+Classic report email endpoint now checks that same email grant as well
+as branch write. Review affected staff roles before rollout. No grants
+are assigned automatically. An older API does not advertise this action.
+Classic remains available via the layout switch.
+
+The server reads the invoice again under current branch visibility,
+checks its reviewed revision and derives the document name. The client
+provides the exact PDF bytes viewed. This does not certify client-rendered
+content. The shared mailer uses the shop's configured transport and
+requires a positive recipient acknowledgement. Provider acceptance does
+not establish inbox delivery. An uncertain result disables Send for
+that preview. Verify with the recipient before reopening. No offline
+queue, receipt trigger, sale write, synced field or replay on another
+till. No durable delivery history or cross-session duplicate protection.
+
+Verify --invoices-paper, --document-issue-classic and --invoices-limited
+with intercepted test transports only. Test branch and messaging grants,
+wrong recipients, cancelled review, double activation, changed balances,
+unconfigured email and uncertain provider responses. No customer email
+or provider credentials are required.

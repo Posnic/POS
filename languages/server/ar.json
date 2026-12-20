@@ -476,6 +476,7 @@
   "Reminders are off": "التذكيرات متوقفة",
   "Report PDF missing or too large": "ملف PDF للتقرير مفقود أو كبير جدًا",
   "Report email setting updated": "تم تحديث إعداد إرسال التقرير بالبريد الإلكتروني",
+  "Email acceptance could not be confirmed. Check before sending again.": "تعذّر تأكيد قبول البريد الإلكتروني. تحقّق قبل إعادة الإرسال.",
   "Report emailed": "تم إرسال التقرير بالبريد الإلكتروني",
   "Report failed": "فشل إنشاء التقرير",
   "Return id is required": "معرّف الإرجاع مطلوب",

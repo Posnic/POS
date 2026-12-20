@@ -864,6 +864,8 @@
 .modern-sale #invoice-message p:empty { display:none; }
 .modern-sale #invoice-message textarea { width:100%; height:min(44dvh,22rem); min-width:0; color:inherit; background:var(--theme-card-bg); border-radius:10px; padding:12px; font:inherit; line-height:1.5; resize:vertical; border:var(--edge); }
 .modern-sale #invoice-message button { min-height:46px; white-space:normal; }
+.modern-sale #invoice-email-review { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.modern-sale #invoice-recipient { width:100%; min-width:0; border:var(--edge); color:inherit; background:var(--theme-card-bg); border-radius:10px; padding:10px; font:inherit; min-height:46px; }
 .modern-sale #invoice-paper { width:min(56rem,96vw); max-height:94dvh; padding:12px; }
 .modern-sale #invoice-paper[open] { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
 .modern-sale #invoice-paper :is(header,footer,nav,.paper-tools) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }

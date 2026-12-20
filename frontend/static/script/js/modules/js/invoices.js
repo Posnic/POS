@@ -768,7 +768,9 @@ PosnicPro.invoices = {
         var share = menu('Share', ''
             + mi('PosnicPro.invoices.printNow();', 'Print')
             + mi('PosnicPro.invoices.print();', 'Download PDF')
-            + mi('PosnicPro.invoices.emailInvoice();', 'Email')
+            + (PosnicPro.userACL && PosnicPro.userACL.branch && PosnicPro.userACL.branch.write === true &&
+                PosnicPro.messaging && PosnicPro.messaging.can('send_email')
+                ? mi('PosnicPro.invoices.emailInvoice();', 'Email') : '')
             + mi('PosnicPro.invoices.whatsappInvoice();', 'WhatsApp')
             + mi('PosnicPro.invoices.shareLink();', 'Copy link'));
         var moreItems = '';

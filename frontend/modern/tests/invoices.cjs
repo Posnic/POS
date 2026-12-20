@@ -73,6 +73,13 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
             const selected=(await check({id:String(docs[25]._id)})).data;
             assert.equal(selected.details,undefined);
             assert.equal(selected.paperRevision,undefined);
+            for(const url of ['sales/modern/invoice-email','reports/email']){
+                const status=await page.evaluate((url,id)=>new Promise(resolve=>PosnicPro.post({
+                    url,data:JSON.stringify({id,paperRevision:'not-current'}),quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),url,String(docs[25]._id));
+                assert.equal(status,403,url);
+            }
+            console.log('PASS restricted invoice and report email denied');
             assert.equal((await check({id:String(docs[25]._id),paperRevision:'private'})).status,403);
             assert.equal(selected.productIds,undefined);
             const denied=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({

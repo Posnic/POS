@@ -10,6 +10,7 @@ const service = require('../services/sale.service');
 const { defaultChargeTax } = require('../services/sale-charges');
 const tenders = require('../services/modern-tenders');
 const cartQuote = require('../services/cart-quotation');
+const documentEmail = require('../services/document-email');
 const invoicePricing = require('./invoice-pricing');
 
 function canInvoice(scope, user) {
@@ -129,6 +130,8 @@ async function open(req, res, next) {
       digits: money.currencyDigits,
       canHold: true,
       ...(canInvoice(scope, req.user) ? {
+        ...(documentEmail.canEmail(req.user) && sales.checkPermission('customer', 'read', req.user)
+          ? { canEmailInvoice: true } : {}),
         canInvoice: true, canDraftInvoice: canRecordInvoice(scope, req.user), invoiceBuyers: sales.checkPermission('customer', 'read', req.user),
       } : {}),
       ...(canQuote(scope, req.user) ? {
@@ -656,7 +659,11 @@ function savedInvoices(req, res, next) {
   return savedDocuments(req, res, next, true);
 }
 
-async function savedDocuments(req, res, next, invoices) {
+function emailInvoice(req, res, next) {
+  return savedDocuments(req, res, next, true, true);
+}
+
+async function savedDocuments(req, res, next, invoices, sendEmail = false) {
   try {
     res.set('Cache-Control', 'no-store');
     const scope = await context(req);
@@ -667,6 +674,12 @@ async function savedDocuments(req, res, next, invoices) {
     const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
       invoiceSummary: invoices, quoteSummary: !invoices, includeBuyer };
     const body = req.body || {};
+    // Only the explicit email endpoint may send. Reject missing fields
+    // before a malformed command can fall through to a list or detail read.
+    if (sendEmail) {
+      if (!includeBuyer || !documentEmail.canEmail(req.user)) return res.status(403).json(unavailable());
+      if (!body.id || !body.paperRevision) return res.status(400).json(unavailable());
+    }
     if (invoices || body.linked === true)
       ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
     const QuoteRepository = require('../repositories/quote.repository');
@@ -776,6 +789,13 @@ async function savedDocuments(req, res, next, invoices) {
         if (Object.hasOwn(body, 'paperRevision')) {
           if (!includeBuyer) return res.status(403).json(unavailable());
           if (!detail.paper) return res.status(409).json(unavailable());
+          if (sendEmail) {
+            const label = detail.paper.status === 'draft' ? 'Proforma invoice' : 'Invoice';
+            return await documentEmail.deliver(res, scope.branchSettings, scope.branchSettings.branch_name || 'Posnic POS', {
+              to: body.to, pdf_base64: body.pdf_base64,
+              filename: detail.number, title: label + ' ' + detail.number,
+            });
+          }
           return res.json({ paper:detail.paper });
         }
         return res.json(detail);
@@ -1008,7 +1028,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

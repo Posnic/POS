@@ -163,13 +163,13 @@ const sendEmail = async (options) => {
  * chain above). Pass the branch doc (settings live on it) - absent or
  * incomplete config falls through to the platform chain.
  */
-const resolveShopTransport = (branchDoc, { scheduledReport = false } = {}) => {
+const resolveShopTransport = (branchDoc, { scheduledReport = false, documentEmail = false } = {}) => {
   const b = branchDoc || {};
   const explicit = require('../services/shop-email').resolve(b);
   if (explicit) return explicit;
   // Keep a stalled SMTP peer from holding the shared schedule worker for ten
   // minutes. A timeout after submission remains an uncertain delivery.
-  const transportOptions = scheduledReport
+  const transportOptions = scheduledReport || documentEmail
     ? { connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 30000 }
     : {};
   /* A HALF-filled card (password missing) must not outrank the working
@@ -244,9 +244,9 @@ const resolveShopTransport = (branchDoc, { scheduledReport = false } = {}) => {
                 }
               : {}),
           };
-          // An uncertain scheduled delivery needs review, never an automatic resend.
-          const requestOptions = mail.scheduledReport
-            ? { maxRetries: 0, timeoutInSeconds: 30 }
+          // Uncertain document delivery needs review before any resend.
+          const requestOptions = mail.scheduledReport || documentEmail
+            ? { maxRetries: 0, timeoutInSeconds: documentEmail ? 15 : 30 }
             : undefined;
           const result = await client.transactionalEmails.sendTransacEmail(payload, requestOptions);
           const messageId = result && (result.messageId || (result.body && result.body.messageId));
