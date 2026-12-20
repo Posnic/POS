@@ -74,6 +74,10 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
     [...plan, { id: 'table2', type: 'field', field: 'table' }],
     [...plan, { id: 'unknown', type: 'field', field: 'missing' }],
     [...plan, { id: 'payload', type: 'qr', text: 'other' }],
+    [...plan, { id: 'payload', type: 'qr', qrContent: 'abc', contentLength: 8 }],
+    [...plan, { id: 'payload', type: 'qr', qrContent: ' ', contentLength: 1 }],
+    [...plan, { id: 'banner', type: 'image', src: 'data:image/png;base64,ZmFrZQ==' }],
+    [...plan, { id: 'banner', type: 'image', src: 'https://example.invalid/file.png' }],
     [...plan, { id: 'note', type: 'text', text: 'x'.repeat(1001) }],
     [...plan, { id: 'line', type: 'divider', thickness: 9 }],
     [...plan, { id: 'note', type: 'text', bold: 'true' }],
@@ -89,5 +93,21 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   assert.equal(updated[0].extra, 'preserve');
   assert.deepEqual(updated.at(-1),valid.at(-1));
   assert.equal((await write(valid)).status, 409);
+  const text = 'தமிழ் / café';
+  const pixels = await require('qrcode').toDataURL(text, { width: 384, margin: 4, errorCorrectionLevel: 'M' });
+  const replacement = [...valid, { id: 'picture', type: 'image', src: pixels, width: 50 }];
+  const changed = replacement.find(b => b.id === 'link');
+  Object.assign(changed, { qrContent: text, contentLength: text.length, src: 'ignored' });
+  const media = await edit(db, scope, {
+    ...input, revision: result.data.revision, blocks: { a5: replacement },
+  });
+  const stored = media.data.presentation.receipt_designs.layouts.a5.blocks;
+  assert.equal(stored.find(b => b.id === 'link').text, text);
+  assert.ok(stored.find(b => b.id === 'link').src === pixels);
+  assert.ok(stored.find(b => b.id === 'picture').src === pixels);
+  const removed = await edit(db, scope, {
+    ...input, revision: media.data.revision, blocks: { a5: valid.filter(b => b.id !== 'link') },
+  });
+  assert.equal(removed.data.presentation.receipt_designs.layouts.a5.blocks.some(b => ['qr', 'image'].includes(b.type)), false);
   assert.deepEqual(await branches.findOne({ _id: other._id }), other);
 });

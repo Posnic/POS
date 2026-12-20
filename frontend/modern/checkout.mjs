@@ -164,6 +164,11 @@ export function checkout(client, session) {
             }
         } : {}),
         ...(session.canDesignReceipt ? {
+            async previewReceiptQr(text){
+                const result=await request('post','setting/receiptDesignQr',{text,contentLength:text.length});
+                verifyScope();
+                return result.data.src;
+            },
             async receiptDesign(changes){
                 const result=await request(changes?'post':'get','sales/modern/receipt-design',attachShift(changes||{}));
                 verifyScope();

@@ -2,8 +2,8 @@
 
 const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
-const { formats, layoutFor, normalize, insertable, blockProperties, fieldAvailable } = require('../helpers/receipt-design');
-const { resolveReceiptDesign } = require('../helpers/resolve-receipt-design');
+const { formats, layoutFor, normalize, image, insertable, blockProperties, fieldAvailable } = require('../helpers/receipt-design');
+const { resolveReceiptDesign, populateQr } = require('../helpers/resolve-receipt-design');
 
 // Same branch settings as Classic's editor. Never send the entire branch or
 // overwrite unrelated settings when applying a design.
@@ -21,7 +21,21 @@ function snapshot(row) {
   return { revision, presentation };
 }
 
-function applyBlocks(layout, edits, branch) {
+// Classic WebP layouts remain readable. Both editors re-encode new files
+// as PNG or JPEG before sending, without their original names or metadata.
+function uploadedImage(src) {
+  if (!image(src)) return false;
+  const [prefix, encoded] = src.split(',');
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length < 24) return false;
+  if (prefix === 'data:image/png;base64')
+    return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
+      bytes.subarray(-8).equals(Buffer.from('49454e44ae426082', 'hex'));
+  return prefix === 'data:image/jpeg;base64' && bytes[0] === 255 && bytes[1] === 216 &&
+    bytes[2] === 255 && bytes.at(-2) === 255 && bytes.at(-1) === 217;
+}
+
+function applyBlocks(layout, edits, branch, qrChanges) {
   if (!Array.isArray(edits) || edits.length > 40) return false;
   const existing = new Map(layout.blocks.map(block => [block.id, block]));
   const next = [];
@@ -33,7 +47,17 @@ function applyBlocks(layout, edits, branch) {
     if (type === 'field' && typeof field !== 'string') return false;
     if (type === 'field' && (previous ? field !== previous.field : !fieldAvailable(field, branch))) return false;
     const block = previous ? { ...previous } : { id, type, ...(type === 'field' ? { field } : {}) };
+    if (type === 'qr' && (!previous || Object.hasOwn(patch, 'qrContent'))) {
+      if (typeof patch.qrContent !== 'string' || patch.qrContent.length !== patch.contentLength)
+        return false;
+      block.text = patch.qrContent;
+      delete block.src;
+      qrChanges.push(block);
+    }
+    if (type === 'image' && (!previous || Object.hasOwn(patch, 'src')) && !uploadedImage(patch.src))
+      return false;
     for (const key of blockProperties(type)) {
+      if (type === 'qr' && key === 'text') continue;
       if (!Object.hasOwn(patch, key)) continue;
       const value = patch[key];
       if (key === 'fontSize' && value === null) delete block.fontSize;
@@ -95,10 +119,11 @@ async function edit(db, scope, input) {
     if (!Number.isFinite(size) || size < 8 || size > 18) return { status: 400 };
     resolved.layouts[format].fontSize = size;
   }
+  const qrChanges = [];
   if (input.blocks !== undefined) {
     if (!input.blocks || typeof input.blocks !== 'object' || Array.isArray(input.blocks)) return { status: 400 };
     for (const [paper, edits] of Object.entries(input.blocks)) {
-      if (!Object.hasOwn(formats, paper) || !applyBlocks(resolved.layouts[paper], edits, row))
+      if (!Object.hasOwn(formats, paper) || !applyBlocks(resolved.layouts[paper], edits, row, qrChanges))
         return { status: 400 };
     }
   }
@@ -106,6 +131,11 @@ async function edit(db, scope, input) {
   resolved.customHeading = input.heading.trim();
   try {
     normalize(resolved);
+    if (qrChanges.length) {
+      await populateQr(qrChanges);
+      // Include the generated PNGs in the shared aggregate image limit.
+      normalize(resolved);
+    }
   } catch {
     return { status: 400 };
   }

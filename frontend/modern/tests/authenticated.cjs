@@ -124,6 +124,7 @@ async function run() {
         let failCharge = chargeCase==='--charge-fixed';
         let failPrice = retryPrice;
         let failPage = variants && !classicScan && !mobileScan;
+        let failQr=modes[0]==='--receipt-editor';
         let failLayout=modes[0]==='--receipt-editor';
         let rejectPreview=modes[0]==='--retry';
         let previewRequests=0;
@@ -132,6 +133,10 @@ async function run() {
         const cashAttempts=[];
         page.on('request', request => {
             const url = new URL(request.url());
+            if(failQr && url.pathname==='/setting/receiptDesignQr'){
+                failQr=false;
+                return request.respond({status:503,contentType:'application/json',body:'{}'});
+            }
             if(failLayout && url.pathname==='/sales/modern/receipt-design' && request.method()==='GET'){
                 failLayout=false;
                 return request.respond({status:503,contentType:'application/json',body:'{}'});

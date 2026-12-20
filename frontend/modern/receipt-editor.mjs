@@ -1,7 +1,7 @@
 import { mountBlocks, blockEdits } from './receipt-blocks.mjs';
 
 // Layout drafts stay in memory until an explicit save on the active branch.
-export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,t,currency}){
+export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,previewReceiptQr,on,t,currency}){
     const button=document.createElement('button');
     button.id='edit-receipts';
     button.type='button';
@@ -48,7 +48,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
     const failure=err=>[401,403].includes(err.status)
         ?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.')
         :t('lang_refresh_failed_try_again','Refresh failed. Try again.');
-    const blocks=mountBlocks(get('#re-blocks'),{on,t,update(next,restore){
+    const blocks=mountBlocks(get('#re-blocks'),{on,t,previewReceiptQr,update(next,restore){
         const edits={...draft.blocks};
         const base=engine.contract.layoutFor(design,paper.value).blocks;
         const same=base.length===next.length && base.every((item,i)=>item.id===next[i].id &&
@@ -207,5 +207,5 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,
     on(confirmation.querySelector('button'),'click',()=>confirmation.close());
     on(get('#re-discard'),'click',()=>{confirmation.close();afterDiscard();});
     on(dialog,'close',()=>{if(!dialog.open)clear();});
-    return {button,get pending(){return saving || dirty();}};
+    return {button,get pending(){return saving || dirty() || blocks.pending;}};
 }

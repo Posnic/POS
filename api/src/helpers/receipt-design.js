@@ -134,14 +134,14 @@
     'divider',
     'signature',
   ];
-  // A layout edit carries order and visible controls. Media, QR payloads and
-  // other saved properties stay with their original block on the server.
-  const insertable = ['text', 'divider', 'field', 'logo', 'barcode', 'signature'];
+  // Send media only on insertion or replacement. The server always renders QR pixels.
+  const insertable = ['text', 'divider', 'field', 'logo', 'barcode', 'signature', 'qr', 'image'];
   function blockProperties(type) {
     const keys = [];
     if (textTypes.includes(type)) keys.push('fontSize', 'bold');
     if (!['items', 'totals', 'transaction'].includes(type)) keys.push('align');
-    if (type === 'text') keys.push('text');
+    if (type === 'text' || type === 'qr') keys.push('text');
+    if (type === 'image') keys.push('src');
     if (type === 'items') keys.push('heading', 'showRowNumbers', 'showUnit', 'itemLayout', 'lineStyle');
     if (type === 'totals') keys.push('showPaymentMethod');
     if (type === 'divider') keys.push('width', 'lineStyle', 'thickness');

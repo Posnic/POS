@@ -1,3 +1,5 @@
+import { mountMedia } from './receipt-media.mjs';
+
 // Keep an ordered reference to each saved block. Send only controls that
 // actually changed, never a second copy of images or generated QR content.
 export function blockEdits(schema,design,changes){
@@ -12,6 +14,11 @@ export function blockEdits(schema,design,changes){
             for(const key of schema.blockProperties(type)){
                 if(block[key]!==before?.[key])edit[key]=block[key]??null;
             }
+            if(type==='qr' && edit.text!==undefined){
+                edit.qrContent=edit.text;
+                edit.contentLength=edit.text.length;
+                delete edit.text;
+            }
             return edit;
         });
     }
@@ -22,13 +29,14 @@ const names={store:'Store details',transaction:'Receipt details',items:'Items',t
     logo:'Store logo',text:'Text',qr:'QR code',image:'Image',barcode:'Receipt barcode',
     divider:'Divider',signature:'Authorised signatory'};
 
-export function mountBlocks(host,{on,t,update}){
+export function mountBlocks(host,{on,t,previewReceiptQr,update}){
     host.innerHTML=`
         <summary></summary>
         <fieldset>
             <div class="rb-tools"><select id="rb-insert"></select><button id="rb-add"></button></div>
             <label><span></span><select id="rb-list"></select></label>
             <div class="rb-tools"><button id="rb-up"></button><button id="rb-down"></button></div>
+            <button id="rb-media" aria-haspopup="dialog" hidden></button>
             <div class="rb-fields"></div>
             <button id="rb-remove"></button>
             <small aria-live="polite"></small>
@@ -45,6 +53,13 @@ export function mountBlocks(host,{on,t,update}){
     down.textContent=t('lang_rd_move_down','Move down');
     remove.textContent=t('lang_rd_remove_block','Remove block');
     let engine,branch,paper,blocks,visible,selected;
+    const editMedia=get('#rb-media');
+    const media=mountMedia(host.closest('dialog'),{on,t,previewReceiptQr,apply(block){
+        const found=blocks.some(b=>b.id===block.id);
+        const next=found?blocks.map(b=>b.id===block.id?block:b):[...blocks,block];
+        update(next,block.id);
+        list.focus();
+    }});
     const active=()=>blocks.find(b=>b.id===selected);
     const label=b=>engine.label(b.type==='field'?engine.contract.fields[b.field]:names[b.type]);
     function describe(b,index){
@@ -97,6 +112,8 @@ export function mountBlocks(host,{on,t,update}){
             ['items','totals'].includes(b.type)?t('lang_rd_keep_totals_below_the_items_','Keep totals below the items.'):
             remove.disabled?t('lang_rd_required','Required'):'';
         fields.replaceChildren();
+        editMedia.hidden=!['qr','image'].includes(b.type);
+        editMedia.textContent=t('lang_action_edit','Edit')+' · '+label(b);
         if(b.type==='text')editText('text',t('lang_rd_text_to_print','Text to print'),b.text,1000);
         if(b.type==='items'){
             editText('heading',t('lang_rd_item_column_heading','Item column heading'),b.heading,40);
@@ -177,8 +194,13 @@ export function mountBlocks(host,{on,t,update}){
     on(up,'click',()=>move(-1));
     on(down,'click',()=>move(1));
     on(list,'change',()=>{selected=list.value;show();});
+    on(editMedia,'click',()=>media.open(engine,active()));
     on(add,'click',()=>{
         const [type,field]=insert.value.split(':');
+        if(type==='qr'||type==='image'){
+            media.open(engine,engine.block(type,{align:'center',width:engine.contract.formats[paper].height?25:60}));
+            return;
+        }
         const block=engine.block(type,field?{field}:type==='text'?{text:''}:{});
         update([...blocks,block],block.id);
         (get('#rb-text')||list).focus();
@@ -204,7 +226,7 @@ export function mountBlocks(host,{on,t,update}){
         update(next);
         if(key==='itemLayout'){show();get('#rb-itemLayout').focus();}
     });
-    return {render,get selected(){return selected;},lock(value){get('fieldset').disabled=value;},clear(){
+    return {render,get pending(){return media.pending;},get selected(){return selected;},lock(value){get('fieldset').disabled=value;},clear(){
         engine=branch=paper=blocks=visible=selected=null;
         host.open=false;
         fields.replaceChildren();

@@ -979,3 +979,22 @@
     }
     .modern-sale #receipt-editor:has(#re-blocks[open]) .re-page { height:auto; }
 }
+
+.modern-sale #receipt-media { width:min(440px,94vw); max-height:92dvh; padding:18px; overflow:auto; }
+.modern-sale #receipt-media :is(.rm-code,.rm-file):not([hidden]) { display:grid; gap:10px; margin-top:14px; grid-template-columns:minmax(0,1fr); }
+.modern-sale #receipt-media textarea {
+    font:inherit; font-weight:400; background:var(--paper); color:var(--ink); padding:10px;
+    border:var(--edge); border-radius:12px; min-height:72px; width:100%; resize:vertical;
+}
+.modern-sale #receipt-media img[hidden] { display:none; }
+.modern-sale #receipt-media img:not([hidden]) {
+    display:block; margin:12px auto 0; width:auto; height:auto; max-width:100%; max-height:min(31dvh,240px); object-fit:contain;
+}
+.modern-sale #receipt-media.rm-qr img:not([hidden]) { width:192px; image-rendering:pixelated; }
+.modern-sale #receipt-media #rm-count { justify-self:end; }
+.modern-sale #receipt-media textarea[aria-invalid=true] { border:2px solid currentColor; }
+.modern-sale #receipt-media input[type=file] { padding:4px; }
+.modern-sale #receipt-media input::file-selector-button {
+    font:inherit; color:var(--ink); background:var(--theme-body-bg); border:var(--edge);
+    border-radius:8px; min-height:44px; max-width:100%; white-space:normal; cursor:pointer;
+}

@@ -640,6 +640,12 @@ describe('updateCommonSettings', () => {
     expect(settingsService.updateCommonSettings).not.toHaveBeenCalled();
   });
 
+  test('QR preview refuses a transport length mismatch instead of encoding changed text', async () => {
+    const res = mockRes();
+    await ctrl.previewReceiptQr(mockReq({ body: { text: 'abc', contentLength: 4 } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
   test('QR preview rejects blank and oversized content', async () => {
     for (const text of ['', 'x'.repeat(1001)]) {
       const res = mockRes();

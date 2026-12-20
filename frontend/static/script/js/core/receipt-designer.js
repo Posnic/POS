@@ -21,6 +21,32 @@
             .concat(['customer_name', 'customer_phone', 'customer_address', 'customer_tax_number'].map(function (field) { return block('field', { field: field }); }))
             .concat([block('items', sheet ? {} : { itemLayout: 'columns', nameMaxChars: 20, lineStyle: 'dotted', fontSize: format === '58' ? 9 : 11 })].concat(sheet ? [] : [block('field', { field: 'total_quantity' })]).concat([block('totals'), block('text', { text: 'Thank you! Visit again.', align: 'center' })])) };
     }
+    // Shared by the Classic and Modern editors. Normalize transparency to
+    // receipt paper and strip file metadata before storing any pixels.
+    async function prepareImage(file) {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)
+            throw Error('Choose a PNG, JPEG or WebP image smaller than 5 MB.');
+        var image;
+        try {
+            image = await createImageBitmap(file);
+            var scale = Math.min(1, 768 / image.width, 768 / image.height);
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(image.width * scale));
+            canvas.height = Math.max(1, Math.round(image.height * scale));
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+            var src = canvas.toDataURL('image/png');
+            if (src.length > 400000) src = canvas.toDataURL('image/jpeg', 0.85);
+        } catch (_) {
+            throw Error('Could not read this image.');
+        } finally {
+            if (image) image.close();
+        }
+        if (!contract.image(src)) throw Error('This image is too detailed. Choose a smaller image.');
+        return src;
+    }
     function defaults(branch) {
         // Hardware Manager stores e.g. "58mm", older branches store "58" or 58.
         var roll = /^(58|80|112)(?:mm)?$/.exec(String(branch.print_width));
@@ -608,5 +634,5 @@
         } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
         finally { activeSale = false; finish(); }
     }
-    PosnicPro.receiptDesigner = { contract: contract, displayText: displayText, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
+    PosnicPro.receiptDesigner = { contract: contract, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());

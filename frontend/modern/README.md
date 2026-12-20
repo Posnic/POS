@@ -1140,8 +1140,15 @@ and totals must follow the items. Edit text, alignment, field width, item
 layout, separators, payment visibility and per-block typography where
 available. Undo also recovers a removed block. Classic search supports
 receipt blocks, add receipt text and receipt separator without inserting
-anything. Use Classic for QR generation, uploading pictures, quote settings,
-advanced store and transaction fields, tax options and print tests.
+anything. Choose QR code or Image to preview media before adding it to the draft.
+Reopening the block lets you review or replace it. The local shop API generates
+the QR preview only on request. Changing the text invalidates the preview.
+Images are decoded locally, flattened onto white and resized to a maximum
+edge of 768 pixels using the same helper as Classic. The editor sends changed
+image data only at save. The branch stores inline image data and QR text
+with server-generated pixels. There is no separate file to copy on sync.
+Use Classic for quote settings, advanced store and transaction fields,
+tax options and print tests.
 
 Switching the preview paper leaves the branch default intact. Set as default
 chooses the format for new previews. Text size applies to the selected paper

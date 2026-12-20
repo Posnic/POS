@@ -551,7 +551,8 @@ class SettingController extends BaseController {
 
   async previewReceiptQr(req, res) {
     const text = req.body && req.body.text;
-    if (typeof text !== 'string' || !text.trim() || text.length > 1000) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 1000 ||
+      (req.body.contentLength !== undefined && req.body.contentLength !== text.length)) {
       return res.status(400).json({
         type: 'error',
         message: 'Enter up to 1,000 characters for the QR code.',
@@ -559,11 +560,7 @@ class SettingController extends BaseController {
       });
     }
     try {
-      const src = await require('qrcode').toDataURL(text, {
-        width: 384,
-        margin: 4,
-        errorCorrectionLevel: 'M',
-      });
+      const src = await require('../helpers/resolve-receipt-design').receiptQr(text);
       return res.json({ type: 'success', data: { src } });
     } catch (_) {
       return res.status(400).json({

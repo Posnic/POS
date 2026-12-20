@@ -520,6 +520,8 @@
       for (const [control, label, phrases] of [
         ['rd-first-block', PosnicPro.i18n.t('lang_rd_your_layout', 'Your layout'), ['receipt blocks', 'reorder receipt', 'receipt block size']],
         ['rd-add-text', PosnicPro.i18n.t('lang_rd_text', 'Text'), ['add receipt text', 'receipt thank you message']],
+        ['rd-add-qr', PosnicPro.i18n.t('lang_rd_qr_code', 'QR code'), ['add receipt qr code', 'receipt qr']],
+        ['rd-add-image', PosnicPro.i18n.t('lang_rd_upload_image', 'Upload image'), ['add receipt image', 'receipt picture']],
         ['rd-add-divider', PosnicPro.i18n.t('lang_rd_divider', 'Divider'), ['add receipt divider', 'receipt separator']],
       ]) list.set('settings/print@' + control, { hash: 'settings/print', control,
         name: receiptDesign + ' · ' + label, group: 'Settings', phrases,

@@ -81,6 +81,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         await capture('reloaded');
         await input('Morning market');
         await require('./receipt-blocks.cjs')({page,press,themes,capture,key});
+        const verifyMedia=await require('./receipt-media.cjs')({page,press,capture,key,desktop});
         await press('#re-save');
         await wait('All designs saved');
         const layouts=(await read()).layouts;
@@ -110,6 +111,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
         await frame.waitForSelector('[data-receipt-design="112"]');
         const content=await frame.evaluate(()=>document.body.innerText);
+        await verifyMedia(blocks,frame);
         assert.match(content,/Morning market/);
         assert.ok(content.includes('Welcome <daily> & thanks'),content);
         assert.equal(await frame.$('daily'),null);

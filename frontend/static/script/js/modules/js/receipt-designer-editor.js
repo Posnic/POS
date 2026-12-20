@@ -278,23 +278,22 @@
             }, function () { box.find('.rd-qr-status').text(t('Could not generate QR code. Check your connection and edit the content to retry.')); });
         }, 350);
     }
-    function upload(file, b) {
+    var uploads = new WeakMap();
+    async function upload(file, b) {
         if (!file) return;
-        if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024) { status(t('Choose a PNG, JPEG or WebP image smaller than 5 MB.'), true); return; }
-        var reader = new FileReader();
-        reader.onerror = function () { status(t('Could not read this image.'), true); };
-        reader.onload = function () {
-            var image = new Image(); image.onerror = function () { status(t('Could not read this image.'), true); };
-            image.onload = function () {
-                var canvas = document.createElement('canvas'); var scale = Math.min(1, 768 / image.width, 768 / image.height);
-                canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
-                var ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-                var src = canvas.toDataURL('image/png');
-                if (src.length > 400000) src = canvas.toDataURL('image/jpeg', 0.85);
-                if (!schema.image(src)) { status(t('This image is too detailed. Choose a smaller image.'), true); return; }
-                checkpoint(); b.src = src; renderList(); changed();
-            }; image.src = reader.result;
-        }; reader.readAsDataURL(file);
+        var revision = editorRevision, job = {}, target = layout();
+        uploads.set(b, job);
+        function current() {
+            return uploads.get(b) === job && revision === editorRevision &&
+                Object.values(design.layouts).includes(target) && target.blocks.includes(b);
+        }
+        try {
+            var src = await engine.prepareImage(file);
+            if (!current()) return;
+            checkpoint(); b.src = src; renderList(); changed();
+        } catch (error) {
+            if (current()) status(t(error.message), true);
+        }
     }
     function save() {
         if (saving) return;

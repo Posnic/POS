@@ -33,7 +33,7 @@ function receiptFrame(html,format,title){
     return frame;
 }
 
-export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receiptShare,receiptDesign,onBusy}) {
+export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -145,7 +145,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt,findReceipt,receipt
             '<small id="receipt-query-hint"></small><div role="alert"></div>'+
             '<footer><button type="button"></button><button class="primary"></button></footer></form>';
         root.append(lookup);
-        if(receiptDesign)editor=mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,on,t,currency});
+        if(receiptDesign)editor=mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,previewReceiptQr,on,t,currency});
         const field=lookup.querySelector('input'),action=lookup.querySelector('.primary');
         const error=lookup.querySelector('[role=alert]');
         const search=t('lang_modern_find_receipt','Find receipt');
