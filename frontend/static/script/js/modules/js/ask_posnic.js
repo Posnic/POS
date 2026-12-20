@@ -109,9 +109,31 @@ PosnicPro.askposnic = {
         $('#ask_posnic_form button,#ask_new_conversation,#ask_load_history,#ask_delete_history,#ask_history_list button').prop('disabled', false);
         $('#ask_posnic_thread').attr('aria-busy', 'false');
     },
+    preferenceFields: function () {
+        var roles = {};
+        $('.ask-role-group').each(function () {
+            roles[this.dataset.roles] = $(this).find('div input:checked').map(function () { return this.value; }).get();
+        });
+        return {
+            store_conversations: $('#ask_pref_history').is(':checked'),
+            retention_days: Number($('#ask_pref_retention').val()),
+            default_period: $('#ask_pref_period').val(),
+            response_language: $('#ask_pref_language').val(),
+            help_instructions: $('#ask_help_instructions').val(),
+            help_enabled: $('#ask_pref_help').is(':checked'),
+            insights_enabled: $('#ask_pref_insights').is(':checked'),
+            actions_enabled: $('#ask_pref_actions').is(':checked'),
+            roles: roles,
+            allowed_actions: $('.ask-allowed-action:checked').map(function () { return this.value; }).get(),
+            own_key_semantic: $('#ask_pref_own_semantic').is(':checked'),
+            own_key_semantic_budget: Number($('#ask_pref_embedding_budget').val())
+        };
+    },
     loadStatus: function () {
-        var self = this;
+        var self = this, request = self.statusRequest = {};
+        self.preferenceVersion = null;
         PosnicPro.get('ask-posnic/status', function (response) {
+            if (request !== self.statusRequest) return;
             var data = response && response.data;
             self.setEnabled(!!data && data.enabled === true);
             self.settingsLoading = false;
@@ -124,6 +146,15 @@ PosnicPro.askposnic = {
             if (self.scope && self.scope !== scope) { self.resetConversation(); $('#ask_supplier_messages').empty(); self.activeSettingsTab = self.preferredSettingsTab = 'general'; }
             self.scope = scope;
             var preferences = data.preferences || {};
+            self.preferenceVersion = data.admin && data.preference_version;
+            $('.ask-policy-conflict').remove();
+            $('button[form="ask_posnic_preferences_form"]').prop('disabled', !self.preferenceVersion);
+            var language = $('#ask_pref_language');
+            language.find('[data-assist-language]').remove();
+            Object.keys(data.response_languages || {}).forEach(function (code) {
+                if (code !== 'auto' && code !== 'en')
+                    $('<option data-assist-language>').val(code).text(data.response_languages[code]).appendTo(language);
+            });
             $('#ask_load_supplier_messages').toggle(data.can_supplier_messages === true);
             if (!data.can_supplier_messages) $('#ask_supplier_messages').empty();
             $('#ask_pref_help').prop('checked', preferences.help_enabled !== false);
@@ -137,11 +168,13 @@ PosnicPro.askposnic = {
             $('#ask_pref_period').val(preferences.default_period || 'today');
             $('#ask_pref_language').val(preferences.response_language || 'auto');
             $('#ask_help_instructions').val(preferences.help_instructions || '');
-            $('#ask_pref_action_roles').val((preferences.roles && preferences.roles.actions) || []);
-            $('#ask_pref_help_roles').val((preferences.roles && preferences.roles.help) || []);
-            $('#ask_pref_insight_roles').val((preferences.roles && preferences.roles.insights) || []);
+            $('.ask-role-group').each(function () {
+                var roles = (preferences.roles || {})[this.dataset.roles] || [];
+                $(this).find('div input').each(function () { this.checked = roles.indexOf(this.value) !== -1; });
+            });
             $('.ask-allowed-action').each(function () { $(this).prop('checked', (preferences.allowed_actions || []).indexOf($(this).val()) !== -1); });
             self.admin = data.admin === true;
+            self.originalPreferences = self.preferenceFields();
             self.renderFeatureCatalog(data.feature_catalog || []);
             $('#ask_posnic_admin').toggle(self.admin && self.settingsOpen === true);
             $('#ask_settings_access').toggle(!self.admin).text(PosnicPro.i18n.t('lang_ask_owner_settings', 'Only shop owners and administrators can manage these settings.'));
@@ -174,6 +207,7 @@ PosnicPro.askposnic = {
                 }
             }
         }, function () {
+            if (request !== self.statusRequest) return;
             self.settingsLoading = false;
             $('#ask_posnic_admin').hide();
             $('#ask_settings_access').show().text(PosnicPro.i18n.t('lang_ask_settings_failed', 'Settings could not be loaded. Reopen this page to try again.'));
@@ -1032,11 +1066,54 @@ PosnicPro.askposnic = {
         });
         $('#ask_posnic_preferences_form').on('submit', function (event) {
             event.preventDefault();
-            function savePreferences() { PosnicPro.request({ url: 'ask-posnic/preferences', method: 'PUT', data: JSON.stringify({ own_key_semantic: $('#ask_pref_own_semantic').is(':checked'), own_key_semantic_budget: Number($('#ask_pref_embedding_budget').val()), help_enabled: $('#ask_pref_help').is(':checked'), insights_enabled: $('#ask_pref_insights').is(':checked'), actions_enabled: $('#ask_pref_actions').is(':checked'), store_conversations: $('#ask_pref_history').is(':checked'), retention_days: Number($('#ask_pref_retention').val()), default_period: $('#ask_pref_period').val(), response_language: $('#ask_pref_language').val(), help_instructions: $('#ask_help_instructions').val(), roles: { help: $('#ask_pref_help_roles').val() || [], insights: $('#ask_pref_insight_roles').val() || [], actions: $('#ask_pref_action_roles').val() || [] }, allowed_actions: $('.ask-allowed-action:checked').map(function () { return this.value; }).get() }) }, function (response) {
-                if (response && response.type === 'success') { self.loadStatus(); PosnicPro.alert('success', response.message); }
-                else PosnicPro.alert('error', response.message || 'Could not save AI Assist settings.');
-            }); }
-            if (self.activeSettingsTab === 'usage') PosnicPro.settings.ai.save(savePreferences);
+            var version = self.preferenceVersion, scope = self.scope, tab = self.activeSettingsTab;
+            if (self.preferenceSaving || !self.admin || !version) return;
+            var section = $('#ask-settings-' + tab);
+            var payload = { preference_version: version }, current = self.preferenceFields();
+            // Keep edits made across tabs, but never rewrite untouched controls.
+            Object.keys(current).forEach(function (key) {
+                if (JSON.stringify(current[key]) !== JSON.stringify(self.originalPreferences[key])) payload[key] = current[key];
+            });
+            var buttons = $('button[form="ask_posnic_preferences_form"]');
+            function done() {
+                self.preferenceSaving = false;
+                buttons.prop('disabled', false).removeAttr('aria-busy');
+                return scope === self.scope && version === self.preferenceVersion;
+            }
+            function failed(error) {
+                if (!done()) return;
+                var body = error && (error.responseJSON || error);
+                var message = body && body.message || 'Could not save AI Assist settings.';
+                if (error && error.status === 409) {
+                    self.preferenceVersion = null;
+                    buttons.prop('disabled', true);
+                    var alert = $('<div class="alert alert-warning ask-policy-conflict" role="alert">');
+                    $('<span>').text(message).appendTo(alert);
+                    var reload = $('<button type="button" class="btn btn-outline-primary">')
+                        .text(PosnicPro.i18n.t('lang_reload', 'Reload')).on('click', function () {
+                            self.loadStatus();
+                        }).appendTo(alert);
+                    alert.insertBefore(section.find('.ask-settings-save').first());
+                    reload.trigger('focus');
+                    alert[0].scrollIntoView({ block: 'center' });
+                } else PosnicPro.alert('error', message);
+            }
+            function savePreferences() {
+                if (self.preferenceSaving || scope !== self.scope || version !== self.preferenceVersion) return;
+                if (Object.keys(payload).length === 1) {
+                    PosnicPro.alert('success', tab === 'usage' ? 'AI settings saved.' : 'No changes to save.');
+                    return;
+                }
+                self.preferenceSaving = true;
+                buttons.prop('disabled', true).attr('aria-busy', 'true');
+                PosnicPro.request({ url: 'ask-posnic/preferences', method: 'PUT', data: JSON.stringify(payload) }, function (response) {
+                    if (!response || response.type !== 'success') return failed(response);
+                    if (!done()) return;
+                    self.loadStatus();
+                    PosnicPro.alert('success', response.message);
+                }, failed);
+            }
+            if (tab === 'usage') PosnicPro.settings.ai.save(savePreferences);
             else savePreferences();
         });
         $('#ask_posnic_recovery').on('click', '.ask-recovery-action', function () { self.checkActionOutcome({ id: $(this).data('id'), type: $(this).data('type') }); });

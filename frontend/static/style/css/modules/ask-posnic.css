@@ -76,9 +76,68 @@
 .ask-settings-heading .btn { flex-shrink: 0; }
 .ask-settings-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--theme-border-color,#e0e5ed); margin-bottom: 28px; overflow-x: auto; }
 .ask-settings-tabs button { border: 0; border-bottom: 3px solid transparent; background: transparent; color: inherit; padding: 12px 16px; white-space: nowrap; cursor: pointer; }
-.ask-settings-tabs button[aria-selected="true"] { color: #506fe4; border-bottom-color: #506fe4; font-weight: 600; }
+.ask-settings-tabs button[aria-selected="true"] { color: #244bb7; border-bottom-color: #506fe4; font-weight: 600; }
+#v-pills-ai .ask-settings-panel .text-muted { color: var(--text-muted, #536276) !important; }
+#v-pills-ai .ask-settings-panel .btn-outline-primary:not(:hover):not(:active) { color: #244bb7; }
+#v-pills-ai .ask-settings-panel .btn-primary { background-color: #2251bc; border-color: #2251bc; }
 .ask-settings-tabs button:focus-visible,.ask-settings-disclosure summary:focus-visible { outline: 2px solid #506fe4; outline-offset: -2px; }
 .ask-settings-panel > h5 { font-size: 18px; }
+.ask-role-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    gap: 16px;
+    margin: 18px 0 24px;
+}
+.ask-role-group {
+    padding: 0 14px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    min-width: 0;
+}
+.ask-role-group label { display: flex; gap: 9px; align-items: center; margin: 0; cursor: pointer; min-height: 44px; }
+.ask-role-group > div { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; font-size: .9rem; }
+.ask-role-heading { justify-content: space-between; font-weight: 600; border-bottom: 1px solid #d7dfeb; padding: 12px 0; margin-bottom: 6px !important; }
+.ask-role-group input { width: 18px; height: 18px; flex-shrink: 0; accent-color: #2656ce; }
+.ask-role-heading input[role=switch] {
+    appearance: none;
+    width: 42px;
+    height: 24px;
+    border: 1px solid #616e82;
+    border-radius: 14px;
+    background: radial-gradient(circle at 11px center, white 8px, transparent 9px) #616e82;
+    cursor: pointer;
+}
+.ask-role-heading input[role=switch]:checked {
+    border-color: #2451b4;
+    background: radial-gradient(circle at calc(100% - 11px) center, white 8px, transparent 9px) #2451b4;
+}
+.ask-role-group input:focus-visible { outline: 2px solid #2656ce; outline-offset: 3px; }
+@media (forced-colors: active) { .ask-role-heading input[role=switch] { appearance: auto; } }
+.ask-policy-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 10px;
+    margin-top: 14px;
+}
+.ask-policy-actions label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 14px;
+    margin: 0;
+    cursor: pointer;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+}
+.ask-policy-actions input { flex: 0 0 18px; width: 18px; height: 18px; accent-color: #2656ce; }
+.ask-policy-actions label:has(:checked) { border-color: #91aceb; background: #f1f6ff; color: #153873; }
+.ask-policy-actions label:focus-within { outline: 2px solid #2656ce; outline-offset: 2px; }
+.ask-policy-conflict { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.ask-policy-conflict span { flex: 1 1 200px; color: #553e08; }
+.ask-policy-conflict .btn { background: white; color: #183b84; border-color: #496aa8; }
+.ask-policy-conflict .btn:hover { background: #183b84; color: white; }
+#ask-settings-access .ask-settings-save { margin-bottom: 14px; }
 .ask-settings-panel .form-row { margin-top: 24px; }
 .ask-settings-panel .form-control { max-width: 100%; }
 .ask-settings-panel select[multiple] { min-height: 146px; }

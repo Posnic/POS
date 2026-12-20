@@ -500,6 +500,10 @@ async function currentMatches(req, matches) {
 async function getPreferences(req) {
   const s = scope(req);
   const row = await (await collection('ask_posnic_preferences')).findOne({ license: s.license });
+  return preferenceValues(row);
+}
+
+function preferenceValues(row) {
   return {
     help_enabled: row?.help_enabled !== false,
     insights_enabled: row?.insights_enabled !== false,
@@ -553,7 +557,7 @@ function normalizeRoles(input) {
 // Partial updates must not reset other preferences or trigger retention changes.
 async function setResponseLanguage(req, language) {
   const {license, user_id} = scope(req);
-  const preferences = await collection('ask_posnic_preferences');
+  const preferences = await preferenceStore();
   const result = await preferences.updateOne({license}, {
     $set: {response_language:language, updated_at:now(), updated_by:user_id},
   }, {upsert:true});
@@ -562,71 +566,105 @@ async function setResponseLanguage(req, language) {
   return stored?.response_language;
 }
 
+// The version belongs to this operator and outlet. It is a concurrency check,
+// never a substitute for current authorization.
+function preferenceVersion(req, values) {
+  return crypto.createHash('sha256').update(JSON.stringify([scope(req), values])).digest('hex');
+}
+
+async function preferenceStore() {
+  const store = await collection('ask_posnic_preferences');
+  // Concurrent first saves must not create two conflicting shop policies.
+  await store.createIndex({ license: 1 }, { unique: true, partialFilterExpression: { license: { $type: 'string' } } });
+  return store;
+}
+
+const configurableActions = new Set([
+  'purchase_order', 'stock_count', 'campaign', 'sale_draft', 'supplier_message', 'sale_checkout',
+  'sale_refund', 'purchase_return', 'supplier_payment', 'purchase_receive', 'expense_create',
+]);
+
+function preferenceChanges(input) {
+  const changes = {};
+  for (const key of ['help_enabled', 'insights_enabled', 'actions_enabled', 'store_conversations', 'own_key_semantic']) {
+    if (!Object.hasOwn(input, key)) continue;
+    if (typeof input[key] !== 'boolean') throw new Error('Choose an on or off setting.');
+    changes[key] = input[key];
+  }
+  if (Object.hasOwn(input, 'retention_days')) {
+    if (!retention.DAYS.includes(input.retention_days))
+      throw new Error('Choose a retention period of 7, 30, 90 or 365 days.');
+    changes.retention_days = input.retention_days;
+  }
+  if (Object.hasOwn(input, 'own_key_semantic_budget')) {
+    const budget = Number(input.own_key_semantic_budget);
+    if (!['number', 'string'].includes(typeof input.own_key_semantic_budget) ||
+        !Number.isFinite(budget) || budget < 0.01 || budget > 10000)
+      throw new Error('Choose a monthly knowledge-search budget between 0.01 and 10,000 in the outlet currency.');
+    changes.own_key_semantic_budget = budget;
+  }
+  if (Object.hasOwn(input, 'default_period')) {
+    if (!PERIOD_VALUE(input.default_period)) throw new Error('Choose a valid report period.');
+    changes.default_period = input.default_period;
+  }
+  for (const [key, limit] of [['response_language', 20], ['help_instructions', 2000]]) {
+    if (!Object.hasOwn(input, key)) continue;
+    if (typeof input[key] !== 'string' || input[key].length > limit) throw new Error('Invalid assistant setting.');
+    changes[key] = clean(input[key], limit) || (key === 'response_language' ? 'auto' : '');
+  }
+  if (Object.hasOwn(input, 'roles')) {
+    const roles = input.roles;
+    if (!roles || typeof roles !== 'object' || Array.isArray(roles) ||
+        Object.entries(roles).some(([key, list]) => !CAPABILITIES.includes(key) || !Array.isArray(list) ||
+          list.some(role => typeof role !== 'string' || !ROLES.includes(role.trim().toLowerCase()))))
+      throw new Error('Choose valid roles for each capability.');
+    for (const [key, list] of Object.entries(normalizeRoles(roles))) changes['roles.' + key] = list;
+  }
+  if (Object.hasOwn(input, 'allowed_actions')) {
+    if (!Array.isArray(input.allowed_actions) || input.allowed_actions.some(action => !configurableActions.has(action)))
+      throw new Error('Choose valid AI Assist actions.');
+    changes.allowed_actions = [...new Set(input.allowed_actions)];
+  }
+  if (!Object.keys(changes).length) throw new Error('Choose a setting to save.');
+  return changes;
+}
+
 async function savePreferences(req, input, beforeWrite) {
-  const s = scope(req);
-  // Older clients omit this field; saving another setting must not shorten it.
-  const existing = await (
-    await collection('ask_posnic_preferences')
-  ).findOne({ license: s.license });
-  const retentionDays =
-    input.retention_days === undefined ? retention.daysFor(existing) : input.retention_days;
-  if (!retention.DAYS.includes(retentionDays))
-    throw new Error('Choose a retention period of 7, 30, 90 or 365 days.');
-  const boolean = (key, fallback = true) =>
-    typeof input[key] === 'boolean' ? input[key] : fallback;
-  const semanticBudget =
-    input.own_key_semantic_budget == null ? 1 : Number(input.own_key_semantic_budget);
-  if (!Number.isFinite(semanticBudget) || semanticBudget < 0.01 || semanticBudget > 10000)
-    throw new Error(
-      'Choose a monthly knowledge-search budget between 0.01 and 10,000 in the outlet currency.'
-    );
-  const value = {
-    help_enabled: boolean('help_enabled'),
-    insights_enabled: boolean('insights_enabled'),
-    actions_enabled: boolean('actions_enabled'),
-    store_conversations: boolean('store_conversations'),
-    default_period: PERIOD_VALUE(input.default_period, 'today'),
-    retention_days: retentionDays,
-    own_key_semantic: boolean('own_key_semantic', false),
-    own_key_semantic_budget: semanticBudget,
-    response_language: clean(input.response_language, 20) || 'auto',
-    roles: normalizeRoles(input.roles),
-    help_instructions: clean(input.help_instructions, 2000),
-    allowed_actions: Array.isArray(input.allowed_actions)
-      ? input.allowed_actions.filter((type) =>
-          [
-            'purchase_order',
-            'stock_count',
-            'campaign',
-            'sale_draft',
-            'supplier_message',
-            'sale_checkout',
-            'sale_refund',
-            'purchase_return',
-            'supplier_payment',
-            'purchase_receive',
-            'expense_create',
-          ].includes(type)
-        )
-      : [
-          'purchase_order',
-          'stock_count',
-          'campaign',
-          'sale_draft',
-          'supplier_message',
-          'sale_checkout',
-        ],
-    updated_at: now(),
-    updated_by: s.user_id,
-  };
-  const preferences = await collection('ask_posnic_preferences');
+  const { license, user_id } = scope(req);
+  const reviewed = Object.hasOwn(input, 'preference_version');
+  if (reviewed && (typeof input.preference_version !== 'string' || !/^[a-f0-9]{64}$/.test(input.preference_version)))
+    throw new Error('Invalid settings version.');
+  const changes = preferenceChanges(input);
+  const store = await preferenceStore();
+  const conflict = () => Object.assign(new Error('Settings changed. Reload and review the latest values before saving.'), { statusCode: 409 });
+  const filter = { license };
+  let insert = true;
+  if (reviewed) {
+    const row = await store.findOne(filter);
+    const values = preferenceValues(row);
+    if (input.preference_version !== preferenceVersion(req, values)) throw conflict();
+    // Also match the underlying fields at write time, including changes from
+    // other clients that do not send a version or update a revision counter.
+    if (row) {
+      insert = false;
+      filter._id = row._id;
+      for (const key of Object.keys(values))
+        filter[key] = Object.hasOwn(row, key) ? { $eq: row[key] } : { $exists: false };
+    } else filter._id = new ObjectId();
+  }
   if (beforeWrite) await beforeWrite(req);
-  await preferences.updateOne(
-    { license: s.license },
-    { $set: value, $setOnInsert: { created_at: now() } },
-    { upsert: true }
-  );
-  return value;
+  let saved;
+  try {
+    saved = await store.findOneAndUpdate(filter, {
+      $set: { ...changes, updated_at: now(), updated_by: user_id },
+      $setOnInsert: { created_at: now() },
+    }, { upsert: insert, returnDocument: 'after', includeResultMetadata: false });
+  } catch (error) {
+    if (error.code === 11000) throw conflict();
+    throw error;
+  }
+  if (!saved) throw conflict();
+  return preferenceValues(saved);
 }
 
 function capabilityAllowed(preferences, capability, user) {
@@ -1506,6 +1544,7 @@ module.exports = {
   usage,
   saveFeedback,
   getPreferences,
+  preferenceVersion,
   savePreferences,
   setResponseLanguage,
   capabilityAllowed,

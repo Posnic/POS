@@ -532,6 +532,10 @@ class AskPosnicController {
             : null,
         admin: isOwner(req),
         preferences,
+        ...(isOwner(req) ? {
+          preference_version: platform.preferenceVersion(req, preferences),
+          response_languages: require('../services/ai-assist-languages').names,
+        } : {}),
         feature_catalog: featureCatalog(req,preferences,catalog.mode || 'read'),
         can_supplier_messages:
           enabled && catalog.mode !== 'read' && platform.capabilityAllowed(preferences, 'actions', req.user) &&
@@ -3783,10 +3787,12 @@ class AskPosnicController {
   }
 
   async preferences(req, res) {
+    const data = await platform.getPreferences(req);
     return res.json({
       type: 'success',
       message: 'AI Assist preferences',
-      data: await platform.getPreferences(req),
+      data,
+      ...(isOwner(req) ? { preference_version: platform.preferenceVersion(req, data) } : {}),
     });
   }
 
@@ -3802,7 +3808,7 @@ class AskPosnicController {
         data: await platform.savePreferences(req, req.body || {}, verifyShopWrite),
       });
     } catch (error) {
-      return res.status(error.statusCode === 403 ? 403 : 400).json({ type: 'error', message: error.message, data: null });
+      return res.status([403, 409].includes(error.statusCode) ? error.statusCode : 400).json({ type: 'error', message: error.message, data: null });
     }
   }
 

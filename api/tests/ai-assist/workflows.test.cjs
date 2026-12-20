@@ -138,7 +138,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -1132,6 +1132,177 @@ test('manual knowledge import reports only committed sources after access change
     JSON.stringify({response,audit:audit.detail,committed:await docs.countDocuments(filter)}));
 });
 
+const saveShopPreferences=(body,status=200)=>call(assistant+'preferences',{method:'PUT',body,status});
+const readShopPreferences=()=>call(assistant+'preferences',{envelope:true});
+test('shop preferences preserve restrictions on partial and nested updates',async()=>{
+  await setMode('ask');
+  const restrictions={actions_enabled:false,insights_enabled:false,help_enabled:false,store_conversations:false,
+    roles:{help:['admin'],actions:['owner'],insights:['manager']},allowed_actions:[],retention_days:365,
+    own_key_semantic:true,own_key_semantic_budget:8,help_instructions:'Shop policy',default_period:'week'};
+  await saveShopPreferences(restrictions);
+  const before=(await readShopPreferences()).data;
+  await saveShopPreferences({response_language:'ta'});
+  const language=(await readShopPreferences()).data;
+  assert.deepEqual(language,{...before,response_language:'ta'});
+  await saveShopPreferences({roles:{help:['manager']}});
+  const after=(await readShopPreferences()).data;
+  assert.deepEqual(after,{...language,roles:{...restrictions.roles,help:['manager']}});
+  if(process.env.ASSIST_POLICY_CHECK)fs.writeFileSync(path.join(process.env.ASSIST_POLICY_CHECK,'preserved.json'),JSON.stringify({before,language,after}));
+});
+
+test('shop preferences reject malformed access settings without resetting protections',async()=>{
+  await setMode('ask');
+  await saveShopPreferences({roles:{actions:['owner']},allowed_actions:[],actions_enabled:false});
+  const stored=()=>db.collection('ask_posnic_preferences').findOne({license:String(license)});
+  const before=await stored();
+  for(const body of [{actions_enabled:'false'},{store_conversations:null},{roles:null},{roles:{actions:'admin'}},
+    {roles:{actions:['owner','invalid']}},{allowed_actions:null},{allowed_actions:['bad']},{preference_version:null}])
+    await saveShopPreferences(body,400);
+  assert.deepEqual(await stored(),before);
+});
+
+for(const initial of ['new','existing'])test('shop preferences allow only one concurrent save per reviewed version · '+initial,async t=>{
+  await setMode('ask');
+  if(initial==='existing')await saveShopPreferences({retention_days:90});
+  const before=await readShopPreferences();
+  const version=before.preference_version;
+  assert.match(version,/^[a-f0-9]{64}$/);
+  const platform=require('../../src/services/ask-posnic-platform.service'),save=platform.savePreferences;
+  let waiting=0,release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  t.mock.method(platform,'savePreferences',async(req,body,verify)=>save(req,body,async request=>{
+    await verify(request);
+    if(++waiting===2)release();
+    await gate;
+  }));
+  const requests=[false,true].map(actions_enabled=>({...before.data,actions_enabled,preference_version:version,
+    help_instructions:actions_enabled?'Keep':'Restrict'}));
+  const responses=await Promise.all(requests.map(body=>nativeFetch(url+assistant+'preferences',{
+    method:'PUT',headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})));
+  const statuses=responses.map(r=>r.status);
+  assert.deepEqual([...statuses].sort(),[200,409]);
+  const records=await db.collection('ask_posnic_preferences').find({license:String(license)}).toArray();
+  assert.equal(records.length,1);
+  const {preference_version,...winner}=requests[statuses.indexOf(200)];
+  const after=await readShopPreferences();
+  assert.deepEqual(after.data,winner);
+  assert.notEqual(after.preference_version,version);
+  await saveShopPreferences(requests[statuses.indexOf(409)],409);
+  assert.deepEqual(await readShopPreferences(),after);
+  if(process.env.ASSIST_POLICY_CHECK)fs.writeFileSync(path.join(process.env.ASSIST_POLICY_CHECK,initial+'.json'),
+    JSON.stringify({requests,statuses,after,records:records.length}));
+});
+
+test('shop preferences reject stale saves after language changes and operator switches',async()=>{
+  await setMode('ask');
+  const before=await readShopPreferences();
+  const status=await call(assistant+'status');
+  assert.match(status.preference_version,/^[a-f0-9]{64}$/);
+  assert.equal(status.preference_version,before.preference_version);
+  const second=new ObjectId(),users=db.collection('users');
+  await users.insertOne({...await users.findOne({_id:owner}),_id:second,username:'another-admin'});
+  const bearer=jwt.sign({id:String(second)},secret,{expiresIn:'1h'});
+  const body={...before.data,preference_version:before.preference_version};
+  await call(assistant+'preferences',{method:'PUT',body,bearer,status:409});
+  await saveShopPreferences({response_language:'hi'});
+  await saveShopPreferences(body,409);
+  assert.equal((await readShopPreferences()).data.response_language,'hi');
+});
+
+if(process.env.ASSIST_POLICY_WEB)test('shop preferences browser reviews concurrent changes and saves only edited fields',async t=>{
+  const dir=process.env.ASSIST_POLICY_WEB;
+  const root=path.resolve(__dirname,'../../../frontend');
+  const lines=fs.readFileSync(path.join(root,'modules/settings_write.html'),'utf8').split(/\r?\n/);
+  const first=lines.findIndex(l=>l.includes('class="ask-settings-tabs"'));
+  const last=lines.findIndex((l,i)=>i>first&&l.includes('id="ask_schedule_error"'));
+  assert.ok(first>=0&&last>first);
+  const markup=lines.slice(first,last+4).join('\n');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const evidence=[];
+  for(const width of [320,390,667,768,1440]){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(6000);
+    const admin=new ObjectId(),users=db.collection('users');
+    await users.insertOne({...await users.findOne({_id:owner}),_id:admin,username:'admin-'+width});
+    const bearer=jwt.sign({id:String(admin)},secret,{expiresIn:'1h'});
+    const headers={'x-branch-id':String(branch),authorization:'Bearer '+bearer};
+    await saveShopPreferences({allowed_actions:['sale_refund','supplier_payment','purchase_receive','expense_create','purchase_return'],
+      response_language:'ta',actions_enabled:true,roles:{actions:['admin']},store_conversations:false,retention_days:90});
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,
+      {width,height:width===667?320:840,isMobile:width<1024,hasTouch:width<1024},{headers});
+    await page.addStyleTag({path:path.join(root,'static/style/css/bootstrap.min.css')});
+    await page.addStyleTag({path:path.join(root,'static/style/css/modules/ask-posnic.css')});
+    await page.evaluate(markup=>{
+      document.body.innerHTML='<main id="v-pills-ai" class="p-3">'+markup+'</main>';
+      PosnicPro.alert=(type,message)=>{window.notice={type,message};};
+    },markup);
+    await page.addScriptTag({path:path.join(root,'static/script/js/modules/js/ask_posnic.js')});
+    const trace=[];
+    page.on('response',r=>{
+      if(r.request().method()==='PUT'&&new URL(r.url()).pathname.endsWith('/preferences'))
+        trace.push({status:r.status(),fields:Object.keys(JSON.parse(r.request().postData())).sort()});
+    });
+    const audit=await assistAccessibility(page,dir,width);
+    await page.evaluate(()=>PosnicPro.askposnic.showSettings());
+    const ready=()=>page.waitForFunction(()=>PosnicPro.askposnic.preferenceVersion&&PosnicPro.askposnic.admin);
+    await ready();
+    assert.equal(await page.$eval('#ask_pref_language',el=>el.value),'ta');
+    const snapshot=async name=>{
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.screenshot({path:path.join(dir,name+'-'+width+'.png')});
+    };
+    const save=tab=>page.click('#ask-settings-'+tab+' .ask-settings-save button');
+    await page.select('#ask_pref_language','hi');
+    await saveShopPreferences({actions_enabled:false,allowed_actions:[]});
+    await save('general');
+    await page.waitForSelector('.ask-policy-conflict button',{visible:true});
+    assert.equal(await page.evaluate(()=>document.activeElement.closest('.ask-policy-conflict')!==null),true);
+    await snapshot('Conflict');
+    await audit('policy-conflict');
+    await page.click('.ask-policy-conflict button');
+    await ready();
+    assert.equal(await page.$eval('#ask_pref_language',el=>el.value),'ta');
+    await page.select('#ask_pref_language','hi');
+    await save('general');
+    await page.waitForFunction(()=>window.notice?.type==='success'&&PosnicPro.askposnic.preferenceVersion);
+    const saved=(await readShopPreferences()).data;
+    assert.deepEqual(saved.allowed_actions,[]);
+    assert.equal(saved.actions_enabled,false);
+    assert.equal(saved.response_language,'hi');
+    await page.click('#ask-tab-access');
+    const boxes='#ask-settings-access .ask-allowed-action';
+    assert.equal(await page.$$eval(boxes,els=>els.length),11);
+    assert.equal(await page.$$eval(boxes+':checked',els=>els.length),0);
+    await page.focus('#ask_pref_action_roles_manager');
+    await page.keyboard.press('Space');
+    assert.equal(await page.$eval('#ask_pref_action_roles_manager',el=>el.checked),true);
+    await page.$eval('.ask-role-grid',el=>el.scrollIntoView({block:'start'}));
+    await snapshot('Roles');
+    const selected=['sale_refund','supplier_payment','purchase_receive','expense_create','purchase_return'];
+    for(const key of selected)await page.click(boxes+'[value="'+key+'"]');
+    await page.$eval('.ask-policy-actions',el=>el.scrollIntoView({block:'start'}));
+    await snapshot('Actions');
+    await audit('policy-actions');
+    await page.evaluate(()=>{window.notice=null;});
+    await save('access');
+    await page.waitForFunction(()=>window.notice?.type==='success'&&PosnicPro.askposnic.preferenceVersion);
+    const after=(await readShopPreferences()).data;
+    assert.deepEqual([...after.allowed_actions].sort(),selected.sort());
+    assert.equal(after.actions_enabled,false);
+    assert.equal(after.response_language,'hi');
+    assert.equal(after.store_conversations,false);
+    assert.equal(after.retention_days,90);
+    assert.deepEqual(after.roles.actions,['admin','manager']);
+    assert.deepEqual(trace.map(x=>x.status),[409,200,200]);
+    assert.ok(!trace[1].fields.includes('roles')&&!trace[2].fields.includes('retention_days'));
+    assert.deepEqual(errors,[]);
+    evidence.push({width,trace,saved,after});
+    await page.close();
+  }
+  fs.writeFileSync(path.join(dir,'screens.json'),JSON.stringify(evidence,null,2));
+});
 test('knowledge extraction rechecks shop, operator and write access before saving the draft',async t=>{
   const service=require('../../src/services/knowledge-document.service');
   const extract=service.extract,docs=db.collection('ask_posnic_documents'),users=db.collection('users');
