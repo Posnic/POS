@@ -188,7 +188,7 @@ $('[data-toggle="tooltip"]').on('click', function () {
 
 function setLocalValue() {
     $("body").tooltip({'delay': {show: 250, hide: 0}, selector: '[data-toggle="tooltip"]', container: 'body', placement: "top", trigger: 'hover'});
-    $(".select2").select2();
+    __posnicDashboardSelects();
     /*
      * The header showed a literal "null null".
      *

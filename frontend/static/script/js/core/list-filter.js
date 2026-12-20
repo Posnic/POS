@@ -348,11 +348,8 @@ PosnicPro.listFilter = {
             group.append(wrapper);
             if (field.length) field[0].focus({preventScroll:true});
         });
-        fields.find('select.select2').each(function () {
-            var select = $(this);
-            if (select.data('select2')) select.select2('destroy');
-            select.select2({dropdownParent: panel, width: '100%'});
-        });
+        var selects = fields.find('select.select2');
+        if (selects.length) __posnicDashboardSelects(selects, panel);
     };
 
     LF.reportPersonPicker = function (kind, bindPicker) {

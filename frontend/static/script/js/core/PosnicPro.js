@@ -24,6 +24,33 @@
     }
 })();
 
+// Dashboard CSS already sizes .select2-container and the inline search
+// input with !important. Measuring and then overwriting these widths on
+// each branch option change forces layout across the entire dashboard.
+// Keep Select2's configured adapters and events local to these controls.
+function __posnicDashboardSelects(fields, panel) {
+    fields = fields || $('select.select2');
+    if (!fields.length) return;
+    var Options = $.fn.select2.amd && $.fn.select2.amd.require('select2/options');
+    fields.each(function () {
+        var field = $(this);
+        if (field.data('select2')) {
+            if (!panel) return;
+            field.select2('destroy');
+        }
+        var config = {width: null};
+        if (panel) config.dropdownParent = panel;
+        if (this.multiple && Options) {
+            if (this.hasAttribute('data-placeholder')) config.placeholder = this.getAttribute('data-placeholder');
+            var Selection = new Options({placeholder: config.placeholder}, field).get('selectionAdapter');
+            config.selectionAdapter = class extends Selection {
+                resizeSearch() { /* Inline input width comes from custom.css. */ }
+            };
+        }
+        field.select2(config);
+    });
+}
+
 /*
  * The deferred panes (PAGE_SPLIT_ANALYSIS Option A, first slice).
  *
@@ -76,9 +103,7 @@ function __posnicRepairInflatedPanes() {
     /* selects born after boot never met select2 - the branch setter calls
        .select2('val', ...) and select2 throws at uninitialised elements */
     try {
-        $('select.select2').each(function () {
-            if (!$(this).data('select2')) { $(this).select2(); }
-        });
+        __posnicDashboardSelects();
     } catch (e) { }
     try { PosnicPro.dashboard.datePicker(); } catch (e) { }
     try { PosnicPro.getBranchTaxList(); } catch (e) { }

@@ -198,6 +198,23 @@ performance separately. Design references include the
 [BarcodeDetector availability](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector)
 and [media track cleanup](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop).
 
+### Returning to Classic
+
+When the dashboard mounts, its CSS already controls the Select2 container
+and inline search widths. The dashboard initializer skips duplicate
+measurements, including when moving a filter into a report dialog or
+loading deferred report panes. Its selection adapter extends the bundled
+Select2 adapter for that field. It does not change plugin prototypes or
+initialize widgets on the Modern page. Keep the stylesheet rules and the
+adapter in sync when upgrading Select2. No preference, business data,
+permission, register assignment or sync behavior changes.
+
+Run tests/dashboard-selects.test.js and the authenticated --branch-reference
+and --wallet-debt-collect cases in Chrome and Electron. PROFILE_HANDOFF=1
+records aggregate CPU samples. Measure elapsed time from the Classic
+button click returning to visibility of the sale item input. Record the
+original bill, payment, balance and stock after collection too.
+
 ### Selling units
 
 For configured products the shelf and scan queue open the same chooser.

@@ -433,7 +433,38 @@ async function run() {
             }
             assert.deepEqual(await db.collection('branches').findOne({_id:branch._id}),branch);
             assert.equal(writes,0);
-            console.log('PASS branch references');
+            // Exercise a late-mounted report filter with the production
+            // dashboard styles and adapters, without changing branch data.
+            await page.evaluate(()=>{
+                const $=window.jQuery;
+                const host=$('<section id="reference-filter">').prependTo('body');
+                const panel=$('<dialog aria-label="Branch" class="lf-dialog lf-report-dialog">').appendTo(host);
+                const select=$('<select multiple class="select2" data-placeholder="Select branch">').appendTo(panel);
+                select.append(new Option('Bakery Central','central'),new Option('Bakery North','north'));
+                window.PosnicPro.listFilter.reportPopup(host,panel,$(),$('<button type="button">'));
+                host.find('.lf-options').trigger('click');
+            });
+            const filter='#reference-filter dialog';
+            const input=filter+' .select2-search__field';
+            await page.waitForSelector(input,{visible:true});
+            assert.equal(await page.$eval(input,el=>el.placeholder),'Select branch');
+            await page.focus(input);
+            await page.keyboard.type('North');
+            await page.waitForFunction(selector=>{
+                const rows=document.querySelectorAll(selector+' .select2-results__option[aria-selected]');
+                return rows.length===1 && rows[0].textContent==='Bakery North';
+            },{},filter);
+            await capture('branch-filter');
+            await key('Enter');
+            await page.waitForFunction(selector=>document.querySelector(selector+' select').value==='north',{},filter);
+            assert.ok(await page.$eval(input,el=>el.offsetWidth>0 && el.closest('dialog').open));
+            await page.focus(input);
+            await key('Escape');
+            await page.waitForSelector(filter+':not([open])');
+            await page.evaluate(()=>document.querySelector('#reference-filter').remove());
+            assert.deepEqual(await db.collection('branches').findOne({_id:branch._id}),branch);
+            assert.equal(writes,0);
+            console.log('PASS branch references and keyboard report filter');
             return;
         }
         if (manageEmail) {
