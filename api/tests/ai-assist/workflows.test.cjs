@@ -9014,6 +9014,65 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('timed receipt views keep the read-only operation after a day reply',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
+  const at=(hour,minute)=>date.clone().hour(hour).minute(minute).toDate();
+  for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
+    await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot(),proof=[];
+  const request='Show me the last sale between 14:00 and 15:00';
+  for(const [question,day] of [
+    [request,'Yesterday'],
+    ['Mostre o último recibo das 14h às 15h','Ontem'],
+    ['Montre le dernier reçu entre 14h et 15h','Hier'],
+    ['Mira, entre las 14:00 y 15:00, ¿puedes mostrarme el último comprobante de venta con todos sus detalles?','Ayer'],
+    ['Kurz mal was: Kannst du mir noch schnell den letzten Kassenzettel mit allen Einzelheiten zeigen, zwischen 14:00 und 15:00 Uhr?','Gestern']
+  ]){
+    const picker=await ask(question);
+    assert.equal(picker.pending_receipt_window?.field,'view',JSON.stringify(picker));
+    assert.ok(picker.suggestions.includes(day));
+    const result=await post('ask',{conversation_id:picker.conversation_id,question:day,receipt_context:String(rows[0]._id)});
+    assert.equal(result.intent,'recent_sales',JSON.stringify(result));
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.equal(result.refund_request,undefined);
+    assert.equal(result.recent_sales.entries.length,1);
+    assert.equal(result.recent_sales.entries[0].lines.length,2);
+    assert.match(result.recent_sales.heading,/14:00–15:00/);
+    proof.push({question,picker,day,result});
+  }
+  for(const question of ['latest sale details yesterday between 14:00 and 15:00','yesterday, last sale from 14:00 to 15:00']){
+    const detail=await ask(question);
+    assert.equal(detail.receipt_context,String(rows[1]._id),JSON.stringify(detail));
+    assert.equal(detail.refund_request,undefined);
+  }
+  const empty=await ask('Show the latest receipt between 16:00 and 17:00 yesterday');
+  assert.equal(empty.recent_sales.entries.length,0);
+  assert.equal(empty.receipt_context,undefined);
+  const windows=require('../../src/services/ai-assist-receipt-window');
+  assert.equal(windows.reply('Yesterday',{intent:'receipt_help',pending_receipt_window:{start:'14:00',end:'15:00'}}),undefined);
+  for(const suffix of [' and refund it',' at another outlet',' and print',' if paid'])
+    assert.equal(windows.parse(request+suffix),undefined);
+  const prefs=db.collection('ask_posnic_preferences');
+  await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}});
+  const guide=await ask(request);
+  assert.doesNotMatch(guide.answer,/refund/i);
+  const single=await ask(guide.answer.split(' — ').at(-1));
+  assert.equal(single.receipt_context,String(rows[1]._id));
+  assert.equal(single.intent,'recent_sales');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question:request+' yesterday'},{status:403});
+  const after=await snapshot(),finalEffects=await effects();
+  assert.deepEqual(before,after);
+  assert.deepEqual(originalEffects,finalEffects);
+  if(process.env.ASSIST_LOOKUP_WINDOW)fs.writeFileSync(process.env.ASSIST_LOOKUP_WINDOW,JSON.stringify({
+    before,after,originalEffects,finalEffects,proof,empty,guide,single
+  },null,2));
+});
+
 test('receipt windows resolve a missing day and never widen a timed refund',async()=>{
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

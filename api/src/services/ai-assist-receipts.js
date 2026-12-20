@@ -652,7 +652,36 @@ async function displayedReceipt(req, prefs, position) {
   }
 }
 
+async function timedView(req,question,ref,prefs) {
+  const dashboard=require('../controllers/dashboard.controller');
+  const reports=require('./ai-assist-largest-bill');
+  if(!req.assistAccess.cloud || !platform.capabilityAllowed(prefs,'insights',req.user) ||
+      !dashboard.canSeeFinancials(req.user) || !reports.canReadReceipts(req,'recent_sales'))
+    throw Object.assign(new Error('Cloud and sales report access are required.'),{statusCode:403});
+  const db=await Base.getDb();
+  const filter=await saleFilter(req,db);
+  const window=await require('./ai-assist-receipt-window').constrain(
+    req,db,filter,ref.window,prefs.store_conversations!==false,'view');
+  let result;
+  if(window.answer)result={intent:'receipt_help',mode:'clarification',...window};
+  else {
+    const model=await dashboard.ensureContext(req);
+    const report=await reports.read(req,model,'custom',question,'recent_sales',window.range,
+      undefined,undefined,{count:'1',single:true});
+    result={...report,intent:'recent_sales',mode:'direct',source:'Sales report'};
+    if(report.receipt_context){
+      result.recent_sales.heading+=' · '+window.label;
+      result.answer+=' · '+window.label;
+    }
+  }
+  const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+  await platform.saveMessage(req,conversation_id,'assistant',result);
+  if(result.source)await platform.audit(req,'question',{intent:result.intent,report:result.source});
+  return {...result,conversation_id};
+}
+
 async function propose(req, question, ref, prefs) {
+  if(ref.field==='view' && ref.window)return timedView(req,question,ref,prefs);
   const rankedId = ref.position === undefined ? undefined : await displayedReceipt(req, prefs, ref.position);
   // A device may keep the previously opened receipt while a newer chat
   // selection (or a failed lookup) is already saved on the server.

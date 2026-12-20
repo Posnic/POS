@@ -86,7 +86,7 @@ register(/(?:கடைசில (?:எடுத்த|ஆன|நடந்த|ப
   view: /@ (?:(?:எப்படி இருக்கு,? )?(?:அதோட )?(?:விவரம்|விவரமா(?:க)?|விவரங்கள்|விவரங்களை|விவரங்களுடன்|விவரங்களோடு) )?(?:காட்டு|காட்டுங்கள்|காட்டுங்க|காண்பி)(?:,? (?:அதுல (?:(?:இருக்க|இருக்கிற|இருக்குற) )?எல்லா விவரமும் (?:இருக்கணும்|சொல்லு|சேர்த்து)|(?:அதோட )?விவரங்களும் சேர்த்து))?/,
 });
 register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el (?:recibo|comprobante|ticket)(?: de venta)? más (?:reciente|actual))/, {
-  view: /(?:muéstrame|muestra|abre|ver|preséntame) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?(?:detalles|datos)(?: completos)?|toda la información(?: detallada)?))?/,
+  view: /(?:muéstrame|muestra|abre|ver|preséntame|¿?(?:puedes|podrías|puede|podría) (?:mostrarme|enseñarme)) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?(?:detalles|datos)(?: completos)?|toda la información(?: detallada)?))?/,
   editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)/,
 });
 register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
@@ -102,6 +102,9 @@ const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:ver
 // Cancellation alone is ambiguous. Require an explicit repayment for every line.
 register(germanReceipt, {
   refund: /(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) @ mit (?:rückerstattung|erstattung) für (?:alle|sämtliche) (?:artikel|positionen)/,
+});
+register(new RegExp('den ' + germanReceipt.source), {
+  view: /(?:kannst|könntest) du mir (?:bitte )?(?:noch )?(?:schnell )?@(?: mit (?:allen )?(?:details|einzelheiten|angaben))? zeigen/,
 });
 for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) {
   register(new RegExp(article + ' ' + noun.source), {
