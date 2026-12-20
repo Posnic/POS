@@ -57316,3 +57316,29 @@ test('unsold stock preserves a date placed before the positive stock condition',
     assert.deepEqual(r.presentation.rows.map(row=>row[0]),['Drink Shelf']);
   }
 });
+
+test('provider delivery dates must match the operator window and missing stock never becomes low stock',async()=>{
+  const {clarify}=require('../../src/services/ask-posnic-routing');
+  const route=(question,name,input)=>clarify(question,'interpret',{
+    reportAllowed:true,receivingReportAllowed:true,catalogReportAllowed:true,
+  },async()=>({status:true,data:{text:JSON.stringify({toolUse:{name,input}})}}));
+  for(const question of ['What do I owe my supplier?', 'சப்ளையர்கிட்ட இப்போ என்ன தொகை கெடச்சிருக்கு ?',
+    'Which orders arrive tomorrow?', 'Compare deliveries next week and next month',
+    'Which supplier payments are due next month?']){
+    const r=await route(question,'expected_supplier_deliveries',{period:'next month'});
+    assert.equal(r.tool,undefined,question);
+  }
+  for(const [question,period] of [
+    ['What is scheduled to arrive next month?', 'next month'],
+    ['¿Qué pedidos se entregan la próxima semana?', 'next week'],
+    ['What should arrive tomorrow?', 'tomorrow'],
+  ]){
+    const r=await route(question,'expected_supplier_deliveries',{period});
+    assert.equal(r.tool?.intent,'outstanding_orders',question);
+    assert.equal(r.tool.period,period);
+  }
+  for(const question of ['ஸ்டாக் இல்லாத ஐட்டங்க எவை ?', 'कौन से आइटम की मात्रा माइनस है?']){
+    const r=await route(question,'report',{report:'lowStock'});
+    assert.notEqual(r.tool?.intent,'low_stock',question);
+  }
+});

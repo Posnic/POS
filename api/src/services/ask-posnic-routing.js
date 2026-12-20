@@ -764,6 +764,21 @@ async function namedSeller(question, context, ask) {
   }
 }
 
+// A model may fill a required delivery period even when the operator
+// did not ask for one. Require a single corroborating calendar expression.
+const deliveryWindows = {
+  tomorrow: /\btomorrow\b|mañana|demain|amanhã|morgen|நாளை|आने वाला कल/iu,
+  'next week': /\bnext week\b|próxima semana|semana (?:que vem|próxima)|semaine prochaine|nächste woche|அடுத்த வார|अगले हफ्ते|अगले सप्ताह/iu,
+  'next month': /\bnext month\b|próximo (?:mes|mês)|mês que vem|mois prochain|nächsten monat|அடுத்த மாத|अगले महीने/iu,
+  'next year': /\bnext year\b|próximo (?:año|ano)|ano que vem|année prochaine|nächstes jahr|அடுத்த (?:ஆண்டு|வருட)|अगले साल/iu,
+};
+function matchesDeliveryWindow(question, period) {
+  const text=question.normalize('NFC').replace(/\s+/gu,' ');
+  if (/\b(?:owe|owing|payable|balances?|payments?|spend|tax|revenue|profit|costs?)\b|தொகை|நிலுவைத் தொகை|भुगतान|बकाया|saldo|pagamento|pago/iu.test(text)) return false;
+  const matches=futureDeliveryPeriods.filter(key=>deliveryWindows[key]?.test(text));
+  return matches.length===1 && matches[0]===period;
+}
+
 async function clarify(question, kind, context, ask = ai.ask) {
   // Ignore inherited or malformed flags, including on direct follow-up tools.
   context = { ...context };
@@ -1394,10 +1409,19 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // A forecast is not evidence that goods have arrived. Reject a provider
     // window that conflicts with an explicit historical or current period.
     if (plan.report==='outstandingOrders' && futureDeliveryPeriods.includes(plan.period) &&
-        require('./ask-posnic.service').activityPeriod(question,null)) return fallback;
+        (!matchesDeliveryWindow(question,plan.period) || require('./ask-posnic.service').activityPeriod(question,null))) {
+      return {mode:'clarification',answer:'Are you checking a supplier balance, a delivery date or stock already received?',
+        suggestions:['Show outstanding purchase orders','What stock arrived today?',
+          ...(Object.hasOwn(reports,'supplierBalances') ? ['Show supplier balances'] : [])]};
+    }
     // Some providers emit today even for a current-only tool. Discard
     // that redundant argument only after proving the requested scope.
     const stockNow=plan.report==='lowStock' && require('./ai-assist-stock-snapshot').snapshot(question);
+    if (plan.report==='lowStock' && !stockNow &&
+        /(?:ஸ்டாக்|கையிருப்பு|சரக்கு).*(?:இல்லாத|இல்லை|பூஜ்|நெகட்டிவ்)|(?:स्टॉक|मात्रा).*(?:शून्य|माइनस|नकारात्मक)/u.test(question)) {
+      return {mode:'clarification',answer:'Which stock quantities should I include?',
+        suggestions:['Show products with exactly zero stock','Show negative stock','Show low stock items']};
+    }
     if(plan.report==='lowStock' && !stockNow &&
         require('./ai-assist-stock-snapshot').unresolvedThreshold(question)){
       return {mode:'clarification',
