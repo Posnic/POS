@@ -1,9 +1,10 @@
+import {canSell,lineKey,remainingBase} from './units.mjs';
 import {decimalValue} from './weight.mjs';
 import {mountApproval} from './approval.mjs';
 
 // The exchange has its own basket. Neither closing this dialog nor repricing
 // it can change the sale being edited behind the original receipt.
-export function mountExchange(root,{on,t,money,locale,digits,client,approve,finished}){
+export function mountExchange(root,{on,t,money,locale,digits,client,approve,finished,pickUnit,measure}){
     const dialog=document.createElement('dialog');
     dialog.id='exchange';
     dialog.setAttribute('aria-labelledby','exchange-heading');
@@ -57,18 +58,55 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         back.disabled=value || state==='unknown';
         next.disabled=value || (state==='edit'&&!lines.size);
     }
+    const stock=item=>remainingBase(item,lines);
+    const label=item=>item.name+(item.selectedUnit?' · '+item.selectedUnit:'');
+    function entry({item,count,lineId}){
+        return {item_id:item.id,item_name:item.name,item_quantity:count,
+            ...(lineId?{item_unit:item.selectedUnit,line_id:lineId}:{})};
+    }
+    async function weigh(item,before=0){
+        const value=await measure(item,before,{
+            stock,addLabel:t('lang_exchange_add_weight','Add to exchange'),
+            async quote(product,count){
+                const quote=await client.previewExchange(selection,{customer_id:'',extra_discount:0,
+                    extra_discount_type:'price',items:[entry({item:product,count,lineId:'weight_preview'})]});
+                return quote.items[0].total;
+            }
+        });
+        if(value)change(item,value-before);
+    }
+    async function select(product){
+        const item=product.units.length?await pickUnit(product,stock):product;
+        if(!item||!dialog.open||state!=='edit')return;
+        if(item.weighed){
+            const choice=item.selectedUnit?item:{...item,selectedUnit:item.baseUnit,get available(){return product.available;}};
+            return weigh(choice,lines.get(lineKey(choice))?.count);
+        }
+        change(item,1);
+    }
     function draw(){
         chosen.replaceChildren();
         for(const {item,count} of lines.values()){
             const line=add(chosen,'div','');
-            add(line,'bdi',item.name);
+            add(line,'bdi',label(item));
             const controls=add(line,'span','');
+            if(item.weighed){
+                controls.className='measured';
+                const edit=add(controls,'button',count.toLocaleString(locale)+' '+item.selectedUnit);
+                const remove=add(controls,'button',t('lang_remove','Remove'));
+                edit.type=remove.type='button';
+                edit.setAttribute('aria-label',t('lang_exchange_weight','Edit weight')+' · '+label(item)+' · '+edit.textContent);
+                remove.setAttribute('aria-label',remove.textContent+' · '+label(item));
+                edit.onclick=()=>weigh(item,count);
+                remove.onclick=()=>change(item,-count);
+                continue;
+            }
             for(const delta of [-1,1]){
                 if(delta===1)add(controls,'bdi',count.toLocaleString(locale));
                 const button=add(controls,'button',delta===1?'+':'−');
                 button.type='button';
-                button.setAttribute('aria-label',(delta===1?t('lang_exchange_add','Add one'):t('lang_exchange_remove','Remove one'))+' · '+item.name);
-                button.disabled=delta===1 && count>=item.available;
+                button.setAttribute('aria-label',(delta===1?t('lang_exchange_add','Add one'):t('lang_exchange_remove','Remove one'))+' · '+label(item));
+                button.disabled=delta===1 && stock(item)+1e-9<(item.factor??1);
                 button.onclick=()=>change(item,delta);
             }
         }
@@ -77,10 +115,14 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     }
     function change(item,step){
         if(busy||state!=='edit')return;
-        const count=(lines.get(item.id)?.count||0)+step;
-        if(count>item.available)return;
-        if(count)lines.set(item.id,{item,count});
-        else lines.delete(item.id);
+        const key=lineKey(item),previous=lines.get(key);
+        const count=Number(((previous?.count||0)+step).toFixed(3));
+        if(step>0 && step*(item.factor??1)>stock(item)+1e-9){
+            alert.textContent=t('lang_exchange_stock','No more available');
+            return;
+        }
+        if(count>0)lines.set(key,{item,count,lineId:previous?.lineId??(item.selectedUnit?'unit_'+crypto.randomUUID():undefined)});
+        else lines.delete(key);
         sequence++;
         search.value=status.textContent=alert.textContent='';
         list.replaceChildren();
@@ -96,12 +138,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 const button=add(list,'button','');
                 button.type='button';
                 add(button,'bdi',item.name+(item.sku?' · '+item.sku:''));
-                const unsupported=item.weighed||item.units.length>0;
-                const full=item.available<=(lines.get(item.id)?.count||0);
-                button.disabled=unsupported||full;
-                add(button,'bdi',unsupported?t('lang_exchange_unit','Unit selection unavailable'):
-                    full?t('lang_exchange_stock','No more available'):money(item.price));
-                button.onclick=()=>change(item,1);
+                button.disabled=!canSell(item,stock(item));
+                add(button,'bdi',button.disabled?t('lang_exchange_stock','No more available'):
+                    money(item.price)+(item.weighed||item.units.length?' / '+item.baseUnit:''));
+                button.onclick=()=>select(item);
             }
         }catch{
             if(version===sequence)status.textContent=t('lang_exchange_search_failed','Search failed. Press Enter to try again.');
@@ -143,7 +183,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             return;
         }
         const draft={customer_id:'',extra_discount:amount,extra_discount_type:'price',
-            items:[...lines.values()].map(({item,count})=>({item_id:item.id,item_name:item.name,item_quantity:count}))};
+            items:[...lines.values()].map(entry)};
         lock(true);
         alert.textContent='';
         try{
@@ -163,7 +203,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             if(original.roundOff)row(summary,t('lang_round_off','Round off'),money(original.roundOff));
             row(summary,credit,money(info.credit)).className='subtotal';
             add(summary,'h3',replacement);
-            for(const item of priced.items)row(summary,item.quantity.toLocaleString(locale)+' × '+item.name,money(item.total));
+            for(const [index,item] of priced.items.entries()){
+                const unit=draft.items[index].item_unit;
+                row(summary,item.quantity.toLocaleString(locale)+(unit?' '+unit:'')+' × '+item.name,money(item.total));
+            }
             if(amount)row(summary,t('lang_discount_title','Discount'),money(-amount));
             if(priced.header.roundOffForDoc)row(summary,t('lang_round_off','Round off'),money(priced.header.roundOffForDoc));
             row(summary,t('lang_total','Total'),money(info.price)).className='subtotal';
@@ -238,7 +281,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         heading.textContent=title;
         get('.origin').textContent=reference(original.number);
         basket.hidden=true;
-        for(const item of payload.items)row(summary,item.item_name,String(item.item_quantity));
+        for(const item of payload.items)row(summary,item.item_name,Number(item.item_quantity).toLocaleString(locale)+(item.item_unit?" "+item.item_unit:""));
         row(summary,replacement,money(payload.sales_total));
         row(summary,amountLabel[payload.direction],money(payload.difference)).className='difference';
         alert.textContent=warning;

@@ -1667,8 +1667,23 @@ check quantities and any amount discount, then review the cash difference.
 Cancel before confirmation to keep the original sale unchanged. The
 classic Sales History search index includes exchange items and swap an item.
 
-Replacement items with multiple units or a scale require separate selection
-support. Card, split, credit, wallet, customer, charge and coupon handling
+New Sale and exchanges share the selling unit picker and weight dialog.
+The exchange tracks one line per product and unit, using the combined base
+stock for all units of a product. Select a weight to correct it or remove
+the line. Re-selecting a measured item edits the current weight. Pricing
+uses the exchange preview with walk-in terms and the selected receipt.
+The existing sale unit snapshot and stock log carry the conversion through
+the same branch sync lanes. No new stored fields or device preferences.
+
+For the mixed-unit regression use POSNIC_TEST_EXCHANGE_UI=1 and
+POSNIC_TEST_EXCHANGE_UNITS=1 with the collect scenario below. A box of
+six and one loose piece use all seven available pieces. Correct 0.25 kg
+to 0.5 kg before confirming. Check ₹402.50 less ₹36 credit and the three
+recorded unit conversions. For the simulated desktop scale add
+POSNIC_TEST_EXCHANGE_SCALE=1 with --electron --compact and manager card
+approval. Let 0.305 kg expire, request a new reading and edit to 0.5 kg.
+
+Card, split, credit, wallet, customer, charge and coupon handling
 require separate settlement decisions. An interrupted confirmation is
 checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check

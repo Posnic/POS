@@ -1138,6 +1138,8 @@
 .modern-sale #exchange .replacements>div { padding-block: 6px; border-block-start: var(--edge); }
 .modern-sale #exchange .replacements span { display: flex; align-items: center; gap: 10px; }
 .modern-sale #exchange .replacements button { padding: 0; width: 46px; }
+.modern-sale #exchange .measured { flex-wrap: wrap; }
+.modern-sale #exchange .measured button { width: auto; padding-inline: 12px; }
 .modern-sale #exchange .reduction { margin-block-start: 12px; }
 .modern-sale #exchange .reduction input { width: 8em; text-align: end; }
 .modern-sale #exchange .summary>div { padding-block: 5px; }

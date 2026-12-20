@@ -5,7 +5,14 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     const kind=process.env.POSNIC_TEST_EXCHANGE_SETTLE;
     const lost=!!process.env.POSNIC_TEST_EXCHANGE_LOST;
     const reload=!!process.env.POSNIC_TEST_EXCHANGE_RELOAD;
-    const [discount,difference,price,label]={
+    const mixed=!!process.env.POSNIC_TEST_EXCHANGE_UNITS;
+    if(mixed)await db.collection('items').updateOne({name:'Cinnamon Roll'},{$set:{
+        available_quantity:7,quantity:7,selling_units:[{unit:'Box',factor:6,price:300,whole_units:true}]
+    }});
+    if(mixed)await db.collection('items').updateOne({name:'Sourdough'},{$set:{
+        unit:'kg',item_weight_machine_based:true,quantity:100,available_quantity:100
+    }});
+    const [discount,difference,price,label]=mixed?['',366.5,402.5,'Collect cash']:{
         refund:['25.01',1.01,34.99,'Give cash back'],even:['24',0,36,'Even exchange'],collect:['',24,60,'Collect cash']
     }[kind];
     const swap='#start-exchange',search='#exchange input[type=search]',match='#exchange .matches button';
@@ -31,6 +38,50 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     await page.waitForSelector(match,{visible:true,timeout:7000});
     await capture('exchange-match');
     await press(match);
+    if(mixed){
+        const box='#unit-options button:nth-child(2)';
+        await page.waitForSelector(box,{visible:true});
+        await capture('exchange-box');
+        await press(box);
+        await page.waitForSelector('#exchange .replacements>div',{visible:true});
+        await page.type(search,'Cinna');
+        await page.waitForSelector(match,{visible:true});
+        await press(match);
+        await page.waitForSelector(box,{visible:true});
+        assert.equal(await page.$eval(box,b=>b.disabled),true);
+        await press('#unit-options button:first-child');
+        await page.waitForSelector('#exchange .replacements>div:nth-child(2)',{visible:true,timeout:4000});
+        assert.deepEqual(await page.$$eval('#exchange .replacements button:last-child',buttons=>buttons.map(b=>b.disabled)),[true,true]);
+        await page.type(search,'Sourdough');
+        await page.waitForSelector(match,{visible:true});
+        await capture('exchange-found');
+        await press(match);
+        await capture('exchange-open');
+        await page.waitForSelector('#measured',{visible:true,timeout:4000});
+        if(process.env.POSNIC_TEST_EXCHANGE_SCALE){
+            assert.ok(await page.$eval('#measured',e=>e.readOnly));
+            await page.waitForFunction(()=>document.querySelector('#measured').value==='0.305');
+            await page.waitForSelector('#set-weight:enabled');
+            await capture('exchange-stable');
+            await page.waitForFunction(()=>!document.querySelector('#measured').value);
+            assert.ok(await page.$eval('#set-weight',e=>e.disabled));
+            await capture('exchange-stale');
+            await press('#manual');
+            await press('#scale');
+            await page.waitForFunction(()=>document.querySelector('#measured').value==='0.305');
+        }else await page.type('#measured','0.25');
+        await page.waitForSelector('#set-weight:enabled',{timeout:5000});
+        await press('#set-weight');
+        await page.waitForSelector('#exchange .measured button',{visible:true});
+        await press('#exchange .measured button');
+        await page.waitForSelector('#measured',{visible:true});
+        await page.$eval('#measured',el=>el.select());
+        await page.type('#measured','0.5');
+        await page.waitForSelector('#set-weight:enabled',{timeout:5000});
+        await capture('exchange-weigh');
+        await press('#set-weight');
+        await page.waitForFunction(()=>document.querySelector('#exchange .measured button').innerText.includes('0.5'));
+    }
     await page.waitForSelector('#exchange .replacements button');
     if(discount)await page.type('#exchange .reduction input',discount);
     await capture('exchange-basket');
@@ -116,9 +167,18 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     assert.equal(replacement.exchange_origin.sale_id,String(original._id));
     assert.equal(replacement.exchange_origin.difference,difference);
     assert.equal(replacement.sales_total,price);
-    assert.equal(items.find(row=>row.name==='Cinnamon Roll').available_quantity,catalog.available_quantity-1);
+    if(mixed){
+        assert.equal(replacement.items.length,3);
+        assert.equal(new Set(replacement.items.map(line=>line.line_id)).size,3);
+        for(const [unit,quantity,rate,factor] of [['Box',1,300,6],['Pc',1,60,1],['kg',0.5,85,1]]){
+            const line=replacement.items.find(row=>row.item_unit===unit);
+            assert.deepEqual([line.item_quantity,line.item_price,line.unit_conversion.factor],[quantity,rate,factor]);
+        }
+        assert.equal(items.find(row=>row.name==='Sourdough').available_quantity,99.5);
+    }
+    assert.equal(items.find(row=>row.name==='Cinnamon Roll').available_quantity,catalog.available_quantity-(mixed?7:1));
     assert.equal(items.find(row=>row.name==='Croissant').available_quantity,99);
-    assert.equal(logs.length,initial[3].length+2);
+    assert.equal(logs.length,initial[3].length+(mixed?4:2));
     assert.deepEqual(registers[0].register_sales.map(row=>row.register_amount),[36,price]);
     await press(back);
     if(reload){
@@ -135,5 +195,5 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press})=
     await key('Escape');
     await page.waitForFunction(()=>document.activeElement.matches('#receipt-picker li button'),{timeout:7000});
     await capture('exchange-receipts');
-    console.log('PASS UI exchange',kind,label,difference,'stock +1/-1, register',36,price,'one command, focus returned');
+    console.log('PASS UI exchange',kind,label,difference,mixed?'stock +1/-7/-0.5, register':'stock +1/-1, register',36,price,'one command, focus returned');
 };

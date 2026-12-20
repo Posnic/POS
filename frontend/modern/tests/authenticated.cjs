@@ -7,7 +7,8 @@ const focusOff = process.argv.includes('--focus-off');
 const recovery = process.argv.includes('--recover');
 const weight = ['--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale'].some(flag=>process.argv.includes(flag));
 const retryPrice = process.argv.includes('--weight-retry');
-const scale = process.argv.includes('--weight-scale');
+const exchangeScale = !!process.env.POSNIC_TEST_EXCHANGE_SCALE;
+const scale = process.argv.includes('--weight-scale') || exchangeScale;
 const customerCase = process.argv.find(flag=>flag.startsWith('--customer-'));
 const holdCase=process.argv.find(flag=>flag.startsWith('--hold-'));
 const walletCase=process.argv.find(flag=>flag.startsWith('--wallet-'));
@@ -289,6 +290,7 @@ async function run() {
                 currency_type:'INR',currency_value:[{currency_text:'INR',currency_sign:'Rs'}],time_zone:'Asia/Calcutta'
             }});
         }
+        if(exchangeScale)await db.collection('branches').updateOne({},{$set:{hardware_weight_machine_enable:true}});
         if(quoteTeam)await require('./quote-team.cjs').seed(db);
         if (holdCase) {
             await require('./barcode.cjs').seed(db,10);

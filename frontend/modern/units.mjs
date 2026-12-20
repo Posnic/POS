@@ -37,10 +37,10 @@ export function mountUnits(root, {money, locale, remaining, on, signal}) {
     const cancel = dialog.querySelector('#cancel-unit');
     const number = new Intl.NumberFormat(locale,{maximumFractionDigits:9});
     on(cancel,'click',()=>dialog.close());
-    return (item,prompt = false) => new Promise(resolve=>{
+    return (item,prompt = false,stock = remaining) => new Promise(resolve=>{
         let selected;
         dialog.querySelector('p').textContent = item.name;
-        const balance = remaining(item);
+        const balance = stock(item);
         for (const choice of unitChoices(item)) {
             const button = document.createElement('button');
             const label = document.createElement('strong');

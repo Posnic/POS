@@ -153,7 +153,9 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
                 receipt.offer(sale,target);
             }
         },receiptShare,receiptDesign,previewReceiptQr,onBusy:controls});
-    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,refresh:refreshPrices,
+    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,
+        pickUnit:(item,stock)=>chooseUnit(item,false,stock),
+        measure:(item,before,options)=>weigh(item,before,options),refresh:refreshPrices,
         exchanged(result){
             for(const target of [status,get('#receipt-status')]){
                 target.textContent=t('lang_exchange_done','Exchange recorded')+' · ';

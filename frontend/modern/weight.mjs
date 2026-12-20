@@ -80,7 +80,7 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
         clearTimeout(state.delay);
         apply.disabled=true;
         get('retry-weight').hidden=true;
-        apply.textContent=state.edit ? 'Update weight' : 'Add to sale';
+        apply.textContent=state.edit ? 'Update weight' : state.addLabel;
         total.textContent='—';
         feedback.textContent=target.textContent='';
         const requested=amount.value.trim() ? decimalValue(amount.value,locale,digits) : null;
@@ -93,7 +93,7 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
                 // One estimate only when the cashier requests an amount.
                 // Always price the actual reading separately.
                 state.rateRequested=true;
-                price(state.item,state.sample).then(value=>{
+                state.quote(state.item,state.sample).then(value=>{
                     if (current!==state) return;
                     state.rate=value*state.factor/state.sample;
                     if (amount.value) check();
@@ -110,13 +110,13 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
         try {
             const kg=state.auto ? state.reading : decimalValue(input.value,locale,3);
             quantity=toQuantity(kg,state.item.selectedUnit,state.item.whole);
-            if ((quantity-state.before)*(state.item.factor || 1)>remaining(state.item)+1e-9)
+            if ((quantity-state.before)*(state.item.factor || 1)>state.stock(state.item)+1e-9)
                 throw Error('Not enough stock for this weight.');
         } catch (error) { feedback.textContent=error.message; return; }
         feedback.textContent='Checking price…';
         state.delay=setTimeout(async()=>{
             try {
-                const value=await price(state.item,quantity);
+                const value=await state.quote(state.item,quantity);
                 if (current!==state || state.revision!==revision) return;
                 if (!(value>0 && Number.isFinite(value))) throw Error('Check the selling price.');
                 total.textContent=money(value);
@@ -198,9 +198,9 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
     on(window,'pagehide',cancel);
     on(document,'visibilitychange',()=>{if (document.hidden && current?.auto) cancel();});
     signal.addEventListener('abort',cancel,{once:true});
-    return (item,before=0)=>new Promise(resolve=>{
+    return (item,before=0,{stock=remaining,quote=price,addLabel="Add to sale"}={})=>new Promise(resolve=>{
         if (current) return resolve();
-        const state=current={item,before,edit:before>0,resolve,revision:0,epoch:0};
+        const state=current={item,before,stock,quote,addLabel,edit:before>0,resolve,revision:0,epoch:0};
         const unit=item.selectedUnit;
         get('weight-name').textContent=item.name+' · '+money(item.price)+' / '+unit;
         amount.value='';
@@ -214,7 +214,7 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
             check();
         }
         state.factor=factor;
-        const available=remaining(item)/(item.factor||1)+before;
+        const available=stock(item)/(item.factor||1)+before;
         state.sample=Math.min(1,Math.floor((available+1e-10)*1000)/1000);
     });
 }
