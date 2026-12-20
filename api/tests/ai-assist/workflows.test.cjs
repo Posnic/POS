@@ -9315,6 +9315,9 @@ test('timed receipt views keep the read-only operation after a day reply',async(
     ['Show the latest receipt from 2 p.m. to 3 p.m.','Yesterday'],
     ['Entre las 2 y 3 de la tarde, muestra el último recibo','Ayer'],
     ['Mostre o último recibo das 14h às 15h','Ontem'],
+    ['Preciso ver o recibo da venda mais recente com os detalhes, entre 14h e 15h','Ontem'],
+    ['Ah, dá uma olhada aí rápido, por favor: quero ver o comprovante da última venda com todos os detalhes, entre 14h e 15h','Ontem'],
+    ['Could you check the latest transaction that came in from 14:00 to 15:00 and show the details?','Yesterday'],
     ['Montre le dernier reçu entre 14h et 15h','Hier'],
     ['Mira, entre las 14:00 y 15:00, ¿puedes mostrarme el último comprobante de venta con todos sus detalles?','Ayer'],
     ['Kurz mal was: Kannst du mir noch schnell den letzten Kassenzettel mit allen Einzelheiten zeigen, zwischen 14:00 und 15:00 Uhr?','Gestern']

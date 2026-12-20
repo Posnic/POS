@@ -67,7 +67,7 @@ function parse(question) {
   const englishFull=/^(?:(?:can|could|would) you (?:please )?)?(?:start|prepare|process|issue) (?:a |the )?full (?:refund|return) (?:for (?:everything|all (?:the )?items) (?:on|from)|on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction|invoice)$/.test(action);
   const full=spanishFull || englishFull || /^(?:refund (?:the )?(?:latest|last|most recent) (?:receipt|bill|sale|transaction) in full|(?:prepare |process )?(?:a )?full refund (?:on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction))$/.test(action);
   // A definite article does not request the newest of multiple receipts.
-  const viewRequest=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:(last|latest|most recent) )?(?:sale|receipt|bill|transaction|invoice)(?: info| details)?(?: (?:that )?(?:came in|came through|was (?:made|recorded)))?$/.exec(action);
+  const viewRequest=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|check|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:(last|latest|most recent) )?(?:sale|receipt|bill|transaction|invoice)(?: info| details)?(?: (?:that )?(?:came in|came through|was (?:made|recorded)))?$/.exec(action);
   if(deadline && !full && kind!=='refund')return;
   if(details.test(request) && !viewRequest)return;
   const findOne=!!viewRequest && !viewRequest[1];
