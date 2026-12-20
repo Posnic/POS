@@ -482,6 +482,9 @@
   "Check the invoice and the payment already recorded.": [
     "src/services/invoice-sync.js"
   ],
+  "Check the invoice before continuing.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Check the items and discount.": [
     "src/controllers/modern-sale.controller.js"
   ],
@@ -490,6 +493,9 @@
   ],
   "Check the original register and sale entry before editing.": [
     "src/services/sale.service.js"
+  ],
+  "Check the payment request.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Check the quantities and review this sale again.": [
     "src/services/held-sale.js"

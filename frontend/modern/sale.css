@@ -771,7 +771,7 @@
     .modern-sale :is(#quote-browser,#invoice-browser) form label:first-child { grid-column:1/-1; }
     .modern-sale :is(#quote-browser,#invoice-browser) form details { grid-column:1; grid-row:2; }
     .modern-sale :is(#quote-browser,#invoice-browser) form details[open] { grid-column:1/-1; grid-row:2; }
-    .modern-sale :is(#quote-browser,#invoice-browser) form [type=submit] { display:none; }
+    .modern-sale :is(#quote-browser,#invoice-browser) > form [type=submit] { display:none; }
     .modern-sale :is(#quote-browser,#invoice-browser) form [type=reset] { grid-column:2; grid-row:2; padding:6px; }
     .modern-sale :is(#quote-browser,#invoice-browser) form details[open] + button { grid-column:2; grid-row:3; }
     .modern-sale :is(#quote-browser,#invoice-browser) form:has(details[open]) [type=submit] {
@@ -802,3 +802,13 @@
 .modern-sale #invoice-browser .qb-summary strong { display:block; font-size:1.15em; font-variant-numeric:tabular-nums; }
 .modern-sale #invoice-browser .qb-rows b { grid-column:1/-1; }
 .modern-sale #invoice-browser .qb-rows small:empty { display:none; }
+
+.modern-sale #invoice-browser .invoice-payment {
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:flex-end;
+    padding-block:12px; border-block-start:var(--edge); overflow-wrap:anywhere;
+}
+.modern-sale #invoice-browser .invoice-payment > :is(form,dl,p,strong) { flex:1 1 100%; min-width:0; }
+.modern-sale #invoice-browser .invoice-payment dl { grid-template-columns:minmax(0,1fr) minmax(0,auto); margin-block:0; }
+.modern-sale #invoice-browser .invoice-payment form { grid-template-columns:repeat(auto-fit,minmax(min(13em,100%),1fr)); }
+.modern-sale #invoice-browser .invoice-payment form :is(span,label:last-of-type) { grid-column:1/-1; }
+.modern-sale #invoice-browser .invoice-payment :is(input,select,button) { min-height:46px; max-width:100%; }

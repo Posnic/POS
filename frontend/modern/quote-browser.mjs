@@ -1,5 +1,7 @@
+import { offerInvoicePayment } from './invoice-payment.mjs';
+
 // A historical quote number can identify multiple documents.
-export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,locale,signal}) {
+export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amounts,locale,signal}) {
     const open=document.createElement('button');
     const kind=invoices?'invoice':'quote';
     open.id='saved-'+kind+'s';
@@ -200,6 +202,35 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,loca
             }
         };
     }
+    async function recordInvoice(id,payment){
+        if(back.disabled || !panel.open)return;
+        back.disabled=close.disabled=true;
+        const request=begin();
+        refresh=true;
+        detail.hidden=true;
+        detail.replaceChildren();
+        try{
+            const result=await client.record(id,payment);
+            if(!live(request))return;
+            await showDocument(id);
+            if(panel.open && !detail.hidden && retry.hidden){
+                status.textContent=t('lang_invoice_recorded','Payment recorded')+' · '+amount(result.received);
+                heading.focus();
+            }
+        }catch(error){
+            if(!live(request))return;
+            status.textContent='';
+            const uncertain=!error.status || error.status>=500 || error.status===408;
+            alert.textContent=uncertain?t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.'):
+                t('lang_invoice_review_again','Payment not confirmed. Reload and check the invoice before continuing.');
+            retry.textContent=uncertain && !payment.checkOnly?t('lang_invoice_check_payment','Check payment status'):t('lang_reload','Reload');
+            again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true}):()=>showDocument(id);
+            retry.hidden=false;
+            retry.focus();
+        }finally{
+            back.disabled=close.disabled=false;
+        }
+    }
     async function showDocument(id,linked=false){
         parentQuote=linked?id:undefined;
         detail.replaceChildren();
@@ -241,6 +272,9 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,loca
                 if(q.due && q.balance>0)detail.append(node('p',
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due)));
             }
+            if(invoices && (q.collectible || q.check))offerInvoicePayment({
+                q,detail,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
+            });
             status.textContent='';
             detail.hidden=false;
             detail.scrollTop=0;

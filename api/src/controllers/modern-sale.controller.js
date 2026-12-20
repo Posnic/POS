@@ -460,6 +460,45 @@ function savedQuotations(req, res, next) {
   return savedDocuments(req, res, next, false);
 }
 
+function canRecordInvoice(scope, user) {
+  return canInvoice(scope, user) && user.access?.sale?.write !== false && user.access?.sales?.write !== false;
+}
+
+async function invoicePayment(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canRecordInvoice(scope, req.user))
+      return res.status(403).json({ message: 'Invoices unavailable.' });
+    const { id, request_id, checkOnly, amount, expectedBalance, method, reference } = req.body || {};
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/i.test(id) ||
+        typeof request_id !== 'string' || !/^[a-zA-Z0-9:_-]{16,160}$/.test(request_id))
+      return res.status(422).json({ message: 'Check the payment request.' });
+    const sync = require('../services/invoice-sync');
+    if (checkOnly !== true && (typeof amount !== 'number' || !sync.validAmount(amount) ||
+        typeof expectedBalance !== 'number' || !sync.validAmount(expectedBalance) ||
+        !['Cash', 'Bank transfer', 'UPI', 'Card', 'Cheque', 'Other'].includes(method) ||
+        typeof reference !== 'string' || reference.length > 80))
+      return res.status(422).json({ message: 'Check the payment request.' });
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
+      userName: req.user.username || req.user.email || '' };
+    ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    const found = await new InvoiceRepository().getInvoice(id, ctx);
+    if (found.unavailable) return res.status(503).json({ message: 'Invoices unavailable.' });
+    if (!found.status) return res.status(404).json({ message: 'Invoice not found' });
+    const invoice = found.data;
+    if (!invoice.sale_id || !['unpaid', 'partial', 'paid'].includes(invoice.status))
+      return res.status(409).json({ message: 'Check the invoice before continuing.' });
+    const result = await sync.recordPayment(invoice, checkOnly === true ? { request_id, checkOnly: true } :
+      { request_id, amount, expectedBalance, method, reference }, ctx);
+    if (!result.status || !Number.isFinite(result.data?.amount))
+      return res.status(result.pending ? 503 : 409).json({ message: 'Check the invoice before continuing.' });
+    return res.json({ received: result.data.amount, remaining: result.data.balance });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 function savedInvoices(req, res, next) {
   return savedDocuments(req, res, next, true);
 }
@@ -505,7 +544,12 @@ async function savedDocuments(req, res, next, invoices) {
     function invoiceDetail(doc) {
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
-        ...(['unpaid', 'partial', 'paid'].includes(doc.status) ? {
+        ...(invoices && doc.sale_id && canRecordInvoice(scope, req.user) ? {
+          ...(doc.pending_receipt ? { check: { request_id: doc.pending_receipt.request_id,
+            amount: doc.pending_receipt.amount, method: doc.pending_receipt.method } } :
+            { collectible: ['unpaid', 'partial'].includes(doc.status) && doc.balance > 0 }),
+        } : {}),
+        ...(!doc.pending_receipt && ['unpaid', 'partial', 'paid'].includes(doc.status) ? {
           paid: doc.paid_amount ?? (doc.status === 'paid' ? doc.total : 0),
           saleTotal: doc.sale_total,
         } : {}),
@@ -746,7 +790,7 @@ module.exports = {
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, true),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

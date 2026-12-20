@@ -31,6 +31,12 @@ module.exports=function browserChecks({page,key,touch,capture,panel,input,row}){
                 for(const selector of selectors)
                     assert.ok(await contrast(page,panel+' '+selector)>=4.5,preset+' '+selector);
                 await evaluateBounds();
+                if(step==='form' || step==='review'){
+                    assert.ok(await page.$eval(step==='form'?'#invoice-review':'#invoice-confirm',el=>{
+                        const r=el.getBoundingClientRect(), box=el.closest('.qb-detail').getBoundingClientRect();
+                        return r.top>=box.top-1 && r.bottom<=box.bottom+1;
+                    }),preset+' '+step+' action clipped');
+                }
                 if(['dark','default','custom'].includes(preset))await capture(step+'-'+preset);
             }
             console.log('PASS '+panel+' '+step,presets.length,'themes and custom RTL');

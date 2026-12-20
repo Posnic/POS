@@ -1595,7 +1595,7 @@ cancellation is never a receivable. Date filters use local creation days.
 Sort by creation, due date, total or outstanding balance. Escape returns
 from an invoice to the selected row and from the list to the active cart.
 The displayed balance comes from the local invoice snapshot. Use Classic
-for issuing, refreshing from the sale, collecting payment or editing.
+for issuing, refreshing from the sale or editing.
 The new read path has no writes to business records, new sync channel or
 export. The creation-date index includes a stable ID tie-breaker. Existing
 indexes are retained. Other tills need separate delivery verification.
@@ -1607,7 +1607,30 @@ the same money again while confirmation is pending. This resumes the original
 manual receipt with its original amount, reference and operator. A conflicting
 sale or ledger requires reconciliation on the originating installation.
 Modern flags the invoice, excludes uncertain amounts from owed and overdue
-totals and leaves collection to Classic. Ctrl+K accepts check invoice payment.
+totals and offers the same recovery for authorized cashiers. Ctrl+K accepts
+check invoice payment and record invoice payment. Search only opens the list.
+
+### Record a payment against an issued invoice
+
+Open Cart > Invoices, select an issued invoice with a balance and choose
+Record payment. Enter the amount already received, select a method and
+optionally add a reference. Review the balance after payment. Back to editing
+keeps the values. Escape returns to the list without submitting. Confirm only
+once the money is received. The six labels match Classic manual receipts.
+They do not initiate a transfer, process a card, open a drawer or start a
+new sale. A draft must be issued in Classic first. The linked quote view
+stays read-only.
+
+The Modern endpoint rechecks active scope, permissions, invoice visibility
+and the reviewed amount before calling the same local receipt service as
+Classic. A lost response offers Check payment status with the same request
+ID and no new amount. A pending receipt can also be resumed from the invoice
+after reopening it. Keep the originating server and its recovery data
+available across layout changes. No new sync lanes. The documented independent
+till limitations above still apply.
+
+For fixture verification run frontend/modern/tests/authenticated.cjs with
+--invoices, --invoices-limited and --electron --invoices-touch separately.
 
 The issuing installation reserves one local receipt on the branch invoice.
 The sale carries an opaque last receipt ID on its existing sales lane.

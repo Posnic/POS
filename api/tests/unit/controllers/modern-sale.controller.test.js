@@ -734,3 +734,33 @@ test.each([false, undefined, 'true', true])('invoice reads require explicit opt-
     res.status.mockClear();
   }
 });
+
+test('invoice payments recheck feature, register, both sales permissions and amount before recording', async () => {
+  const { invoicePayment } = require('../../../src/controllers/modern-sale.controller');
+  const settings = { _id: branch, license, cash_register_enable: false, invoices_enable: true };
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
+  });
+  sales.checkPermission.mockReturnValue(true);
+  const res = { set(){}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const next = e => { throw e; };
+  const body = { id: String(product), request_id: String(new ObjectId()), method: 'Cash',
+    amount: 10, expectedBalance: 10, reference: '' };
+  const reject = async (access, data, expected) => {
+    await invoicePayment({user: { access }, body: data}, res, next);
+    expect(res.status).toHaveBeenLastCalledWith(expected);
+    res.status.mockClear();
+  };
+  await reject({sale:{write:false}}, body, 403);
+  await reject({sales:{write:false}}, body, 403);
+  await reject({sale:{read:false}}, body, 403);
+  settings.invoices_enable = false;
+  await reject({}, body, 403);
+  settings.invoices_enable = true;
+  settings.cash_register_enable = true;
+  await reject({}, body, 403);
+  settings.cash_register_enable = false;
+  for (const invalid of [{amount: 10.001}, {amount: 0}, {expectedBalance: undefined},
+    {method:'Unsupported'}, {request_id:''}, {reference:'a'.repeat(81)}])
+    await reject({}, {...body, ...invalid}, 422);
+});

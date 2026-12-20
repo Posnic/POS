@@ -130,8 +130,117 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         await capture('balance');
         await key('Escape');
         assert.equal(await cart(),active);
-        await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(await invoices.find().sort({_id:1}).toArray(),before);
+        const item=await db.collection('items').findOne({name:'Croissant'});
+        const customer=await db.collection('customers').findOne({});
+        const id=docs[1]._id;
+        const sale_id=new branch_id.constructor();
+        await invoices.updateOne({_id:id},{$set:{sale_id,customer_id:customer._id}});
+        await db.collection('sales').insertOne({_id:sale_id,branch_id,license,
+            source_invoice_id:id,customer_id:customer._id,sales_total:10,
+            payment_status:'Unpaid',partial_balance:0,payment_pending:10,wallet_amount:0});
+        const commands=[];
+        page.on('request',req=>{
+            if(req.url().endsWith('/modern/invoice-payment'))commands.push(JSON.parse(req.postData()));
+        });
+        await press('#saved-invoices');
+        await rows(12);
+        await search('INV-000001');
+        await rows(1);
+        await press(row);
+        await visible('#invoice-receive');
+        await press('#invoice-receive');
+        const enter=async text=>{
+            await page.focus('#invoice-received');
+            await page.keyboard.down('Control');
+            await key('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.type(text);
+            await press('#invoice-review');
+        };
+        if(touch)await themes('form',['#invoice-received','#invoice-method','#invoice-review']);
+        const inView=async selector=>assert.ok(await page.$eval(selector,el=>{
+            const r=el.getBoundingClientRect(), box=el.closest('.qb-detail').getBoundingClientRect();
+            return r.top>=box.top-1 && r.bottom<=box.bottom+1;
+        }),selector);
+        await inView('#invoice-review');
+        await enter('10.01');
+        await visible('#invoice-amount-error:not(:empty)');
+        await enter('3.003');
+        await visible('#invoice-amount-error:not(:empty)');
+        await inView('#invoice-review');
+        await capture('amount-error');
+        await page.select('#invoice-method','Bank transfer');
+        await page.type('#invoice-reference','UTR-114');
+        await enter('3');
+        await visible('#invoice-confirm');
+        await evaluateBounds();
+        await inView('#invoice-confirm');
+        await capture('review');
+        if(touch)await themes('review',['#invoice-confirm','#invoice-effect','#invoice-revise']);
+        await press('#invoice-revise');
+        assert.equal(await page.$eval('#invoice-reference',el=>el.value),'UTR-114');
+        await press('#invoice-review');
+        await key('Escape');
+        assert.equal(commands.length,0);
+        await press(row);
+        await visible('#invoice-receive');
+        await press('#invoice-receive');
+        await page.select('#invoice-method','Bank transfer');
+        await page.type('#invoice-reference','UTR-114');
+        await enter('3');
+        const Repository=require('../../../api/src/repositories/invoice.repository');
+        const original=Repository.prototype.recordPayment;
+        try{
+            Repository.prototype.recordPayment=async function(...args){
+                if(limited)assert.equal((await original.apply(this,args)).status,true);
+                return {status:false};
+            };
+            await page.$eval('#invoice-confirm',button=>{button.click();button.click();});
+            await visible('#invoice-retry');
+            await capture('interrupted');
+        }finally{Repository.prototype.recordPayment=original;}
+        assert.equal(commands.length,1);
+        if(limited){
+            await press('#invoice-retry');
+        }else{
+            await key('Escape');
+            await rows(1);
+            await press(row);
+            await visible('#invoice-resume');
+            await capture('pending');
+            await press('#invoice-resume');
+        }
+        await visible('#invoice-receive');
+        assert.equal(commands.length,2);
+        assert.equal(commands[1].request_id,commands[0].request_id);
+        assert.equal(commands[1].checkOnly,true);
+        assert.equal(commands[1].amount,undefined);
+        const lookup=()=>invoices.findOne({_id:id});
+        const partial=await lookup();
+        assert.equal(partial.balance,7);
+        assert.equal(partial.payments.length,1);
+        assert.equal(partial.payments[0].reference,'UTR-114');
+        assert.equal(partial.payments[0].method,'Bank transfer');
+        await capture('partial');
+        await press('#invoice-receive');
+        await press('#invoice-review');
+        await page.focus('#invoice-confirm');
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('#invoice-browser [role=status]').textContent.includes('Payment recorded'),{timeout:6500});
+        assert.equal((await lookup()).status,'paid');
+        assert.equal(await page.$('#invoice-receive'),null);
+        assert.equal(await db.collection('transaction').countDocuments({invoice_id:id,type:'in'}),2);
+        assert.equal((await db.collection('sales').findOne({_id:sale_id})).payment_pending,0);
+        assert.equal((await db.collection('items').findOne({_id:item._id})).available_quantity,item.available_quantity);
+        await capture('paid');
+        await key('Escape');
+        await rows(1);
+        assert.match(await totals(),/0[.]00/);
+        await key('Escape');
+        assert.equal(await cart(),active);
+        await press('[aria-label="Decrease Croissant"]');
+        console.log('PASS manual invoice payment, correction, escape, duplicate click, interruption, bank 3 + cash 7 and preserved cart');
         assert.deepEqual(errors,[]);
         console.log('PASS independent invoice list, 3 pages, filtered balances, no buyer leaks, hidden records, no writes, focus and cart preserved');
     }catch(error){
