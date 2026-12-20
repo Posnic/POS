@@ -425,6 +425,11 @@
       // the read-only index so "return by receipt number" cannot match it.
       if (aclCan('sales','write')) history.phrases.push('reprint returned sale');
     }
+    const invoices = list.get('invoices');
+    if (invoices && aclCan('sales','read')) {
+      invoices.phrases = [...(invoices.phrases || []), 'saved invoices', 'find invoice', 'overdue invoices',
+        'outstanding invoices', PosnicPro.i18n.t('lang_invoices_title','Invoices')];
+    }
     const quotes = list.get('quotes');
     if (quotes && aclCan('sales','read')) {
       quotes.phrases = [...(quotes.phrases || []), 'find quotation', 'saved quotes', 'view estimate',

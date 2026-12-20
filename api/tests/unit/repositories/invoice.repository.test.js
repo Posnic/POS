@@ -371,7 +371,7 @@ describe('InvoiceRepository', () => {
     const calls2 = {};
     mockCollection.find.mockReturnValue(mkFindChain([], calls2));
     await repo.listInvoices({ sort: 'created_by' }, ctx);
-    expect(calls2.sort).toEqual({ created_date: -1 });
+    expect(calls2.sort).toEqual({ created_date: -1, _id: -1 });
   });
 
   test('a quote becomes a draft invoice at the quoted numbers, remembering where it came from', async () => {

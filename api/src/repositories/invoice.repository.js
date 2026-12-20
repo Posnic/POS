@@ -135,8 +135,8 @@ class InvoiceRepository extends BaseModel {
   async _ensureListIndex(collection) {
     await ensureIndexOnce(
       collection,
-      { branch_id: 1, license: 1, created_date: -1 },
-      { name: 'invoice_list_by_branch' }
+      { branch_id: 1, license: 1, created_date: -1, _id: -1 },
+      { name: 'invoice_list_by_branch_id' }
     );
     await ensureIndexOnce(
       collection,
@@ -405,7 +405,7 @@ class InvoiceRepository extends BaseModel {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
-      const filter = { ...wall };
+      const filter = { ...wall, ...context.invoiceVisibility };
       const now = new Date();
       if (params.customerId) {
         if (!ObjectId.isValid(String(params.customerId))) throw new Error('Invalid customer');
@@ -414,8 +414,11 @@ class InvoiceRepository extends BaseModel {
         };
       }
       const status = String(params.status || '');
-      if (STATUSES.includes(status)) {
+      if (status === 'pending') {
+        filter.issue_pending = { $ne: null };
+      } else if (STATUSES.includes(status)) {
         filter.status = status;
+        if (status === 'draft' && context.invoiceSummary) filter.issue_pending = null;
       } else if (status === 'overdue') {
         /* the read-time fact, as a query: owed and past due */
         filter.status = { $in: OWED };
@@ -457,36 +460,39 @@ class InvoiceRepository extends BaseModel {
       await this._ensureListIndex(collection);
 
       const SORTS = {
-        recent: { created_date: -1 },
+        recent: { created_date: -1, _id: -1 },
         total_desc: { total: -1, _id: -1 },
         total_asc: { total: 1, _id: -1 },
         due_asc: { due_date: 1, _id: -1 },
         due_desc: { due_date: -1, _id: -1 },
-        balance_desc: { balance: -1, _id: -1 },
+        balance_desc: { outstanding: -1, _id: -1 },
       };
-      const sort = SORTS[String(params.sort || '')] || { created_date: -1 };
+      const sort = Object.hasOwn(SORTS, params.sort) ? SORTS[params.sort] : SORTS.recent;
 
       /* A text search skips the count on purpose (see quotes): one extra row
          answers "is there more" without a second regex pass. */
       const countable = !term;
       let total = null;
-      let rows;
-      if (countable) {
-        total = await collection.countDocuments(filter);
-        rows = await collection
-          .find(filter)
-          .sort(sort)
-          .skip((page - 1) * limit)
-          .limit(limit)
-          .toArray();
-      } else {
-        rows = await collection
-          .find(filter)
-          .sort(sort)
-          .skip((page - 1) * limit)
-          .limit(limit + 1)
-          .toArray();
-      }
+      const totals = context.invoiceSummary ? await this.summary(context, filter, now) : null;
+      if (totals && !totals.status) return totals;
+      if (countable) total = await collection.countDocuments(filter);
+      const projection = context.invoiceSummary ? {
+        invoice_id: 1, status: 1, total: 1, balance: 1, due_date: 1, created_date: 1, issue_pending: 1,
+        ...(context.includeBuyer ? { customer_name: 1 } : {}),
+      } : undefined;
+      const size = countable ? limit : limit + 1;
+      const skip = (page - 1) * limit;
+      // A draft stores its face value in balance but is not a receivable.
+      let rows = sort === SORTS.balance_desc
+        ? await collection.aggregate([
+          { $match: filter },
+          { $addFields: { outstanding: {
+            $cond: [{ $in: ['$status', OWED] }, { $ifNull: ['$balance', '$total'] }, 0],
+          } } },
+          { $sort: sort }, { $skip: skip }, { $limit: size },
+          { $project: projection || { outstanding: 0 } },
+        ]).toArray()
+        : await collection.find(filter, { projection }).sort(sort).skip(skip).limit(size).toArray();
       const hasMore = countable ? page * limit < total : rows.length > limit;
       if (!countable && rows.length > limit) rows = rows.slice(0, limit);
 
@@ -494,6 +500,7 @@ class InvoiceRepository extends BaseModel {
         status: true,
         data: rows.map((r) => InvoiceRepository._decorate(r, now)),
         meta: {
+          ...(totals ? { totals: totals.data } : {}),
           total,
           page,
           limit,
@@ -511,26 +518,28 @@ class InvoiceRepository extends BaseModel {
   /* What the shop is owed, for the list's header strip: count and sum of
      every owed invoice, and of the overdue subset. Two cheap aggregations
      down the list index. */
-  async summary(context = {}) {
+  async summary(context = {}, selection = {}, now = new Date()) {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       const collection = await this.getCollection(this.collectionName);
-      const now = new Date();
+      const overdue = { $and: [
+        { $eq: [{ $type: '$due_date' }, 'date'] }, { $lt: ['$due_date', now] },
+      ] };
       const rows = await collection
         .aggregate([
-          { $match: { ...wall, status: { $in: OWED } } },
+          { $match: { $and: [selection, { ...wall, ...context.invoiceVisibility, status: { $in: OWED } }] } },
           {
             $group: {
               _id: null,
               owed_count: { $sum: 1 },
               owed_total: { $sum: { $ifNull: ['$balance', '$total'] } },
               overdue_count: {
-                $sum: { $cond: [{ $lt: ['$due_date', now] }, 1, 0] },
+                $sum: { $cond: [overdue, 1, 0] },
               },
               overdue_total: {
                 $sum: {
-                  $cond: [{ $lt: ['$due_date', now] }, { $ifNull: ['$balance', '$total'] }, 0],
+                  $cond: [overdue, { $ifNull: ['$balance', '$total'] }, 0],
                 },
               },
             },
@@ -562,12 +571,12 @@ class InvoiceRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid invoice id' };
       }
       const collection = await this.getCollection(this.collectionName);
-      const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
+      const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility });
       if (!doc) return { status: false, data: null, message: 'Invoice not found' };
       return { status: true, data: InvoiceRepository._decorate(doc), message: 'success' };
     } catch (error) {
       console.error('Error in InvoiceRepository.getInvoice:', error);
-      return { status: false, data: null, message: error.message };
+      return { status: false, unavailable: true, data: null, message: error.message };
     }
   }
 

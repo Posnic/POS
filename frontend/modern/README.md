@@ -1578,3 +1578,24 @@ delivery, cross-worker credit coordination and payment interruption
 recovery still need verification. Keep the shared API guard in place
 on Classic rollback. A server rollback requires review of pending
 reservations before accepting new issues.
+
+### Find an invoice during checkout
+
+Classic Invoices maps to Cart > Invoices. Header search for “saved invoices”,
+“find invoice”, “overdue invoices” and “outstanding invoices” opens the
+invoice list. Quotes remains an independent setting. As with saved quotes,
+the review checkout requires the active cashier, branch, shift and
+two-decimal currency. The list also checks invoice enablement and sales
+read access. Without customer read permission only invoice numbers can be
+searched and no buyer name is sent to the browser.
+
+Use Owed and Overdue to toggle a filter. Counts and outstanding balances
+cover all matching rows before pagination. A draft, pending issue or
+cancellation is never a receivable. Date filters use local creation days.
+Sort by creation, due date, total or outstanding balance. Escape returns
+from an invoice to the selected row and from the list to the active cart.
+The displayed balance comes from the local invoice snapshot. Use Classic
+for issuing, refreshing from the sale, collecting payment or editing.
+The new read path has no writes to business records, new sync channel or
+export. The creation-date index includes a stable ID tie-breaker. Existing
+indexes are retained. Other tills need separate delivery verification.

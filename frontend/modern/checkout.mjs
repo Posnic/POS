@@ -203,6 +203,16 @@ export function checkout(client, session) {
                     sales_total:review.total,idempotencyKey:key},[]);
             }
         } : {}),
+        ...(session.canInvoice ? {
+            invoiceClient: {
+                buyers:session.invoiceBuyers === true,
+                async read(query) {
+                    const response=await request('post','sales/modern/invoices',attachShift(query));
+                    verifyScope();
+                    return response;
+                },
+            },
+        } : {}),
         ...(session.canQuote ? {
             quotationClient: {
                 buyers:session.quoteBuyers === true,

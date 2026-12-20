@@ -711,7 +711,7 @@
 .modern-sale #refund footer .primary { flex: 1 1 10em; }
 
 /* Quote history is a read-only layer over the active cart. */
-.modern-sale #quote-browser[open] {
+.modern-sale :is(#quote-browser,#invoice-browser)[open] {
     width:min(46rem,96vw);
     max-height:90dvh;
     display:flex;
@@ -719,30 +719,30 @@
     gap:12px;
     overflow:auto;
 }
-.modern-sale #quote-browser [hidden] { display:none !important; }
-.modern-sale #quote-browser :is(.qb-head,footer) {
+.modern-sale :is(#quote-browser,#invoice-browser) [hidden] { display:none !important; }
+.modern-sale :is(#quote-browser,#invoice-browser) :is(.qb-head,footer) {
     display:flex;
     align-items:center;
     justify-content:space-between;
     flex-wrap:wrap;
     gap:8px;
 }
-.modern-sale #quote-browser h2 { font-size:1.25em; }
-.modern-sale #quote-browser form {
+.modern-sale :is(#quote-browser,#invoice-browser) h2 { font-size:1.25em; }
+.modern-sale :is(#quote-browser,#invoice-browser) form {
     display:grid;
     grid-template-columns:minmax(0,1fr) auto;
     gap:8px;
     align-items:end;
 }
-.modern-sale #quote-browser form label { display:grid; gap:4px; min-width:0; }
-.modern-sale #quote-browser form :is(input,select) { width:100%; min-width:0; }
-.modern-sale #quote-browser summary { cursor:pointer; min-height:46px; padding:10px 0; }
-.modern-sale #quote-browser details[open] { grid-column:1/-1; }
-.modern-sale #quote-browser details[open] + button { grid-column:1/-1; justify-self:end; }
-.modern-sale #quote-browser details div { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(14em,100%),1fr)); }
-.modern-sale #quote-browser :is(.qb-detail,.qb-rows) { overflow:auto; min-height:min(12em,32dvh); padding:6px; }
-.modern-sale #quote-browser :empty:is(.qb-rows,[role=status],[role=alert]) { display:none; }
-.modern-sale #quote-browser .qb-rows button {
+.modern-sale :is(#quote-browser,#invoice-browser) form label { display:grid; gap:4px; min-width:0; }
+.modern-sale :is(#quote-browser,#invoice-browser) form :is(input,select) { width:100%; min-width:0; }
+.modern-sale :is(#quote-browser,#invoice-browser) summary { cursor:pointer; min-height:46px; padding:10px 0; }
+.modern-sale :is(#quote-browser,#invoice-browser) details[open] { grid-column:1/-1; }
+.modern-sale :is(#quote-browser,#invoice-browser) details[open] + button { grid-column:1/-1; justify-self:end; }
+.modern-sale :is(#quote-browser,#invoice-browser) details div { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(14em,100%),1fr)); }
+.modern-sale :is(#quote-browser,#invoice-browser) :is(.qb-detail,.qb-rows) { overflow:auto; min-height:min(12em,32dvh); padding:6px; }
+.modern-sale :is(#quote-browser,#invoice-browser) :empty:is(.qb-rows,[role=status],[role=alert]) { display:none; }
+.modern-sale :is(#quote-browser,#invoice-browser) .qb-rows button {
     width:100%;
     display:grid;
     text-align:start;
@@ -750,32 +750,55 @@
     gap:4px 10px;
     margin-bottom:6px;
 }
-.modern-sale #quote-browser .qb-rows :is(span,small) { grid-column:1/-1; font-weight:400; }
-.modern-sale #quote-browser small { display:block; font-size:.9em; }
-.modern-sale #quote-browser footer { border-top:var(--edge); padding-top:10px; }
-.modern-sale #quote-browser .qb-detail dl { max-height:none; overflow:visible; }
+.modern-sale :is(#quote-browser,#invoice-browser) .qb-rows :is(span,small) { grid-column:1/-1; font-weight:400; }
+.modern-sale :is(#quote-browser,#invoice-browser) small { display:block; font-size:.9em; }
+.modern-sale :is(#quote-browser,#invoice-browser) footer { border-top:var(--edge); padding-top:10px; }
+.modern-sale :is(#quote-browser,#invoice-browser) .qb-detail dl { max-height:none; overflow:visible; }
 @media (min-width:650px) {
-    .modern-sale #quote-browser .qb-rows button {
+    .modern-sale :is(#quote-browser,#invoice-browser) .qb-rows button {
         grid-template-columns:minmax(8em,1fr) minmax(0,2fr) auto;
         align-items:center;
     }
-    .modern-sale #quote-browser .qb-rows span { grid-column:2; grid-row:1; }
-    .modern-sale #quote-browser .qb-rows strong { grid-column:3; grid-row:1/3; }
-    .modern-sale #quote-browser .qb-rows small { grid-column:1/3; }
+    .modern-sale :is(#quote-browser,#invoice-browser) .qb-rows span { grid-column:2; grid-row:1; }
+    .modern-sale :is(#quote-browser,#invoice-browser) .qb-rows strong { grid-column:3; grid-row:1/3; }
+    .modern-sale :is(#quote-browser,#invoice-browser) .qb-rows small { grid-column:1/3; }
 }
 .modern-sale #linked-invoice { min-height:46px; max-width:100%; overflow-wrap:anywhere; }
 .modern-sale #linked-invoice bdi { display:inline-block; max-width:100%; }
-.modern-sale #quote-browser .qb-detail p { margin-block:6px 12px; }
+.modern-sale :is(#quote-browser,#invoice-browser) .qb-detail p { margin-block:6px 12px; }
 @media (max-width:520px), (max-height:580px) {
-    .modern-sale #quote-browser[open] { padding:12px; gap:8px; }
-    .modern-sale #quote-browser form label:first-child { grid-column:1/-1; }
-    .modern-sale #quote-browser form details { grid-column:1; grid-row:2; }
-    .modern-sale #quote-browser form details[open] { grid-column:1/-1; grid-row:2; }
-    .modern-sale #quote-browser form [type=submit] { display:none; }
-    .modern-sale #quote-browser form [type=reset] { grid-column:2; grid-row:2; padding:6px; }
-    .modern-sale #quote-browser form details[open] + button { grid-column:2; grid-row:3; }
-    .modern-sale #quote-browser form:has(details[open]) [type=submit] {
+    .modern-sale :is(#quote-browser,#invoice-browser)[open] { padding:12px; gap:8px; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form label:first-child { grid-column:1/-1; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form details { grid-column:1; grid-row:2; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form details[open] { grid-column:1/-1; grid-row:2; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form [type=submit] { display:none; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form [type=reset] { grid-column:2; grid-row:2; padding:6px; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form details[open] + button { grid-column:2; grid-row:3; }
+    .modern-sale :is(#quote-browser,#invoice-browser) form:has(details[open]) [type=submit] {
         display:block; grid-column:1; grid-row:3;
     }
-    .modern-sale #quote-browser :is(.qb-head,footer) button { padding:8px; }
+    .modern-sale :is(#quote-browser,#invoice-browser) :is(.qb-head,footer) button { padding:8px; }
 }
+
+.modern-sale #invoice-browser .qb-summary { display:flex; flex-wrap:wrap; gap:8px; }
+.modern-sale #invoice-browser .qb-summary button {
+    flex:1 1 7em;
+    min-width:0;
+    text-align:start;
+    padding:8px;
+    font-weight:400;
+    overflow-wrap:anywhere;
+}
+.modern-sale #invoice-browser .qb-summary button[aria-pressed=true] {
+    box-shadow:inset 0 0 0 2px currentColor;
+    background:var(--theme-body-bg);
+}
+.modern-sale #invoice-browser .qb-summary button[aria-pressed=true]::before { content:'✓ '; }
+@media (min-width:650px) {
+    .modern-sale #invoice-browser .qb-rows button:has(b) small:first-of-type { grid-column:1; grid-row:2; }
+    .modern-sale #invoice-browser .qb-rows button b { grid-column:2; grid-row:2; }
+    .modern-sale #invoice-browser .qb-rows button:has(b) small:last-child { grid-column:2; grid-row:3; }
+}
+.modern-sale #invoice-browser .qb-summary strong { display:block; font-size:1.15em; font-variant-numeric:tabular-nums; }
+.modern-sale #invoice-browser .qb-rows b { grid-column:1/-1; }
+.modern-sale #invoice-browser .qb-rows small:empty { display:none; }

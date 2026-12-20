@@ -112,6 +112,11 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
+  for (const phrase of ['find invoice','saved invoices','overdue invoices','outstanding invoices']) {
+    assert.match(matches(phrase)[0].textContent,/Invoices/i);
+    d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    assert.equal(routes.at(-1),'invoices');
+  }
   for (const phrase of ['find quotation','saved quotes','view estimate','convert quote to invoice','view linked invoice']) {
     assert.match(matches(phrase)[0].textContent,/Quotes/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
@@ -140,6 +145,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.sales.read=false;
+  assert.ok(!matches('overdue invoices').some(row=>row.textContent.includes('Invoices')));
   assert.ok(!matches('view linked invoice').some(row=>row.textContent.includes('Quotes')));
   assert.ok(!matches('view estimate').some(row=>row.textContent.includes('Quotes')));
   w.PosnicPro.palette.close();

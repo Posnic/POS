@@ -1,7 +1,7 @@
 import { tenderAmounts, splitEditor } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
-import { mountQuoteBrowser } from './quote-browser.mjs';
+import { mountDocumentBrowser } from './quote-browser.mjs';
 import { mountQuotation } from './quotation.mjs';
 import { mountHolds } from './holds.mjs';
 import { mountTip, quotedDue } from './tips.mjs';
@@ -22,7 +22,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, receiptShare, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, receiptShare, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -602,7 +602,10 @@ export function mountSale(root, { quotationClient, refundClient, authorizeDrawer
     if (balance) {
         get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
     }
-    const browseQuotes=quotationClient && mountQuoteBrowser(root,{
+    const browseInvoices=invoiceClient && mountDocumentBrowser(root,{
+        invoices:true,client:invoiceClient,on,t,money,locale,signal:life.signal
+    });
+    const browseQuotes=quotationClient && mountDocumentBrowser(root,{
         client:quotationClient,on,t,money,locale,signal:life.signal
     });
     const quotationControl=quotationClient && mountQuotation(root,{
@@ -620,6 +623,7 @@ export function mountSale(root, { quotationClient, refundClient, authorizeDrawer
         if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
         if(refund) refund.find.disabled=get('#classic').disabled;
         if(balance) balance.button.disabled=get('#classic').disabled;
+        if(browseInvoices)browseInvoices.disabled=!!(cameraOpen || scanning || receipt?.pending);
         if(browseQuotes)browseQuotes.disabled=!!(cameraOpen || scanning || receipt?.pending);
         quotationControl?.(review.disabled);
         holdControls?.(review.disabled,get('#classic').disabled);

@@ -11,6 +11,12 @@ const { defaultChargeTax } = require('../services/sale-charges');
 const tenders = require('../services/modern-tenders');
 const cartQuote = require('../services/cart-quotation');
 
+function canInvoice(scope, user) {
+  return scope.branchSettings.invoices_enable === true && !!scope.userId &&
+    user?.access?.sale?.read !== false && sales.checkPermission('sales', 'read', user) &&
+    policy(scope.branchSettings).currencyDigits === 2;
+}
+
 function canQuote(scope, user) {
   return scope.branchSettings.quotes_enable === true && !!scope.userId &&
     user?.access?.sale?.write !== false && user?.access?.sale?.read !== false &&
@@ -121,6 +127,9 @@ async function open(req, res, next) {
       currency: money.currencyCode,
       digits: money.currencyDigits,
       canHold: true,
+      ...(canInvoice(scope, req.user) ? {
+        canInvoice: true, invoiceBuyers: sales.checkPermission('customer', 'read', req.user),
+      } : {}),
       ...(canQuote(scope, req.user) ? {
         canQuote: true, quoteBuyers: sales.checkPermission('customer', 'read', req.user),
       } : {}),
@@ -447,18 +456,39 @@ async function quotationInvoice(req, res, next) {
   }
 }
 
-async function savedQuotations(req, res, next) {
+function savedQuotations(req, res, next) {
+  return savedDocuments(req, res, next, false);
+}
+
+function savedInvoices(req, res, next) {
+  return savedDocuments(req, res, next, true);
+}
+
+async function savedDocuments(req, res, next, invoices) {
   try {
     res.set('Cache-Control', 'no-store');
     const scope = await context(req);
-    if (!scope || !canQuote(scope, req.user))
-      return res.status(403).json({ message: 'Quotations unavailable.' });
+    const unavailable = () => invoices ? { message: 'Invoices unavailable.' } : { message: 'Quotations unavailable.' };
+    if (!scope || !(invoices ? canInvoice : canQuote)(scope, req.user))
+      return res.status(403).json(unavailable());
     const includeBuyer = sales.checkPermission('customer', 'read', req.user);
-    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId, quoteSummary: true, includeBuyer };
-    const QuoteRepository = require('../repositories/quote.repository');
-    const repository = new QuoteRepository();
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
+      invoiceSummary: invoices, quoteSummary: !invoices, includeBuyer };
     const body = req.body || {};
-    const summary = (q) => ({
+    if (invoices || body.linked === true)
+      ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    const QuoteRepository = require('../repositories/quote.repository');
+    const repository = invoices ? new InvoiceRepository() : new QuoteRepository();
+    const invoiceSummary = (doc) => ({
+      id: String(doc._id), number: doc.invoice_id, status: doc.issue_pending ? 'pending' : doc.status,
+      created: doc.created_date, total: doc.total,
+      ...(includeBuyer ? { buyer: doc.customer_name } : {}),
+      ...(['unpaid', 'partial', 'paid'].includes(doc.status) ? {
+        due: doc.due_date, balance: doc.balance ?? (doc.status === 'paid' ? 0 : doc.total),
+        overdue: doc.is_overdue,
+      } : {}),
+    });
+    const summary = invoices ? invoiceSummary : (q) => ({
       id: String(q._id), number: q.quote_id, status: q.status, created: q.created_date,
       valid: q.valid_until, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
     });
@@ -472,9 +502,23 @@ async function savedQuotations(req, res, next) {
         charges: (doc.charges || []).map(c => ({ name: c.name, amount: c.sign * c.computed })),
       };
     }
+    function invoiceDetail(doc) {
+      return {
+        ...invoiceSummary(doc), ...breakdown(doc),
+        ...(['unpaid', 'partial', 'paid'].includes(doc.status) ? {
+          paid: doc.paid_amount ?? (doc.status === 'paid' ? doc.total : 0),
+          saleTotal: doc.sale_total,
+        } : {}),
+      };
+    }
     if (Object.hasOwn(body, 'id')) {
-      const missing = () => res.status(404).json({ message: 'Quotation not found.' });
+      const missing = () => res.status(404).json(invoices ? { message: 'Invoice not found' } : { message: 'Quotation not found.' });
       if (typeof body.id !== 'string' || !/^[0-9a-f]{24}$/i.test(body.id)) return missing();
+      if (invoices) {
+        const found = await repository.getInvoice(body.id, ctx);
+        if (found.unavailable) return res.status(503).json(unavailable());
+        return found.status ? res.json(invoiceDetail(found.data)) : missing();
+      }
       const record = await repository.getQuote(body.id, ctx);
       if (record.unavailable) return res.status(503).json({ message: 'Quotations unavailable.' });
       if (!record.status) return missing();
@@ -484,15 +528,7 @@ async function savedQuotations(req, res, next) {
           return missing();
         const found = await new InvoiceRepository().getInvoice(q.invoice_id, ctx);
         if (!found.status || String(found.data.source_quote_id) !== String(q._id)) return missing();
-        const invoice = found.data;
-        const issued = ['unpaid', 'partial', 'paid'].includes(invoice.status);
-        return res.json({
-          id: String(q._id), linked: true, number: invoice.invoice_id, status: invoice.issue_pending ? 'pending' : invoice.status,
-          created: invoice.created_date, total: invoice.total, ...breakdown(invoice),
-          ...(includeBuyer ? { buyer: invoice.customer_name } : {}),
-          ...(issued ? { due: invoice.due_date, paid: invoice.paid_amount, balance: invoice.balance,
-            overdue: invoice.is_overdue } : {}),
-        });
+        return res.json({ ...invoiceDetail(found.data), id: String(q._id), linked: true });
       }
       return res.json({
         ...(scope.branchSettings.invoices_enable === true ? {
@@ -510,11 +546,12 @@ async function savedQuotations(req, res, next) {
           (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))) ||
         (from && to && Date.parse(from) > Date.parse(to)))
       return res.status(422).json({ message: 'Check the filters.' });
-    const result = await repository.listQuotes({
+    const method = invoices ? 'listInvoices' : 'listQuotes';
+    const result = await repository[method]({
       search, page, from, to, limit: 12, status: typeof status === 'string' ? status : '',
-      sort: typeof sort === 'string' ? sort : '', field: includeBuyer ? 'all' : 'quote_id',
+      sort: typeof sort === 'string' ? sort : '', field: includeBuyer ? 'all' : invoices ? 'invoice_id' : 'quote_id',
     }, ctx);
-    if (!result.status) return res.status(503).json({ message: 'Quotations unavailable.' });
+    if (!result.status) return res.status(503).json(unavailable());
     return res.json({ rows: result.data.map(summary), meta: result.meta });
   } catch (error) {
     return next(error);
@@ -709,7 +746,7 @@ module.exports = {
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, true),
-  open, total, quotationInvoice, savedQuotations, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

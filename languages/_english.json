@@ -2756,6 +2756,8 @@
   "lang_modern_find_return": "Find receipt",
   "lang_modern_from_wallet": "From wallet",
   "lang_modern_invalid_method": "Check the amount for {method}.",
+  "lang_modern_invoice_failed": "Could not load invoices. Check your connection and access.",
+  "lang_modern_invoices_empty": "No matching invoices.",
   "lang_modern_less_return": "Return fewer",
   "lang_modern_linked_invoice": "Linked invoice",
   "lang_modern_manager_card": "Manager card",

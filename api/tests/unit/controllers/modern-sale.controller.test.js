@@ -718,3 +718,19 @@ test('linked invoice reads follow the stored quote, permissions and branch, neve
     linked.mockRestore();
   }
 });
+
+test.each([false, undefined, 'true', true])('invoice reads require explicit opt-in and sale access (%s)', async enabled => {
+  const { savedInvoices } = require('../../../src/controllers/modern-sale.controller');
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch, licenseId: license, userId: new ObjectId(),
+    branchSettings: { _id: branch, license, cash_register_enable: false, invoices_enable: enabled },
+  });
+  sales.checkPermission.mockReturnValue(true);
+  const res = { set(){}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const next = e => { throw e; };
+  for (const body of [{search:'invoice'}, {id:String(product)}]) {
+    await savedInvoices({user: {access:{sale:{read:enabled !== true}}},body}, res, next);
+    expect(res.status).toHaveBeenLastCalledWith(403);
+    res.status.mockClear();
+  }
+});

@@ -1,18 +1,19 @@
 // A historical quote number can identify multiple documents.
-export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
+export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,locale,signal}) {
     const open=document.createElement('button');
-    open.id='saved-quotes';
-    open.textContent=t('lang_quotes_title','Quotes');
+    const kind=invoices?'invoice':'quote';
+    open.id='saved-'+kind+'s';
+    open.textContent=invoices?t('lang_invoices_title','Invoices'):t('lang_quotes_title','Quotes');
     open.setAttribute('aria-haspopup','dialog');
     root.querySelector('.cart-heading').append(open);
     const panel=document.createElement('dialog');
-    panel.id='quote-browser';
-    panel.setAttribute('aria-labelledby','quotes-heading');
+    panel.id=kind+'-browser';
+    panel.setAttribute('aria-labelledby',kind+'s-heading');
     panel.innerHTML=`
         <div class="qb-head"><button type="button" hidden></button>
-            <h2 tabindex="-1" id="quotes-heading"></h2><button type="button"></button></div>
+            <h2 tabindex="-1" id="${kind}s-heading"></h2><button type="button"></button></div>
         <form>
-            <label><span></span><input type="search" enterkeyhint="search" maxlength="80" autocomplete="off" id="quote-query"></label>
+            <label><span></span><input type="search" enterkeyhint="search" maxlength="80" autocomplete="off" id="${kind}-query"></label>
             <button type="submit" class="primary"></button>
             <details><summary></summary><div>
                 <label><span></span><select name="state"></select></label>
@@ -21,18 +22,25 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
                 <label><span></span><input type="date" name="to"></label>
             </div></details><button type="reset"></button>
         </form>
+        <div class="qb-summary" hidden></div>
         <div role="status"></div><div role="alert"></div>
-        <button id="quote-retry" hidden></button>
+        <button id="${kind}-retry" hidden></button>
         <div class="qb-rows"></div><div class="qb-detail" hidden></div>
-        <footer hidden><button></button><span></span><button></button></footer>`;
+        <footer hidden><button></button><span dir="ltr"></span><button></button></footer>`;
     root.append(panel);
     const get=s=>panel.querySelector(s);
     const [back,close]=panel.querySelectorAll('.qb-head button');
     const [prev,next]=panel.querySelectorAll('footer button');
-    const form=get('form'), fields=form.elements, input=get('#quote-query');
+    const form=get('form'), fields=form.elements, input=get('input[type=search]');
     const heading=get('h2'), alert=get('[role=alert]'), status=get('[role=status]');
-    const list=get('.qb-rows'), detail=get('.qb-detail'), footer=get('footer'),retry=get('#quote-retry');
-    const labels={
+    const list=get('.qb-rows'), detail=get('.qb-detail'), footer=get('footer'),retry=get('#'+kind+'-retry');
+    const invoiceStates={
+        pending:t('lang_invoice_pending_status','Checking sale status'),
+        draft:t('lang_draft_proforma','Draft (proforma)'),cancelled:t('lang_cancelled','Cancelled'),
+        paid:t('lang_paid','Paid'),partial:t('lang_partially_paid_2','Partially paid'),unpaid:t('lang_unpaid','Unpaid')
+    };
+    const totals=get('.qb-summary');
+    const labels=invoices?{...invoiceStates,owed:t('lang_owed','Owed'),overdue:t('lang_overdue','Overdue')}:{
         open:t('lang_open','Open'),draft:t('lang_draft_quotation','Draft quotation'),
         sent:t('lang_sent_2','Sent'),accepted:t('lang_accepted','Accepted'),
         declined:t('lang_declined','Declined'),invoiced:t('lang_invoiced','Invoiced'),
@@ -40,13 +48,17 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     };
     const sorts={
         recent:t('lang_newest_first','Newest first'),total_desc:t('lang_highest_amount_first','Highest amount first'),
-        total_asc:t('lang_lowest_amount_first','Lowest amount first'),valid_asc:t('lang_valid_till_soonest','Valid till: soonest'),
-        valid_desc:t('lang_valid_till_latest','Valid till: latest')
+        total_asc:t('lang_lowest_amount_first','Lowest amount first'),...(invoices?{
+            balance_desc:t('lang_largest_balance_first','Largest balance first'),
+            due_asc:t('lang_due_soonest_first','Due: soonest first'),due_desc:t('lang_due_latest_first','Due: latest first')
+        }:{valid_asc:t('lang_valid_till_soonest','Valid till: soonest'),
+        valid_desc:t('lang_valid_till_latest','Valid till: latest')})
     };
     const addOptions=(el,choices)=>Object.entries(choices).forEach(([v,label])=>el.add(new Option(label,v)));
     addOptions(fields.state,{'':t('lang_all_statuses','All statuses'),...labels});
     addOptions(fields.sort,sorts);
-    const captions=[client.buyers?t('lang_modern_quote_query','Quote number or customer'):t('lang_modern_quote_number','Quote number'),
+    const captions=[invoices?(client.buyers?t('lang_search_customer_or_invoice','Search customer or invoice #'):t('lang_invoice_2','Invoice #')):
+        client.buyers?t('lang_modern_quote_query','Quote number or customer'):t('lang_modern_quote_number','Quote number'),
         t('lang_status_title','Status'),t('lang_sort','Sort'),t('lang_from_date','From date'),t('lang_to_date','To date')];
     form.querySelectorAll('label span').forEach((el,i)=>{el.textContent=captions[i];});
     get('[type=submit]').textContent=t('lang_search','Search');
@@ -68,6 +80,10 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         return el;
     }
     function state(q){
+        if(invoices || q.linked){
+            const label=Object.hasOwn(invoiceStates,q.status)?invoiceStates[q.status]:'—';
+            return q.overdue?label+' · '+t('lang_overdue','Overdue'):label;
+        }
         const today=new Date();
         const localDay=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
         if(q.status==='open' && q.valid && Date.parse(q.valid)<localDay)
@@ -78,6 +94,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     const valid=t('lang_valid_till','Valid till');
     let generation=0,page=1,selected,scroll=0,again,timer;
     function begin(){
+        totals.hidden=true;
         retry.hidden=true;
         retry.textContent=t('lang_retry','Retry');
         alert.textContent='';
@@ -87,7 +104,9 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     const live=id=>id===generation && panel.open && !signal.aborted;
     function failed(error,action){
         status.textContent='';
-        alert.textContent=error.status===404?t('lang_quote_not_found','Quote not found'):
+        alert.textContent=invoices?(error.status===404?t('lang_invoice_not_found','Invoice not found'):
+            t('lang_modern_invoice_failed','Could not load invoices. Check your connection and access.')):
+            error.status===404?t('lang_quote_not_found','Quote not found'):
             t('lang_modern_quotes_failed','Could not load quotes. Check your connection and access.');
         again=action;
         retry.hidden=false;
@@ -101,6 +120,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         detail.replaceChildren();
         detail.hidden=true;
         form.hidden=list.hidden=false;
+        totals.hidden=!invoices || !list.childElementCount;
         footer.hidden=!list.childElementCount;
         alert.textContent=status.textContent='';
     }
@@ -109,7 +129,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     async function returnToList(){
         if(parentQuote){
             const id=parentQuote;
-            await showQuote(id);
+            await showDocument(id);
             if(panel.open)detail.querySelector('#linked-invoice')?.focus();
             return;
         }
@@ -131,7 +151,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         code.dir='ltr';
         button.id='linked-invoice';
         button.append(code);
-        button.onclick=()=>showQuote(id,true);
+        button.onclick=()=>showDocument(id,true);
         detail.append(button);
     }
     function offerDraft(q){
@@ -171,7 +191,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
                 note.remove();
                 action.remove();
                 retry.textContent=t('lang_reload','Reload');
-                again=()=>showQuote(q.id);
+                again=()=>showDocument(q.id);
                 retry.hidden=false;
                 retry.focus();
             }finally{
@@ -179,17 +199,12 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             }
         };
     }
-    const invoiceStates={
-        pending:t('lang_invoice_pending_status','Checking sale status'),
-        draft:t('lang_draft_proforma','Draft (proforma)'),cancelled:t('lang_cancelled','Cancelled'),
-        paid:t('lang_paid','Paid'),partial:t('lang_partially_paid_2','Partially paid'),unpaid:t('lang_unpaid','Unpaid')
-    };
-    async function showQuote(id,linked=false){
+    async function showDocument(id,linked=false){
         parentQuote=linked?id:undefined;
         detail.replaceChildren();
         form.hidden=list.hidden=footer.hidden=true;
         back.hidden=false;
-        heading.textContent=linked?t('lang_modern_linked_invoice','Linked invoice'):t('lang_quotation_2','Quotation');
+        heading.textContent=invoices?open.textContent:linked?t('lang_modern_linked_invoice','Linked invoice'):t('lang_quotation_2','Quotation');
         back.focus();
         const request=begin();
         try{
@@ -197,8 +212,8 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             if(!live(request))return;
             if(q.id!==id || Boolean(q.linked)!==linked || !Array.isArray(q.items))throw Error();
             heading.textContent=q.number;
-            const current=linked?invoiceStates[q.status]:state(q);
-            const info=node('strong',[linked?t('lang_invoice','INVOICE'):'',current,buyer(q)].filter(Boolean).join(' · '));
+            const current=state(q);
+            const info=node('strong',[linked||invoices?t('lang_invoice','INVOICE'):'',current,buyer(q)].filter(Boolean).join(' · '));
             const dates=node('p',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):''));
             const lines=node('dl','');
             const row=(name,value,extra)=>{
@@ -217,8 +232,9 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
-            if(!linked)offerDraft(q);
+            if(!linked && !invoices)offerDraft(q);
             else if(Number.isFinite(q.balance)){
+                if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
                 row(t('lang_paid','Paid'),q.paid);
                 row(t('lang_balance_due_2','Balance due'),q.balance);
                 if(q.due && q.balance>0)detail.append(node('p',
@@ -230,7 +246,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             heading.focus();
         }catch(error){
             if(!live(request))return;
-            failed(error,()=>showQuote(id,linked));
+            failed(error,()=>showDocument(id,linked));
             if(linked)alert.textContent=t('lang_invoice_link_unavailable','Linked invoice unavailable. Check the invoice list before continuing.');
         }
     }
@@ -241,6 +257,10 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         button.append(ref,node('strong',amount(q.total)),
             node('span',[buyer(q),state(q)].filter(Boolean).join(' · ')),
             node('small',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
+        if(invoices && q.balance>0){
+            button.append(node('b',t('lang_balance_due_2','Balance due')+' · '+amount(q.balance)),
+                node('small',q.due?t('lang_due_date','Due date')+' · '+when(q.due):''));
+        }
         button.dataset.id=q.id;
         return button;
     }
@@ -267,15 +287,33 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             if(!live(request))return;
             page=meta.page;
             list.replaceChildren(...rows.map(result));
+            if(invoices && rows.length){
+                const summary=meta.totals;
+                totals.replaceChildren(...['owed','overdue'].map(key=>{
+                    const group=node('button',labels[key]+' ('+number.format(summary[key+'_count'])+')');
+                    group.dataset.filter=key;
+                    group.setAttribute('aria-pressed',String(fields.state.value===key));
+                    group.append(node('strong',amount(summary[key+'_total'])));
+                    return group;
+                }));
+                totals.hidden=false;
+            }
             list.scrollTop=0;
             prev.disabled=page===1;
             next.disabled=!meta.hasMore;
             footer.hidden=!rows.length && page===1;
             get('footer span').textContent=number.format(page)+(meta.pages?' / '+number.format(meta.pages):'');
-            status.textContent=rows.length?'':t('lang_modern_quotes_empty','No matching quotes.');
+            status.textContent=rows.length?'':invoices?t('lang_modern_invoices_empty','No matching invoices.'):t('lang_modern_quotes_empty','No matching quotes.');
             if(focus)(list.firstElementChild || input).focus();
         }catch(error){if(live(request))failed(error,()=>load(target,true));}
     }
+    on(totals,'click',event=>{
+        const key=event.target.closest('button')?.dataset.filter;
+        if(!key)return;
+        fields.state.value=fields.state.value===key?'':key;
+        get('details').open=false;
+        load(1,true);
+    });
     on(open,'click',()=>{
         showList();
         panel.showModal();
@@ -330,7 +368,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     on(input,'input',()=>{
         ++generation;
         list.replaceChildren();
-        footer.hidden=retry.hidden=true;
+        totals.hidden=footer.hidden=retry.hidden=true;
         status.textContent=alert.textContent='';
         clearTimeout(timer);
         timer=setTimeout(()=>{if(panel.open&&!form.hidden)load();},250);
@@ -344,7 +382,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         if(!item)return;
         selected=item;
         scroll=list.scrollTop;
-        showQuote(item.dataset.id);
+        showDocument(item.dataset.id);
     });
     return open;
 }

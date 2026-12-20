@@ -1349,6 +1349,7 @@
     "src/services/invoice-booking.js"
   ],
   "Invoice not found": [
+    "src/controllers/modern-sale.controller.js",
     "src/repositories/invoice.repository.js"
   ],
   "Invoice saved": [
@@ -1356,6 +1357,9 @@
   ],
   "Invoice updated": [
     "src/repositories/invoice.repository.js"
+  ],
+  "Invoices unavailable.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Issue the invoice first": [
     "src/services/invoice-sync.js"

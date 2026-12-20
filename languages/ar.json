@@ -5794,6 +5794,8 @@
   "lang_modern_check_draft": "تعذّر تأكيد المسودة. أعد تحميل عرض السعر للتحقق من حالته.",
   "lang_modern_review_draft": "لم يتم تأكيد المسودة. أعد التحميل وراجع عرض السعر والفواتير الحالية.",
   "lang_modern_quote_elapsed": "انتهت مدة الصلاحية. راجع السعر المتفق عليه.",
+  "lang_modern_invoice_failed": "تعذّر تحميل الفواتير. تحقق من الاتصال وصلاحيات الوصول.",
+  "lang_modern_invoices_empty": "لا توجد فواتير مطابقة.",
   "lang_modern_receipts": "الإيصالات",
   "lang_receipt_lookup_missing": "تحقق من رقم الإيصال والفرع. لم يتم العثور على إيصال واحد مطابق.",
   "lang_after_returns": "الإجمالي بعد المرتجعات",

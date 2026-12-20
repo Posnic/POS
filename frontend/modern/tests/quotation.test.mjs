@@ -37,3 +37,18 @@ test('quotation recovery checks only its identity in the active shift',async()=>
     }
     assert.equal(posted.length,1);
 });
+
+test('invoice reads are independent of quotes and reject a change of branch during a read',async()=>{
+    const local={branch_id_set:'branch',userid:'user',cash_register_id:'shift'};
+    const client={local:{get:key=>local[key]},post(options,resolve){
+        assert.equal(options.url,'sales/modern/invoices');
+        assert.equal(JSON.parse(options.data).register_id,'shift');
+        local.branch_id_set='other';
+        resolve({rows:[]});
+    }};
+    const session={branch:'branch',user:'user',register:{id:'shift'}};
+    assert.equal(checkout(client,session).invoiceClient,undefined);
+    const sale=checkout(client,{...session,canInvoice:true});
+    assert.equal(sale.quotationClient,undefined);
+    await assert.rejects(sale.invoiceClient.read({page:1}),/changed/);
+});
