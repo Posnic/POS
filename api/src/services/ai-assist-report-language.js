@@ -57,6 +57,35 @@ const allBuyers = [
   /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que (?:passaram(?: no caixa| na loja| aqui)?|entraram na loja))?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
   /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|every walk[- ]in and (?:sale|transaction|receipt|bill)(?: so far)?|customers who (?:just )?walked in)$/u,
 ];
+// Read only an explicit output unit. Prices, product names and tender
+// filters are not requests to convert the outlet's reporting currency.
+const currencyNames = new Map([
+  ['rupees','INR'],['indian rupees','INR'],['₹','INR'],
+  ['us dollars','USD'],['euros','EUR'],['€','EUR'],['pounds sterling','GBP'],['£','GBP'],
+  ['dollars','ambiguous'],['$','ambiguous'],['pounds','ambiguous'],
+]);
+const isoCurrencies = new Set(Intl.supportedValuesOf?.('currency') || ['INR','USD','EUR','GBP']);
+function reportCurrencies(question) {
+  const text=question.normalize('NFC').replace(/\s+/gu,' ').trim();
+  if (!/\b(?:sales?|revenue|turnover|average|profit|earnings|expenses?|tax|totals?|takings|bills?|salesperson|payments?|income|valuation)\b/iu.test(text)) return {units:[],subject:text};
+  const units=new Set();
+  let subject=text;
+  for (const match of text.matchAll(/(?:\b(?:in|into|to|as|and|or) |[,/] *)(indian rupees|us dollars|pounds sterling|rupees|dollars|euros|pounds|[a-z]{3}|[$₹£€])(?=[\s,.!?/]|$)/giu)) {
+    if (!units.size && /^(?:and |or |[,/])/i.test(match[0])) continue;
+    const name=match[1].toLowerCase();
+    // ALL and TOP are also ISO codes. Keep ordinary report qualifiers.
+    if (/^(?:all|top)$/u.test(name) && /^ +[a-z]/i.test(text.slice(match.index+match[0].length))) continue;
+    const value=currencyNames.get(name) || name.toUpperCase();
+    if (!currencyNames.has(name) && !['inr','usd','eur','gbp','aud','cad','nzd','sgd','kwd','aed','jpy','chf','cny'].includes(name) &&
+        match[1]!==value) continue;
+    if (value!=='ambiguous' && !isoCurrencies.has(value)) continue;
+    units.add(value);
+    if (/^in /i.test(match[0]) && /^[?.!]*$/.test(text.slice(match.index+match[0].length)))
+      subject=text.slice(0,match.index).replace(/,? +$/,'');
+  }
+  return {units:[...units],subject};
+}
+
 function averageIntent(question) {
   const text=String(question || "").normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim()
     .replace(/^[¿¡]/,'').replace(/[?!.]+$/,'').trim().replace(/\s+/gu,' ');
@@ -456,6 +485,7 @@ function inventoryIntent(question) {
 }
 const { conversational } = require('./ai-assist-request-prefix');
 module.exports={
+  reportCurrencies,
   salesHours,receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,
   revenueRanking,tradingWindow,periods,standalone,openEndedSales,recordedRegisterTotal,
   receiptAverage:conversational(receiptAverage,{report:true}),averageIntent:conversational(averageIntent,{report:true}),

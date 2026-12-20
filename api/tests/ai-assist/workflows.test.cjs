@@ -54118,6 +54118,37 @@ test('distinct customer spending separates receipt value, guest sales and calend
   },null,2));
 });
 
+test('report currency binds explicit output units to the signed-in outlet without relabelling amounts',async()=>{
+  const {reportCurrencies}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Sales in ALL outlets','Sales of tea and PEN','Sales in top categories','Total sales by customer Bob','Sales in all payment methods'])
+    assert.deepEqual(reportCurrencies(q).units,[],q);
+  assert.deepEqual(reportCurrencies('Sales today in USD/EUR').units,['USD','EUR']);
+  assert.deepEqual(reportCurrencies('Revenue in CHF').units,['CHF']);
+  const branches=db.collection('branches');
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,sale_process:'Add',sales_id:'LOCAL',date:new Date(),items_total:72});
+  const before=await sales.find({}).toArray();
+  for(const q of ["Give me the day's total sales, all payment methods included, in dollars.",
+    'Total sales today in USD','Average bill today in euros','Show revenue today in KWD',
+    'Show sales today in USD and INR','Show sales today in €']){
+    const reply=await ask(q);
+    assert.equal(reply.intent,'clarification',q+' '+reply.answer);
+    assert.match(reply.answer,/INR/);
+    assert.equal(reply.metrics,undefined);
+    assert.equal(reply.recent_sales,undefined);
+    assert.doesNotMatch(reply.answer,/72/);
+    if(q==='Total sales today in USD')assert.deepEqual(reply.suggestions,['Total sales today']);
+  }
+  const local=await ask('Total sales today in INR');
+  assert.equal(local.intent,'sales',local.answer);
+  assert.match(local.answer,/72/);
+  await branches.updateOne({_id:branch},{$set:{currencyCode:'KWD'}});
+  const changed=await ask('Total sales today in INR');
+  assert.equal(changed.intent,'clarification',changed.answer);
+  assert.match(changed.answer,/KWD/);
+  assert.deepEqual(await sales.find({}).toArray(),before);
+});
+
 test('report dimensions preserve the fixture currency and average denominator before sealing',()=>{
   const {scopeConflict}=require('./holdout-preflight.cjs');
   for(const question of ['Average spend per buyer today','Promedio que gasta cada cliente hoy','Total moyen par client'])

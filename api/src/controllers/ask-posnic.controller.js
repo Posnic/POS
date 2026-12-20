@@ -1461,8 +1461,28 @@ class AskPosnicController {
           Object.assign(followup, choice);
         }
       }
+      let reportQuestion=question;
+      if (req.assistAccess.cloud && !followup.clarification && !intent.endsWith('_action') &&
+          !namedQuote && !saleLines && !wallet && !profile) {
+        const {units,subject}=language.reportCurrencies(question);
+        if (units.length && plannerReports(req,preferences).reportAllowed) {
+          const model=await dashboardController.ensureContext(req);
+          const branches=await model.getCollection('branches');
+          const outlet=await branches.findOne({_id:model.branchId,license:model.licenseId},
+            {projection:{currency:1,currencyCode:1,currency_code:1}});
+          const code=require('../utils/currency').policy(outlet || {}).currencyCode;
+          if (!code || units.length!==1 || units[0]!==code) {
+            followup.clarification=code
+              ? 'This outlet reports in '+code+'. AI Assist cannot convert currencies. Ask for amounts in '+code+'.'
+              : 'I could not verify the outlet currency. Check the currency in outlet settings before requesting this report.';
+            followup.suggestions=code && subject!==question && !language.reportCurrencies(subject).units.length ? [subject] : [];
+          } else if (subject!==question && assistant.intentFrom(subject)===intent) {
+            reportQuestion=subject;
+          }
+        }
+      }
       const gap =
-        !explicitParts && !namedQuote && !profile && !invoiceSelector && !followup.intent && !followup.clarification && routing.classifyGap(question, intent);
+        !explicitParts && !namedQuote && !profile && !invoiceSelector && !followup.intent && !followup.clarification && routing.classifyGap(reportQuestion, intent);
       if (
         gap &&
         req.assistAccess.cloud &&
