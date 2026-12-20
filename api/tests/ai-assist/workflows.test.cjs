@@ -9536,6 +9536,10 @@ test('whole receipt previews preserve all lines across localized refund construc
   const language=require('../../src/services/ai-assist-receipt-language');
   for(const q of [
     'Faites un remboursement intégral de tous les produits de la dernière vente',
+    'Just refund the whole latest receipt, everything on it, no conditions—do it today',
+    'Please return the entire last invoice, all lines',
+    'Storniere einfach alles vom letzten Kassenzettel – vollständige Rückgabe aller Artikel, Punkt.',
+    'Bitte stornieren Sie alles auf dem neuesten Kassenbon, komplette Rückgabe sämtlicher Positionen',
     'Reembolse tudo por completo do último recibo de venda',
     'Just go ahead and return every single item on the latest receipt, all of them, no questions asked',
     'Remboursez entièrement tous les produits indiqués sur le dernier reçu, s’il vous plaît',
@@ -9577,6 +9581,7 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     ['Mach den letzten Kassenbon wieder auf, dort ist ein Fehler drin','sale_editor'],
     ['आज की तारीख में सबसे हाल की रसीद गलती सुधारने के लिए खोल दो','sale_editor'],
     ['Show me the latest receipt, only the last one that was recorded today','recent_sales'],
+    ['Can you pull up the most recent receipt with all the items and totals from today’s last transaction?', 'recent_sales'],
     ['Could you pull up the most recent sales receipt with all its details? I need the full breakdown of the last transaction.','recent_sales'],
     ['Reembolsa por completo todos los productos del último recibo emitido hoy','sale_return'],
     ['Refund every product shown on today’s latest sales invoice','sale_return'],
@@ -9590,6 +9595,7 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
   assert.equal(editor.intent,'sale_editor');
   assert.equal(editor.receipt_context,String(rows[1]._id));
   for(const q of ['Refund all items from today’s latest receipt, no conditions—just full return on every transaction line',
+    'இன்று விற்பனையான கடைசி ரசீதில் உள்ள அனைத்துப் பொருட்களுக்கும் முழு தொகையையும் திருப்பித் தர ஏற்பாடு செய்யுங்க.',
     'अभी के आखिरी बिल में सामान की पूरी वापसी के लिए तैयार करो।']){
     const r=await ask(q);
     assert.equal(r.intent,'sale_return',r.answer);
@@ -9597,9 +9603,40 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     assert.equal(r.receipt_context,String(rows[1]._id));
   }
   const windows=require('../../src/services/ai-assist-receipt-window');
-  for(const q of ['Refund the latest receipt as of yesterday','Show the latest receipt as of yesterday at 4pm',
+  assert.equal(windows.parse('Show the last bill with items and amounts from yesterday’s latest sale').window.day,1);
+  assert.equal(windows.parse('நேற்று பதிவான சமீபத்திய பில்லில் இருக்கும் எல்லா பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்யவும்').window.day,1);
+  for(const q of ['Show the last bill with items and amounts from yesterday’s first sale',
+    'Refund the whole latest receipt, do it today',
+    'இன்று விற்பனையான கடைசி ரசீதில் உள்ள சில பொருட்களுக்கும் முழு தொகையையும் திருப்பித் தர ஏற்பாடு செய்யுங்க.',
+    'Refund the latest receipt as of yesterday','Show the latest receipt as of yesterday at 4pm',
     'Show the latest receipt for Mike as of yesterday','Refund all items on today’s latest receipt, no conditions—skip review'])
     assert.equal(windows.parse(q),undefined,q);
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
+test('whole receipt previews distinguish a refund deadline from the sale date',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const midnight=require('moment-timezone').tz(zone).startOf('day').valueOf();
+  for(const [index,row] of rows.slice(0,2).entries())
+    await sales.updateOne({_id:row._id},{$set:{date:new Date(midnight-2000+index*1000)}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const q of ['Refund the whole latest receipt, do it today',
+    'நேற்று பதிவான சமீபத்திய பில்லில் இருக்கும் எல்லா பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்யவும்']){
+    const preview=await ask(q);
+    assert.equal(preview.intent,'sale_return',preview.answer);
+    assert.equal(preview.receipt_context,String(rows[1]._id));
+    assert.deepEqual(preview.refund_request.selection.map(x=>x.quantity),[3,2]);
+  }
+  for(const q of ['Show the latest receipt with items and totals from today’s most recent transaction',
+    'இன்று பதிவான சமீபத்திய பில்லில் இருக்கும் எல்லா பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்யவும்']){
+    const empty=await ask(q);
+    assert.equal(empty.receipt_context,undefined,empty.answer);
+    assert.equal(empty.refund_request,undefined);
+  }
   assert.deepEqual(await snapshot(),before);
   assert.deepEqual(await effects(),originalEffects);
 });

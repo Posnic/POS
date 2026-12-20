@@ -51,13 +51,16 @@ function parse(question) {
     const asOf=/^(.+?),? as of (today|yesterday)(?:['’]s date)?$/u.exec(text);
     if(asOf && language.operation(asOf[1].replace(/,$/,''))==='view')
       return {field:'view',window:{calendar:true,asOf:true,day:days.get(asOf[2]),locale:'en'}};
-    const datedView=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) (?:details|breakdown) (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?details)? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)$/.exec(text);
+    const datedView=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) (?:details|breakdown) (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?(?:details|(?:items|products|lines) and (?:totals?|amounts?)))? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)(?:['’]s (?:last|latest|most recent|newest) (?:transaction|sale|receipt|bill|invoice))?$/.exec(text);
     if(datedView)return {field:'view',window:{calendar:true,day:days.get(datedView[1]),locale:'en'}};
     // A repeated reference can qualify the first with a calendar day.
     // Require a complete view operation, never a write or another filter.
     const restated=/^(.+?)\s*(?:[—–]|,)\s*(?:just |only )?(?:the )?(?:latest|last|most recent) one (?:that )?(?:came in|was recorded|was issued) (today|yesterday)$/.exec(text);
     if(restated && language.operation(restated[1])==='view')
       return {field:'view',window:{calendar:true,day:days.get(restated[2]),locale:'en'}};
+    const tamilSale=/^(இன்று|நேற்று) (?:விற்பனையான|பதிவான) (.+)$/u.exec(text);
+    if(tamilSale && language.operation(tamilSale[2])==='refund')
+      return {field:'return',window:{calendar:true,day:tamilSale[1]==='இன்று'?0:1,locale:'ta'}};
     const hindiDay=/^(?:आज की तारीख में|आज का|आज की) (.+)$/u.exec(text);
     if(hindiDay && language.operation(hindiDay[1])==='editor' && /(?:बिल|रसीद|इनवॉइस)/u.test(hindiDay[1]))
       return {field:'editor',window:{calendar:true,day:0,locale:'hi'}};

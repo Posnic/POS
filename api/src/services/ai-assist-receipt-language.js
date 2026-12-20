@@ -47,6 +47,14 @@ register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bil
 });
 
 // Repeating the whole-bill scope never grants authority to skip review.
+// A deadline applies to the requested action. Only a possessive day or
+// explicit sale date in receipt-window may narrow the transaction search.
+register(/(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction|sale)/,{
+  refund: /(?:just |please )?(?:refund|return) (?:the )?(?:entire|whole|full) @(?:[,—– -]+(?:everything on it|all (?:items|lines|products)|every item))?(?:[,—– -]+no (?:conditions|exceptions))?(?:[,—– -]+(?:do (?:it|this)|process it) (?:today|now))?/,
+});
+register(/(?:கடைசி|சமீபத்திய) (?:ரசீதில்|பில்லில்)/,{
+  refund: /@ (?:உள்ள|இருக்கும்) (?:அனைத்துப்|எல்லா|அனைத்து) பொருட்களுக்கும் முழு(?:த்)? தொகையையும் திருப்பி(?:த்)? (?:தர|கொடுக்க) (?:ஏற்பாடு|தயார்) (?:செய்யுங்க|செய்யுங்கள்|செய்யவும்|செய்)/,
+});
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction)/, {
   refund:/refund all (?:items|products) (?:from|on) @,? (?:no conditions[,—– -]+)?(?:just )?(?:a )?full (?:return|refund) on every (?:transaction |sale )?line/,
 });
@@ -245,6 +253,11 @@ register(germanReceipt, {
 });
 register(/(?:letzten|neuesten|aktuellsten) (?:verkaufsquittung|quittung|verkaufsrechnung)/,{
   refund:phrase`(?:(?:klar|ja|okay),? )?(?:mach|mache|erstelle|veranlasse) (?:bitte )?(?:die|eine) (?:volle|vollständige|komplette) (?:erstattung|rückerstattung|rückzahlung) für ${germanLines} (?:auf|von|aus) der @`,
+});
+// Require a second clause explicitly requesting a return of every
+// item. Cancellation on its own is a different operation.
+register(germanReceipt,{
+  refund: /(?:bitte )?(?:storniere|stornieren sie) (?:einfach )?alles (?:vom|auf dem) @[,—– -]+(?:volle|vollständige|komplette) rückgabe (?:aller|sämtlicher) (?:artikel|waren|produkte|positionen)(?:,? punkt)?/,
 });
 const germanBasket=phrase`für ${germanLines}`;
 const germanRepayment=/mit (?:einer )?(?:voller|vollen|vollständiger|vollständigen|kompletter|kompletten) (?:rückzahlung|rückerstattung|erstattung)/;
