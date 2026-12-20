@@ -170,6 +170,25 @@ describe('QuoteRepository', () => {
     expect(mockCollection.insertOne).not.toHaveBeenCalled();
   });
 
+  test('number search and direct reads preserve the sample-data exclusion',async()=>{
+    const demo=require('../../../src/services/demo-data');
+    const hidden=demo.notSeededClause('quotes');
+    const filter=jest.spyOn(demo,'filterFor').mockResolvedValue(hidden);
+    try {
+      await repo.listQuotes({search:'QUO-DEMO-001',field:'quote_id',exact:true},ctx);
+      const [query]=mockCollection.find.mock.calls[0];
+      expect(query.quote_id.test('QUO-DEMO-001')).toBe(true);
+      expect(query.$and[0].quote_id.$not.test('QUO-DEMO-001')).toBe(true);
+      expect(query.demo_pack).toEqual({$exists:false});
+      await repo.getQuote(QUOTE_ID,ctx);
+      expect(mockCollection.findOne.mock.calls[0][0]).toEqual({
+        ...hidden, _id:new ObjectId(QUOTE_ID), branch_id:new ObjectId(BRANCH), license:new ObjectId(LICENSE)
+      });
+    } finally {
+      filter.mockRestore();
+    }
+  });
+
   test('create writes only quotes and their number counter and numbers QUO-000001', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
     const r = await repo.upsertQuote(

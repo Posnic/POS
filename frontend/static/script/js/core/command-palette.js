@@ -290,7 +290,11 @@
     const all = title.concat(aliases, command.create ? ['new'] : ['view']);
     if (!terms.every((term) => all.some((word) => word === term || word.startsWith(term)))) return 0;
     if (title.join(' ') === terms.join(' ')) return 4;
-    return terms.every((term) => title.includes(term)) ? 3 : 2;
+    if (terms.every((term) => title.includes(term))) return 3;
+    // An exact action such as "save quotation" outranks a prefix hit on
+    // "saved quotes". A menu title still takes precedence over its aliases.
+    if (command.phrases?.some(phrase => words(phrase).join(' ') === terms.join(' '))) return 2.5;
+    return 2;
   }
   const groupKeys = {
     Sales: 'lang_rgrp_sales',
@@ -420,6 +424,11 @@
       // The matcher also indexes word prefixes. Keep "returned" out of
       // the read-only index so "return by receipt number" cannot match it.
       if (aclCan('sales','write')) history.phrases.push('reprint returned sale');
+    }
+    const quotes = list.get('quotes');
+    if (quotes && aclCan('sales','read')) {
+      quotes.phrases = [...(quotes.phrases || []), 'find quotation', 'saved quotes', 'view estimate',
+        PosnicPro.i18n.t('lang_quotes_title','Quotes')];
     }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {

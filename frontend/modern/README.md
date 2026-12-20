@@ -1497,3 +1497,28 @@ concurrent writers. Switching back to Classic on the updated API keeps the
 same allocator. No Gateway or agent changes apply to these local sequences.
 Independent tills can still use the same visible number. A shared document
 workflow needs a separate decision about numbering before rollout.
+
+### Find an existing quotation
+
+Classic Quotes maps to Cart > Quotes in Modern checkout. Header search in
+Classic opens the quote list for “saved quotes” and the existing entry form
+for “save quotation”. Neither search submits a document. The Modern view is
+read-only, including when opened with an active cart. Find a number or buyer,
+filter by status and local creation date, and sort by date, amount or validity.
+Search runs before paging through the shared quotation list adapter. Arrow
+keys move between results and the search field. Enter reads the selected ID,
+Escape returns to the same result or closes the list, and F1 shows KeyTips.
+
+Use the selected record ID even when the printed numbers match. The details
+show the saved amounts without recalculating a historical offer. Staff without
+customer read permission can search by quote number only. The API checks the
+cashier, quotation setting, active register and outlet on every request and
+omits buyer names from their response. No bank settings, contact details,
+costs or signing links are part of the read model. Hidden samples remain
+excluded from number search and direct reads. This screen has no write,
+export, conversion or payment action. Use Classic for those workflows.
+
+The list indexes now include a stable ID tie-breaker for equal dates or
+amounts. Existing indexes and records are retained. This read path uses the
+same local database and does not replicate quote records. Remote visibility,
+independent till numbering, edits and reconnection remain separate work.

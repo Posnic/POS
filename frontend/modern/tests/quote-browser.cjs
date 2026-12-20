@@ -1,0 +1,179 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+
+exports.exercise=async ({page,db,capture,key,errors,limited,touch})=>{
+    const quotes=db.collection('quotes');
+    const {_id:branch_id,license}=await db.collection('branches').findOne({});
+    const docs=Array.from({length:26},(_,i)=>({
+        branch_id,license,quote_id:i<2?'QUO-000008':'QUO-'+String(i+100).padStart(6,'0'),
+        created_date:new Date(Date.UTC(2026,1,1+i,9)),valid_until:new Date(Date.UTC(2026,2,1+i)),
+        status:i===0?'accepted':'open',customer_name:i===0?'Maple House':i===1?'Willow Cafe':'Bakery '+i,
+        items:[{item_name:i===0?'Hazelnut tart':'Croissant',qty:2,unit_price:20+i,line_total:40+i*2}],
+        subtotal:40+i*2,total:40+i*2,bank_details:'Private fixture',customer_phone:'Private fixture'
+    }));
+    await quotes.insertMany(docs);
+    const foreign={...docs[0],_id:new branch_id.constructor(),branch_id:new branch_id.constructor()};
+    await quotes.insertOne(foreign);
+    const sample={...docs[0],_id:new branch_id.constructor(),quote_id:'QUO-DEMO-008'};
+    await quotes.insertOne(sample);
+    const before=await quotes.find({}).sort({_id:1}).toArray();
+    const panel='#quote-browser',input='#quote-query',row=panel+' .qb-rows button';
+    const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
+    const press=selector=>touch?page.tap(selector):page.click(selector);
+    const search=async value=>{
+        await page.focus(input);
+        await page.keyboard.down('Control');
+        await key('a');
+        await page.keyboard.up('Control');
+        await page.keyboard.type(value);
+        await key('Enter');
+    };
+    const rows=async count=>page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{timeout:6000},row,count);
+    const evaluateBounds=async()=>assert.ok(await page.$eval(panel,el=>
+        el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth &&
+        [...el.querySelectorAll('button,input,select')].filter(b=>b.offsetWidth).every(b=>
+            b.getBoundingClientRect().height>=44 && b.getBoundingClientRect().right<=innerWidth)));
+    const themes=async (step,selectors)=>{
+            const contrast=require('./contrast.cjs');
+            const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+            for(const preset of [...presets,'custom']){
+                await page.evaluate(async preset=>{
+                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                        ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                    await document.fonts.ready;
+                },preset);
+                for(const selector of selectors)
+                    assert.ok(await contrast(page,panel+' '+selector)>=4.5,preset+' '+selector);
+                await evaluateBounds();
+                if(['dark','default','custom'].includes(preset))await capture(step+'-'+preset);
+            }
+            console.log('PASS quote '+step,presets.length,'themes and custom RTL');
+            await page.evaluate(()=>{document.documentElement.dir='ltr';PosnicPro.themeManager.applyTheme({preset:'default',overrides:{}});});
+    };
+    try{
+        await visible('#saved-quotes');
+        await page.click('[aria-label^="Croissant "]');
+        await visible('#review:enabled');
+        if(touch){
+            await page.setViewport({width:320,height:768,hasTouch:true});
+            await press('#open-cart');
+        }
+        const cart=()=>page.$eval('#sale-cart',el=>el.innerText);
+        const active=await cart();
+        await press('#saved-quotes');
+        if(!touch && !limited){
+            await visible('#quote-retry');
+            await capture('retry');
+            await press('#quote-retry');
+            await rows(12);
+            assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),String(docs[25]._id));
+            await key('ArrowUp');
+        }
+        await rows(12);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-query');
+        await evaluateBounds();
+        await capture('list');
+        if(touch)await themes('list',['h2','summary','label span','input','.qb-rows small','.qb-rows strong']);
+        const check=body=>page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
+            url:'sales/modern/quotations',data:JSON.stringify(body),quietStatuses:[404,403]
+        },data=>resolve({data}),xhr=>resolve({status:xhr.status}))),body);
+        assert.equal((await check({id:String(foreign._id)})).status,404);
+        assert.equal((await check({id:String(sample._id)})).status,404);
+        assert.equal((await check({search:'QUO-DEMO'})).data.rows.length,0);
+        if(limited){
+            assert.equal(await page.$eval('#quote-browser label span',el=>el.textContent),'Quote number');
+            assert.equal((await check({search:'Maple'})).data.rows.length,0);
+            const read=await check({id:String(docs[0]._id)});
+            assert.equal(read.data.number,'QUO-000008');
+            assert.ok(!Object.hasOwn(read.data,'buyer'));
+            assert.doesNotMatch(JSON.stringify(read),/Maple House|Private fixture/);
+            await search('QUO-000008');
+            await rows(2);
+            await press(row);
+            await visible(panel+' .qb-detail dl');
+            assert.doesNotMatch(await page.$eval(panel,el=>el.innerText),/Maple House|Willow Cafe|Private fixture/);
+            await capture('limited');
+            await press(panel+' .qb-head button:last-child');
+            assert.equal(await cart(),active);
+            await press('[aria-label="Decrease Croissant"]');
+            console.log('PASS restricted cashier sees quotation totals without buyer name, address or buyer search');
+            return;
+        }
+        await key('F1');
+        await visible(panel+' .sale-keytip');
+        await capture('keys');
+        await key('F1');
+        await key('ArrowDown');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),String(docs[25]._id));
+        await key('ArrowUp');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-query');
+        await press(panel+' footer button:last-child');
+        await page.waitForFunction(()=>document.querySelector('#quote-browser footer span').textContent.startsWith('2 /'));
+        await press(panel+' footer button:last-child');
+        await rows(2);
+        await capture('last');
+        await search('Maple');
+        await rows(1);
+        await capture('buyer');
+        await search('#QUO-000008');
+        await rows(2);
+        await capture('duplicates');
+        const chosen=row+'[data-id="'+docs[0]._id+'"]';
+        await page.focus(chosen);
+        if(touch)await press(chosen);
+        else await key('Enter');
+        await visible(panel+' .qb-detail dl');
+        assert.equal(await page.$eval(panel+' footer',el=>el.offsetHeight),0);
+        const text=await page.$eval(panel,el=>el.innerText);
+        assert.match(text,/Maple House/);
+        assert.match(text,/Hazelnut tart/);
+        assert.doesNotMatch(text,/Private fixture|Willow Cafe/);
+        await evaluateBounds();
+        await capture('detail');
+        if(touch)await themes('detail',['h2','dt','dd','.qb-head button']);
+        await key('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),String(docs[0]._id));
+        assert.equal(await page.$eval(input,el=>el.value),'#QUO-000008');
+        await search('not-present');
+        await visible(panel+' [role=status]:not(:empty)');
+        await page.waitForFunction(()=>document.querySelector('#quote-browser [role=status]').textContent.includes('No matching'),{timeout:6000});
+        await capture('empty');
+        await press(panel+' [type=reset]');
+        await rows(12);
+        await press(panel+' summary');
+        await page.select(panel+' [name=state]','accepted');
+        await rows(1);
+        await evaluateBounds();
+        await capture('filters');
+        await page.select(panel+' [name=state]','');
+        await rows(12);
+        await page.select(panel+' [name=sort]','total_asc');
+        await page.waitForFunction(id=>document.querySelector('.qb-rows button')?.dataset.id===id,{timeout:6000},String(docs[0]._id));
+        const day=async(name,value)=>page.$eval(panel+' [name='+name+']',(el,v)=>{
+            el.value=v;
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+        },value);
+        await day('from','2026-02-15');
+        await day('to','2026-02-13');
+        await visible(panel+' [role=alert]:not(:empty)');
+        await capture('range-error');
+        await day('to','2026-02-16');
+        await rows(2);
+        await press(panel+' summary');
+        assert.equal(await page.$eval(row,el=>el.dataset.id),String(docs[14]._id));
+        await capture('range');
+        await key('Escape');
+        assert.equal(await cart(),active);
+        await press('[aria-label="Decrease Croissant"]');
+        assert.deepEqual(await quotes.find({}).sort({_id:1}).toArray(),before);
+        for(const name of ['sales','transaction','invoices'])assert.equal(await db.collection(name).countDocuments(),0);
+        assert.deepEqual(errors,[]);
+        console.log('PASS read-only saved quotes, branch isolation, 3 pages, buyer and number, duplicate selection, focus and active cart preserved');
+    }catch(error){
+        console.log(await page.evaluate(()=>document.body.innerText.slice(-430)));
+        await capture('failure');
+        throw error;
+    }
+};

@@ -1,0 +1,251 @@
+// Read-only. A historical quote number can identify multiple documents.
+export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
+    const open=document.createElement('button');
+    open.id='saved-quotes';
+    open.textContent=t('lang_quotes_title','Quotes');
+    open.setAttribute('aria-haspopup','dialog');
+    root.querySelector('.cart-heading').append(open);
+    const panel=document.createElement('dialog');
+    panel.id='quote-browser';
+    panel.setAttribute('aria-labelledby','quotes-heading');
+    panel.innerHTML=`
+        <div class="qb-head"><button type="button" hidden></button>
+            <h2 tabindex="-1" id="quotes-heading"></h2><button type="button"></button></div>
+        <form>
+            <label><span></span><input type="search" enterkeyhint="search" maxlength="80" autocomplete="off" id="quote-query"></label>
+            <button type="submit" class="primary"></button>
+            <details><summary></summary><div>
+                <label><span></span><select name="state"></select></label>
+                <label><span></span><select name="sort"></select></label>
+                <label><span></span><input type="date" name="from"></label>
+                <label><span></span><input type="date" name="to"></label>
+            </div></details><button type="reset"></button>
+        </form>
+        <div role="status"></div><div role="alert"></div>
+        <button id="quote-retry" hidden></button>
+        <div class="qb-rows"></div><div class="qb-detail" hidden></div>
+        <footer hidden><button></button><span></span><button></button></footer>`;
+    root.append(panel);
+    const get=s=>panel.querySelector(s);
+    const [back,close]=panel.querySelectorAll('.qb-head button');
+    const [prev,next]=panel.querySelectorAll('footer button');
+    const form=get('form'), fields=form.elements, input=get('#quote-query');
+    const heading=get('h2'), alert=get('[role=alert]'), status=get('[role=status]');
+    const list=get('.qb-rows'), detail=get('.qb-detail'), footer=get('footer'),retry=get('#quote-retry');
+    const labels={
+        open:t('lang_open','Open'),draft:t('lang_draft_quotation','Draft quotation'),
+        sent:t('lang_sent_2','Sent'),accepted:t('lang_accepted','Accepted'),
+        declined:t('lang_declined','Declined'),invoiced:t('lang_invoiced','Invoiced'),
+        converted:t('lang_converted','Converted'),cancelled:t('lang_cancelled','Cancelled')
+    };
+    const sorts={
+        recent:t('lang_newest_first','Newest first'),total_desc:t('lang_highest_amount_first','Highest amount first'),
+        total_asc:t('lang_lowest_amount_first','Lowest amount first'),valid_asc:t('lang_valid_till_soonest','Valid till: soonest'),
+        valid_desc:t('lang_valid_till_latest','Valid till: latest')
+    };
+    const addOptions=(el,choices)=>Object.entries(choices).forEach(([v,label])=>el.add(new Option(label,v)));
+    addOptions(fields.state,{'':t('lang_all_statuses','All statuses'),...labels});
+    addOptions(fields.sort,sorts);
+    const captions=[client.buyers?t('lang_modern_quote_query','Quote number or customer'):t('lang_modern_quote_number','Quote number'),
+        t('lang_status_title','Status'),t('lang_sort','Sort'),t('lang_from_date','From date'),t('lang_to_date','To date')];
+    form.querySelectorAll('label span').forEach((el,i)=>{el.textContent=captions[i];});
+    get('[type=submit]').textContent=t('lang_search','Search');
+    get('[type=reset]').textContent=t('lang_clear_filters','Clear filters');
+    get('summary').textContent=t('lang_filter','Filter');
+    prev.textContent=t('lang_previous','Previous');
+    next.textContent=t('lang_next','Next');
+    close.textContent=t('lang_close_title','Close');
+    back.textContent=t('lang_back_title','Back');
+    retry.textContent=t('lang_retry','Retry');
+    const number=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
+    const date=new Intl.DateTimeFormat(locale,{dateStyle:'medium'});
+    const validity=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'});
+    const when=(value,formatter=date)=>value && Number.isFinite(Date.parse(value)) ? formatter.format(new Date(value)):'—';
+    const amount=n=>Number.isFinite(n)?money(n):'—';
+    function node(tag,text){
+        const el=document.createElement(tag);
+        el.textContent=text;
+        return el;
+    }
+    function state(q){
+        const today=new Date();
+        const localDay=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
+        if(q.status==='open' && q.valid && Date.parse(q.valid)<localDay)
+            return labels.open+' · '+t('lang_expired','Expired');
+        return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
+    }
+    const buyer=q=>client.buyers?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
+    const valid=t('lang_valid_till','Valid till');
+    let generation=0,page=1,selected,scroll=0,again,timer;
+    function begin(){
+        retry.hidden=true;
+        alert.textContent='';
+        status.textContent=t('lang_loading_3','Loading…');
+        return ++generation;
+    }
+    const live=id=>id===generation && panel.open && !signal.aborted;
+    function failed(error,action){
+        status.textContent='';
+        alert.textContent=error.status===404?t('lang_quote_not_found','Quote not found'):
+            t('lang_modern_quotes_failed','Could not load quotes. Check your connection and access.');
+        again=action;
+        retry.hidden=false;
+        retry.focus();
+    }
+    function showList(){
+        ++generation;
+        heading.textContent=open.textContent;
+        detail.hidden=back.hidden=retry.hidden=true;
+        detail.replaceChildren();
+        form.hidden=list.hidden=false;
+        footer.hidden=!list.childElementCount;
+        alert.textContent=status.textContent='';
+    }
+    function returnToList(){
+        showList();
+        list.scrollTop=scroll;
+        selected?.focus({preventScroll:true});
+    }
+    async function showQuote(id){
+        form.hidden=list.hidden=footer.hidden=true;
+        back.hidden=false;
+        heading.textContent=t('lang_quotation_2','Quotation');
+        back.focus();
+        const request=begin();
+        try{
+            const q=await client.read({id});
+            if(!live(request))return;
+            if(q.id!==id || !Array.isArray(q.items))throw Error();
+            heading.textContent=q.number;
+            const info=node('strong',[state(q),buyer(q)].filter(Boolean).join(' · '));
+            const dates=node('p',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):''));
+            const lines=node('dl','');
+            const row=(name,value,extra)=>{
+                const term=node('dt',name);
+                if(extra)term.append(node('small',extra));
+                lines.append(term,node('dd',amount(value)));
+            };
+            for(const item of q.items){
+                const notes=[number.format(item.qty)+' × '+amount(item.price),item.description];
+                if(item.discount)notes.push(t('lang_line_discount','Line discount')+' '+amount(item.discount));
+                row(item.name,item.total,notes.filter(Boolean).join(' · '));
+            }
+            if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);
+            if(q.discount)row(t('lang_quote_discount','Quote discount'),-q.discount);
+            for(const c of q.charges || [])row(c.name,c.amount);
+            row(t('lang_total_title','Total'),q.total);
+            detail.replaceChildren(info,dates,lines);
+            if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
+            status.textContent='';
+            detail.hidden=false;
+            detail.scrollTop=0;
+            heading.focus();
+        }catch(error){if(live(request))failed(error,()=>showQuote(id));}
+    }
+    function result(q){
+        const button=node('button','');
+        const ref=node('bdi',q.number);
+        ref.dir='ltr';
+        button.append(ref,node('strong',amount(q.total)),
+            node('span',[buyer(q),state(q)].filter(Boolean).join(' · ')),
+            node('small',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
+        button.dataset.id=q.id;
+        return button;
+    }
+    async function load(target=1,focus=false){
+        clearTimeout(timer);
+        const request=begin();
+        const filters=[fields.from.value,fields.to.value,fields.state.value,fields.sort.value!=='recent'].filter(Boolean).length;
+        get('summary').textContent=t('lang_filter','Filter')+(filters?' ('+number.format(filters)+')':'');
+        list.replaceChildren();
+        footer.hidden=true;
+        const from=fields.from.value,to=fields.to.value;
+        if(from && to && from>to){
+            status.textContent='';
+            alert.textContent=t('lang_modern_quote_range','Choose an end date on or after the start date.');
+            get('details').open=true;
+            fields.to.focus();
+            return;
+        }
+        try{
+            const query={page:target,search:input.value.trim().replace(/^#/,''),status:fields.state.value,sort:fields.sort.value};
+            if(from)query.from=new Date(from+'T00:00:00').toISOString();
+            if(to)query.to=new Date(to+'T23:59:59.999').toISOString();
+            const {rows,meta}=await client.read(query);
+            if(!live(request))return;
+            page=meta.page;
+            list.replaceChildren(...rows.map(result));
+            list.scrollTop=0;
+            prev.disabled=page===1;
+            next.disabled=!meta.hasMore;
+            footer.hidden=!rows.length && page===1;
+            get('footer span').textContent=number.format(page)+(meta.pages?' / '+number.format(meta.pages):'');
+            status.textContent=rows.length?'':t('lang_modern_quotes_empty','No matching quotes.');
+            if(focus)(list.firstElementChild || input).focus();
+        }catch(error){if(live(request))failed(error,()=>load(target,true));}
+    }
+    on(open,'click',()=>{
+        showList();
+        panel.showModal();
+        input.focus();
+        load(page);
+    });
+    on(close,'click',()=>panel.close());
+    on(back,'click',returnToList);
+    on(panel,'cancel',e=>{if(!back.hidden){e.preventDefault();returnToList();}});
+    on(panel,'close',()=>{
+        generation++;
+        list.replaceChildren();
+        detail.replaceChildren();
+        selected=again=undefined;
+        open.focus();
+    });
+    on(retry,'click',()=>again?.());
+    on(form,'submit',e=>{
+        e.preventDefault();
+        if(!fields.from.value || !fields.to.value || fields.from.value<=fields.to.value)get('details').open=false;
+        load(1,true);
+    });
+    on(form,'reset',event=>{
+        event.preventDefault();
+        input.value=fields.from.value=fields.to.value='';
+        fields.state.value='';
+        fields.sort.value='recent';
+        get('details').open=false;
+        input.focus();
+        load();
+    });
+    on(form,'change',e=>{if(e.target!==input)load();});
+    on(input,'keydown',e=>{
+        if(e.key==='ArrowDown' && list.firstElementChild){
+            e.preventDefault();
+            list.firstElementChild.focus();
+        }
+    });
+    on(list,'keydown',e=>{
+        if(e.key!=='ArrowDown' && e.key!=='ArrowUp')return;
+        e.preventDefault();
+        const button=e.target.closest('button');
+        if(button)(e.key==='ArrowDown'?button.nextElementSibling:(button.previousElementSibling || input))?.focus();
+    });
+    on(input,'input',()=>{
+        ++generation;
+        list.replaceChildren();
+        footer.hidden=retry.hidden=true;
+        status.textContent=alert.textContent='';
+        clearTimeout(timer);
+        timer=setTimeout(()=>{if(panel.open&&!form.hidden)load();},250);
+    });
+    on(panel,'close',()=>clearTimeout(timer));
+    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    on(prev,'click',()=>load(page-1,true));
+    on(next,'click',()=>load(page+1,true));
+    on(list,'click',e=>{
+        const item=e.target.closest('button[data-id]');
+        if(!item)return;
+        selected=item;
+        scroll=list.scrollTop;
+        showQuote(item.dataset.id);
+    });
+    return open;
+}

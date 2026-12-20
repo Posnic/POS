@@ -291,19 +291,19 @@ class QuoteRepository extends BaseModel {
        whichever shop happened to ask first and to nobody else. */
     await ensureIndexOnce(
       collection,
-      { branch_id: 1, license: 1, created_date: -1 },
-      { name: 'quote_list_by_branch' }
+      { branch_id: 1, license: 1, created_date: -1, _id: -1 },
+      { name: 'quote_list_by_branch_stable' }
     );
     /* The whitelisted sorts (high amount, valid-till) walk these. */
     await ensureIndexOnce(
       collection,
-      { branch_id: 1, license: 1, total: -1 },
-      { name: 'quote_list_by_total' }
+      { branch_id: 1, license: 1, total: -1, _id: -1 },
+      { name: 'quote_list_by_total_stable' }
     );
     await ensureIndexOnce(
       collection,
-      { branch_id: 1, license: 1, valid_until: 1 },
-      { name: 'quote_list_by_valid_until' }
+      { branch_id: 1, license: 1, valid_until: 1, _id: -1 },
+      { name: 'quote_list_by_valid_until_stable' }
     );
   }
 
@@ -341,8 +341,11 @@ class QuoteRepository extends BaseModel {
         const rx =
           String(params.exact) === 'true' ? new RegExp(`^${safe}$`, 'i') : new RegExp(safe, 'i');
         const field = String(params.field || 'all');
-        if (field === 'quote_id') filter.quote_id = rx;
-        else if (field === 'customer_name') filter.customer_name = rx;
+        if (field === 'quote_id') {
+          // Searching a number must not replace the sample-data exclusion.
+          if (filter.quote_id) filter.$and = [{ quote_id: filter.quote_id }];
+          filter.quote_id = rx;
+        } else if (field === 'customer_name') filter.customer_name = rx;
         else filter.$or = [{ customer_name: rx }, { quote_id: rx }];
       }
 
@@ -402,25 +405,30 @@ class QuoteRepository extends BaseModel {
        * anything on the document.
        */
       const QUOTE_SORTS = {
-        recent: { created_date: -1 },
+        recent: { created_date: -1, _id: -1 },
         total_desc: { total: -1, _id: -1 },
         total_asc: { total: 1, _id: -1 },
         valid_asc: { valid_until: 1, _id: -1 },
         valid_desc: { valid_until: -1, _id: -1 },
       };
-      const sort = QUOTE_SORTS[String(params.sort || '')] || { created_date: -1 };
+      const sort = Object.hasOwn(QUOTE_SORTS, params.sort)
+        ? QUOTE_SORTS[params.sort] : QUOTE_SORTS.recent;
+      const options = context.quoteSummary ? {
+        projection: { quote_id: 1, status: 1, created_date: 1, valid_until: 1, total: 1,
+          ...(context.includeBuyer ? { customer_name: 1 } : {}) },
+      } : {};
 
       if (countable) {
         total = await collection.countDocuments(filter);
         rows = await collection
-          .find(filter)
+          .find(filter, options)
           .sort(sort)
           .skip((page - 1) * limit)
           .limit(limit)
           .toArray();
       } else {
         rows = await collection
-          .find(filter)
+          .find(filter, options)
           .sort(sort)
           .skip((page - 1) * limit)
           .limit(limit + 1)
@@ -458,12 +466,14 @@ class QuoteRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid quote id' };
       }
       const collection = await this.getCollection(this.collectionName);
-      const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
+      const doc = await collection.findOne({
+        _id: new ObjectId(String(id)), ...wall, ...(await demoData.filterFor('quotes', context)),
+      });
       if (!doc) return { status: false, data: null, message: 'Quote not found' };
       return { status: true, data: doc, message: 'success' };
     } catch (error) {
       console.error('Error in QuoteRepository.getQuote:', error);
-      return { status: false, data: null, message: error.message };
+      return { status: false, data: null, unavailable: true, message: error.message };
     }
   }
 

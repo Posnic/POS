@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -29,14 +29,14 @@ exports.start = async function ({
         const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId(), category = new ObjectId();
         const password = randomBytes(16).toString('hex');
         await db.collection('branches').insertOne({ _id:branch, license, branch_name:'Test Bakery',
-            ...(quotation ? {quotes_enable:true} : {}),
+            ...(quotation ? {quotes_enable:true,module_demo_data_enable:false} : {}),
             sales_prefix:'T', cash_register_enable:false, balance_view:true, register:[], first_run_decided:true,
             theme_settings:{preset:'github'}, currency:'INR', currency_symbol:'₹', stock_management:true });
         const refundManager=['manager','card'].includes(process.env.POSNIC_TEST_RETURN);
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
-            activate:true, usertype:restricted || discountCap || refundManager ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
+            activate:true, usertype:limitedQuotes || restricted || discountCap || refundManager ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:true}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
+            access:{sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
                 ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();

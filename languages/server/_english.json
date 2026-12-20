@@ -470,6 +470,9 @@
   "Check the customer wallet and review the return again.": [
     "src/repositories/sale.repository.js"
   ],
+  "Check the filters.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Check the items and discount.": [
     "src/controllers/modern-sale.controller.js"
   ],

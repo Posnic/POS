@@ -205,6 +205,12 @@ export function checkout(client, session) {
         } : {}),
         ...(session.canQuote ? {
             quotationClient: {
+                buyers:session.quoteBuyers === true,
+                async read(query) {
+                    const response=await request('post','sales/modern/quotations',attachShift(query));
+                    verifyScope();
+                    return response;
+                },
                 storageKey: 'posnic.quotation.'+JSON.stringify([branch,user,register || '']),
                 async submit(identity,draft) {
                     const response=await request('post','sales/modern/quotation',

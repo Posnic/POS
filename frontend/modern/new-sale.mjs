@@ -1,6 +1,7 @@
 import { tenderAmounts, splitEditor } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
+import { mountQuoteBrowser } from './quote-browser.mjs';
 import { mountQuotation } from './quotation.mjs';
 import { mountHolds } from './holds.mjs';
 import { mountTip, quotedDue } from './tips.mjs';
@@ -601,6 +602,9 @@ export function mountSale(root, { quotationClient, refundClient, authorizeDrawer
     if (balance) {
         get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
     }
+    const browseQuotes=quotationClient && mountQuoteBrowser(root,{
+        client:quotationClient,on,t,money,locale,signal:life.signal
+    });
     const quotationControl=quotationClient && mountQuotation(root,{
         client:quotationClient,on,t,money,locale,current:()=>quote,customerLabel,ready,
         refresh:update,
@@ -616,6 +620,7 @@ export function mountSale(root, { quotationClient, refundClient, authorizeDrawer
         if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
         if(refund) refund.find.disabled=get('#classic').disabled;
         if(balance) balance.button.disabled=get('#classic').disabled;
+        if(browseQuotes)browseQuotes.disabled=!!(cameraOpen || scanning || receipt?.pending);
         quotationControl?.(review.disabled);
         holdControls?.(review.disabled,get('#classic').disabled);
     }

@@ -121,7 +121,9 @@ async function open(req, res, next) {
       currency: money.currencyCode,
       digits: money.currencyDigits,
       canHold: true,
-      ...(canQuote(scope, req.user) ? { canQuote: true } : {}),
+      ...(canQuote(scope, req.user) ? {
+        canQuote: true, quoteBuyers: sales.checkPermission('customer', 'read', req.user),
+      } : {}),
       canPreviewReceipt: canPreviewReceipt(req.user),
       canReviewReturn: sales.checkPermission('sales', 'read', req.user),
       canOpenDrawer: require('../utils/pos-permission.util').canPos(req.user, 'no_sale_open_drawer'),
@@ -424,6 +426,55 @@ async function total(req, res, next, savingQuote = false) {
   }
 }
 
+async function savedQuotations(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canQuote(scope, req.user))
+      return res.status(403).json({ message: 'Quotations unavailable.' });
+    const includeBuyer = sales.checkPermission('customer', 'read', req.user);
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId, quoteSummary: true, includeBuyer };
+    const QuoteRepository = require('../repositories/quote.repository');
+    const repository = new QuoteRepository();
+    const body = req.body || {};
+    const summary = (q) => ({
+      id: String(q._id), number: q.quote_id, status: q.status, created: q.created_date,
+      valid: q.valid_until, total: q.total, ...(includeBuyer ? { buyer: q.customer_name } : {}),
+    });
+    if (Object.hasOwn(body, 'id')) {
+      const missing = () => res.status(404).json({ message: 'Quotation not found.' });
+      if (typeof body.id !== 'string' || !/^[0-9a-f]{24}$/i.test(body.id)) return missing();
+      const record = await repository.getQuote(body.id, ctx);
+      if (record.unavailable) return res.status(503).json({ message: 'Quotations unavailable.' });
+      if (!record.status) return missing();
+      const q = record.data;
+      return res.json({
+        ...summary(q), subtotal: q.subtotal, tax: q.tax_total, discount: q.discount?.computed,
+        items: q.items.map(line => ({
+          name: line.item_name, description: line.description, qty: line.qty, price: line.unit_price,
+          total: line.line_total, discount: line.discount?.computed, tax: line.tax_amount,
+        })),
+        charges: (q.charges || []).map(c => ({ name: c.name, amount: c.sign * c.computed })),
+      });
+    }
+    const { search = '', page = 1, from, to, status, sort } = body;
+    if (typeof search !== 'string' || search.length > 80 ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        [from, to].some(value => value !== undefined &&
+          (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))) ||
+        (from && to && Date.parse(from) > Date.parse(to)))
+      return res.status(422).json({ message: 'Check the filters.' });
+    const result = await repository.listQuotes({
+      search, page, from, to, limit: 12, status: typeof status === 'string' ? status : '',
+      sort: typeof sort === 'string' ? sort : '', field: includeBuyer ? 'all' : 'quote_id',
+    }, ctx);
+    if (!result.status) return res.status(503).json({ message: 'Quotations unavailable.' });
+    return res.json({ rows: result.data.map(summary), meta: result.meta });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function reviewClear(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -612,7 +663,7 @@ module.exports = {
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, true),
-  open, total, prepareCustomer, reviewClear, resumeRegister,
+  open, total, savedQuotations, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

@@ -112,6 +112,11 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
+  for (const phrase of ['find quotation','saved quotes','view estimate']) {
+    assert.match(matches(phrase)[0].textContent,/Quotes/i);
+    d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    assert.equal(routes.at(-1),'quotes');
+  }
   for (const phrase of ['save quotation','prepare estimate','make a quote']) {
     assert.match(matches(phrase)[0].textContent,/New quotation/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
@@ -134,6 +139,8 @@ test('header search resolves action wording, settings and role changes through t
   }
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.sales.read=false;
+  assert.ok(!matches('view estimate').some(row=>row.textContent.includes('Quotes')));
+  w.PosnicPro.palette.close();
   for(const phrase of ['find receipt','payment receipt','reprint receipt']){
     assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')),phrase);
   }

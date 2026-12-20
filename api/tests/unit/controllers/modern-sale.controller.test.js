@@ -609,7 +609,7 @@ test.each([
 });
 
 test.each([undefined,false,'false',true])('quotation requires opt-in and both sales permissions (%s)',async enabled=>{
-  const {quotation}=require('../../../src/controllers/modern-sale.controller');
+  const {quotation,savedQuotations}=require('../../../src/controllers/modern-sale.controller');
   sales.buildSaleContext.mockResolvedValue({
     branchId:branch,licenseId:license,userId:new ObjectId(),
     branchSettings:{_id:branch,license,cash_register_enable:false,quotes_enable:enabled},
@@ -623,5 +623,38 @@ test.each([undefined,false,'false',true])('quotation requires opt-in and both sa
   sales.checkPermission.mockImplementation((_,permission)=>permission!=='read');
   await quotation({user,body:{}},res,next);
   expect(res.status).toHaveBeenLastCalledWith(403);
+  for(const body of [{search:'buyer'},{id:String(product)}]){
+    res.status.mockClear();
+    await savedQuotations({user,body},res,next);
+    expect(res.status).toHaveBeenCalledWith(403);
+  }
   expect(service.previewSale).not.toHaveBeenCalled();
+});
+
+test('cashiers without customer read see only quote number search and no buyer data',async()=>{
+  const {savedQuotations}=require('../../../src/controllers/modern-sale.controller');
+  const Repository=require('../../../src/repositories/quote.repository');
+  const q={_id:product,quote_id:'QUO-1',items:[],total:4,customer_name:'Private',bank_details:'Private'};
+  sales.buildSaleContext.mockResolvedValue({
+    branchId:branch,licenseId:license,userId:new ObjectId(),
+    branchSettings:{_id:branch,license,cash_register_enable:false,quotes_enable:true},
+  });
+  sales.checkPermission.mockImplementation(module=>module!=='customer');
+  const list=jest.spyOn(Repository.prototype,'listQuotes').mockResolvedValue({status:true,data:[q],meta:{}});
+  const read=jest.spyOn(Repository.prototype,'getQuote').mockResolvedValue({status:true,data:q});
+  try{
+    for(const body of [{search:'QUO-1'},{id:String(product)}]){
+      const res={set(){},status:jest.fn().mockReturnThis(),json:jest.fn()};
+      await savedQuotations({user:{},body},res,e=>{throw e;});
+      const payload=JSON.stringify(res.json.mock.calls[0][0]);
+      expect(payload).toContain('QUO-1');
+      expect(payload).not.toContain('Private');
+    }
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({field:'quote_id'}),
+      expect.objectContaining({branchId:branch,licenseId:license,includeBuyer:false}));
+    expect(read).toHaveBeenCalledWith(String(product),expect.objectContaining({branchId:branch,licenseId:license}));
+  }finally{
+    list.mockRestore();
+    read.mockRestore();
+  }
 });
