@@ -330,7 +330,7 @@ function combinedSales(question) {
   if(/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि| अमाउंट)?,? (?:सभी|सारे) (?:(?:पेमेंट|भुगतान) )?(?:तरीकों|माध्यमों|विधियों) (?:सहित|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)$/u.test(spoken))return true;
   if(/^(?:(?:bhaiya|bhai),? )?(?:aaj|kal) (?:ka|ke|ki) total (?:recorded )?sales(?: amount)? kitna (?:raha|hua|hai),? (?:sab|sabhi|saare) payment (?:methods|modes) (?:mila ke|mila kar|milakar)$/.test(spoken))return true;
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:में|से),? (?:क्या|कितनी) (?:रही|थी|हुई)[।?!.]*$/u.test(question.trim())) return true;
-  const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
+  const text=question.trim().toLowerCase().replace(/^(?:all right|alright|okay|ok|so), +/,'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:को मिलाकर|सहित)।?$/u.test(text)) return true;
   if (/^(?:आज|कल) (?:सभी|सारे) (?:भुगतान )?(?:विधियों|तरीकों|माध्यमों) (?:द्वारा|से) (?:दर्ज की गई )?कुल बिक्री(?: राशि)? कितनी (?:थी|है|हुई)।?$/u.test(text)) return true;
@@ -574,6 +574,7 @@ function inventoryIntent(question) {
   if (/^what(?:'s| is) not moving (?:today|yesterday)[?.!] (?:got|show me|give me) a list of (?:things|items|products) with (?:zero|no) sales[?.!]*$/iu.test(text)) return 'no_sale_items';
   if (unsoldStock.test(text) || zeroSalesQueries.some(query=>query.test(text))) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
+  if (/^quais (?:itens|produtos) (?:estão sem vendas?|não tiveram vendas) (?:hoje|ontem),? mas (?:ainda )?(?:têm estoque|estão em estoque)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos|a gente tem) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|nem uma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:ऐसी |ऐसे )?कौन (?:सी|से) (?:चीजें|उत्पाद|आइटम|प्रोडक्ट्स) हैं जो स्टॉक में हैं (?:लेकिन|और|पर) (?:एक भी |बिल्कुल )?नहीं (?:बिकी|बिके|बिके हैं|बिकी हैं)।?$/u.test(text)) return 'no_sale_items';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:ப்ரொடக்ட்ல|பொருள்|பொருளில்|ஐட்டம்) (?:ஒரு|ஒன்று) (?:யூனிட்|பீஸ்) கூட (?:விற்கப்படல|விற்கப்படவில்லை|விக்கல|விற்கவில்லை)$/u.test(text)) return 'no_sale_items';

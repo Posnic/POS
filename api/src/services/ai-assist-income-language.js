@@ -20,6 +20,8 @@ function earningsRatio(text) {
 // "after product costs" and "before overheads" in either order.
 const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:(?:usual |regular |routine )?(?:operating|business|shop|store|running|day to day|cash book|cashbook)|usual|regular|routine|other)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
+  const salesProfit=/^(?:कोई |सभी )?(?:ऑपरेटिंग |परिचालन |दुकान के )?खर्च(?:े|ों)? (?:घटाए|निकाले|काटे) बिना,? (?:आज|कल) (?:की )?(?:सेल्स|बिक्री) (?:पर|में) (?:कुल )?(?:मुनाफ़?ा|लाभ) कितना (?:रहा|हुआ|है)[?!.।]*$/u;
+  if (salesProfit.test(question.normalize('NFC').trim().replace(/\s+/gu,' '))) return 'gross_profit';
   // Spoken Tamil can place the date on either side of the deduction.
   // Bind only an unfiltered outlet amount with a single day.
   const tamil=/^(?:(இன்று|இன்றைக்கு|நேற்று) )?(?:மொத்த விற்பனையிலிருந்து )?(?:ஓவர்ஹெட்|(?:இயக்கச் )?செலவுகளை) (கழிப்பதற்கு முன்(?:பு)?|கழித்த பிறகு|கழிச்சுட்டு),? (?:(இன்று|இன்றைக்கு|நேற்று) )?(?:நாம சம்பாதிச்ச )?(?:லாபம்|இலாபம்) எவ்வளவு[?!.]*$/u.exec(question.normalize('NFC').trim().replace(/\s+/gu,' '));

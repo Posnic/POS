@@ -98,10 +98,13 @@ const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our
 // "Made before costs" leaves the treatment of cost of goods open. Only
 // normalize a complete earnings request, without dropping filters or dates.
 function costQuestion(question) {
-  return question.trim().replace(/^(?:hey|hi)[, ]+/i,'')
+  const text=question.trim().replace(/[’‘]/g,"'").replace(/^(?:hey|hi)[, ]+/i,'')
     .replace(/^(?:just (?:checking|quickly|wondering)|quick (?:question|q))[,: —–-]+/i,'')
     .replace(/^how much (?:(?:did|have) )?(?:we|i) (?:actually )?(?:make|made|earn|earned|bring in|brought in|take in|taken in) /i,'how much profit ')
     .replace(/ before (?:takin[g’']?|taking) out /i,' before subtracting ');
+  // Takings do not specify whether product costs were deducted.
+  return text.replace(/^(?:(?:what's|what is|what was|show me|show) )?(?:the |our )?gross (?:takings|receipts|sales|revenue)( (?:today|yesterday|(?:this|last) (?:week|month|year)))? before (?:(?:knocking off|subtracting|deducting|paying) )?(?:any |all )?(?:operating|running) (?:expenses|costs)[?.!]*$/i,
+    'profit$1 before costs');
 }
 function needsContext(question) {
   if(require('./ai-assist-stock-window').rangeReply(question))return true;

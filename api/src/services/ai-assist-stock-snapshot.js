@@ -59,7 +59,7 @@ const comparisons=[
   }),
   thresholdGrammar({
     request:/(?:oye,? )?¿?(?:me (?:das|pasas|muestras)|muéstrame|dame)(?: (?:el listado|la lista) de)?/,
-    subject:/(?:los |¿?qué |¿?cuáles )?(?:productos|artículos)(?: que)?(?: están| andan| se encuentran)?/,
+    subject:/(?:los |¿?qué |¿?cuáles )?(?:productos|artículos)(?: que)?(?: están| andan| se encuentran)?(?: ahora| actualmente)?/,
     strict:/por debajo del|bajo el/,inclusive:/en o por debajo del|al nivel o por debajo del|en o bajo el/,
     point:/(?:nivel|punto) de (?:reorden|reposición|pedido)/,tail:/ahora|actualmente|en este momento/,
   }),
@@ -122,7 +122,7 @@ const current = [
   /^¿?qu[eé] (?:artículos|productos) están (?:en o por debajo de|al nivel o por debajo de) (?:su |el )?(?:nivel|punto) de (?:reorden|reposición)(?: ahora| en este momento)?$/u,
   /^(?:quais|(?:mostra|mostre|lista|liste)(?: aí)? os) (?:produtos|itens) (?:que )?(?:estão|tão) (?:com estoque )?(?:igual ou abaixo|no(?: nível)? ou abaixo) do (?:nível|ponto) de reposição(?: agora| neste momento)?$/u,
   /^(?:தற்போது |இப்போது )?(?:மறு ஆர்டர்|மறுஆர்டர்) (?:அளவை|நிலையை) (?:எட்டியுள்ள|அடைந்துள்ள) அல்லது அதற்கு கீழ் உள்ள (?:பொருட்கள்|தயாரிப்புகள்) எவை$/u,
-  /^what(?:'s| is) (?:running )?low (?:in|on) stock(?: right now| currently)? based on (?:our |the )?reorder (?:levels|points)$/,
+  /^what(?: stock)?(?:'s| is) (?:running )?low (?:in|on) stock(?: right now| currently)? based on (?:our |the )?reorder (?:levels|points)$/,
   /^(?:தற்போது |இப்போது )?குறைந்த இருப்பு(?: உள்ள|ள்ள) (?:பொருட்கள்|தயாரிப்புகள்|பொருட்களை|தயாரிப்புகளை)(?:ப்)? (?:எவை|என்ன|பட்டியலிடு(?:ங்கள்|ங்க)?|காட்டு)$/u,
   /^(?:which|what) (?:items|products|goods) are (?:running )?low (?:on|in) stock$/,
   /^(?:show|list)(?: me)? (?:all )?low[ -]stock(?: (?:items|products))?$/,
@@ -138,15 +138,19 @@ const closing=/(?:, (?:bitte|hab (?:das |ich (?:grad |gerade )?)im blick|por fav
 function restatedLevel(requested) {
   const parts=requested.split(/(?:\s*[—–:]\s*|[?.!] +)/);
   if(parts.length!==2)return;
-  const generic=/^(?:(?:just )?(?:want to|wanna) see )?what(?:'s| is) (?:running )?low(?: on stock| in stock)?(?: right now| currently)?$/;
+  const generic=/^(?:(?:just )?(?:want to|wanna) see )?what(?: stock)?(?:'s| is) (?:running )?low(?: on stock| in stock)?(?: right now| currently)?$/;
   const detail=generic.test(parts[0]) ? parts[1] : generic.test(parts[1]) ? parts[0] : null;
   if(!detail)return;
+  const scope=new RegExp('^(?:hit|reached|at) '+point+' or (?:under|below)$');
+  if(scope.test(detail))return {below:false};
   const clause=detail.replace(/^anything /,"what's ").replace(closing,'');
   return englishLevel(clause,clause);
 }
 // Exact zero is a different report from both negative and low stock.
 function quantityReport(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
+  const hindi=/^(?:अभी )?जिन(?:के|का) (?:हाथ में मात्रा|स्टॉक|स्टाक) (माइनस में|ऋणात्मक|शून्य|जीरो|0) है,? उन (?:आइटम्स|उत्पादों|वस्तुओं) की (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)$/u.exec(text);
+  if(hindi)return /माइनस|ऋणात्मक/u.test(hindi[1])?'negativeStock':'zeroStock';
   const match=/^(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|ஸ்டாக்ல|ஹேண்ட்ல|கையிருப்பில்|இருப்பில்) ((?:சரியா(?:க)? )?(?:பூஜ்யம்|பூஜ்ஜியம்|0)|நெகட்டிவ்(?: குவாண்டிட்டி)?|பூஜ்யத்துக்கு கீழே) (?:உள்ள|இருக்கற|இருக்குற) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்க|ஐட்டங்கள்) (?:எவை|என்ன|என்னென்ன)$/u.exec(text);
   if (match) return /நெகட்டிவ்|கீழே/u.test(match[1])?'negativeStock':'zeroStock';
 }
@@ -156,6 +160,8 @@ function zeroNow(question) {
 function snapshot(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/gu,"'").trim()
     .replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
+  const hindi=/^(?:अभी )?जिन (?:उत्पादों|आइटम्स|वस्तुओं) का स्टॉक रीऑर्डर (?:लेवल|पॉइंट) (पर या उससे नीचे|से नीचे|से कम) है,? उनकी (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)$/u.exec(text);
+  if(hindi)return {below:!hindi[1].includes('या')};
   const dates=text.match(day) || [];
   if(dates.length>1)return;
   const subject=text.replace(/ pour aujourd'hui$/u,'').replace(day,'').replace(/ +/g,' ').trim()

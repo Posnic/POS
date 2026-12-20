@@ -56913,6 +56913,9 @@ test('incoming stock preserves ledger precision and excludes inactive or future 
     {...line,item_quantity:640,branch_id:otherBranch},
   ]);
   const result=await ask('What stock arrived today?');
+  const delivery=await ask('What showed up from suppliers today?');
+  assert.equal(delivery.intent,'stock_received',delivery.answer);
+  assert.deepEqual(delivery.presentation.rows,[['Spice',0.000125001]]);
   assert.equal(result.intent,'stock_received');
   assert.deepEqual(result.presentation.rows,[['Spice',0.000125001]]);
   assert.match(result.answer,/0\.000125001/);
@@ -57095,6 +57098,14 @@ test('current quantity comparisons distinguish exact zero, negative and the incl
     ['अभी कौन से प्रोडक्ट रीऑर्डर लेवल पर या उससे नीचे हैं?', 'low_stock',['Deficit','Empty','Boundary']],
     ['Which bits are running low or right at the reorder point right now?', 'low_stock',['Deficit','Empty','Boundary']],
     ['What goods are below or at their restock levels?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['अभी जिनके हाथ में मात्रा माइनस में है, उन आइटम्स की लिस्ट दो?', 'negative_stock',['Deficit']],
+    ['जिनका स्टॉक शून्य है उन उत्पादों की सूची दें','zero_stock',['Empty']],
+    ['What stock’s running low right now—hit the reorder point or under?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['What is running low: reached the restock threshold or below?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['¿Qué productos están ahora en o por debajo del nivel de reposición?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['¿Qué artículos están actualmente por debajo del punto de pedido?', 'low_stock',['Deficit','Empty']],
+    ['अभी जिन उत्पादों का स्टॉक रीऑर्डर लेवल पर या उससे नीचे है, उनकी लिस्ट दो?', 'low_stock',['Deficit','Empty','Boundary']],
+    ['जिन वस्तुओं का स्टॉक रीऑर्डर पॉइंट से कम है उनकी सूची दें', 'low_stock',['Deficit','Empty']],
     ['List products below or exactly at the reorder threshold', 'low_stock',['Deficit','Empty','Boundary']],
     ['¿Qué productos están en o bajo el punto de reorden ahora?', 'low_stock',['Deficit','Empty','Boundary']],
     ['Quais produtos tão no limite ou abaixo do ponto de reposição agora?', 'low_stock',['Deficit','Empty','Boundary']],
@@ -57268,5 +57279,40 @@ test('directory questions keep shop counts and staff lists separate from financi
     assert.equal(r.intent,'employee_list',q);
     assert.match(r.answer,/admin/);
     assert.equal(directory.employeeList(q+' and their salaries'),false);
+  }
+});
+
+test('financial questions retain all tenders and clarify whether product costs are deducted',async()=>{
+  const cases=[
+    ["All right, what's the total takings today, cash and card included?",'recorded_total'],
+    ['Okay, show me total sales today, UPI and card included','recorded_total'],
+    ['कोई ऑपरेटिंग खर्च घटाए बिना, आज की सेल्स पर कुल मुनाफ़ा कितना रहा?', 'gross_profit'],
+    ['परिचालन खर्च निकाले बिना आज की बिक्री में लाभ कितना हुआ?', 'gross_profit'],
+  ];
+  for(const [question,intent] of cases){
+    const r=await ask(question);
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert.equal(r.period,'today');
+  }
+  for(const [question,when] of [
+    ['What’s the gross takings today before knocking off any running costs?', 'today'],
+    ['Show gross receipts last month before subtracting operating expenses', 'last month'],
+  ]){
+    const r=await ask(question);
+    assert.deepEqual(r.suggestions,['Show gross profit '+when,'Show total sales '+when],r.answer);
+  }
+});
+
+test('unsold stock preserves a date placed before the positive stock condition',async()=>{
+  await item('Shelf',{available_quantity:2});
+  await item('Empty',{available_quantity:0});
+  for(const [question,period] of [
+    ['Quais itens estão sem venda hoje mas ainda têm estoque?', 'today'],
+    ['Quais produtos não tiveram vendas ontem, mas estão em estoque?', 'yesterday'],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'no_sale_items',r.answer);
+    assert.equal(r.period,period,r.answer);
+    assert.deepEqual(r.presentation.rows.map(row=>row[0]),['Drink Shelf']);
   }
 });
