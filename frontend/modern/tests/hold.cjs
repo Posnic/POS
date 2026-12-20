@@ -577,6 +577,12 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         console.log('PASS',mode);
         return;
     }
+    const release=process.env.POSNIC_TEST_HOLD_ACK==='release';
+    if(release){
+        await page.evaluate(()=>[...document.querySelectorAll('.shelf button')].find(b=>b.textContent.includes('Danish Pastry')).click());
+        await page.waitForFunction(()=>document.querySelector('.lines').textContent.includes('Danish Pastry') &&
+            !document.querySelector('#hold-sale').disabled);
+    }
     const language=process.env.POSNIC_TEST_HOLD_LANG;
     const labels=language?require('../../../languages/'+language+'.json'):require('../../../languages/_english.json');
     async function checkNarrow(step){
@@ -617,31 +623,62 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.equal(await page.$eval('#hold-help',el=>el.textContent),labels.lang_hold_reserve);
     await capture('hold');
     await checkNarrow('hold');
-    if(process.env.POSNIC_TEST_HOLD_SHORT){
-        await db.collection('items').updateOne({name:'Croissant'},{$set:{available_quantity:0}});
+    if(process.env.POSNIC_TEST_HOLD_SHORT || release){
+        await db.collection('items').updateOne({name:release?'Danish Pastry':'Croissant'},{$set:{available_quantity:0}});
     }
     if(touch)await page.tap('#park-confirm');
     else await key('Enter');
-    if(process.env.POSNIC_TEST_HOLD_SHORT){
-        await page.waitForFunction(()=>document.querySelector('#park-confirm').hidden &&
-            document.activeElement.id==='stay' && !document.activeElement.disabled);
-        assert.equal(await page.$eval('#park-cart [role=alert]',el=>el.textContent),labels.lang_hold_stock_short);
-        assert.ok(await page.$eval('#hold-help',el=>el.hidden));
-        await capture('short');
-        await checkNarrow('short');
-        await key('Enter');
-        await page.waitForSelector('#park-cart',{hidden:true});
+    async function recoverPending(){
+        await page.reload();
+        await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
+        await page.click('#desktop-pending-orders');
+        await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
+        await capture('recover');
+        await page.click('#desktop-order-recovery section button');
+        await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
+    }
+    if(release){
+        await page.waitForFunction(label=>document.querySelector('#park-confirm').textContent===label,{},labels.lang_hold_retry);
+        await capture('release-retry');
+        const pending=await state('Release interrupted');
+        assert.equal(pending.stock,10);
+        assert.equal(pending.docs.length,0);
+        assert.equal(await db.collection('sale_hold_commands').countDocuments({state:'releasing'}),1);
+        // Receiving stock must not turn retry of an aborted hold into a new sale.
+        await db.collection('items').updateOne({name:'Danish Pastry'},{$set:{available_quantity:5}});
+        if(mode==='--hold-reload')await recoverPending();
+        else await key('Enter');
+    }
+    if(process.env.POSNIC_TEST_HOLD_SHORT || release){
+        if(release && mode==='--hold-reload'){
+            await capture('released');
+        }else{
+            await page.waitForFunction(()=>document.querySelector('#park-confirm').hidden &&
+                document.activeElement.id==='stay' && !document.activeElement.disabled);
+            assert.equal(await page.$eval('#park-cart [role=alert]',el=>el.textContent),labels.lang_hold_stock_short);
+            assert.ok(await page.$eval('#hold-help',el=>el.hidden));
+            await capture('short');
+            await checkNarrow('short');
+            await key('Enter');
+            await page.waitForSelector('#park-cart',{hidden:true});
+        }
         const short=await state('Short');
         assert.equal(short.docs.length,0);
-        assert.equal(short.stock,0);
+        assert.equal(short.stock,release?10:0);
         assert.equal(short.logs,0);
-        assert.equal(await db.collection('sale_hold_commands').countDocuments(),0);
+        if(release){
+            assert.equal(requests.length,2);
+            assert.deepEqual(requests[0],requests[1]);
+            assert.equal((await db.collection('items').findOne({name:'Danish Pastry'})).available_quantity,5);
+            assert.deepEqual((await db.collection('items').findOne({name:'Croissant'})).extension_stock_effects,{});
+        }
+        assert.equal(await db.collection('sale_hold_commands').countDocuments({state:{$ne:'released'}}),0);
         const journal=await page.evaluate(()=>Object.keys(localStorage)
             .filter(k=>k.startsWith('posnic.order-journal.v1:'))
             .map(k=>JSON.parse(localStorage.getItem(k)))
             .filter(entry=>entry.payload.hold_request).map(entry=>entry.state));
         assert.deepEqual(journal,['rejected']);
-        console.log('PASS unavailable hold released the request, Back received focus');
+        console.log('PASS unavailable hold released the request',mode);
         return;
     }
     if(['--hold-retry','--hold-reload'].includes(mode)){
@@ -659,15 +696,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(interrupted.logs,0);
             assert.equal(await db.collection('sale_hold_commands').countDocuments(),1);
         }
-        if(mode==='--hold-reload'){
-            await page.reload();
-            await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
-            await page.click('#desktop-pending-orders');
-            await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
-            await capture('recover');
-            await page.click('#desktop-order-recovery section button');
-            await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
-        }else await key('Enter');
+        if(mode==='--hold-reload')await recoverPending();
+        else await key('Enter');
     }
     if(mode!=='--hold-reload'){
         await page.waitForFunction(label=>document.querySelector('#receipt-status').textContent.includes(label),{},labels.lang_hold_saved);

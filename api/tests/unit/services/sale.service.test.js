@@ -1,4 +1,5 @@
 jest.mock('../../../src/services/desktop-submission', () => ({
+  identity: jest.requireActual('../../../src/services/desktop-submission').identity,
   prepare: jest.fn(async () => null),
   lookup: jest.fn(async () => null),
 }));
@@ -1336,6 +1337,7 @@ describe('SalesService', () => {
     });
 
     test('a changed hold total stops before reserving stock', async () => {
+      BaseModel.getDb.mockResolvedValue({ collection: () => ({ findOne: async () => null }) });
       const result = await salesService.processSale(makeSaleData({
         sales_total: 1, payment_mode: '', hold_request: true, idempotencyKey: 'hold-review',
       }), '', 'Hold', makeContext());

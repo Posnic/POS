@@ -150,6 +150,13 @@ test(
         assert.equal(await target.collection('sales').countDocuments(), 0);
       }
 
+      const localProof = {
+        hold_test: { quantity: 3.048, closing: 6.952 },
+        hold_restored: { quantity: 1, closing: 5.952, released: true },
+      };
+      await a.collection('sale_hold_commands').insertOne({
+        _id: 'released-test', license, branch_id: branch, state: 'released', reason: 'shortage',
+      });
       const conversion = { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 };
       await a
         .collection('items')
@@ -161,7 +168,7 @@ test(
           stock_locations: ['Rack 5 / Shelf 2'],
           selling_units: [{ unit: 'ft', factor: 0.3048, price: 32 }],
           available_quantity: 6.952,
-          extension_stock_effects: { hold_test: { quantity: 3.048, closing: 6.952 } },
+          extension_stock_effects: localProof,
           updated_date: now,
         });
       await a
@@ -203,6 +210,7 @@ test(
         const item = await replica.collection('items').findOne({ _id: itemId });
         assert.equal(item.available_quantity, 6.952);
         assert.equal(item.extension_stock_effects, undefined);
+        assert.equal(await replica.collection('sale_hold_commands').countDocuments(), 0);
       }
       const received = await b.collection('sales').findOne({ _id: saleId });
       assert.deepEqual(received.items[0].unit_conversion, conversion);
@@ -377,8 +385,7 @@ test(
           }
         );
       await pullCollection(a, sa, cfg('a'), 'items');
-      assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).extension_stock_effects,
-        { hold_test: { quantity: 3.048, closing: 6.952 } });
+      assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).extension_stock_effects, localProof);
       assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).selling_units, []);
       assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).stock_locations, []);
       await pullCollection(b, sb, cfg('b'), 'items');

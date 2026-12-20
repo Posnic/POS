@@ -1,6 +1,7 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
+const fingerprint = require('../utils/order-request-fingerprint');
 
 // Local execution state. Only the sale and stock balance travel to peers.
 // A request may have several lines in different units for the same SKU.
@@ -19,10 +20,88 @@ async function pending(db, context, payload) {
   );
   const projection = { projection: { _id: 1 } };
   return !!(await db.collection('sale_hold_commands').findOne({
-    ...scope, _id: String(scope.license) + ':' + key,
+    ...scope, _id: String(scope.license) + ':' + key, state: { $ne: 'released' },
   }, projection) || await db.collection('sales').findOne({
     ...scope, idempotency_key: key,
   }, projection));
+}
+
+function itemScope(id, scope) {
+  return { _id: new ObjectId(id), license: scope.license,
+    $or: [{ branch_id: scope.branch_id }, { 'branch_access.branch_id': scope.branch_id }] };
+}
+
+function refused(requestId, reason) {
+  const shortage = reason === 'shortage';
+  return {
+    status: false,
+    data: { submission_outcome: 'not_saved', request_id: requestId,
+      code: shortage ? 'hold_stock_short' : 'hold_insert_rejected' },
+    message: shortage ? 'Stock changed. Review the quantities before holding this sale.'
+      : 'The hold was not saved. Review the cart before trying again.',
+  };
+}
+
+// Record each restoration in the very same item write. Removing its proof
+// before the command is terminal would make a lost reply indistinguishable
+// from a missing deduction. The terminal record prevents stale retries from
+// parking the cart after a restock.
+async function restore(db, owner, plan, count) {
+  const items = db.collection('items');
+  const commands = db.collection('sale_hold_commands');
+  const field = 'extension_stock_effects.hold_' + owner.saleId;
+  if (!Array.isArray(plan) || !Number.isInteger(count) || count < 0 || count > plan.length)
+    throw new Error('Check hold release plan');
+  const affected = plan.slice(0, count);
+  for (const { id, quantity } of affected) {
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Check hold quantity');
+    const item = { ...itemScope(id, owner), [field + '.quantity']: quantity };
+    const result = await items.updateOne({ ...item, [field + '.released']: { $exists: false } }, {
+      $inc: { available_quantity: quantity },
+      $set: { updated_date: new Date(), [field + '.released']: true },
+    });
+    if (!result.matchedCount && !await items.findOne({ ...item, [field + '.released']: true },
+      { projection: { _id: 1 } })) {
+      if (await commands.findOne({ ...owner, state: 'released' })) return;
+      throw new Error('Missing hold release evidence');
+    }
+    await require('../sync/outbox').enqueueInventory(item._id, 'sale_inventory');
+  }
+  const done = await commands.updateOne({ ...owner, state: 'releasing', releaseCount: count },
+    { $set: { state: 'released', completed: new Date() } });
+  if (!done.matchedCount && !await commands.findOne({ ...owner, state: 'released' }))
+    throw new Error('Check hold release status');
+  await compact(db, owner, affected);
+}
+
+async function compact(db, owner, affected) {
+  const field = 'extension_stock_effects.hold_' + owner.saleId;
+  for (const { id } of affected)
+    await db.collection('items').updateOne({ ...itemScope(id, owner), [field + '.released']: true },
+      { $unset: { [field]: '' } });
+  await db.collection('sale_hold_commands').updateOne({ ...owner, state: 'released' },
+    { $unset: { next: '', plan: '', releaseCount: '' } });
+}
+
+async function recoverRelease(db, scope, actor, payload) {
+  const request = require('./desktop-submission').identity(scope, actor, payload);
+  const key = { _id: String(scope.license) + ':' + request, license: scope.license, branch_id: scope.branchId };
+  const command = await db.collection('sale_hold_commands').findOne(key);
+  if (!command) return null;
+  if (command.payload !== fingerprint(payload)) return unknown();
+  if (command.state === 'reserving') return null;
+  const owner = { ...key, saleId: command.saleId };
+  if (command.state === 'releasing') {
+    const count = command.releaseCount;
+    if (!command.saleId || !Array.isArray(command.plan) || !Number.isInteger(count)) return unknown();
+    const shortage = command.reason === 'shortage' && count < command.plan.length && command.next === count + 1;
+    const rejected = command.reason === 'rejected' && count === command.plan.length && command.next === count;
+    if (!shortage && !rejected) return unknown();
+    await restore(db, owner, command.plan, count);
+  } else if (command.state === 'released') {
+    if (command.plan) await compact(db, owner, command.plan.slice(0, command.releaseCount));
+  } else return unknown();
+  return refused(payload.idempotencyKey, command.reason);
 }
 
 async function begin(db, sale, requests) {
@@ -58,8 +137,7 @@ async function begin(db, sale, requests) {
   // Both sync endpoints preserve this host-only receipt map on inbound
   // replacements and omit it on outbound writes. No shopper data or key.
   const field = 'extension_stock_effects.hold_' + saleId;
-  const base = id => ({ _id: new ObjectId(id), license: scope.license,
-    $or: [{ branch_id: scope.branch_id }, { 'branch_access.branch_id': scope.branch_id }] });
+  const base = id => itemScope(id, scope);
   async function deduct(repository, index) {
     const { id, quantity } = plan[index];
     const claim = await commands.updateOne({ ...owner, state: 'reserving', next: index },
@@ -71,7 +149,7 @@ async function begin(db, sale, requests) {
     // Never infer an earlier deduction from today's available quantity.
     const row = await items.findOne(base(id), { projection: { [field]: 1 } });
     const receipt = row?.extension_stock_effects?.['hold_' + saleId];
-    if (receipt?.quantity !== quantity || !Number.isFinite(receipt.closing))
+    if (receipt?.quantity !== quantity || receipt.released || !Number.isFinite(receipt.closing))
       throw new Error('Check pending stock reservation');
     return { available_quantity: receipt.closing };
   }
@@ -84,21 +162,21 @@ async function begin(db, sale, requests) {
     // Only the claimant that encountered a shortage, or the single
     // insert owner after a definitive rejection, can restore inventory.
     if (release) {
-      const result = await commands.updateOne({ ...owner, state: count < plan.length ? 'reserving' : 'inserting' },
-        { $set: { state: 'releasing' } });
+      const shortage = count < plan.length;
+      const result = await commands.updateOne({
+        ...owner, state: shortage ? 'reserving' : 'inserting', next: shortage ? count + 1 : count,
+      }, { $set: { state: 'releasing', releaseCount: count, reason: shortage ? 'shortage' : 'rejected' } });
       if (!result.matchedCount) throw new Error('Check hold release');
+      return restore(db, owner, plan, count);
     }
-    for (const { id, quantity } of plan.slice(0, count)) {
+    for (const { id, quantity } of plan) {
       const result = await items.updateOne({ ...base(id), [field + '.quantity']: quantity },
-        { $unset: { [field]: '' }, ...(release ? {
-          $inc: { available_quantity: quantity }, $set: { updated_date: new Date() },
-        } : {}) });
+        { $unset: { [field]: '' } });
       if (!result.matchedCount) throw new Error('Check reserved stock');
-      if (release) await require('../sync/outbox').enqueueInventory(new ObjectId(id), 'sale_inventory');
     }
     await commands.deleteOne(owner);
   }
   return { saleId, deduct, lock, finish };
 }
 
-module.exports = { begin, unknown, pending };
+module.exports = { begin, unknown, pending, recoverRelease, refused };

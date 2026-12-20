@@ -366,6 +366,16 @@ const processSale = async (
         extensionSubmission || submittedPayload
       );
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
+      if (process === 'Hold' && data.hold_request === true) {
+        try {
+          const refusal = await holdReservation.recoverRelease(
+            await BaseModel.getDb(), { branchId, license: licenseId }, String(userId || ''), submittedPayload
+          );
+          if (refusal) return refusal;
+        } catch {
+          return holdReservation.unknown();
+        }
+      }
     }
 
     // Recover an already committed request above even if a tender was
@@ -2107,11 +2117,7 @@ const processSale = async (
           reserved = await itemRepository.deductStockIfAvailable(request.doc._id, request.quantity);
         }
         if (!reserved) {
-          if (holdCommand) return {
-            status: false,
-            data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey, code: 'hold_stock_short' },
-            message: 'Stock changed. Review the quantities before holding this sale.',
-          };
+          if (holdCommand) return holdReservation.refused(data.idempotencyKey, 'shortage');
           for (const reservation of stockReservations.values()) {
             await itemRepository.updateStock(reservation.itemId, reservation.quantity);
           }
@@ -2280,6 +2286,7 @@ const processSale = async (
             );
             if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
           }
+          if (holdCommand) return holdReservation.refused(data.idempotencyKey, 'rejected');
           if (seatingAttempt && error.code === 11000) {
             const existing = await seatingDb.collection('sales').findOne({
               _id: finalSaleData._id,

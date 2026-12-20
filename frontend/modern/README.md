@@ -1064,21 +1064,33 @@ sale ID and progress. The temporary hold_ entry in the existing
 extension_stock_effects map is written atomically with the quantity.
 The agent and Gateway omit this map on outbound writes and preserve
 local values on inbound updates. Both receipts and commands stay on the
-originating installation. Successful completion clears them. Stock and
+originating installation. Successful holds clear them. Stock and
 completed sales continue on their normal sync lanes. No new agent or
 Gateway lane is needed.
 
+If a later item runs out or the insert is definitively rejected, each
+restoration marks its item receipt in the same write as the increment.
+Retry the same hold on the originating installation to complete an
+interrupted release. This also works from the Classic pending-order panel
+after reload. Review the cart again even if the item is now available.
+A completed refusal retains its local request fingerprint, scope, reason
+and identifiers to prevent delayed requests from reopening the hold.
+Its item plan and temporary item receipts are removed. No automatic
+expiry is safe while the original key can still be replayed.
+
 Deploy only with the existing local item receipt protections. Reconcile
 pending holds before API rollback. A missing receipt after claiming an
-item, an interrupted release or an insert with no provable outcome needs
-review. Do not clear local commands to retry or use another installation
+item, a legacy release without a recorded count or an insert with no
+provable outcome needs review. Do not clear local commands to retry or use another installation
 to finish the hold. Legacy unkeyed holds, post-insert negative stock,
 disconnected concurrent writes and cancellation remain separate concerns.
 
 Run api/tests/hold-reservation.integration.cjs with node --test. For the
 authenticated fixture set POSNIC_TEST_HOLD_ACK=stock with --hold-retry or
 --electron --hold-reload. Separately set POSNIC_TEST_HOLD_SHORT=1 with
---hold-modern to exhaust stock while the review is open.
+--hold-modern to exhaust stock while the review is open. Use
+POSNIC_TEST_HOLD_ACK=release with --hold-retry or --hold-reload to lose
+the first restoration reply, restock the second item and retry.
 
 ### Lost confirmation while parking
 

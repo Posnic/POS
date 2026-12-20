@@ -112,6 +112,22 @@ exports.start = async function ({
         if(process.env.POSNIC_TEST_KEEP_LOST)loseReply='retain';
         let skipFirstBalance=process.env.POSNIC_TEST_LINKED_PAYMENT==='lost';
         if(skipFirstBalance)loseReply='balance';
+        if (process.env.POSNIC_TEST_HOLD_ACK === 'release') {
+            loseReply = false;
+            const collection = api('mongodb').Collection.prototype;
+            const update = collection.updateOne;
+            collection.updateOne = async function (filter, change, ...rest) {
+                const result = await update.call(this, filter, change, ...rest);
+                if (this.collectionName === 'items' && change.$inc?.available_quantity === 1 &&
+                    Object.keys(filter).some(k=>k.startsWith('extension_stock_effects.hold_')) && result.matchedCount) {
+                    collection.updateOne = update;
+                    lostHoldAck = true;
+                    console.log('Fixture lost confirmation after restoring the first item');
+                    throw new Error('Release confirmation lost');
+                }
+                return result;
+            };
+        }
         if (process.env.POSNIC_TEST_HOLD_ACK === 'stock') {
             // Stop after the item write but before processSale sees the result.
             loseReply = false;
