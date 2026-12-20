@@ -9,7 +9,7 @@ export function shopMinute(zone, date = new Date()) {
     return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
 }
 
-export function mountSaleTime(root, {zone, locale, on, t}) {
+export function mountSaleTime(root, {zone, locale, on, t, onCorrected}) {
     if (!zone) return;
     try { shopMinute(zone); } catch { return; }
     const trigger = root.querySelector('#sale-time');
@@ -32,7 +32,14 @@ export function mountSaleTime(root, {zone, locale, on, t}) {
     panel.querySelector('footer button').textContent = t('lang_cancel_title','Cancel');
     panel.querySelector('.primary').textContent = t('lang_apply','Apply');
     reset.textContent = now;
-    let selection;
+    let selection, rejected = false, unavailable = false;
+    function correct(value) {
+        selection = value;
+        render();
+        if (!rejected) return;
+        rejected = false;
+        onCorrected();
+    }
     function render() {
         const value = selection ? new Intl.DateTimeFormat(locale, {
             dateStyle:'medium',timeStyle:'short',timeZone:'UTC'
@@ -51,24 +58,38 @@ export function mountSaleTime(root, {zone, locale, on, t}) {
     });
     on(panel.querySelector('footer button'),'click',()=>panel.close());
     on(reset,'click',()=>{
-        selection = undefined;
-        render();
+        correct(undefined);
         panel.close();
     });
     on(panel.querySelector('form'),'submit',event=>{
         event.preventDefault();
-        selection = {zone,minute:input.value};
-        render();
+        correct({zone,minute:input.value});
         panel.close();
     });
     return {
         open(enabled) {
             selection = undefined;
-            trigger.hidden = !enabled;
-            trigger.disabled = false;
+            rejected = false;
+            trigger.hidden = !enabled || unavailable;
+            trigger.disabled = unavailable;
             render();
         },
-        lock(value) { trigger.disabled = value; },
+        get rejected() { return rejected; },
+        reject(code, alert) {
+            rejected = true;
+            if (code !== 'sale_time_policy') return;
+            // A stale editor must not offer another override for this session.
+            unavailable = true;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = now;
+            button.onclick = () => {
+                trigger.hidden = true;
+                correct(undefined);
+            };
+            alert.append(' ',button);
+        },
+        lock(value) { trigger.disabled = value || unavailable; },
         apply(draft) { return selection ? {...draft,modern_sale_time:selection} : draft; }
     };
 }

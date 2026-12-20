@@ -3312,3 +3312,13 @@ local directory. Run node frontend/modern/tests/authenticated.cjs
 uses touch emulation at 320 pixels. Both use the actual payment form and
 a disconnected Electron reader. The native operating system picker and
 physical touch still need device checks.
+
+For a policy change during payment, add CHECK_DATE_POLICY=1 to the
+CHECK_HISTORICAL_SYNC=modern run. A synthetic branch turns off date
+editing after review. Only a matching, definite refusal unlocks the draft.
+Now removes the override and returns to payment review. Confirm separately.
+Reload the checkout session to pick up a re-enabled or changed branch zone.
+Use CHECK_DATE_POLICY=gap instead to enter the missing 02:30 minute on
+10 March 2024 in America/New_York. Cancelling the editor must leave the
+payment blocked until the cashier chooses a valid time or Now. Both tests
+continue through receipt correction, reconnect and replay.

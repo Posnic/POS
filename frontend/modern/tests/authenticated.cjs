@@ -279,7 +279,7 @@ async function run() {
         }
         if (['wall','modern'].includes(process.env.CHECK_HISTORICAL_SYNC) &&
             ['--hold-paid-discount-sync','--hold-paid-history-peer'].includes(holdCase)) {
-            await db.collection('branches').updateOne({},{$set:{time_zone:'Asia/Kathmandu'}});
+            await db.collection('branches').updateOne({},{$set:{time_zone:process.env.CHECK_DATE_POLICY==='gap'?'America/New_York':'Asia/Kathmandu'}});
         }
         if (modes.includes('--branch-reference')) {
             // An installed branch has a supplier. With no pointer the settings

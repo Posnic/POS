@@ -1,5 +1,5 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
-const { saleInstant, reviewedSaleTime } = require('../helpers/sale-instant');
+const { saleInstant, reviewedSaleTime, editableZone } = require('../helpers/sale-instant');
 const heldStock = require('./held-stock');
 const holdReservation = require('./hold-reservation');
 const pricingAuthority = require('./pricing-authority');
@@ -395,10 +395,18 @@ const processSale = async (
       if (process === 'Add' && id === '' && !data.source_quote_id && data.date === undefined)
         reviewedDate = reviewedSaleTime(data.modern_sale_time, context.branchSettings);
       if (!reviewedDate) {
+        const zone = editableZone(context.branchSettings);
+        const changed = !zone || zone !== data.modern_sale_time?.zone;
         return {
           status: false,
-          message: 'Check the sale time and shop settings. Choose a valid, unambiguous past time or use Now.',
-          data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+          message: changed
+            ? 'The shop date settings changed. No sale was saved. Choose Now and review the payment.'
+            : 'No sale was saved. Choose a valid, unambiguous past time or use Now.',
+          data: {
+            submission_outcome: 'not_saved',
+            request_id: data.idempotencyKey,
+            code: changed ? 'sale_time_policy' : 'sale_time_invalid',
+          },
         };
       }
     }

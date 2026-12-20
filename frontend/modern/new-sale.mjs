@@ -142,7 +142,14 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
-    const saleTime = mountSaleTime(root,{zone:saleTimeZone,locale,on,t});
+    const saleTime = mountSaleTime(root,{zone:saleTimeZone,locale,on,t,onCorrected(){
+        get('#cash [role=alert]').textContent='';
+        showTender(!!quote.wallet);
+        if (get('#sale-time').hidden) {
+            const target = !changePanel.hidden ? given : !creditPanel.hidden ? received : get('#cancel');
+            target.focus();
+        }
+    }});
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
     const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,digits,readReceipt,findReceipt,browseReceipts,correctBill,requestApproval,money,
@@ -864,7 +871,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         const change=amounts.change(given.value,due);
         const invalid=change===null || change<0;
         given.setAttribute('aria-invalid',String(invalid));
-        confirm.disabled=invalid;
+        confirm.disabled=invalid || !!saleTime?.rejected;
         feedback.textContent=change===null
             ? (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
             : change<0 ? money(-change)+' still to pay'
@@ -907,7 +914,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         later.setAttribute('aria-expanded',String(partial));
         later.textContent=partial?t('lang_modern_pay_full', 'Pay in full'):t('lang_modern_pay_later', 'Pay later');
         quote.credit=undefined;
-        confirm.disabled=false;
+        confirm.disabled=!!saleTime?.rejected;
         if (selected || partial || manual) tender(t('lang_total_title', 'Total'),quote.total);
         if (selected) tender(t('lang_modern_from_wallet', 'From wallet'),wallet.amount);
         if (partial) {
@@ -929,7 +936,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                     : minimum>0
                         ? (below?t('lang_modern_exceeded', 'Credit limit exceeded.')+' ':'')+t('lang_modern_minimum', 'Minimum cash today')+' · '+amount
                         : selected?t('lang_modern_zero_wallet', 'Enter 0 to use only the wallet.'):t('lang_modern_zero_cash', 'Enter 0 to leave the full amount unpaid.');
-            confirm.disabled=!valid;
+            confirm.disabled=!valid || !!saleTime?.rejected;
             confirm.textContent=t('lang_modern_record_due', 'Record balance due');
             if(valid){
                 const paid=minor+(selected?Math.round(wallet.amount*scaleMoney):0);
@@ -1079,9 +1086,9 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         cashEdited=false;
         given.disabled=later.disabled=received.disabled=false;
         walletButton.disabled=false;
+        saleTime?.open(!quote.fromQuotation);
         showTender(false);
         get('#cash [role=alert]').textContent = '';
-        saleTime?.open(!quote.fromQuotation);
         dialog.showModal();
     }
     on(dialog,'close',()=>{
@@ -1093,7 +1100,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     on(get('#cancel'), 'click', () => dialog.close());
     on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
     on(confirm, 'click', async () => {
-        if (!quote || pending || (!creditPanel.hidden && !quote.credit)) return;
+        if (!quote || pending || saleTime?.rejected || (!creditPanel.hidden && !quote.credit)) return;
         if(!uncertain && !changePanel.hidden && !checkCash()) {
             given.focus();
             return;
@@ -1216,6 +1223,12 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 quote.key=crypto.randomUUID();
                 confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
             }
+            if (declined && saleTime && ['sale_time_policy','sale_time_invalid'].includes(refusal.code)) {
+                const alert=get('#cash [role=alert]');
+                alert.textContent=error.message;
+                saleTime.reject(refusal.code,alert);
+                return;
+            }
             if (declined && refusal.code==='customer_review' && deferred) {
                 dialog.close();
                 quote=null;
@@ -1261,7 +1274,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 confirm.focus();
             });
         } finally {
-            pending = confirm.disabled = false;
+            pending = false;
+            confirm.disabled = !!saleTime?.rejected;
             saleTime?.lock(uncertain);
             split.lock(uncertain);
             given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;
@@ -1278,7 +1292,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 received.focus();
                 received.select();
             } else if (dialog.open) {
-                const next=get('#cash [role=alert] button') || (declined ? get('#cancel') : confirm);
+                const next=get('#cash [role=alert] button') || (saleTime?.rejected && get('#sale-time')) || (declined ? get('#cancel') : confirm);
                 next.focus();
             }
         }

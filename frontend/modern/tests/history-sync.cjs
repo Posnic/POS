@@ -13,6 +13,10 @@ const {MongoClient,ObjectId}=agent('mongodb');
 const {SyncState}=agent('./src/state');
 const {pushCollection,pullCollection}=agent('./src/sync');
 
+const policyChange=process.env.CHECK_DATE_POLICY==='1' && process.env.CHECK_HISTORICAL_SYNC==='modern';
+
+const gap=process.env.CHECK_DATE_POLICY==='gap' && process.env.CHECK_HISTORICAL_SYNC==='modern';
+
 async function waitMessage(channel){
     const signal=AbortSignal.timeout(120000);
     const [message]=await once(channel,'message',{signal});
@@ -54,12 +58,58 @@ async function pickDate({page,key,capture},minute) {
     if(narrow) await page.setViewport({width:320,height:740,hasTouch:true});
     await require('./correction-themes.cjs')(page,capture,panel,['h2','input','button','.primary'],'clock-');
     if(narrow) await page.setViewport({width:1024,height:768,hasTouch:true});
-    await choose(minute);
+    await choose(gap?'2024-03-10T02:30':minute);
     await page.waitForSelector(trigger+'[data-chosen]');
-    assert.ok(await page.$eval(trigger,el=>el.textContent.includes('Asia/Kathmandu')));
+    assert.ok(await page.$eval(trigger,(el,zone)=>el.textContent.includes(zone),gap?'America/New_York':'Asia/Kathmandu'));
     assert.ok(await page.$eval(trigger,el=>document.activeElement===el));
     await capture('dated-payment');
+    if(gap){
+        await page.click('#confirm');
+        await page.waitForFunction(()=>document.querySelector('#cash [role=alert]').textContent.includes('No sale was saved'));
+        assert.ok(await page.$eval(trigger,el=>el===document.activeElement));
+        assert.ok(await page.$eval('#confirm',el=>el.disabled));
+        await capture('date-gap');
+        await open();
+        await key('Escape');
+        await page.waitForSelector(panel+':not([open])');
+        assert.ok(await page.$eval('#confirm',el=>el.disabled));
+        await open();
+        await choose(minute);
+        await page.waitForSelector('#confirm:enabled');
+        assert.ok(await page.$eval('#cash [role=alert]',el=>!el.textContent));
+        await capture('date-corrected');
+        console.log('PASS skipped minute rejected, cancellation stays blocked and valid time restores review');
+    }
     console.log('PASS selected Modern sale time, rejected future date, cancel, reset and focus',minute);
+}
+
+async function revokeDate({page,db,state,capture,key}) {
+    const result=await db.collection('branches').updateOne({},{$set:{allow_sale_date_edit:'false'}});
+    assert.equal(result.matchedCount,1);
+    const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
+    await page.click('#confirm');
+    const refusal=await (await response).json();
+    console.log('Date policy response',refusal.data?.code,refusal.message,refusal.data?.submission_outcome);
+    await page.waitForFunction(()=>document.querySelector('#cash [role=alert]').textContent.length>0 &&
+        document.querySelector('#cash [role=alert] button'),{timeout:5000});
+    await capture('date-refusal');
+    assert.equal(refusal.data.submission_outcome,'not_saved');
+    assert.deepEqual(await state('Declined time'),{docs:[],stock:10,logs:0,ledger:0});
+    const shift=await db.collection('cashregister').findOne({});
+    assert.equal(shift.register_sales?.length || 0,0);
+    assert.equal(await page.$eval('#cash-given',el=>el.value),'74.00');
+    assert.equal(refusal.data.code,'sale_time_policy');
+    assert.ok(await page.$eval('#cash [role=alert] button',el=>el===document.activeElement));
+    assert.ok(await page.$eval('#sale-time',el=>el.disabled));
+    assert.ok(await page.$eval('#confirm',el=>el.disabled));
+    await key('Enter');
+    await page.waitForSelector('#confirm:enabled');
+    assert.ok(await page.$eval('#cash-given',el=>el===document.activeElement && el.value==='74.00'));
+    assert.ok(await page.$eval('#sale-time',el=>el.hidden));
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    await capture('date-reset');
+    assert.ok(await page.$eval('#cash [role=alert]',el=>!el.textContent));
+    return Date.now();
 }
 
 exports.source=async options=>{
@@ -73,7 +123,13 @@ exports.source=async options=>{
     const checkpoint=new Date(Date.now()-60000);
     const issued=new Date(checkpoint.getTime()-36*3600000);
     issued.setUTCSeconds(0,0);
+    let resetAt;
     async function sync(sale){
+        if(policyChange){
+            assert.ok(+sale.date>=resetAt && +sale.date<=Date.now());
+            issued.setTime(+sale.date);
+            console.log('PASS confirmed server time after date refusal');
+        }
         await cloud.collection('branches').insertOne({_id:new ObjectId(String(sale.branch_id))});
         const app=express();
         app.use(express.json());
@@ -125,7 +181,10 @@ exports.source=async options=>{
             console.log('Historical test clock',process.env.CHECK_HISTORICAL_SYNC,time_zone,Intl.DateTimeFormat().resolvedOptions().timeZone);
             if(process.env.CHECK_HISTORICAL_SYNC==='modern'){
                 const minute=api('moment-timezone')(issued).tz(time_zone).format('YYYY-MM-DDTHH:mm');
-                options.beforePayment=()=>pickDate(options,minute);
+                options.beforePayment=async()=>{
+                    await pickDate(options,minute);
+                    if(policyChange)resetAt=await revokeDate(options);
+                };
             }else await options.page.evaluate(date=>{
                 const post=PosnicPro.post;
                 PosnicPro.post=function(params,...rest){
@@ -205,7 +264,7 @@ exports.peer=async({page,db,key,capture})=>{
         await pull();
         const before=await db.collection('sales').findOne({});
         assert.equal(before.items[0].pricing.currency.currencyCode,'INR');
-        if(historical)assert.ok(+before.updated_date-Number(before.date)>35*3600000);
+        if(historical && !policyChange)assert.ok(+before.updated_date-Number(before.date)>35*3600000);
         await press('#find-receipt');
         await check(74,'initial');
         const reconnect=waitMessage(process);
@@ -238,7 +297,7 @@ exports.peer=async({page,db,key,capture})=>{
             const logs=await db.collection('stocklogs').find({}).toArray();
             assert.equal(logs.length,2);
             assert.deepEqual(logs.map(row=>row.action).sort(),['Add','subtract']);
-            console.log('PASS historical receipt and both movements after reconnect');
+            console.log('PASS dated receipt and both movements after reconnect');
         }
         assert.equal(await db.collection('sales').countDocuments(),1);
     }finally{await client.close();}
