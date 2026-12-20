@@ -57551,3 +57551,75 @@ test('checkout history enforces current receipt read access even when sale creat
   assert.equal(await db.collection('sales').countDocuments(scope),1);
   assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,8);
 });
+
+for(const [kind,resource,field,question,collection] of [
+  ['create','item','itemId','Add Diet Coke Rs70','items'],
+  ['tax','setting','taxId','Add tax Local GST at 7.5%','grouptax'],
+  ['customer','customer','customerId','Create a customer named Maya Rao with phone 2025550146','customers'],
+]){
+  for(const initialRead of [true,false])test('catalog creation links follow current read grants · '+kind+' · initial '+initialRead,async()=>{
+    const name=kind==='tax'?'Shop GST':kind==='customer'?'Maya Rao':'Diet Coke';
+    const label=initialRead?name:'West '+name;
+    const prompt=question.replace('Local GST','Shop GST').replace(name,label).replace('2025550146',initialRead?'2025550186':'2025550187');
+    const filter={...scope,name:label};
+    const review=await ask(prompt);
+    assert.equal(review.catalog_kind,kind,review.answer);
+    assert.ok(review.proposal);
+    const endpoint='reviews/'+review.proposal+'/confirm';
+    const grant=read=>db.collection('users').updateOne({_id:owner},{$set:{['access.'+resource+'.read']:read}});
+    const submit=()=>post(endpoint,{review_id:review.proposal});
+    await grant(initialRead);
+    const first=await submit();
+    const rows=await db.collection(collection).find(filter).toArray();
+    assert.equal(rows.length,1);
+    const id=String(rows[0]._id);
+    assert.equal(first[field],initialRead?id:undefined);
+    await grant(false);
+    const restricted=await submit();
+    assert.equal(restricted[field],undefined);
+    assert.equal(restricted.record_link_restricted,true);
+    assert.ok(!JSON.stringify(restricted).includes(id));
+    assert.equal(restricted.confirmed_review,review.proposal);
+    assert.equal(restricted.answer,first.answer);
+    if(kind==='tax'){
+      const duplicate=await post('ask',{question:prompt.replace('7.5%','8%')},{status:403,envelope:true});
+      assert.doesNotMatch(JSON.stringify(duplicate),/7\.5/);
+    }
+    await grant(true);
+    const restored=await submit();
+    assert.equal(restored[field],id);
+    assert.deepEqual(await db.collection(collection).find(filter).toArray(),rows);
+    assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:new ObjectId(review.proposal),event:'assist_action_completed'}),1);
+  });
+}
+
+if(process.env.ASSIST_CREATION_ACCESS_PROOF)for(const width of [320,768,1440])test('restricted creation verifies save without a record link at '+width,async t=>{
+  const dir=process.env.ASSIST_CREATION_ACCESS_PROOF;
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,'Add Diet Coke Rs70',false);
+  const primary='.assist-catalog-decision [data-pending-change]';
+  const state=name=>page.waitForSelector('.assist-approval-card[data-state="'+name+'"]',{visible:true,timeout:6000});
+  await state('review');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+  // A missing ID without an explicit access decision is still an uncertain save.
+  await page.evaluate(()=>{
+    const request=window.PosnicPro.request;
+    window.PosnicPro.request=(o,ok,fail)=>request(o,json=>{
+      if(o.url.endsWith('/confirm')){
+        window.PosnicPro.request=request;
+        delete json.data.record_link_restricted;
+      }
+      ok(json);
+    },fail);
+  });
+  await page.click(primary);
+  await state('uncertain');
+  const filter={...scope,name:'Diet Coke'};
+  const rows=await db.collection('items').find(filter).toArray();
+  assert.equal(rows.length,1);
+  await page.click(primary);
+  const card=await state('saved');
+  assert.equal(await card.$('a'),null);
+  assert.deepEqual(await db.collection('items').find(filter).toArray(),rows);
+  await audit('Restricted-create');
+  await panel.screenshot({path:path.join(dir,'Restricted-create-'+width+'.png')});
+});

@@ -10945,12 +10945,14 @@ $(function () {
                             const existing=r.catalog_kind==='create' && saved.intent==='catalog_existing' &&
                                 (!saved.catalog_kind || saved.catalog_kind==='create');
                             const applied=saved.intent==='catalog_saved' && saved.catalog_kind===r.catalog_kind;
+                            const restrictedCreate=applied && r.catalog_kind==='create' &&
+                                saved.record_link_restricted===true && !Object.hasOwn(saved,'itemId');
                             const contact=r.catalog_kind==='customer_contact';
                             const id=contact?saved.customerId:r.catalog_kind==='category'?saved.categoryId:saved.itemId;
                             if(saved.confirmed_review!==r.proposal || saved.catalog_branch!==r.catalog_branch ||
                                 (!existing&&!applied) || !saved.answer?.trim() ||
                                 (contact && id!==r.review_details.customerId) ||
-                                (r.catalog_kind!=='customer' && !/^[a-f0-9]{24}$/i.test(id)))
+                                (r.catalog_kind!=='customer' && !restrictedCreate && !/^[a-f0-9]{24}$/i.test(id)))
                                 throw new Error('Unverified save response');
                         }
                     }

@@ -303,7 +303,8 @@ async function lookup(db, req, op, allowChoice = false) {
         { ...scope, name: op.name },
         { projection: { rate: 1 }, collation: { locale: 'en', strength: 2 } }
       );
-    if (existing)
+    if (existing) {
+      right(req, 'setting', 'read');
       fail(
         op.name +
           ' already exists at ' +
@@ -312,6 +313,7 @@ async function lookup(db, req, op, allowChoice = false) {
           existing.rate +
           '%. Open Tax settings to review it.'
       );
+    }
     return { branch: branch.branch_name };
   }
   const currency =
@@ -903,7 +905,7 @@ async function cancel(req, res) {
 }
 
 async function completedReview(req, row) {
-  const visible = row.op.kind === 'customer' ? customerResult(req, row.result) : row.result;
+  const visible = creationResult(req, row.op.kind, row.result);
   if (!row.pendingAudit) return visible;
   const sent = await require('./ai-assist-review-audit').flush(
     await Base.getDb(), row._id, row.pendingAudit
@@ -969,14 +971,23 @@ async function finishPriceReview(req, rows, filter, row, scope) {
   return completeReview(req, rows, { ...filter, 'priceWrite.revision': proof.revision }, row, data, audit);
 }
 
-// Reserve the ID in the review claim. A lost insert acknowledgement can then
-// be reconciled without issuing a second create or matching another shopper.
-function customerResult(req, data) {
-  if (hasRight(req, 'customer', 'read')) return data;
-  const { customerId, ...visible } = data;
+// Creation is write-only for some roles. Keep the durable result intact
+// and evaluate links against the current operator on every response.
+const creationLinks = new Map([
+  ['customer', ['customer', 'customerId']],
+  ['create', ['item', 'itemId']],
+  ['tax', ['setting', 'taxId']],
+]);
+function creationResult(req, kind, data) {
+  const link = creationLinks.get(kind);
+  if (!link || hasRight(req, link[0], 'read')) return data;
+  const visible = { ...data, record_link_restricted: true };
+  delete visible[link[1]];
   return visible;
 }
 
+// Reserve the ID in the review claim. A lost insert acknowledgement can then
+// be reconciled without issuing a second create or matching another shopper.
 async function finishCustomer(req, rows, filter, row, scope, failure) {
   const CustomerRepository = require('../repositories/customer.repository');
   const proof = row.customerWrite;
@@ -1346,7 +1357,7 @@ async function applyReview(req, id, automatic) {
         ? op.name + ' tax created at ' + op.amount + '% in ' + branch + '.'
         : op.name + ' created.',
     ...(itemId ? { itemId } : {}),
-    ...(op.kind === 'tax' && hasRight(req, 'setting', 'read') ? { taxId: result.data } : {}),
+    ...(op.kind === 'tax' ? { taxId: result.data } : {}),
   };
   const audit = { proposal: id, kind: op.kind, itemId, automatic };
   return completeReview(req, rows, filter, row, data, audit);
