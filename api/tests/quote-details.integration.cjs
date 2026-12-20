@@ -36,6 +36,43 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
     assert.deepEqual(await docs.findOne(), decision);
     await docs.replaceOne({}, quote);
   }
+  const revisionOf = require('../src/utils/quote-revision');
+  const revision = revisionOf(quote);
+  assert.equal((await repo.deleteQuote(_id, ctx)).status, false);
+  for (const other of [{ branchId: new ObjectId() }, { licenseId: new ObjectId() }]) {
+    assert.equal((await repo.deleteQuote(_id, { ...ctx, ...other }, revision)).status, false);
+  }
+  for (const patch of [{ status: 'accepted' }, { status: 'declined' }, { status: 'cancelled' },
+    { status: 'invoiced' }, { status: 'converted' }, { invoice_id: new ObjectId() },
+    { converted_sale_id: new ObjectId() }, { total: 118 }]) {
+    const locked = { ...quote, ...patch };
+    await docs.replaceOne({}, locked);
+    assert.equal((await repo.deleteQuote(_id, ctx, revision)).status, false);
+    if (!patch.total) assert.equal((await repo.deleteQuote(_id, ctx, revisionOf(locked))).status, false);
+    assert.deepEqual(await docs.findOne(), locked);
+  }
+  await docs.replaceOne({}, quote);
+  for (const name of ['invoices', 'sales']) {
+    for (const source_quote_id of [_id, String(_id)]) {
+      const linked = { branch_id, license, source_quote_id };
+      await db.collection(name).insertOne(linked);
+      assert.equal((await repo.deleteQuote(_id, ctx, revision)).status, false);
+      assert.deepEqual(await docs.findOne(), quote);
+      assert.deepEqual(await db.collection(name).findOne(), linked);
+      const index = (await db.collection(name).indexes()).find(i => i.name === name + '_source_quote');
+      assert.deepEqual(index.key, { source_quote_id: 1 });
+      assert.equal(index.sparse, true);
+      await db.collection(name).deleteOne({ _id: linked._id });
+    }
+  }
+  for (const status of ['open', 'draft', 'sent']) {
+    const current = { ...quote, status };
+    await docs.replaceOne({}, current);
+    const results = await Promise.all([1, 2].map(() => repo.deleteQuote(_id, ctx, revisionOf(current))));
+    assert.equal(results.filter(r => r.status).length, 1);
+    assert.equal(await docs.countDocuments(), 0);
+    await docs.insertOne(quote);
+  }
   const reviewedChoice = { reviewedAt: updated_date.toISOString(), reviewedStatus: 'sent' };
   for (const next of [{ updated_date: new Date(+updated_date + 1) }, { status: 'open' },
     { invoice_id: new ObjectId() }, { converted_sale_id: new ObjectId() }]) {

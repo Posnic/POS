@@ -9,6 +9,8 @@
 const QuoteRepository = require('../repositories/quote.repository');
 
 const repository = new QuoteRepository();
+const canDeleteSalesDocument = require('./can-delete-sales-document');
+const quoteRevision = require('../utils/quote-revision');
 
 function contextOf(req) {
   const user = req.user || {};
@@ -163,8 +165,11 @@ module.exports = {
   async getById(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.getQuote(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, 404);
+      const ctx = contextOf(req);
+      const r = await repository.getQuote(req.params.id, ctx);
+      if (!r.status) return fail(res, r.message, 404);
+      const mayDelete = canDeleteSalesDocument(req.user) && await repository.removable(r.data, ctx);
+      return ok(res, { ...r.data, deleteRevision: mayDelete ? quoteRevision(r.data) : null }, r.message);
     } catch (error) {
       console.error('Error in quotes getById:', error);
       return fail(res, error.message, 500);
@@ -189,9 +194,9 @@ module.exports = {
 
   async remove(req, res) {
     try {
-      if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.deleteQuote(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
+      if (!canDeleteSalesDocument(req.user)) return fail(res, 'Unauthorized access', 403);
+      const r = await repository.deleteQuote(req.params.id, contextOf(req), req.query?.revision);
+      return r.status ? ok(res, r.data, r.message) : fail(res, 'Quote changed. Reload it before trying again.', r.uncertain ? 503 : 409);
     } catch (error) {
       console.error('Error in quotes remove:', error);
       return fail(res, error.message, 500);

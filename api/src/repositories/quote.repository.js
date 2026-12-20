@@ -853,19 +853,33 @@ class QuoteRepository extends BaseModel {
     }
   }
 
-  /* Delete: open quotes only, enforced in the query itself. */
-  async deleteQuote(id, context = {}) {
+  // An interrupted conversion may have created a sale or invoice before
+  // its forward link was recorded. Never remove the source in that case.
+  async removable(doc, context) {
+    const wall = this._wall(context);
+    if (!wall || !QuoteRepository.editable(doc)) return false;
+    const query = { ...wall, source_quote_id: { $in: [doc._id, String(doc._id)] } };
+    for (const name of ['invoices', 'sales']) {
+      const collection = await this.getCollection(name);
+      // Most sales have no source quote. A miss should not scan the shop's history.
+      await ensureIndexOnce(collection, { source_quote_id: 1 }, { sparse: true, name: name + '_source_quote' });
+      if (await collection.findOne(query, { projection: { _id: 1 } })) return false;
+    }
+    return true;
+  }
+
+  async deleteQuote(id, context = {}, revision) {
     try {
       const wall = this._wall(context);
-      if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
-      if (!ObjectId.isValid(String(id))) {
-        return { status: false, data: null, message: 'Invalid quote id' };
-      }
+      const changed = { status: false, data: null, message: 'Quote changed. Reload it before trying again.' };
+      if (!wall || !ObjectId.isValid(String(id)) || typeof revision !== 'string' || !revision) return changed;
+      const { status, data: doc } = await this.getQuote(id, context);
+      if (!status || !doc || revision !== require('../utils/quote-revision')(doc) ||
+          !await this.removable(doc, context)) return changed;
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.deleteOne({
-        _id: new ObjectId(String(id)),
-        ...wall,
-        status: { $in: EDITABLE },
+        _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null,
+        converted_sale_id: null, invoice_id: null,
       });
       if (!result.deletedCount) {
         return { status: false, data: null, message: 'Only an open quote can be deleted' };
@@ -873,7 +887,7 @@ class QuoteRepository extends BaseModel {
       return { status: true, data: { id: String(id) }, message: 'Quote deleted' };
     } catch (error) {
       console.error('Error in QuoteRepository.deleteQuote:', error);
-      return { status: false, data: null, message: error.message };
+      return { status: false, uncertain: true, data: null, message: error.message };
     }
   }
 }

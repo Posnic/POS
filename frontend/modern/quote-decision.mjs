@@ -1,4 +1,4 @@
-// A decision only records the customer's response. Do not infer success
+// Deletion is a separate permission and command. Never infer success
 // from a lost reply or repeat a command when reopening the quotation.
 export function offerDecision({detail,q,node,t,buyer,amount,state,validity,signal,submit}){
     const choices=[
@@ -9,6 +9,8 @@ export function offerDecision({detail,q,node,t,buyer,amount,state,validity,signa
         ['cancel',t('lang_quote_cancel','Cancel quote'),
             t('lang_quote_cancel_effect','Withdraw this quote. It can no longer be accepted or converted.')]
     ];
+    if(q.canDelete)choices.push(['delete',t('lang_quote_delete','Delete quote'),
+        t('lang_quote_delete_effect','This permanently deletes the quote. Shared copies remain. To keep a record, cancel the quote instead.')]);
     const actions=node('div','');
     actions.className='quote-edit-actions';
     for(const [decision,label,effect] of choices){
@@ -33,6 +35,7 @@ export function offerDecision({detail,q,node,t,buyer,amount,state,validity,signa
             if(validity)info.append(' · ',validity);
             const consequence=node('p',effect);
             consequence.id='quote-decision-effect';
+            consequence.dir='auto';
             dialog.setAttribute('aria-labelledby',title.id);
             dialog.setAttribute('aria-describedby',info.id+' '+consequence.id);
             const buttons=node('div','');
@@ -42,7 +45,10 @@ export function offerDecision({detail,q,node,t,buyer,amount,state,validity,signa
             keep.autofocus=true;
             const confirm=node('button',label);
             confirm.id='quote-confirm';
-            confirm.className='primary';
+            if(decision==='delete'){
+                confirm.textContent=t('lang_quote_delete_confirm','Delete permanently');
+                keep.textContent=t('lang_quote_keep','Keep quote');
+            }else confirm.className='primary';
             buttons.append(keep,confirm);
             dialog.append(title,info,consequence,buttons);
             detail.append(dialog);

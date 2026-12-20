@@ -500,6 +500,10 @@ function editQuotation(req, res, next) {
   return savedDocuments(req, res, next, false, 'editQuote');
 }
 
+function deleteQuotation(req, res, next) {
+  return savedDocuments(req, res, next, false, 'deleteQuote');
+}
+
 function decideQuotation(req, res, next) {
   return savedDocuments(req, res, next, false, 'decideQuote');
 }
@@ -718,6 +722,15 @@ async function savedDocuments(req, res, next, invoices, action) {
     const shareAllowed = invoices && includeBuyer && canRecordInvoice(scope, req.user);
     const canEditQuote = !invoices && includeBuyer && req.user.access?.sales?.write !== false &&
       sales.checkPermission('sales', 'write', req.user);
+    if (action === 'deleteQuote') {
+      if (!canEditQuote || !deletion.canDeleteDraft(req.user)) return res.status(403).json(unavailable());
+      if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id) || typeof body.revision !== 'string')
+        return res.status(422).json(unavailable());
+      const Quote = require('../repositories/quote.repository');
+      const result = await new Quote().deleteQuote(body.id, ctx, body.revision);
+      if (!result.status) return res.status(result.uncertain ? 503 : 409).json(unavailable());
+      return res.json({ deleted: true });
+    }
     if (action === 'editQuote' || action === 'decideQuote') {
       if (!canEditQuote) return res.status(403).json(unavailable());
       if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id))
@@ -967,6 +980,7 @@ async function savedDocuments(req, res, next, invoices, action) {
         ...(canEditQuote && QuoteRepository.editable(q) ? {
           ...(QuoteRepository.canPrice(q, invoicePricing(req, scope.branchSettings)) ? { canPrice: true } : {}),
           decisionRevision: InvoiceRepository.quoteRevision(q),
+          ...(deletion.canDeleteDraft(req.user) && await repository.removable(q, ctx) ? { canDelete: true } : {}),
           reviewedAt: q.updated_date ?? null, quoteDetails: { terms: q.terms || q.note || '', notes: q.notes || '' },
         } : {}),
       });
@@ -1179,7 +1193,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, editQuotation, decideQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, editQuotation, decideQuotation, deleteQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

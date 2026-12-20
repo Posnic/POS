@@ -916,3 +916,7 @@
     margin-block:10px 6px; border-bottom:var(--edge); padding-block-end:6px;
 }
 .modern-sale #quote-decision-info > span bdi { min-width:0; }
+
+.modern-sale #quote-browser #quote-delete {
+    grid-column:1/-1; justify-self:start; margin-block-start:6px; max-width:100%;
+}

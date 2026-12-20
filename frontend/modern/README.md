@@ -2320,3 +2320,28 @@ database. Clients on the same server see the change on reload. Quote
 replication between installations is still missing. No new agent lane,
 migration, print, email, or offline replay. Install the API before the
 matching assets. Close the quotation before switching back to Classic.
+
+### Permanent quotation deletion
+
+Classic Quotes → More → Delete quote maps to Modern Cart → Quotes →
+select an editable quotation → Delete quote. Search "delete quotation"
+to find the list. Review the customer and total as well as the number.
+Keep quote and Escape leave it unchanged. Cancel quote retains a record.
+Delete permanently removes this branch's quotation. Copies already sent
+to customers and shared files remain. The command sends no messages.
+
+The API rechecks sales read, write and delete access, the reviewed
+revision, branch, visibility, editable state, timestamp and document links.
+Modern also requires customer read access. Classic and Modern require
+the matching API. Old clients without a revision must reopen the document
+in an updated client. Roll back the matching assets and API together.
+Sales and invoices can carry reverse links even if a previous conversion
+did not finish. Lookups use sparse indexes on source_quote_id. Index
+creation is best effort and scoped per database. The cross-collection
+checks cannot by themselves reserve a future sale on another register.
+
+After a lost reply, refresh the list and inspect the matching document.
+No deletion is queued offline or automatically retried. Other clients
+on the same branch database see the removal on reload. Independent
+installations still lack quote replication and deletion tombstones.
+No new agent, Gateway or shared-data lane is included.

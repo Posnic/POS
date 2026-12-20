@@ -651,14 +651,37 @@ test.each([undefined, false, 'true', true])('draft conversion checks both module
   expect(res.status).toHaveBeenLastCalledWith(403);
 });
 
+test('Classic and Modern require sales delete permission even when a writer can edit a quote', async () => {
+  const { deleteQuotation } = require('../../../src/controllers/modern-sale.controller');
+  const { remove } = require('../../../src/controllers/quotes.controller');
+  const settings = { _id: branch, license, cash_register_enable: false, quotes_enable: true };
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
+  });
+  sales.checkPermission.mockReturnValue(true);
+  const writer = { read: true, write: true };
+  for (const access of [{ sales: writer }, { sales: { ...writer, delete: false } },
+    { sales: { ...writer, delete: true }, sale: { delete: false } }]) {
+    const req = { user: { access }, params: { id: String(product) }, body: { id: String(product) } };
+    for (const command of [deleteQuotation, remove]) {
+      const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+      await command(req, res, e => { throw e; });
+      expect(res.status).toHaveBeenCalledWith(403);
+    }
+  }
+});
+
 test('quote edits require the enabled module, buyer access and a writable sales role', async () => {
-  const { editQuotation, decideQuotation } = require('../../../src/controllers/modern-sale.controller');
+  const { editQuotation, decideQuotation, deleteQuotation } = require('../../../src/controllers/modern-sale.controller');
   const settings = { _id: branch, license, cash_register_enable: false, quotes_enable: true };
   sales.buildSaleContext.mockResolvedValue({
     branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
   });
   const denied = async access => {
     const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await deleteQuotation({ user: { access }, body: { id: String(product) } }, res, e => { throw e; });
+    expect(res.status).toHaveBeenCalledWith(403);
+    res.status.mockClear();
     await decideQuotation({ user: { access }, body: { id: String(product) } }, res, e => { throw e; });
     expect(res.status).toHaveBeenCalledWith(403);
     res.status.mockClear();

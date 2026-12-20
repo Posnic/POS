@@ -10530,7 +10530,7 @@ PosnicPro.quotes = {
                     + mi('PosnicPro.quotes.setStatus(\'decline\');', 'Mark declined', '', 'write')
                     + '<div class="dropdown-divider"></div>'
                     + mi('PosnicPro.quotes.cancel();', 'Cancel quote', 'text-danger', 'write')
-                    + mi('PosnicPro.quotes.remove();', 'Delete quote', 'text-danger', 'delete');
+                    + (q.deleteRevision ? mi('PosnicPro.quotes.remove();', PosnicPro.i18n.t('lang_quote_delete','Delete quote'), 'text-danger', 'delete') : '');
             }
 
             var visible = '';
@@ -10831,11 +10831,12 @@ PosnicPro.quotes = {
     remove: function () {
         var q = PosnicPro.quotes._current;
         if (!q) { return; }
-        if (!window.confirm('Delete quote ' + (q.quote_id || '') + ' permanently? This cannot be undone.')) { return; }
-        PosnicPro.request({ method: 'DELETE', url: 'quotes/' + q._id, data: '{}' }, function (r) {
+        if (!q.deleteRevision || !window.confirm(PosnicPro.i18n.t('lang_quote_delete','Delete quote') + ' ' + (q.quote_id || '') + '?\n' +
+            PosnicPro.i18n.t('lang_quote_delete_effect','This permanently deletes the quote. Shared copies remain. To keep a record, cancel the quote instead.'))) { return; }
+        PosnicPro.request({ method: 'DELETE', url: 'quotes/' + q._id + '?revision=' + encodeURIComponent(q.deleteRevision), data: '{}' }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { hasher.setHash('quotes'); PosnicPro.quotes.showDataTablePage(); }
-        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_delete_the_quote', 'Could not delete the quote')); });
+        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_quote_delete_reload','Deletion not confirmed. Reload the list and check the quote before continuing.')); });
     },
     /* Save the CART as a quote - born on the sale screen. */
     saveFromSale: function () {

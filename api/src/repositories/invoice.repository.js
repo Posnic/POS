@@ -34,7 +34,7 @@
  */
 
 const BaseModel = require('../models/base.model');
-const fingerprint = require('../utils/order-request-fingerprint');
+const quoteRevision = require('../utils/quote-revision');
 const { ObjectId } = require('mongodb');
 const { ensureIndexOnce } = require('../db/ensure-index');
 const docMath = require('../services/document-math');
@@ -382,7 +382,7 @@ class InvoiceRepository extends BaseModel {
    * till" wording has no place on a bill); everything else carries over.
    */
   static quoteRevision(quote) {
-    return fingerprint({ quotation: JSON.parse(JSON.stringify(quote)) });
+    return quoteRevision(quote);
   }
 
   _resumeDraft(saved, doc) {

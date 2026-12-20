@@ -4,7 +4,7 @@
  * Quotes: the invariant worth pinning is the same one purchase orders pin -
  * a quote NEVER touches stock or payments. The mock records every collection
  * name the repository opens; creating, converting and deleting must only
- * touch quotes, branch defaults and the local numbering counter.
+ * write quotes and the local numbering counter. Deletion reads reverse links.
  */
 
 const mockRequestedCollections = [];
@@ -435,10 +435,15 @@ describe('QuoteRepository', () => {
 
   test('delete touches the editable family only, in the query itself', async () => {
     mockCollection.deleteOne.mockResolvedValue({ deletedCount: 0 });
-    const r = await repo.deleteQuote(QUOTE_ID, ctx);
+    const doc = { _id: new ObjectId(QUOTE_ID), status: 'sent', updated_date: new Date() };
+    const revision = require('../../../src/utils/quote-revision')(doc);
+    mockCollection.findOne.mockResolvedValueOnce(doc).mockResolvedValue(null);
+    const r = await repo.deleteQuote(QUOTE_ID, ctx, revision);
     expect(r.status).toBe(false);
     const filter = mockCollection.deleteOne.mock.calls[0][0];
-    expect(filter.status).toEqual({ $in: ['open', 'draft', 'sent'] });
+    expect(filter).toEqual({ _id: doc._id, status: 'sent', updated_date: doc.updated_date,
+      branch_id: new ObjectId(BRANCH), license: new ObjectId(LICENSE), converted_sale_id: null, invoice_id: null });
+    expect(mockRequestedCollections).toEqual(['quotes', 'invoices', 'sales', 'quotes']);
   });
 
   /*

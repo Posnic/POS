@@ -2,7 +2,7 @@
 
 const assert=require('node:assert/strict');
 
-exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteLanguage})=>{
+exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteLanguage,remove})=>{
     const quotes=db.collection('quotes');
     const {_id:branch_id,license}=await db.collection('branches').findOne({});
     const docs=Array.from({length:26},(_,i)=>({
@@ -74,7 +74,7 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteL
         const cart=()=>page.$eval('#sale-cart',el=>el.innerText);
         const active=await cart();
         await press('#saved-quotes');
-        if(!touch && !limited && !invoice){
+        if(!touch && !limited && !invoice && !remove){
             await visible('#quote-retry');
             await capture('retry');
             await press('#quote-retry');
@@ -93,6 +93,125 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteL
         assert.equal((await check({id:String(foreign._id)})).status,404);
         assert.equal((await check({id:String(sample._id)})).status,404);
         assert.equal((await check({search:'QUO-DEMO'})).data.rows.length,0);
+        const erase=(id,revision)=>page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
+            url:'sales/modern/quotation-delete',data:JSON.stringify(body),quietStatuses:[403,409,422]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(id),revision});
+        if(remove){
+            const target=docs[1],id=String(target._id);
+            const chosen=row+'[data-id="'+id+'"]';
+            const detail=async()=>{await press(chosen);await visible('#quote-delete');};
+            const read=()=>quotes.findOne({_id:target._id});
+            const snapshot=(await check({id})).data;
+            assert.ok(snapshot.canDelete);
+            assert.equal(await erase(sample._id,snapshot.decisionRevision),409);
+            assert.equal(await erase(foreign._id,snapshot.decisionRevision),409);
+            assert.equal(await erase(id),422);
+            assert.equal((await check({id:String(docs[0]._id)})).data.canDelete,undefined);
+            await search(target.quote_id);
+            await rows(2);
+            await detail();
+            const review=async()=>{
+                if(touch)await press('#quote-delete');
+                else{await page.focus('#quote-delete');await key('Enter');}
+                await visible('#quote-confirm');
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-keep');
+                assert.match(await page.$eval('#quote-decision-info',el=>el.textContent),/Willow Cafe/);
+                assert.match(await page.$eval('#quote-decision-effect',el=>el.textContent),/permanently/);
+            };
+            await review();
+            await capture('review-delete');
+            if(touch){
+                const languages=require('../../public/languages/index.json');
+                const { direction }=await import('../language.mjs');
+                const labels=['delete','delete_effect','keep','delete_confirm','delete_reload','delete_done'];
+                for(const {code} of languages){
+                    if(code==='en')continue;
+                    const pack=require('../../public/languages/'+code+'.json');
+                    const values=labels.map(key=>pack['lang_quote_'+key]);
+                    assert.ok(values.every(value=>value?.trim()),code);
+                    assert.equal(await page.evaluate(async(code,dir,values)=>{
+                        const el=document.querySelector('#quote-decision');
+                        const ids=['#quote-decision-title','#quote-decision-effect','#quote-keep','#quote-confirm'];
+                        const fields=ids.map(id=>el.querySelector(id));
+                        const prior=fields.map(field=>field.textContent);
+                        el.lang=code;
+                        el.dir=dir;
+                        try{
+                            fields.forEach((field,i)=>{field.textContent=values[i];});
+                            await document.fonts.ready;
+                            return [el,...fields].every(node=>node.scrollWidth<=node.clientWidth+1 &&
+                                node.scrollHeight<=node.clientHeight+1) &&
+                                fields.slice(2).every(button=>button.offsetHeight>=44);
+                        }finally{
+                            fields.forEach((field,i)=>{field.textContent=prior[i];});
+                            el.removeAttribute('lang');
+                            el.removeAttribute('dir');
+                        }
+                    },code,direction(code),values),true,code+' deletion dialog clipped');
+                }
+                console.log('PASS deletion dialog geometry and built strings',languages.length,'locales');
+            }
+            if(touch)await themes('delete',['#quote-decision-title','#quote-decision-info','#quote-decision-effect','#quote-keep','#quote-confirm']);
+            await key('Escape');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-delete');
+            await review();
+            await press('#quote-keep');
+            assert.deepEqual(await read(),target);
+            await review();
+            await quotes.updateOne({_id:target._id},{$set:{notes:'New agreement',updated_date:new Date()}});
+            await press('#quote-confirm');
+            await visible('#quote-retry');
+            assert.equal((await read()).notes,'New agreement');
+            await capture('stale-delete');
+            await press('#quote-retry');
+            await visible(chosen);
+            await detail();
+            await review();
+            const reverse={branch_id,license,source_quote_id:id};
+            await db.collection('invoices').insertOne(reverse);
+            await press('#quote-confirm');
+            await visible('#quote-retry');
+            assert.equal((await check({id})).data.canDelete,undefined);
+            assert.equal((await read()).notes,'New agreement');
+            await db.collection('invoices').deleteOne({_id:reverse._id});
+            await press('#quote-retry');
+            await visible(chosen);
+            await detail();
+            await review();
+            const repo=require('../../../api/src/repositories/quote.repository').prototype;
+            const original=repo.deleteQuote;
+            let calls=0;
+            try{
+                repo.deleteQuote=async function(...args){
+                    ++calls;
+                    const result=await original.apply(this,args);
+                    return touch?{status:false,uncertain:true}:result;
+                };
+                await page.$eval('#quote-confirm',b=>{b.click();b.click();});
+                if(touch){
+                    await visible('#quote-retry');
+                    await capture('lost-delete');
+                    await press('#quote-retry');
+                }
+                await visible(input);
+                await rows(1);
+                assert.equal(calls,1);
+            }finally{repo.deleteQuote=original;}
+            assert.equal(await read(),null);
+            assert.deepEqual(await quotes.findOne({_id:docs[0]._id}),docs[0]);
+            assert.equal(await page.$eval(input,el=>el.value),target.quote_id);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'quote-query');
+            await capture('deleted');
+            await key('Escape');
+            assert.equal(await cart(),active);
+            for(const name of ['sales','transaction','invoices'])assert.equal(await db.collection(name).countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            await press('[aria-label="Decrease Croissant"]');
+            console.log('PASS permanent deletion, Escape, keep, stale and reverse links, duplicate number, filter, focus and cart',{lostReply:touch});
+            return;
+        }
+        assert.equal(await erase(docs[1]._id,'no-permission'),403);
+        assert.equal((await check({id:String(docs[1]._id)})).data.canDelete,undefined);
         const decide=(id,revision,decision)=>page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
             url:'sales/modern/quotation-decision',data:JSON.stringify(body),quietStatuses:[403,404,409,422]
         },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(id),revision,decision});

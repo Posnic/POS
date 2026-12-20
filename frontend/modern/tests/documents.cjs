@@ -228,6 +228,39 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         assert.equal(await db.collection('transaction').countDocuments(),0);
         assert.equal(await db.collection('sales').countDocuments(),0);
         console.log('PASS Classic quote to draft invoice',quote.quote_id,invoice.invoice_id,invoice.total);
+        const substitute={...quote,_id:new quote._id.constructor(),customer_name:'Second quote'};
+        await db.collection('quotes').insertOne(substitute);
+        const remove='#quotes_view_card [onclick*="quotes.remove"]';
+        const openDelete=async()=>{
+            await visible('#quotes_view_card .btn-group:has([onclick*="quotes.remove"]) .dropdown-toggle');
+            await page.click('#quotes_view_card .btn-group:has([onclick*="quotes.remove"]) .dropdown-toggle');
+            await visible(remove);
+        };
+        await page.evaluate(id=>{location.hash='/quotes/'+id;},String(substitute._id));
+        await openDelete();
+        await capture('delete-menu');
+        // Keep native desktop prompts out of automated runs. Capture the actual text.
+        await page.evaluate(()=>{window.confirm=message=>{window.reviewText=message;return !!window.approveDelete;};});
+        await page.click(remove);
+        assert.match(await page.evaluate(()=>window.reviewText),/permanently/);
+        assert.deepEqual(await db.collection('quotes').findOne({_id:substitute._id}),substitute);
+        const confirmDeletion=async()=>{
+            await openDelete();
+            await page.evaluate(()=>{window.approveDelete=true;window.confirm=()=>true;});
+            const reply=page.waitForResponse(r=>r.request().method()==='DELETE' &&
+                r.url().includes('/quotes/'+substitute._id+'?revision='),{timeout:7000});
+            await page.click(remove);
+            return (await reply).status();
+        };
+        await db.collection('quotes').updateOne({_id:substitute._id},{$set:{notes:'Reviewed again'}});
+        assert.equal(await confirmDeletion(),409);
+        assert.equal((await db.collection('quotes').findOne({_id:substitute._id})).notes,'Reviewed again');
+        await page.reload();
+        assert.equal(await confirmDeletion(),200);
+        assert.equal(await db.collection('quotes').findOne({_id:substitute._id}),null);
+        assert.equal(String((await db.collection('quotes').findOne({_id:quote._id})).invoice_id),String(invoice._id));
+        assert.deepEqual(await inventory(),initial);
+        console.log('PASS Classic delete confirmation simulated, stale refusal, same-number linked quote retained');
         assert.deepEqual(errors,[]);
     } catch (e) {
         console.log(await page.evaluate(()=>[location.hash,document.body.innerText.slice(-450)]));

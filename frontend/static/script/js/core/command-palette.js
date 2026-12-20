@@ -447,6 +447,8 @@
       if (aclCan('customer','read')) quotes.phrases.push('print quotation', 'download quote PDF', 'preview quote PDF',
         PosnicPro.i18n.t('lang_quote_preview_pdf','Preview quotation PDF'));
       if (aclCan('sales','write') && aclCan('customer','read')) {
+        if (aclCan('sales','delete') && PosnicPro.userACL.sale?.delete !== false)
+          quotes.phrases.push('delete quote','delete quotation','remove quote',PosnicPro.i18n.t('lang_quote_delete','Delete quote'));
         quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
           'accept quote', 'decline quote', 'cancel quotation', 'cancel quote', 'record quote decision',
           PosnicPro.i18n.t('lang_quote_accept','Mark accepted'), PosnicPro.i18n.t('lang_quote_decline','Mark declined'),

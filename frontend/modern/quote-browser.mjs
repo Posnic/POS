@@ -472,9 +472,16 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                         detail.hidden=true;
                         status.textContent=t('lang_saving','Saving ...');
                         try{
-                            await client.decide(q.id,q.decisionRevision,decision);
+                            if(decision==='delete')await client.deleteQuote(q.id,q.decisionRevision);
+                            else await client.decide(q.id,q.decisionRevision,decision);
                         }catch(error){
                             if(!live(attempt))return;
+                            if(decision==='delete'){
+                                failed(error,returnToList);
+                                retry.textContent=t('lang_reload','Reload');
+                                alert.textContent=t('lang_quote_delete_reload','Deletion not confirmed. Reload the list and check the quote before continuing.');
+                                return;
+                            }
                             failed(error,()=>showDocument(id));
                             retry.textContent=t('lang_reload','Reload');
                             alert.textContent=error.status===409?
@@ -484,7 +491,13 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                         }finally{
                             back.disabled=close.disabled=false;
                         }
-                        if(live(attempt))await showDocument(id);
+                        if(!live(attempt))return;
+                        if(decision==='delete'){
+                            if(page>1 && list.childElementCount===1)page--;
+                            await returnToList();
+                            if(panel.open && !form.hidden && retry.hidden)
+                                status.textContent=[q.number,t('lang_quote_delete_done','Quote deleted.'),status.textContent].filter(Boolean).join(' ');
+                        }else await showDocument(id);
                     }
                 });
                 offerDraft(q);
