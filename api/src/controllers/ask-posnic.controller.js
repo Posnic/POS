@@ -2942,8 +2942,8 @@ class AskPosnicController {
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
     const receipts = require('../services/ai-assist-receipts');
     const catalogHistory = require('../services/ai-assist-catalog');
-    const [visibleReceipts, visiblePeople, currentDirectory, destinations] = await Promise.all([
-      receipts.visibleSavedReceipts(req, rows),
+    const [canOpenSavedReceipt, visiblePeople, currentDirectory, destinations] = await Promise.all([
+      receipts.savedReceiptAccess(req, rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
       catalogHistory.historyDestinations(req,rows),
@@ -2975,6 +2975,7 @@ class AskPosnicController {
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
+          canOpenSavedReceipt(message.payload) &&
           reportHistoryAllowed(historyGrants,message.payload) &&
           (!ranking.covers(intent) || (req.assistAccess.cloud &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
@@ -3099,8 +3100,7 @@ class AskPosnicController {
                 : ['receipt_tax', 'receipt_print_action', 'refund_print', 'sale_editor', 'sale_return'].includes(
                       intent
                     )
-                  ? visibleReceipts.has(message.payload.receipt_context) &&
-                    (['sale_editor', 'sale_return'].includes(intent)
+                  ? (['sale_editor', 'sale_return'].includes(intent)
                       ? require('../services/ai-assist-operator').allowed(
                           req.user,
                           'sales',

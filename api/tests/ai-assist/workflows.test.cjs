@@ -9014,6 +9014,85 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('saved receipt actions follow current outlet eligibility, refund identity and role grants',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const id=rows[1]._id,refundId=new ObjectId();
+  const refunds=[{returnArray:{returnObjId:refundId,returnId:'R-012',returnDate:new Date()}}];
+  const change=fields=>sales.updateOne({_id:id},{$set:fields});
+  await sales.updateOne({_id:rows[0]._id},{$set:{items_total:50}});
+  await change({tax:8,items_return:refunds});
+  const checks=[];
+  let conversation_id;
+  for(const [question,intent] of [
+    ['Show last 2 sales','recent_sales'],
+    ['Print receipt SHOP-002','receipt_print_action'],
+    ['Tax on receipt SHOP-002','receipt_tax'],
+    ['Edit last sale','sale_editor'],
+    ['Reprint latest refund receipt','refund_print'],
+    ['Full refund for the latest sale','sale_return']
+  ]){
+    const result=await post('ask',{question,conversation_id});
+    conversation_id=result.conversation_id;
+    assert.equal(result.intent,intent,JSON.stringify(result));
+    assert.ok(JSON.stringify(result).includes(String(id)),intent);
+    checks.push({question,intent});
+  }
+  const events=[];
+  async function verify(label,allowed){
+    const observed=[];
+    const {messages}=await call(assistant+'history/'+conversation_id);
+    const answers=messages.filter(m=>m.role==='assistant');
+    assert.equal(answers.length,checks.length);
+    for(const [index,{intent}] of checks.entries()){
+      const {payload}=answers[index];
+      const expected=allowed.includes(intent)?intent:'restricted';
+      assert.equal(payload.intent,expected,label+' '+intent+' '+JSON.stringify(payload));
+      if(expected==='restricted'){
+        assert.doesNotMatch(JSON.stringify(payload),/SHOP-002|R-012|MINE-001/);
+        assert.ok(!JSON.stringify(payload).includes(String(id)));
+        assert.ok(!JSON.stringify(payload).includes(String(refundId)));
+      }
+      observed.push({intent,expected,actual:payload.intent});
+    }
+    events.push({label,observed});
+  }
+  const all=checks.map(c=>c.intent);
+  await verify('Current records',all);
+  const clarify=await ask('What was the tax on the latest sale?');
+  assert.equal(clarify.receipt_context,undefined);
+  assert.deepEqual(clarify.suggestions,['Tax on the latest sale in this outlet']);
+  const tax=await post('ask',{question:clarify.suggestions[0],conversation_id:clarify.conversation_id});
+  assert.equal(tax.intent,'receipt_tax');
+  assert.equal(tax.receipt_context,String(id));
+  assert.match(tax.answer,/8\.00/);
+  await change({branch_id:otherBranch});
+  await verify('Different outlet',[]);
+  await change({branch_id:branch,license:new ObjectId()});
+  await verify('Different company',[]);
+  await change({license:scope.license,payment_status:'Cancelled'});
+  await verify('Cancelled',[]);
+  await change({payment_status:'Paid',items_return:[]});
+  await verify('Refund no longer on bill',all.filter(i=>i!=='refund_print'));
+  await change({items_return:refunds});
+  const grant=fields=>db.collection('users').updateOne({_id:owner},{$set:fields});
+  await grant({'access.sales.read':false});
+  await verify('Read disabled',[]);
+  await grant({'access.sales.read':true,'access.sales.write':false});
+  await verify('Write disabled',all.filter(i=>!['sale_editor','sale_return'].includes(i)));
+  await grant({'access.sales.write':true,'access.pos.reprint_receipt':false});
+  await verify('Reprint disabled',all.filter(i=>!['receipt_print_action','refund_print'].includes(i)));
+  await grant({'access.pos.reprint_receipt':true});
+  await grant({'access.sales.session_filter':true});
+  await verify('No open session',[]);
+  await grant({'access.sales.session_filter':false});
+  await verify('Restored',all);
+  const finalEffects=await effects();
+  assert.deepEqual(finalEffects,originalEffects);
+  if(process.env.ASSIST_RECEIPT_HISTORY_PROOF)fs.writeFileSync(process.env.ASSIST_RECEIPT_HISTORY_PROOF,JSON.stringify({
+    questions:checks,events,originalEffects,finalEffects,clarify,tax
+  },null,2));
+});
+
 test('timed receipt ambiguity requires clock and bill selection without issuing a refund',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

@@ -84,7 +84,7 @@ function reference(question) {
   );
   if (namedTax) return { field: 'tax', number: namedTax[1] };
   if (
-    /^(?:(?:what(?:'s| is| was)|how much (?:is|was)) (?:the )?)?(?:(?:my |the )?(?:last|latest|previous|this|that) (?:sale|receipt|bill|invoice)(?:'s)? (?:tax|gst)(?: amount)?|(?:sales )?(?:tax|gst)(?: amount)? (?:on|for|of|in) (?:(?:my|the) )?(?:last|previous|this|that) (?:sale|receipt|bill|invoice))$/i.test(
+    /^(?:(?:what(?:'s| is| was)|how much (?:is|was)) (?:the )?)?(?:(?:my |the )?(?:last|latest|previous|this|that) (?:sale|receipt|bill|invoice)(?:'s)? (?:tax|gst)(?: amount)?|(?:sales )?(?:tax|gst)(?: amount)? (?:on|for|of|in) (?:(?:my|the) )?(?:last|latest|previous|this|that) (?:sale|receipt|bill|invoice))$/i.test(
       taxQuestion
     )
   )
@@ -197,41 +197,58 @@ async function refreshReturnHistory(req,rows) {
   }
 }
 
-async function visibleSavedReceipts(req, rows) {
-  const ids = new Set(
-    rows.flatMap((row) =>
-      (row.messages || [])
-        .filter(
-          (m) =>
-            m.role === 'assistant' &&
-            ['receipt_print_action', 'refund_print', 'receipt_tax', 'sale_editor', 'sale_return'].includes(
-              m.payload?.intent
-            )
-        )
-        .map((m) => m.payload.receipt_context)
-        .filter((id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id))
-    )
-  );
-  if (!ids.size || !req.assistAccess?.cloud || !allowed(req.user, 'sales', 'read'))
-    return new Set();
-  if (req.user.access?.sales?.session_filter !== true) return ids;
-  const db = await Base.getDb(),
-    dates = await receiptSessionDates(req, db);
-  if (!dates) return new Set();
-  const sales = await db
-    .collection('sales')
-    .find(
-      {
+// History is a snapshot, but a receipt link still opens a live record.
+// Recheck all referenced IDs in one outlet-scoped query, even for admins.
+async function savedReceiptAccess(req, rows) {
+  const actions = new Set(['receipt_print_action', 'refund_print', 'receipt_tax', 'sale_editor', 'sale_return']);
+  const ids = new Set();
+  const visible = new Map();
+  let refunds = false;
+  for (const row of rows) {
+    for (const message of row.messages || []) {
+      if (message.role !== 'assistant') continue;
+      const payload = message.payload;
+      if (actions.has(payload?.intent)) {
+        ids.add(payload.receipt_context);
+        if (payload.intent === 'refund_print') refunds = true;
+      }
+      if (payload?.intent === 'recent_sales') {
+        if (Array.isArray(payload.recent_sales?.entries))
+          for (const entry of payload.recent_sales.entries) ids.add(entry?.id);
+      }
+    }
+  }
+  const keys = [...ids].filter(id => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id));
+  if (keys.length && req.assistAccess?.cloud && allowed(req.user, 'sales', 'read')) {
+    const db = await Base.getDb();
+    const restricted = req.user.access?.sales?.session_filter === true;
+    const dates = restricted && await receiptSessionDates(req, db);
+    if (!restricted || dates) {
+      const sales = await db.collection('sales').find({
         ...recordedSales({ includeFullyReturned: true }),
         license: req.tenantContext.licenseId,
         branch_id: req.tenantContext.branchId,
-        _id: { $in: [...ids].map((id) => new ObjectId(id)) },
-        date: dates,
-      },
-      { projection: { _id: 1 } }
-    )
-    .toArray();
-  return new Set(sales.map((sale) => String(sale._id)));
+        _id: { $in: keys.map(id => new ObjectId(id)) },
+        ...(dates ? { date: dates } : {}),
+      }, { projection: { _id: 1, sale_process: 1, ...(refunds ? { 'items_return.returnArray.returnObjId': 1 } : {}) } }).toArray();
+      for (const sale of sales) visible.set(String(sale._id), sale);
+    }
+  }
+  return payload => {
+    if (payload?.intent === 'recent_sales') {
+      const entries = payload.recent_sales?.entries;
+      return Array.isArray(entries) && entries.every(row => visible.has(row?.id)) &&
+        (!payload.receipt_context || entries.some(row => row.id === payload.receipt_context));
+    }
+    if (!actions.has(payload?.intent)) return true;
+    const sale = visible.get(payload.receipt_context);
+    if (!sale) return false;
+    if (payload.intent === 'refund_print')
+      return Boolean(payload.refund_print_id) && Array.isArray(sale.items_return) &&
+        sale.items_return.some(row => String(row?.returnArray?.returnObjId || '') === payload.refund_print_id);
+    // refreshReturnHistory replaces a completed review with the current balance.
+    return payload.intent === 'sale_return' || sale.sale_process !== 'FullReturn';
+  };
 }
 function handsetJobId(req, saleId, requestId) {
   const { licenseId, branchId } = req.tenantContext;
@@ -994,12 +1011,14 @@ async function propose(req, question, ref, prefs) {
       /^[a-f\d]{24}$/i.test(req.body.receipt_context || '')
     )
       filter._id = new ObjectId(req.body.receipt_context);
-    if (!ref.latestInOutlet && !filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
+    if (!ref.latestInOutlet && !filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id) {
+      if (ref.field === 'tax' && ref.lastSale && !needsSelection)
+        result.suggestions = ['Tax on the latest sale in this outlet'];
       result.answer =
         ref.field === 'tax'
           ? 'Which receipt should I check? Ask “Tax on receipt” followed by its number.'
           : 'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
-    else {
+    } else {
       const cursor = db
         .collection('sales')
         .find(filter, { projection: { sales_id: 1, ...(ref.field === 'tax' ? { tax: 1, currencyCode: 1, currencyDigits: 1, currency_code: 1, currency_digits: 1 } : {}) } });
@@ -1123,7 +1142,7 @@ module.exports = {
   propose,
   dispatch,
   printStatus,
-  visibleSavedReceipts,
+  savedReceiptAccess,
   refreshReturnHistory,
   canPrintReceipt,
 };
