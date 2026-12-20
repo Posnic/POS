@@ -100,7 +100,7 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
   view: /(?:muéstrame|muestra|abre|ver|preséntame|¿?(?:puedes|podrías|puede|podría) (?:mostrarme|enseñarme)) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?(?:detalles|datos)(?: completos)?|toda la información(?: detallada)?))?/,
   editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)/,
 });
-register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
+register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/, {
   refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
 });
 register(/(?:(?:tout )?dernier (?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/, {
@@ -125,6 +125,9 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
 }
 const germanRefund = /(?:erstelle|veranlasse|organisiere|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanBasket = /für (?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
+register(germanReceipt, {
+  refund: phrase`(?:bereite|bereiten sie) (?:bitte )?eine (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung) ${germanBasket} (?:auf dem|vom|aus dem) @ vor`,
+});
 register(germanReceipt, {
   editor: /(?:mach(?:e)? den @ zum (?:ändern|bearbeiten) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:bitte )?(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir )?(?:bitte )?den @,? (?:ich muss (?:einen|den) fehler (?:korrigieren|berichtigen)|um (?:einen|den) fehler zu (?:korrigieren|berichtigen)|damit ich (?:einen|den) fehler (?:korrigieren|berichtigen) kann))/,
   refund: phrase`${germanRefund} ${germanBasket} (?:des @s|(?:auf|aus|von) dem @|vom @)(?: sicher| bereit| in aussicht)?`,
@@ -152,10 +155,10 @@ register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| regis
 // Bind the entire amount or basket to a single recorded sale. Keep
 // preparation separate from payment, including when the operator repeats
 // the action after a pause. Partial amounts and exceptions must not match.
-const wholeTarget=/(?:the )?(?:last|latest|most recent|previous) (?:transaction|sale|checkout|receipt|bill|invoice)/;
-const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) you )?(?:please )?/;
-const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods))/;
-const wholeAction=/(?:prepare|start|issue|process|give) (?:a |the )?(?:full|complete) (?:return|refund)/;
+const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:transaction|sale|checkout|receipt|bill|invoice|ticket)/;
+const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) you )?(?:please )?(?:go ahead and )?/;
+const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
+const wholeAction=/(?:prepare|start|issue|process|give|sort out) (?:a |the )?(?:full|complete) (?:return|refund)/;
 register(wholeTarget,{
   refund: phrase`${returnIntro}(?:${wholeAction} for ${entireBasket} (?:on|from) @|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
 });
@@ -173,6 +176,22 @@ register(/(?:latest|last|pichle|pichhli|sabse naye) (?:bill|receipt|sale)/,{
   refund:/(?:sabhi|saari|sari|saare|sare) (?:cheezein|cheezon|items|samaan|saman) @ (?:ki|ke|ka) (?:wapas|vaapas) karke (?:pure|poore|saare|sare) paise (?:lautao|wapas karo|lauta do)/,
 });
 
+register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|பில்லில்|ரசீதில்|ரசீதுக்கு)/,{
+  refund:/@ (?:உள்ள|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:முழுசா|முழுமையாக) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) தயார் (?:பண்ணுங்க|செய்யுங்க|செய்யுங்கள்)/,
+});
+register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
+  refund:/@ (?:pe|par|mein) jo bhi (?:cheezein|items|products) (?:hain|hai),? (?:unki|unka) (?:poori|puri|poora|pura) (?:wapas|vaapas|refund) (?:kar do|karo)/,
+});
+
+// Strip only closed, neutral introductions. Never discard a free-form
+// clause that could contain an exception, a different bill or a second task.
+const introductions=[
+  /^(?:hey|hi)[, ]+(?:(?:quick (?:thing|question)|just so you know)[, —–-]+)?/,
+  /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+/,
+  /^(?:oye,? )?por favor,? /,
+  /^(?:un client|une cliente) vient de (?:se présenter|passer|se manifester),? (?:alors |donc )?/,
+  /^(?:já que|enquanto) estamos organizando (?:os|as) (?:devoluções|reembolsos), /,
+];
 // A second clause can restate the same full return. Match both clauses
 // completely. A product, condition, different bill or exception must not
 // disappear when an operator repeats the request in conversational speech.
@@ -184,8 +203,10 @@ const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?
 const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[—–-] ?|, |[.] )(?:so )?${fullInstruction}$`;
 
 function operation(question) {
-  const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ').replace(/[.!?।]+$/u, '').trimEnd();
-  // A social greeting may introduce a lookup. Keep the full input for changes.
+  let text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ').replace(/[.!?।]+$/u, '').trimEnd();
+  for(const intro of introductions){
+    if(intro.test(text)){text=text.replace(intro,'');break;}
+  }
   if (repeatedRefund.test(text)) return 'refund';
   const lookup = text
     .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')

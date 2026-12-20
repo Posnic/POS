@@ -260,6 +260,9 @@ function openEndedSales(question) {
 // Keep exclusions, comparisons, dates and unsupported terms intact.
 const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )?card|upi)(?:(?:, |,? and )(?:cash|(?:credit |debit )?card|upi))*(?:,? (?:and|or) (?:anything else(?: rung up)?|all other (?:methods|tenders)))?$/;
 function combinedSales(question) {
+  const spoken=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.?!।]+$/u,'').trim();
+  if(/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि| अमाउंट)?,? (?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) (?:सहित|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)$/u.test(spoken))return true;
+  if(/^(?:(?:bhaiya|bhai),? )?(?:aaj|kal) (?:ka|ke|ki) total (?:recorded )?sales(?: amount)? kitna (?:raha|hua|hai),? (?:sab|sabhi|saare) payment (?:methods|modes) (?:mila ke|mila kar|milakar)$/.test(spoken))return true;
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:में|से),? (?:क्या|कितनी) (?:रही|थी|हुई)[।?!.]*$/u.test(question.trim())) return true;
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
   if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
@@ -381,7 +384,7 @@ function unitsLeader(question) {
 }
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
-  if (/^(?:what(?:['’]s| is)|which (?:items|products) are) (?:on hand|in stock) but (?:didn['’]t|did not) (?:move|sell) (?:a single unit|any units|at all) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
+  if (/^(?:hey,? )?(?:what(?:['’]s| is)|which (?:items|products) are) (?:sitting )?(?:on hand|in stock) but (?:didn['’]t|did not) (?:move|sell) (?:a single unit|even one unit|any units|at all) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any(?: units?)?| at all)?|(?:move|shift) (?:at all|any units?|a single unit))|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';

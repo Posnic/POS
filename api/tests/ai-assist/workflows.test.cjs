@@ -9466,6 +9466,14 @@ test('whole basket language previews complete sales slips without committing ret
     'Efetue o reembolso total de todos os itens adquiridos na última venda constante do registro.',
     'சமீபத்திய ரசீத்ல உள்ள அனைத்துப் பொருட்களுக்கும் முழுத் தொகையையும் திருப்பிச் செலுத்த ஏற்பாடு செய்யவும்.',
     'Run a full refund for all items on the latest sales slip',
+    'Hey, quick question, could you go ahead and process a complete return for everything on that last ticket?',
+    'Hi, can you sort out a full refund for all the stuff on the latest bill?',
+    'Arre bhai, last invoice par jo bhi items hain, unka pura refund karo',
+    'Oye, por favor procesa la devolución total de todos los artículos en el recibo más reciente.',
+    'Une cliente vient de passer, donc prépare un remboursement intégral pour tous les produits sur le dernier reçu.',
+    'Bereiten Sie bitte eine vollständige Rückerstattung für alle Waren auf dem letzten Verkaufsbeleg vor.',
+    'Enquanto estamos organizando as devoluções, prepare o estorno total de tudo no último recibo.',
+    'கடைசி பில்லில் உள்ள எல்லா பொருளையும் முழுசா திருப்பிக் கொடுக்க தயார் பண்ணுங்க',
     'Could you prepare a complete return for every item from the most recent invoice?',
     'We need to issue a full refund for all the products on the latest sale, start the return.',
     'Send back the entire previous checkout for a full refund',
@@ -53118,6 +53126,19 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
     assert.equal(activityPeriod(q,null),undefined,q);
   const language=require('../../src/services/ai-assist-report-language');
   assert.equal(language.inventoryIntent("Which items we have in stock didn't move at all today?"),'no_sale_items');
+  assert.equal(language.inventoryIntent("Hey, what's sitting in stock but didn't move even one unit today?"),'no_sale_items');
+  for(const q of ['कल का कुल बिक्री अमाउंट, सभी पेमेंट तरीकों सहित दिखाओ','Bhaiya, aaj ke total recorded sales amount kitna raha, sab payment methods mila ke?']){
+    assert.equal(language.combinedSales(q),true,q);
+    assert.equal(language.combinedSales(q+' except cash'),false);
+    let report=await ask(q);
+    if(q.startsWith('कल')){
+      assert.equal(report.intent,'clarification');
+      assert.match(report.answer,/बीते कल/);
+      report=await post('ask',{question:report.suggestions[0],conversation_id:report.conversation_id});
+    }
+    assert.equal(report.intent,'recorded_total',report.answer);
+    assert.equal(report.period,q.startsWith('कल')?'yesterday':'today');
+  }
   assert.equal(language.inventoryIntent("Which items didn't move much today?"),undefined);
   assert.equal(language.inventoryIntent("आज अब तक ऐसी कौन सी चीजें हैं जो स्टॉक में हैं लेकिन एक भी नहीं बिकी?"),'no_sale_items');
   const {operation}=require('../../src/services/ai-assist-receipt-language');
@@ -53142,6 +53163,7 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   }
   for (const q of ["Which items are in stock but didn't sell yesterday?",
     'What SKUs we got in stock but didnt sell any yesterday?',
+    "What's sitting in stock but didn't move even one unit yesterday?",
     'List products still in stock that had zero sales yesterday']) {
     const result=await ask(q);
     assert.equal(result.intent,'no_sale_items',q+' '+result.answer);
