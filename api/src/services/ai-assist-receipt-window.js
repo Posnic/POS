@@ -45,6 +45,11 @@ function parse(question) {
   if(!span.test(text)){
     // Keep a receipt's transaction date separate from a command deadline.
     // Read the full calendar day using the same report as a clock window.
+    // "As of" sets an upper bound. An earlier sale remains eligible
+    // even if the outlet has not recorded a transaction on that day.
+    const asOf=/^(.+?),? as of (today|yesterday)(?:['’]s date)?$/u.exec(text);
+    if(asOf && language.operation(asOf[1].replace(/,$/,''))==='view')
+      return {field:'view',window:{calendar:true,asOf:true,day:days.get(asOf[2]),locale:'en'}};
     const datedView=/^(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) details (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?details)? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)$/.exec(text);
     if(datedView)return {field:'view',window:{calendar:true,day:days.get(datedView[1]),locale:'en'}};
     const ownedDay=/\b(today|yesterday)['’]s (?=(?:last|latest|most recent|newest) (?:sales? )?(?:bill|receipt|sale|transaction|invoice)\b)/u.exec(text);
@@ -254,8 +259,12 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
       return {answer:'The outlet day changed. Please choose the receipt again in Sales History.'};
     const label=localDate+' ('+zone+')';
     if(field==='view'){
-      const start_date=dayFilter.date.$gte;
       const end_date=new Date(Math.min(+dayFilter.date.$lte,+dayFilter.date.$lt-1));
+      if(window.asOf){
+        const through='Through '+label;
+        return {label:through,range:{start_date:null,end_date,period:'custom',label:through}};
+      }
+      const start_date=dayFilter.date.$gte;
       return {label,range:{start_date,end_date,period:'custom',label}};
     }
     return {label,calendarDay:day,date:localDate,outlet,zone};

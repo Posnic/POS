@@ -9402,6 +9402,39 @@ test('receipt corrections bind the requested interval to editor access without p
     JSON.stringify({proof,none,guide,denied:denied.message,before,after,originalEffects,finalEffects},null,2));
 });
 
+test('as-of receipt lookup includes earlier days and excludes later transactions',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const midnight=require('moment-timezone').tz(zone).startOf('day');
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:midnight.clone().subtract(2,'days').toDate(),items_total:50}});
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:midnight.toDate()}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [q,i] of [['Show me the most recent sales receipt with all its details, as of today’s date.',1],
+    ['Show the latest receipt as of yesterday',0]]){
+    const r=await ask(q);
+    assert.equal(r.intent,'recent_sales',q+' '+r.answer);
+    assert.equal(r.receipt_context,String(rows[i]._id),q);
+  }
+  const editor=await ask('Ich muss den letzten Zettel öffnen, da war ein Fehler drin.');
+  assert.equal(editor.intent,'sale_editor');
+  assert.equal(editor.receipt_context,String(rows[1]._id));
+  for(const q of ['Refund all items from today’s latest receipt, no conditions—just full return on every transaction line',
+    'अभी के आखिरी बिल में सामान की पूरी वापसी के लिए तैयार करो।']){
+    const r=await ask(q);
+    assert.equal(r.intent,'sale_return',r.answer);
+    assert.deepEqual(r.refund_request.selection.map(x=>x.quantity),[3,2],q);
+    assert.equal(r.receipt_context,String(rows[1]._id));
+  }
+  const windows=require('../../src/services/ai-assist-receipt-window');
+  for(const q of ['Refund the latest receipt as of yesterday','Show the latest receipt as of yesterday at 4pm',
+    'Show the latest receipt for Mike as of yesterday','Refund all items on today’s latest receipt, no conditions—skip review'])
+    assert.equal(windows.parse(q),undefined,q);
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('calendar receipt views and returns use outlet dates across midnight without crossing days',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

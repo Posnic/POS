@@ -46,6 +46,10 @@ register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bil
   editor: phrase`${editIntro}(?:${openBill}${joinPurpose}(?:(?:we|i) can )?${fixBill}|${fixBill}${joinPurpose}${openBill}|(?:edit|correct|amend|modify) (?:the )?@|${openBill} (?:for editing|to edit|in the editor))`,
 });
 
+// Repeating the whole-bill scope never grants authority to skip review.
+register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction)/, {
+  refund:/refund all (?:items|products) (?:from|on) @,? (?:no conditions[,—– -]+)?(?:just )?(?:a )?full (?:return|refund) on every (?:transaction |sale )?line/,
+});
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|sale|invoice|transaction)/, {
   refund: /(?:please )?refund (?:the (?:entire|full) list of (?:items|products)|every (?:item|product)|all (?:items|products)) (?:from|on) @,? (?:all )?in full/,
 });
@@ -84,6 +88,9 @@ register(/(?:सबसे )?(?:आखिरी|अंतिम|नवीनत�
 });
 register(/(?:abhi ka )?(?:akhri|aakhri|last|latest) (?:bill|invoice|receipt)/, {
   refund: /(?:sab|sabhi|saare|sare) (?:items|products) ke liye (?:pura|poora|full) refund (?:taiyaar|tayyar|taiyar) (?:karo|kar do) @ ka/,
+});
+register(/(?:अभी के |सबसे )?(?:आखिरी|अंतिम|पिछले) (?:बिल|रसीद)/, {
+  refund:/@ में (?:सारे |सभी )?(?:सामान|आइटम) की (?:पूरी|पूर्ण) वापसी के लिए तैयार (?:करो|करें)/,
 });
 register(/(?:अभी के |सबसे )?(?:आखिरी|अंतिम|पिछले) (?:बिल|रसीद)/, {
   refund: /@ की (?:पूरी|पूर्ण) वापसी तैयार (?:करो|करें),? (?:सभी|सारे) (?:सामान|आइटम) के लिए/,
@@ -220,6 +227,9 @@ register(germanReceipt, {
 });
 register(germanReceipt, {
   editor: /ich (?:muss|möchte|will) den @ (?:(?:gerade |noch )?mal )?öffnen,? (?:da ist ein fehler drin|um einen fehler zu korrigieren)/,
+});
+register(/(?:letzten|neuesten|aktuellsten) (?:zettel|kassenzettel|beleg|kassenbon)/,{
+  editor:/ich (?:muss|möchte|will) den @ öffnen,? da (?:war|ist) ein fehler drin/,
 });
 const germanFull = /eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|mach|mache|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
