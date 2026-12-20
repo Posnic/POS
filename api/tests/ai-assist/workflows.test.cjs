@@ -92,6 +92,10 @@ before(async()=>{
           log.question=req.body.question;
           log.response=body.data;
         }
+        if(process.env.ASSIST_ANDROID_TIMED_RETURN==='1' && /\/refund-(preview|confirm)$/.test(route)){
+          log.quantity=req.body.selection?.[0]?.quantity;
+          log.amount=body.data?.return_amount;
+        }
         if(route==='/ask-posnic/reports/product-ranking'){
           log.category=req.body.category;
           log.rows=body.data?.rows;
@@ -49999,6 +50003,48 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_TIMED_RETURN==='1'){
+    const zone='Asia/Kolkata',sales=db.collection('sales');
+    await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR',time_zone:zone}});
+    const {snapshot,before}=await prepareRefundTask('ANDROID-DAY');
+    const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day').hour(14).minute(30).toDate();
+    const original={...scope,billing_transaction_id:'review-steps-ANDROID-DAY'};
+    await sales.updateOne(original,{$set:{date}});
+    const receipt=await sales.findOne(original);
+    const later=await prepareRefundTask('ANDROID-NEW');
+    const question='Refund the latest receipt in full between 14:00 and 15:00';
+    const records=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split(/\r?\n/).map(JSON.parse);
+    const wait=async stage=>{
+      const end=Date.now()+900000;
+      while(!fs.existsSync(path.join(dir,stage)) && Date.now()<end)await new Promise(resolve=>setTimeout(resolve,250));
+      assert.ok(fs.existsSync(path.join(dir,stage)),stage);
+    };
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
+    await wait('preview.png');
+    const preview=await snapshot();
+    assert.deepEqual(preview,before);
+    assert.deepEqual(await later.snapshot(),later.before);
+    const endpoint='/ask-posnic/receipts/'+receipt._id+'/refund-';
+    const quotes=records().filter(r=>r.route===endpoint+'preview');
+    assert.equal(quotes.length,1);
+    assert.equal(quotes[0].amount,3*20-10);
+    assert.equal(quotes[0].quantity,3);
+    fs.writeFileSync(path.join(dir,'checked.json'),JSON.stringify(preview));
+    await wait('saved.png');
+    const after=await snapshot(),laterAfter=await later.snapshot();
+    assert.deepEqual(after,{paid:50,refunded:50,returns:1,payments:1,stock:8,audit:[50]});
+    assert.deepEqual(laterAfter,later.before);
+    const calls=records().filter(r=>r.question||r.route.includes('/receipts/'));
+    assert.deepEqual(calls.map(r=>r.route),['/ask-posnic/ask','/ask-posnic/ask',endpoint+'preview',endpoint+'confirm']);
+    assert.ok(calls.every(r=>r.status===200));
+    assert.deepEqual(calls.slice(0,2).map(r=>r.question),[question,'Yesterday']);
+    assert.equal(calls[1].response.receipt_context,String(receipt._id));
+    assert.equal(calls[3].amount,50);
+    fs.writeFileSync(path.join(dir,'proof.json'),JSON.stringify({before,preview,after,laterBefore:later.before,laterAfter,
+      date,original:String(receipt._id),calls:calls.map(({route,status,question,amount,quantity,response})=>({route,status,question,amount,quantity,
+        answer:response?.answer,receipt:response?.receipt_context}))},null,2));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_UNSOLD==='1'){
     const users=db.collection('users');
     await users.updateOne({_id:owner},{$set:{
