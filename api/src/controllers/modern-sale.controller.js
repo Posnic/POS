@@ -155,6 +155,42 @@ async function open(req, res, next) {
   }
 }
 
+function saleProducts(db, license, branch, ids, visibility = {}) {
+  return db
+    .collection('items')
+    .find(
+      {
+        ...visibility,
+        _id: { $in: ids },
+        license,
+        'branch_access.branch_id': branch,
+        del_status: { $nin: [1, '1', true] },
+        available_for_sale: { $ne: false },
+        item_status: 'active',
+        open_price: { $ne: true },
+      },
+      { projection: { unit: 1, selling_units: 1, item_weight_machine_based: 1 } }
+    )
+    .toArray();
+}
+
+// New invoice products follow the same scoped catalogue and price decision
+// as New Sale. A document has no selling-unit conversion snapshot.
+async function priceInvoiceAdditions(scope, rows, customerId) {
+  const ids = rows.map(row => new ObjectId(row.product));
+  const products = await saleProducts(await BaseModel.getDb(), new ObjectId(scope.licenseId),
+    new ObjectId(scope.branchId), ids, await require('../services/demo-data').filterFor('items', scope));
+  if (products.length !== ids.length || products.some(product =>
+    product.selling_units?.length || [true, 'true', 1, '1'].includes(product.item_weight_machine_based))) return null;
+  const items = rows.map(row => ({ item_id: row.product, item_quantity: row.qty }));
+  const result = await service.previewSale({
+    items, ...(customerId ? { customer_id: String(customerId) } : {}),
+    ...(scope.register ? { register_id: scope.register.id } : {}),
+  }, scope, {});
+  if (!result.status || result.data.items.length !== rows.length) return null;
+  return cartQuote.documentItems(result.data, items)?.lines || null;
+}
+
 // Only accept the fields this retail page owns. Read product names and prices
 // from the authorized catalog and never accept a caller-provided policy.
 async function total(req, res, next, documentType = '') {
@@ -255,21 +291,7 @@ async function total(req, res, next, documentType = '') {
         return res.status(422).json({ message: 'Choose the saved customer or enter a different name.' });
     }
     const ids = [...new Set(items.map((line) => line.item_id))].map((id) => new ObjectId(id));
-    const products = await db
-      .collection('items')
-      .find(
-        {
-          _id: { $in: ids },
-          license,
-          'branch_access.branch_id': branch,
-          del_status: { $nin: [1, '1', true] },
-          available_for_sale: { $ne: false },
-          item_status: 'active',
-          open_price: { $ne: true },
-        },
-        { projection: { unit: 1, selling_units: 1, item_weight_machine_based: 1 } }
-      )
-      .toArray();
+    const products = await saleProducts(db, license, branch, ids);
     if (products.length !== ids.length)
       return res.status(422).json({ message: 'An item is unavailable for this sale.' });
     const requested = req.body.redeem_points;
@@ -490,6 +512,7 @@ async function editInvoice(req, res, next) {
       userName: req.user.username || req.user.email || '' };
     ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
     if (Object.hasOwn(body, 'lines')) {
+      ctx.priceAdditions = (rows, customer) => priceInvoiceAdditions(scope, rows, customer);
       ctx.allowLines = fields => {
         const extra = fields.charges.reduce((sum, c) => sum + (c.sign < 0 ? c.computed : 0),
           fields.discount?.computed || 0);
@@ -627,7 +650,7 @@ async function savedDocuments(req, res, next, invoices) {
         ...(invoices && !doc.sale_id && doc.status === 'draft' && canRecordInvoice(scope, req.user) ? {
           ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
           due: doc.due_date,
-          ...(includeBuyer && doc.updated_date && !doc.issue_pending ? { details: {
+          ...(includeBuyer && doc.updated_date && !doc.issue_pending ? { productIds: doc.items.map(item => item.item_id || null), details: {
             reference: doc.reference || '', terms: doc.terms || '', notes: doc.notes || '',
           } } : {}),
         } : {}),

@@ -832,6 +832,9 @@
     min-inline-size:0; margin:0; border:var(--edge); border-radius:12px; padding:12px;
     overflow-wrap:anywhere; text-align:start;
 }
+.modern-sale #invoice-product-matches { display:grid; gap:6px; min-width:0; }
+.modern-sale #invoice-product-matches button { text-align:start; overflow-wrap:anywhere; white-space:normal; }
+.modern-sale #invoice-details fieldset button { margin-block-start:6px; }
 .modern-sale #invoice-details legend { max-width:100%; font-weight:700; }
 .modern-sale #invoice-details fieldset label { display:grid; gap:4px; margin-block:6px; }
 .modern-sale #invoice-line-review:focus { outline:2px solid currentColor; outline-offset:2px; }

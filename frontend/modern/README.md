@@ -1767,7 +1767,29 @@ This uses the authoritative installation's existing invoices, with no new
 fields or lanes. Concurrency checks cover editors using the same database.
 Independent offline copies and reconciliation after reconnect remain open.
 Switch back to Classic after saving or discarding. Price and discount entry,
-adding and removing lines, and charge editing remain in Classic.
+custom lines and charge editing remain in Classic.
+
+### Add and remove draft invoice products
+
+In Edit invoice items, search the New Sale catalogue. Down arrow or Enter
+focuses the first match, Enter on a product selects it. Selecting an existing
+product focuses its quantity or restores its removed row. Remove and Restore
+item are reversible until save. The review lists removals and the resulting
+total. Search All also recognizes “add invoice item” and “remove invoice item”.
+
+Retained items keep their original prices and discounts. Both review and
+save query branch-authorized products for additions and reuse the sale
+preview and cart document conversion. If a price changes, review again.
+A product that becomes unavailable cannot be added. Documents lack a
+selling-unit snapshot, so weighed and alternate-unit additions remain
+unavailable here. Existing drafts can keep their original items. The
+editor refuses an empty draft and caps additions at 100 total lines.
+
+A retry checks the submitted rows against the saved draft before applying
+positional removals or looking up new prices. This needs no new persisted
+fields. No stock changes until issue. The authenticated issue test checks
+three croissants less 10 plus one roll repriced to 61 for 171 total.
+The removed pastry stays in stock. The same invoice sync limits apply.
 
 Run node --test api/tests/invoice-edit.integration.cjs and authenticated
 --invoices-issue, --electron --invoices-issue-touch and --invoices-limited.

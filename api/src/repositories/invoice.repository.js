@@ -426,8 +426,9 @@ class InvoiceRepository extends BaseModel {
     });
   }
 
-  // Only quantities and descriptions come from the editor. Keep the stored
-  // catalogue identities, tax, prices and adjustments on both passes.
+  // Retained lines are identified by original position. Only server-priced
+  // catalogue products may be appended. A retry can observe the result even
+  // after the catalogue changes, without reapplying positional removals.
   async editLines(id, data, context) {
     const wall = this._wall(context);
     const reviewed = docMath.dateOrNull(data.reviewedAt);
@@ -440,8 +441,22 @@ class InvoiceRepository extends BaseModel {
     const doc = await collection.findOne(filter);
     if (!doc) return conflict;
     const rows = data.lines;
-    if (!Array.isArray(rows) || rows.length !== doc.items.length || !rows.length ||
-        rows.some(row => !row || !Number.isFinite(row.qty) || row.qty <= 0 ||
+    if (!Array.isArray(rows) || !rows.length) return invalid;
+    const revisionOf = fields => fingerprint({ id, rows, fields: JSON.parse(JSON.stringify(fields)) });
+    if (doc.updated_date?.getTime() !== reviewed.getTime()) {
+      const keys = ['items', 'subtotal', 'tax_total', 'discount', 'charges', 'charges_total', 'total', 'balance'];
+      const current = Object.fromEntries(keys.map(key => [key, doc[key]]));
+      return data.confirm === revisionOf(current) ? { status: true } : conflict;
+    }
+    const keep = rows.slice(0, doc.items.length);
+    const additions = rows.slice(doc.items.length);
+    const retained = keep.filter(row => row?.remove !== true);
+    if (keep.length !== doc.items.length || keep.some(row => !row || row.product !== undefined) ||
+        (!retained.length && !additions.length) ||
+        (additions.length && retained.length + additions.length > 100) ||
+        additions.some(row => typeof row?.product !== 'string' || !/^[a-f0-9]{24}$/.test(row.product) ||
+          row.remove !== undefined) ||
+        [...retained, ...additions].some(row => !row || !Number.isFinite(row.qty) || row.qty <= 0 ||
           !Number.isSafeInteger(Math.round(row.qty * 1000)) || Math.round(row.qty * 1000) / 1000 !== row.qty ||
           typeof row.description !== 'string' || row.description.length > 500)) return invalid;
     // Older cart drafts may have a total or tax supplied outside the
@@ -454,9 +469,20 @@ class InvoiceRepository extends BaseModel {
     const previous = calculate(original);
     if (previous.total !== doc.total || previous.tax_total !== doc.tax_total ||
         previous.charges.length !== (doc.charges || []).length) return { status: false, code: 412 };
-    const proposed = doc.items.map((item, i) => ({
-      ...item, qty: rows[i].qty, description: rows[i].description.trim(),
-    }));
+    const proposed = doc.items.flatMap((item, i) => keep[i].remove === true ? [] : [{
+      ...item, qty: keep[i].qty, description: keep[i].description.trim(),
+    }]);
+    if (additions.length) {
+      const ids = new Set(proposed.map(line => String(line.item_id)));
+      for (const row of additions) {
+        if (ids.has(row.product)) return invalid;
+        ids.add(row.product);
+      }
+      const priced = await context.priceAdditions(additions, doc.customer_id);
+      if (!priced) return { status: false, code: 424 };
+      if (priced.length !== additions.length) return invalid;
+      proposed.push(...priced.map((line, i) => ({ ...line, description: additions[i].description.trim() })));
+    }
     const { lines } = docMath.normalizeLines(proposed, 'invoice');
     if (!lines || lines.length !== proposed.length ||
         lines.some(line => !Number.isSafeInteger(Math.round(line.line_total * 100)))) return invalid;
@@ -465,19 +491,13 @@ class InvoiceRepository extends BaseModel {
     const items = lines.map((line, i) => ({ ...proposed[i], discount: line.discount,
       line_total: line.line_total, tax_amount: line.tax_amount }));
     const fields = { items, ...money, balance: money.total };
-    const revision = fingerprint({ id, fields: JSON.parse(JSON.stringify(fields)) });
-    if (data.confirm !== null && data.confirm !== revision) return conflict;
-    if (doc.updated_date?.getTime() !== reviewed.getTime()) {
-      // Lost response after a successful save. A retry never writes again.
-      const current = Object.fromEntries(Object.keys(fields).map(key => [key, doc[key]]));
-      return data.confirm === revision && fingerprint({ id, fields: JSON.parse(JSON.stringify(current)) }) === revision
-        ? { status: true } : conflict;
-    }
+    const revision = revisionOf(fields);
+    if (data.confirm !== null && data.confirm !== revision) return additions.length ? { status: false, code: 428 } : conflict;
     if (!context.allowLines(fields)) return { status: false, code: 403 };
     if (data.confirm === null) return { status: true, preview: {
       revision, total: money.total, tax: money.tax_total, discount: money.discount?.computed || 0,
       charges: money.charges.map(c => ({ name: c.name, amount: c.computed * c.sign })),
-      lines: items.map(line => ({ total: line.line_total, discount: line.discount?.computed || 0 })),
+      lines: items.map(line => ({ name: line.item_name, price: line.unit_price, total: line.line_total, discount: line.discount?.computed || 0 })),
     } };
     const result = await collection.updateOne({ ...filter, updated_date: reviewed }, {
       $set: { ...fields, updated_by: context.userName, updated_date: new Date(Math.max(Date.now(), reviewed.getTime() + 1)) },

@@ -4,14 +4,7 @@ const { ObjectId } = require('mongodb');
 const math = require('./document-math');
 const fingerprint = require('../utils/order-request-fingerprint');
 
-// A quote is a document, never a held sale. Use only the authorized price
-// decision, and decline a lossy conversion before clearing the operator's cart.
-function prepare(pricing, buyer, inputs, policy, draft) {
-  if (policy?.needsApproval) return { issue: 'approval' };
-  if (draft.create_customer_on_save) return { issue: 'customer' };
-  if (draft.redeem_points || draft.coupon_code || draft.tip_amount) return { issue: 'sale' };
-  if (inputs.some((line) => line.item_unit)) return { issue: 'unit' };
-  if (draft.charges?.some((charge) => charge.taxed)) return { issue: 'tax' };
+function documentItems(pricing, inputs) {
   const items = pricing.items.map((line) => ({
     item_id: line.itemId,
     item_name: line.name,
@@ -27,7 +20,21 @@ function prepare(pricing, buyer, inputs, policy, draft) {
   if (!lines || lines.length !== items.length || lines.some((line, i) =>
     !line.item_id || String(line.item_id) !== inputs[i].item_id ||
     line.line_total !== pricing.items[i].total ||
-    line.tax_amount !== (pricing.items[i].taxAmount || 0))) return { issue: 'amount' };
+    line.tax_amount !== (pricing.items[i].taxAmount || 0))) return null;
+  return {items, lines};
+}
+
+// A quote is a document, never a held sale. Use only the authorized price
+// decision, and decline a lossy conversion before clearing the operator's cart.
+function prepare(pricing, buyer, inputs, policy, draft) {
+  if (policy?.needsApproval) return { issue: 'approval' };
+  if (draft.create_customer_on_save) return { issue: 'customer' };
+  if (draft.redeem_points || draft.coupon_code || draft.tip_amount) return { issue: 'sale' };
+  if (inputs.some((line) => line.item_unit)) return { issue: 'unit' };
+  if (draft.charges?.some((charge) => charge.taxed)) return { issue: 'tax' };
+  const converted = documentItems(pricing, inputs);
+  if (!converted) return { issue: 'amount' };
+  const { items, lines } = converted;
   const header = pricing.header;
   const discount = { type: 'amount', value: header.salesExtraDiscount || 0 };
   const charges = (draft.charges || []).map(({name, amount}) =>
@@ -60,4 +67,4 @@ function identity(scope, body, invoice = false) {
   return new ObjectId(hash.slice(0,24));
 }
 
-module.exports = {prepare, identity};
+module.exports = {prepare, identity, documentItems};

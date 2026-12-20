@@ -312,7 +312,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
             if(invoices && q.reviewedAt && q.details)offerInvoiceDetails({
-                q,t,node,detail,signal,amount,locale,save:client.edit,refresh:async (saved,items)=>{
+                q,t,node,detail,signal,amount,locale,products:client.products,save:client.edit,refresh:async (saved,items)=>{
                     refresh=true;
                     await showDocument(id);
                     if(!panel.open || !retry.hidden)return;

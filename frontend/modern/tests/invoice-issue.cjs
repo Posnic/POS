@@ -173,6 +173,82 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         await untouched();
         await capture('line-saved');
         console.log('PASS quantity validation, fractional preview, collision, review invalidation, discount, description and uncertain save retry');
+        const query='#invoice-product-query', match='#invoice-product-matches button';
+        const add=async name=>{
+            await page.type(query,name);
+            await visible(match);
+            if(touch)await press(match);
+            else{
+                await key('ArrowDown');
+                assert.equal(await page.evaluate(()=>document.activeElement.closest('#invoice-product-matches')!==null),true);
+                await key('Enter');
+            }
+        };
+        const savedItems=async()=>{
+            await press(submit);
+            await page.waitForSelector(form,{hidden:true,timeout:6500});
+            await page.waitForFunction(()=>document.querySelector('#invoice-browser [role=status]').innerText.includes('items saved'),{timeout:6500});
+            await visible(change);
+            await untouched();
+        };
+        const roll=await db.collection('items').findOne({name:'Cinnamon Roll'});
+        const setPrice=price=>db.collection('items').updateOne({_id:roll._id},{$set:{selling_price:price,price}});
+        await press(change);
+        await visible(query);
+        await press('#invoice-remove-0');
+        await press(submit);
+        assert.match(await page.$eval(form,el=>el.innerText),/at least one/);
+        await press('#invoice-remove-0');
+        assert.equal(await page.$eval(submit,el=>el.disabled),true);
+        await page.type(query,'Cinn');
+        await visible(match);
+        if(touch)await themes('catalogue',[match,query,'#invoice-remove-0']);
+        await capture('catalogue');
+        await press(match);
+        await visible('[name=qty1]');
+        await db.collection('items').updateOne({_id:roll._id},{$set:{available_for_sale:false}});
+        await press(submit);
+        await visible('#invoice-edit-save:enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/item is unavailable/);
+        assert.deepEqual(await lookup(),revised);
+        await db.collection('items').updateOne({_id:roll._id},{$set:{available_for_sale:true}});
+        await add('Danish');
+        await visible('[name=qty2]');
+        await preview();
+        assert.match(await page.$eval('#invoice-line-review',el=>el.innerText),/240[.]00/);
+        await setPrice(61);
+        await press(submit);
+        await visible('#invoice-edit-save:enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/current prices/);
+        assert.deepEqual(await lookup(),revised);
+        await capture('price-changed');
+        await preview();
+        assert.match(await page.$eval('#invoice-line-review',el=>el.innerText),/241[.]00/);
+        assert.match(await page.$eval('#invoice-details fieldset:nth-of-type(2) legend',el=>el.innerText),/61[.]00/);
+        assert.ok(await page.$eval(submit,el=>el.getBoundingClientRect().bottom<=el.closest('dialog').getBoundingClientRect().bottom));
+        await capture('added');
+        await savedItems();
+        assert.equal((await lookup()).items.length,3);
+        await press(change);
+        await visible('#invoice-remove-2');
+        await press('#invoice-remove-2');
+        await preview();
+        assert.match(await page.$eval('#invoice-line-review',el=>el.innerText),/Danish Pastry · removed/);
+        await capture('removed');
+        try{
+            Repository.prototype.editLines=async function(...args){
+                const saved=await write.apply(this,args);
+                return saved.status?{status:false,code:503}:saved;
+            };
+            await press(submit);
+            await visible('#invoice-edit-save:enabled');
+        }finally{Repository.prototype.editLines=write;}
+        const removed=await lookup();
+        assert.equal(removed.items.length,2);
+        assert.equal(removed.total,171);
+        await savedItems();
+        assert.deepEqual(await lookup(),removed);
+        console.log('PASS search, restore, last item protection, stale price review, add, remove and lost response recovery');
         await review();
         await evaluateBounds();
         if(touch)await themes('issue',['#invoice-issue-effect','#invoice-cancel-issue','#invoice-confirm-issue']);
@@ -192,7 +268,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/sale total differs/);
         await capture('mismatch');
         await untouched();
-        await invoices.updateOne({},{$set:{updated_date:new Date(),total:110}});
+        await invoices.updateOne({},{$set:{updated_date:new Date(),total:171}});
         await press('#invoice-retry');
         await review();
         await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:60}});
@@ -201,7 +277,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.match(await page.$eval(panel,el=>el.innerText),/Credit limit exceeded/);
         await capture('credit');
         await untouched();
-        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:120}});
+        await db.collection('customers').updateOne({_id:customer._id},{$set:{creditLimit:200}});
         await press('#invoice-retry');
         await review();
         Repository.prototype.applySaleSnapshot=async()=>({status:false,message:'Interrupted after booking'});
@@ -230,9 +306,12 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         assert.deepEqual(await numbers(),bookedNumbers);
         assert.equal(await page.$(edit),null);
         assert.equal(await page.$(change),null);
-        assert.equal(saved.balance,110);
+        assert.equal(saved.balance,171);
+        const inventory=async name=>(await db.collection('items').findOne({name})).available_quantity;
+        assert.equal(await inventory('Cinnamon Roll'),roll.available_quantity-1);
+        assert.equal(await inventory('Danish Pastry'),item.available_quantity);
         const booked=await sales.findOne({});
-        assert.equal(booked.sales_total,110);
+        assert.equal(booked.sales_total,171);
         assert.equal(booked.discount,10);
         assert.equal(booked.items[0].item_discount*booked.items[0].item_quantity,10);
         assert.equal(saved.status,'unpaid');
@@ -244,12 +323,12 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         await capture('issued');
         await key('Escape');
         await rows(1);
-        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/110[.]00/);
+        assert.match(await page.$eval(panel+' .qb-summary',el=>el.innerText),/171[.]00/);
         await key('Escape');
         assert.equal(await cart(),active);
         await press('[aria-label="Decrease Croissant"]');
         assert.deepEqual(errors,[]);
-        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 110, three stock units, unchanged cart');
+        console.log('PASS cancelled review, stale draft, total mismatch, credit refusal, double click, recovery, one unpaid sale of 171, four stock units, unchanged cart');
     }catch(error){
         console.log(await page.evaluate(()=>document.body.innerText.slice(-440)));
         await capture('failure');

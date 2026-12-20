@@ -264,6 +264,8 @@
       const labels = [entry.name, ...(entry.phrases || [])];
       if (entry.hash && !entry.control && !entry.extension) labels.push(entry.hash.replace(/[/_-]/g, ' '));
       for (const label of labels) register(action, label, entry);
+      // Adding a line to an existing document starts at the document picker.
+      for (const label of entry.addToExisting || []) register('new', label, entry);
     }
     for (const [hash, labels] of Object.entries(primaryLists)) {
       const destination = entries.find((entry) => entry.hash === hash && !entry.control);
@@ -427,8 +429,13 @@
     }
     const invoices = list.get('invoices');
     if (invoices && aclCan('sales','read')) {
-      invoices.phrases = [...(invoices.phrases || []), 'saved invoices', 'check invoice payment', 'record invoice payment', 'issue invoice', 'edit invoice', 'edit invoice items', 'invoice quantity', 'invoice due date', 'find invoice', 'overdue invoices',
+      invoices.phrases = [...(invoices.phrases || []), 'saved invoices', 'check invoice payment', 'invoice due date', 'find invoice', 'overdue invoices',
         'outstanding invoices', PosnicPro.i18n.t('lang_invoices_title','Invoices')];
+      if (aclCan('sales','write')) {
+        invoices.phrases.push('record invoice payment', 'issue invoice', 'edit invoice',
+          'edit invoice items', 'remove invoice item', 'invoice quantity');
+        invoices.addToExisting = ['add invoice item', 'add item to invoice'];
+      }
     }
     const quotes = list.get('quotes');
     if (quotes && aclCan('sales','read')) {

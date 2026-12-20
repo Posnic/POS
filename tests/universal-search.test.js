@@ -112,7 +112,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
-  for (const phrase of ['find invoice','check invoice payment','record invoice payment','issue invoice','edit invoice', 'edit invoice items', 'invoice quantity','invoice due date','saved invoices','overdue invoices','outstanding invoices']) {
+  for (const phrase of ['find invoice','check invoice payment','record invoice payment','issue invoice','edit invoice', 'edit invoice items', 'add invoice item', 'add item to invoice', 'remove invoice item', 'invoice quantity','invoice due date','saved invoices','overdue invoices','outstanding invoices']) {
     assert.match(matches(phrase)[0].textContent,/Invoices/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'invoices');
@@ -133,6 +133,10 @@ test('header search resolves action wording, settings and role changes through t
     assert.equal(routes.at(-1),'quotes/new');
   }
   w.PosnicPro.userACL.sales.write = false;
+  for (const phrase of ['add invoice item','add item to invoice','remove invoice item','edit invoice items']) {
+    assert.ok(!matches(phrase).some(row=>/Invoices/i.test(row.textContent)),phrase);
+    w.PosnicPro.palette.close();
+  }
   assert.ok(!matches('convert quote to invoice').some(row=>row.textContent.includes('Quotes')));
   assert.ok(!matches('save invoice').some(row=>/New invoice/i.test(row.textContent)));
   assert.ok(!matches('prepare estimate').some(row=>/New quotation/i.test(row.textContent)));

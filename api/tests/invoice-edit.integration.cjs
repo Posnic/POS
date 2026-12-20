@@ -75,6 +75,23 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
     assert.equal((await current())[field],first[field]+1);
     await docs.updateOne({_id:first._id},{$set:{[field]:first[field]}});
   }
+  const product = String(new ObjectId());
+  const addition = {product,qty:2,description:'New',unit_price:1,discount:{type:'amount',value:1}};
+  const replacement = {lines:[{remove:true},addition]};
+  assert.equal((await edit({lines:[{remove:true}]})).code,422);
+  assert.equal((await edit({lines:[line,addition,addition]})).code,422);
+  assert.equal((await edit({lines:[line,{...addition,product:String(items[0].item_id)}]})).code,422);
+  assert.equal((await edit(replacement,{priceAdditions:async()=>null})).code,424);
+  const scope = {priceAdditions:async()=>[{item_id:product,item_name:'Coffee',qty:2,unit_price:30}]};
+  const quote = (await edit(replacement,scope)).preview;
+  assert.equal(quote.lines.length,1);
+  assert.equal(quote.lines[0].name,'Coffee');
+  assert.equal(quote.lines[0].total,60);
+  assert.equal(quote.total,56.7);
+  assert.equal((await edit({...replacement,confirm:quote.revision},{priceAdditions:async()=>[
+    {item_id:product,item_name:'Coffee',qty:2,unit_price:31},
+  ]})).code,428);
+  assert.deepEqual(await current(),first);
   const {preview} = await edit();
   assert.equal(preview.tax,11);
   assert.equal(preview.discount,12.1);
