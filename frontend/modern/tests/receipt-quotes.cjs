@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 
 module.exports=async function exercise({page,press,themes,capture}){
-    const frame=async()=> (await page.$('#receipt-editor iframe')).contentFrame();
+    const frame=async()=> (await page.waitForSelector('#receipt-editor .re-page:not([aria-busy]) iframe',{timeout:5000})).contentFrame();
     const disabled=()=>page.$eval('#re-save',el=>el.disabled);
     const select=source=>page.select('#rq-source',source);
     const custom='Fresh <bread> & tea\nநன்றி';

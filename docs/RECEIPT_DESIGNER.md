@@ -100,6 +100,24 @@ and an 11 px font on a 148 × 210 mm sheet. Editing it does not change A4. For d
 The saved designer applies to sale receipts and their pre-payment preview;
 returns, purchase documents and queued floor bills retain their existing paths.
 
+**Reset template** restores the standard layout and type size for the paper
+you are editing. Custom text, QR codes and pictures on that paper are removed
+from the draft. Hidden restaurant fields and unavailable regional overrides
+are kept. The branch details, other papers, default format, heading, branding
+and quote library stay unchanged. Cancel keeps the draft. After confirming,
+use **Undo** to recover it before saving.
+
+**Print sample** uses the current paper and unsaved draft. Check the
+destination and paper, then confirm. Modern requests one copy. The printout
+is marked **SAMPLE - Not a sale** and uses the example number SAMPLE-001.
+It creates no sale, drawer pulse or stock movement. On desktop, a matching
+sales queue or a PDF file can be selected. In the browser, check the paper
+and copies in the system dialog. Closing the dialog does not confirm paper
+output. Check the printer before retrying any failure.
+
+Classic header searches **reset receipt template** and **print sample
+receipt** focus those actions without performing them.
+
 Printers are selected per computer in Hardware Manager. Match the printer's
 paper to the chosen receipt format. Browser printing also requires selecting
 the matching paper in the print dialog. Designed desktop receipts use the HTML

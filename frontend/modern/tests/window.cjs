@@ -68,6 +68,14 @@ app.whenReady().then(() => {
             });
         }
         ipcMain.handle('printer:print',async(_,html,options)=>{
+            if(scenario==='receipt-editor'){
+                jobs.push({options,sample:html.includes('SAMPLE-001') && html.includes('SAMPLE - Not a sale'),
+                    draft:html.includes('Test sample heading'),items:html.includes('Everyday notebook')});
+                await new Promise(resolve=>setTimeout(resolve,180));
+                if(jobs.length===1)return {success:false,error:'Test queue offline'};
+                if(jobs.length===3)return {success:false,cancelled:true};
+                return {success:true};
+            }
             jobs.push({options,content:html.includes('Croissant') && html.includes('72.00')});
             await new Promise(resolve=>setTimeout(resolve,180));
             if(jobs.length===1 && scenario!=='hold-settle-touch')return {success:false,error:'Test queue offline'};

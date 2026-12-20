@@ -1,3 +1,4 @@
+import { mountSample } from './receipt-sample.mjs';
 import { mountQuotes, quoteDraft, quotePolicy } from './receipt-quotes.mjs';
 import { mountBlocks, blockEdits } from './receipt-blocks.mjs';
 
@@ -20,6 +21,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                 <div class="re-choice"><small></small><button id="re-default"></button></div>
                 <label><span></span><select id="re-size"></select></label>
                 <label><span></span><input id="re-heading" maxlength="60" dir="auto" autocomplete="off"></label>
+                <div class="re-choice"><button id="re-print" aria-haspopup="dialog"></button><button id="re-reset" aria-haspopup="dialog"></button></div>
                 <details id="re-brand">
                     <summary></summary>
                     <label><span></span><input type="checkbox" id="re-brand-show"></label>
@@ -33,7 +35,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         </div>
         <div role="status" aria-live="polite"></div>
         <footer><button id="re-undo"></button><button id="re-refresh"></button><button id="re-save" class="primary"></button></footer>
-        <dialog aria-labelledby="re-question"><h2 id="re-question"></h2><footer><button autofocus></button><button id="re-discard"></button></footer></dialog>`;
+        <dialog aria-labelledby="re-question"><h2 id="re-question"></h2><footer><button autofocus></button><button id="re-discard"></button></footer></dialog>
+        <dialog id="re-reset-confirm" aria-labelledby="re-reset-title">
+            <h2 id="re-reset-title"></h2><p></p><footer><button autofocus id="re-keep"></button><button id="re-apply-reset"></button></footer>
+        </dialog>`;
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
     const paper=get('#re-paper'),size=get('#re-size'),heading=get('input'),primary=get('#re-default');
@@ -62,6 +67,13 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     const failure=err=>[401,403].includes(err.status)
         ?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.')
         :t('lang_refresh_failed_try_again','Refresh failed. Try again.');
+    const print=get('#re-print'),reset=get('#re-reset'),confirmReset=get('#re-reset-confirm');
+    const output=mountSample(dialog,{on,t,receiptDesign});
+    let preview,previewTimer;
+    print.textContent=t('lang_rd_print_sample','Print sample');
+    reset.textContent=get('#re-apply-reset').textContent=t('lang_rd_reset_template','Reset template');
+    get('#re-keep').textContent=t('lang_cancel','Cancel');
+    confirmReset.querySelector('p').textContent=t('lang_rd_reset_confirm','Reset this format to the standard template? Other formats and branch details are kept. Save designs to apply.');
     const quotes=mountQuotes(get('#re-quotes'),{on,t,update:quote=>change({quote})});
     const quoteChanged=()=>Object.keys(original.quote).some(key=>draft.quote[key]!==original.quote[key]);
     const blocks=mountBlocks(get('#re-blocks'),{on,t,previewReceiptQr,update(next,restore){
@@ -88,6 +100,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     const observer=new ResizeObserver(fit);
     function controls(){
         for(const field of [close,paper,size,heading,brand,interstate])field.disabled=saving;
+        reset.disabled=saving;
+        print.disabled=saving || stale || quotes.invalid || !preview;
         footer.disabled=saving || !draft.showBranding;
         blocks.lock(saving);
         quotes.lock(saving);
@@ -97,7 +111,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         reload.hidden=!stale;
         reload.disabled=saving;
     }
-    function draw(restore){
+    function draw(restore,typing=false){
         const active=paper.value;
         const layout=engine.contract.layoutFor(design,active);
         const fontSize=draft.sizes[active];
@@ -118,9 +132,20 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         const totals=current.find(b=>b.type==='totals');
         interstate.parentElement.hidden=get('#re-tax').hidden || !engine.sampleIndianGst(source.presentation) ||
             ['hidden','total'].includes(totals?.taxDisplay);
-        const html=engine.render({...engine.sampleReceipt(source.presentation,receipt,active,interstate.checked,source.sampleQuoteQr),currency_type:currency},active,true);
-        page.replaceChildren(receiptFrame(html,format(),sample));
-        fit();
+        preview={...engine.sampleReceipt(source.presentation,receipt,active,interstate.checked,source.sampleQuoteQr),currency_type:currency};
+        // Keep the last preview while typing instead of navigating a sandboxed
+        // frame per keystroke. Other actions use the latest draft immediately.
+        clearTimeout(previewTimer);
+        const paint=()=>{
+            const html=engine.render(preview,active,true);
+            page.replaceChildren(receiptFrame(html,format(),sample));
+            page.removeAttribute('aria-busy');
+            fit();
+        };
+        if(typing && page.firstElementChild){
+            page.setAttribute('aria-busy','true');
+            previewTimer=setTimeout(paint,120);
+        }else paint();
         controls();
     }
     function start(result,selected){
@@ -137,7 +162,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         }
         paper.value=selected || design.defaultFormat;
         get('#re-tax').hidden=!engine.sampleTaxEnabled(result.presentation);
-        draft=original={quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
+        draft=original={resets:{},quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
         stale=false;
         body.hidden=undo.hidden=save.hidden=false;
@@ -146,6 +171,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     }
     function clear(){
         version++;
+        clearTimeout(previewTimer);
+        page.removeAttribute('aria-busy');
         observer.disconnect();
         blocks.clear();
         quotes.clear();
@@ -153,7 +180,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
         get('#re-brand').open=brand.checked=interstate.checked=false;
         footer.value=heading.value=get('strong').textContent='';
-        source=design=draft=original=null;
+        source=design=draft=original=preview=null;
         history=[];
     }
     async function load(){
@@ -179,7 +206,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         history.push({active:paper.value,draft,selected:blocks.selected});
         if(history.length>80)history.shift();
         draft={...draft,...next};
-        draw(restore);
+        draw(restore,!restore && dialog.querySelector('textarea:focus,input[type=text]:focus,input:not([type]):focus'));
     }
     function leave(action){
         if(saving)return;
@@ -190,6 +217,31 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     on(button,'click',()=>{dialog.showModal();load();});
     on(paper,'change',()=>draw());
     on(size,'change',()=>change({sizes:{...draft.sizes,[paper.value]:Number(size.value)}}));
+    on(print,'click',()=>{
+        if(print.disabled)return;
+        try{
+            const active=paper.value;
+            const checked=engine.contract.normalize(preview.receipt_designs).layouts[active];
+            const receipt={...preview.receipt_designs,layouts:{...preview.receipt_designs.layouts,[active]:checked}};
+            const html=engine.renderSample({...preview,receipt_designs:receipt},active);
+            output.open({paper:active,revision:source.revision,engine,html});
+        }catch{
+            status.textContent=t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
+        }
+    });
+    on(reset,'click',()=>{
+        get('#re-reset-title').textContent=reset.textContent+' · '+engine.label(format().name);
+        confirmReset.showModal();
+    });
+    on(get('#re-keep'),'click',()=>confirmReset.close());
+    on(get('#re-apply-reset'),'click',()=>{
+        const active=paper.value;
+        const layout=engine.resetLayout(active,engine.contract.layoutFor(design,active),source.presentation);
+        confirmReset.close();
+        change({resets:{...draft.resets,[active]:true},sizes:{...draft.sizes,[active]:layout.fontSize},
+            blocks:{...draft.blocks,[active]:layout.blocks}},layout.blocks[0].id);
+        reset.focus();
+    });
     on(primary,'click',()=>change({paper:paper.value}));
     on(interstate,'change',()=>draw());
     on(brand,'change',()=>change({showBranding:brand.checked}));
@@ -208,11 +260,11 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         controls();
         status.textContent=t('lang_rd_saving_designs_','Saving designs…');
         try{
-            const result=await receiptDesign({...draft,quote:undefined,
+            const result=await receiptDesign({...draft,quote:undefined,resets:undefined,
                 quoteFooter:quoteChanged()?quotePolicy(draft.quote):undefined,
                 showBranding:draft.showBranding===original.showBranding?undefined:draft.showBranding,
                 brandingText:draft.brandingText===original.brandingText?undefined:draft.brandingText,
-                blocks:blockEdits(engine.contract,design,draft.blocks),revision:source.revision,
+                blocks:blockEdits(engine.contract,design,draft.blocks,draft.resets,source.presentation),revision:source.revision,
                 ...(!source.presentation.receipt_designs?{initial:design}:{})});
             if(!dialog.open)return;
             start(result,paper.value);
@@ -239,5 +291,5 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     on(confirmation.querySelector('button'),'click',()=>confirmation.close());
     on(get('#re-discard'),'click',()=>{confirmation.close();afterDiscard();});
     on(dialog,'close',()=>{if(!dialog.open)clear();});
-    return {button,get pending(){return saving || dirty() || blocks.pending;}};
+    return {button,get pending(){return saving || dirty() || blocks.pending || output.pending;}};
 }

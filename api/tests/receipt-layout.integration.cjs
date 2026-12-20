@@ -61,6 +61,7 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   assert.equal(row.unrelated, true);
   assert.ok(row.updated_date instanceof Date);
   const original = row.receipt_designs.layouts.a5.blocks;
+  Object.assign(original[0], { nameText: 'Custom', fssaiText: 'retained' });
   original.push({ id: 'kitchen', type: 'field', field: 'table' });
   original.push({ id: 'link', type: 'qr', text: 'Test branch', width: 35 });
   await branches.updateOne({ _id: scope.branchId }, { $set: { receipt_designs: row.receipt_designs } });
@@ -76,6 +77,8 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
     plan.map(b => b.type === 'items' ? { ...b, hsn: true } : b),
     plan.map(b => b.type === 'transaction' ? { ...b, dateFormat: 'invalid' } : b),
     plan.map(b => b.type === 'totals' ? { ...b, taxDisplay: 'invalid' } : b),
+    plan.map(b => b.type === 'qr' ? { ...b, reset: true } : b),
+    plan.map(b => b.type === 'store' ? { ...b, reset: 'true' } : b),
     plan.filter(b => b.type !== 'items'), plan.filter(b => b.id !== 'kitchen'),
     [...plan].reverse(), [...plan, plan[0]],
     [...plan, { id: 'duplicate', type: 'store' }],
@@ -93,12 +96,16 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   ]) assert.equal((await write(invalid)).status, 400);
   assert.equal((await edit(db, scope, null)).data.revision, revision);
   const valid = plan.map(block => block.type === 'qr' ? { ...block, text: 'ignore', width: 55 } : block);
+  valid[0].reset = true;
   valid.push({ id: 'note', type: 'text', text: 'hello', fontSize: 18, bold: true });
   const result = await write(valid);
   const updated = result.data.presentation.receipt_designs.layouts.a5.blocks;
   assert.equal(updated.find(b => b.id === 'link').text, 'Test branch');
   assert.equal(updated.find(b => b.id === 'link').width, 55);
   assert.equal(updated[0].extra, 'preserve');
+  assert.equal(updated[0].nameText, undefined);
+  assert.equal(updated[0].fssaiText, 'retained');
+  assert.deepEqual(updated.find(b => b.id === 'kitchen'), original.find(b => b.id === 'kitchen'));
   assert.deepEqual(updated.at(-1),valid.at(-1));
   assert.equal((await write(valid)).status, 409);
   const text = 'தமிழ் / café';

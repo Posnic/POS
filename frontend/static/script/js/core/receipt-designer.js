@@ -14,6 +14,20 @@
     function label(value) { return PosnicPro.receiptDesignLabel ? PosnicPro.receiptDesignLabel(value) : value; }
     function block(type, extra) { return Object.assign({ id: 'b' + Math.random().toString(36).slice(2), type: type, align: 'left' }, extra || {}); }
     // A clean starting template, separate from migrating a shop's legacy settings.
+    function resetLayout(format, layout, branch) {
+        var next = standardLayout(format);
+        next.blocks = next.blocks.map(function (block) {
+            if (!contract.required.includes(block.type)) return block;
+            var original = layout.blocks.find(function (b) { return b.type === block.type; });
+            if (!original) return block;
+            if (block.type === 'store' && !contract.fieldAvailable('fssai', branch)) delete block.fssaiInHeader;
+            return Object.assign(contract.resetBlock(original, branch), block, { id: original.id });
+        });
+        layout.blocks.forEach(function (block) {
+            if (block.type === 'field' && !contract.fieldAvailable(block.field, branch)) next.blocks.push(block);
+        });
+        return next;
+    }
     function standardLayout(format) {
         var sheet = !!contract.formats[format].height;
         var align = contract.formats[format].height ? 'left' : 'center';
@@ -505,6 +519,14 @@
             if (!printCount) $('#receipt-print-progress').remove();
         };
     }
+    function renderSample(data, format) {
+        var html = render(Object.assign({}, data, { sales_id: 'SAMPLE-001' }), format, false);
+        // Keep the marker inside the article so thermal fitting includes it.
+        var marker = PosnicPro.i18n.t('lang_rd_sample_not_sale', 'SAMPLE - Not a sale');
+        return html.replace(/(<article[^>]*>)/, function (article) {
+            return article + '<div style="text-align:center;font-size:10px;font-weight:bold;margin-bottom:3px">' + esc(marker) + '</div>';
+        });
+    }
     function print(html, format, options) {
         var finish = options && options.inlineProgress ? function () {} : printProgress();
         try { return Promise.resolve(printDocument(html, format, options)).finally(finish); }
@@ -656,5 +678,5 @@
         } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
         finally { activeSale = false; finish(); }
     }
-    PosnicPro.receiptDesigner = { contract: contract, sampleReceipt: sampleReceipt, sampleTaxEnabled: sampleTaxEnabled, sampleIndianGst: sampleIndianGst, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
+    PosnicPro.receiptDesigner = { contract: contract, sampleReceipt: sampleReceipt, sampleTaxEnabled: sampleTaxEnabled, sampleIndianGst: sampleIndianGst, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, resetLayout: resetLayout, renderSample: renderSample, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());

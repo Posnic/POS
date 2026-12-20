@@ -1020,3 +1020,12 @@
 .modern-sale #receipt-editor #re-quotes [hidden],.modern-sale #rq-error:empty { display:none; }
 .modern-sale #rq-error { color:var(--ink); font-weight:700; border-inline-start:4px solid currentColor; padding-inline-start:8px; }
 .modern-sale #rq-list[aria-invalid=true] { border:2px dashed currentColor; }
+
+.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) {
+    width:min(460px,calc(100vw - 24px)); overflow-wrap:anywhere; max-height:calc(100dvh - 24px);
+    color:var(--ink); background:var(--paper); border:var(--edge); border-radius:12px; padding:18px;
+}
+.modern-sale #receipt-editor #receipt-sample label { margin-block-start:14px; }
+.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) footer { display:flex; flex-wrap:wrap; }
+.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) footer button { flex:1 1 8em; }
+.modern-sale #receipt-editor .re-choice:has(#re-print) button { flex:1 1 8em; }

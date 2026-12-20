@@ -53,12 +53,12 @@ test('header search resolves action wording, settings and role changes through t
   d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
   assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
   w.PosnicPro.palette.close();
-  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'add receipt text', 'add receipt divider', 'receipt separator', 'add receipt qr code', 'add receipt image', 'receipt date format', 'receipt time format', 'receipt footer text', 'receipt tax display', 'receipt store name', 'receipt quotes', 'my receipt quotes', 'receipt quote qr size', 'receipt quote order']) {
+  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'add receipt text', 'add receipt divider', 'receipt separator', 'add receipt qr code', 'add receipt image', 'receipt date format', 'receipt time format', 'receipt footer text', 'receipt tax display', 'receipt store name', 'receipt quotes', 'my receipt quotes', 'receipt quote qr size', 'receipt quote order', 'reset receipt template', 'print sample receipt']) {
     matches(phrase)[0].click();
     assert.equal(routes.at(-1), 'settings/print');
   }
   w.PosnicPro.userACL.branch.write=false;
-  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'add receipt text', 'add receipt divider', 'receipt separator', 'add receipt qr code', 'add receipt image', 'receipt date format', 'receipt time format', 'receipt footer text', 'receipt tax display', 'receipt store name', 'receipt quotes', 'my receipt quotes', 'receipt quote qr size', 'receipt quote order']) {
+  for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'add receipt text', 'add receipt divider', 'receipt separator', 'add receipt qr code', 'add receipt image', 'receipt date format', 'receipt time format', 'receipt footer text', 'receipt tax display', 'receipt store name', 'receipt quotes', 'my receipt quotes', 'receipt quote qr size', 'receipt quote order', 'reset receipt template', 'print sample receipt']) {
     assert.ok(!matches(phrase).some(row=>row.textContent.includes('Receipt Design')));
     w.PosnicPro.palette.close();
   }

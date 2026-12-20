@@ -51,6 +51,8 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         await press('#re-default');
         await press('#re-undo');
         assert.ok(await page.$eval('#re-save',el=>el.disabled));
+        const reset=await require('./receipt-sample.cjs')({page,press,desktop,capture,themes,db,input,read,wait});
+        await page.select('#re-paper','112');
         await press('#re-default');
         await page.select('#re-size','16');
         await input('Bread & butter');
@@ -62,7 +64,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         await themes('edit',['h2','#re-size','#re-save','[role=status]']);
         await page.$eval('#re-save',button=>{button.click();button.click();});
         await wait('All designs saved');
-        const saved=await read();
+        const saved=await reset(await read());
         assert.equal(saved.defaultFormat,'112');
         assert.equal(saved.layouts['112'].fontSize,16);
         assert.equal(saved.layouts['80'].fontSize,12);

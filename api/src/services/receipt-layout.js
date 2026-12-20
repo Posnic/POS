@@ -2,7 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
-const { formats, layoutFor, normalize, image, insertable, blockProperties, fieldAvailable } = require('../helpers/receipt-design');
+const { formats, layoutFor, normalize, image, insertable, required, resetBlock, blockProperties, fieldAvailable } = require('../helpers/receipt-design');
 const { resolveReceiptDesign, populateQr } = require('../helpers/resolve-receipt-design');
 
 // Same branch settings as Classic's editor. Never send the entire branch or
@@ -49,7 +49,9 @@ function applyBlocks(layout, edits, branch, qrChanges) {
     if (previous ? previous.type !== type : !insertable.includes(type)) return false;
     if (type === 'field' && typeof field !== 'string') return false;
     if (type === 'field' && (previous ? field !== previous.field : !fieldAvailable(field, branch))) return false;
-    const block = previous ? { ...previous } : { id, type, ...(type === 'field' ? { field } : {}) };
+    if (patch.reset !== undefined && (patch.reset !== true || !previous || !required.includes(type))) return false;
+    const block = patch.reset ? resetBlock(previous, branch) :
+      previous ? { ...previous } : { id, type, ...(type === 'field' ? { field } : {}) };
     if (type === 'qr' && (!previous || Object.hasOwn(patch, 'qrContent'))) {
       if (typeof patch.qrContent !== 'string' || patch.qrContent.length !== patch.contentLength)
         return false;

@@ -2,7 +2,7 @@ import { mountMedia } from './receipt-media.mjs';
 
 // Keep an ordered reference to each saved block. Send only controls that
 // actually changed, never a second copy of images or generated QR content.
-export function blockEdits(schema,design,changes){
+export function blockEdits(schema,design,changes,resets={},branch={}){
     const result={};
     for(const [paper,blocks] of Object.entries(changes)){
         const base=schema.layoutFor(design,paper).blocks;
@@ -10,7 +10,11 @@ export function blockEdits(schema,design,changes){
         result[paper]=blocks.map(block=>{
             const {id,type,field}=block;
             const edit={id,type,...(type==='field'?{field}:{})};
-            const before=previous.get(id);
+            let before=previous.get(id);
+            if(resets[paper] && before && schema.required.includes(type)){
+                edit.reset=true;
+                before=schema.resetBlock(before,branch);
+            }
             for(const key of schema.blockProperties(type)){
                 if(block[key]!==before?.[key])edit[key]=block[key]??null;
             }

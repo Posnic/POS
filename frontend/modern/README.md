@@ -1167,7 +1167,21 @@ The branch and sales lanes carry these existing fields. There is no shared
 counter, new collection, QR file transfer or replay of a payment. Apply
 the API update before the UI. Verify the branch and sale snapshots on
 another authorized till after reconnection before rollout.
-Use Classic for layout resets and print tests.
+Modern Receipt Design > Reset template and Print sample map to the Classic
+editor actions of the same names. The shared reset helper retains hidden
+restaurant fields and inaccessible regional keys. Required blocks keep
+their stable identifiers. The API accepts an explicit reset flag only on
+existing required blocks and validates subsequent edits before updating the
+branch. Undo and Cancel stay local. No new sync lane or migration is needed.
+Use the updated API before enabling the client so reset flags are honored.
+
+Print sample uses one copy of the edited paper with the shared sample marker.
+The isolated output dialog rechecks branch write and reprint permissions,
+the branch revision and the current device routes at submission. Browser
+print dialogs and desktop jobs are local. Samples do not enter receipt
+history or the sale flow. No printer action is replicated or retried
+automatically. Preview replacement waits 120 ms after a text edit. Save
+and sample output read the current draft directly.
 
 Switching the preview paper leaves the branch default intact. Set as default
 chooses the format for new previews. Text size applies to the selected paper

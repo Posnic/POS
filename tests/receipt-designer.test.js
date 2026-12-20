@@ -45,6 +45,26 @@ test('sample tax choice follows branch and stays separate from saved receipt dat
     } finally { dom.window.close(); }
 });
 
+test('standard reset keeps unavailable fields and private extensions while replacing visible overrides', () => {
+    const { dom, engine, design } = setup();
+    try {
+        const layout = design.layouts['80'];
+        const store = layout.blocks.find(b => b.type === 'store');
+        Object.assign(store, { extra: 'known elsewhere', nameText: 'Custom', fssaiText: 'Food', fssaiInHeader: true });
+        layout.blocks.push({ type: 'field', field: 'table', id: 'table' });
+        const next = engine.resetLayout('80', layout, { country: 'US' });
+        const reset = next.blocks.find(b => b.type === 'store');
+        assert.equal(reset.id, store.id);
+        assert.equal(reset.nameText, undefined);
+        assert.equal(reset.extra, store.extra);
+        assert.equal(reset.fssaiText, store.fssaiText);
+        assert.equal(reset.fssaiInHeader, true);
+        assert.equal(store.nameText, 'Custom');
+        assert.deepEqual(next.blocks.find(b => b.id === 'table'), layout.blocks.at(-1));
+        assert.equal(next.blocks.some(b => b.type === 'qr'), false);
+    } finally { dom.window.close(); }
+});
+
 test('stored receipt quotes render escaped delimiters once as plain text on every paper', () => {
     const { dom, $, engine, sale } = setup();
     try {
