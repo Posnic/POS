@@ -30,6 +30,13 @@ register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoi
 // both clauses in full so a different target or an extra action cannot
 // silently become a request to open the most recent receipt.
 const editIntro=/(?:(?:hey|hi|hello)[, ]+)?(?:(?:just a (?:sec(?:ond)?|moment)|quick question)[,—–: -]+)?/;
+const lineDetails=/(?:all )?(?:the |its )?(?:items|products|lines) and (?:units sold|quantities|totals|prices)/;
+register(/(?:last|latest|most recent|newest) (?:sales? )?(?:bill|transaction|receipt|invoice)/,{
+  view:phrase`(?:show(?: me)?|display|pull up|bring up|open|get) (?:the )?@ with ${lineDetails}(?:[?.!] (?:just )?(?:want|need) to see (?:exactly )?what (?:went through|was sold) last)?`,
+});
+register(/(?:सबसे (?:नया|नए|नवीन|हाल का)|आखिरी|अंतिम) (?:बिल|इनवॉइस)/,{
+  refund:/@ में (?:जितने भी|सभी) (?:सामान|आइटम|उत्पाद) बिके (?:हैं|थे),? (?:उन )?सबका पूरा (?:रिफंड|रीफंड) तैयार (?:कर दो|करो|करें)/,
+});
 const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )?(?:open|grab|bring up|pull up|show me|get) (?:that |the )?@(?: for (?:me|us))?(?:,? (?:please|real quick))?/;
 const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
 // Treat a spoken playback clause as a request for receipt detail only.
@@ -205,6 +212,9 @@ register(frenchSlip, {
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
 register(germanReceipt,{
   editor:/(?:mach|mache) (?:bitte )?den @ (?:nochmal |noch mal |wieder )?auf,? (?:da|dort) (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
+});
+register(/(?:allerneuesten|neuesten|letzten|aktuellsten) (?:kassenzettel|kassenbon|beleg|verkaufsbeleg)/,{
+  view:/(?:na klar,? )?(?:zeig|zeige|zeigen sie) (?:mir )?(?:doch )?(?:einfach )?(?:mal )?den @[, —–-]+mit (?:jeder (?:einzelnen )?position|allen (?:artikeln|positionen))(?: drauf)?/,
 });
 const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:verkaufsrechnung|verkaufsquittung)/;
 // Relative clauses put recency after the receipt. Printing is a

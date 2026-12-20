@@ -61,6 +61,15 @@ function parse(question) {
     const tamilSale=/^(இன்று|நேற்று) (?:விற்பனையான|பதிவான) (.+)$/u.exec(text);
     if(tamilSale && language.operation(tamilSale[2])==='refund')
       return {field:'return',window:{calendar:true,day:tamilSale[1]==='இன்று'?0:1,locale:'ta'}};
+    // Only a second read referring to the same latest sale can supply
+    // the missing day. Keep any other clause for clarification.
+    const repeatedDay=/^(.+?)[?.!] (?:i )?(?:just )?(?:need|want) to see (?:the )?(?:full |complete )?(?:breakdown|details) (?:of|from) (today|yesterday)['’]s (?:latest|last|most recent) (?:transaction|sale|receipt|bill)$/u.exec(text);
+    if(repeatedDay && language.operation(repeatedDay[1])==='view' &&
+       /(?:last|latest|most recent|newest) (?:sales? )?(?:bill|transaction|receipt|invoice) with /.test(repeatedDay[1]))
+      return {field:'view',window:{calendar:true,day:days.get(repeatedDay[2]),locale:'en'}};
+    const hindiReturn=/^(?:अरे (?:भैया|भाई),? )?आज (?:के|का) (.+)$/u.exec(text);
+    if(hindiReturn && language.operation(hindiReturn[1])==='refund' && /^(?:सबसे|आखिरी|अंतिम) /u.test(hindiReturn[1]))
+      return {field:'return',window:{calendar:true,day:0,locale:'hi'}};
     const hindiDay=/^(?:आज की तारीख में|आज का|आज की) (.+)$/u.exec(text);
     if(hindiDay && language.operation(hindiDay[1])==='editor' && /(?:बिल|रसीद|इनवॉइस)/u.test(hindiDay[1]))
       return {field:'editor',window:{calendar:true,day:0,locale:'hi'}};

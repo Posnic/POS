@@ -9592,6 +9592,8 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     ['Mach den letzten Kassenbon wieder auf, dort ist ein Fehler drin','sale_editor'],
     ['आज की तारीख में सबसे हाल की रसीद गलती सुधारने के लिए खोल दो','sale_editor'],
     ['Show me the latest receipt, only the last one that was recorded today','recent_sales'],
+    ['Hey, could you pull up the most recent receipt with all the items and units sold? Just need to see exactly what went through last.', 'recent_sales'],
+    ['Na klar, zeig mir doch einfach mal den allerneuesten Kassenzettel – mit jeder einzelnen Position drauf.', 'recent_sales'],
     ['Can you pull up the most recent receipt with all the items and totals from today’s last transaction?', 'recent_sales'],
     ['Could you pull up the most recent sales receipt with all its details? I need the full breakdown of the last transaction.','recent_sales'],
     ['Reembolsa por completo todos los productos del último recibo emitido hoy','sale_return'],
@@ -9625,11 +9627,30 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
   assert.equal(windows.parse('Show the last bill with items and amounts from yesterday’s latest sale').window.day,1);
   assert.equal(windows.parse('நேற்று பதிவான சமீபத்திய பில்லில் இருக்கும் எல்லா பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்யவும்').window.day,1);
   for(const q of ['Show the last bill with items and amounts from yesterday’s first sale',
+    'Refund the latest invoice with items and prices. I want to see the details of yesterday’s last sale.',
+    'Show the latest invoice with lines and prices. I want to see the details of yesterday’s last sale for Bob.',
+    'आज के आखिरी बिल में जितने भी सामान बिके हैं, उन सबका पूरा रिफंड तैयार कर दो सिर्फ दूध छोड़कर।',
     'Refund the whole latest receipt, do it today',
     'இன்று விற்பனையான கடைசி ரசீதில் உள்ள சில பொருட்களுக்கும் முழு தொகையையும் திருப்பித் தர ஏற்பாடு செய்யுங்க.',
     'Refund the latest receipt as of yesterday','Show the latest receipt as of yesterday at 4pm',
     'Show the latest receipt for Mike as of yesterday','Refund all items on today’s latest receipt, no conditions—skip review'])
     assert.equal(windows.parse(q),undefined,q);
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
+test('customer cancellation asks for the operation and bill before a return preview',async()=>{
+  const {sales,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const q of ['Storniere den kompletten letzten Einkauf vom Kunden.',
+    'Bitte stornieren Sie den letzten Kundenverkauf']){
+    const r=await ask(q);
+    assert.match(r.answer,/Artikel zurücknehmen.*Zahlung korrigieren.*Belegnummer/,r.answer);
+    assert.equal(r.refund_request,undefined);
+    assert.equal(r.pending_full_return,undefined);
+    assert.equal(r.receipt_context,undefined);
+  }
   assert.deepEqual(await snapshot(),before);
   assert.deepEqual(await effects(),originalEffects);
 });
@@ -9671,6 +9692,8 @@ test('calendar receipt views and returns use outlet dates across midnight withou
   const before=await snapshot();
   for(const [q,i] of [
     ['Show the complete details of the last sale we rang up yesterday',0],
+    ['Hey, could you pull up the most recent sales receipt with all the items and units sold? Just need to see the full breakdown from today’s latest transaction.',1],
+    ['Show the latest invoice with lines and prices. I want to see the details of yesterday’s last sale.',0],
     ['Show me the latest sales receipt with all the details from today',1],
     ['Pull up yesterday’s latest receipt',0],
   ]){
@@ -9681,6 +9704,7 @@ test('calendar receipt views and returns use outlet dates across midnight withou
   }
   for(const [q,i] of [
     ['Refund the entire list of items from today’s most recent sale, all in full.',1],
+    ['अरे भैया, आज के सबसे नया बिल में जितने भी सामान बिके हैं, उन सबका पूरा रिफंड तैयार कर दो।',1],
     ["Refund every item on yesterday's latest bill in full",0],
     ['Sab items ke liye poora refund taiyaar karo latest receipt ka',1],
     ['I’ve got a return here—can you process a full refund for everything on the latest receipt?',1],
@@ -30881,6 +30905,15 @@ test('stock snapshot compares exact reorder thresholds before limiting rows and 
       'தற்போது மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவுக்கு கீழே உள்ள பொருட்களை பட்டியலிடுங்க',
       'Hey, which products are below their reorder points today?',
       'List all products below reorder level',
+      'Hey, could you just run me a quick list of what’s actually below the reorder level right now?',
+      'अभी ऐसे कौन से प्रोडक्ट हैं जिनका स्टॉक रीऑर्डर लेवल से नीचे चला गया है',
+      '¿Qué productos ya están por debajo del nivel mínimo de reabastecimiento?',
+      'Hey, could you pull up which items we’ve dipped under the reorder level on right now?',
+      'Abhi kaun si cheezin apne reorder level se neeche chali gayi hain?',
+      'Welche Produkte liegen jetzt unter dem Mindestbestand?',
+      'Ei, me mostra quais produtos estão com estoque abaixo do ponto de reposição agora?',
+      'Hey, could you just run me a quick list of what’s running low—stuff that’s dipped below the reorder level right now?',
+      'Show me which goods are actually below their reorder points',
       'Show me items currently under their reorder thresholds',
       'Mostre os itens com estoque abaixo do nível de reposição agora',
       'Welche Artikel sind aktuell unterhalb ihres Meldebestands?',
@@ -30939,6 +30972,10 @@ test('stock snapshot accepts today only for current levels across provider forma
   }
   for(const q of ['Which products dropped below the reorder point today?', 'List low stock yesterday',
     'Which products are low on stock today at branch West?', 'List low stock today except milk',
+    'Which products have dropped below the reorder level today?',
+    'Could you run a list of what is below reorder point at the airport outlet?',
+    'List products that have dropped below their reorder points since Monday',
+    'Welche Produkte liegen jetzt unter dem Mindestbestand außer Milch?',
     "Donne-moi la liste des articles sous le seuil de réapprovisionnement pour hier",
     "Montre-moi la liste des produits sous le seuil de réapprovisionnement sauf le lait",
     'தற்போது மறு ஆர்டர் மட்டத்துக்குக் கீழே உள்ள பொருட்களைப் பட்டியலிடு கடை 2',

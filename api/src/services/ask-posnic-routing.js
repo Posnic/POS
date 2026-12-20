@@ -121,7 +121,14 @@ function receiptBuyback(text) {
   return /(?<!\p{L})rückkauf(?!\p{L})/iu.test(text) && translatedCheckout(text) &&
     !guide.test(text) && !unsupportedReceipt.test(text);
 }
+// Cancelling a purchase can mean correcting a payment or returning
+// merchandise. Never select all lines until the operator distinguishes them.
+function customerCancellation(text) {
+  return /^(?:bitte )?(?:storniere|stornieren sie) den (?:(?:kompletten|gesamten) )?(?:letzten|neuesten|aktuellsten) (?:einkauf (?:vom kunden|des kunden)|kundenverkauf|verkauf an den kunden)[.!?]*$/u
+    .test(text.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' '));
+}
 function ambiguousReversal(text) {
+  if(customerCancellation(text))return true;
   return /\b(?:reverse|undo|roll back)\b/i.test(text) &&
     /\b(?:purchase|transaction|payment)s?\b/i.test(text) &&
     !guide.test(text) && !excludedReceiptRequest.test(text) &&
@@ -801,6 +808,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
   if (kind === 'action' && receiptBuyback(question)) return {
     mode:'clarification',
     answer:'Meinen Sie eine Rückerstattung für den letzten Verkauf oder einen separaten Ankauf? Es wurde nichts geändert.',
+    suggestions:[],
+  };
+  if (kind === 'action' && customerCancellation(question)) return {
+    mode:'clarification',
+    answer:'Möchten Sie alle Artikel zurücknehmen oder nur die Zahlung korrigieren? Bitte geben Sie die Belegnummer an. Es wurde nichts geändert.',
     suggestions:[],
   };
   if (kind === 'action' && ambiguousReversal(question)) return {
