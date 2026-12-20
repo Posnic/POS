@@ -134,6 +134,13 @@ test('header search resolves action wording, settings and role changes through t
     assert.ok(matches(phrase).some((r) => r.textContent.includes(phrase)), phrase);
     w.PosnicPro.palette.close();
   }
+  w.PosnicPro.canReadItemSettings = () => !!w.PosnicPro.userACL.item?.read;
+  for (const read of [false, true, false]) {
+    w.PosnicPro.userACL.item = { read };
+    assert.equal(matches('Days before expiry').some(row=>/Days before expiry/i.test(row.textContent)),read);
+    w.PosnicPro.palette.close();
+  }
+  delete w.PosnicPro.userACL.item;
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
   for (const phrase of ['find invoice','check invoice payment','record invoice payment','issue invoice','edit invoice', 'edit invoice items', 'add invoice item', 'add item to invoice', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'print invoice', 'invoice pdf', 'download invoice', 'invoice message', 'copy invoice message', 'email invoice pdf', 'send invoice by email', 'copy invoice link', 'share invoice', 'whatsapp invoice', 'refresh invoice from sale', 'linked invoice sale', 'open invoice sale', 'delete draft invoice', 'delete invoice', 'cancel invoice', 'cancel draft invoice', 'change invoice customer', 'change invoice buyer', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity','invoice due date','saved invoices','overdue invoices','outstanding invoices']) {

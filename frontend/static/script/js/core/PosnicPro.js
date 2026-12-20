@@ -2755,6 +2755,14 @@ PosnicPro = {
        return !!acl && typeof acl === 'object' && Object.keys(acl).length > 0;
    },
 
+   canReadItemSettings: function (mobile) {
+       const type = String(PosnicPro.local.get('usertype') || '').toLowerCase();
+       // Mobile uses its own policy. Inventory preferences also accept the
+       // existing store manager roles in branch-access.
+       return PosnicPro.checkAccess('item', 'read') ||
+           (mobile ? PosnicPro.authority.moduleAdmin(type) : PosnicPro.authority.storeManager(type));
+   },
+
    checkAccess: function (module, access_type) {
          if (PosnicPro.userACL[module] && PosnicPro.userACL[module][access_type]) {
             return true;
@@ -7361,7 +7369,11 @@ PosnicPro.mountServingPeriodFilter = function (options) {
 
 PosnicPro.itemStockPreference = {
  load: function (selector, done) {
+  const branch = PosnicPro.local.get('branch_id_set');
+  const request = {};
+  $(selector).data('stockRequest', request);
   PosnicPro.get({url:'items/stockPreference'}, function (r) {
+   if (branch !== PosnicPro.local.get('branch_id_set') || $(selector).data('stockRequest') !== request) return;
    if (r.type === 'success') { $(selector).val(r.data.preference || ''); if (done) done(r.data.preference); }
   });
  },

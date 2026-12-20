@@ -16,11 +16,46 @@ exports.exercise = async ({page,db,capture,key,limited}) => {
     const remove='#setting_payment_delete_'+id;
     const dialog='#delete_payment_modal';
     const confirm=dialog+' .btn-primary';
+    const inventory=['/items/stockPreference','/items/expiryReminders','/mobile/v1/inventory/policy'];
+    const reads=new Map();
+    const sharing=[];
+    page.on('response',r=>{
+        const path=new URL(r.url()).pathname;
+        if(path==='/settings/group/sharing')sharing.push(r.status());
+        if(inventory.includes(path))reads.set(path,r.status());
+    });
     const requests=[];
     page.on('request',r=>{if(r.url().includes('/setting/deletePayment'))requests.push(r.method());});
     await page.evaluate(()=>{location.hash='#/settings/general';});
     await page.waitForSelector('#core_settings_tabs',{visible:true});
     await page.waitForFunction(()=>!window.jQuery.active);
+    const hidden=await page.evaluate(()=>['stock','expiry','mobile'].map(section=>
+        document.getElementById('inv-sub-'+section).hidden));
+    assert.deepEqual(hidden,[limited,limited,limited]);
+    assert.deepEqual(sharing,limited?[]:[200]);
+    assert.equal(await page.$eval('#sharing_fieldset',el=>el.hidden&&el.disabled),limited);
+    console.log('PASS account sharing reads',sharing.length);
+    await page.click('a[href="#core-tab-inventory"]');
+    await page.waitForSelector('#inv-sub-general',{visible:true});
+    if(!limited){
+        await page.click('a[href="#inv-sub-stock"]');
+        await page.waitForSelector('#item_stock_preference',{visible:true});
+    }
+    await capture('inventory-access');
+    if(limited){
+        assert.equal(reads.size,0);
+        for(const url of inventory.slice(0,2)){
+            const status=await page.evaluate(url=>new Promise(resolve=>{
+                PosnicPro.get({url:url.slice(1),quietStatuses:[403]},()=>resolve(200),xhr=>resolve(xhr.status));
+            }),url);
+            assert.equal(status,403);
+        }
+        console.log('PASS restricted inventory panels hidden, no automatic reads, direct requests 403');
+    }else{
+        assert.deepEqual(inventory.map(path=>reads.get(path)),[200,200,200]);
+        assert.equal(await page.$eval('#item_settings_save_stock',button=>button.disabled),false);
+        console.log('PASS owner reads stock, expiry and mobile inventory and can edit');
+    }
     const payments='a[href="#core-tab-payments"]';
     if(await page.$eval(payments,e=>e.getClientRects().length))await page.click(payments);
     else {

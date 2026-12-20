@@ -7336,10 +7336,32 @@ PosnicPro.settings = PosnicPro.settings || {};
 PosnicPro.settings.SHARING_KEYS = ['share_customers', 'share_suppliers'];
 
 PosnicPro.settings.loadSharing = function () {
-    if (!$('#sharing_fieldset').length) { return; }
+    const panel = $('#sharing_fieldset');
+    if (!panel.length) return;
+    // Only owners and administrators covering the whole company may read
+    // account-wide sharing. The API verifies the administrator's coverage.
+    const role = PosnicPro.local.get('usertype');
+    const branch = PosnicPro.local.get('branch_id_set');
+    const user = PosnicPro.local.get('userid');
+    const pending = PosnicPro.settings._sharingRequest;
+    if (pending && pending.user === user && pending.role === role && pending.branch === branch) return;
+    PosnicPro.settings._sharingRequest = null;
     PosnicPro.settings._sharingLoaded = false;
     PosnicPro.settings._sharingDirty = false;
-    PosnicPro.get({ url: 'settings/group/sharing', data: { level: 'account' } }, function (r) {
+    panel.prop('hidden', true).prop('disabled', true);
+    panel.find('input').prop('checked', false);
+    if (!PosnicPro.authority.moduleAdmin(role)) return;
+    const request = { role, branch, user };
+    PosnicPro.settings._sharingRequest = request;
+    function current() {
+        if (PosnicPro.settings._sharingRequest !== request) return false;
+        PosnicPro.settings._sharingRequest = null;
+        return user === PosnicPro.local.get('userid') && role === PosnicPro.local.get('usertype') &&
+            branch === PosnicPro.local.get('branch_id_set');
+    }
+    PosnicPro.get({ url: 'settings/group/sharing', data: { level: 'account' }, quietStatuses: [403] }, function (r) {
+        if (!current()) return;
+        panel.prop('hidden', false).prop('disabled', !r || r.type !== 'success');
         var values = (r && r.data && r.data.values) || {};
         $.each(PosnicPro.settings.SHARING_KEYS, function (i, key) {
             /* An absent key means nothing account-wide has been decided, which
@@ -7349,7 +7371,9 @@ PosnicPro.settings.loadSharing = function () {
         });
         $('#sharing_status').text('');
         PosnicPro.settings._sharingLoaded = r && r.type === 'success';
-    }, function () {
+    }, function (xhr) {
+        if (!current() || xhr.status === 403) return;
+        panel.prop('hidden', false);
         $('#sharing_status').text(PosnicPro.i18n.t('lang_could_not_read_the_current_setting', 'Could not read the current setting.'));
     });
 };

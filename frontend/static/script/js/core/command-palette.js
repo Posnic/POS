@@ -612,6 +612,8 @@
       const control = document.getElementById(label.htmlFor);
       if (!pane || !control || control.type === 'hidden' || control.type === 'password') continue;
       if(['branch_fssai_number','bill_print_copies','printall'].includes(control.id))continue;
+      if (control.closest('#inv-sub-stock,#inv-sub-expiry') && !PosnicPro.canReadItemSettings?.(false)) continue;
+      if (control.closest('#inv-sub-mobile') && !PosnicPro.canReadItemSettings?.(true)) continue;
       const billField={bill_print_fssai:'fssai',bill_print_hsn:'hsn'}[control.id];
       if(billField && (scope()!==searchScope || !aclCan('branch','write') ||
           historyData.receiptFields?.[billField]!==true || historyData.receiptFields.restaurant!==true ||
