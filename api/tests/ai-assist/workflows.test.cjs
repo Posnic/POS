@@ -57157,3 +57157,30 @@ test('sales comparisons require financial visibility for direct requests and sav
   await post('ask',{question},{...auth,status:403});
   await post('ask',{question,conversation_id:response.conversation_id},{...auth,status:403});
 });
+
+test('collected tax shows an empty period as zero and rejects an unreadable receipt',async()=>{
+  const question='Show tax collected today';
+  const empty=await ask(question);
+  assert.equal(empty.intent,'tax');
+  assert.equal(empty.metrics[0].value,'INR 0.00');
+  await db.collection('sales').insertOne({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',tax_amount:'invalid tax'});
+  const failure=await post('ask',{question},{status:500,envelope:true});
+  assert.equal(failure.data,null);
+  assert.doesNotMatch(failure.message,/invalid tax|0\.00/);
+});
+
+test('collected tax separates posted currencies and excludes other outlets and cancelled bills',async()=>{
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'KWD',currencyDigits:3};
+  await db.collection('sales').insertMany([
+    {...bill,tax_amount:9,items:[{tax_amount:1.211},{tax_amount:0.023}]},
+    {...bill,tax_amount:34,currencyCode:'JPY',currencyDigits:0},
+    {...bill,tax_amount:100,branch_id:new ObjectId()},
+    {...bill,tax_amount:200,payment_status:'Cancelled'},
+    {...bill,tax_amount:300,training:true},
+  ]);
+  const result=await ask('Show tax collected today');
+  assert.equal(result.intent,'tax',result.answer);
+  assert.deepEqual(result.metrics.map(m=>m.value).sort(),['JPY 34','KWD 1.234']);
+  assert.match(result.answer,/KWD 1\.234/);
+  assert.match(result.answer,/JPY 34\b/);
+});

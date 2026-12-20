@@ -2863,6 +2863,10 @@ class AskPosnicController {
         await platform.saveMessage(req,conversationId,'assistant',data);
         await platform.audit(req,'question',{intent:data.intent,reason:'unsupported_overview'});
         return res.json({type:'success',data});
+      } else if (intent === 'tax') {
+        if (!dashboardController.canSeeFinancials(req.user))
+          return res.status(403).json({ type: 'error', message: 'Your role cannot view tax totals.', data: null });
+        answer = await assistant.collectedTax(model,dates,period);
       } else {
         const result=await model.getOverviewModel(dates,{financials:dashboardController.canSeeFinancials(req.user)});
         if (!result?.status) throw new Error(result?.message || 'Could not load shop data');

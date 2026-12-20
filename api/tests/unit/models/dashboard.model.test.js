@@ -245,10 +245,15 @@ describe('DashboardModel — sumCollectionField()', () => {
     expect(total).toBe(0);
   });
 
-  test('returns 0 when getCollection throws', async () => {
+  test('rejects unavailable totals instead of reporting zero', async () => {
     jest.spyOn(dm, 'getCollection').mockRejectedValue(new Error('DB down'));
-    const total = await dm.sumCollectionField('sales', {}, 'items_total');
-    expect(total).toBe(0);
+    await expect(dm.sumCollectionField('sales', {}, 'items_total')).rejects.toThrow('DB down');
+  });
+
+  test.each([null, NaN, Infinity, '12'])('rejects malformed financial totals (%s)', async total => {
+    const col = makeCollection({ aggregate: makeAggregateMock([{ _id: null, total }]) });
+    jest.spyOn(dm, 'getCollection').mockResolvedValue(col);
+    await expect(dm.sumCollectionField('sales', {}, 'tax_amount')).rejects.toThrow(/invalid report total/i);
   });
 });
 

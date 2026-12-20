@@ -169,6 +169,16 @@ describe('AI Assist service', () => {
     });
   });
 
+  test.each([null, undefined, NaN, Infinity, '42'])('rejects unverified tax totals (%s)', total_tax => {
+    expect(() => service.answerOverview('tax', { kpis: { total_tax } }, 'today')).toThrow(/tax summary/i);
+  });
+
+  test.each([['KWD', 1.234, 'KWD 1.234'], ['JPY', 0, 'JPY 0']])('formats tax in %s', (currency, total_tax, expected) => {
+    const reply = service.answerOverview('tax', { kpis: { total_tax } }, 'today', currency);
+    expect(reply.metrics[0].value).toBe(expected);
+    expect(reply.answer).toContain(expected);
+  });
+
   test('formats tax only from the report total', () => {
     expect(
       service.answerOverview('tax', { kpis: { total_tax: 42.25 } }, 'today').metrics[0]

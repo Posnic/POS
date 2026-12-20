@@ -101,6 +101,7 @@ function reportPaymentEntries() {
 
 // Item allocations are used by the day-end tax report. Older sales may have
 // no item tax fields, in which case retain their bill-level total.
+// Missing legacy tax fields mean zero. Invalid recorded amounts must fail the report.
 function reportSaleTax() {
   return {
     $let: {
@@ -122,12 +123,12 @@ function reportSaleTax() {
                 input: '$$taxedItems',
                 as: 'item',
                 in: {
-                  $convert: { input: '$$item.tax_amount', to: 'double', onError: 0, onNull: 0 },
+                  $convert: { input: '$$item.tax_amount', to: 'double', onNull: 0 },
                 },
               },
             },
           },
-          { $convert: { input: '$tax_amount', to: 'double', onError: 0, onNull: 0 } },
+          { $convert: { input: '$tax_amount', to: 'double', onNull: 0 } },
         ],
       },
     },

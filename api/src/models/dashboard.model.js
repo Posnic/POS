@@ -397,30 +397,27 @@ class DashboardModel extends BaseModel {
   }
 
   async sumCollectionField(collectionName, match, field) {
-    try {
-      const collection = await this.getCollection(collectionName);
-      const pipeline = [
-        { $match: match },
-        {
-          $group: {
-            _id: null,
-            total: {
-              $sum:
-                collectionName === 'sales' && field === 'items_total'
-                  ? reportSaleTotal()
-                  : collectionName === 'sales' && field === 'tax_amount'
-                    ? reportSaleTax()
-                    : `$${field}`,
-            },
+    const collection = await this.getCollection(collectionName);
+    const pipeline = [
+      { $match: match },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum:
+              collectionName === 'sales' && field === 'items_total'
+                ? reportSaleTotal()
+                : collectionName === 'sales' && field === 'tax_amount'
+                  ? reportSaleTax()
+                  : `$${field}`,
           },
         },
-      ];
-      const [result] = await collection.aggregate(pipeline).toArray();
-      return result?.total || 0;
-    } catch (error) {
-      console.error(`Error in sumCollectionField for ${collectionName}.${field}:`, error);
-      return 0;
-    }
+      },
+    ];
+    const [result] = await collection.aggregate(pipeline).toArray();
+    if (result === undefined) return 0;
+    if (!Number.isFinite(result?.total)) throw new Error('Invalid report total.');
+    return result.total;
   }
 
   async getDashboardBestSellingProductsModel(data, fullRanking = false, category) {

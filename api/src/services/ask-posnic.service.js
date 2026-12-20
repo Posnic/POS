@@ -808,10 +808,12 @@ function answerOverview(intent, overview, period, currency) {
         metrics: [],
         source: 'Permission policy',
       };
-    const value = overview?.kpis?.total_tax ?? 0;
+    const value = overview?.kpis?.total_tax;
+    if (!Number.isFinite(value)) throw new Error('The tax summary is incomplete.');
+    const amount = withCurrency(value);
     return {
-      answer: `Tax collected for ${period} is ${money(value)}.`,
-      metrics: [{ label: 'Tax collected', value: money(value) }],
+      answer: `Tax collected for ${period} is ${amount}.`,
+      metrics: [{ label: 'Tax collected', value: amount }],
       link: '#/taxreport',
       source: 'Dashboard tax summary',
     };
@@ -873,13 +875,49 @@ function answerOverview(intent, overview, period, currency) {
   };
 }
 
-async function compareReceiptSales(model, currentRange, previousRange, explainChange) {
-  const { postedSales, reportSaleTotal } = require('../helpers/reportable-sales');
-  const { policy } = require('../utils/currency');
+async function reportCurrency(model) {
   const branches = await model.getCollection('branches');
   const branch = await branches.findOne({ _id: model.branchId, license: model.licenseId },
     { projection: { currency: 1, currencyCode: 1, currency_code: 1, currencyDigits: 1, currency_digits: 1 } });
-  const outlet = policy(branch || {});
+  return require('../utils/currency').policy(branch || {});
+}
+
+async function collectedTax(model, dates, period) {
+  const { postedSales, reportSaleTax } = require('../helpers/reportable-sales');
+  const outlet = await reportCurrency(model);
+  const fallback = outlet.currencyCode || outlet.currencySymbol;
+  const sales = await model.getCollection('sales');
+  const rows = await sales.aggregate([
+    { $match: model.getContextMatch({ ...postedSales(), date: { $gte: dates.starting_date, $lte: dates.ending_date } }) },
+    { $group: {
+      _id: { $cond: [{ $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, { $literal: fallback }, '$currencyCode'] },
+      total: { $sum: reportSaleTax() },
+      digits: { $max: '$currencyDigits' },
+    } },
+    { $sort: { _id: 1 } },
+  ]).toArray();
+  if (!rows.length) rows.push({ _id: fallback, total: 0 });
+  const reports = rows.map(({ _id: code, total, digits }) => {
+    if (code !== fallback && (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code)))
+      throw new Error('Invalid tax currency.');
+    if (digits != null && (!Number.isInteger(digits) || digits < 0 || digits > 4))
+      throw new Error('Invalid tax precision.');
+    const currency = code === fallback ? outlet : { currencyCode: code };
+    return answerOverview('tax', { kpis: { total_tax: total } }, period,
+      { ...currency, currencyDigits: digits ?? currency.currencyDigits });
+  });
+  return {
+    ...reports[0],
+    answer: reports.map(report => report.answer).join('\n'),
+    metrics: reports.flatMap(report => report.metrics),
+    source: 'Posted sales receipts',
+  };
+}
+
+async function compareReceiptSales(model, currentRange, previousRange, explainChange) {
+  const { postedSales, reportSaleTotal } = require('../helpers/reportable-sales');
+  const { policy } = require('../utils/currency');
+  const outlet = await reportCurrency(model);
   const defaultCode = outlet.currencyCode || outlet.currencySymbol;
   const sales = await model.getCollection('sales');
   const rows = await sales.aggregate([
@@ -1060,6 +1098,7 @@ module.exports = {
   answerHelp,
   answerOverview,
   supportsOverview,
+  collectedTax,
   answerComparison,
   compareReceiptSales,
   investigatesSalesChange,
