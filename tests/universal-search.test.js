@@ -112,7 +112,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
-  for (const phrase of ['find invoice','check invoice payment','record invoice payment','saved invoices','overdue invoices','outstanding invoices']) {
+  for (const phrase of ['find invoice','check invoice payment','record invoice payment','issue invoice','saved invoices','overdue invoices','outstanding invoices']) {
     assert.match(matches(phrase)[0].textContent,/Invoices/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'invoices');

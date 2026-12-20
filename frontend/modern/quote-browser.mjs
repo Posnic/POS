@@ -202,7 +202,35 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             }
         };
     }
-    async function recordInvoice(id,payment){
+    function offerIssue(q){
+        const action=node('button',q.checkIssue?t('lang_invoice_check_sale','Check sale status'):
+            t('lang_issue_invoice','Issue invoice'));
+        const hint=node('p',q.checkIssue?t('lang_invoice_check_hint','Check for a saved sale before continuing. This will not create another sale.'):
+            t('lang_invoice_issue_effect','Issuing creates an unpaid sale and updates stock. No payment is recorded.'));
+        hint.id='invoice-issue-effect';
+        action.setAttribute('aria-describedby',hint.id);
+        action.id=q.checkIssue?'invoice-check-sale':'invoice-issue';
+        if(q.due)detail.append(node('p',t('lang_due_date','Due date')+' · '+when(q.due)));
+        detail.append(hint,action);
+        action.onclick=()=>{
+            if(q.checkIssue)return recordInvoice(q.id,{checkOnly:true},true);
+            const cancel=node('button',t('lang_cancel','Cancel'));
+            const confirm=node('button',t('lang_invoice_confirm_issue','Confirm issue'));
+            cancel.id='invoice-cancel-issue';
+            confirm.id='invoice-confirm-issue';
+            confirm.className='primary';
+            confirm.setAttribute('aria-describedby',hint.id);
+            const review=node('div','');
+            review.className='invoice-payment';
+            const total=node('strong',t('lang_total_title','Total')+' · '+amount(q.total));
+            review.append(total,hint,cancel,confirm);
+            detail.replaceChildren(detail.firstElementChild,review);
+            cancel.onclick=()=>showDocument(q.id);
+            confirm.onclick=()=>recordInvoice(q.id,{checkOnly:false,reviewedAt:q.reviewedAt,reviewedTotal:q.total},true);
+            cancel.focus();
+        };
+    }
+    async function recordInvoice(id,payment,issuing=false){
         if(back.disabled || !panel.open)return;
         back.disabled=close.disabled=true;
         const request=begin();
@@ -210,21 +238,31 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         detail.hidden=true;
         detail.replaceChildren();
         try{
-            const result=await client.record(id,payment);
+            const result=await (issuing?client.issue(id,payment):client.record(id,payment));
             if(!live(request))return;
             await showDocument(id);
             if(panel.open && !detail.hidden && retry.hidden){
-                status.textContent=t('lang_invoice_recorded','Payment recorded')+' · '+amount(result.received);
+                status.textContent=issuing?(result.pending?'':t('lang_invoice_issued','Invoice issued')):
+                    t('lang_invoice_recorded','Payment recorded')+' · '+amount(result.received);
                 heading.focus();
             }
         }catch(error){
             if(!live(request))return;
             status.textContent='';
             const uncertain=!error.status || error.status>=500 || error.status===408;
-            alert.textContent=uncertain?t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.'):
+            if(issuing){
+                const code=error.response?.code;
+                alert.textContent=code==='CREDIT_LIMIT'?t('lang_invoice_credit_block','Credit limit exceeded. Review the customer account before issuing.'):
+                    code==='INVOICE_TOTAL'?t('lang_invoice_total_changed','The sale total differs from this draft. Review the prices and rounding before issuing.'):
+                    t('lang_invoice_issue_reload','Issue not confirmed. Reload and check the invoice before continuing.');
+                retry.textContent=t('lang_reload','Reload');
+                again=()=>showDocument(id);
+            }else{
+                alert.textContent=uncertain?t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.'):
                 t('lang_invoice_review_again','Payment not confirmed. Reload and check the invoice before continuing.');
-            retry.textContent=uncertain && !payment.checkOnly?t('lang_invoice_check_payment','Check payment status'):t('lang_reload','Reload');
-            again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true}):()=>showDocument(id);
+                retry.textContent=uncertain && !payment.checkOnly?t('lang_invoice_check_payment','Check payment status'):t('lang_reload','Reload');
+                again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true}):()=>showDocument(id);
+            }
             retry.hidden=false;
             retry.focus();
         }finally{
@@ -272,6 +310,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 if(q.due && q.balance>0)detail.append(node('p',
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due)));
             }
+            if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);
             if(invoices && (q.collectible || q.check))offerInvoicePayment({
                 q,detail,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
             });

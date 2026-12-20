@@ -95,11 +95,17 @@ async function instantItemFor(itemRepository, spec, context) {
  * screen does. The customer document supplies what the invoice did not
  * carry (state, country, GST type) so inter-state tax splits stay right.
  */
-async function resolveCustomer(invoice, branchSettings) {
+async function resolveCustomer(invoice, context) {
+  const { branchSettings, licenseId, branchId } = context;
+  if (!licenseId || !branchId) return null;
   const db = await BaseModel.getDb();
   const id = invoice.customer_id || (branchSettings && branchSettings.default_customer);
   if (!id || !ObjectId.isValid(String(id))) return null;
-  const doc = await db.collection('customers').findOne({ _id: new ObjectId(String(id)) });
+  const { withBranchScope } = require('./branch-scope');
+  const branch = await require('./data-sharing').scopeBranch('customers', branchId, context);
+  const doc = await db.collection('customers').findOne(withBranchScope({
+    _id: new ObjectId(String(id)), license: new ObjectId(String(licenseId)), is_deleted: { $ne: true },
+  }, branch));
   if (!doc) return null;
   const pick = (own, fromDoc) => {
     const v = String(own || '').trim();
@@ -119,6 +125,10 @@ async function resolveCustomer(invoice, branchSettings) {
 }
 
 async function buildSalePayload(invoice, context, itemRepository) {
+  const customer = await resolveCustomer(invoice, context);
+  if (!customer) {
+    throw new Error('Add a customer to the invoice, or set a default customer in Settings');
+  }
   const items = [];
   for (const line of invoice.items || []) {
     if (!line || !(Number(line.qty) > 0)) continue;
@@ -161,11 +171,6 @@ async function buildSalePayload(invoice, context, itemRepository) {
     );
   }
   if (!items.length) throw new Error('This invoice has no lines to book');
-
-  const customer = await resolveCustomer(invoice, context.branchSettings);
-  if (!customer) {
-    throw new Error('Add a customer to the invoice, or set a default customer in Settings');
-  }
 
   return {
     items,
@@ -227,8 +232,9 @@ async function issueInvoice(invoiceId, context = {}) {
     return { status: false, data: null, message: 'Only a draft can be issued' };
   }
 
-  if (!context.checkIssueOnly && context.reviewedAt &&
-      Date.parse(context.reviewedAt) !== invoice.updated_date?.getTime())
+  if (!context.checkIssueOnly && ((context.reviewedAt &&
+      Date.parse(context.reviewedAt) !== invoice.updated_date?.getTime()) ||
+      (context.reviewedTotal !== undefined && context.reviewedTotal !== invoice.total)))
     return { status: false, message: 'Reload the invoice to check its sale.' };
 
   const salesService = require('./sale.service');
@@ -280,6 +286,7 @@ async function issueInvoice(invoiceId, context = {}) {
     return {
       status: false,
       data: (result && result.data) || null,
+      ...(result?.code ? { code: result.code } : {}),
       message: (result && result.message) || 'The sale could not be booked',
     };
   }

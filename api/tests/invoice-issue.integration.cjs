@@ -111,6 +111,19 @@ test('invoice booking excludes competing writers and recovers a committed sale',
   })));
   assert.equal((await issue(conflict)).status, false);
   assert.equal(calls, before);
+  const scoped = await draft();
+  const customers = db.collection('customers');
+  const elsewhere = new ObjectId();
+  for (const changes of [{ license: new ObjectId() }, { branch_id: elsewhere }, { is_deleted: true }]) {
+    await customers.updateOne({ _id: customer_id }, { $set: { license, branch_id, is_deleted: false, ...changes } });
+    assert.equal((await issue(scoped)).status, false, 'require an active customer visible to this shop and branch');
+    assert.equal((await invoices.findOne({ _id: scoped })).issue_pending, undefined);
+    assert.equal(calls, before);
+  }
+  await customers.updateOne({ _id: customer_id }, { $set: {
+    branch_id: elsewhere, branch_access: [{ branch_id }], is_deleted: false,
+  } });
+  assert.equal((await issue(scoped)).status, true, 'honor explicit branch access');
   const customerQueue = require('../src/services/credit.service');
   const unlock = await new customerQueue().beginCheckout(license, customer_id);
   let entered = false;

@@ -1595,7 +1595,7 @@ cancellation is never a receivable. Date filters use local creation days.
 Sort by creation, due date, total or outstanding balance. Escape returns
 from an invoice to the selected row and from the list to the active cart.
 The displayed balance comes from the local invoice snapshot. Use Classic
-for issuing, refreshing from the sale or editing.
+for refreshing from the sale or editing.
 The new read path has no writes to business records, new sync channel or
 export. The creation-date index includes a stable ID tie-breaker. Existing
 indexes are retained. Other tills need separate delivery verification.
@@ -1618,7 +1618,7 @@ optionally add a reference. Review the balance after payment. Back to editing
 keeps the values. Escape returns to the list without submitting. Confirm only
 once the money is received. The six labels match Classic manual receipts.
 They do not initiate a transfer, process a card, open a drawer or start a
-new sale. A draft must be issued in Classic first. The linked quote view
+new sale. Issue a draft before recording payment. The linked quote view
 stays read-only.
 
 The Modern endpoint rechecks active scope, permissions, invoice visibility
@@ -1644,3 +1644,30 @@ resolution across tills still require separate verification.
 Run node --test api/tests/invoice-payment.integration.cjs and run
 frontend/modern/tests/authenticated.cjs with --document-payment-classic,
 with and without --electron, against the disposable fixture.
+
+### Issue a draft invoice during checkout
+
+Cart > Invoices > draft > Issue invoice opens a separate confirmation.
+Cancel returns to the draft. Search All for issue invoice to open the
+list. The quote link remains a read-only view. Only an authorized cashier
+on the review branch can confirm. Modern sends the reviewed timestamp
+and total. Stock and credit checks use the shared sale engine. Customer
+lookup now checks the license, deletion flag and existing branch sharing
+rules before preparing any instant items, including in Classic.
+
+If pricing or rounding produces a different total, review the source
+invoice in Classic. If credit is refused, review the customer account.
+These refusals leave the draft available and allocate no sale number.
+A confirmed booking creates an unpaid sale and updates tracked stock
+once. Check sale status only looks for the reserved sale and refreshes
+the local invoice. Neither that check nor reopening the invoice creates
+another sale. A pending claim without a matching sale needs reconciliation
+on the issuing installation. Keep the same API on layout rollback.
+
+Existing sales and stock lanes remain authoritative for their records.
+Bill numbering, reservations and recovery stay on the originating server.
+Independent offline writers and delivery of invoice history across tills
+remain unverified. No new sync collection or replay of a booking elsewhere.
+Run frontend/modern/tests/authenticated.cjs with --invoices-issue and
+--electron --invoices-issue-touch against the disposable shop. The Classic
+regression is --document-issue-classic in each client.

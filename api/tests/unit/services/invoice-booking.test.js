@@ -47,6 +47,9 @@ jest.mock('../../../src/services/invoice-sync', () => ({
   syncSale: (...a) => mockSync(...a),
 }));
 
+jest.mock('../../../src/services/data-sharing', () => ({
+  scopeBranch: async (entity, branchId) => branchId,
+}));
 const collections = {};
 jest.mock('../../../src/models/base.model', () => ({
   getDb: async () => ({ collection: (name) => collections[name] }),

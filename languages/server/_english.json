@@ -2228,6 +2228,9 @@
   "Review the existing invoice before converting this quote.": [
     "src/repositories/invoice.repository.js"
   ],
+  "Review the invoice total before issuing.": [
+    "src/services/sale.service.js"
+  ],
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
   ],

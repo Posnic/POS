@@ -206,6 +206,12 @@ export function checkout(client, session) {
         ...(session.canInvoice ? {
             invoiceClient: {
                 buyers:session.invoiceBuyers === true,
+                async issue(id,review) {
+                    const result=await request('post','sales/modern/invoice-issue',attachShift({id,...review}));
+                    verifyScope();
+                    if(result?.issued!==true)throw Error();
+                    return result;
+                },
                 async record(id,payment) {
                     const result=await request('post','sales/modern/invoice-payment',attachShift({id,...payment}));
                     verifyScope();

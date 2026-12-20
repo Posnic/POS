@@ -1257,8 +1257,7 @@ const processSale = async (
     // same "last" and mint the same bill number, and the old parse also
     // assumed every prefix was three characters, which corrupted the sequence
     // for any shop with a custom prefix of another length.
-    let prefixId = '';
-    if (id === '') {
+    async function nextBillNumber() {
       const prefixValue = context.salesPrefix != null ? context.salesPrefix : 'S';
       // Readable scheme (SB1D1-000045) once this till has its branch and its
       // gateway-assigned device code; until then a till-tagged number that is
@@ -1271,11 +1270,14 @@ const processSale = async (
       // on its online orders and not on its counter bills, sharing one
       // counter, and the till would have reissued numbers the new year had
       // already given out. See repositories/sale.repository generateSalesIdForBranch.
-      prefixId = await salesRepository.generateSalesIdForBranch(branchId, {
+      return salesRepository.generateSalesIdForBranch(branchId, {
         fallbackPrefix: prefixValue,
       });
     }
 
+    // A rejected draft must not consume a sale number. Wait for the
+    // authoritative price, inventory and credit checks on this path.
+    let prefixId = id === '' && !invoiceInsert ? await nextBillNumber() : '';
     const {
       extraDiscount,
       salesExtraDiscount,
@@ -1308,6 +1310,8 @@ const processSale = async (
      * byte-identical to before.
      */
     const effectiveDue = payableWithTip(finalSaleTotAmount);
+    if (invoiceInsert && effectiveDue !== data.sales_total)
+      return { status: false, code: 'INVOICE_TOTAL', message: 'Review the invoice total before issuing.' };
     const collecting = data.collect_balance !== undefined;
     let debt;
     let collectionReview = false;
@@ -1767,12 +1771,13 @@ const processSale = async (
       denomination_values: data.denomination_values ?? (existingSale?.denomination_values || []),
     };
 
-    updateData.receipt_quote = require('../helpers/receipt-quote').select(
+    const receiptQuote = () => require('../helpers/receipt-quote').select(
       context.branchSettings?.receipt_designs?.quoteFooter,
       existingSale?.sales_id || prefixId,
       existingSale ? (existingSale.receipt_quote ?? null) : undefined
     );
 
+    if (!invoiceInsert) updateData.receipt_quote = receiptQuote();
     if (preparePaidEdit) return { status: true, data: updateData };
     // Only the authenticated retail counter owns this attribution. Keep retries,
     // ordinary bill edits and restaurant orders independent of today's roster.
@@ -1917,6 +1922,7 @@ const processSale = async (
             { ...context, reviewCredit });
           if (!result.allowed) {
             const refusal = reject('Credit limit exceeded. Increase the payment or review the customer account.');
+            if (invoiceInsert) refusal.code = 'CREDIT_LIMIT';
             // Only disclose how much of this reviewed sale can remain unpaid.
             // The next submission still checks the current account and price.
             if (reviewCredit && refusal.data && Number.isFinite(result.limit) && Number.isFinite(result.outstanding)) {
@@ -1945,6 +1951,11 @@ const processSale = async (
       };
     }
 
+    if (invoiceInsert) {
+      prefixId = await nextBillNumber();
+      finalSaleData.sales_id = prefixId;
+      finalSaleData.receipt_quote = receiptQuote();
+    }
     // Lock the reviewed customer funds before acquiring stock.
     if (id === '' && [true, 'true'].includes(data.wallet_check)) {
       if (extensionStock || process !== 'Add')

@@ -464,6 +464,33 @@ function canRecordInvoice(scope, user) {
   return canInvoice(scope, user) && user.access?.sale?.write !== false && user.access?.sales?.write !== false;
 }
 
+async function invoiceIssue(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canRecordInvoice(scope, req.user))
+      return res.status(403).json({ message: 'Invoices unavailable.' });
+    const { id, reviewedAt, reviewedTotal, checkOnly } = req.body || {};
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/i.test(id) ||
+        (checkOnly !== true && (checkOnly !== false || typeof reviewedAt !== 'string' ||
+          !Number.isFinite(Date.parse(reviewedAt)) || !Number.isFinite(reviewedTotal) || reviewedTotal < 0)))
+      return res.status(422).json({ message: 'Check the invoice before continuing.' });
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
+      branchName: scope.branchSettings.branch_name, userId: scope.userId,
+      userName: req.user.username || req.user.email || '', checkIssueOnly: checkOnly,
+      reviewedAt, reviewedTotal };
+    ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    const result = await require('../services/invoice-booking').issueInvoice(id, ctx);
+    if (!result.status) {
+      const code = ['CREDIT_LIMIT', 'INVOICE_TOTAL'].includes(result.code) ? result.code : 'REVIEW';
+      return res.status(409).json({ code, message: 'Check the invoice before continuing.' });
+    }
+    return res.json({ issued: true, pending: result.data.mirrored === false, recovered: result.data.already === true });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function invoicePayment(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -544,6 +571,10 @@ async function savedDocuments(req, res, next, invoices) {
     function invoiceDetail(doc) {
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
+        ...(invoices && !doc.sale_id && doc.status === 'draft' && canRecordInvoice(scope, req.user) ? {
+          ...(doc.issue_pending ? { checkIssue: true } : { reviewedAt: doc.updated_date }),
+          due: doc.due_date,
+        } : {}),
         ...(invoices && doc.sale_id && canRecordInvoice(scope, req.user) ? {
           ...(doc.pending_receipt ? { check: { request_id: doc.pending_receipt.request_id,
             amount: doc.pending_receipt.amount, method: doc.pending_receipt.method } } :
@@ -790,7 +821,7 @@ module.exports = {
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, true),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, invoicePayment, invoiceIssue, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
