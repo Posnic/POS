@@ -239,11 +239,22 @@ async function authorize(req) {
 }
 function priceBasket(branch, lines, discountPercent = 0) {
   const currency = money.policy(branch);
+  // Pricing, the customer-facing label and the posted sale must agree. This
+  // runs both when preparing the basket and when repricing it at confirmation.
+  const labelCode = money.policy(branch.currency || '').currencyCode;
+  const codes = [branch.currencyCode, branch.currency_code, labelCode]
+    .filter(Boolean);
+  if (codes.some(code => code !== currency.currencyCode)) {
+    fail('Outlet currency settings conflict. Check the currency before making a sale.');
+  }
   const { amount, tax, rows } = pricedLines(currency, lines);
   const header = require('./sale-header').calculateSaleHeader(
     { extra_discount_type: 'percent', extra_discount: discountPercent }, amount, { roundOff: branch.roundOff, branchSettings:branch }
   );
-  return {currency, amount, tax, header, rows};
+  // A symbol such as $ cannot distinguish CAD from USD. Bind reviews to
+  // the declared code so a same-precision change still requires new approval.
+  const label = labelCode ? branch.currency : currency.currencyCode || branch.currency || '';
+  return {currency, label, amount, tax, header, rows};
 }
 
 function pricedLines(currency, lines) {
@@ -386,7 +397,7 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
     line.discount_percentage = percent;
     line.manual_discount = true;
   }
-  const {currency, amount, tax, header} = priceBasket(branch, draft.lines, discountPercent);
+  const {currency, label: currencyLabel, amount, tax, header} = priceBasket(branch, draft.lines, discountPercent);
   if (pricing) Object.assign(pricing, {
     subtotal: header.beforeManualDiscountForDoc,
     discount: money.fromMinor(money.toMinor(header.salesExtraDiscount,currency),currency),
@@ -423,7 +434,7 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
       const name = availableSplit.find(val => val.toLowerCase() === key.toLowerCase());
       if (!name) fail('Payment method unavailable at this outlet: ' + part.method);
       if (Object.hasOwn(allocation, name)) fail('Enter one amount per payment method.');
-      if (part.rupees && !/^(?:INR|Rs\.?|₹)$/iu.test(branch.currency || '')) fail('Check the currency of this outlet.');
+      if (part.rupees && !/^(?:INR|Rs\.?|₹)$/iu.test(currency.currencyCode || currencyLabel)) fail('Check the currency of this outlet.');
       // Distribute any indivisible minor units in the operator's method order.
       const minor = tender.even ? Math.floor(due/count) + (index<due%count ? 1 : 0)
         : part.remainder ? due-paidMinor : tenderMinor(part.amount,currency);
@@ -435,8 +446,8 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
     if (paidMinor !== due) {
       // Only an existing allocation inherited during a cart edit can become a draft.
       // Newly entered amounts and final checkout always require an exact match.
-      if (!previousSplit) fail('Split payments must add up to ' + branch.currency + ' ' + total.toFixed(currency.currencyDigits) + '.');
-      if (previousSplit.currency !== branch.currency || (previousSplit.currencyDigits ?? 2)!==currency.currencyDigits)
+      if (!previousSplit) fail('Split payments must add up to ' + currencyLabel + ' ' + total.toFixed(currency.currencyDigits) + '.');
+      if (previousSplit.currency !== currencyLabel || (previousSplit.currencyDigits ?? 2)!==currency.currencyDigits)
         fail('The currency changed. Reopen checkout before entering payments.',409);
       splitDraft=allocation;
       allocation=undefined;
@@ -457,8 +468,8 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
     ...(header.roundOffForDoc ? {rounding:header.roundOffForDoc} : {}),
     total,
     tax: money.fromMinor(money.toMinor(tax,currency),currency),
-    ...(currency.currencyDigits === 2 && money.policy(branch.currency).currencyDigits === 2 ? {} : {currencyDigits:currency.currencyDigits}),
-    currency: branch.currency || '',
+    ...(currency.currencyDigits === 2 && money.policy(currencyLabel).currencyDigits === 2 ? {} : {currencyDigits:currency.currencyDigits}),
+    currency: currencyLabel,
     registerId,
     customerId: String(customer._id),
     customerName: customer.name,
@@ -490,9 +501,9 @@ function revisionFilter(value) {
 // A basket has no tender yet. Use the same currency, tax and rounding
 // rules as a walk-in checkout without opening a review or reserving stock.
 function basketSummary(branch, lines) {
-  const { currency, tax, header } = priceBasket(branch, lines);
+  const { currency, label, tax, header } = priceBasket(branch, lines);
   return checkoutSummary({
-    lines, currency: branch.currency || currency.currencyCode || '',
+    lines, currency: label,
     currencyDigits: currency.currencyDigits,
     total: header.salesTotalForDoc,
     tax: money.fromMinor(money.toMinor(tax, currency), currency),

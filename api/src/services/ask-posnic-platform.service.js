@@ -414,6 +414,12 @@ async function saveMessage(req, conversationId, role, payload, session) {
     require('./ai-assist-capability-contract').checkReportViews(payload);
   const s = scope(req);
   const preferences = await getPreferences(req);
+  // Revalidate before exposing a completed report, including history-free chats.
+  if (role === 'assistant' && req.verifyAssistReport && !session &&
+      (require('./ai-assist-capability-contract').reportDomain(payload?.intent) ||
+       ['comparison', 'commerce_review', 'stock_movements', 'inventory_health'].includes(payload?.intent))) {
+    await req.verifyAssistReport(preferences);
+  }
   if (preferences.store_conversations === false) return String(conversationId || '');
   if (role === 'assistant' && req.assistExchangeId)
     payload = { ...payload, exchange_id: req.assistExchangeId };

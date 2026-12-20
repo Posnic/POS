@@ -1,0 +1,55 @@
+'use strict';
+
+const { isDeepStrictEqual } = require('node:util');
+const { effectiveType, resolveAccess } = require('../utils/access-resolver');
+const { activeOperator } = require('./ai-assist-operator');
+const platform = require('./ask-posnic-platform.service');
+
+// Compare persisted values, excluding Mongoose document state and object identity.
+// A role change can revoke access even when the module flags stay the same.
+function grants(user) {
+  return JSON.parse(JSON.stringify({
+    type: effectiveType(user),
+    access: resolveAccess(user),
+    outlets: (user.branch_access || []).map(entry => String(entry?.branch_id ?? entry)).sort(),
+  }));
+}
+
+function begin(req, preferences) {
+  const original = grants(req.user);
+  const { branch_id: branchId, license: licenseId } = platform.scope(req);
+  return async function verify(currentPreferences) {
+    const [current, enabled, user] = await Promise.all([
+      currentPreferences ?? platform.getPreferences(req),
+      require('./ai-assist-beta').enabled(branchId, licenseId),
+      require('../middleware/auth').revalidateOperator(req),
+    ]);
+    if (!enabled || !activeOperator(user) || !isDeepStrictEqual(original, grants(user)) ||
+        !isDeepStrictEqual(preferences, current)) {
+      throw Object.assign(new Error('Access changed. Refresh and try again.'), { statusCode: 403 });
+    }
+  };
+}
+
+// Only for read-only JSON handlers. Keep the original checks on each operation.
+// Results assembled under different permissions cannot be safely redacted here.
+// Never retry a mutation or intercept a streaming response through this adapter.
+module.exports = function verifiedRead(handler) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const verify = begin(req, await platform.getPreferences(req));
+    let status = 200;
+    const reply = {
+      status(code) { status = code; return reply; },
+      set(name, value) { res.set(name, value); return reply; },
+      json(body) { return body; },
+    };
+    const body = await handler(req, reply);
+    if (body === undefined) throw new Error('Missing AI Assist read response.');
+    if (status >= 400) return res.status(status).json(body);
+    await verify();
+    return res.status(status).json(body);
+  };
+};
+
+module.exports.begin = begin;

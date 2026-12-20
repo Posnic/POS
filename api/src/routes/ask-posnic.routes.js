@@ -74,6 +74,8 @@ router.use((req, res, next) => {
 const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const verifiedRead = require('../services/ai-assist-verified-read');
+const readEndpoint = fn => endpoint(verifiedRead(fn));
 const shopModels = require('../services/ai-assist-shop-models');
 router.post('/shop-models/catalog', endpoint(shopModels.catalog));
 router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
@@ -206,27 +208,27 @@ router.post(
     res.json({ type: 'success', data });
   })
 );
-router.post('/reports/stock-planning', endpoint(controller.stockPlanningExport));
-router.post('/reports/purchase-review', endpoint(require('../services/ai-assist-order-check').checkExport));
-router.post('/reports/expenses', endpoint(require('../services/ai-assist-spending').checkExport));
-router.post('/reports/accounts', endpoint(require('../services/ai-assist-open-accounts').checkExport));
-router.post('/reports/tax', endpoint(require('../services/ai-assist-tax-statement').checkExport));
-router.post('/reports/cash-flow', endpoint(require('../services/ai-assist-cash-flow').checkExport));
-router.post('/reports/registers', endpoint(require('../services/ai-assist-registers').checkExport));
-router.post('/reports/earnings', endpoint(require('../services/ai-assist-earnings').checkExport));
-router.post('/reports/business-health', endpoint(require('../services/ai-assist-business-health').checkExport));
-router.post('/reports/customer-profile', endpoint(require('../services/ai-assist-customer-purchases').checkExport));
-router.post('/reports/payment-reminders/verify', endpoint(require('../services/ai-assist-receivables').verifyDraft));
-router.post('/reports/supplier-balances', endpoint(require('../services/ai-assist-supplier-balances').exportRows));
-router.post('/reports/supplier-prices', endpoint(require('../services/ai-assist-supplier-prices').exportRows));
-router.post('/reports/purchase-orders', endpoint(require('../services/ai-assist-outstanding-orders').exportRows));
-router.post('/reports/settlements', endpoint(require('../services/ai-assist-settlements').compare));
-router.post('/reports/product-ranking', endpoint(require('../services/ai-assist-product-ranking').exportRows));
-router.post('/reports/catalog', endpoint(require('../services/ai-assist-catalog-review').exportRows));
-router.post('/reports/item-options', endpoint(require('../services/ai-assist-price-estimate').search));
+router.post('/reports/stock-planning', readEndpoint(controller.stockPlanningExport));
+router.post('/reports/purchase-review', readEndpoint(require('../services/ai-assist-order-check').checkExport));
+router.post('/reports/expenses', readEndpoint(require('../services/ai-assist-spending').checkExport));
+router.post('/reports/accounts', readEndpoint(require('../services/ai-assist-open-accounts').checkExport));
+router.post('/reports/tax', readEndpoint(require('../services/ai-assist-tax-statement').checkExport));
+router.post('/reports/cash-flow', readEndpoint(require('../services/ai-assist-cash-flow').checkExport));
+router.post('/reports/registers', readEndpoint(require('../services/ai-assist-registers').checkExport));
+router.post('/reports/earnings', readEndpoint(require('../services/ai-assist-earnings').checkExport));
+router.post('/reports/business-health', readEndpoint(require('../services/ai-assist-business-health').checkExport));
+router.post('/reports/customer-profile', readEndpoint(require('../services/ai-assist-customer-purchases').checkExport));
+router.post('/reports/payment-reminders/verify', readEndpoint(require('../services/ai-assist-receivables').verifyDraft));
+router.post('/reports/supplier-balances', readEndpoint(require('../services/ai-assist-supplier-balances').exportRows));
+router.post('/reports/supplier-prices', readEndpoint(require('../services/ai-assist-supplier-prices').exportRows));
+router.post('/reports/purchase-orders', readEndpoint(require('../services/ai-assist-outstanding-orders').exportRows));
+router.post('/reports/settlements', readEndpoint(require('../services/ai-assist-settlements').compare));
+router.post('/reports/product-ranking', readEndpoint(require('../services/ai-assist-product-ranking').exportRows));
+router.post('/reports/catalog', readEndpoint(require('../services/ai-assist-catalog-review').exportRows));
+router.post('/reports/item-options', readEndpoint(require('../services/ai-assist-price-estimate').search));
 router.post(
   '/reports/sales',
-  endpoint(async (req, res) => {
+  readEndpoint(async (req, res) => {
     const platform = require('../services/ask-posnic-platform.service');
     const dashboard = require('../controllers/dashboard.controller');
     const prefs = await platform.getPreferences(req);
@@ -389,12 +391,12 @@ router.post(
 router.post('/documents/import-bundle', controller.importKnowledgeBundle.bind(controller));
 router.patch('/documents/:id/status', controller.documentStatus.bind(controller));
 const historyStore = require('../services/ask-posnic-platform.service');
-router.get('/history/manage', endpoint(historyStore.historyPage));
-router.get('/history/:id', endpoint(controller.history.bind(controller)));
+router.get('/history/manage', readEndpoint(historyStore.historyPage));
+router.get('/history/:id', readEndpoint(controller.history.bind(controller)));
 router.delete('/history/:id', endpoint(historyStore.removeChat));
-router.get('/history', controller.history.bind(controller));
+router.get('/history', readEndpoint(controller.history.bind(controller)));
 router.delete('/history', controller.deleteHistory.bind(controller));
-router.get('/audit', controller.audit.bind(controller));
+router.get('/audit', readEndpoint(controller.audit.bind(controller)));
 router.post('/feedback', controller.feedback.bind(controller));
 router.post(
   '/actions/format-document-text',
@@ -418,7 +420,7 @@ router.post('/expenses/decision', endpoint(require('../services/ai-assist-expens
 router.post('/invoices/payment', endpoint(require('../services/ai-assist-invoice-payment').confirm));
 router.post('/quotes/invoice', endpoint(require('../services/ai-assist-quote-invoice').confirm));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
-router.get('/actions', endpoint(controller.actionHistory.bind(controller)));
+router.get('/actions', readEndpoint(controller.actionHistory.bind(controller)));
 router.get('/actions/:id', controller.actionOutcome.bind(controller));
 router.post('/actions/:id/cancel', endpoint(controller.cancelDraft.bind(controller)));
 router.post('/actions/:id/resume', controller.resumeDraft.bind(controller));

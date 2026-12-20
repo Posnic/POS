@@ -155,6 +155,7 @@ async function historyResponse(req,res,preferences,{type='',unfinished=false,bef
   if(!req.assistAccess.cloud || !platform.capabilityAllowed(preferences,'actions',req.user) || !allowed.length)
     return res.status(403).json({type:'error',message:'You do not have access to these AI Assist actions.'});
   const history=await platform.actionHistory(req,allowed,{before,unfinished});
+  await req.verifyAssistReport?.();
   return res.json({type:'success',data:{intent:'workflow_history',mode:'direct',
     answer:unfinished?'Unfinished AI Assist actions in this outlet':'Recent AI Assist actions in this outlet',
     workflow_history:{...history,types:allowed,filter:type,unfinished}}});
@@ -578,6 +579,7 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      req.verifyAssistReport = require('../services/ai-assist-verified-read').begin(req, preferences);
       if (req.body.basket_selection!==undefined)
         return await require('../services/ai-assist-price-estimate').selection(req,res,preferences,question);
       const directoryQuery=require('../services/ai-assist-directory-query').request(question);

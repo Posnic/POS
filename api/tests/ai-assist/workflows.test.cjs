@@ -1528,6 +1528,110 @@ test('business commits enforce read only before service dispatch and reopen afte
   assert.equal(dispatches,operations.length);
   if(process.env.COMMIT_PROOF)fs.writeFileSync(process.env.COMMIT_PROOF,JSON.stringify({dispatches,results},null,2));
 });
+for(const mode of ['stock permission','insights policy','feature switch','no history'])
+test('pending Assist read stops before saving a stock report on changed '+mode,async t=>{
+  const auth={bearer:staffToken};
+  const preferences=db.collection('ask_posnic_preferences');
+  if(mode==='no history')await preferences.insertOne({license:String(license),store_conversations:false});
+  const flags=db.collection('branch_features');
+  if(mode==='feature switch'){
+    const prior=await flags.findOne(scope);
+    t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  }
+  const sku='PENDING-STOCK';
+  await item(sku,{available_quantity:1,reorder_point:1});
+  const service=require('../../src/services/item.service').prototype;
+  const read=service.getLowStockItems;
+  let inspected=false;
+  t.mock.method(service,'getLowStockItems',async function(...args){
+    const result=await read.apply(this,args);
+    assert.equal(result.data.total,1);
+    inspected=true;
+    if(mode==='feature switch'){
+      await flags.updateOne(scope,{$set:{module_ai_assist_enable:false}},{upsert:true});
+    }else if(mode==='insights policy'){
+      await preferences.updateOne({license:String(license)},{$set:{insights_enabled:false}},{upsert:true});
+    }else await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    return result;
+  });
+  const result=await post('ask',{question:'List products at their reorder point'},{...auth,status:403,envelope:true});
+  assert.ok(inspected);
+  assert.ok(!result.data);
+  assert.doesNotMatch(JSON.stringify(result),/PENDING-STOCK/);
+  const chats=await db.collection('ask_posnic_conversations').find({user_id:String(cashier)}).toArray();
+  assert.equal(chats.length,mode==='no history'?0:1);
+  assert.ok(chats.every(row=>row.messages.every(m=>m.role==='user')));
+});
+
+test('recheck report permissions before releasing a catalog export',async t=>{
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const users=db.collection('users');
+  const auth={bearer:staffToken};
+  const query={report_branch:String(branch),intent:'incomplete_catalog'};
+  await db.collection('items').insertOne({...scope,name:'Demo control',itemid:'CONTROL',selling_price:null});
+  const download=async options=>post('reports/catalog',query,{...auth,...options});
+  assert.deepEqual((await download()).rows.map(row=>row[1]),['CONTROL']);
+  const prefs=platform.getPreferences;
+  let changed=false;
+  t.mock.method(platform,'getPreferences',async function(req){
+    const result=await prefs(req);
+    if(!changed){
+      changed=true;
+      assert.equal(req.user.access.item.read,true);
+      await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    }
+    return result;
+  });
+  const denied=await download({status:403,envelope:true});
+  assert.equal(changed,true);
+  assert.equal(denied.data,undefined);
+  assert.doesNotMatch(JSON.stringify(denied),/CONTROL/);
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':true}});
+  assert.deepEqual((await download()).rows.map(row=>row[1]),['CONTROL']);
+});
+
+for(const [description,change] of [
+  ['suspension',{status:'suspended'}],
+  ['role change',{usertype:'cashier',role:'cashier'}],
+  ['outlet reassignment',{branch_access:[]}],
+  ['session revocation',{authVersion:1}],
+])test('pending Assist read stops on '+description,async t=>{
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const original=platform.listAudit;
+  await post('ask',{question:'Show low stock'});
+  const rows=await call(assistant+'audit');
+  assert.ok(rows.length);
+  let inspected=false;
+  t.mock.method(platform,'listAudit',async function(req){
+    const data=await original(req);
+    assert.ok(data.length);
+    inspected=true;
+    await db.collection('users').updateOne({_id:owner},{$set:change});
+    return data;
+  });
+  const denied=await call(assistant+'audit',{status:403,envelope:true});
+  assert.ok(inspected);
+  assert.equal(denied.data,undefined);
+});
+
+test('check role access before releasing a saved chat after reading its messages',async t=>{
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const auth={bearer:staffToken};
+  await item('CHAT-CONTROL',{available_quantity:1,reorder_point:2});
+  const result=await post('ask',{question:'Show low stock'},auth);
+  const path=assistant+'history/'+result.conversation_id;
+  assert.match(JSON.stringify(await call(path,auth)),/CHAT-CONTROL/);
+  const original=platform.checkoutHistory;
+  t.mock.method(platform,'checkoutHistory',async function(...args){
+    const data=await original(...args);
+    await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    return data;
+  });
+  const denied=await call(path,{...auth,status:403,envelope:true});
+  assert.equal(denied.data,undefined);
+  assert.doesNotMatch(JSON.stringify(await call(path,auth)),/CHAT-CONTROL/);
+});
+
 test('report permissions refresh for every registered export after access is removed',async()=>{
   const routes=require('../../src/routes/ask-posnic.routes').stack
     .filter(({route})=>route?.path.startsWith('/reports/'))
@@ -54214,9 +54318,61 @@ if(process.env.ASSIST_INBOUND_TRIAL)test('sealed purchasing trial reconciles par
       question,answer:r.answer,orderQuestion:c.question,orderAnswer:review.answer,amount,reference,paid,due})+'\n');
   }
 });
-test('new purchases keep the outlet currency and distinguish unpaid from unknown settlement',async()=>{
+test('checkout binds symbol-only labels to the explicit currency through confirmation and history',async t=>{
+  const branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await branches.updateOne({_id:branch},{$set:{default_customer:customer,currency:'$',currencyCode:'CAD',
+    currencyDigits:2,roundOff:false,register:[],stock_management:true}});
+  await item('TEA',{name:'Tea',selling_price:45,available_quantity:10});
+  const question='Sell 2 TEA for cash';
+  const draft=await ask(question);
+  assert.equal(draft.receipt_summary.currency,'CAD');
+  const confirm=()=>post('cash-sales/'+draft.cash_review+'/confirm',{revision:0,cash_received:'100'});
+  await branches.updateOne({_id:branch},{$set:{currencyCode:'USD'}});
+  const changed=await post('cash-sales/'+draft.cash_review+'/confirm',{revision:0,cash_received:'100'},{status:400,envelope:true});
+  assert.equal(changed.code,'CHECKOUT_REVIEW_CHANGED');
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await branches.updateOne({_id:branch},{$set:{currencyCode:'CAD'}});
+  const paid=await confirm();
+  const sale=await db.collection('sales').findOne({...scope,_id:new ObjectId(paid.sales_id)});
+  assert.equal(sale.currencyCode,'CAD');
+  const history=await call(assistant+'history/'+draft.conversation_id);
+  assert.equal(history.messages.at(-1).payload.checkout_status,'recorded');
+});
+
+test('checkout rejects conflicting currency declarations before review or posting',async t=>{
+  const branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await branches.updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',currencyCode:'KWD',
+    currencyDigits:3,roundOff:false,register:[],stock_management:true}});
+  const sku=await item('TEA',{name:'Tea',selling_price:45,available_quantity:10});
+  const question='Sell 2 TEA for cash';
+  const invalid=await post('ask',{question},{status:400,envelope:true});
+  assert.match(invalid.message,/currency/i);
+  assert.ok(!invalid.data?.cash_review);
+  await branches.updateOne({_id:branch},{$set:{currency:'KWD'}});
+  const draft=await ask(question);
+  assert.equal(draft.receipt_summary.currency,'KWD');
+  assert.equal(draft.receipt_summary.currencyDigits,3);
+  await branches.updateOne({_id:branch},{$set:{currency_code:'USD'}});
+  const rejected=await post('cash-sales/'+draft.cash_review+'/confirm',{revision:0,cash_received:'100'},{status:400,envelope:true});
+  assert.match(rejected.message,/currency/i);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('transaction').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,10);
+});
+
+test('new purchases keep the outlet currency and distinguish unpaid from unknown settlement',async t=>{
   const branches=db.collection('branches');
   const supplier=new ObjectId();
+  const before=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},before));
   const source=await item('INVOICE-7',{name:'Garden tea'});
   const create=async fields=>{
     const result=await call('/api/receivings',{method:'POST',body:{
