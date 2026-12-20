@@ -15,8 +15,10 @@ PosnicPro.lowstockitems = {
         $('#image_sidebar_lowstock').show();
     },
     showDataTablePage: function (module, options) {
-        PosnicPro.lowstockitems._below = !!options && options.below === true;
-        $('#lowstock_below').prop('hidden', !PosnicPro.lowstockitems._below);
+        var mode = options && options.at === true ? 'at' : options && options.below === true ? 'below' : undefined;
+        PosnicPro.lowstockitems._reorder = mode;
+        $('#lowstock_comparison').text(mode === 'at' ? '=' : '<');
+        $('#lowstock_below').prop('hidden', !mode);
         PosnicPro.lowstockitems._chrome();
         PosnicPro.lowstockitems.renderRestock();
         PosnicPro.ACLForModule('item');
@@ -120,7 +122,7 @@ PosnicPro.lowstockitems = {
             url: 'items/itemLowStockTable',
             data: {
                 page: self._page,
-                reorder: self._below ? 'below' : undefined,
+                reorder: self._reorder,
                 limit: self.PAGE_SIZE,
                 filters: JSON.stringify(filters),
                 notificationrange: localStorage.getItem('notificationrange')
@@ -130,7 +132,7 @@ PosnicPro.lowstockitems = {
             var list = data.list || [];
             self._lastRows = list;
             if (!list.length) {
-                var filtered = self._below || PosnicPro.listFilter.activeCount('lowstockitems') > 0;
+                var filtered = self._reorder || PosnicPro.listFilter.activeCount('lowstockitems') > 0;
                 $('#lowstockitems_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20">'
                     + (filtered ? PosnicPro.i18n.t('lang_no_low_stock_items_match_this_filter', 'No low-stock items match this filter.') : PosnicPro.i18n.t('lang_nothing_is_running_low_every_item_is_above', 'Nothing is running low - every item is above its alert level.')) + '</div>');
                 $('#lowstockitems_list_paging').html('');
@@ -206,7 +208,7 @@ PosnicPro.lowstockitems = {
     /* Everything matching the CURRENT filter, paged through the same
        endpoint the list reads - never a shapeless full dump. */
     exportAllCsv: function () {
-        var reorder = PosnicPro.lowstockitems._below ? 'below' : undefined;
+        var reorder = PosnicPro.lowstockitems._reorder;
         var spec = PosnicPro.lowstockitems._csvSpec();
         PosnicPro.listExport.all({
             url: 'items/itemLowStockTable',

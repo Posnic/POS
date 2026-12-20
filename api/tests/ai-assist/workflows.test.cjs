@@ -31192,6 +31192,69 @@ test('stock snapshot retains strict and inclusive levels across languages and re
   }
 });
 
+if(process.env.ASSIST_THRESHOLD_PROOF)for(const width of [320,768,1440])
+test('reorder equality links to the filtered report at '+width,async t=>{
+  const dir=process.env.ASSIST_THRESHOLD_PROOF;
+  await item('RICE',{available_quantity:3,reorder_point:3});
+  await item('BEANS',{available_quantity:1,reorder_point:3});
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,'Which items are exactly at their reorder point?',false);
+  const action='a.assist-inline-action[href="#/lowstockitems/filter/at"]';
+  await page.waitForSelector(action,{visible:true,timeout:5000});
+  const text=await panel.evaluate(node=>node.innerText);
+  assert.match(text,/Drink RICE/);
+  assert.doesNotMatch(text,/Drink BEANS/);
+  assert.match(text,/At reorder point \(1\)/);
+  assert.equal(await page.$eval(action,el=>{
+    const r=el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }),true);
+  await audit('reorder-equality');
+  await panel.screenshot({path:require('node:path').join(dir,'Reorder-'+width+'.png')});
+  await page.click(action);
+  await page.waitForFunction(()=>location.hash==='#/lowstockitems/filter/at');
+});
+
+test('stock snapshot separates equality from shortages across languages and the reorder report',async()=>{
+  const items=db.collection('items');
+  await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});
+  try{
+    await item('EXACT',{available_quantity:1,reorder_point:1});
+    await item('SHORT',{available_quantity:2.5,reorder_point:'3'});
+    await item('DEFAULT',{available_quantity:3});
+    await item('ENOUGH',{available_quantity:7,reorder_point:5});
+    await item('REMOTE',{available_quantity:1,reorder_point:1,branch_id:otherBranch});
+    await item('OFF',{available_quantity:5,reorder_point:5,is_active:false});
+    for(const prompt of [
+      'Which products are exactly at their reorder points today?',
+      'List items at the reorder level',
+      'Show goods with stock equal to their minimum stock levels',
+      'இப்போதைக்கு ரீ-ஆர்டர் லெவல்ல இருக்கிற பொருட்கள் எவை ?',
+      'தற்போது மறு ஆர்டர் நிலையில் உள்ள பொருட்களை பட்டியலிடு',
+      'अभी कौन से उत्पाद ठीक रीऑर्डर पॉइंट पर हैं?',
+      '¿Qué productos están exactamente en su punto de reposición?',
+      'Quais itens estão exatamente no nível de reposição agora?'
+    ]){
+      const result=await ask(prompt);
+      assert.equal(result.link,'#/lowstockitems/filter/at',prompt+' '+result.answer);
+      assert.deepEqual(result.presentation.rows,[['Drink EXACT',1,1]]);
+      assert.deepEqual(result.presentation.stats,[['At reorder point',1]]);
+    }
+    const atPoint=await call('/api/items/itemLowStockTable?reorder=at&notificationrange=3');
+    assert.deepEqual(atPoint.list.map(i=>i.itemid),['EXACT']);
+    const stock=require('../../src/services/ai-assist-stock-snapshot');
+    for(const qualifier of ['last month','except tea','in the north branch','and below 5']){
+      assert.ok(stock.unresolvedThreshold('List items exactly at reorder level '+qualifier));
+    }
+    const question='List items exactly at reorder level';
+    await items.updateOne({...scope,itemid:'EXACT'},{$set:{available_quantity:1.5}});
+    assert.match((await ask(question)).answer,/No products are exactly at/);
+    await items.updateOne({...scope,itemid:'EXACT'},{$set:{reorder_point:'1.5'}});
+    assert.deepEqual((await ask(question)).presentation.rows,[['Drink EXACT',1.5,1.5]]);
+    await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }finally{await db.collection('branches').updateOne({_id:branch},{$unset:{notification_range:''}});}
+});
+
 test('stock snapshot compares exact reorder thresholds before limiting rows and preserves branch access',async()=>{
   const items=db.collection('items');
   await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});

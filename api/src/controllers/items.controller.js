@@ -363,7 +363,8 @@ class ItemsController extends BaseController {
       // The linked Assist report uses the persisted outlet threshold.
       // A cached browser preference must not change its fallback.
       const belowReorderPoint = req.query.reorder === 'below';
-      const notificationRaw = belowReorderPoint ? null : (req.query.notificationrange ?? req.query.notificationRange);
+      const atReorderPoint = req.query.reorder === 'at';
+      const notificationRaw = belowReorderPoint || atReorderPoint ? null : (req.query.notificationrange ?? req.query.notificationRange);
       const notificationRange =
         notificationRaw !== undefined && notificationRaw !== null
           ? parseInt(notificationRaw, 10)
@@ -389,7 +390,7 @@ class ItemsController extends BaseController {
         },
         {
           branchId,
-          licenseId, belowReorderPoint,
+          licenseId, belowReorderPoint, atReorderPoint,
         }
       );
 

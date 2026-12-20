@@ -157,6 +157,13 @@ function quantityReport(question) {
 function zeroNow(question) {
   return quantityReport(question)==='zeroStock';
 }
+const exactLevels=[
+  new RegExp('^(?:(?:which|what|all) )?(?:items|products|goods)(?: (?:that )?are)? (?:currently )?(?:(?:exactly |right )?at|with stock (?:exactly )?equal to) '+point+'(?: now)?$'),
+  /^(?:(?:இப்போதைக்கு|தற்போது|இப்போது) )?(?:சரியாக )?(?:மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்) (?:லெவல்ல|லெவலில்|நிலையில்|புள்ளியில்) (?:இருக்கிற|உள்ள|இருக்கும்) (?:பொருட்கள் எவை|தயாரிப்புகள் எவை|பொருட்களை(?:ப்)? (?:பட்டியலிடு|காட்டு))$/u,
+  /^(?:अभी )?कौन से (?:उत्पाद|आइटम|प्रोडक्ट) (?:ठीक )?रीऑर्डर (?:पॉइंट|लेवल) पर हैं$/u,
+  /^¿?qué (?:productos|artículos) están exactamente en (?:su|el) (?:punto|nivel) de (?:reorden|reposición|pedido)(?: ahora)?$/u,
+  /^quais (?:itens|produtos) estão exatamente no (?:nível|ponto) de reposição(?: agora)?$/u,
+];
 function snapshot(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/gu,"'").trim()
     .replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
@@ -171,6 +178,7 @@ function snapshot(question) {
     if(resolved)return resolved;
   }
   const requested=subject.replace(listRequest,'');
+  if(exactLevels.some(pattern=>pattern.test(requested)))return {below:false,exact:true};
   const level=englishLevel(subject,requested) || restatedLevel(requested);
   if(level)return level;
   const pt=subject.replace(/^(?:ei,? )?(?:dá uma olhada(?: aí)?[: ,]+)?/u,'').replace(/ neste momento$/u,'');

@@ -2104,7 +2104,10 @@ $(function () {
             $('<p role="status" class="assist-report-warning">').text(view.warning).appendTo(card);
         const invalidHours=intent==='busy_hours' && view.weekdayCounts!=null && !validHourlyMatrix(view);
         if(invalidHours)$('<p class="assist-report-warning" role="status">').text(i18n.t('lang_weekday_counts_could_not_be_verified_showi', 'Weekday counts could not be verified. Showing reported hourly totals only.')).appendTo(card);
-        if (Array.isArray(view.stats) && !invalidHours) {
+        const inlineCount=intent==='low_stock' && Array.isArray(view.stats) && view.stats.length===1 &&
+            view.stats[0]?.[0]===view.title && Number.isSafeInteger(view.stats[0][1]) && view.stats[0][1]>=0;
+        if(inlineCount)heading.text(view.title+' ('+view.stats[0][1]+')');
+        if (Array.isArray(view.stats) && !invalidHours && !inlineCount) {
             const list = $('<dl>').appendTo(card);
             const statTicks=trendTicks(view);
             const compareMetrics=view.layout==='performanceReview';
@@ -5159,7 +5162,7 @@ $(function () {
         const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
         if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;
         if(!report.sales_export&&!reportTables[report.intent]){
-            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems','#/lowstockitems/filter/below'];
+            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems','#/lowstockitems/filter/below','#/lowstockitems/filter/at'];
             const page=String(report.link||'').toLowerCase();
             const expiryPage = report.intent === 'expiry_report' && /^#\/expiryreport\/range\/(?:any|\d{4}-\d{2}-\d{2})\/\d{4}-\d{2}-\d{2}$/.test(page);
             if(pages.includes(page) || expiryPage)recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));

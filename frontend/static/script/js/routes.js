@@ -24,6 +24,11 @@ function withModule(module, run) {
 $(document).ready(function () {
     var DEFAULT_HASH = 'dashboard';
     var RECORD_ID = 1;
+    crossroads.addRoute('lowstockitems/filter/at', function () {
+        withModule('lowstockitems', function () {
+            PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { at: true });
+        });
+    });
     crossroads.addRoute('lowstockitems/filter/below', function () {
         withModule('lowstockitems', function () {
             PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { below: true });
