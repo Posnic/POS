@@ -12951,6 +12951,38 @@ test('inclusive payment examples keep explicit overall totals and reject scoped 
     assert.equal(combinedSales(q),false,q);
 });
 
+test('spoken payment scope reports all methods or sums only the requested portions and clarifies unsupported filters',async t=>{
+  t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,data:{text:JSON.stringify({
+    toolUse:{name:'report',input:{report:'total',period:'this month'}}
+  })}}));
+  const svc=require('../../src/services/ask-posnic.service');
+  assert.equal(svc.periodFrom("What's the day's total so far, cash and UPI and everything else?",null,'month'),'today');
+  const bill={...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),sales_total:100,items_total:100,
+    payment_mode:'Cash',multi_payment:{Cash:28.75,Card:30,UPI:41.25}};
+  await db.collection('sales').insertMany([bill,{...bill,branch_id:otherBranch}]);
+  for(const q of ['How much we ring up today so far, cash and card both?',
+    'How much did we collect today so far from cash and card together?']){
+    const result=await ask(q);
+    assert.equal(result.intent,'payment_mix',result.answer);
+    assert.equal(result.period,'today');
+    assert.match(result.answer,/Cash \+ Card combined · INR 58[.]75[.] All methods · INR 100[.]00/);
+  }
+  for(const q of ['So, uh, what’s the day’s total look like so far—cash, card, everything rolled in?',
+    'Total sales today, cash, UPI and everything else','Kitna total bika aaj sab payment methods mein?']){
+    const result=await ask(q);
+    assert.equal(result.intent,'recorded_total',result.answer);
+    assert.equal(result.period,'today');
+    assert.equal(result.sales_export.tender,null);
+    assert.equal(result.sales_export.totals[0].amount,'100.00');
+  }
+  const {clarify}=require('../../src/services/ask-posnic-routing');
+  for(const q of ['Cash or card sales for yesterday, skip UPI','Sales today, cash and card excluding vouchers']){
+    const reply=await clarify(q,'report',{reportAllowed:true},require('../../src/services/ai.service').ask);
+    assert.equal(reply.mode,'clarification',q);
+    assert.equal(reply.tool,undefined);
+  }
+});
+
 test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
   const ai=require('../../src/services/ai.service');
   const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{

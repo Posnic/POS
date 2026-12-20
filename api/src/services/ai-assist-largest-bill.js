@@ -297,8 +297,8 @@ const maxWords = /\b(?:largest|biggest|max(?:imum)?|highest)\b/i;
 const dateWords =
   /\b(?:today|yesterday|weeks?|months?|years?|days?|\d{4}-\d{1,2}-\d{1,2}|\d{1,4}\/\d{1,2}\/\d{1,4}|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
 
-function receiptTender(question) {
-  const names = [
+function tenderNames(question) {
+  return [
     ...new Set(
       Array.from(
         question.toLowerCase().matchAll(/\b(cash|(?:(?:credit|debit)[ -])?card|upi)\b/g),
@@ -306,6 +306,10 @@ function receiptTender(question) {
       )
     ),
   ];
+}
+
+function receiptTender(question) {
+  const names = tenderNames(question);
   if (!names.length) return null;
   if (
     names.length > 1 ||
@@ -1404,4 +1408,4 @@ async function read(
     } : {}),
   };
 }
-module.exports = { canReadReceipts, reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };
+module.exports = { tenderNames, canReadReceipts, reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };

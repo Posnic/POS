@@ -77,7 +77,7 @@ async function paymentReport(req, model, range, period, question) {
 // Sum reconciled tender portions, not receipt totals. A split bill can
 // contribute to both methods and have a third, unrelated payment.
 function tenderPair(question) {
-  if (!/\b(?:total|overall|combined|together|sum)\b/i.test(question) ||
+  if (!/\b(?:total|overall|combined|together|sum|both)\b/i.test(question) ||
       /\b(?:bina|chhod|chod|nahi|nahin|mat|except|without|exclude|excluding|not|minus|versus|vs|compare|debit|credit|percentage|average|refund|wallet|cheque|transfer|voucher|gift)\b|%/i.test(question)) return;
   const modes=question.toLowerCase().match(/\b(?:cash|cards?|upi)\b/g);
   if (modes?.length!==2 || !/\b(?:cash|cards?|upi)\s*(?:and|aur|n|&|\+)\s*(?:cash|cards?|upi)\b/i.test(question)) return;

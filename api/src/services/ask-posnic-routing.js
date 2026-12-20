@@ -1081,7 +1081,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // Also accept the tender pair after the calendar window. Keep this
     // anchored so a named cashier, exclusions or another day cannot be dropped.
     const trailing=/^(?:total|overall|combined|sum of) (?:(?:take|takings|revenue)(?: from (?:all )?sales)?|sales|payments|money (?:we(?:['’]ve| have) )?(?:taken in|collected)) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
-    const spoken=/^how much did we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| included| combined| together)?$/.exec(request);
+    const spoken=/^how much (?:did )?we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))( so far)?(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| included| combined| together)?$/.exec(request);
     // The day precedes the pair in Hindi. Keep the complete request anchored
     // and avoid "kal", which can mean either yesterday or tomorrow.
     const hindi=/^(?:kitn[ai] )?total (?:hua |hui )?(aaj|today|yesterday) (?:ki |ka |ke )?(?:saari |saare |sabhi )?(?:cash|cards?|upi) (?:aur|and) (?:cash|cards?|upi) (?:sales|payments|bikri)(?: ka| ki| ke)?(?: mila ?ke| mila ?kar)?$/.exec(request);
@@ -1337,6 +1337,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
     }
     if (!plan || typeof plan.report!=='string' || !Object.hasOwn(reports,plan.report)) return fallback;
     if (require('./ai-assist-report-language').conflictsWithRanking(question,[plan.report])) return fallback;
+    // Receipt totals only support a single payment filter. A provider
+    // cannot discard multiple tenders or reinterpret them as all sales.
+    if (plan.report==='total' && require('./ai-assist-largest-bill').tenderNames(question).length>1 &&
+        !require('./ai-assist-report-language').combinedSales(question)) {
+      return {mode:'clarification',answer:'Should I combine specific payment methods or show each method separately? Include the period and any methods to include.',suggestions:[]};
+    }
     // A currency amount and a margin percentage are distinct measures.
     if (plan.report==='grossMargin' && Object.hasOwn(reports,'grossProfit') &&
         /beneficio bruto|ganancia bruta|lucro bruto|bénéfice brut|bruttogewinn|மொத்த லாப|கிராஸ் லாப/iu.test(question) &&

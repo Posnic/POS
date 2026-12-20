@@ -16,7 +16,10 @@ const calendar = {
 const aliases = new Map(Object.entries(calendar).flatMap(([unit,names])=>names.map(name=>[name,unit])));
 const calendarWords = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_-])(?:'+[...aliases.keys()].join('|').replaceAll(' ','\\s+')+')(?![\\p{L}\\p{M}\\p{N}_-])','gu');
 function periods(phrase) {
-  return Array.from(phrase.matchAll(calendarWords), match=>aliases.get(match[0].replace(/\s+/g,' ')));
+  const units=Array.from(phrase.matchAll(calendarWords), match=>aliases.get(match[0].replace(/\s+/g,' ')));
+  const subject=phrase.replace(/[’‘]/g,"'").trim().split(/[,—–-] *(?=(?:cash|card|upi)\b)/u,1)[0].trim().replace(/[?!.]+$/,'');
+  if(dayToDateSubject.test(subject)) units.push('today');
+  return units;
 }
 function standalone(phrase) {
   return aliases.get(phrase.replace(/\s+/g,' ').replace(/^(?:el|la|o|a|le|no|na|im) /,''));
@@ -303,6 +306,7 @@ const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )
 // includes other methods. Keep a closed list or any trailing filter intact.
 const inclusiveExamples = /^(?:cash|(?:debit |credit )?card|upi)(?:, (?:cash|(?:debit |credit )?card|upi)){0,4},? or (?:whatever|anything else|any other (?:payment )?method|all other (?:methods|tenders))(?:, | *[—–-] *)(.+)$/;
 const dailySum = /^(?:(?:(?:what's|what is|what was|show(?: me)?|give me) )?(?:the |our )?(?:full|total|overall) (?:sales(?: amount| haul)?|take|takings|revenue|turnover)|how much did (?:we|the register) (?:take in|pull in|collect|ring up) (?:altogether|overall|in total)) (?:for )?(?:today|yesterday)(?:,? straight up)?$/;
+const dayToDateSubject=/^(?:so,? )?(?:(?:uh|um),? )?(?:(?:what's|what does|how does) )?(?:the )?day's (?:total|sales|take|takings)(?: look like)? so far$/;
 function combinedSales(question) {
   // With all tenders combined the requested measure is a monetary total.
   // Quantity-only requests have no payment scope and must stay separate.
@@ -322,6 +326,11 @@ function combinedSales(question) {
   // The universal quantifier scopes the tenders. A breakdown, exclusion,
   // comparison or named subset must not be silently reduced to a scalar.
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
+  // Require an explicit all-methods ending and consume the entire
+  // subject so a date, exclusion or outlet qualifier cannot be lost.
+  const inclusiveTail=text.match(/^(.+?)(?:, | *[—–-] *)(?:cash|card|upi)(?:(?:, |,? and )(?:cash|card|upi)){0,3}(?:, |,? and )(?:everything (?:else|rolled in|included)|all other (?:methods|tenders))$/);
+  if (inclusiveTail && (dailySum.test(inclusiveTail[1]) || dayToDateSubject.test(inclusiveTail[1]))) return true;
+  if (/^kitn[ai] total (?:bika|biki|hua|hui) (?:aaj|today|yesterday) (?:sab|sabhi|saare) payment (?:methods|modes) (?:mein|me|milakar)$/.test(text)) return true;
   const exampleList = inclusiveExamples.exec(text);
   if (exampleList && dailySum.test(exampleList[1])) return true;
   if (recordedRegisterTotal(text)) return true;
