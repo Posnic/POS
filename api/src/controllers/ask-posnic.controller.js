@@ -91,6 +91,22 @@ function canPrepare(req, type) {
   return false;
 }
 
+function canReadActionHistory(req, preferences, payload) {
+  const { intent } = payload;
+  if (intent === 'expense_action') {
+    const current = platform.scope(req);
+    return require('../services/ai-assist-expenses').permitted(req, preferences) &&
+      ['branch_id','license','user_id'].every(field => payload.scope?.[field] === current[field]);
+  }
+  const kitchen = intent === 'kitchen_action' || intent === 'kitchen_preview_action';
+  if (kitchen && !(req.assistAccess.restaurant && require('../services/ai-assist-workflows').canOpenKot(req.user)))
+    return false;
+  const type = kitchen || intent === 'cash_sale_action' || intent === 'quotation_customer_prompt'
+    ? 'sale_draft' : intent.replace(/_action$/, '');
+  return preferences.allowed_actions.includes(type) && canPrepare(req, type) &&
+    (!payload.action || payload.action.type === type);
+}
+
 async function validateQuotation(req,model,payload) {
   if (payload.customer_id) {
     const current = await require('../services/ai-assist-named-quote').resolve(
@@ -2943,11 +2959,13 @@ class AskPosnicController {
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
     const receipts = require('../services/ai-assist-receipts');
     const catalogHistory = require('../services/ai-assist-catalog');
-    const [canOpenSavedReceipt, visiblePeople, currentDirectory, destinations] = await Promise.all([
+    const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' && m.payload?.action));
+    const [canOpenSavedReceipt, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
       receipts.savedReceiptAccess(req, rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
       catalogHistory.historyDestinations(req,rows),
+      hasActionButtons ? require('../services/ai-assist-access').get(req) : null,
     ]);
     const sessionRestricted = req.user.access?.sales?.session_filter === true;
     const session = sessionRestricted && id
@@ -3017,8 +3035,6 @@ class AskPosnicController {
               (intent !== 'comparison' || coversSavedPeriod(message.payload.scope, 'previous_from', 'previous_to')))) &&
           (req.assistAccess?.cloud !== false || help) &&
           platform.capabilityAllowed(preferences, capability, req.user) &&
-          (!['kitchen_preview_action', 'kitchen_action', 'cash_sale_action'].includes(intent) ||
-            preferences.allowed_actions.includes('sale_draft')) &&
           require('../services/ai-assist-largest-bill').canReadReceipts(req, intent) &&
           (!openAccounts.intents.includes(intent) || (openAccounts.allowed(req,preferences,intent==='open_accounts') &&
             message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
@@ -3032,8 +3048,6 @@ class AskPosnicController {
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
             require('../services/ai-assist-invoice-list').canRead(req))) &&
           (intent !== 'settlement_review' || (require('../services/ai-assist-settlements').allowed(req,preferences) &&
-            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
-          (intent !== 'expense_action' || (require('../services/ai-assist-expenses').permitted(req,preferences) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (intent!=='cash_flow' || cashFlow.allowed(req,preferences)) &&
           (!registers.intents.includes(intent) || (registers.allowed(req) &&
@@ -3068,8 +3082,7 @@ class AskPosnicController {
           (intent !== 'employee_sales' ||
             (visiblePeople.employeeIds.has(message.payload.employee_id) &&
               req.user.access?.sales?.session_filter !== true)) &&
-          (!quotation || (preferences.allowed_actions.includes('sale_draft') &&
-            require('../services/ai-assist-named-quote').visibleInHistory(req, message.payload, visiblePeople))) &&
+          (!quotation || require('../services/ai-assist-named-quote').visibleInHistory(req, message.payload, visiblePeople)) &&
           ((!['customer_revenue','credit_sale_items'].includes(intent) && !message.payload.receipt_summary?.credit) || visiblePeople.customerIds.has(message.payload.customer_id)) &&
           (intent !== 'branch_count' ||
             outletInsights.canReadSaved(message.payload, branchDirectory)) &&
@@ -3111,14 +3124,7 @@ class AskPosnicController {
                         )
                       : intent === 'receipt_tax' || receipts.canPrintReceipt(req, preferences))
                   : action
-                    ? ['cash_sale_action', 'kitchen_action', 'kitchen_preview_action'].includes(
-                        intent
-                      )
-                      ? canPrepare(req, 'sale_draft') &&
-                        (intent === 'cash_sale_action' ||
-                          (req.assistAccess.restaurant &&
-                            require('../services/ai-assist-workflows').canOpenKot(req.user)))
-                      : canPrepare(req, quotation ? 'sale_draft' : intent.replace(/_action$/, ''))
+                    ? canReadActionHistory(req, preferences, message.payload)
                     : intent === 'purchase_receive' ? require('../services/ai-assist-delivery').permitted(req,preferences) &&
                       message.payload.scope?.branch_id===platform.scope(req).branch_id
                     : intent === 'purchase_line' ? purchaseOrdersAllowed(req, preferences)
@@ -3148,6 +3154,22 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (accessMode === 'read' && action && message.payload.action) {
+          const { action: button, ...snapshot } = message.payload;
+          return { ...message, payload: { ...snapshot,
+            answer: snapshot.answer + ' This chat is now read-only.' } };
+        }
+        if (intent === 'expense_action') {
+          // The operator may have revised or cancelled this proposal. Keep
+          // the original values for reference without reviving the editor.
+          const { presentation, conversation_id, exchange_id, feedback_state } = message.payload;
+          return { ...message, payload: {
+            intent, conversation_id, exchange_id, feedback_state, link:'#/expenses',
+            answer:'Original expense request. Check Cash Book for the current entry and amount.',
+            presentation: { ...presentation, title:'Original expense request',
+              note:'This preview does not confirm a debit. The request may have changed or been cancelled.' },
+          }};
+        }
         if (message.payload.basket_context) {
           const payload={...message.payload};
           delete payload.basket_context;

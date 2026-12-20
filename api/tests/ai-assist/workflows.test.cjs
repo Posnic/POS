@@ -38016,6 +38016,75 @@ if(process.env.ASSIST_EXPENSE_WEB)for(const width of [320,768,1440])test('expens
   fs.writeFileSync(prefix+'.json',JSON.stringify({width,scope,owner,question,calls,incomplete,before,refused,posted,after,href,visible,events},null,2));
 });
 
+for(const batch of [0,1])test('action history follows each current shop switch and module grant across list and detail '+batch,async t=>{
+  const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const original=await prefs.findOne(key),{access}=await users.findOne({_id:owner});
+  t.after(async()=>{
+    await users.updateOne({_id:owner},{$set:{access}});
+    if(original)await prefs.replaceOne(key,original,{upsert:true});
+    else await prefs.deleteOne(key);
+  });
+  const cases=[
+    ['expense_create','expense_action','Record 95 for courier expense',['expense.read','expense.write']],
+    ['stock_count','stock_count_action','Start an inventory count',['item.read','item.write']],
+    ['supplier_message','supplier_message_action','Draft a supplier message',['receiving.write']],
+    ['campaign','campaign_action','Prepare a marketing message',['branch.write']],
+    ['purchase_order','purchase_order_action','Prepare a purchase order',['receiving.write']],
+    ['sale_checkout','sale_checkout_action','Start a sale',['sales.write']],
+  ];
+  const grants=Object.fromEntries(cases.flatMap(row=>row[3]).map(field=>['access.'+field,true]));
+  const types=cases.map(row=>row[0]);
+  const permit=allowed_actions=>prefs.updateOne(key,{$set:{allowed_actions}},{upsert:true});
+  await permit(types);
+  await users.updateOne({_id:owner},{$set:grants});
+  const snapshot=()=>Promise.all(['expenses','sales','inventory_counts','receivings','campaigns'].map(c=>db.collection(c).countDocuments(scope)));
+  const before=await snapshot(),events=[];
+  // Each group uses its own operator and the normal history request limit.
+  for(const [type,intent,question,fields] of cases.slice(batch*3,batch*3+3)){
+    const reply=await ask(question);
+    assert.equal(reply.intent,intent,question+' '+reply.answer);
+    const checks=[];
+    const check=async(reason,visible)=>{
+      const detail=await call(assistant+'history/'+reply.conversation_id);
+      const list=(await call(assistant+'history?page=1')).chats.find(row=>row._id===reply.conversation_id);
+      const [saved,listed]=[detail,list].map(row=>row.messages.at(-1).payload);
+      assert.equal(saved.intent,visible?intent:'restricted',question+' '+reason);
+      const {feedback_state,...common}=saved;
+      assert.deepEqual(listed,common);
+      if(!visible){
+        assert.deepEqual(Object.keys(saved).sort(),['answer','intent','metrics','mode']);
+      }else if(type==='expense_create'){
+        assert.ok(!saved.expense_review);
+        assert.match(saved.answer,/original/i);
+        assert.equal(saved.link,'#/expenses');
+        assert.deepEqual(saved.presentation.stats,[['Expense','courier'],['Amount','INR 95.00']]);
+      }else if(reason==='read-only'){
+        assert.ok(!saved.action);
+        assert.match(saved.answer,/read-only/);
+      }else assert.equal(saved.action.type,type);
+      checks.push({reason,detail:saved.intent,list:listed.intent,answer:saved.answer,button:saved.action?.type||null});
+    };
+    await check('enabled',true);
+    await permit(types.filter(x=>x!==type));
+    await check('disabled',false);
+    await permit(types);
+    for(const field of fields){
+      await users.updateOne({_id:owner},{$set:{['access.'+field]:false}});
+      await check(field,false);
+      await users.updateOne({_id:owner},{$set:grants});
+    }
+    await setMode('read');
+    try {await check('read-only',true);} finally {await setMode('ask');}
+    if(type==='expense_create')await post('expenses/decision',{decision:'cancel',review:reply.expense_review});
+    await check('restored',true);
+    events.push({type,intent,question,checks});
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_SWITCH_PROOF)fs.writeFileSync(process.env.ASSIST_SWITCH_PROOF+batch+'.json',
+    JSON.stringify({events,before,after},null,2));
+});
+
 test('Cash Book expense review enforces approval, cancellation and exactly one debit on retry',async()=>{
   const question='Record \u20b95,000 as an electricity expense.';
   const prefs=db.collection('ask_posnic_preferences'),ledger=db.collection('expenses');
