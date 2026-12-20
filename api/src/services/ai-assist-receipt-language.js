@@ -64,7 +64,7 @@ register(/(?:jo )?abhi(?: abhi)? (?:ki hui|hui|ki) sales?(?: hai)? (?:uska|uski|
 register(/(?:abhi ka )?(?:akhri|aakhri|last|latest|pichla) (?:bill|invoice|receipt)/, {
   refund:/@ (?:ka|ke) (?:poora|pura|full) (?:wapas|vaapas|refund) (?:karne ka )?process (?:shuru|start) (?:karo|kar do)/,
 });
-register(/(?:सबसे नया|पिछला|आखिरी|अंतिम) (?:बिल|इनवॉइस|रसीद)/, {
+register(/(?:सबसे नया|सबसे हाल (?:ही )?(?:के|की)|पिछला|आखिरी|अंतिम) (?:बिल|इनवॉइस|रसीद)/, {
   refund:/@ (?:का|की) पूरा (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें|कर दीजिए),? (?:सभी|सारे) (?:आइटम्स|आइटम|उत्पादों|सामान) के लिए/,
 });
 register(/(?:सबसे नया|पिछला|आखिरी|अंतिम) (?:बिल|इनवॉइस)/, {
@@ -98,7 +98,7 @@ register(/la (?:última (?:venta|factura|transacción)|(?:venta|factura|transacc
 });
 const tamilCorrection = /(?:தவறு|தப்பு|பிழை|தவறை|பிழையை)(?:ச்)? சரி (?:செய்ய|பண்ண) திறந்து (?:வைக்கவும்|வைங்க|வையுங்கள்)|திறந்து,? (?:தவறை|பிழையை)(?:ச்)? சரி செய்ய (?:வசதி செய்|வசதி செய்யவும்|ஏற்பாடு செய்யவும்)|திறந்து,? (?:தவறு|தப்பு|பிழை) (?:இருந்தா|இருந்தால்) சரி (?:பண்ணலாம்|செய்யலாம்|பண்ணு)/;
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க|குறிப்பிட்டுள்ள) )?(?:அனைத்து(?:ப்)?|எல்லா(?:ப்)?) (?:பொருட்களுக்கும்|பொருளையும்|பொருட்களையும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
-const tamilRepayment = /முழு திரும்ப (?:கொடுக்க|தர) (?:தயாராக்குங்க|தயாராக்கவும்)|(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்|ச்|க்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க|செலுத்த) (?:ஏற்பாடு|தயார்) (?:செய்யவும்|செய்|பண்ணுங்க)))/;
+const tamilRepayment = /முழு திரும்ப (?:கொடுக்க|தர) (?:தயாராக்குங்க|தயாராக்கவும்)|(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திருப்பிக் கொடுக்க|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்|ச்|க்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க|செலுத்த) (?:ஏற்பாடு|தயார்) (?:செய்யவும்|செய்|பண்ணுங்க)))/;
 register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:(?:விற்பனை|சேல்ஸ்) )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|ரசீத்துல்|ரசீத்துல|பில்லில்|பில்லுக்கு)/, {
   refund: phrase`@ ${tamilBasket} ${tamilRepayment}`,
 });
@@ -119,7 +119,7 @@ register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| reg
   refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados|que aparecen|que figuran) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
 });
 register(/dernière (?:facture(?: de vente)?|vente)/, {
-  refund: /(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) tous les (?:articles|produits) de la @/,
+  refund: /(?:(?:tu (?:peux|pourrais)|vous (?:pouvez|pourriez)) )?(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) tous les (?:articles|produits) (?:de la|(?:(?:figurant|indiqués|listés) )?sur la) @/,
 });
 register(/(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse| d['’]achat)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
@@ -157,7 +157,7 @@ register(germanReceipt, {
 });
 
 register(germanReceipt, {
-  refund: phrase`(?:können|könnten|würden) sie (?:bitte )?(?:die|eine) (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung|rückbuchung) ${germanBasket} (?:auf dem|vom|aus dem) @ (?:vorbereiten|erstellen|veranlassen)`,
+  refund: phrase`(?:können|könnten|würden) sie (?:(?:bitte|bitte, bevor wir fortfahren,|bevor wir fortfahren,) )?(?:die|eine) (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung|rückbuchung) ${germanBasket} (?:(?:auf dem|vom|aus dem) @|des @s) (?:vorbereiten|erstellen|veranlassen)`,
 });
 register(germanReceipt, {
   refund: phrase`${germanBasket} (?:auf dem|vom|aus dem) @ (?:muss|soll) ${germanFull} (?:vorbereitet|erstellt|veranlasst) werden`,
@@ -199,9 +199,9 @@ const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:tra
 // A callback can explain a cashier's request. Require a complete
 // instruction after the separator. This is never approval to issue funds.
 const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:—–-]+ */u;
-const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u|ya)[,.]? )?(?:please )?(?:go ahead and )?/;
+const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u|ya)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
-const wholeAction=/(?:prepare|start|issue|process|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
+const wholeAction=/(?:prepare|start|issue|process|run|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
 // A statement of need alone can be descriptive. Bind the follow-up
 // instruction only when it explicitly asks to prepare that entire return.
 register(wholeTarget,{
@@ -230,6 +230,9 @@ register(/(?:கடைசி|சமீபத்திய|முந்தைய) 
 });
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|பில்லில்|ரசீதில்|ரசீதுக்கு)/,{
   refund:/@ (?:உள்ள|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:முழுசா|முழுமையாக) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) தயார் (?:பண்ணுங்க|செய்யுங்க|செய்யுங்கள்)/,
+});
+register(/(?:last|latest|pichli) sale (?:hui|huyi) (?:hai|thi)/,{
+  refund:/jo @,? uski (?:poori|puri|full) (?:wapis|wapas|vaapas|refund) (?:kar do|karo),? (?:sab|saari|sari|sabhi) (?:cheezein|items|products) (?:wapas|vaapas|wapis) (?:leni|lene) (?:hain|hai)/,
 });
 // In spoken Hindi the quantity can be expressed by a pair of clauses.
 // Require both a universal subject and an explicit full repayment.

@@ -9575,6 +9575,12 @@ test('whole basket language handles polite introductions and explicit full retur
     'Oye, procesa la devolución completa de todos los productos del último comprobante.',
     'Tiens, tu pourrais préparer le remboursement complet de tous les produits sur le dernier ticket d’achat ?',
     'Prepare um reembolso integral do último recibo',
+    'सबसे हाल ही के बिल का पूरा रीफंड तैयार करें सभी उत्पादों के लिए',
+    'கடைசி பில்லில் உள்ள அனைத்து பொருட்களையும் முழுசா திருப்பிக் கொடுக்க தயார் பண்ணுங்க',
+    'Hey uh, can you just run a complete return for every item on the previous invoice?',
+    'Jo pichli sale hui thi uski puri wapas karo, saari cheezein vaapas leni hain',
+    'Vous pourriez préparer le remboursement complet de tous les produits indiqués sur la dernière facture ?',
+    'Können Sie bitte eine vollständige Rückzahlung für alle Produkte des letzten Verkaufs erstellen?',
     'We received a message from our manager, please prepare a full refund for all items on the latest sale',
     'Hey, just got a call from my supervisor, so yeah—go ahead and issue a complete refund for the last invoice',
     'The owner called. Could you start a full return for everything shown on the last bill?',
@@ -53389,6 +53395,12 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
     assert.equal(result.intent,'receipt_average',result.answer);
     assert.equal(result.period,'today');
   }
+  const germanStock='Welche Produkte auf Lager hatten heute keine Verkäufe?';
+  assert.equal(language.inventoryIntent(germanStock),'no_sale_items');
+  assert.equal(language.inventoryIntent(germanStock.replace('keine','wenige')),undefined);
+  const stockReport=await ask(germanStock);
+  assert.equal(stockReport.intent,'no_sale_items',stockReport.answer);
+  assert.equal(stockReport.period,'today');
   assert.equal(activityPeriod('Kal kitna rahega?',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री?',null),undefined);
   for (const q of ['What were our total sales yesterday across all payment methods?',

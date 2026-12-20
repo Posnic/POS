@@ -15,7 +15,7 @@ function strip(text) {
 // One greeting, one aside and one courtesy per turn. Punctuation delimits
 // asides so "quick question about yesterday" never loses the date.
 const greeting=/^(?:hey(?: there)?|hi|hello|good (?:morning|evening|afternoon)|bonjour|salut|tiens|oye|olha|hola|buenas|olá|oi|hallo|guten (?:morgen|tag|abend)|namaste|नमस्ते|வணக்கம்)[,!: —–-]+/u;
-const aside=/^(?:just (?:checking|wondering|got word|a sec(?:ond)?|need a quick (?:number|figure))|(?:just )?(?:a )?quick (?:question|one|thing)|(?:just )?out of curiosity|one (?:moment|second)|excuse me|disculpa|una pregunta|un momento|au fait|petite question|un instant|só um (?:momento|instante)|uma pergunta|kurze frage|einen moment|(?:na )?klar,? hier ?|ek (?:minute|second|baat)|एक मिनट|ஒரு நிமிடம்)[,!:?—–-]+ */u;
+const aside=/^(?:um+|uh+|just (?:checking|wondering|got word|a sec(?:ond)?|need a quick (?:number|figure))|(?:just )?(?:a )?quick (?:question|one|thing)|(?:just )?out of curiosity|one (?:moment|second)|excuse me|disculpa|una pregunta|un momento|au fait|petite question|un instant|só um (?:momento|instante)|uma pergunta|kurze frage|einen moment|(?:na )?klar,? hier ?|ek (?:minute|second|baat)|एक मिनट|ஒரு நிமிடம்)[,!:?—–-]+ */u;
 const courtesy=/^(?:please|kindly|por favor|s['’]il (?:te|vous) plaît|bitte|कृपया|தயவுசெய்து)[, :—–-]+/u;
 const closing=/,? (?:please|por favor|s['’]il (?:te|vous) plaît|bitte|thanks|thank you|gracias|merci|danke|obrigad[oa]|धन्यवाद|நன்றி)$/u;
 // A request for information may introduce a measure, never an action.

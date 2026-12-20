@@ -404,6 +404,7 @@ function inventoryIntent(question) {
   const inventoryText=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
   if (/^(?:இன்று|நேற்று) (?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:அலகுகள்|யூனிட்கள்) (?:விற்பனையான|விற்ற) (?:ஸ்டாக்கில்|கையிருப்பில்) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(inventoryText)) return 'no_sale_items';
   if (/^(?:தற்போது |இப்போது )?(?:மறுஆர்டர்|மறு ஆர்டர்|மீள்பதிவு) அளவுக்குக் கீழே உள்ள (?:பொருட்களின்|தயாரிப்புகளின்) பட்டியலை (?:கொடுக்க|கொடு|காட்டவும்|கொடுங்கள்)$/u.test(inventoryText)) return 'low_stock';
+  if (/^welche (?:artikel|produkte|waren) (?:im lager|auf lager|im bestand) (?:hatten|haben) (?:heute|gestern) (?:keine|null|0) verkäufe[?!.]*$/u.test(inventoryText.toLowerCase())) return 'no_sale_items';
   // A zero-sales predicate excludes slow movers with any posted units.
   const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :—–-]+/u,'');
