@@ -27553,6 +27553,86 @@ test('unfinished invoice collection refuses stale amounts after a second till se
   assert.deepEqual(await read(),saved);
 });
 
+test('invoice collection settles the remaining balance across turns and tenders once',async()=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Split tender'});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-SPLIT',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'SPLIT',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  await setMode('ask');
+  const snapshot=async()=>({
+    invoice:await invoices.findOne({_id:invoiceId}),sale:await sales.findOne({_id:saleId}),
+    payments:await ledger.find({invoice_id:invoiceId}).sort({_id:1}).toArray(),
+    stock:await db.collection('stocklogs').find({}).toArray(),
+  });
+  const before=await snapshot();
+  const confirm=(proposal,status=200)=>post('invoices/payment',
+    {token:proposal.invoice_payment_review,collection:proposal.collection},{status,envelope:status!==200});
+  const stale=await ask('Collect the full balance by card for invoice INV-SPLIT');
+  assert.equal(stale.collection?.amount,12000,stale.answer);
+  const partial=await ask('Record ₹35.75 via cash against invoice INV-SPLIT');
+  assert.equal(partial.collection?.amount,3575,partial.answer);
+  assert.deepEqual(await snapshot(),before);
+  await confirm(partial);
+  const interim=await snapshot();
+  const remaining=12000-3575;
+  assert.equal(interim.invoice.balance,remaining/100);
+  await confirm(stale,400);
+  for(const text of ['Collect part of the balance by card','Collect remaining balance minus 10 cash','Collect the balance by cash and card']){
+    const reply=await ask(text+' on invoice INV-SPLIT');
+    assert.equal(reply.invoice_payment_review,undefined);
+  }
+  const direct=await ask('Customer paid the balance via UPI for invoice INV-SPLIT');
+  assert.equal(direct.collection?.amount,remaining,direct.answer);
+  assert.equal(direct.collection.method,'UPI');
+  const request=await ask('Collect payment for invoice INV-SPLIT');
+  const reply=question=>post('ask',{question,conversation_id:request.conversation_id});
+  const method=await reply('the remaining balance');
+  assert.match(method.answer,/84\.25/);
+  const review=await reply('UPI');
+  assert.equal(review.collection?.amount,remaining,review.answer);
+  assert.equal(review.collection.method,'UPI');
+  assert.match(review.answer,/84\.25.*UPI.*INV-SPLIT.*0\.00/);
+  await setMode('read');
+  await confirm(review,403);
+  await setMode('ask');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':false}});
+  try{await confirm(review,403);}
+  finally{await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':true}});}
+  assert.deepEqual(await snapshot(),interim);
+  const saved=await confirm(review);
+  assert.equal(saved.balance,0);
+  const settled=await snapshot();
+  assert.equal(settled.invoice.balance,0);
+  assert.equal(settled.sale.payment_status,'Paid');
+  assert.deepEqual(settled.invoice.payments.map(p=>p.method),['Cash','UPI']);
+  assert.deepEqual(settled.payments.map(p=>p.amount),[35.75,remaining/100]);
+  assert.deepEqual(settled.stock,before.stock);
+  assert.equal((await confirm(review)).already,true);
+  assert.deepEqual(await snapshot(),settled);
+  const closed=await ask('Collect the outstanding balance in cash on invoice INV-SPLIT');
+  assert.match(closed.answer,/no collectible balance/i);
+  const replay=await snapshot();
+  assert.deepEqual(replay,settled);
+  if(process.env.ASSIST_SETTLEMENT_FILE){
+    const state=({invoice,sale,payments,stock})=>({
+      balance:invoice.balance,status:invoice.status,saleStatus:sale.payment_status,
+      ledger:payments.map(p=>p.amount),methods:(invoice.payments||[]).map(p=>p.method),
+      stockDigest:crypto.createHash('sha256').update(JSON.stringify(stock)).digest('hex'),
+    });
+    fs.writeFileSync(process.env.ASSIST_SETTLEMENT_FILE,JSON.stringify({
+      prompts:['Record ₹35.75 via cash against invoice INV-SPLIT','Collect payment for invoice INV-SPLIT',
+        'the remaining balance','UPI','Collect the outstanding balance in cash on invoice INV-SPLIT'],
+      replies:[partial,request,method,review,closed].map(r=>r.answer),
+      route:'invoices/payment',approvals:[partial,review].map(({collection:c})=>({
+        amountMinor:c.amount,dueMinor:c.due,method:c.method,currency:c.currency})),
+      before:state(before),interim:state(interim),settled:state(settled),replay:state(replay),
+    },null,2));
+  }
+  assert.equal(closed.invoice_payment_review,undefined);
+});
+
 test('payment intake resolves outstanding invoices and customer payments before posting once',async()=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
   const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();

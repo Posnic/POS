@@ -10,13 +10,20 @@ const { receiptSessionDates } = require('./ai-assist-recorded-sales');
 const audience = 'posnic-assist-invoice-payment';
 const secret = () => currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
 const methods = {cash:'Cash', card:'Card', upi:'UPI', cheque:'Cheque', 'bank transfer':'Bank transfer'};
-const amountPattern = /^(?:(INR|₹)\s*)?(\d+(?:\.\d{1,2})?)(?:\s+(?:by\s+|in\s+)?(cash|card|upi|cheque|bank transfer))?$/i;
+const amountPattern = /^(?:(INR|₹)\s*)?(\d+(?:\.\d{1,2})?)(?:\s+(?:(?:by|in|via|using)\s+)?(cash|card|upi|cheque|bank transfer))?$/i;
 const fail = (message, statusCode) => { throw Object.assign(new Error(message), { statusCode }); };
 
 function terms(text) {
   if (!text) return {};
   const method = methods[text.toLowerCase()];
   if (Object.hasOwn(methods,text.toLowerCase())) return { method };
+  // Resolve an explicit payoff against the scoped invoice, never its original total.
+  const payoff = /^(?:the\s+)?(?:(?:full|remaining|outstanding|entire)\s+(?:balance|amount due)|balance(?: due)?|rest|remainder)(?:\s+(?:(?:by|in|via|using)\s+)?(.+))?$/i.exec(text);
+  if (payoff) {
+    const tender = payoff[1]?.toLowerCase();
+    if (tender && !Object.hasOwn(methods,tender)) return null;
+    return { payoff:true, ...(tender && {method:methods[tender]}) };
+  }
   const match = amountPattern.exec(text);
   return match && { amount: Number(match[2]), ...(match[1] && { currency:'INR' }),
     ...(match[3] && { method:methods[match[3].toLowerCase()] }) };
@@ -58,7 +65,8 @@ function collectionText(input) {
   if (dictated) return 'Record '+dictated[1]+' for invoice '+dictated[2];
   const localized=/^(?:(?:customer|கஸ்டமர்|ग्राहक)\s+)?(?:invoice|இன்வாய்ஸ்|इनवॉइस)\s+#?([\w./-]{1,100}?)(?:\s+(?:ke liye|के लिए)|[-\s]+க்கு)\s+(.+?)\s+(?:(?:received(?: amount)?|payment|भुगतान)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो)|(?:ரசீது|பணம்|பணம் பெற்றதை)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்))$/iu.exec(text);
   if (localized) return 'Record '+localized[2]+' for invoice '+localized[1];
-  return text.replace(/^log\s+(?=(?:a\s+)?payment\b)/i,'Record ')
+  return text.replace(/^(?:the\s+)?customer\s+(?:has\s+)?paid\s+(?=.+\s+(?:for|on|towards?|against)\s+(?:the\s+)?invoice\b)/i,'Record ')
+    .replace(/^log\s+(?=(?:a\s+)?payment\b)/i,'Record ')
     .replace(/\s+received\s+(?=(?:for|against|on|towards?)\s+invoice\b)/i,' ');
 }
 
@@ -129,6 +137,10 @@ async function prepare(req, question) {
   const sale = await invoiceSync.loadInvoiceSale(invoice.sale_id, invoice._id, req.tenantContext);
   const snapshot = invoiceSync.snapshotFromSale(sale);
   if (!snapshot || snapshot.balance <= 0) return { intent:'invoice_lookup', invoice_id:draft.id, answer:'There is no collectible balance available for invoice '+number+'.' };
+  if (draft.payoff) {
+    draft.amount = snapshot.balance;
+    delete draft.payoff;
+  }
   const currency = await paymentCurrency(req,sale);
   if(!currency || !canSettle(sale,invoice,currency,draft.amount) || (invoice.customer_id && String(invoice.customer_id)!==String(sale.customer_id)))
     return {intent:'invoice_lookup',invoice_id:draft.id,answer:'Check the customer, currency and amount precision on invoice '+number+' before collecting a payment.'};
