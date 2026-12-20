@@ -196,6 +196,9 @@ register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| regis
 // preparation separate from payment, including when the operator repeats
 // the action after a pause. Partial amounts and exceptions must not match.
 const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:transaction|sale|checkout|(?:sales? )?(?:receipt|bill|invoice|ticket))/;
+// A callback can explain a cashier's request. Require a complete
+// instruction after the separator. This is never approval to issue funds.
+const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:—–-]+ */u;
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u|ya)[,.]? )?(?:please )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
 const wholeAction=/(?:prepare|start|issue|process|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
@@ -206,7 +209,7 @@ register(wholeTarget,{
 });
 register(wholeTarget,{
   view: /(?:(?:would you )?mind (?:pulling up|opening|showing me)|(?:please )?(?:pull up|open|show me)) @ so (?:i|we) can (?:check|review|see) (?:all )?(?:the )?(?:details|items|lines)(?: on it)?/,
-  refund: phrase`${returnIntro}(?:${wholeAction} for (?:${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) )?@|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
+  refund: phrase`(?:${callback})?${returnIntro}(?:${wholeAction} for (?:${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) )?@|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
 });
 register(/(?:सबसे हाल (?:ही )?के|पिछले|आखिरी|नवीनतम) (?:बिल|इनवॉइस|रसीद)/,{
   refund:/@ (?:का|की) (?:पूरा पैसा|पूरी राशि|पूरी रकम|सारे पैसे) वापस (?:करने|देने) के लिए तैयार (?:करो|करें)/,
