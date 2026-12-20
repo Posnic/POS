@@ -21,9 +21,9 @@
  * changes. Recording a payment - in full or in part - settles the SALE and
  * the mirror follows. Nobody is walked through a till screen in between.
  *
- * So this repository writes only its own collection. It READS `branches` for
- * the shop's invoice defaults, exactly as quotes read their own. A test pins
- * that no write ever lands anywhere but `invoices`.
+ * Draft creation reserves a local invoice number and writes the invoice.
+ * The shop's defaults come from `branches`. No draft operation writes a
+ * payment, stock movement or sale.
  *
  * Lifecycle:
  *   draft ──┬─ cancelled
@@ -85,7 +85,7 @@ class InvoiceRepository extends BaseModel {
     try {
       const branches = await this.getCollection('branches');
       const b = await branches.findOne(
-        { _id: wall.branch_id },
+        { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
         {
           projection: {
             invoice_prefix: 1,
@@ -120,16 +120,13 @@ class InvoiceRepository extends BaseModel {
    * rather than restarting it at 1 beside the old numbers.
    */
   async _nextInvoiceId(collection, wall, prefix) {
-    const rows = await collection
-      .find({ branch_id: wall.branch_id }, { projection: { invoice_id: 1 } })
-      .toArray();
-    let max = 0;
-    for (const r of rows) {
-      const m = String((r && r.invoice_id) || '').match(/(\d+)\s*$/);
-      const n = m ? Number(m[1]) : NaN;
-      if (Number.isFinite(n)) max = Math.max(max, n);
-    }
-    return prefix + String(max + 1).padStart(6, '0');
+    return require('../services/document-number').nextDocumentNumber(
+      await this.getCollection('counters'),
+      collection,
+      wall,
+      'invoice_id',
+      prefix
+    );
   }
 
   /* The list index - same reasoning as quote_list_by_branch: the wall plus

@@ -1475,7 +1475,25 @@ Rollback uses the existing Classic preference. Keep the matching API available
 until pending confirmations have been checked.
 
 The existing quotes collection stays on the originating installation.
-Cross-till visibility, numbering under parallel independent saves, conflict
-resolution, removal and offline conversion require further work. Do not
+Cross-till visibility, conflict resolution, removal and offline conversion
+require further work. Do not
 replicate issue or payment commands. The shared service integration remains
 open. This is an isolated review workflow only.
+
+### Document numbers on a single installation
+
+Classic and Modern use the same quote and invoice repositories. Each reserves
+its numbers in the existing local counters collection, keyed by kind, outlet
+and license. The first reservation reads prior numbers. Changing the invoice
+prefix continues the sequence. If a restore leaves an occupied number ahead
+of the counter, the allocator checks that candidate and advances past the
+existing range. Prior duplicates stay intact. Use the document ID for links.
+Deleting a draft or abandoning a reservation can leave a gap.
+
+Keep counters with their local database in backups. Do not sync counters or
+replay a save, issue or payment on another installation. Upgrade all writers
+on the same database together. Older allocation code cannot coordinate
+concurrent writers. Switching back to Classic on the updated API keeps the
+same allocator. No Gateway or agent changes apply to these local sequences.
+Independent tills can still use the same visible number. A shared document
+workflow needs a separate decision about numbering before rollout.

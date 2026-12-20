@@ -3,7 +3,7 @@
 /*
  * Invoices: the invariant worth pinning is the one the design is built on -
  * AN INVOICE NEVER HOLDS MONEY. The mock records every collection name the
- * repository opens; every WRITE must land in 'invoices' and nothing else.
+ * repository opens; only invoices and their local numbering counter may be written.
  * `branches` may be READ for the shop's defaults, exactly as quotes do.
  *
  * The lifecycle it pins is the international one: a draft is a proforma
@@ -29,6 +29,13 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
+      if (name === 'counters') {
+        let seq;
+        return {
+          async updateOne(_, update) { seq = update.$max.seq; },
+          async findOneAndUpdate() { return seq === undefined ? null : {seq: ++seq}; },
+        };
+      }
       return mockCollection;
     }
   };
@@ -61,6 +68,7 @@ const mkFindChain = (rows, calls = {}) => ({
     return mkFindChain(rows, calls);
   },
   project: () => mkFindChain(rows, calls),
+  [Symbol.asyncIterator]: async function* () { yield* rows; },
   toArray: async () => rows,
 });
 
@@ -84,7 +92,7 @@ describe('InvoiceRepository', () => {
     require('../../../src/db/ensure-index')._reset();
   });
 
-  test('create writes only the invoices collection, numbers INV-000001 and starts from the shop defaults', async () => {
+  test('create writes only invoices and their number counter, numbers INV-000001 and starts from the shop defaults', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
     mockCollection.findOne.mockResolvedValue({
       invoice_due_days: 15,
@@ -99,7 +107,7 @@ describe('InvoiceRepository', () => {
     );
     expect(r.status).toBe(true);
     expect(r.data.invoice_id).toBe('INV-000001');
-    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches', 'counters']);
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
     const doc = mockCollection.insertOne.mock.calls[0][0];

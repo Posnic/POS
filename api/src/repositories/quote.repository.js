@@ -5,8 +5,8 @@
  * and NOTHING else. A quote never touches stock, never records a payment,
  * never becomes revenue by itself - the sale it converts into does all of
  * that through the ordinary sale path, which sends source_quote_id so the
- * quote can be stamped converted. A test pins that the only collection this
- * repository touches is its own.
+ * quote can be stamped converted. Only the local numbering counter may be
+ * written alongside the quotation.
  */
 
 const BaseModel = require('../models/base.model');
@@ -51,15 +51,13 @@ class QuoteRepository extends BaseModel {
 
   /* Next quote number for the branch: QUO-000001 style, resilient to holes. */
   async _nextQuoteId(collection, wall) {
-    const rows = await collection
-      .find({ branch_id: wall.branch_id }, { projection: { quote_id: 1 } })
-      .toArray();
-    let max = 0;
-    for (const r of rows) {
-      const n = Number(String((r && r.quote_id) || '').replace(/^QUO-?/i, ''));
-      if (Number.isFinite(n)) max = Math.max(max, n);
-    }
-    return 'QUO-' + String(max + 1).padStart(6, '0');
+    return require('../services/document-number').nextDocumentNumber(
+      await this.getCollection('counters'),
+      collection,
+      wall,
+      'quote_id',
+      'QUO-'
+    );
   }
 
   /*
@@ -204,7 +202,7 @@ class QuoteRepository extends BaseModel {
         try {
           const branches = await this.getCollection('branches');
           const b = await branches.findOne(
-            { _id: wall.branch_id },
+            { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
             {
               projection: {
                 quote_default_payment_method: 1,

@@ -4,7 +4,7 @@
  * Quotes: the invariant worth pinning is the same one purchase orders pin -
  * a quote NEVER touches stock or payments. The mock records every collection
  * name the repository opens; creating, converting and deleting must only
- * ever open 'quotes'.
+ * touch quotes, branch defaults and the local numbering counter.
  */
 
 const mockRequestedCollections = [];
@@ -24,6 +24,13 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
+      if (name === 'counters') {
+        let seq;
+        return {
+          async updateOne(_, update) { seq = update.$max.seq; },
+          async findOneAndUpdate() { return seq === undefined ? null : {seq: ++seq}; },
+        };
+      }
       return mockCollection;
     }
   };
@@ -53,6 +60,7 @@ const mkFindChain = (rows, calls = {}) => ({
     return mkFindChain(rows, calls);
   },
   project: () => mkFindChain(rows, calls),
+  [Symbol.asyncIterator]: async function* () { yield* rows; },
   toArray: async () => rows,
 });
 
@@ -162,7 +170,7 @@ describe('QuoteRepository', () => {
     expect(mockCollection.insertOne).not.toHaveBeenCalled();
   });
 
-  test('create writes only the quotes collection and numbers QUO-000001', async () => {
+  test('create writes only quotes and their number counter and numbers QUO-000001', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
     const r = await repo.upsertQuote(
       { items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] },
@@ -173,7 +181,7 @@ describe('QuoteRepository', () => {
     expect(r.data.quote_id).toBe('QUO-000001');
     /* branches is READ for the quotation-defaults prefill; every WRITE
        still lands only in quotes - the invariant this file exists for. */
-    expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches', 'counters']);
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
     expect(mockCollection.deleteOne).not.toHaveBeenCalled();
