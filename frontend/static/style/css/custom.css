@@ -8532,6 +8532,12 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_produc
 @media (min-width: 992px) and (max-width: 1299px) {
     #sales_new:has(#sales_new_items_table) #items_view_hide {
         flex-basis: clamp(320px, 100% - 592px, 50%);
+        /* The parked table must scroll within its shelf, never push cart actions offscreen. */
+        min-width: 0;
+    }
+    #sales_new #parked_sales_table :is(th, td) {
+        padding-inline: 3px;
+        font-size: 0.875rem;
     }
     #sales_new #instance-view:has(#sales_new_items_table) {
         flex: 1 1 0;

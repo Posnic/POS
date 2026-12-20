@@ -220,6 +220,12 @@ focus, look up Croissant and clear the lookup before collecting payment.
 Click-to-result includes six simulated keystrokes at 100 ms intervals.
 Use the same profiling and typing options for baseline and retest.
 
+With CHECK_SHELF_RACE=1 the same fixture scans an item and holds the
+Categories response until Parked renders. It then releases the response,
+checks for leftover spinners, returns to Items, verifies the original line
+and removes it before opening the existing bill. Run tests/sale-shelf-races.test.js
+for offline, stock refresh and pagination interruptions.
+
 Classic printer settings keep edits separate from active device preferences.
 Refreshing queues, adding a destination and updating extension profiles must
 leave live jobs on the last saved configuration. Run

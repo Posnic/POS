@@ -17,6 +17,8 @@ function boot(allowDelete, confirm = () => false) {
     get: (_, done) => done({ data: JSON.stringify([{ sales_document_id: 'abc123', customer_name: '<script>bad</script>', total_amount: 70, number_of_items: 1 }]) }),
     alert: () => {},
   };
+  const helper = source.indexOf('PosnicPro.sales.beginShelfLoad =');
+  vm.runInNewContext(source.slice(helper, source.indexOf('\n};', helper) + 3), { PosnicPro, $ });
   vm.runInNewContext(source.slice(start, end), { PosnicPro, $, jQuery: $, Date, Number, String, window: { confirm } });
   return { $, menu: PosnicPro.sales.parkedMenu, PosnicPro };
 }

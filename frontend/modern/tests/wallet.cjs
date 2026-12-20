@@ -817,6 +817,52 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.press('Backspace');
             assert.equal(await page.$eval(input,el=>el.value),'');
         }
+        if (process.env.CHECK_SHELF_RACE === '1') {
+            const qty = '#sales_new_items_table .cart-qty';
+            await page.focus('#sales_new_item_name');
+            await page.keyboard.type('5011397027414', {delay:65});
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(qty, {visible:true});
+            const line = await page.$eval(qty, el => [el.id, el.value]);
+            assert.equal(line[1], '1');
+            await page.waitForSelector('#profile-tab-justified', {visible:true, timeout:10000});
+            await page.evaluate(() => {
+                const original = PosnicPro.get;
+                PosnicPro.get = function (params, done, fail) {
+                    if (params !== 'categories/getCategoriesWithValidItems') {
+                        return original.call(this, params, done, fail);
+                    }
+                    PosnicPro.get = original;
+                    return original.call(this, params, response => {
+                        window.releaseCategoryResponse = () => done(response);
+                    }, fail);
+                };
+            });
+            await page.click('#profile-tab-justified');
+            await page.waitForFunction(() => typeof window.releaseCategoryResponse === 'function');
+            await capture('category-loading');
+            await page.click('#parked-tab-justified');
+            await page.waitForFunction(() => document.querySelector('#parked_sales_table tbody tr') &&
+                !document.querySelector('#sales_new_productList .loadingSpinner'));
+            await page.evaluate(() => {
+                window.releaseCategoryResponse();
+                delete window.releaseCategoryResponse;
+            });
+            await page.waitForSelector('#parked_sales_table', {visible:true, timeout:3000});
+            assert.equal(await page.$$eval('#sales_new_productList .loadingSpinner, #sales_new_categoryList .loadingSpinner', els => els.length), 0);
+            await capture('parked-after-category');
+            const actions = (await page.evaluate(require('./checkout-bounds.cjs')))
+                .filter(box => box.selector === '#sales_new_items_table .sale-line-act');
+            console.log('Parked cart actions', JSON.stringify(actions.map(({x,width,clipped}) => ({x,width,clipped}))));
+            assert.equal(actions.length, 2);
+            assert.ok(actions.every(box => box.clipped <= 1 && box.width >= 40));
+            await page.click('#home-tab-justified');
+            await page.waitForFunction(() => $('#item-lists').data('tilePage')?.offset === 0);
+            assert.deepEqual(await page.$$eval(qty, els => els.map(el => [el.id, el.value])), [line]);
+            await capture('shelf-restored');
+            await page.click('#sales_new_items_table .sale-line-del');
+            await page.waitForFunction(selector => !document.querySelector(selector), {}, qty);
+        }
         await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';
         await page.waitForSelector(pay,{visible:true,timeout:10000});
