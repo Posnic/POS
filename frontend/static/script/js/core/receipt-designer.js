@@ -312,6 +312,9 @@
                     var qty = Number(item.item_quantity || 0);
                     var hsn = item.hsncode || item.hsn_code || item.hsn || (/^\d{4,8}$/.test(item.tax_name || '') ? item.tax_name : '');
                     var name = PosnicPro.printItemName ? PosnicPro.printItemName(item, 'receipt') : item.item_name;
+                    // Older sale snapshots can contain encoded angle brackets.
+                    // Restore one layer as text before measuring, then escape at output.
+                    name = String(name || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
                     if (columns) {
                         var chars = Array.from(String(name || ''));
                         var limit = b.nameMaxChars || 24;
