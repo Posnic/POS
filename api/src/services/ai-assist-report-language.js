@@ -30,6 +30,7 @@ function standalone(phrase) {
 // named cashier, tender, category, second period or discount stays with the
 // planner. Never translate the original question or a person's name.
 const transactionMean = [
+  /^how much (?:are|were) we averaging (?:per|for each) (?:receipt|transaction|bill|sale|checkout|ticket)$/,
   /^(?:har (?:ek )?(?:customer|buyer|grahak) ne )?(?:average|avg|ausat) kitna kharch(?:a)? kiya(?: hai| tha)? (?:bill|receipt|transaction|invoice) ke hisa{1,2}b se$/,
   /^how much (?:are (?:people|customers|shoppers) spending|do (?:people|customers|shoppers) spend) on average (?:per|for each) (?:bill|sale|receipt|transaction|checkout)$/,
   /^(?:(?:what's|what is|what was|show me|show) )?(?:the )?(?:average|mean|avg) (?:amount spent|spend|amount|value|sales|revenue) (?:per|for each) (?:sale|checkout|transaction|invoice|ticket|bill|receipt)$/,
@@ -106,6 +107,7 @@ function averageIntent(question) {
   return averageMeasure(scoped);
 }
 function averageMeasure(text) {
+  text=text.replace(/, end to end$/,'');
   // The denominator is the bill even when the speaker mentions a buyer.
   if (/^(?:आज|बीते कल) (?:का |की )?(?:हर|प्रति|प्रत्येक) (?:बिल|रसीद|लेनदेन)(?: पर)? (?:ग्राहक का )?औसत (?:खर्च|भुगतान|मूल्य)(?: ग्राहक का)? (?:क्या|कितना) (?:है|था)।?$/u.test(text)) return 'receipt_average';
   // A frequency word can modify the transaction, not the time window.
@@ -397,6 +399,7 @@ function combinedSales(question) {
   const tail=restatement.exec(text);
   const amount=tail && (!tail[1] || /\btoday\b/.test(text)) ? text.slice(0,tail.index) : text;
   const inclusiveText=require('./ai-assist-request-prefix').strip(amount).replace(tenderExamples,'')
+    .replace(/, (?:straight up|please|thanks)$/,'')
     .replace(/,? so far$/,suffix=>/\btoday\b/.test(amount)?'':suffix)
     .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
     .replace(/^(?:hey|hi)[, ]+/,'')

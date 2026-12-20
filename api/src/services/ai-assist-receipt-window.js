@@ -51,7 +51,7 @@ function parse(question) {
     const asOf=/^(.+?),? as of (today|yesterday)(?:['’]s date)?$/u.exec(text);
     if(asOf && language.operation(asOf[1].replace(/,$/,''))==='view')
       return {field:'view',window:{calendar:true,asOf:true,day:days.get(asOf[2]),locale:'en'}};
-    const datedView=/^(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) details (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?details)? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)$/.exec(text);
+    const datedView=/^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) (?:details|breakdown) (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?details)? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)$/.exec(text);
     if(datedView)return {field:'view',window:{calendar:true,day:days.get(datedView[1]),locale:'en'}};
     // A repeated reference can qualify the first with a calendar day.
     // Require a complete view operation, never a write or another filter.

@@ -9535,6 +9535,9 @@ test('whole receipt previews preserve all lines across localized refund construc
   const before=await snapshot();
   const language=require('../../src/services/ai-assist-receipt-language');
   for(const q of [
+    'Faites un remboursement intégral de tous les produits de la dernière vente',
+    'Reembolse tudo por completo do último recibo de venda',
+    'Just go ahead and return every single item on the latest receipt, all of them, no questions asked',
     'Remboursez entièrement tous les produits indiqués sur le dernier reçu, s’il vous plaît',
     'Latest bill par poore bill ka full refund ready kar do',
     'கடைசி ரசீத்ல இருக்குற எல்லா பொருளையும் திருப்பி கொடுக்க ஒரு முழு ரீஃபண்ட் தயார் பண்ணுங்க',
@@ -9569,6 +9572,8 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     assert.equal(r.receipt_context,String(rows[i]._id),q);
   }
   for(const [q,expected] of [
+    ['Abra o recibo mais recente que está aqui, preciso ajustar uma falha','sale_editor'],
+    ['Could you please pull up the complete breakdown of the last transaction we recorded today?','recent_sales'],
     ['Mach den letzten Kassenbon wieder auf, dort ist ein Fehler drin','sale_editor'],
     ['आज की तारीख में सबसे हाल की रसीद गलती सुधारने के लिए खोल दो','sale_editor'],
     ['Show me the latest receipt, only the last one that was recorded today','recent_sales'],
@@ -13488,6 +13493,7 @@ test('combined tender subtotal counts split portions once and excludes other pay
     'Report the total amount recorded in sales yesterday, combining all payment methods.',
     'What is the overall amount we have recorded in revenue yesterday across all tenders?',
     'What was yesterday’s total sales amount when you sum every transaction, regardless of payment type?',
+    'What was yesterday’s total sales across all payment methods, straight up?',
     'Please report the total sales yesterday across all tenders',
     'Show total value recorded in revenue yesterday across all tenders']){
     const reply=await ask(question);
@@ -13497,6 +13503,9 @@ test('combined tender subtotal counts split portions once and excludes other pay
   }
   for(const filter of ['by cashier','at branch 2','excluding cards','by category'])
     assert.equal(combinedSales('Total amount recorded in sales yesterday '+filter+' across all payment methods'),false);
+  const perBill=await ask('How much were we averaging per transaction yesterday, end to end?');
+  assert.equal(perBill.intent,'receipt_average',perBill.answer);
+  assert.equal(perBill.period,'yesterday');
   const allMethods=await ask('How much did we ring up yesterday overall, across all payment methods?');
   assert.equal(allMethods.intent,'recorded_total');
   assert.equal(allMethods.period,'yesterday');

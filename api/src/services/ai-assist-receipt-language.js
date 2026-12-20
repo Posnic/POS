@@ -308,6 +308,14 @@ const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: d
 register(portugueseSlip,{
   refund:phrase`${portugueseRefund} do @,? (?:de )?tudo (?:o )?que foi (?:comprado|vendido|registrado)`,
 });
+// Require an explicit whole basket and a sales reference. A purchase
+// receipt or a request for a subset must not become a whole-sale refund.
+register(portugueseSlip,{
+  refund:/(?:por favor,? )?(?:devolve|devolva|reembolse|estorne) tudo(?: integralmente| por completo)? (?:do|no) @(?:,? por favor)?/,
+});
+register(/(?:dernière|plus récente) (?:transaction|vente)/,{
+  refund:/(?:fais|faites|prépare|préparez|effectue|effectuez)(?:-moi)? un remboursement (?:total|intégral|complet) (?:sur|de|pour) tous les (?:articles|produits) de la @(?:,? s['’]il (?:te|vous) plaît)?/,
+});
 // Both clauses must refer to the full return. A named line or an
 // exception in the second clause must keep the selection manual.
 register(portugueseSlip,{
@@ -315,7 +323,7 @@ register(portugueseSlip,{
 });
 register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
-  editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre)(?: aí| aqui)? o @(?: aí| aqui)?(?:,? por favor)?[,]? (?:para|pra|preciso) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:(?:um|o) (?:erro|equívoco|engano)|(?:uma|a) falha)(?: rápido| rapidamente)?/,
+  editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre)(?: aí| aqui)? o @(?: (?:que (?:tem|está) )?(?:aí|aqui))?(?:,? por favor)?[,]? (?:para|pra|preciso) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:(?:um|o) (?:erro|equívoco|engano)|(?:uma|a) falha)(?: rápido| rapidamente)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo (?:(?:o )?que foi (?:comprado|vendido) )?no|do) @`,
 });
 
@@ -497,9 +505,9 @@ const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?
 // Bind universal quantities to one receipt. Modifiers outside this
 // grammar require a selection instead of defaulting to every line.
 const lastDocument=/(?:the |our )?(?:last|latest|most recent|previous) (?:sales? (?:receipt|bill|invoice)|receipt|bill|transaction|sale)/;
-const everyLine=phrase`(?:${goods}|(?:each|every) (?:item|product|line))`;
+const everyLine=phrase`(?:${goods}|(?:each|every) (?:single )?(?:item|product|line|thing))`;
 register(lastDocument,{
-  refund:phrase`(?:please )?(?:return|refund) ${everyLine}(?: listed| shown| recorded)? (?:on|from|in) @(?: fully| in full)?`,
+  refund:phrase`(?:please |just )?(?:go ahead and )?(?:return|refund) ${everyLine}(?: listed| shown| recorded)? (?:on|from|in) @(?: fully| in full|,? all of (?:it|them))?(?:,? no questions(?: asked)?)?`,
 });
 register(lastDocument,{
   refund:phrase`(?:run through|review|check) @ and (?:sort out|prepare|start) a (?:full|complete) refund for ${everyLine}(?:,? just (?:like it shows|as shown) on the receipt)?`,
