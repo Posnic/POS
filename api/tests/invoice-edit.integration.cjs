@@ -54,7 +54,51 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
   assert.equal((await repo.editDetails(id,patch,ctx)).status,false);
   assert.equal((await repo.editDetails(id,{...patch,notes:saved.notes},ctx)).status,true);
   assert.deepEqual(await read(),saved);
+  const draft = await repo.upsertInvoice({
+    items:[{...items[0],tax_type:'exclusive',tax_value:10,discount:{type:'amount',value:10}}],
+    discount:{type:'percent',value:10},charges:[{name:'Delivery',type:'percent',value:5}],
+  },'',ctx);
+  const key = draft.data.id;
+  const current = async () => (await repo.getInvoice(key,ctx)).data;
+  const first = await current();
+  const line = {qty:3,description:'  Tea box  ',unit_price:1,discount:null,item_id:new ObjectId()};
+  const request = {lines:[line],reviewedAt:first.updated_date.toISOString(),confirm:null};
+  const edit = (patch={},scope={}) => repo.editLines(key,{...request,...patch},{...ctx,allowLines:()=>true,...scope});
+  for (const qty of [0,-1,0.0001,1e22,null,'2',NaN,Infinity])
+    assert.equal((await edit({lines:[{...line,qty}]})).code,422);
+  assert.equal((await edit({}, {allowLines:()=>false})).code,403);
+  assert.equal((await edit({}, {branchId:new ObjectId()})).code,409);
+  assert.equal((await edit({}, {invoiceVisibility:{demo:true}})).code,409);
+  for (const field of ['tax_total','total']) {
+    await docs.updateOne({_id:first._id},{$inc:{[field]:1}});
+    assert.equal((await edit()).code,412);
+    assert.equal((await current())[field],first[field]+1);
+    await docs.updateOne({_id:first._id},{$set:{[field]:first[field]}});
+  }
+  const {preview} = await edit();
+  assert.equal(preview.tax,11);
+  assert.equal(preview.discount,12.1);
+  assert.equal(preview.total,114.35);
+  const confirm = preview.revision;
+  assert.equal((await edit({confirm,lines:[{...line,qty:4}]})).code,409);
+  assert.equal((await edit({confirm},{allowLines:()=>false})).code,403);
+  assert.deepEqual(await current(),first);
+  const competing = {lines:[{...line,qty:5}]};
+  const alternate = (await edit(competing)).preview.revision;
+  const writes = await Promise.all([edit({confirm}),edit({...competing,confirm:alternate})]);
+  assert.equal(writes.filter(result=>result.status).length,1);
+  const changed = await current();
+  assert.equal(changed.items[0].qty,writes[0].status?3:5);
+  assert.equal(changed.items[0].description,'Tea box');
+  assert.equal(changed.items[0].unit_price,40);
+  assert.deepEqual(changed.items[0].item_id,items[0].item_id);
+  assert.equal(changed.items[0].discount.computed,10);
+  assert.equal(changed.total,changed.balance);
+  assert.equal((await edit({confirm})).status,writes[0].status);
+  assert.deepEqual(await current(),changed);
   for(const update of [{issue_pending:new ObjectId()},{issue_pending:null,status:'unpaid',sale_id:new ObjectId()}]){
+    await docs.updateOne({_id:changed._id},{$set:update});
+    assert.equal((await edit({reviewedAt:changed.updated_date.toISOString()})).code,409);
     await docs.updateOne({_id:saved._id},{$set:update});
     assert.equal((await repo.editDetails(id,{...patch,reviewedAt:saved.updated_date.toISOString()},ctx)).status,false);
   }

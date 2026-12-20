@@ -298,7 +298,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 row(item.name,item.total,notes.filter(Boolean).join(' · '));
             }
             if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);
-            if(q.discount)row(t('lang_quote_discount','Quote discount'),-q.discount);
+            if(q.discount)row(invoices||linked?t('lang_discount_title','Discount'):t('lang_quote_discount','Quote discount'),-q.discount);
             for(const c of q.charges || [])row(c.name,c.amount);
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
@@ -312,12 +312,13 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
             if(invoices && q.reviewedAt && q.details)offerInvoiceDetails({
-                q,t,node,detail,signal,save:client.edit,refresh:async saved=>{
+                q,t,node,detail,signal,amount,locale,save:client.edit,refresh:async (saved,items)=>{
                     refresh=true;
                     await showDocument(id);
                     if(!panel.open || !retry.hidden)return;
-                    if(saved)status.textContent=t('lang_invoice_details_saved','Invoice details saved');
-                    get('#edit-invoice-details')?.focus();
+                    if(saved)status.textContent=items?t('lang_invoice_items_saved','Invoice items saved'):
+                        t('lang_invoice_details_saved','Invoice details saved');
+                    get(items?'#edit-invoice-items':'#edit-invoice-details')?.focus();
                 }
             });
             if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);

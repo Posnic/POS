@@ -10,7 +10,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
     const repo=new Repository();
     const draft=await repo.upsertInvoice({
         customer_id:customer._id,customer_name:customer.name,due_date:'2028-02-29',
-        items:[{item_id:item._id,item_name:item.name,qty:3,unit_price:40,discount:{type:'amount',value:10}}],total:110,
+        items:[{item_id:item._id,item_name:item.name,qty:2,unit_price:40,discount:{type:'amount',value:10}}],total:70,
     },'',ctx);
     assert.equal(draft.status,true,draft.message);
     const panel='#invoice-browser',input='#invoice-query',row=panel+' .qb-rows button';
@@ -111,6 +111,68 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         await capture('edited');
         console.log('PASS west of UTC leap date, edit, discard, stale refusal, retry after save with stable revision, same items');
 
+        const change='#edit-invoice-items', qty=form+' [name=qty0]', submit='#invoice-edit-save';
+        const setQty=async value=>{
+            await page.focus(qty);
+            await page.keyboard.down('Control');
+            await key('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.type(value);
+        };
+        const preview=async()=>{
+            await press(submit);
+            await visible('#invoice-line-review');
+        };
+        await press(change);
+        await visible(qty);
+        await setQty('0');
+        await press(submit);
+        assert.ok(await page.$eval(qty,el=>!el.validity.valid));
+        await setQty('2.5');
+        await preview();
+        assert.match(await page.$eval('#invoice-line-review',el=>el.innerText),/90[.]00/);
+        await untouched();
+        assert.deepEqual(await lookup(),committed);
+        await invoices.updateOne({},{$set:{updated_date:new Date(),notes:'Newer note'}});
+        await press(submit);
+        await visible('#invoice-edit-save:enabled');
+        assert.match(await page.$eval(form,el=>el.innerText),/draft changed/);
+        await key('Escape');
+        await press('#invoice-edit-discard');
+        await visible(change);
+        await press(change);
+        await visible(qty);
+        await setQty('4');
+        await preview();
+        await setQty('3');
+        assert.equal(await page.$eval('#invoice-line-review',el=>el.hidden),true);
+        await page.type(form+' [name=description0]','Gift box');
+        await capture('items');
+        await preview();
+        assert.match(await page.$eval('#invoice-line-review',el=>el.innerText),/110[.]00/);
+        if(touch)await themes('quantities',['#invoice-details legend','#invoice-details label','#invoice-line-review strong',submit]);
+        await capture('line-review');
+        const write=Repository.prototype.editLines;
+        try{
+            Repository.prototype.editLines=async function(...args){
+                const saved=await write.apply(this,args);
+                return saved.status?{status:false,code:503}:saved;
+            };
+            await press(submit);
+            await visible('#invoice-edit-save:enabled');
+            assert.match(await page.$eval(form,el=>el.innerText),/Save not confirmed/);
+        }finally{Repository.prototype.editLines=write;}
+        const revised=await lookup();
+        assert.equal(revised.items[0].description,'Gift box');
+        assert.equal(revised.items[0].qty,3);
+        assert.equal(revised.notes,'Newer note');
+        assert.equal(revised.total,110);
+        await press(submit);
+        await page.waitForFunction(()=>document.querySelector('#invoice-browser [role=status]').innerText.includes('items saved'),{timeout:6500});
+        assert.deepEqual(await lookup(),revised);
+        await untouched();
+        await capture('line-saved');
+        console.log('PASS quantity validation, fractional preview, collision, review invalidation, discount, description and uncertain save retry');
         await review();
         await evaluateBounds();
         if(touch)await themes('issue',['#invoice-issue-effect','#invoice-cancel-issue','#invoice-confirm-issue']);
@@ -167,6 +229,7 @@ exports.exercise=async({page,db,capture,key,errors,touch})=>{
         const saved=await lookup();
         assert.deepEqual(await numbers(),bookedNumbers);
         assert.equal(await page.$(edit),null);
+        assert.equal(await page.$(change),null);
         assert.equal(saved.balance,110);
         const booked=await sales.findOne({});
         assert.equal(booked.sales_total,110);

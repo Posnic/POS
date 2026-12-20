@@ -427,7 +427,7 @@
     }
     const invoices = list.get('invoices');
     if (invoices && aclCan('sales','read')) {
-      invoices.phrases = [...(invoices.phrases || []), 'saved invoices', 'check invoice payment', 'record invoice payment', 'issue invoice', 'edit invoice', 'invoice due date', 'find invoice', 'overdue invoices',
+      invoices.phrases = [...(invoices.phrases || []), 'saved invoices', 'check invoice payment', 'record invoice payment', 'issue invoice', 'edit invoice', 'edit invoice items', 'invoice quantity', 'invoice due date', 'find invoice', 'overdue invoices',
         'outstanding invoices', PosnicPro.i18n.t('lang_invoices_title','Invoices')];
     }
     const quotes = list.get('quotes');

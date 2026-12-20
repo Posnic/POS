@@ -828,4 +828,11 @@
     .modern-sale #invoice-details form { gap:8px; }
     .modern-sale #invoice-details textarea { min-height:4em; }
 }
+.modern-sale #invoice-details fieldset, .modern-sale #invoice-line-review {
+    min-inline-size:0; margin:0; border:var(--edge); border-radius:12px; padding:12px;
+    overflow-wrap:anywhere; text-align:start;
+}
+.modern-sale #invoice-details legend { max-width:100%; font-weight:700; }
+.modern-sale #invoice-details fieldset label { display:grid; gap:4px; margin-block:6px; }
+.modern-sale #invoice-line-review:focus { outline:2px solid currentColor; outline-offset:2px; }
 .modern-sale #invoice-details [role=alert]:empty { display:none; }

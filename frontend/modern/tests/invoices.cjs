@@ -73,7 +73,7 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
             const selected=(await check({id:String(docs[25]._id)})).data;
             assert.equal(selected.details,undefined);
             const denied=await page.evaluate(id=>new Promise(resolve=>PosnicPro.post({
-                url:'sales/modern/invoice-edit',data:JSON.stringify({id}),quietStatuses:[403]
+                url:'sales/modern/invoice-edit',data:JSON.stringify({id,lines:[{qty:2,description:''}],confirm:null,reviewedAt:new Date().toISOString()}),quietStatuses:[403]
             },()=>resolve(200),xhr=>resolve(xhr.status))),String(docs[25]._id));
             assert.equal(denied,403);
             assert.equal((await check({search:'Maple'})).data.rows.length,0);

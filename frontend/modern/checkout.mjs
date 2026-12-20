@@ -227,6 +227,7 @@ export function checkout(client, session) {
                 async edit(id,reviewedAt,fields) {
                     const result=await request('post','sales/modern/invoice-edit',attachShift({...fields,id,reviewedAt}));
                     verifyScope();
+                    if(fields.confirm===null && result?.preview?.revision)return result.preview;
                     if(result?.saved!==true)throw Error();
                 },
                 async issue(id,review) {

@@ -1743,3 +1743,31 @@ modes check 3 × 40 less 10, a refused credit limit, one sale for 110 after
 interruption and exactly three units removed from stock. Existing branch
 sales carry the same fields. No historical rewrite or new sync lane.
 Invoice replication and cross-till reconciliation remain unverified.
+
+### Edit invoice items
+
+Use Cart → Invoices → draft → Edit invoice items. The invoice search
+destination also accepts “invoice quantity” and “edit invoice items”.
+Edit quantities (up to three decimal places) and line descriptions.
+Review changes shows the previous and proposed totals, with server line
+discounts, tax and adjustments. Any input invalidates that review.
+Saving updates the draft only. Issue remains a separate action.
+
+The invoice-edit handler requires the same branch, register, sales write
+and customer read access as editing details. It evaluates the discount
+policy again for the proposed lines. Product identity, unit price, tax,
+charges and discount definitions come from the stored draft. An unexplained
+legacy tax or total requires review in Classic. The conditional update
+matches the reviewed timestamp, draft state and absence of booking or
+collection. An interrupted reply can acknowledge matching stored values
+without rewriting the invoice. No inventory, bill number or receivable
+moves before issue.
+
+This uses the authoritative installation's existing invoices, with no new
+fields or lanes. Concurrency checks cover editors using the same database.
+Independent offline copies and reconciliation after reconnect remain open.
+Switch back to Classic after saving or discarding. Price and discount entry,
+adding and removing lines, and charge editing remain in Classic.
+
+Run node --test api/tests/invoice-edit.integration.cjs and authenticated
+--invoices-issue, --electron --invoices-issue-touch and --invoices-limited.

@@ -489,6 +489,26 @@ async function editInvoice(req, res, next) {
     const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
       userName: req.user.username || req.user.email || '' };
     ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    if (Object.hasOwn(body, 'lines')) {
+      ctx.allowLines = fields => {
+        const extra = fields.charges.reduce((sum, c) => sum + (c.sign < 0 ? c.computed : 0),
+          fields.discount?.computed || 0);
+        if (!extra && !fields.items.some(line => line.discount)) return true;
+        const { discountFields } = require('../services/invoice-booking');
+        return !sales.manualDiscountPolicy(req.user, {
+          items: fields.items.map(line => {
+            const { amount, percent } = discountFields(line);
+            return { item_quantity: line.qty, sale_inline_discount_value: amount,
+              sale_inline_discount_pervalue: percent };
+          }),
+          extra_discount: extra, extra_discount_type: 'price',
+          sales_sub_total: fields.subtotal, sales_total: fields.total,
+        }).needsApproval;
+      };
+      const result = await new InvoiceRepository().editLines(body.id, body, ctx);
+      if (!result.status) return res.status(result.code).json({ message: 'Check the invoice before continuing.' });
+      return res.json(result.preview ? { preview: result.preview } : { saved: true });
+    }
     const result = await new InvoiceRepository().editDetails(body.id, body, ctx);
     if (!result.status) return res.status(result.code).json({ message: 'Check the invoice before continuing.' });
     return res.json({ saved: true });

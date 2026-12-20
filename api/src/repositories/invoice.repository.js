@@ -426,6 +426,65 @@ class InvoiceRepository extends BaseModel {
     });
   }
 
+  // Only quantities and descriptions come from the editor. Keep the stored
+  // catalogue identities, tax, prices and adjustments on both passes.
+  async editLines(id, data, context) {
+    const wall = this._wall(context);
+    const reviewed = docMath.dateOrNull(data.reviewedAt);
+    const conflict = { status: false, code: 409 };
+    const invalid = { status: false, code: 422 };
+    if (!wall || !ObjectId.isValid(id) || !reviewed) return conflict;
+    const collection = await this.getCollection(this.collectionName);
+    const filter = { _id: new ObjectId(id), ...wall, ...context.invoiceVisibility,
+      status: 'draft', issue_pending: null, sale_id: null, pending_receipt: null, paid_amount: 0 };
+    const doc = await collection.findOne(filter);
+    if (!doc) return conflict;
+    const rows = data.lines;
+    if (!Array.isArray(rows) || rows.length !== doc.items.length || !rows.length ||
+        rows.some(row => !row || !Number.isFinite(row.qty) || row.qty <= 0 ||
+          !Number.isSafeInteger(Math.round(row.qty * 1000)) || Math.round(row.qty * 1000) / 1000 !== row.qty ||
+          typeof row.description !== 'string' || row.description.length > 500)) return invalid;
+    // Older cart drafts may have a total or tax supplied outside the
+    // document lines. Never erase that adjustment during an item edit.
+    const calculate = lines => docMath.computeTotals({
+      lines, charges: docMath.normalizeCharges(doc.charges), discount: doc.discount,
+    });
+    const original = docMath.normalizeLines(doc.items, 'invoice').lines;
+    if (!original || original.length !== doc.items.length) return invalid;
+    const previous = calculate(original);
+    if (previous.total !== doc.total || previous.tax_total !== doc.tax_total ||
+        previous.charges.length !== (doc.charges || []).length) return { status: false, code: 412 };
+    const proposed = doc.items.map((item, i) => ({
+      ...item, qty: rows[i].qty, description: rows[i].description.trim(),
+    }));
+    const { lines } = docMath.normalizeLines(proposed, 'invoice');
+    if (!lines || lines.length !== proposed.length ||
+        lines.some(line => !Number.isSafeInteger(Math.round(line.line_total * 100)))) return invalid;
+    const money = calculate(lines);
+    if (!Number.isSafeInteger(Math.round(money.total * 100)) || money.total <= 0) return invalid;
+    const items = lines.map((line, i) => ({ ...proposed[i], discount: line.discount,
+      line_total: line.line_total, tax_amount: line.tax_amount }));
+    const fields = { items, ...money, balance: money.total };
+    const revision = fingerprint({ id, fields: JSON.parse(JSON.stringify(fields)) });
+    if (data.confirm !== null && data.confirm !== revision) return conflict;
+    if (doc.updated_date?.getTime() !== reviewed.getTime()) {
+      // Lost response after a successful save. A retry never writes again.
+      const current = Object.fromEntries(Object.keys(fields).map(key => [key, doc[key]]));
+      return data.confirm === revision && fingerprint({ id, fields: JSON.parse(JSON.stringify(current)) }) === revision
+        ? { status: true } : conflict;
+    }
+    if (!context.allowLines(fields)) return { status: false, code: 403 };
+    if (data.confirm === null) return { status: true, preview: {
+      revision, total: money.total, tax: money.tax_total, discount: money.discount?.computed || 0,
+      charges: money.charges.map(c => ({ name: c.name, amount: c.computed * c.sign })),
+      lines: items.map(line => ({ total: line.line_total, discount: line.discount?.computed || 0 })),
+    } };
+    const result = await collection.updateOne({ ...filter, updated_date: reviewed }, {
+      $set: { ...fields, updated_by: context.userName, updated_date: new Date(Math.max(Date.now(), reviewed.getTime() + 1)) },
+    });
+    return result.matchedCount ? { status: true } : conflict;
+  }
+
   // A details edit never replaces line prices, totals, layout or sale links.
   async editDetails(id, data, context) {
     const wall = this._wall(context);
