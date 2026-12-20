@@ -736,7 +736,7 @@ test.each([false, undefined, 'true', true])('invoice reads require explicit opt-
 });
 
 test('invoice payments recheck feature, register, both sales permissions and amount before recording', async () => {
-  const { invoicePayment, invoiceIssue, draftInvoice, editInvoice, cancelInvoice, refreshInvoice } = require('../../../src/controllers/modern-sale.controller');
+  const { invoicePayment, invoiceIssue, draftInvoice, editInvoice, cancelInvoice, refreshInvoice, deleteInvoice } = require('../../../src/controllers/modern-sale.controller');
   const settings = { _id: branch, license, cash_register_enable: false, invoices_enable: true };
   sales.buildSaleContext.mockResolvedValue({
     branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings: settings,
@@ -765,6 +765,25 @@ test('invoice payments recheck feature, register, both sales permissions and amo
   for (const access of [{ sale: { read: false } }, { sales: { write: false } }]) {
     await refreshInvoice({ user: { access }, body: { id: body.id } }, res, next);
     expect(res.status).toHaveBeenLastCalledWith(403);
+    res.status.mockClear();
+  }
+  const classic = require('../../../src/controllers/invoices.controller');
+  const reviewedAt = new Date().toISOString();
+  for (const access of [{ sales: { read: true, write: true } }, { sale: { delete: false } }, { sales: { delete: false } },
+    { sales: { read: false } }, { sale: { write: false } }]) {
+    await deleteInvoice({ user: { access }, body: { id: body.id, reviewedAt } }, res, next);
+    expect(res.status).toHaveBeenLastCalledWith(403);
+    res.status.mockClear();
+    await classic.remove({ user: { access }, params: { id: body.id }, query: { reviewedAt } }, res);
+    expect(res.status).toHaveBeenLastCalledWith(403);
+    res.status.mockClear();
+  }
+  for (const value of [undefined, 'bad date', '2026-01-01', [reviewedAt]]) {
+    await deleteInvoice({ user: { access: {} }, body: { id: body.id, reviewedAt: value } }, res, next);
+    expect(res.status).toHaveBeenLastCalledWith(422);
+    res.status.mockClear();
+    await classic.remove({ user: { access: {} }, params: { id: body.id }, query: { reviewedAt: value } }, res);
+    expect(res.status).toHaveBeenLastCalledWith(409);
     res.status.mockClear();
   }
   const cancellation = { id: body.id, reason: '', reviewedAt: new Date().toISOString() };

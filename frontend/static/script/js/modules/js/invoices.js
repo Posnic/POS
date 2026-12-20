@@ -780,7 +780,7 @@ PosnicPro.invoices = {
         }
         if (open) {
             moreItems += mi('PosnicPro.invoices.cancel();', PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_cancel_draft', 'Cancel invoice')), 'text-danger', 'write');
-            if (!inv.source_quote_id) {
+            if (inv.can_delete === true) {
                 moreItems += mi('PosnicPro.invoices.remove();', 'Delete invoice', 'text-danger', 'delete');
             }
         }
@@ -1073,12 +1073,13 @@ PosnicPro.invoices = {
     },
     remove: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv || inv.source_quote_id) { return; }
-        if (!window.confirm('Delete invoice ' + (inv.invoice_id || '') + ' permanently? This cannot be undone.')) { return; }
-        PosnicPro.request({ method: 'DELETE', url: 'invoices/' + inv._id, data: '{}' }, function (r) {
+        if (!inv || inv.can_delete !== true || inv.source_quote_id || !inv.updated_date || inv.status !== 'draft') { return; }
+        if (!window.confirm(PosnicPro.i18n.t('lang_invoice_delete_draft', 'Delete draft') + ' ' + (inv.invoice_id || '') + '?\n'
+            + PosnicPro.i18n.t('lang_invoice_delete_effect', 'This permanently removes the draft. To keep a record, cancel the invoice instead. Shared copies may still be available.'))) { return; }
+        PosnicPro.request({ method: 'DELETE', url: 'invoices/' + inv._id + '?reviewedAt=' + encodeURIComponent(inv.updated_date), data: '{}' }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { hasher.setHash('invoices'); PosnicPro.invoices.showDataTablePage(); }
-        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_delete_the_invoice', 'Could not delete the invoice')); });
+        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_invoice_delete_reload', 'Deletion not confirmed. Reload the list and check the draft before continuing.')); });
     },
     /* Record payment: the strip asks how much (the balance, or less), how,
        and with what reference; the sale behind the invoice is paid down and

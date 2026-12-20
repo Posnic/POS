@@ -203,10 +203,10 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             }
         };
     }
-    function offerCancellation(q){
-        const title=t('lang_invoice_cancel_draft','Cancel invoice');
+    function offerDraftRemoval(q,permanent){
+        const title=permanent?t('lang_invoice_delete_draft','Delete draft'):t('lang_invoice_cancel_draft','Cancel invoice');
         const openCancel=node('button',title);
-        openCancel.id='invoice-cancel-draft';
+        openCancel.id=permanent?'invoice-delete-draft':'invoice-cancel-draft';
         detail.append(openCancel);
         openCancel.onclick=()=>{
             const review=node('div','');
@@ -214,11 +214,14 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             const keep=node('button',t('lang_invoice_keep','Keep draft'));
             const confirm=node('button',title);
             keep.id='invoice-keep-draft';
-            confirm.id='invoice-confirm-cancel';
-            const hint=node('p',q.linkedQuote?
+            confirm.id=permanent?'invoice-confirm-delete':'invoice-confirm-cancel';
+            if(permanent)confirm.textContent=t('lang_invoice_delete_confirm','Delete permanently');
+            const hint=node('p',permanent?
+                t('lang_invoice_delete_effect','This permanently removes the draft. To keep a record, cancel the invoice instead. Shared copies may still be available.'):
+                q.linkedQuote?
                 t('lang_invoice_keep_link','The cancelled draft stays linked to the quote. This cannot be undone.'):
                 t('lang_invoice_cancel_effect','The cancelled draft stays in your records. This cannot be undone.'));
-            hint.id='invoice-cancel-effect';
+            hint.id=permanent?'invoice-delete-effect':'invoice-cancel-effect';
             confirm.setAttribute('aria-describedby',hint.id);
             const reason=node('input','');
             reason.id='invoice-cancel-note';
@@ -226,11 +229,13 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             reason.dir='auto';
             const label=node('label',t('lang_invoice_cancel_note','Reason saved on the invoice (optional)'));
             label.append(reason);
-            review.append(node('strong',title+' · '+amount(q.total)),hint,label,keep,confirm);
+            review.append(node('strong',title+' · '+amount(q.total)),hint);
+            if(!permanent)review.append(label);
+            review.append(keep,confirm);
             detail.replaceChildren(detail.firstElementChild,review);
             const leave=async()=>{
                 await showDocument(q.id);
-                get('#invoice-cancel-draft')?.focus();
+                get('#'+openCancel.id)?.focus();
             };
             keep.onclick=leave;
             confirm.onclick=async()=>{
@@ -240,6 +245,16 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 refresh=true;
                 detail.replaceChildren();
                 try{
+                    if(permanent){
+                        await client.deleteDraft(q.id,q.reviewedAt);
+                        if(!live(request))return;
+                        if(page>1 && list.childElementCount===1)page--;
+                        await returnToList();
+                        if(panel.open && !form.hidden && retry.hidden){
+                            status.textContent=[q.number,t('lang_invoice_delete_done','Draft deleted.'),status.textContent].filter(Boolean).join(' ');
+                        }
+                        return;
+                    }
                     await client.cancelDraft(q.id,q.reviewedAt,reason.value);
                     if(!live(request))return;
                     await showDocument(q.id);
@@ -247,9 +262,11 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 }catch{
                     if(!live(request))return;
                     status.textContent='';
-                    alert.textContent=t('lang_invoice_cancel_reload','Cancellation not confirmed. Reload to check the invoice status.');
+                    alert.textContent=permanent?
+                        t('lang_invoice_delete_reload','Deletion not confirmed. Reload the list and check the draft before continuing.'):
+                        t('lang_invoice_cancel_reload','Cancellation not confirmed. Reload to check the invoice status.');
                     retry.textContent=t('lang_reload','Reload');
-                    again=()=>showDocument(q.id);
+                    again=permanent?returnToList:()=>showDocument(q.id);
                     retry.hidden=false;
                     retry.focus();
                 }finally{
@@ -473,7 +490,10 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 }
             });
             if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);
-            if(invoices && q.reviewedAt)offerCancellation(q);
+            if(invoices && q.reviewedAt){
+                offerDraftRemoval(q,false);
+                if(q.canDelete)offerDraftRemoval(q,true);
+            }
             if(q.reason){
                 const reason=node('p',q.reason);
                 reason.dir='auto';

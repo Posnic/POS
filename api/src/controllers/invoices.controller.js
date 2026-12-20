@@ -3,7 +3,7 @@
 /*
  * Invoices (INVOICING_MODULE_DESIGN). ACL: the sale permission, like quotes -
  * an invoice is a sales document. Reads need sale.read, anything that changes
- * an invoice needs sale.write.
+ * an invoice needs sale.write. Deletion also requires sales.delete.
  *
  * Money is never touched here. Issuing books the SALE (services/invoice-
  * booking); recording a payment pays that sale down (services/invoice-sync);
@@ -13,6 +13,7 @@
 const InvoiceRepository = require('../repositories/invoice.repository');
 const QuoteRepository = require('../repositories/quote.repository');
 const invoicePricing = require('./invoice-pricing');
+const deletion = require('./invoice-deletion');
 const invoiceSync = require('../services/invoice-sync');
 const invoiceBooking = require('../services/invoice-booking');
 
@@ -198,8 +199,11 @@ module.exports = {
   async getById(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.getInvoice(req.params.id, contextOf(req));
-      return r.status ? ok(res, present(r.data), r.message) : fail(res, r.message, 404);
+      const ctx = contextOf(req);
+      const r = await repository.getInvoice(req.params.id, ctx);
+      if (!r.status) return fail(res, r.message, 404);
+      const can_delete = await deletion.available(repository, r.data, ctx, req.user);
+      return ok(res, { ...present(r.data), can_delete }, r.message);
     } catch (error) {
       console.error('Error in invoices getById:', error);
       return fail(res, error.message, 500);
@@ -290,9 +294,13 @@ module.exports = {
 
   async remove(req, res) {
     try {
-      if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.deleteInvoice(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
+      if (!deletion.canDeleteDraft(req.user)) return fail(res, 'Unauthorized access', 403);
+      const reviewedAt = deletion.revision(req.query?.reviewedAt);
+      if (!reviewedAt) return fail(res, 'Check the invoice before continuing.', 409);
+      const ctx = { ...contextOf(req), reviewedAt };
+      ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+      const r = await repository.deleteInvoice(req.params.id, ctx);
+      return r.status ? ok(res, r.data, r.message) : fail(res, 'Check the invoice before continuing.', 409);
     } catch (error) {
       console.error('Error in invoices remove:', error);
       return fail(res, error.message, 500);

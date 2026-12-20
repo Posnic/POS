@@ -2123,3 +2123,27 @@ API before enabling the controls. Close the panel to switch back to Classic.
 Run api/tests/invoice-refresh.integration.cjs and the authenticated --invoices,
 --invoices-limited, --electron --invoices-touch and --document-issue-classic
 flows. Receipt coverage lives in tests/receipt-designer.test.js.
+
+### Permanently remove a standalone draft
+
+Classic Invoices > More > Delete invoice maps to Cart > Invoices > select a
+draft > Delete draft. Search delete draft invoice to find Invoices. Search
+opens the list without deleting. Review the buyer, number and total. Keep draft
+has focus. Escape returns to the draft. Cancel invoice preserves a history
+entry. Permanent deletion leaves previously shared copies outside the app
+untouched. Reload the list after an uncertain response before deciding what
+to do. Close the panel to switch layouts.
+
+Both layouts require sales read, write and delete permission. A configured
+sales matrix must grant delete. The API checks the shop, branch, visibility,
+reviewed timestamp, payment and issue state, and quote and sale links.
+A booking reservation or intervening edit prevents deletion. Use a matched
+API and frontend update. Older Classic clients without a reviewed timestamp
+must reload the updated client. No new collection or replication lane.
+The issuing database owns the draft. The existing hard delete does not
+create a cross-installation tombstone. Keep independent invoice replication
+out of rollout until delete propagation and offline conflicts are verified.
+
+Exercise invoice-delete.integration.cjs and the authenticated --invoices,
+--electron --invoices-touch, --invoices-limited, --document-issue-classic
+and --invoices-issue flows with isolated records only.

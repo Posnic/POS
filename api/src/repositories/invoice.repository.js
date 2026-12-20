@@ -846,7 +846,7 @@ class InvoiceRepository extends BaseModel {
     const wall = this._wall(context);
     if (!wall) return true;
     const sales = await this.getCollection('sales');
-    return !!await sales.findOne({ ...wall, source_invoice_id: new ObjectId(String(id)) }, { projection: { _id: 1 } });
+    return !!await sales.findOne({ ...wall, source_invoice_id: { $in: [new ObjectId(String(id)), String(id)] } }, { projection: { _id: 1 } });
   }
 
   // Reserve the future sale ID on the authoritative invoice before any
@@ -859,7 +859,7 @@ class InvoiceRepository extends BaseModel {
     // Include older bookings that predate the reservation. A conflict needs
     // reconciliation, never a guess about which sale belongs to the buyer.
     const records = await sales.find(
-      { ...wall, source_invoice_id: invoice._id },
+      { ...wall, source_invoice_id: { $in: [invoice._id, String(invoice._id)] } },
       { projection: { _id: 1, sales_id: 1 } }
     ).limit(2).toArray();
     if (records.length > 1 ||
@@ -1143,6 +1143,15 @@ class InvoiceRepository extends BaseModel {
 
   // Keep the document behind an invoiced quote. Only a refused conversion
   // can discard its own unchanged, unlinked draft through cleanupQuote.
+  async hasQuote(id, context) {
+    const wall = this._wall(context);
+    if (!wall) return true;
+    const quotes = await this.getCollection('quotes');
+    return !!await quotes.findOne({
+      ...wall, invoice_id: { $in: [new ObjectId(String(id)), String(id)] },
+    }, { projection: { _id: 1 } });
+  }
+
   async deleteInvoice(id, context = {}) {
     try {
       const wall = this._wall(context);
@@ -1153,7 +1162,12 @@ class InvoiceRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       if (await this.hasBooking(id, context))
         return { status: false, message: 'Check invoice status before trying to issue again.' };
+      if (await this.hasQuote(id, context))
+        return { status: false, message: 'Cancel the draft to keep its link to the quote.' };
       const result = await collection.deleteOne({
+        ...context.invoiceVisibility,
+        ...(context.reviewedAt ? { updated_date: context.reviewedAt } : {}),
+        'payments.0': { $exists: false },
         pending_receipt: null,
         paid_amount: { $in: [null, 0] },
         _id: new ObjectId(String(id)),
@@ -1168,7 +1182,7 @@ class InvoiceRepository extends BaseModel {
       });
       if (!result.deletedCount) {
         const current = await collection.findOne(
-          { _id: new ObjectId(String(id)), ...wall },
+          { _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility },
           { projection: { status: 1, source_quote_id: 1 } }
         );
         if (current?.status === 'draft' && current.source_quote_id) {

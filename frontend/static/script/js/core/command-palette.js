@@ -434,6 +434,9 @@
       if (aclCan('sales','write')) {
         invoices.phrases.push('record invoice payment', 'issue invoice', 'edit invoice',
           'edit invoice items', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'print invoice', 'invoice pdf', 'download invoice', 'invoice message', 'copy invoice message', 'email invoice pdf', 'send invoice by email', 'copy invoice link', 'share invoice', 'whatsapp invoice', 'refresh invoice from sale', 'linked invoice sale', 'open invoice sale', 'cancel invoice', 'cancel draft invoice', 'change invoice customer', 'change invoice buyer', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity');
+        if (aclCan('sales','delete') && PosnicPro.userACL.sale?.delete !== false) {
+          invoices.phrases.push('delete draft invoice', 'delete invoice', PosnicPro.i18n.t('lang_invoice_delete_draft','Delete draft'));
+        }
         invoices.addToExisting = ['add invoice item', 'add item to invoice'];
       }
     }

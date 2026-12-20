@@ -1308,8 +1308,10 @@ PosnicPro = {
         email: function (elId, meta, builder) {
             var ex = PosnicPro.reportExport;
             if (!$('#report_email_modal').length) {
+                // Bootstrap ignores hide during its opening transition. A fast
+                // delivery must close this dialog before another send is possible.
                 $('body').append(
-                    '<div class="modal fade" id="report_email_modal" tabindex="-1" role="dialog" aria-hidden="true">'
+                    '<div class="modal" id="report_email_modal" tabindex="-1" role="dialog" aria-hidden="true">'
                     + '<div class="modal-dialog modal-dialog-centered modal-sm" role="document"><div class="modal-content">'
                     + '<div class="modal-header py-2"><h5 class="modal-title"><lang class="lang_email_this_report">Email this report</lang></h5>'
                     + '<button type="button" class="close" data-dismiss="modal">&times;</button></div>'
@@ -1339,7 +1341,7 @@ PosnicPro = {
                             $('#report_email_send').prop('disabled', false);
                             PosnicPro.alert(r.type, r.message);
                             if (r.type === 'success') {
-                                $('#report_email_modal').modal('hide');
+                                if (PosnicPro.reportExport._emailJob === m) $('#report_email_modal').modal('hide');
                                 if (m.meta && typeof m.meta.onSent === 'function') { m.meta.onSent(); }
                             }
                         }, function (xhr) {

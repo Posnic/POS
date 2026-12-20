@@ -550,6 +550,37 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         }finally{transport.resolveShopTransport=originalTransport;}
         console.log('PASS Classic simulated WhatsApp partial, cancelled and pending');
         console.log('PASS Classic regional invoice name and address');
+        await page.waitForSelector('#report_email_to',{hidden:true,timeout:6000});
+        const extra=await repo.upsertInvoice({customer_id:customer._id,customer_name:customer.name,
+            items:[{item_id:item._id,item_name:item.name,qty:1,unit_price:40}],total:40},'',ctx);
+        assert.ok(extra.status,extra.message);
+        await page.evaluate(id=>{location.hash='/invoices/'+id;},extra.data.id);
+        await page.waitForFunction(id=>PosnicPro.invoices._current?._id===id,{timeout:7000},extra.data.id);
+        await visible(issue);
+        const remove=async accept=>{
+            const action='#invoices_view_card a[onclick*="invoices.remove"]';
+            const more=await page.evaluateHandle(selector=>document.querySelector(selector)
+                .closest('.dropdown-menu').previousElementSibling,action);
+            await more.evaluate(el=>el.scrollIntoView({block:'center'}));
+            await more.asElement().click();
+            await visible(action);
+            if(!accept)await capture('delete-menu');
+            let prompted='';
+            page.once('dialog',dialog=>{
+                prompted=dialog.message();
+                return accept?dialog.accept():dialog.dismiss();
+            });
+            await page.click(action);
+            assert.ok(prompted.includes(extra.data.invoice_id) && prompted.includes('permanently'),prompted);
+        };
+        await remove(false);
+        assert.equal(await db.collection('invoices').countDocuments(),2);
+        const deleted=page.waitForResponse(r=>r.request().method()==='DELETE' && r.url().includes('/invoices/'+extra.data.id));
+        await remove(true);
+        assert.equal((await (await deleted).json()).type,'success');
+        assert.equal(await db.collection('invoices').countDocuments(),1);
+        assert.equal(String((await lookup())._id),id);
+        console.log('PASS Classic dismiss and delete only the reviewed standalone draft');
         console.log('PASS Classic invoice PDF total 80 paid 30 balance 50');
         assert.deepEqual(errors,[]);
         console.log('PASS interrupted invoice issue recovered after reload, one sale, two stock units, 80 unpaid then 30 received and 50 outstanding',skipped);

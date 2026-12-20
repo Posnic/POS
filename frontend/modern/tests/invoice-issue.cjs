@@ -638,7 +638,7 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         await rows(2);
         await press(row);
         await visible('#invoice-check-sale');
-        for(const id of [cancelDraft,edit,change,'#invoice-issue'])assert.equal(await page.$(id),null);
+        for(const id of [cancelDraft,edit,change,'#invoice-issue','#invoice-delete-draft'])assert.equal(await page.$(id),null);
         await capture('legacy');
         await press('#invoice-check-sale');
         await visible('#invoice-receive');
@@ -663,6 +663,7 @@ exports.exercise=async({page,db,capture,key,errors,limited,touch})=>{
         await rows(3);
         await press(row);
         await visible(cancelDraft);
+        assert.equal(await page.$('#invoice-delete-draft'),null);
         const beginCancel=async()=>{
             await press(cancelDraft);
             await visible(keepDraft);

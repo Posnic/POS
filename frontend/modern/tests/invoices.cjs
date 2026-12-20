@@ -319,13 +319,92 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
         assert.match(await totals(),/0[.]00/);
         await key('Escape');
         assert.equal(await cart(),active);
+        const draft=docs[25],filter={_id:draft._id},updated_date=new Date();
+        await invoices.updateOne(filter,{$set:{updated_date}});
+        const unchanged=await invoices.find(filter).toArray();
+        const remove='#invoice-delete-draft',keep='#invoice-keep-draft',confirm='#invoice-confirm-delete';
+        const requests=[];
+        page.on('request',req=>{if(req.url().endsWith('/modern/invoice-delete'))requests.push(req);});
+        await press('#saved-invoices');
+        await visible(input);
+        await search(draft.invoice_id);
+        await top(draft);
+        await press(row);
+        await visible('#invoice-cancel-draft');
+        if(limited){
+            assert.equal(await page.$(remove),null);
+            const code=await page.evaluate(body=>new Promise(resolve=>PosnicPro.post({
+                url:'sales/modern/invoice-delete',data:JSON.stringify(body),quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(draft._id),reviewedAt:updated_date.toISOString()});
+            assert.equal(code,403);
+            assert.deepEqual(await invoices.find(filter).toArray(),unchanged);
+            await capture('delete-restricted');
+            await key('Escape');
+            await visible(input);
+        }else{
+            const reviewDelete=async()=>{
+                await visible(remove);
+                await press(remove);
+                await visible(confirm);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'invoice-keep-draft');
+                assert.equal(await page.$('#invoice-cancel-note'),null);
+            };
+            await reviewDelete();
+            await key('Escape');
+            await visible(remove);
+            await reviewDelete();
+            await press(keep);
+            await visible(remove);
+            assert.equal(requests.length,0);
+            await reviewDelete();
+            if(touch)await themes('delete',['#invoice-delete-effect',keep,confirm]);
+            await capture('delete-review');
+            await invoices.updateOne(filter,{$set:{updated_date:new Date(+updated_date+1000),reference:'Edited elsewhere'}});
+            await press(confirm);
+            await visible('#invoice-retry');
+            await capture('delete-stale');
+            assert.equal((await invoices.findOne(filter)).reference,'Edited elsewhere');
+            await press('#invoice-retry');
+            await visible(row);
+            await press(row);
+            await reviewDelete();
+            const Repository=require('../../../api/src/repositories/invoice.repository');
+            const original=Repository.prototype.deleteInvoice;
+            try{
+                if(touch)Repository.prototype.deleteInvoice=async function(...args){
+                    const saved=await original.apply(this,args);
+                    assert.ok(saved.status);
+                    return {status:false};
+                };
+                if(touch){
+                    await press(confirm);
+                    await visible('#invoice-retry');
+                    await capture('delete-interrupted');
+                    await press('#invoice-retry');
+                }else await page.$eval(confirm,b=>{b.click();b.click();});
+                await page.waitForFunction(()=>document.querySelector('#invoice-browser [role=status]').textContent.includes('No matching invoices'),{timeout:6500});
+            }finally{Repository.prototype.deleteInvoice=original;}
+            assert.equal(requests.length,2);
+            assert.equal(await invoices.findOne(filter),null);
+            assert.equal(await page.$eval(input,el=>el.value),draft.invoice_id);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'invoice-query');
+            if(!touch)assert.match(await page.$eval(panel,el=>el.innerText),/Draft deleted/);
+            await capture('delete-result');
+            assert.equal((await lookup()).status,'paid');
+            assert.deepEqual(await db.collection('items').findOne({_id:item._id}),item);
+        }
+        await key('Escape');
+        assert.equal(await cart(),active);
+        console.log('PASS draft delete, restricted '+limited+', preserved cart and filter, requests '+requests.length);
         await press('[aria-label="Decrease Croissant"]');
         console.log('PASS manual invoice payment, correction, escape, duplicate click, interruption, bank 3 + cash 7 and preserved cart');
         assert.deepEqual(errors,[]);
         console.log('PASS independent invoice list, 3 pages, filtered balances, no buyer leaks, hidden records, no writes, focus and cart preserved');
     }catch(error){
-        console.log(await page.evaluate(()=>document.body.innerText.slice(-400)));
-        await capture('failure');
+        if(!page.isClosed()){
+            console.log(await page.evaluate(()=>document.body.innerText.slice(-400)).catch(()=>''));
+            await capture('failure').catch(()=>{});
+        }
         throw error;
     }
 };

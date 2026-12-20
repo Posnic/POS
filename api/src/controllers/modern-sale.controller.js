@@ -12,6 +12,7 @@ const tenders = require('../services/modern-tenders');
 const cartQuote = require('../services/cart-quotation');
 const documentEmail = require('../services/document-email');
 const invoicePricing = require('./invoice-pricing');
+const deletion = require('./invoice-deletion');
 
 function canInvoice(scope, user) {
   return scope.branchSettings.invoices_enable === true && !!scope.userId &&
@@ -572,6 +573,25 @@ async function editInvoice(req, res, next) {
   }
 }
 
+async function deleteInvoice(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canRecordInvoice(scope, req.user) || !deletion.canDeleteDraft(req.user))
+      return res.status(403).json({ message: 'Invoices unavailable.' });
+    const { id, reviewedAt } = req.body || {};
+    const ctx = { branchId: scope.branchId, licenseId: scope.licenseId, reviewedAt: deletion.revision(reviewedAt) };
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id) || !ctx.reviewedAt)
+      return res.status(422).json({ message: 'Check the invoice before continuing.' });
+    ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+    const result = await new InvoiceRepository().deleteInvoice(id, ctx);
+    if (!result.status) return res.status(409).json({ message: 'Check the invoice before continuing.' });
+    return res.json({ deleted: true });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function cancelInvoice(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -772,6 +792,7 @@ async function savedDocuments(req, res, next, invoices, action) {
         ...(revision ? { paperRevision:revision, ...(body.paperRevision === revision ? { paper } : {}) } : {}),
         ...(doc.status === 'cancelled' && includeBuyer && doc.cancel_reason ? { reason: doc.cancel_reason } : {}),
         ...(draft ? {
+          ...(await deletion.available(repository, doc, ctx, req.user, pending) ? { canDelete: true } : {}),
           ...(pending ? { checkIssue: true, status: 'pending' } :
             { reviewedAt: doc.updated_date, linkedQuote: !!doc.source_quote_id }),
           due: doc.due_date,
@@ -1066,7 +1087,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
