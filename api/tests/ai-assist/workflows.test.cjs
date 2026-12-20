@@ -53713,6 +53713,21 @@ test('counter requests preserve report basis, tender scope and receipt action', 
     'Total amount of all bills today, cash and card included except returns'])assert.ok(!combinedSales(q),q);
   const costs=await ask('How much profit did we make today from sales before covering costs?');
   assert.deepEqual(costs.suggestions,['Show gross profit today','Show total sales today']);
+  for(const [q,day] of [
+    ['Hey, just quickly—how much did we bring in today before taking out costs?','today'],
+    ['hey quick question, how much we actually made yesterday before takin out costs?','yesterday'],
+    ['How much have we earned before costs this week?','this week']
+  ]){
+    const choice=await ask(q);
+    assert.equal(choice.intent,'clarification',choice.answer);
+    assert.deepEqual(choice.suggestions,['Show gross profit '+day,'Show total sales '+day]);
+    assert.ok(!choice.metrics && !choice.sales_export);
+    for(const [i,question] of choice.suggestions.entries()){
+      const clarified=await post('ask',{question,conversation_id:choice.conversation_id});
+      assert.equal(clarified.intent,['gross_profit','sales'][i],clarified.answer);
+      assert.equal(clarified.period,day==='this week'?'week':day);
+    }
+  }
   const basis=await ask('How much profit did we earn yesterday before costs?');
   assert.equal(basis.intent,'clarification',basis.answer);
   assert.deepEqual(basis.suggestions,['Show gross profit yesterday','Show total sales yesterday']);

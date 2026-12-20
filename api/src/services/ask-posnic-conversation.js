@@ -95,10 +95,18 @@ function relativeFollowup(question) {
 
 const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
 const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?: from sales)? before (?:(?:paying|covering|subtracting) )?(?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
+// "Made before costs" leaves the treatment of cost of goods open. Only
+// normalize a complete earnings request, without dropping filters or dates.
+function costQuestion(question) {
+  return question.trim().replace(/^(?:hey|hi)[, ]+/i,'')
+    .replace(/^(?:just (?:checking|quickly|wondering)|quick (?:question|q))[,: —–-]+/i,'')
+    .replace(/^how much (?:(?:did|have) )?(?:we|i) (?:actually )?(?:make|made|earn|earned|bring in|brought in|take in|taken in) /i,'how much profit ')
+    .replace(/ before (?:takin[g’']?|taking) out /i,' before subtracting ');
+}
 function needsContext(question) {
   if(require('./ai-assist-stock-window').rangeReply(question))return true;
   if(require('./ai-assist-stock-window').reply(question))return true;
-  if(ambiguousCosts.test(question.trim()))return true;
+  if(ambiguousCosts.test(costQuestion(question)))return true;
   if (staffReply.test(question.trim())) return true;
   const visits=require('./ai-assist-customer-visits');
   if(visits.repeatFollow.test(question.trim()) || visits.repeatGroup(question))return true;
@@ -214,7 +222,7 @@ function resolve(question, previous) {
     return {intent:/before and after/i.test(question)?'promotion_windows':'promotion_margin',promotionId:previous.promotion_id};
   // Unqualified "before costs" can mean sales before product costs or
   // profit before overhead. Preserve the requested period in both choices.
-  const unclearCosts=ambiguousCosts.exec(question.trim());
+  const unclearCosts=ambiguousCosts.exec(costQuestion(question));
   if(unclearCosts && !(unclearCosts[1] && unclearCosts[2])){
     const when=unclearCosts[1] || unclearCosts[2] || '';
     return {clarification:'Should I subtract the cost of goods? Gross profit subtracts product costs and leaves out operating expenses. Sales totals leave out both costs.',
