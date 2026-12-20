@@ -325,7 +325,7 @@ function combinedSales(question) {
   if (/^(?:(?:a ver|oye|mira),? )?(?:entre|con) tod(?:as las formas|os los (?:métodos|medios)) de pago,? ¿?cuánto (?:llevamos|tenemos|sumamos) en ventas(?: totales)? (?:hoy(?: hasta ahora)?|ayer)$/.test(text)) return true;
   // Voice dictation can split a trailing all-method qualifier into
   // another sentence. Preserve the anchored amount and tender checks.
-  const inclusiveText=text.replace(tenderExamples,'')
+  const inclusiveText=require('./ai-assist-request-prefix').strip(text).replace(tenderExamples,'')
     .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
@@ -403,6 +403,7 @@ function inventoryIntent(question) {
   // A zero-sales predicate excludes slow movers with any posted units.
   const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :—–-]+/u,'');
+  if (/^(?:(?:kannst|könntest) du (?:mal )?(?:kurz )?(?:schauen|prüfen),? )?welche (?:lagerartikel|produkte auf lager) (?:heute|gestern) (?:auf|bei) (?:null|0) verkaufseinheiten stehen[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   if (/^welche (?:lagerartikel|lagerprodukte|(?:artikel|produkte) auf lager) hatten (?:heute|gestern) (?:null|0|keine) verkäufe[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
   if (unsoldStock.test(text)) return 'no_sale_items';

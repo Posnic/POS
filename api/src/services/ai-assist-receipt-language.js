@@ -38,7 +38,7 @@ register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bil
 });
 
 register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:sales? slip|(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|ran|processed)|(?:just )?(?:came (?:through|in)|went through|happened|was rung (?:up|through))))?/, {
-  view: /(?:please )?(?:(?:show(?: me)?|let me see|(?:can|could|may) i see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|(?:can|could|may) i (?:see|get a look at|have a look at)|open|(?:(?:can|could|would) you )?(?:pull up|bring up|display|get)|would you mind (?:kindly )?(?:showing me|pulling up|bringing up|displaying)) @(?:,? (?:showing (?:all items|everything) (?:purchased|that was bought)|(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|(?:along )?with (?:(?:everything|all (?:the )?(?:bits|details|items)) on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| listed| displayed| on the (?:receipt|bill))?)|i (?:want|need) to see it))?)(?:,? please)?/,
+  view: /(?:please )?(?:(?:show(?: me)?|let me see|(?:can|could|may) i see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|(?:can|could|may) i (?:see|get a look at|have a look at)|open|(?:(?:can|could|would) you )?(?:pull up|bring up|display|get)|would you mind (?:kindly )?(?:showing me|pulling up|bringing up|displaying)) @(?:,? (?:showing (?:all items|everything) (?:purchased|that was bought)|(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|(?:along )?with (?:(?:everything|all (?:the )?(?:bits|details|items)) on it|(?:all )?(?:(?:the|its) )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| listed| displayed| on the (?:receipt|bill))?)|i (?:want|need) to see it))?)(?:,? please)?/,
   refund: /(?:(?:i|we) (?:want|need) to )?(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|the whole (?:thing|lot|basket)|every (?:item|product)) (?:from|on) @(?: in full)?(?:,? (?:so )?(?:start|prepare) a full (?:return|refund) for (?:that|this) (?:sale|transaction))?|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:(?:give back|refund|return) (?:the )?(?:full|entire) amount|(?:give|do|prepare|issue|start|initiate|process|run|arrange) (?:a )?(?:full|complete) (?:refund|return|reimbursement)) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products|stuff)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@(?:,? please|(?: *[—–-] *|, )(?:start|do|prepare) (?:that|it) now)?/,
 });
 register(/(?:सबसे हाल में बने|सबसे हाल में बनाए गए|आखिरी बने) (?:बिल|इनवॉइस)/, {
@@ -60,6 +60,9 @@ register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|ba
 });
 register(/(?:jo )?abhi(?: abhi)? (?:ki hui|hui|ki) sales?(?: hai)? (?:uska|uski|ka|ki) (?:bill|receipt|invoice)/, {
   editor: /@ (?:ko )?(?:sahi|theek|thik|correct|edit) karne ke liye (?:kholo|khol do)/,
+});
+register(/(?:abhi ka )?(?:akhri|aakhri|last|latest|pichla) (?:bill|invoice|receipt)/, {
+  refund:/@ (?:ka|ke) (?:poora|pura|full) (?:wapas|vaapas|refund) (?:karne ka )?process (?:shuru|start) (?:karo|kar do)/,
 });
 register(/(?:सबसे नया|पिछला|आखिरी|अंतिम) (?:बिल|इनवॉइस|रसीद)/, {
   refund:/@ (?:का|की) पूरा (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें|कर दीजिए),? (?:सभी|सारे) (?:आइटम्स|आइटम|उत्पादों|सामान) के लिए/,
@@ -112,6 +115,9 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el 
 register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/, {
   refund: /(?:(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente)) (?:todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados|que aparecen|que figuran) )?(?:del|en el)|todo lo que (?:lleva|incluye|contiene) el) @/,
 });
+register(/dernière (?:facture(?: de vente)?|vente)/, {
+  refund: /(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) tous les (?:articles|produits) de la @/,
+});
 register(/(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
   view: /(?:(?:désolé[e]? de (?:te|vous) déranger[, ]+)?(?:(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:afficher|montrer|présenter|ouvrir)|affiche|montre|présente|ouvrez|ouvre)) le @(?: (?:avec|accompagné de) (?:(?:tous )?(?:les|ses) détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
@@ -129,12 +135,15 @@ register(new RegExp('den ' + germanReceipt.source), {
 for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) {
   register(new RegExp(article + ' ' + noun.source), {
     editor: /(?:bitte )?(?:zeig|zeige|öffne|zeigen sie|öffnen sie) (?:mir )?(?:bitte )?@,? (?:um eine (?:berichtigung|korrektur|änderung) vorzunehmen|damit ich eine (?:berichtigung|korrektur|änderung) vornehmen kann)/,
-    view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?@(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
+    view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?(?:doch )?(?:mal )?(?:bitte )?@(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
   });
 }
 const germanFull = /eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanBasket = /für (?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
+register(germanReceipt, {
+  refund: phrase`(?:können|könnten|würden) sie (?:bitte )?(?:die|eine) (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung|rückbuchung) ${germanBasket} (?:auf dem|vom|aus dem) @ (?:vorbereiten|erstellen|veranlassen)`,
+});
 register(germanReceipt, {
   refund: phrase`${germanBasket} (?:auf dem|vom|aus dem) @ (?:muss|soll) ${germanFull} (?:vorbereitet|erstellt|veranlasst) werden`,
 });
@@ -152,6 +161,9 @@ const portugueseRefund = /(?:(?:só )?preciso que )?(?:consegue fazer|pode fazer
 const portugueseBasket = /(?:de|referente a) todos os (?:itens|produtos)(?: (?:constantes|constando|listados|registrados|presentes))?/;
 // Compra alone may refer to a supplier purchase. Require an explicit sale
 // predicate before treating that noun as a customer's retail transaction.
+register(/última (?:nota fiscal|fatura)(?: de venda)?/, {
+  refund: phrase`${portugueseRefund} ${portugueseBasket} (?:da|na) @`,
+});
 register(/(?:última compra|compra mais recente)/, {
   refund: phrase`${portugueseRefund} de tudo (?:o )?que foi vendido na @`,
 });
@@ -171,9 +183,9 @@ register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| regis
 const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:transaction|sale|checkout|(?:sales? )?(?:receipt|bill|invoice|ticket))/;
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u)[,.]? )?(?:please )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
-const wholeAction=/(?:prepare|start|issue|process|give|sort out) (?:a |the )?(?:full|complete) (?:return|refund)/;
+const wholeAction=/(?:prepare|start|issue|process|give|sort out|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
 register(wholeTarget,{
-  refund: phrase`${returnIntro}(?:${wholeAction} for ${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) @|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
+  refund: phrase`${returnIntro}(?:${wholeAction} for (?:${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) )?@|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
 });
 register(/(?:सबसे हाल (?:ही )?के|पिछले|आखिरी|नवीनतम) (?:बिल|इनवॉइस|रसीद)/,{
   refund:/@ (?:का|की) (?:पूरा पैसा|पूरी राशि|पूरी रकम|सारे पैसे) वापस (?:करने|देने) के लिए तैयार (?:करो|करें)/,
@@ -190,7 +202,7 @@ register(/(?:latest|last|pichle|pichhli|sabse naye) (?:bill|receipt|sale)/,{
 });
 
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|பில்லுல|ரசீதில்|ரசீத்ல)/,{
-  refund:/@ (?:உள்ள|இருக்குற|இருக்கும்) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) (?:முழு|மொத்த) (?:திருப்பித் தரலை|ரீஃபண்ட்|ரீபண்ட்) தயார் (?:பண்ணுங்க|செய்யுங்கள்)/,
+  refund:/@ (?:உள்ள|இருக்குற|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) (?:முழு|மொத்த) (?:திருப்பித் தரலை|ரீஃபண்ட்|ரீபண்ட்|தொகையும் திரும்ப கொடுக்க) தயார் (?:பண்ணு|பண்ணுங்க|செய்யுங்கள்)/,
 });
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|பில்லில்|ரசீதில்|ரசீதுக்கு)/,{
   refund:/@ (?:உள்ள|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:முழுசா|முழுமையாக) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) தயார் (?:பண்ணுங்க|செய்யுங்க|செய்யுங்கள்)/,
@@ -205,9 +217,12 @@ const introductions=[
   /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so you know)[, —–-]+)?/,
   /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+/,
   /^just so you know[, —–-]+/,
+  /^(?:(?:salut|bonjour),? )?(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:s['’]il (?:te|vous) plaît )?(?=organiser |préparer |effectuer )/,
+  /^(?:olha,? )?(?:só |apenas )?(?:pra|para) confirmar[, :—–-]+/,
   /^(?:(?:oye|mira),? )?por favor,? /,
   /^(?:(?:salut|bonjour),? )?s['’]il (?:te|vous) plaît,? /,
   /^(?:alors voilà|voilà|bon alors)[, :—–-]+/,
+  /^(?:na )?klar,? hier ist (?:er|sie|es)[ —–:-]+/,
   /^(?:olha|olhe|oi|olá)[, :—–-]+/,
   /^also, /,
   /^(?:(?:kleiner|einen) moment,? bitte[, :—–-]+)?es geht darum: /,
@@ -239,6 +254,7 @@ function operation(question) {
   for(const intro of introductions){
     if(intro.test(text)){text=text.replace(intro,'');break;}
   }
+  text=require('./ai-assist-request-prefix').strip(text);
   if (repeatedRefund.test(text)) return 'refund';
   const lookup = text
     .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')

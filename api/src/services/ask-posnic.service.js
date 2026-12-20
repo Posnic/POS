@@ -56,7 +56,10 @@ function localPeriod(question, standalone = false, units = new Set()) {
   } else {
     for (const unit of reportLanguage.periods(phrase)) units.add(unit);
   }
-  for (const [day] of phrase.matchAll(translatedDay)) {
+  // German "hier" means here. Preserve French hier (yesterday) and
+  // any explicit date following the German introduction.
+  const calendarPhrase=phrase.replace(/\bhier (?=(?:ist|sind|haben wir|gibt es)\b)/gu,'');
+  for (const [day] of calendarPhrase.matchAll(translatedDay)) {
     const period = /^(ayer|gestern|hier|ontem)$/.test(day) ? 'yesterday' : 'today';
     if (standalone && phrase === day) return period;
     if (!standalone) units.add(period);

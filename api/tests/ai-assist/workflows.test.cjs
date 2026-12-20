@@ -9030,6 +9030,28 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('localized receipt dates distinguish German introductions and French yesterday',async()=>{
+  const {activityPeriod}=require('../../src/services/ask-posnic.service');
+  const {rows,sales}=await seedReceiptReview();
+  const day=require('moment-timezone').tz('Asia/Kolkata');
+  // Two reconciled checkouts on separate trading days. The partial
+  // return fixture is for selection tests and has no net balance.
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:day.clone().subtract(1,'day').toDate(),
+    sale_process:'Add',items_return:[],items:rows[1].items}});
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:day.toDate()}});
+  const q='Na klar, hier ist er – zeig mir doch mal bitte den letzten Kassenzettel mit allen Einzelheiten.';
+  assert.notEqual(activityPeriod(q,null),'yesterday');
+  assert.equal(activityPeriod('Hier ist die Übersicht für gestern',null),'yesterday');
+  assert.equal(activityPeriod('Ventes hier',null),'yesterday');
+  for (const query of [q,'hey just need ya to pull up the most recent receipt with all its details, please.']){
+    const result=await ask(query);
+    assert.equal(result.intent,'recent_sales',result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id),result.answer);
+  }
+  const previous=await ask('Show the last sale yesterday');
+  assert.equal(previous.receipt_context,String(rows[0]._id),previous.answer);
+});
+
 test('saved receipt actions follow current outlet eligibility, refund identity and role grants',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const id=rows[1]._id,refundId=new ObjectId();
@@ -9507,6 +9529,13 @@ test('whole basket language handles polite introductions and explicit full retur
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
 
   for (const text of [
+    'Just so we’re clear, I’ll need you to set up a full refund for all items listed on the most recent sales receipt.',
+    'Set up a full refund for the last transaction',
+    'Abhi ka akhri bill ka poora wapas karne ka process shuru karo.',
+    'கடைசி பில்லுல இருக்கிற எல்லா பொருளுக்கும் முழு தொகையும் திரும்ப கொடுக்க தயார் பண்ணு',
+    'Salut, pourrais-tu organiser un remboursement total sur tous les produits de la dernière facture ?',
+    'Könnten Sie bitte die volle Rückzahlung für alle Artikel aus dem letzten Verkauf vorbereiten?',
+    'Olha, só pra confirmar, prepara o estorno completo de todos os itens da última nota fiscal.',
     'Could u. prepare a complete return for all goods on the last sales invoice?',
     'Just so you know, go ahead and process a full refund for all items listed on the most recent sales receipt.',
     'Olha, só preciso que faça o estorno completo de todos os itens no último comprovante.',
@@ -9540,6 +9569,10 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of [
+    'I need you to not set up a full refund for the last transaction',
+    'Just so we are clear, I need you to set up a full refund for the last transaction from yesterday',
+    'Salut, pourrais-tu organiser un remboursement total sur tous les produits de la dernière facture fournisseur ?',
+    'Olha, só pra confirmar, prepara o estorno completo de todos os itens da última nota fiscal de compra.',
     'Hey there, could you process a full refund for everything listed on the last receipt except milk?',
     'Also, ich brauche eine vollständige Rückerstattung für alle Artikel auf dem letzten Beleg außer Tee',
     'Mira, por favor prepara la devolución completa de todos los artículos que aparecen en el último ticket excepto leche',
@@ -53196,6 +53229,7 @@ test('spoken sales measures distinguish sentence breaks and zero sales from slow
   for(const question of ['Hey just checking, what’s the total sales amount today. All payment methods combined.',
     'कल कुल कितना बिका, सभी तरह के पेमेंट मिलाकर?',
     'आज कितना बिका, सभी भुगतान तरीकों को मिलाकर?',
+    'Hey, just so we’re straight—what’s the total sales figure for today, all payment methods included?',
     'Hey mind checkin, what’s the total sales amount today. All payment methods combined.',
     'What was the total revenue yesterday? All payment types combined.']){
     assert.equal(language.combinedSales(question),true,question);
@@ -53209,6 +53243,7 @@ test('spoken sales measures distinguish sentence breaks and zero sales from slow
     assert.equal(language.combinedSales(q),false,q);
   for(const question of ["Hey uh, which products we got on hand didn't move even one unit today.",
     'Which items in stock have not shifted a single unit today?',
+    'Könntest du mal kurz schauen, welche Lagerartikel heute auf null Verkaufseinheiten stehen?',
     'Na, wie sieht’s aus – welche Lagerartikel hatten heute null Verkäufe?',
     'Welche Produkte auf Lager hatten gestern keine Verkäufe?']){
     const result=await ask(question);
