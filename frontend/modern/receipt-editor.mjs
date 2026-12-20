@@ -1,3 +1,4 @@
+import { mountQuotes, quoteDraft, quotePolicy } from './receipt-quotes.mjs';
 import { mountBlocks, blockEdits } from './receipt-blocks.mjs';
 
 // Layout drafts stay in memory until an explicit save on the active branch.
@@ -24,6 +25,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                     <label><span></span><input type="checkbox" id="re-brand-show"></label>
                     <label><span></span><textarea id="re-brand-text" dir="auto" maxlength="200"></textarea></label>
                 </details>
+                <details id="re-quotes"></details>
                 <details id="re-blocks"></details>
             </div>
             <div class="re-preview"><div><b></b><small id="re-tax"></small>
@@ -60,6 +62,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     const failure=err=>[401,403].includes(err.status)
         ?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.')
         :t('lang_refresh_failed_try_again','Refresh failed. Try again.');
+    const quotes=mountQuotes(get('#re-quotes'),{on,t,update:quote=>change({quote})});
+    const quoteChanged=()=>Object.keys(original.quote).some(key=>draft.quote[key]!==original.quote[key]);
     const blocks=mountBlocks(get('#re-blocks'),{on,t,previewReceiptQr,update(next,restore){
         const edits={...draft.blocks};
         const base=engine.contract.layoutFor(design,paper.value).blocks;
@@ -69,7 +73,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         else edits[paper.value]=next;
         change({blocks:edits},restore);
     }});
-    const dirty=()=>!!draft && (draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
+    const dirty=()=>!!draft && (quoteChanged() || draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
         Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]));
     const format=()=>engine.contract.formats[paper.value];
     function fit(){
@@ -86,9 +90,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         for(const field of [close,paper,size,heading,brand,interstate])field.disabled=saving;
         footer.disabled=saving || !draft.showBranding;
         blocks.lock(saving);
+        quotes.lock(saving);
         primary.disabled=saving || draft.paper===paper.value;
         undo.disabled=saving || !history.length;
-        save.disabled=saving || stale || !dirty() || !page.firstElementChild;
+        save.disabled=saving || quotes.invalid || stale || !dirty() || !page.firstElementChild;
         reload.hidden=!stale;
         reload.disabled=saving;
     }
@@ -99,7 +104,9 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         const current=draft.blocks[active]||layout.blocks;
         blocks.render({engine,branch:source.presentation,paper:active,blocks:current,restore});
         const layouts={...design.layouts,[active]:{...layout,fontSize,blocks:current}};
-        const receipt={...design,layouts,showBranding:draft.showBranding,brandingText:draft.brandingText,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
+        const quoteFooter=quotePolicy(draft.quote);
+        quotes.render(draft.quote,quoteFooter);
+        const receipt={...design,layouts,quoteFooter,showBranding:draft.showBranding,brandingText:draft.brandingText,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
         brand.checked=draft.showBranding;
         if(footer.value!==draft.brandingText)footer.value=draft.brandingText;
         if(heading.value!==draft.heading)heading.value=draft.heading;
@@ -111,7 +118,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         const totals=current.find(b=>b.type==='totals');
         interstate.parentElement.hidden=get('#re-tax').hidden || !engine.sampleIndianGst(source.presentation) ||
             ['hidden','total'].includes(totals?.taxDisplay);
-        const html=engine.render({...engine.sampleReceipt(source.presentation,receipt,active,interstate.checked),currency_type:currency},active,true);
+        const html=engine.render({...engine.sampleReceipt(source.presentation,receipt,active,interstate.checked,source.sampleQuoteQr),currency_type:currency},active,true);
         page.replaceChildren(receiptFrame(html,format(),sample));
         fit();
         controls();
@@ -130,7 +137,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         }
         paper.value=selected || design.defaultFormat;
         get('#re-tax').hidden=!engine.sampleTaxEnabled(result.presentation);
-        draft=original={showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
+        draft=original={quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
         stale=false;
         body.hidden=undo.hidden=save.hidden=false;
@@ -141,6 +148,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         version++;
         observer.disconnect();
         blocks.clear();
+        quotes.clear();
         page.replaceChildren();
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
         get('#re-brand').open=brand.checked=interstate.checked=false;
@@ -195,12 +203,13 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         if(undo.disabled)paper.focus();
     });
     on(save,'click',async()=>{
-        if(saving || !dirty() || stale)return;
+        if(saving || quotes.invalid || !dirty() || stale)return;
         saving=true;
         controls();
         status.textContent=t('lang_rd_saving_designs_','Saving designs…');
         try{
-            const result=await receiptDesign({...draft,
+            const result=await receiptDesign({...draft,quote:undefined,
+                quoteFooter:quoteChanged()?quotePolicy(draft.quote):undefined,
                 showBranding:draft.showBranding===original.showBranding?undefined:draft.showBranding,
                 brandingText:draft.brandingText===original.brandingText?undefined:draft.brandingText,
                 blocks:blockEdits(engine.contract,design,draft.blocks),revision:source.revision,

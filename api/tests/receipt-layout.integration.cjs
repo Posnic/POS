@@ -117,5 +117,26 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
     ...input, revision: media.data.revision, blocks: { a5: valid.filter(b => b.id !== 'link') },
   });
   assert.equal(removed.data.presentation.receipt_designs.layouts.a5.blocks.some(b => ['qr', 'image'].includes(b.type)), false);
+  const policy = { source: 'custom', order: 'sequential', quotes: ['Good morning', 'தமிழ்'], showQr: false };
+  const savePolicy = quoteFooter => edit(db, scope, { ...input, revision: removed.data.revision, quoteFooter });
+  for (const invalid of [
+    null, [], { ...policy, source: 'unknown' }, { ...policy, order: 'unknown' },
+    { ...policy, quotes: ['  '] }, { ...policy, quotes: ['x'.repeat(601)] },
+    { ...policy, quotes: Array(201).fill('x') }, { ...policy, showQr: 'true' },
+    { ...policy, qrSizeMm: 10 },
+  ]) assert.equal((await savePolicy(invalid)).status, 400);
+  const savedPolicy = await savePolicy({ ...policy, unexpected: 'ignored' });
+  assert.deepEqual(savedPolicy.data.presentation.receipt_designs.quoteFooter, policy);
+  assert.equal((await savePolicy({ ...policy, source: 'none' })).status, 409);
+  const changedHeading = await edit(db, scope, { ...input, revision: savedPolicy.data.revision, heading: 'New' });
+  assert.deepEqual(changedHeading.data.presentation.receipt_designs.quoteFooter, policy);
+  const tamil = { ...policy, source: 'thirukkural', showQr: true, qrSizeMm: 26 };
+  const next = await edit(db, scope, { ...input, revision: changedHeading.data.revision, quoteFooter: tamil });
+  assert.deepEqual(next.data.presentation.receipt_designs.quoteFooter, tamil);
+  const select = require('../src/helpers/receipt-quote').select;
+  assert.equal(select(tamil, 'S-001').qr, next.data.sampleQuoteQr);
+  const off = await edit(db, scope, { ...input, revision: next.data.revision, quoteFooter: { ...tamil, source: 'none' } });
+  assert.deepEqual(off.data.presentation.receipt_designs.quoteFooter.quotes, policy.quotes);
+  assert.equal(select(off.data.presentation.receipt_designs.quoteFooter, 'S-002'), null);
   assert.deepEqual(await branches.findOne({ _id: other._id }), other);
 });

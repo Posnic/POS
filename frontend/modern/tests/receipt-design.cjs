@@ -30,6 +30,13 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         await key('Enter');
         await visible('#rd-text-size');
         await page.waitForFunction(()=>document.activeElement.id==='rd-text-size',{timeout:8000});
+        await click('#posnic-header-search');
+        await page.type('#cmdk-input','my receipt quotes');
+        await key('Enter');
+        await page.waitForFunction(()=>document.activeElement.id==='rd-quote-source',{timeout:8000});
+        assert.equal(await page.$eval('#rd-quote-source',el=>el.value),'none');
+        assert.equal(await page.$eval('#rd-quote-qr',el=>el.offsetWidth),0);
+        await capture('quote-search');
         const before=await page.$$eval('.rd-block-card',els=>els.length);
         await click('#posnic-header-search');
         await page.type('#cmdk-input','add receipt text');

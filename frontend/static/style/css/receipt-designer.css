@@ -167,6 +167,7 @@ body.rd-workspace-open { overflow: hidden; }
 #receipt-designer .rd-document-settings { border-left:1px solid var(--rd-border); padding-left:32px; }
 #receipt-designer .rd-document-settings > label:first-child { margin-top:0; }
 #receipt-designer .rd-print-options input[type=checkbox] { vertical-align:middle; margin-right:6px; }
+#receipt-designer .rd-quote-settings [hidden] { display:none; }
 #receipt-designer .rd-quote-qr-options { display:grid; grid-template-columns:1fr 100px; align-items:center; column-gap:12px; }
 #receipt-designer .rd-quote-qr-options .rd-checkbox { grid-column:1/-1; }
 #receipt-designer .rd-quote-qr-options select { margin-top:8px; }

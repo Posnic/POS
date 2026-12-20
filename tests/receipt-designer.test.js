@@ -45,6 +45,18 @@ test('sample tax choice follows branch and stays separate from saved receipt dat
     } finally { dom.window.close(); }
 });
 
+test('stored receipt quotes render escaped delimiters once as plain text on every paper', () => {
+    const { dom, $, engine, sale } = setup();
+    try {
+        sale.receipt_quote = { source: 'custom', text: 'Fresh &lt;bread&gt; & tea\nநன்றி' };
+        for (const paper of Object.keys(contract.formats)) {
+            const output = $('<div>').html(engine.render(sale, paper, false));
+            assert.equal(output.find('.rd-quote').text(), 'Fresh <bread> & tea\nநன்றி');
+            assert.equal(output.find('bread').length, 0);
+        }
+    } finally { dom.window.close(); }
+});
+
 test('stored receipt labels show literal angle brackets without treating text as markup', () => {
     const { dom, $, engine, sale, design } = setup();
     try {

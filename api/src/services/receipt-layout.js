@@ -19,7 +19,9 @@ const fields = [
 function snapshot(row) {
   const presentation = Object.fromEntries(fields.map(key => [key, row[key]]));
   const revision = createHash('sha256').update(JSON.stringify([row._id, presentation])).digest('hex');
-  return { revision, presentation };
+  // Only send the first bundled QR for the editor sample. The checkout
+  // assigns the actual verse and image when it records the sale.
+  return { revision, presentation, sampleQuoteQr: require('../data/thirukkural/qr.json')[0] };
 }
 
 // Classic WebP layouts remain readable. Both editors re-encode new files
@@ -100,7 +102,7 @@ async function edit(db, scope, input) {
   if (!input) return { data: current };
   if (input.revision !== current.revision) return { status: 409 };
 
-  // Keep quote settings and branding. First use imports Classic's shared defaults.
+  // Preserve omitted quote settings and branding. First use imports Classic's shared defaults.
   const design = row.receipt_designs || input.initial;
   if (!design?.layouts || (!row.receipt_designs && design.quoteFooter) ||
       typeof input.paper !== 'string' || !Object.hasOwn(formats, input.paper) ||
@@ -144,7 +146,10 @@ async function edit(db, scope, input) {
   resolved.defaultFormat = input.paper;
   resolved.customHeading = input.heading.trim();
   try {
-    normalize(resolved);
+    if (input.quoteFooter !== undefined) {
+      if (!input.quoteFooter || Array.isArray(input.quoteFooter)) return { status: 400 };
+      resolved.quoteFooter = normalize({ ...resolved, quoteFooter: input.quoteFooter }).quoteFooter;
+    } else normalize(resolved);
     if (qrChanges.length) {
       await populateQr(qrChanges);
       // Include the generated PNGs in the shared aggregate image limit.

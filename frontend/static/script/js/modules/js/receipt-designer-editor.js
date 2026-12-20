@@ -366,7 +366,7 @@
         box.find('#rd-quote-qr-size').val(String(quotePolicy.qrSizeMm || 22));
         updateQuoteControls();
         loadQuoteQr();
-        box.find('#rd-quote-list').val(quotePolicy.quotes.join('\n\n'));
+        box.find('#rd-quote-list').val(quotePolicy.quotes.map(engine.displayText).join('\n\n'));
         box.find('.rd-preview-footer').append('<label>' + esc(t('Tax on printed receipt')) + '<select id="rd-tax-display"><option value="breakdown">' + esc(t('Show tax breakdown')) + '</option><option value="total">' + esc(t('Show one tax total')) + '</option><option value="hidden">' + esc(t('Hide tax lines')) + '</option></select></label>');
         box.find('#rd-tax-display').on('change', function () {
             var totals = layout().blocks.find(function (block) { return block.type === 'totals'; });

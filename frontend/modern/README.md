@@ -1155,7 +1155,19 @@ the same sample builder and receipt renderer. Saved changes remain in
 branches.receipt_designs under the existing branch revision check and
 sync scope. No new collection or sync agent is required. A second till
 needs the updated renderer to honor sheet date and time settings.
-Use Classic for quote settings, layout resets and print tests.
+Classic Core Settings > Print > Receipt quotes maps to Modern Receipts >
+Receipt Design > Receipt quotes. The library defaults off. The editor uses
+the local API's bundled first QR for a sample. Saving a policy in Modern
+requires no external request. Classic retains its verified library installer.
+Both clients read the same branch receipt_designs.quoteFooter. The shop API
+validates the policy with the shared design schema. The existing sale path
+stores receipt_quote with text and optional inline QR. Sale edits and
+reprints keep this snapshot independently of later library choices.
+The branch and sales lanes carry these existing fields. There is no shared
+counter, new collection, QR file transfer or replay of a payment. Apply
+the API update before the UI. Verify the branch and sale snapshots on
+another authorized till after reconnection before rollout.
+Use Classic for layout resets and print tests.
 
 Switching the preview paper leaves the branch default intact. Set as default
 chooses the format for new previews. Text size applies to the selected paper

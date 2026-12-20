@@ -31,6 +31,21 @@ hide it without losing the text. In Classic, search for **receipt date
 format**, **receipt store name**, **receipt tax display** or **receipt
 footer text** to go directly to those controls.
 
+In either editor, open **Receipt quotes**. The library starts **Off**.
+Choose **My quotes** and separate entries with a blank line. Each entry
+can span multiple lines. The limit is 200 entries and 600 stored characters
+per entry. Angle brackets take four stored characters each. **Thirukkural**
+offers 1,330 Tamil couplets and an optional QR for the meaning. Choose
+18, 22 or 26 mm and check a physical sample on your own paper before use.
+
+The preview uses the first entry. **In bill-number order** uses the numeric
+end of the receipt number. Gaps can skip entries, and offline registers
+follow their own sequences. **Random** chooses consistently for the same
+number. Save designs to apply the choice to new sales. Reprints use the
+quote saved with that sale. Switching the library off keeps the custom
+list. Search for **my receipt quotes** in Classic to reach the list or
+the library selector when the list is hidden. Search leaves settings intact.
+
 In Classic, searching for **receipt blocks**, **add receipt text**,
 **receipt separator**, **add receipt QR code** or **add receipt image**
 focuses the matching control.

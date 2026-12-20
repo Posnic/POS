@@ -518,6 +518,11 @@
         name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_document_title', 'Document title'),
         group: 'Settings', phrases: ['receipt heading', 'receipt document title'] });
       for (const [control, label, phrases] of [
+        ['rd-quote-source', PosnicPro.i18n.t('lang_receipt_quotes', 'Receipt quotes'), ['receipt quotes', 'receipt quote library', 'thirukkural']],
+        ['rd-quote-order', PosnicPro.i18n.t('lang_in_bill_number_order', 'In bill-number order'), ['receipt quote order', 'random receipt quote']],
+        ['rd-quote-list', PosnicPro.i18n.t('lang_my_quotes', 'My quotes'), ['my receipt quotes', 'custom receipt quote']],
+        ['rd-quote-qr', PosnicPro.i18n.t('lang_quote_qr_meaning', 'QR for Tamil and English meaning'), ['receipt quote qr', 'thirukkural qr']],
+        ['rd-quote-qr-size', PosnicPro.i18n.t('lang_quote_qr_size', 'QR size'), ['receipt quote qr size']],
         ['rd-branding', PosnicPro.i18n.t('lang_branding', 'Branding'), ['receipt branding', 'show receipt footer']],
         ['rd-branding-text', PosnicPro.i18n.t('lang_footer_content', 'Footer content'), ['receipt footer text']],
         ['rd-tax-display', PosnicPro.i18n.t('lang_tax_detail', 'Tax Details'), ['receipt tax display', 'hide receipt tax', 'receipt tax breakdown']],
@@ -789,6 +794,10 @@
         return;
       }
       let field = node(entry.control);
+      if (field && entry.control.startsWith('rd-quote-') && (field.closest('[hidden]') || field.disabled)) {
+        // Never enable a library or QR from search. Focus its prerequisite.
+        field = field.disabled && !field.closest('[hidden]') ? node('rd-quote-qr') : node('rd-quote-source');
+      }
       if (entry.hash === 'settings/print' && entry.block) {
         const selector = '.tab-pane.active [data-receipt-block="' + CSS.escape(entry.block) + '"]';
         const card = document.querySelector(selector);
