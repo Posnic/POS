@@ -964,6 +964,17 @@
 }
 .modern-sale :is(#re-blocks,#re-brand,#re-quotes,#re-behaviour) label:not([hidden]):has([type=checkbox]) { display:flex; align-items:center; gap:12px; justify-content:space-between; min-height:46px; }
 .modern-sale :is(#re-blocks,#re-brand,#re-quotes,#re-behaviour) [type=checkbox] { width:44px; flex:none; margin:0; accent-color:var(--accent); }
+.modern-sale #re-blocks #rb-itemLayout { gap:4px; }
+.modern-sale #rb-itemLayout legend { font:inherit; font-weight:600; margin-block-end:6px; }
+.modern-sale #rb-itemLayout label {
+    display:flex; align-items:center; gap:10px; min-height:46px; padding:6px 10px; border:var(--edge);
+    border-radius:8px; font-weight:400; text-align:start; overflow-wrap:anywhere; cursor:pointer;
+}
+.modern-sale #rb-itemLayout label:has(:checked) { border-color:var(--accent); }
+.modern-sale #receipt-editor #rb-itemLayout input {
+    appearance:auto; margin:0; flex:none; width:22px; min-width:22px; height:22px; min-height:22px;
+    padding:0; accent-color:var(--accent);
+}
 .modern-sale #re-blocks small:empty { display:none; }
 @media(max-width:720px){
     .modern-sale #receipt-editor .re-preview { position:static; }
@@ -1042,7 +1053,15 @@
 .modern-sale #receipt-editor .re-measure {
     position:absolute; inset:0; contain:strict; pointer-events:none; opacity:0; overflow:hidden;
 }
-.modern-sale #receipt-editor .re-page { min-width:0; min-height:0; direction:ltr; }
+.modern-sale #receipt-editor #re-pick { margin-block:6px; }
+.modern-sale #receipt-editor .re-page iframe { pointer-events:none; }
+.modern-sale #receipt-editor .re-page:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.modern-sale #receipt-editor .re-pointing { cursor:pointer; }
+.modern-sale #receipt-editor .re-region {
+    position:absolute; pointer-events:none; outline:2px solid var(--accent); outline-offset:-2px;
+    background:color-mix(in srgb,var(--accent) 12%,transparent);
+}
+.modern-sale #receipt-editor .re-page { position:relative; min-width:0; min-height:0; direction:ltr; }
 .modern-sale #receipt-editor .re-whole { position:relative; overflow:clip; }
 .modern-sale #receipt-editor .re-whole iframe {
     position:absolute; left:50%; top:0; transform-origin:top center;

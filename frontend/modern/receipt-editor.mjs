@@ -35,7 +35,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                 <details id="re-quotes"></details>
                 <details id="re-blocks"></details>
             </div>
-            <div class="re-preview"><div><div class="re-scale"><b></b><select id="re-zoom"></select></div><small id="re-tax"></small>
+            <div class="re-preview"><div><div class="re-scale"><b></b><select id="re-zoom"></select></div><button id="re-pick" type="button" aria-controls="re-blocks"></button><small id="re-tax"></small>
                 <label><span>IGST 5%</span><input type="checkbox" id="re-interstate"></label></div><div class="re-page"></div></div>
         </div>
         <div role="status" aria-live="polite"></div>
@@ -97,10 +97,13 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     const designChanged=()=>quoteChanged() || draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
         Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]);
     const format=()=>engine.contract.formats[paper.value];
-    const view=mountView(dialog,{on,t,receiptFrame,sample});
+    const picker=get('#re-pick');
+    picker.textContent=t('lang_rd_pick_block','Select a block');
+    on(picker,'click',()=>blocks.select());
+    const view=mountView(dialog,{on,t,receiptFrame,sample,select:blocks.select});
     function controls(){
         for(const field of [close,paper,size,heading,auto,brand,interstate])field.disabled=saving;
-        reset.disabled=saving;
+        picker.disabled=reset.disabled=saving;
         print.disabled=saving || stale || quotes.invalid || !preview;
         footer.disabled=saving || !draft.showBranding;
         blocks.lock(saving);

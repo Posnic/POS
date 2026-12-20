@@ -16,7 +16,7 @@ module.exports=function browserChecks({page,key,touch,capture,panel,input,row}){
     const rows=async count=>page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{timeout:6000},row,count);
     const evaluateBounds=async()=>assert.ok(await page.$eval(panel,el=>
         el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth &&
-        [...el.querySelectorAll('button,input,select')].filter(b=>b.offsetWidth).every(b=>
+        [...el.querySelectorAll('button,input:not(#rb-itemLayout input),select,#rb-itemLayout label')].filter(b=>b.offsetWidth).every(b=>
             b.getBoundingClientRect().height>=44 && b.getBoundingClientRect().right<=innerWidth)));
     const themes=async (step,selectors)=>{
             const contrast=require('./contrast.cjs');

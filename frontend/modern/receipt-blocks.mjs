@@ -160,11 +160,28 @@ export function mountBlocks(host,{on,t,previewReceiptQr,update}){
             editText('heading',t('lang_rd_item_column_heading','Item column heading'),b.heading,40);
             toggle('showRowNumbers',t('lang_rd_show_item_row_numbers','Show item row numbers'),!!b.showRowNumbers);
             toggle('showUnit',engine.label('Unit'),!!b.showUnit);
-            if(!schema.formats[paper].height)select('itemLayout',t('lang_rd_item_layout','Item layout'),[
-                ['columns',t('lang_rd_fixed_columns','Fixed columns - item, rate, quantity, amount')],
-                ['compact',t('lang_rd_items_compact','Compact - item × quantity and amount')],
-                ['detailed',t('lang_rd_items_detailed','Detailed - quantity and unit price below')]
-            ],b.itemLayout||'detailed');
+            if(!schema.formats[paper].height){
+                const group=document.createElement('fieldset');
+                group.id='rb-itemLayout';
+                const legend=document.createElement('legend');
+                legend.textContent=t('lang_rd_item_layout','Item layout');
+                group.append(legend);
+                for(const [value,text] of [
+                    ['columns',t('lang_rd_fixed_columns','Fixed columns - item, rate, quantity, amount')],
+                    ['compact',t('lang_rd_items_compact','Compact - item × quantity and amount')],
+                    ['detailed',t('lang_rd_items_detailed','Detailed - quantity and unit price below')]
+                ]){
+                    const option=document.createElement('label'),input=document.createElement('input');
+                    input.type='radio';
+                    input.name='receipt-item-layout';
+                    input.dataset.property='itemLayout';
+                    input.value=value;
+                    input.checked=value===(b.itemLayout||'detailed');
+                    option.append(input,text);
+                    group.append(option);
+                }
+                fields.append(group);
+            }
         }
         if(b.type==='totals')select('taxDisplay',t('lang_tax_detail','Tax Details'),[
             ['breakdown',t('lang_tax_detail','Tax Details')],['total',t('lang_total_tax','Total Tax')],
@@ -271,9 +288,17 @@ export function mountBlocks(host,{on,t,previewReceiptQr,update}){
         visible[list.selectedIndex]=b;
         if(key==='text')list.selectedOptions[0].text=describe(b,list.selectedIndex);
         update(next);
-        if(key==='itemLayout'){show();get('#rb-itemLayout').focus();}
+        if(key==='itemLayout'){show();get('#rb-itemLayout input:checked').focus();}
     });
-    return {render,get pending(){return media.pending;},get selected(){return selected;},lock(value){get('fieldset').disabled=value;},clear(){
+    function focusBlock(id=selected){
+        if(!visible?.some(b=>b.id===id) || get('fieldset').disabled)return;
+        selected=id;
+        host.open=true;
+        show();
+        list.focus({preventScroll:true});
+        list.scrollIntoView({block:'center'});
+    }
+    return {render,select:focusBlock,get pending(){return media.pending;},get selected(){return selected;},lock(value){get('fieldset').disabled=value;},clear(){
         engine=branch=paper=blocks=visible=selected=null;
         host.open=false;
         fields.replaceChildren();

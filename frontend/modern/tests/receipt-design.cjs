@@ -58,6 +58,12 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         await capture('auto-search');
         const before=await page.$$eval('.rd-block-card',els=>els.length);
         await click('#posnic-header-search');
+        await page.type('#cmdk-input','edit receipt section');
+        await key('Enter');
+        await page.waitForFunction(()=>document.activeElement.id==='rd-first-block',{timeout:8000});
+        assert.equal(await page.$$eval('.rd-block-card',els=>els.length),before);
+        await capture('pick-search');
+        await click('#posnic-header-search');
         await page.type('#cmdk-input','add receipt text');
         await key('Enter');
         await page.waitForFunction(()=>document.activeElement.id==='rd-add-text',{timeout:8000});

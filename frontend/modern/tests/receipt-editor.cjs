@@ -71,7 +71,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
             assert.match(await frame.evaluate(()=>document.body.innerText),/Everyday notebook/);
             assert.ok(await page.$eval('#re-save',el=>el.disabled));
         }
-        const wholeMedia=await require('./receipt-view.cjs')({page,press,capture,key,themes});
+        const wholeMedia=await require('./receipt-view.cjs')({page,press,capture,key,themes,desktop});
         await page.select('#re-paper','112');
         await press('#re-default');
         await press('#re-undo');

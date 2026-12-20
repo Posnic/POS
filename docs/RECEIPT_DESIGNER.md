@@ -176,3 +176,9 @@ The existing branch field `printall` defaults to off. A checked box requests out
 Update the API before the frontend. The editor shows this option only when the API reports its current state. A preference-only save updates the boolean and branch timestamp without creating a layout. A combined design save checks the same branch revision and commits both changes together. A stale draft must be reviewed and reloaded. Older clients can continue to read the same branch field. Returning to Classic preserves an explicit choice.
 
 The existing branches sync lane carries this setting. An offline till uses its local copy until synchronization. Till printer profiles and print commands remain local. No Gateway or agent schema change is needed.
+
+## Select a section from a Modern sample
+
+Click or tap a section on the sample to open Your layout with that block focused. For a narrow divider, an empty field or a keyboard-only workflow, activate Select a block and use the ordered list. Choosing a block leaves the draft, undo history and saved layout unchanged. In Classic, search for “edit receipt section” to reach the first block.
+
+The sample stays in a scriptless, opaque frame. The outer preview handles scrolling. It maps pointer coordinates to the same inert geometry used for whole-page fitting, then resolves a block only against the current paper’s visible options. This keeps receipt scripts, event handlers and arbitrary attributes out of the editor. No selection is stored, sent to the printer or synchronized. Printing and saved-sale previews use their existing render paths.
