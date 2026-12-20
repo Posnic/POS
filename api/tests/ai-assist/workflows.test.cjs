@@ -54923,6 +54923,26 @@ test('unclear tender dates and purchase parties require explicit scope',async()=
   assert.equal(receipt.refund_request,undefined);
 });
 
+test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped review only',async()=>{
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  for(const q of ['Devolvé todo lo del último comprobante, nomás.',
+    'Devuelva todos los productos de la última venta, por favor',
+    'கடைசி ரசீத்ல் உள்ள எல்லா பொருளுக்கும் முழு திருப்பிச் செலுத்துதலை தயார் செய்யுங்க',
+    'Pichle bill ke saare items ka full refund tayyar kar do, bhai']){
+    assert.equal(operation(q),'refund',q);
+    const result=await ask(q);
+    assert.equal(result.intent,'sale_return',q);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection,[{key:String(tea),quantity:3},{key:String(milk),quantity:2}]);
+    for(const suffix of [' excepto la leche',' sauf le café',' பால் தவிர',' chai chhod ke',' yesterday'])
+      assert.equal(operation(q+suffix),undefined);
+  }
+  assert.deepEqual(await effects(),originalEffects);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
 test('spoken receipt scope preserves exceptions and operating costs across counter requests',async()=>{
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['Give back the entire amount for all the items on the latest bill',

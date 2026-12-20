@@ -134,6 +134,9 @@ for(const [document,source,article,possessive] of [
   [spanishSale,/de la|en la|según la/,/la/,/de la/],
 ]){
   register(document,{
+    refund:phrase`(?:devuelve|devolvé|devuelva|reembolsa|reembolsá|reembolse) (?:todo(?: lo)?|${spanishLines}) ${possessive} @(?:,? (?:nomás|por favor))?`,
+  });
+  register(document,{
     refund:phrase`${spanishRefundRequest} ${possessive} @,? de ${spanishLines}`,
   });
   register(document,{
@@ -321,8 +324,8 @@ register(/(?:latest|last|pichle|pichhli|sabse naye) (?:bill|receipt|sale)/,{
   refund:/(?:sabhi|saari|sari|saare|sare) (?:cheezein|cheezon|items|samaan|saman) @ (?:ki|ke|ka) (?:wapas|vaapas) karke (?:pure|poore|saare|sare) paise (?:lautao|wapas karo|lauta do)/,
 });
 
-register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|பில்லுல|ரசீதில்|ரசீத்ல)/,{
-  refund:/@ (?:உள்ள|இருக்குற|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) (?:முழு|மொத்த) (?:திருப்பித் தரலை|திருப்பிக் கொடுப்பனு|ரீஃபண்ட்|ரீபண்ட்|திரும்ப பணம் தர|திரும்ப கொடுப்பதை|தொகையும் திரும்ப கொடுக்க) தயார் (?:பண்ணு|பண்ணுங்க|செய்க|செய்யுங்கள்|செய்ய சொல்லுங்க)/,
+register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|பில்லுல|ரசீதில்|ரசீத்ல|ரசீத்ல்)/,{
+  refund:/@ (?:உள்ள|இருக்குற|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) (?:முழு|மொத்த) (?:திருப்பிச் செலுத்துதலை|திருப்பித் தரலை|திருப்பிக் கொடுப்பனு|ரீஃபண்ட்|ரீபண்ட்|திரும்ப பணம் தர|திரும்ப கொடுப்பதை|தொகையும் திரும்ப கொடுக்க) தயார் (?:பண்ணு|பண்ணுங்க|செய்க|செய்யுங்க|செய்யுங்கள்|செய்ய சொல்லுங்க)/,
 });
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|பில்லில்|ரசீதில்|ரசீதுக்கு)/,{
   refund:/@ (?:உள்ள|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:முழுசா|முழுமையாக) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) தயார் (?:பண்ணுங்க|செய்யுங்க|செய்யுங்கள்)/,
@@ -352,7 +355,7 @@ const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|
 const listedGoods=/(?:sab|sabhi|saare(?: saare)?|sare(?: sare)?|saari|sari) (?:cheezein|items|products|samaan)/;
 const onReceipt=/(?:pe|par|mein) (?:dikh (?:rahe|rahi) )?(?:hain|hai),? (?:unka|sab ka|sabka)/;
 register(spokenBill,{
-  refund:phrase`${listedGoods} @ ${onReceipt} ${fullRepayment}`,
+  refund:phrase`(?:${listedGoods} @ ${onReceipt}|@ (?:ke|ki) ${listedGoods} (?:ka|ke liye)) ${fullRepayment}(?:,? (?:bhai|bhaiya))?`,
 });
 register(spokenBill,{
   editor:phrase`@ (?:ko )?(?:(?:kholo|khol do),? ${correction}|${correctionPurpose} (?:kholo|khol do))`,
