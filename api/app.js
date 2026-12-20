@@ -10,7 +10,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
-const session = require('express-session');
+const browserSessions = require('./src/session/browser-sessions');
 /* A session store that follows the shop. It extends session.Store, lives in its
    own file, and is tested there - see src/session/tenant-session-store.js for
    why each of those three things matters. */
@@ -28,7 +28,7 @@ const {
 } = require('./src/middleware/errorHandler');
 const { AppError } = require('./src/utils/appError');
 const config = require('./src/config/config');
-const { isProduction, authCookieOptions } = require('./src/utils/auth-cookie');
+const { isProduction } = require('./src/utils/auth-cookie');
 
 // Import generated routes
 const { attachDb } = require('./src/db/request-db');
@@ -1008,7 +1008,6 @@ const sessionOptions = {
    * The store is therefore resolved per request from the shop in context. The
    * secret is handled the same way a few lines up.
    */
-  store: tenantAwareSessionStore(),
   /*
    * Sliding expiry, not a fixed one. Without rolling, the 24h below counts
    * from SIGN-IN, so a cashier who opened the till in the morning was thrown
@@ -1020,33 +1019,12 @@ const sessionOptions = {
    */
   rolling: true,
   cookie: {
-    // Keep the supported Secure cross-site policy for production browser clients.
-    ...(isProduction() ? authCookieOptions() : { secure: 'auto', sameSite: 'lax', httpOnly: true }),
     maxAge: (process.env.POSNIC_DESKTOP === '1' ? 400 : 1) * 24 * 60 * 60 * 1000,
   },
 };
-// Standalone systemd shutdown only. Do not instantiate an unused session store
-// or dispose of any MongoClient borrowed from a shared tenant.
-app.closeStandaloneSessionStore = () => sessionOptions.store._baseStore?.close();
-const standardSession = session(sessionOptions);
-// WebKit drops Secure cookies on plain loopback HTTP. Isolate the local
-// session by name and signing key. JWT and network cookie settings stay intact.
-const loopbackSession = session({
-  ...sessionOptions,
-  name: 'posnic.loopback',
-  secret: require('node:crypto').createHmac('sha256', sessionOptions.secret[0])
-    .update('posnic-loopback-session-v1').digest('hex'),
-  proxy: false,
-  cookie: {
-    maxAge: sessionOptions.cookie.maxAge,
-    httpOnly: true,
-    sameSite: 'strict',
-    secure: 'auto',
-  },
-});
-app.use((req, res, next) =>
-  (directLocal(req) ? loopbackSession : standardSession)(req, res, next)
-);
+const sessions = browserSessions(sessionOptions, tenantAwareSessionStore);
+app.closeStandaloneSessionStore = sessions.close;
+app.use(sessions.middleware);
 
 /* Cookie-backed writes need a token that another site cannot read. The
    frontend learns it from the CORS-exposed response header and reflects it on
