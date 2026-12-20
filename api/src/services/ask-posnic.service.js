@@ -557,8 +557,6 @@ function intentFrom(question) {
     !/\b(?:by|top|profit|tax|customer|item|product|category|payment|compare)\b/.test(text)
   )
     return 'recorded_total';
-  if (/^(?:தற்போது )?(?:ரீ-?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட குறைவாக உள்ள பொருட்களை (?:பட்டியலிடுங்க|பட்டியலிடவும்|காட்டு)[?!.]*$/u.test(text))
-    return 'low_stock';
   if (/^(?:kitn[ai] )?(?:total|overall) (?:sales|revenue|turnover)(?: hui| hua)? (?:aaj|kal) (?:sab|sabhi|saare) (?:payment )?(?:methods|modes) (?:mein |ko )?mila (?:ke|kar)[?!.]*$/.test(text) && activityPeriod(text,null))
     return 'recorded_total';
   // Only an unfiltered aggregate can skip the planner. Named employees,
@@ -667,7 +665,7 @@ function intentFrom(question) {
   if (/tax summary|tax collected|gst(?: was)? collected|sales tax/.test(text)) return 'tax';
   if (/low stock|low inventory|running low|running out of stock|nearly out of stock|reorder|restock|stock alert/.test(text) ||
       (/running out/.test(text) && /products?|items?|inventory|stock/.test(text)))
-    return 'low_stock';
+    return require('./ai-assist-stock-snapshot').unresolvedThreshold(question) ? 'unknown' : 'low_stock';
   if (/\b(?:why|investigate|explain)\b/.test(text) && /\b(?:profit|margin)\b/.test(text) &&
       /decreas|declin|dropp|fall|down|lower|shrink/.test(text)) return 'comparison';
   if (marginMetric(text)) return marginMetric(text);

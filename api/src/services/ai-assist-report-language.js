@@ -41,7 +41,7 @@ const transactionMean = [
   /^(?:का |की )?(?:एक |हर )?(?:ग्राहक के )?(?:बिल|रसीद) (?:का|की) औसत(?: कितना (?:है|था))?$/u,
   /^(?:ka |ki )?(?:average|avg) (?:bill|receipt)(?: kitna (?:hai|tha))?(?: har customer ka)?$/u,
   /^(?:(?:what's|what is|show me|show) )?(?:the )?(?:average|mean|avg) ticket(?: size| value| amount)?(?:,? just the sale amounts)?$/,
-  /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média (?:do valor|dos valores)|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
+  /^(?:qual (?:é|foi) |quanto (?:é|foi) |mostre |mostra )?(?:a |o )?(?:(?:média(?: do valor| dos valores)?|valor médio) (?:por |dos? |das? )(?:cupons(?: fiscais)?|cupom(?: fiscal)?|recibos?|vendas?|transações|transação)|(?:ticket|tíquete) médio)$/,
   /^(?:cuál (?:es|fue) |muestra |muéstrame )?(?:el |la )?(?:(?:importe|valor|monto) (?:medio|promedio) (?:por |de los |de las )(?:tickets?|recibos?|ventas?|facturas?)|promedio del valor de cada cuenta de cliente|ticket (?:medio|promedio))$/,
   /^(?:quel (?:est|était) |quelle (?:est|était) |affiche )?(?:le |la )?(?:(?:montant moyen|valeur moyenne) (?:par |des |d'une? )(?:factures?|tickets?(?: de caisse)?|ventes?|transactions?|reçus?)|moyenne des (?:tickets|ventes|reçus) par transaction|(?:ticket|panier) moyen)$/,
   /^(?:wie (?:hoch|groß) (?:ist|war) |zeige (?:mir )?)?(?:der |den )?(?:durchschnittliche[nr]? (?:bonwert|kassenbon|rechnungsbetrag)|durchschnittsbon)$/,
@@ -58,7 +58,7 @@ const customerMean = [
 const allBuyers = [
   /,? (?:including|counting) (?:both )?(?:walk[- ]ins and (?:regulars|regular customers)|(?:regulars|regular customers) and walk[- ]ins)$/,
   /,? वॉक[- ]इन और (?:नामांकित|पंजीकृत) ग्राहक (?:सब |सभी )?मिलाकर$/u,
-  /,? (?:incluindo|contando|considerando) (?:todos os clientes(?: que (?:passaram(?: no caixa| na loja| aqui)?|entraram na loja))?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
+  /,? (?:incluindo|contando|considerando) (?:todo mundo que passou(?: no caixa| na loja| aqui)?|todos os clientes(?: que (?:passaram(?: no caixa| na loja| aqui)?|entraram na loja))?|clientes que (?:só )?passaram (?:na loja|no caixa))$/u,
   /,? (?:including|counting) (?:all customers(?: and walk-ins)?|(?:all )?walk-ins|every walk[- ]in and (?:sale|transaction|receipt|bill)(?: so far)?|customers who (?:just )?walked in)$/u,
 ];
 // Read only an explicit output unit. Prices, product names and tender
@@ -314,6 +314,9 @@ function combinedSales(question) {
   // Quantity-only requests have no payment scope and must stay separate.
   if (/^(?:आज|कल) (?:कुल )?कितना बिका,? (?:सभी|सारे) (?:तरह के )?(?:पेमेंट|भुगतान)(?: तरीकों)? (?:को )?मिलाकर[।?!.]*$/u.test(question.trim().replace(/\s+/gu,' '))) return true;
   const spoken=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.?!।]+$/u,'').trim();
+  // A combined-tender total is one number even when no sales noun is spoken.
+  const tillTotal='kitn[ai] total (?:bana|hua|hui|raha)';
+  if (new RegExp('^(?:aaj '+tillTotal+'|'+tillTotal+' aaj),? (?:sab|sabhi|saare) payment (?:methods|modes) (?:(?:mein|me|ko) )?(?:mila ke|mila kar|milakar)$').test(spoken)) return true;
   if (/^(?:नमस्ते,? )?(?:आज|कल) (?:की|का) (?:सभी|सारे) (?:(?:पेमेंट|भुगतान) )?(?:तरीकों|माध्यमों|विधियों) से हुई कुल बिक्री(?: राशि)? (?:बताओ|बताएं|बताइए|दिखाओ|दिखाइए)$/u.test(spoken)) return true;
   if (/^(?:aaj|kal) (?:kitni|kitna) total sales hui(?: hai| thi)?,? (?:(?:sab|sabhi|saare) (?:products|items) aur )?(?:sab|sabhi|saare) payment (?:methods|modes) (?:ko )?(?:mila ke|mila kar|milakar)(?:,? (?:in rupees |inr )?mein batao)?$/.test(spoken)) return true;
   if(/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि| अमाउंट)?,? (?:सभी|सारे) (?:(?:पेमेंट|भुगतान) )?(?:तरीकों|माध्यमों|विधियों) (?:सहित|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)$/u.test(spoken))return true;
@@ -523,10 +526,6 @@ const zeroSalesQueries=[
 // Consume the entire request to keep forecasts, changes over time, purchase
 // instructions and store-specific qualifiers out of this snapshot.
 const restockQuestions = [
-  /^(?:quais (?:produtos|itens) estão|mostre (?:os produtos|os itens)) com estoque abaixo do (?:nível|ponto) de reposição(?: hoje| agora)?$/u,
-  /^(?:(?:தற்போது|இப்போது) )?மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவை விட(?:க்)? குறைவாக உள்ள (?:பொருட்களை|தயாரிப்புகளை) (?:பட்டியலிடு|காட்டு|காட்டுங்கள்)$/u,
-  /^(?:welche (?:produkte|artikel|waren) sind|zeige (?:mir )?(?:alle )?(?:produkte|artikel|waren)) (?:(?:heute|jetzt|aktuell) )?(?:im bestand )?(?:unterhalb (?:ihres|des) (?:meldebestands|wiederbestellniveaus)|unter (?:ihrem|dem) meldebestand)$/,
-  /^(?:(?:தற்போது|இப்போது) )?(?:ரீ-?ஆர்டர் (?:லெவலுக்கு|அளவுக்கு)|மறுஆர்டர் அளவுக்கு) கீழே (?:இருக்கற|இருக்கும்|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u,
   /^(?:what needs|(?:which|what) (?:items|products|goods) need) (?:replenishing|restocking|to be (?:replenished|restocked))(?: today| right now| now)?$/,
   /^(?:was braucht|welche (?:artikel|produkte|waren) brauchen) (?:heute |jetzt |aktuell )?nachschub$/,
   /^(?:(?:tá|está) faltando repor o qu[eê]|(?:quais (?:itens|produtos)|o que) (?:precisamos|devemos) repor)(?: aqui)?(?: no estoque)?(?: hoje| agora)?$/,
@@ -542,7 +541,6 @@ function inventoryIntent(question) {
   const restockText=inventoryText.trim().toLowerCase();
   if (restockQuestions.some(pattern=>pattern.test(restockText))) return 'low_stock';
   if (/^(?:இன்று|நேற்று) (?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:அலகுகள்|யூனிட்கள்) (?:விற்பனையான|விற்ற) (?:ஸ்டாக்கில்|கையிருப்பில்) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(inventoryText)) return 'no_sale_items';
-  if (/^(?:தற்போது |இப்போது )?(?:மறுஆர்டர்|மறு ஆர்டர்|மீள்பதிவு) அளவுக்குக் கீழே உள்ள (?:பொருட்களின்|தயாரிப்புகளின்) பட்டியலை (?:கொடுக்க|கொடு|காட்டவும்|கொடுங்கள்)$/u.test(inventoryText)) return 'low_stock';
   if (/^welche (?:artikel|produkte|waren) (?:im lager|auf lager|im bestand) (?:hatten|haben) (?:heute|gestern) (?:keine|null|0) (?:verkäufe|verkaufseinheiten|verkauften einheiten)(?: erzielt| verzeichnet)?[?!.]*$/u.test(inventoryText.toLowerCase())) return 'no_sale_items';
   // A zero-sales predicate excludes slow movers with any posted units.
   const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
@@ -560,12 +558,8 @@ function inventoryIntent(question) {
   // German negation modifies the sale, while the relative clause
   // qualifies available stock. Slow sales and zero sales are distinct.
   if (/^(?:welche|welche der) (?:produkte|artikel|waren),? (?:die (?:vorrätig|auf lager|verfügbar) sind|die wir auf lager haben),? wurden (?:heute|gestern|diese woche|diesen monat) (?:gar nicht|überhaupt nicht|kein einziges mal|nicht einmal) verkauft$/u.test(text)) return 'no_sale_items';
-  if (/^(?:இப்போது |இப்போ |தற்போது )?(?:ரீஆர்டர்|ரீ ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக|குறைவாய்) (?:இருக்கிற|இருக்கும்|உள்ள) (?:பொருட்களை|தயாரிப்புகளை|பொருள்களை) (?:பட்டியல் (?:போடு|போடுங்க|போடுங்கள்)|காட்டுங்க|காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(text))return 'low_stock';
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
-  if (/^quais (?:produtos|itens) estão (?:agora )?abaixo do nível (?:mínimo )?(?:de reposição|que (?:a gente costuma|costumamos) repor)$/u.test(text)) return 'low_stock';
-  if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீ-?ஆர்டர் லெவலுக்கு|மறு ?ஆர்டர் (?:அளவுக்கு|மட்டத்துக்கு|நிலைக்கு))(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?:(?:ப்)? பட்டியல் (?:போடு|போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)|(?:ப்)? பட்டியலிடு(?:ங்கள்)?| எவை| என்னென்ன)$/u.test(text)) return 'low_stock';
-  if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
 const { conversational } = require('./ai-assist-request-prefix');

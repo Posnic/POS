@@ -30877,6 +30877,15 @@ test('stock snapshot compares exact reorder thresholds before limiting rows and 
     const query='Which items are below their reorder point today?';
     for(const q of [query,'Was liegt heute unter dem Mindestbestand?',
       'Quais produtos estão abaixo do ponto de reposição hoje?',
+      'தற்போது மறு ஆர்டர் மட்டத்துக்குக் கீழே உள்ள பொருட்களைப் பட்டியலிடு',
+      'தற்போது மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவுக்கு கீழே உள்ள பொருட்களை பட்டியலிடுங்க',
+      'Hey, which products are below their reorder points today?',
+      'List all products below reorder level',
+      'Show me items currently under their reorder thresholds',
+      'Mostre os itens com estoque abaixo do nível de reposição agora',
+      'Welche Artikel sind aktuell unterhalb ihres Meldebestands?',
+      "Hé, tu pourrais me sortir la liste des produits qui sont en dessous du niveau de réapprovisionnement pour aujourd'hui ?",
+      'Montre-moi la liste des articles sous le seuil de réapprovisionnement',
       'Was braucht Nachschub? Zeig mir, was heute unter dem Mindestbestand liegt.',
       'Tá faltando o que aqui no estoque, amigo? Me mostra o que tá abaixo do ponto de reposição hoje.',
       '¿Qué artículos están hoy por debajo de su punto de reposición?',
@@ -30930,6 +30939,9 @@ test('stock snapshot accepts today only for current levels across provider forma
   }
   for(const q of ['Which products dropped below the reorder point today?', 'List low stock yesterday',
     'Which products are low on stock today at branch West?', 'List low stock today except milk',
+    "Donne-moi la liste des articles sous le seuil de réapprovisionnement pour hier",
+    "Montre-moi la liste des produits sous le seuil de réapprovisionnement sauf le lait",
+    'தற்போது மறு ஆர்டர் மட்டத்துக்குக் கீழே உள்ள பொருட்களைப் பட்டியலிடு கடை 2',
     'Welche Artikel sind heute ausverkauft?', 'What will run out tomorrow?', 'What sold zero units today?'])
     for(const period of [null,'today'])assert.equal((await choose(q,period)).tool,undefined,q);
 });
@@ -40872,13 +40884,22 @@ test('stockout watch rechecks quiet and changed pages, distinguishes shared stoc
     newWatch:edited.stock_checked_until,editedAt:edited.updated_at},null,2));
 });
 
-test('stockout watch catches replenished items, retries missed checks and never repeats a boundary event',async()=>{
+test('stockout watch catches replenished items, retries missed checks and never repeats a boundary event',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
   const users=db.collection('users'),col=db.collection('ask_posnic_schedules'),logs=db.collection('stocklogs');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.branch.write':true,'access.item.read':true}});
   await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
   const question='Alert me whenever a product goes out of stock.';
+  const branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch},{projection:{stock_management:1}});
+  t.after(()=>branches.updateOne({_id:branch},original.stock_management===undefined
+    ?{$unset:{stock_management:1}}:{$set:{stock_management:original.stock_management}}));
+  await branches.updateOne({_id:branch},{$set:{stock_management:false}});
+  const disabled=await ask(question);
+  assert.equal(disabled.schedule_setup,undefined);
+  assert.match(disabled.answer,/enable stock management/i);
+  await branches.updateOne({_id:branch},{$set:{stock_management:true}});
   const draft=await ask(question);
   assert.equal(draft.schedule_setup?.report,'stockout_alert',JSON.stringify(draft).slice(0,360));
   assert.equal(draft.schedule_setup.frequency,'watch');
@@ -54092,13 +54113,41 @@ test('barcode coverage is discovered as read-only and never assigns identifiers'
   await post('ask',{question},{status:403});
 });
 
+test('combined tender and per-receipt language reconcile unidentified sales without counting remote bills',async()=>{
+  const sku=await item('BOOK',{name:'Book',selling_price:60,tax_type:'inclusive',available_quantity:20});
+  const sales=db.collection('sales');
+  for(const [method,qty] of [['Cash',1],['Card',3]]){
+    const amount=60*qty;
+    await call('/api/sales',{method:'POST',body:{sales_total:amount,payment_mode:method,multi_payment:{[method]:amount},
+      billing_transaction_id:'unit-'+method,items:[{item_id:String(sku),item_name:'Book',item_quantity:qty,
+        item_price_total:amount,sale_inline_item_price:60,tax:0,tax_type:'inclusive'}]}});
+  }
+  const bill=await sales.findOne({branch_id:branch,license,billing_transaction_id:'unit-Card'});
+  await sales.insertOne({...bill,_id:new ObjectId(),branch_id:otherBranch,sales_id:'REMOTE',billing_transaction_id:'remote'});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [q,intent,amount] of [
+    ['Kitna total bana aaj sab payment methods mein mila ke?', 'recorded_total',240],
+    ['Qual foi a média por cupom hoje, contando todo mundo que passou?', 'receipt_average',120],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,intent,result.answer);
+    assert.equal(result.period,'today');
+    assert.deepEqual(result.metrics.map(m=>String(m.value).replace(/^INR /,'')),[amount.toFixed(2)],q);
+  }
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('explicit transaction units and tender totals retain their scope across word orders',async()=>{
   const {combinedSales,averageIntent}=require('../../src/services/ai-assist-report-language');
   for(const question of ['Average amount spent per shopper today including walk-ins',
+    'Qual foi a média por cliente hoje, contando todo mundo que passou?',
+    'Qual foi a média por cupom hoje, contando clientes VIP?',
     'Average amount per sale today including customers who walked in last week',
     'Average amount per bill today for Ada','Average spend per sale with a card today'])
     assert.notEqual(averageIntent(question),'receipt_average',question);
   for(const question of ['Total sales yesterday for all payment methods except cash',
+    'Kitna total bana aaj sab payment methods mein mila ke except card?',
     'Quanto foi o total de vendas de ontem com todos os meios de pagamento menos dinheiro?',
     'Sales today by payment type','Total sales yesterday for Asha for all payment methods'])
     assert.equal(combinedSales(question),false,question);
@@ -54455,6 +54504,10 @@ test('report measures distinguish units, money, costs and tender scope',async()=
     ['நேத்து கடையில் எல்லா பேமெண்ட் முறையிலும் வந்த மொத்த சேல்ஸ் தொகை எவ்வளவு?','recorded_total'],
     ['whats the total sales so far today across all payment methods combined','recorded_total'],
     ['Qual é a média do valor por cupom hoje, incluindo todos os clientes que passaram aqui?','receipt_average'],
+    ['Qual foi a média por cupom hoje, contando todo mundo que passou?', 'receipt_average'],
+    ['Qual é a média por recibo hoje?', 'receipt_average'],
+    ['Kitna total bana aaj sab payment methods mein mila ke?', 'recorded_total'],
+    ['Aaj kitna total hua saare payment modes ko milakar?', 'recorded_total'],
     ['आज अब तक जीरो यूनिट बिके वाले स्टॉक में मौजूद प्रोडक्ट्स कौन से हैं?','no_sale_items'],
     ["What is today's total sales amount across all payment methods?",'recorded_total'],
     ["Show yesterday's combined revenue including all tenders",'recorded_total'],

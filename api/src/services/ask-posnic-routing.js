@@ -1128,11 +1128,6 @@ async function clarify(question, kind, context, ask = ai.ask) {
       const period=reportWindow(question,null);
       if (period) return {tool:{intent:reportCapabilities.unsold.intent,period}};
     }
-    if (Object.hasOwn(reports,'lowStock') && /மீண்டும்\s+ஆர்டர்|மறு\s*ஆர்டர்|குறைந்த\s+இருப்பு/u.test(question) &&
-        /பொருட்க|தயாரிப்புக/u.test(question) && /பட்டியல்|என்ன|எவை/u.test(question) &&
-        !/சப்ளையர்|வாங்க|நேற்று|நாளை|கடந்த|வாரம்|மாதம்|வேண்டாம்|மட்டும்|இல்லை/u.test(question)) {
-      return {tool:{intent:reportCapabilities.lowStock.intent,period:null}};
-    }
   }
   const canCombine = reportAllowed && combinedKeys.length >= 2;
   const enquiries = reconcile || shopper || outlook || advisor || allocation || valuationTopic || availability
@@ -1372,6 +1367,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // Some providers emit today even for a current-only tool. Discard
     // that redundant argument only after proving the requested scope.
     const stockNow=plan.report==='lowStock' && require('./ai-assist-stock-snapshot').snapshot(question);
+    if(plan.report==='lowStock' && !stockNow &&
+        require('./ai-assist-stock-snapshot').unresolvedThreshold(question))return fallback;
     if(stockNow && plan.period==='today')plan.period=null;
     // A model may default a rolling chart to a single period. The trend
     // service reads the full count and inclusion rules from the user text.

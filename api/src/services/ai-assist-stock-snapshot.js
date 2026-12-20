@@ -4,8 +4,19 @@
 // into low stock. Match the complete scope, including any trailing modifiers.
 const germanThreshold='unter (?:(?:dem|ihrem) (?:mindestbestand|meldebestand|bestellpunkt)|der (?:nachbestellgrenze|nachbestellmenge))';
 const thresholds = [
-  /^(?:which|what) (?:products|items|goods) (?:are|sit) (?:currently )?(?:under|below) (?:their|the) (?:reorder (?:points?|levels?)|minimum stock levels?)$/,
-  /^(?:show|list)(?: me)? (?:all )?(?:items|products) (?:under|below) (?:their|the) (?:reorder (?:points?|levels?)|minimum stock levels?)$/,
+  /^(?:தற்போது )?(?:ரீ-?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட குறைவாக உள்ள பொருட்களை (?:பட்டியலிடுங்க|பட்டியலிடவும்|காட்டு)[?!.]*$/u,
+  /^(?:quais (?:produtos|itens) estão|mostre (?:os produtos|os itens)) com estoque abaixo do (?:nível|ponto) de reposição(?: hoje| agora)?$/u,
+  /^(?:(?:தற்போது|இப்போது) )?மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவை விட(?:க்)? குறைவாக உள்ள (?:பொருட்களை|தயாரிப்புகளை) (?:பட்டியலிடு|காட்டு|காட்டுங்கள்)$/u,
+  /^(?:welche (?:produkte|artikel|waren) sind|zeige (?:mir )?(?:alle )?(?:produkte|artikel|waren)) (?:(?:heute|jetzt|aktuell) )?(?:im bestand )?(?:unterhalb (?:ihres|des) (?:meldebestands|wiederbestellniveaus)|unter (?:ihrem|dem) meldebestand)$/,
+  /^(?:(?:தற்போது|இப்போது) )?(?:ரீ-?ஆர்டர் (?:லெவலுக்கு|அளவுக்கு)|மறுஆர்டர் அளவுக்கு) கீழே (?:இருக்கற|இருக்கும்|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u,
+  /^(?:தற்போது |இப்போது )?(?:மறுஆர்டர்|மறு ஆர்டர்|மீள்பதிவு) அளவுக்குக் கீழே உள்ள (?:பொருட்களின்|தயாரிப்புகளின்) பட்டியலை (?:கொடுக்க|கொடு|காட்டவும்|கொடுங்கள்)$/u,
+  /^(?:இப்போது |இப்போ |தற்போது )?(?:ரீஆர்டர்|ரீ ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக|குறைவாய்) (?:இருக்கிற|இருக்கும்|உள்ள) (?:பொருட்களை|தயாரிப்புகளை|பொருள்களை) (?:பட்டியல் (?:போடு|போடுங்க|போடுங்கள்)|காட்டுங்க|காட்டுங்கள்|பட்டியலிடுங்கள்)$/u,
+  /^quais (?:produtos|itens) estão (?:agora )?abaixo do nível (?:mínimo )?(?:de reposição|que (?:a gente costuma|costumamos) repor)$/u,
+  /^(?:தற்போது |இப்போது |இப்போ )?(?:ரீ-?ஆர்டர் லெவலுக்கு|மறு ?ஆர்டர் (?:அளவுக்கு|மட்டத்துக்கு|நிலைக்கு)|மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவுக்கு)(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?:(?:ப்)? பட்டியல் (?:போடு|போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)|(?:ப்)? பட்டியலிடு(?:ங்கள்|ங்க)?| எவை| என்னென்ன)$/u,
+  /^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u,
+  /^(?:(?:hé,? )?tu (?:peux|pourrais) me (?:sortir|montrer|donner)|montre-moi|donne-moi) la liste des (?:produits|articles)(?: qui sont)? (?:sous le|en dessous du) (?:niveau|seuil) de réapprovisionnement$/u,
+  /^(?:which|what) (?:products|items|goods) (?:are|sit) (?:currently )?(?:under|below) (?:(?:their|the) )?(?:reorder (?:points?|levels?|thresholds?)|minimum stock levels?)$/,
+  /^(?:show|list)(?: me)? (?:all )?(?:items|products) (?:currently )?(?:under|below) (?:(?:their|the) )?(?:reorder (?:points?|levels?|thresholds?)|minimum stock levels?)$/,
   new RegExp('^(?:was liegt|welche (?:artikel|produkte) (?:liegen|sind)) '+germanThreshold+'$'),
   new RegExp('^(?:zeig|zeige) mir,? was '+germanThreshold+' liegt$'),
   /^(?:quais (?:produtos|itens) (?:estão|estao)|(?:me )?mostra (?:o que|quais (?:produtos|itens)) (?:está|tá|estão)) abaixo do (?:ponto|nível) de reposição$/,
@@ -14,6 +25,7 @@ const thresholds = [
   /^(?:कौन से|कौन-कौन से) (?:सामान|उत्पाद|आइटम) (?:रीऑर्डर (?:लेवल|पॉइंट)|न्यूनतम स्टॉक) से (?:कम|नीचे) हैं$/,
 ];
 const current = [
+  /^(?:தற்போது |இப்போது )?குறைந்த இருப்பு(?: உள்ள|ள்ள) (?:பொருட்கள்|தயாரிப்புகள்|பொருட்களை|தயாரிப்புகளை)(?:ப்)? (?:எவை|என்ன|பட்டியலிடு(?:ங்கள்|ங்க)?|காட்டு)$/u,
   /^(?:which|what) (?:items|products|goods) are (?:running )?low (?:on|in) stock$/,
   /^(?:show|list)(?: me)? (?:all )?low[ -]stock(?: (?:items|products))?$/,
 ];
@@ -27,9 +39,19 @@ function snapshot(question) {
     .replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
   const dates=text.match(day) || [];
   if(dates.length>1)return;
-  const subject=text.replace(day,'').replace(/ +/g,' ').trim()
+  const subject=text.replace(/ pour aujourd'hui$/u,'').replace(day,'').replace(/ +/g,' ').trim()
     .replace(opening,'').replace(closing,'');
   if(thresholds.some(pattern=>pattern.test(subject)))return {below:true};
   if(current.some(pattern=>pattern.test(subject)))return {below:false};
 }
-module.exports={snapshot};
+// The controller must resolve the same comparison as report routing,
+// including requests with a polite introduction.
+const {conversational}=require('./ai-assist-request-prefix');
+const resolve=conversational(snapshot,{report:true});
+// If a scoped threshold could not be parsed, a generic watchlist would
+// silently drop filters or include products exactly at the reorder point.
+function unresolvedThreshold(question) {
+  const text=question.normalize('NFC').toLowerCase();
+  return /reorder (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|punto de (?:reposición|pedido)|रीऑर्डर|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(text) && !resolve(question);
+}
+module.exports={snapshot:resolve,unresolvedThreshold};
