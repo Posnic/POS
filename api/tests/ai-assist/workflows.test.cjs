@@ -37616,6 +37616,38 @@ async function seedEarnings(){
   return {receipts,expenses,bill};
 }
 
+test('earnings planner exposes a read-only contract to native and text providers',async()=>{
+  const routing=require('../../src/services/ask-posnic-routing');
+  const ranking=require('../../src/services/ai-assist-report-ranking');
+  const question='पिछले महीने दुकान के खर्च घटाने से पहले की कमाई दिखाएं।';
+  const choose=output=>routing.clarify(question,'interpret',
+    {reportAllowed:true,mode:'ask',expiryAllowed:true,expiryPricingAllowed:true},async request=>{
+      const native=ranking.focusReports(request);
+      const text=JSON.parse(ranking.textPlannerRequest(request,8000).prompt);
+      assert.deepEqual(native.tools.map(t=>t.toolSpec.name).sort(),['clarify','outside_scope','report']);
+      assert.deepEqual(Object.keys(text.tools).sort(),['clarify','outside_scope','report']);
+      assert.equal(text.question,question);
+      assert.deepEqual(text.availableActionTools,[]);
+      const {input}=text.tools.report;
+      assert.deepEqual(input,native.tools.find(t=>t.toolSpec.name==='report').toolSpec.inputSchema.json);
+      assert.ok(input.properties.report.enum.includes('grossProfit'));
+      assert.deepEqual(input.properties.report.enum,Object.keys(text.reports));
+      return {status:true,data:{text:JSON.stringify(output)}};
+    });
+  const valid={report:'grossProfit',period:'last month'};
+  for(const output of [valid,{toolUse:{name:'report',input:valid}}]){
+    const result=await choose(output);
+    assert.equal(result.tool.intent,'gross_profit');
+    assert.equal(result.tool.period,'last month');
+  }
+  for(const output of [{...valid,command:'receipt_review'},{report:'total'},
+    {toolUse:{name:'receipt_review',input:{target:'latest'}}},{...valid,period:'future'}]){
+    const result=await choose(output);
+    assert.equal(result.tool,undefined);
+    assert.equal(result.command,undefined);
+  }
+});
+
 test('earnings statement arithmetic respects cost basis and scoped exclusions',()=>{
   const {expenseBasis}=require('../../src/services/ai-assist-income-language');
   assert.equal(expenseBasis('Deduct inventory cost and overheads from sales'),'profit');
@@ -37662,7 +37694,9 @@ if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and cu
         assert.equal(request.model,model);
         assert.ok(request.tools?.some(t=>t.toolSpec.name==='report'));
         const start=performance.now(),data=await original(request);
-        calls.push({model:data.model,choice:JSON.parse(data.text),input:data.tokensIn,output:data.tokensOut,ms:Math.round(performance.now()-start)});
+        const tools=request.tools.map(t=>t.toolSpec.name);
+        const reports=request.tools.find(t=>t.toolSpec.name==='report').toolSpec.inputSchema.json.properties.report.enum;
+        calls.push({model:data.model,choice:JSON.parse(data.text),tools,reports,input:data.tokensIn,output:data.tokensOut,ms:Math.round(performance.now()-start)});
         return data;
       };
       const start=performance.now();
@@ -37680,6 +37714,7 @@ if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and cu
   assert.deepEqual(after,before);
   fs.writeFileSync(process.env.ASSIST_EARNINGS_HTTP,JSON.stringify({model,region,rows,before,after,unchanged:true,counts:before.map(a=>a.length)},null,2));
   for(const row of rows){
+    for(const call of row.calls)assert.deepEqual([...call.tools].sort(),['clarify','outside_scope','report']);
     assert.equal(row.intent,row.expected,row.question+' '+row.answer);
     assert.equal(row.period,'last_month');
     assert.match(row.answer,/USD .*missing/i);

@@ -1106,10 +1106,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
     fallback.suggestions=[];
     delete fallback.useKnowledge;
   }
+  // Once discovery has isolated an earnings question, keep both native
+  // and JSON planners inside the same read-only report contract.
+  const earningsOnly = earningsTopic && !earningsMovement && !receiptOnly && !availability &&
+    !lastReport && !requestedOperation && !composite && !expiryAdvice && !promotionTopic &&
+    context.reportAllowed === true && Object.keys(reports).length > 0 &&
+    Object.keys(reports).every(key => key === 'profitDrivers' ||
+      require('./ai-assist-earnings').intents.includes(reportCapabilities[key].intent));
   const tools = simpleLookup ? [
     toolSpec('report','Read the last completed checkout and its line items.',{report:{type:'string',enum:['latest']}},['report']),
     toolSpec('clarify','Ask for details when the request is ambiguous or needs a filter.',{},[]),
   ] : providerTools(reports, requestedOperation, receiptTargets, profile && customerTopic, enquiries).filter((entry) =>
+    (!earningsOnly || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)) &&
     (!availability || [availability.tool,'clarify'].includes(entry.toolSpec.name)) &&
     (!receiptOnly || ['receipt_review','clarify'].includes(entry.toolSpec.name)) && offered.has(entry.toolSpec.name) && (!valuationTopic || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)));
   try {
@@ -1117,7 +1125,9 @@ async function clarify(question, kind, context, ask = ai.ask) {
       {
         feature: 'assist_report_routing',
         tools,
-        system: availability
+        system: earningsOnly
+          ? 'Select one available earnings report in the operator’s language. Gross subtracts goods cost only. Net also subtracts shop expenses. A percentage of revenue is a margin. Preserve the stated period. Clarify if ambiguous or if filters, comparisons, actions or multiple requests cannot be satisfied. Without tools return JSON {"report":"key","period":null} or null.'
+          : availability
           ? 'Choose the availability tool only for an immediate change to one product. Copy the full product name or SKU value without its label. Otherwise clarify. Without tools return JSON {"command":"'+availability.tool+'","arguments":{"product":"exact name or SKU"}} or null.'
           : simpleLookup
           ? 'Choose report only for an unfiltered request to read the latest checkout or its contents. Otherwise clarify. Without tools return {"report":"latest"} or null.'
@@ -1126,7 +1136,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
             ? 'Choose receipt_review only for an explicit refund or sale correction on the bill already displayed. Use current, never a newer checkout. For named goods copy the exact phrase including quantities. Clarify if there are multiple tasks, conditions, other bills, a supplier, void or status request. Only prepare a review. Without tools return JSON {"command":"receipt_review","arguments":{"target":"current","operation":"return"}} or operation editor for corrections, or {} for clarification.'
             : 'Interpret a till operator in any language. Choose receipt_review for an explicit request to give money back, accept returned goods or correct a mistake on the most recent checkout. This opens a review only. For specific goods, include goods as a single verbatim excerpt containing all quantities and item names. Never translate, reformat or infer a quantity. The last customer or the bill just issued identifies the latest checkout. For a status query, a supplier purchase, a void, multiple actions or an unclear target choose clarify. Without tools respond with JSON {"command":"receipt_review","arguments":{"target":"latest","operation":"return"}} or operation editor for corrections, or {} for clarification.'
           : 'When tools are provided, choose the single tool that satisfies the current question. If a follow-up gives only a date or time interval, apply it to lastReport, including when the operator switches language. An explicit new subject overrides the prior report. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. ' + (commands.length ? 'For a requested action return {command,arguments}. To look up the most recent completed transaction use report latest. Only for explicit refunds or edits use receipt_review(operation,target), operation return or editor, target current or latest. Never reinterpret a cancellation, deletion or void as a refund. Use only the operations offered for this request. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. ' : 'This request is read-only. Never propose commands. For the most recent completed transaction use report latest. ') + 'For a report return JSON with report, period and optionally customerName or employeeName, using only the supplied keys. For customer use the exact customer name copied from the question. For employee use the exact operator name copied from the question. Distinguish the person operating the till from the customer buying goods. Never use total for a person-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
-        prompt: JSON.stringify(availability ? {question,availableActionTools:[availability.tool]} : simpleLookup ? {question,availableActionTools:[]} : receiptOnly ? {question,accessMode:context.mode,availableActionTools:['receipt_review']} : {
+        prompt: JSON.stringify(earningsOnly ? {question,reports,periods,availableActionTools:[]} : availability ? {question,availableActionTools:[availability.tool]} : simpleLookup ? {question,availableActionTools:[]} : receiptOnly ? {question,accessMode:context.mode,availableActionTools:['receipt_review']} : {
           lastReport,
           ...(allocation ? {planningRule:'A cash constraint for replenishment is a report. The server reads the money amount from the question and computes quantities across the current outlet, prioritising stockouts. No item names or period are required.'} : {}),
           question,
@@ -1155,6 +1165,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const parsed = result.status && ai.jsonFrom(result.data?.text);
     const plan = parsed?.toolUse ? decodeTool(parsed.toolUse, tools)
       : simpleLookup && parsed?.report === 'latest' ? {period:null,...parsed} : parsed;
+    if (earningsOnly && (!Object.hasOwn(reports,plan?.report) ||
+        Object.keys(plan).some(key=>!['report','period'].includes(key)))) return fallback;
     if (availability && (plan?.command!==availability.tool || typeof plan.arguments?.product!=='string' ||
         Object.keys(plan.arguments).length!==1 || Object.keys(plan).some(k=>!['command','arguments'].includes(k)) ||
         plan.arguments.product.toLowerCase()!==availability.product.toLowerCase()))return fallback;
