@@ -592,6 +592,9 @@ const processSale = async (
     }
     const itemsale = [];
     const heldInventory = preview && heldCash ? new Map() : null;
+    const holdPolicy = existingSale?.sale_process === 'Hold'
+      ? heldStock.trackingPolicy(heldCash?.snapshot?.items || existingSale.items || [])
+      : null;
     const total_available_qty_map = {}; // To track simulated deductions within this batch
 
     // Only the invoice issuer can stage non-stock items. These objects are
@@ -622,6 +625,7 @@ const processSale = async (
         };
       }
 
+      if (holdPolicy) heldStock.checkTracking(holdPolicy, itemId, document);
       if (heldInventory) heldInventory.set(itemId, document);
 
       // Determine Values (Logic from PHP)
@@ -1020,7 +1024,7 @@ const processSale = async (
         tax_fields: Array.isArray(document.tax_fields)
           ? document.tax_fields
           : document.tax_fields || [],
-        track_inventory: Boolean(document.track_inventory),
+        track_inventory: heldStock.tracked(document),
         negative_stock:
           typeof document.negative_stock === 'boolean' ? document.negative_stock : false,
       });
@@ -1883,7 +1887,7 @@ const processSale = async (
       const insufficientItems = [];
       for (const item of items) {
         const doc = staged?.get(item.item_id)?.document || await itemRepository.findItemById(item.item_id);
-        if (doc && doc.track_inventory && !doc.negative_stock) {
+        if (doc && heldStock.tracked(doc) && !doc.negative_stock) {
           const requiredStock = require('../helpers/selling-units').stockQuantity(
             itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
             item.item_quantity
@@ -2288,7 +2292,7 @@ const processSale = async (
         doc.set(updateData);
       }
       result = heldMovements
-        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc))
+        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc), holdPolicy)
         : await salesRepository.save(doc);
     }
 
@@ -2400,7 +2404,7 @@ const processSale = async (
       // If `process` is 'cancel' (qty decreased), we add to stock.
 
       for (const change of heldMovements || changes_items) {
-        const doc = change.reservation?.item || await itemRepository.findItemById(change.item_id);
+        const doc = change.stockItem || await itemRepository.findItemById(change.item_id);
         const isTracked = doc && (doc.track_inventory === true || doc.track_inventory === 'true');
         if (!isTracked) continue;
 
@@ -2645,6 +2649,9 @@ const processSale = async (
     }
     return answer;
   } catch (error) {
+    if (error instanceof heldStock.HeldTrackingChanged) {
+      return { status: false, message: error.message, data: { code: 'held_tracking_changed' } };
+    }
     if (error instanceof heldStock.HeldStockShortage) {
       return { status: false, message: error.message, data: { code: 'held_stock_shortage' } };
     }

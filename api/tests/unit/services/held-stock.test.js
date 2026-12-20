@@ -1,6 +1,6 @@
 'use strict';
 
-const { changes, saveWithStock } = require('../../../src/services/held-stock');
+const { changes, saveWithStock, trackingPolicy, checkTracking, HeldTrackingChanged } = require('../../../src/services/held-stock');
 
 const line = (quantity, factor = 1, id = 'bread') => ({
   item_id: id, item_name: id, item_quantity: quantity, unit_conversion: { factor },
@@ -62,3 +62,36 @@ test.each([{ track_inventory: false }, { track_inventory: true, negative_stock: 
     expect(repo.deductStockIfAvailable).not.toHaveBeenCalled();
   }
 );
+
+test.each([[true, false], ['false', true], [false, 'true'], ['true', false]])(
+  'refuse removal when tracking changes from %s to %s', async (before, after) => {
+    const repo = repository();
+    repo.findItemById.mockResolvedValue({ track_inventory: after });
+    const save = jest.fn();
+    const lines = [{ ...line(3), track_inventory: before }];
+    await expect(saveWithStock(repo, changes(lines, []), save, trackingPolicy(lines)))
+      .rejects.toThrow(HeldTrackingChanged);
+    expect(save).not.toHaveBeenCalled();
+    expect(repo.updateStock).not.toHaveBeenCalled();
+  }
+);
+
+test('ignore legacy defaults but reject contradictory recorded flags and unavailable items', () => {
+  const recorded = { ...line(1), track_inventory: 'false' };
+  expect(trackingPolicy([line(1), { ...recorded, $isDefault: () => true }]).size).toBe(0);
+  const policy = trackingPolicy([recorded]);
+  expect(() => checkTracking(policy, 'bread', { track_inventory: false })).not.toThrow();
+  expect(() => checkTracking(policy, 'bread', null)).toThrow(HeldTrackingChanged);
+  const conflict = trackingPolicy([recorded, { ...recorded, track_inventory: true }, recorded]);
+  expect(() => checkTracking(conflict, 'bread', recorded)).toThrow(HeldTrackingChanged);
+});
+
+test('release a prior increase when tracking changed on the second product', async () => {
+  const repo = repository();
+  const save = jest.fn();
+  const before = [line(1), { ...line(2, 1, 'tea'), track_inventory: false }];
+  await expect(saveWithStock(repo, changes(before, [line(3)]), save, trackingPolicy(before)))
+    .rejects.toThrow(HeldTrackingChanged);
+  expect(save).not.toHaveBeenCalled();
+  expect(repo.updateStock.mock.calls).toEqual([['bread', 2]]);
+});

@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const Money = require('../utils/currency');
+const heldStock = require('./held-stock');
 const { visibilityStages } = require('./parked-sales');
 
 function transferable(sale, branch, register) {
@@ -93,8 +94,19 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const eligible = validSeller && transferable(sale, scope.branchSettings, scope.register) &&
     !await db.collection('transaction').findOne({ license: where.license, sale_id: sale._id }, { projection: { _id: 1 } });
   if (!settle && !editing) {
+    const policy = eligible && heldStock.trackingPolicy(sale.items);
+    let trackingChanged = false;
+    if (policy?.size) {
+      const items = await db.collection('items').find({
+        _id: { $in: [...policy.keys()].map(id => new ObjectId(id)) },
+        license: where.license, 'branch_access.branch_id': where.branch_id,
+      }, { projection: { track_inventory: 1 } }).toArray();
+      trackingChanged = items.length !== policy.size ||
+        items.some(item => policy.get(String(item._id)) !== heldStock.tracked(item));
+    }
     return { status: 200, body: {
-      id, revision, eligible, ...attribution, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
+      id, revision, eligible: eligible && !trackingChanged, ...(trackingChanged ? { trackingChanged } : {}),
+      ...attribution, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
       items: (sale.items || []).map(item => ({
         item_name: item.item_name, item_quantity: item.item_quantity, item_unit: item.item_unit,
         total_amount: item.total_amount, whole: item.unit_conversion?.whole_units === true,
@@ -109,7 +121,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const payload = require('./saved-sale-input')(sale, scope, quantities);
   if (!settle) {
     const quote = await processSale(payload, id, 'Edit', scope, { preview: true, heldCash: {} });
-    if (quote.data?.code === 'held_stock_shortage') return fail(409, quote.message);
+    if (['held_tracking_changed', 'held_stock_shortage'].includes(quote.data?.code)) return fail(409, quote.message);
     const amount = quote.data?.header?.salesTotalForDoc;
     if (!quote.status || !Number.isFinite(amount) || amount <= 0 ||
         quote.data.items?.length !== quantities.length)
@@ -135,7 +147,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   if (after?.hold_settlement_id === receipt) return success(false, true);
   if (!after) return fail(409, 'Payment status unknown. Check this sale.');
   if (after.sale_process !== 'Hold' || after.payment_status !== 'Unpaid') return changed();
-  if (result.data?.code === 'held_stock_shortage')
+  if (['held_tracking_changed', 'held_stock_shortage'].includes(result.data?.code))
     return { status: 409, body: { type: 'error', message: result.message,
       data: { submission_outcome: 'not_saved', request_id: key, code: result.data.code } } };
   return fail(409, 'Unable to settle this hold. Review the items and price in Classic.', true);

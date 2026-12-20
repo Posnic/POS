@@ -578,7 +578,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             ready();
         }
     });
-    const holdControls=hold && mountHolds(root,{
+    const holdControls=hold && mountHolds(root,{t,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,

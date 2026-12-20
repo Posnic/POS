@@ -1048,6 +1048,27 @@ guard. Run --hold-delete-guard with the authenticated harness, then
 --hold-settle-edit to check payment and the retained original reservation.
 Explicit release of reserved stock still needs a separate reconciled flow.
 
+### Tracking changes on parked sales
+
+New Sale > Parked checks each explicit inventory tracking flag against the
+current branch catalog. When a product is unavailable or tracking differs,
+the original amount is labelled Parked total. Check any cash received with
+the cashier. A manager should review the product and reservation before
+restoring the correct setting. Reopen the hold and review quantities again.
+
+The shared sale service checks saved flags during pricing and checks each
+changed product again before saving stock deltas. A definite tracking
+conflict leaves the sale unpaid. Unknown payment outcomes still use the
+original retry key. Missing flags on older lines and hydration defaults
+do not establish the original policy. There is no historical backfill.
+
+Deploy the API before relying on either layout. Existing sales and item
+records remain branch scoped. No new write lane, client preference or
+stock replay is involved. An offline till only knows its local catalog.
+These checks cannot serialize edits on disconnected devices or replace
+stock reconciliation after conflicting writes. Run the authenticated
+--hold-settle-edit-tracking case in Chrome and Electron for recovery.
+
 ### Verified register sessions in Modern
 
 On an isolated review branch, open or resume the shift explicitly during

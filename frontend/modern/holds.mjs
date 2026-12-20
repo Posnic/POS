@@ -2,7 +2,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -125,11 +125,15 @@ export function mountHolds(root,{seller,sellerLabel,on,recoverShift,hold,parked,
             if(Number.isFinite(line.total_amount))row.append(' · '+money(line.total_amount));
             return row;
         }));
+        detail.querySelector('dt').textContent=info.trackingChanged?
+            t('lang_hold_parked_total','Parked total'):t('lang_hold_cash_due','Cash due');
         detail.querySelector('dd').textContent=money(info.total);
         leave.textContent=info.pricing?'Discard changes':'Back';
-        edit.hidden=!!info.pricing;
+        edit.hidden=!!info.pricing || !!info.trackingChanged;
         collect.hidden=!info.eligible;
-        get('#resume-help').textContent=info.eligible?'Stock is reserved. Confirm only after receiving cash.':
+        get('#resume-help').textContent=info.trackingChanged?
+            t('lang_hold_tracking_review','Check item availability and inventory tracking with a manager before taking payment.'):
+            info.eligible?'Stock is reserved. Confirm only after receiving cash.':
             'Open this sale in Classic to check the payment details.';
         collect.textContent='Confirm cash';
         detail.querySelector('[role=alert]').textContent='';
@@ -258,7 +262,10 @@ export function mountHolds(root,{seller,sellerLabel,on,recoverShift,hold,parked,
             detail.querySelector('[role=alert]').textContent=unknown?
                 'Payment status unknown. Retry without taking cash again.':cause.message;
             if(unknown)collect.textContent='Retry same payment';
-            else if(cause.response?.data?.code==='held_stock_shortage'){
+            else if(cause.response?.data?.code==='held_tracking_changed'){
+                present({...original,eligible:false,trackingChanged:true});
+                alert.textContent=t('lang_hold_tracking_cash','Inventory tracking changed. Payment was not saved. Check any cash received.');
+            }else if(cause.response?.data?.code==='held_stock_shortage'){
                 saving=false;
                 changeQuantities();
                 // Cancel must return to the original hold, not an invalid quote.

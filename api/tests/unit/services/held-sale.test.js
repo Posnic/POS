@@ -17,7 +17,8 @@ function fixture(fields = {}, visible = true, transaction = null) {
     aggregate: jest.fn(() => ({ toArray: async () => visible ? [bill] : [] })),
   };
   const team = { people: [], mode: 'optional' };
-  const db = { collection: name => name === 'sales' ? sales : {
+  const items = { find: jest.fn(() => ({ toArray: async () => [] })) };
+  const db = { collection: name => name === 'sales' ? sales : name === 'items' ? items : {
     findOne: async () => name === 'settings' ? team : transaction,
   } };
   const process = jest.fn(async () => ({ status: false }));
@@ -25,7 +26,7 @@ function fixture(fields = {}, visible = true, transaction = null) {
   const settle = input => reviewOrSettle(db, scope, {
     settle_hold: String(bill._id), idempotencyKey: 'request', sales_total: 40, ...input,
   }, true, process);
-  return { scope, bill, review, settle, process, team };
+  return { scope, bill, review, settle, process, team, items };
 }
 
 test.each([
@@ -178,4 +179,24 @@ test('a held payment stays on its original shift and lost replies resolve after 
   expect((await f.settle(input)).status).toBe(200);
   expect((await f.settle({ ...input, register_id: 'other' })).status).toBe(409);
   expect(f.process).toHaveBeenCalledTimes(1);
+});
+
+test('review requires matching tracking in the current shop and outlet', async () => {
+  const f = fixture();
+  const item = f.bill.items[0];
+  item.track_inventory = false;
+  expect((await f.review()).body).toMatchObject({ eligible: false, trackingChanged: true });
+  expect(f.items.find).toHaveBeenCalledWith({
+    _id: { $in: [item.item_id] }, license: f.scope.licenseId, 'branch_access.branch_id': f.scope.branchId,
+  }, { projection: { track_inventory: 1 } });
+  for (const flag of [true, false]) {
+    f.items.find.mockReturnValue({ toArray: async () => [{ _id: item.item_id, track_inventory: flag }] });
+    expect((await f.review()).body.eligible).toBe(!flag);
+  }
+  f.process.mockResolvedValue({ status: false, message: 'Tracking changed', data: { code: 'held_tracking_changed' } });
+  const { revision } = (await f.review()).body;
+  expect((await f.review({ revision, quantities: [2] })).status).toBe(409);
+  expect(await f.settle({ revision })).toMatchObject({
+    status: 409, body: { data: { code: 'held_tracking_changed', submission_outcome: 'not_saved' } },
+  });
 });

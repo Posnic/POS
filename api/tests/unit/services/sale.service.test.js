@@ -1506,6 +1506,15 @@ describe('SalesService', () => {
       expect(Array.isArray(result.data)).toBe(true);
     });
 
+    test.each([false, 'false'])('untracked stock flag %j allows a sale with no balance', async flag => {
+      mockItemRepositoryInstance.findItemById.mockResolvedValue(
+        makeItemDoc({ available_quantity: 0, track_inventory: flag, negative_stock: false })
+      );
+      const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
+      expect(result.status).toBe(true);
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+    });
+
     test('allows sale when item has negative_stock enabled', async () => {
       mockItemRepositoryInstance.findItemById.mockResolvedValue(
         makeItemDoc({ available_quantity: 0, track_inventory: true, negative_stock: true })

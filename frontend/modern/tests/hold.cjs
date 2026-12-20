@@ -252,7 +252,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     if(shift)assert.match(await page.$eval('header strong',el=>el.textContent),/Bakery till/);
     const editing=mode.startsWith('--hold-settle-edit');
     const shortage=mode==='--hold-settle-edit-short';
-    const down=mode==='--hold-settle-edit-down';
+    const tracking=mode==='--hold-settle-edit-tracking';
+    const down=tracking || mode==='--hold-settle-edit-down';
     const initial=down?3:1;
     let target=editing?(down?1:3):1;
     const requests=[];
@@ -625,6 +626,37 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             console.log('Settlement HTTP',response.status(),(await response.json()).message);
             return response.status();
         };
+        if(tracking){
+            const items=db.collection('items');
+            const where={name:'Croissant'};
+            await items.updateOne(where,{$set:{track_inventory:false}});
+            const http=await confirm();
+            const after=await state('Tracking changed');
+            assert.equal(http,409);
+            assert.deepEqual(after,first);
+            await page.waitForFunction(()=>document.querySelector('#collect-held').hidden);
+            assert.match(await page.$eval('#resume-hold [role=alert]',el=>el.textContent),/tracking/i);
+            assert.equal(await page.$eval('#resume-hold dt',el=>el.textContent),'Parked total');
+            await capture('tracking');
+            console.log('PASS no payment or inventory change after tracking changed during review');
+            await press('#leave-hold');
+            await press('#parked');
+            await page.waitForSelector('#parked-list div button',{visible:true});
+            await press('#parked-list div button');
+            await page.waitForSelector('#resume-hold[open]');
+            for(const action of ['#collect-held','#adjust-held','#edit-held'])
+                assert.ok(await page.$eval(action,b=>b.hidden));
+            assert.match(await page.$eval('#resume-help',el=>el.textContent),/tracking/i);
+            await capture('tracking-blocked');
+            await key('Escape');
+            await items.updateOne(where,{$set:{track_inventory:true}});
+            await press('#parked');
+            await page.waitForSelector('#parked-list div button',{visible:true});
+            await review();
+            assert.equal(await page.$eval('#resume-hold dt',el=>el.textContent),'Cash due');
+            await press('#adjust-held');
+            await revise(target);
+        }
         if(mode.endsWith('-shift-stale')){
             const shifts=db.collection('cashregister');
             await shifts.updateOne({},{$set:{lock_device_id:'other-device'}});
@@ -640,6 +672,10 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(posted.length,1);
         }
         let http=await confirm();
+        if(tracking){
+            assert.equal(posted.length,2);
+            assert.notEqual(posted[0].idempotencyKey,posted[1].idempotencyKey);
+        }
         if(shortage){
             assert.equal(http,409);
             await page.waitForSelector('#held-quantities input',{visible:true});
