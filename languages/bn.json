@@ -4730,6 +4730,7 @@
   "lang_pc_payment_method": "পেমেন্ট পদ্ধতি",
   "lang_pc_reason_for_correction": "সংশোধনের কারণ",
   "lang_pc_recorded_as": "হিসাবে রেকর্ড করা হয়েছে",
+  "lang_pc_drawer_review": "ক্যাশ রেজিস্টার বন্ধ করার আগে পেমেন্টের সংশোধনটি যাচাই করুন।",
   "lang_pc_review_correction": "পুনর্বিবেচনা",
   "lang_pc_save_correction": "সংশোধন সেভ",
   "lang_pc_split_amounts_entered_wrongly": "ভুলভাবে প্রবেশ করা পরিমাণ ভাগ করুন",

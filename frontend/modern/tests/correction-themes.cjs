@@ -25,7 +25,10 @@ module.exports=async function correctionThemes(page,capture,dialog,selectors,pre
             assert.ok(dimensions.heights.every(height=>height>=44),preset+' '+dimensions.heights);
         }else assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth+1 &&
             [...d.querySelectorAll('button:not([hidden]),input,select')].every(el=>el.offsetHeight>=44)));
-        if(dialog==='#receipt-audit'){
+        if(dialog==='#receipt-drawer-check'){
+            assert.ok(await page.$eval('#receipt-lookup',d=>d.scrollWidth<=d.clientWidth+1));
+            assert.equal(await page.$eval(dialog+' bdi',n=>getComputedStyle(n).direction),'ltr');
+        }else if(dialog==='#receipt-audit'){
             assert.ok(await page.$eval(dialog+' summary',el=>el.offsetHeight>=44));
             await page.$eval(dialog,el=>el.scrollIntoView({block:'center'}));
         }else if(preset==='custom' && dialog!=='#sale-time-editor'){

@@ -1,7 +1,31 @@
 import { receiptAmount } from './receipt-picker.mjs';
 
+// Translate only the built-in labels. Keep shop-defined names and free
+// text intact, and always use the stored method for submission.
+export function correctionLabels(t){
+    const labels={
+        'Wrong method selected':t('lang_pc_wrong_method_selected','Wrong method selected'),
+        'Cash recorded as UPI':t('lang_pc_cash_recorded_as_upi','Cash recorded as UPI'),
+        'UPI recorded as cash':t('lang_pc_upi_recorded_as_cash','UPI recorded as cash'),
+        'Card recorded incorrectly':t('lang_pc_card_recorded_incorrectly','Card recorded incorrectly'),
+        'Mixed payment missed':t('lang_pc_mixed_payment_missed','Mixed payment missed'),
+        'Split amounts entered wrongly':t('lang_pc_split_amounts_entered_wrongly','Split amounts entered wrongly')
+    };
+    const methods={
+        Cash:t('lang_cash','Cash'),
+        Card:t('lang_card','Card'),
+        UPI:t('lang_upi','UPI'),
+        Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'')
+    };
+    return {
+        method:value=>Object.hasOwn(methods,value)?methods[value]:value,
+        reason:value=>Object.hasOwn(labels,value)?labels[value]:value
+    };
+}
+
 // This disclosure is outside the printable frame and message payload.
 export function mountReceiptAudit(preview,{locale,t}){
+    const labels=correctionLabels(t);
     const panel=document.createElement('details');
     panel.id='receipt-audit';
     panel.hidden=true;
@@ -39,14 +63,14 @@ export function mountReceiptAudit(preview,{locale,t}){
                 const value=document.createElement('dd');
                 for(const tender of entry[key]||[]){
                     const line=document.createElement('div');
-                    if(tender.method)line.append(text('bdi',tender.method),' ');
+                    if(tender.method)line.append(text('bdi',labels.method(tender.method)),' ');
                     line.append(text('bdi',receiptAmount(locale,audit,tender.amount)));
                     value.append(line);
                 }
                 if(!value.childElementCount)value.textContent='—';
                 breakdown.append(text('dt',label),value);
             }
-            row.append(header,text('bdi',entry.reason),breakdown);
+            row.append(header,text('bdi',entry.kind==='payment'?labels.reason(entry.reason):entry.reason),breakdown);
             list.append(row);
         }
         const summary=text('summary',(audit.entries.every(entry=>entry.kind==='payment')?payment:title)+

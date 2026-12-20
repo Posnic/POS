@@ -67,7 +67,7 @@ exports.start = async function ({
             const card = await service.setRfid({userId:id,cardUid:managerCard,license});
             if (!pin.status || !card.status) throw Error('Manager fixture unavailable');
         }
-        if (process.env.CHECK_SPLIT_CORRECTION==='restart') {
+        if (['restart','drawer'].includes(process.env.CHECK_SPLIT_CORRECTION)) {
             // Isolated process. Interrupt after the real receipt update.
             const proto=Object.getPrototypeOf(db.collection('cashregister'));
             const original=proto.updateOne;

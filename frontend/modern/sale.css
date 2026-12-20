@@ -674,6 +674,12 @@
     .modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:start; }
 }
 .modern-sale #receipt-lookup { width:min(26rem,95vw); overflow-wrap:anywhere; }
+.modern-sale #receipt-drawer-check:not([hidden]) {
+    display:grid; gap:8px; margin-block-start:14px; padding-block-start:12px;
+    border-block-start:var(--edge); text-align:start;
+}
+.modern-sale #receipt-drawer-check button { width:100%; overflow-wrap:anywhere; border-color:var(--accent); }
+.modern-sale #receipt-drawer-check bdi { display:block; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-lookup form { display:grid; gap:10px; }
 .modern-sale #receipt-lookup input { width:100%; }
 .modern-sale #receipt-lookup footer { display:flex; flex-wrap:wrap; gap:8px; align-items:stretch; }

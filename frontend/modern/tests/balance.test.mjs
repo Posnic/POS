@@ -94,3 +94,20 @@ test('receipt browsing stays on the current branch and rejects late or legacy re
     branch='other';
     await assert.rejects(pending,/branch changed/);
 });
+
+test('locked receipt shortcut is scoped to the same active drawer when its read finishes', async()=>{
+    const session={branch:'shop',user:'cashier',canPreviewReceipt:true,register:{id:'one'},canCheckDrawer:true};
+    const local={branch_id_set:'shop',userid:'cashier',cash_register_id:'one'};
+    const client={local:{get:key=>local[key]},get(params,ok){
+        assert.equal(params.url,'sales/modern/locked-receipt');
+        assert.deepEqual(params.data,{register_id:'one'});
+        ok({blocked:true});
+    }};
+    for(const disabled of [{register:null},{canPreviewReceipt:false},{canCheckDrawer:false}])
+        assert.equal(checkout(client,{...session,...disabled}).lockedReceipt,undefined);
+    const api=checkout(client,session);
+    assert.deepEqual(await api.lockedReceipt(),{blocked:true});
+    const pending=api.lockedReceipt();
+    local.cash_register_id='two';
+    await assert.rejects(pending,/Register changed/);
+});

@@ -1784,8 +1784,21 @@ inconsistent drawers need separate review. After a connection failure,
 retry the same correction before starting another.
 
 If the screen has restarted, open Receipts on the original register as the
-same cashier. On a narrow screen open View cart first. Select the original
-receipt and choose Review correction. The recorded and proposed split
+same cashier. On a narrow screen open View cart first. If an unfinished
+payment correction is blocking the current drawer, Receipts offers the
+next eligible receipt by number. Choose Review correction to open that
+receipt, then check the proposed split. You can also find a receipt by
+number or browse history. Ctrl+K phrases such as "pending receipt
+correction" use the existing Sales History destination.
+
+The shortcut checks the current shift only while Receipts is open.
+Loading the hint cannot acquire or clear a lock. The API checks the
+device, license, branch, open shift, user, sales read and write, and
+receipt reprint permission. It looks up only linked register sale IDs
+in batches, and returns no cashier names, amounts, job tokens or reasons.
+A missing or mismatched journal prompts a check on the original till.
+Closing the receipt refreshes the hint. A second interrupted correction
+can then be reviewed separately. The recorded and proposed split
 are read-only. Cancel leaves recovery pending. Finish completes the
 original change without printing or collecting again. A busy job shows
 a retry time. Check the register if its entry differs from the sale.
@@ -1803,6 +1816,10 @@ marker, clear a lock or rerun a payment. Deploy compatible Gateway and
 agent guards before using this API with sync. Keep the recovery checks
 in place when switching back to Classic.
 
+Use CHECK_SPLIT_CORRECTION=drawer for the drawer shortcut, including
+a lock without proof of ownership. Set CHECK_DRAWER_PERMISSIONS=1 to
+exercise live permission changes during that test. POSNIC_TEST_HOLD_LANG=ta
+or ar exercises translated instructions and amounts in an isolated shop.
 Use CHECK_SPLIT_CORRECTION=restart for an interrupted write and renderer
 reload. Run authenticated.cjs with CHECK_SPLIT_CORRECTION=1 and --hold-paid-edit
 for keyboard coverage. Use CHECK_SPLIT_CORRECTION=lost with --electron

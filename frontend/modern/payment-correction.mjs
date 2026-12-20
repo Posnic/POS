@@ -1,3 +1,4 @@
+import { correctionLabels } from './receipt-audit.mjs';
 import { tenderAmounts } from './tender.mjs';
 import { receiptAmount } from './receipt-picker.mjs';
 
@@ -32,14 +33,7 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
     const [back,review,confirm]=dialog.querySelectorAll('footer button');
     const rows=get('.pc-rows'),edit=get('.pc-edit'),decision=get('.pc-decision');
     const reason=get('select'),other=get('label input'),error=get('[role=alert]');
-    const labels={
-        'Wrong method selected':t('lang_pc_wrong_method_selected','Wrong method selected'),
-        'Cash recorded as UPI':t('lang_pc_cash_recorded_as_upi','Cash recorded as UPI'),
-        'UPI recorded as cash':t('lang_pc_upi_recorded_as_cash','UPI recorded as cash'),
-        'Card recorded incorrectly':t('lang_pc_card_recorded_incorrectly','Card recorded incorrectly'),
-        'Mixed payment missed':t('lang_pc_mixed_payment_missed','Mixed payment missed'),
-        'Split amounts entered wrongly':t('lang_pc_split_amounts_entered_wrongly','Split amounts entered wrongly')
-    };
+    const labels=correctionLabels(t);
     const choose=t('lang_pc_reason_for_correction','Reason for correction');
     const cancel=t('lang_pc_cancel','Cancel'),apply=t('lang_pc_save_correction','Save correction');
     const check=t('lang_retail_reopen','Reopen the receipt and check the bill and cash before trying again.');
@@ -58,7 +52,7 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         box.replaceChildren(heading);
         for(const row of payments){
             const line=document.createElement('div');
-            for(const value of [row.method,money(row.amount)]){
+            for(const value of [labels.method(row.method),money(row.amount)]){
                 const field=document.createElement('bdi');
                 field.textContent=value;
                 line.append(field);
@@ -112,7 +106,8 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         for(const method of info.methods){
             const line=document.createElement('label'),name=document.createElement('bdi');
             const input=document.createElement('input');
-            name.textContent=input.name=method;
+            input.name=method;
+            name.textContent=labels.method(method);
             input.inputMode=scale===1?'numeric':'decimal';
             input.autocomplete='off';
             const saved=info.payments.find(row=>row.method.toLowerCase()===method.toLowerCase());
@@ -122,7 +117,7 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
             rows.append(line);
         }
         reason.replaceChildren(new Option('—',''));
-        for(const value of info.reasons)reason.add(new Option(labels[value]||value,value));
+        for(const value of info.reasons)reason.add(new Option(labels.reason(value),value));
         reason.add(new Option(t('lang_pc_other_reason','Other reason'),'other'));
         other.value='';
         other.parentElement.hidden=true;
@@ -163,7 +158,7 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
     function decisionView(payments,note){
         breakdown(decision,t('lang_pc_corrected_payment','Corrected payment'),payments);
         const why=document.createElement('bdi');
-        why.textContent=choose+' · '+(labels[note]||note);
+        why.textContent=choose+' · '+labels.reason(note);
         decision.append(why);
         review.hidden=edit.hidden=true;
         decision.hidden=confirm.hidden=false;

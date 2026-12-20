@@ -759,8 +759,14 @@
   "Could not read what needs attention": [
     "src/repositories/print-job.repository.js"
   ],
+  "Could not record payment method removal. Retry.": [
+    "src/models/setting.model.js"
+  ],
   "Could not register webhook": [
     "app.js"
+  ],
+  "Could not remove payment method.": [
+    "src/controllers/settings.controller.js"
   ],
   "Could not remove that till": [
     "src/repositories/print-till.repository.js"
@@ -2045,6 +2051,9 @@
   ],
   "Payment method added successfully": [
     "src/models/setting.model.js"
+  ],
+  "Payment method removal is not permitted.": [
+    "src/controllers/settings.controller.js"
   ],
   "Payment method updated successfully": [
     "src/models/setting.model.js"

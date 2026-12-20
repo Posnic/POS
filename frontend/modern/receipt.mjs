@@ -38,7 +38,7 @@ function receiptFrame(html,format,title){
     return frame;
 }
 
-export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
+export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,correctPayment,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -304,6 +304,73 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
         lookup.querySelector('small').textContent=t('lang_modern_receipt_hint','Enter the full number printed on the receipt.');
         lookup.querySelector('button').textContent=t('lang_cancel','Cancel');
         let request=0;
+        // Check only when Receipts opens. A lookup must not take ownership
+        // of a register or trigger the Classic correction recovery read.
+        const check=lockedReceipt && document.createElement('div');
+        let refreshDrawer;
+        if(check){
+            check.id='receipt-drawer-check';
+            check.hidden=true;
+            check.innerHTML='<div role="status"></div><button type="button"></button>';
+            lookup.append(check);
+            const text=check.firstElementChild,button=check.lastElementChild;
+            text.dir='auto';
+            const instruction=t('lang_pc_drawer_review','Review the payment correction before closing the register.');
+            const label=t('lang_cash_register','Cash Register');
+            let current,version=0;
+            refreshDrawer=async()=>{
+                const token=++version;
+                const restore=document.activeElement===button;
+                current=null;
+                check.setAttribute('aria-busy','true');
+                button.disabled=true;
+                try{
+                    const result=await lockedReceipt();
+                    if(!lookup.open||token!==version)return;
+                    current=result.receipt;
+                    if(!current&&!result.blocked){
+                        if(restore&&document.activeElement===document.body)field.focus();
+                        check.hidden=true;
+                        return;
+                    }
+                    text.textContent=current?instruction:instruction+' '+t('lang_credit_check_original_till','Check on the original till');
+                    if(current){
+                        receiptLabel(button,t('lang_pc_review_correction','Review correction'),current.sale_number);
+                        button.setAttribute('aria-haspopup','dialog');
+                    }else button.textContent=t('lang_reload','Reload');
+                }catch(err){
+                    if(!lookup.open||token!==version)return;
+                    if(err.status===403||err.status===404){
+                        check.hidden=true;
+                        return;
+                    }
+                    text.textContent=label+' · '+t('lang_about_unavailable','Unavailable');
+                    button.textContent=t('lang_retry','Retry');
+                }finally{
+                    if(token===version)check.removeAttribute('aria-busy');
+                }
+                if(!current)button.removeAttribute('aria-haspopup');
+                button.disabled=action.disabled;
+                check.hidden=false;
+                if(restore&&document.activeElement===document.body)button.focus();
+            };
+            on(button,'click',()=>{
+                if(action.disabled||dialog.open)return;
+                if(!current)return refreshDrawer();
+                selected=current;
+                dialog.showModal();
+                load();
+            });
+            on(lookup,'close',()=>{
+                ++version;
+                current=null;
+                check.hidden=true;
+                text.textContent=button.textContent='';
+            });
+            on(dialog,'close',()=>{
+                if(lookup.open&&check.isConnected)refreshDrawer();
+            });
+        }
         on(find,'click',()=>{
             ++request;
             if(browse)browse.disabled=false;
@@ -313,6 +380,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
             action.textContent=search;
             lookup.showModal();
             field.focus();
+            refreshDrawer?.();
         });
         on(lookup.querySelector('button'),'click',()=>lookup.close());
         on(lookup.querySelector('form'),'submit',async event=>{
@@ -327,6 +395,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
             }
             const id=++request;
             if(browse)browse.disabled=true;
+            if(check)check.lastElementChild.disabled=true;
             field.disabled=action.disabled=true;
             if(editor)editor.button.disabled=true;
             error.textContent='';
@@ -344,6 +413,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
                 error.textContent=err.status===404?missing:
                     t('lang_could_not_load_this_sale_to_print_check_th','Could not load this sale to print. Check that you are still signed in, then try again.');
                 if(browse)browse.disabled=false;
+                if(check&&!check.hasAttribute('aria-busy'))check.lastElementChild.disabled=false;
                 field.disabled=action.disabled=false;
                 if(editor)editor.button.disabled=false;
                 action.textContent=search;

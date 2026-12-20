@@ -3,6 +3,7 @@
   "lang_could_not_delete_the_invoice": "Could not delete the invoice",
   "lang_could_not_delete_the_quote": "Could not delete the quote",
   "lang_customercut_title": "Customers",
+  "lang_delete_payment": "Delete Payment",
   "lang_demo_card_help": "These came with the demo so you could try the till, and the figures on this page include them. Removing them takes nothing you created yourself.",
   "lang_demoremove_q": "Remove the sample data?",
   "lang_demoremove_safe": "Nothing you created yourself is removed. Your own products, sales, purchases and people are untouched, and so is any sample you have edited, sold or received - that one is yours now.",

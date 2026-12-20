@@ -4536,6 +4536,7 @@
   "lang_pc_payment_method": "भुक्तानी विधि",
   "lang_pc_reason_for_correction": "सच्याउनुको कारण",
   "lang_pc_recorded_as": "यस रूपमा रेकर्ड गरिएको",
+  "lang_pc_drawer_review": "नगद रजिस्टर बन्द गर्नुअघि भुक्तानीमा गरिएको सुधार जाँच गर्नुहोस्।",
   "lang_pc_review_correction": "सुधार समीक्षा गर्नुहोस्",
   "lang_pc_save_correction": "सुधार सुरक्षित गर्नुहोस्",
   "lang_pc_split_amounts_entered_wrongly": "विभाजित रकमहरू गलत प्रविष्ट गरियो",

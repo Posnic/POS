@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import project from '../../../api/src/services/receipt-audit.js';
-import {mountReceiptAudit} from '../receipt-audit.mjs';
+import {correctionLabels,mountReceiptAudit} from '../receipt-audit.mjs';
 
 const user={access:{sales:{write:true}}};
 const branch={time_zone:'Asia/Kolkata'};
@@ -50,4 +50,29 @@ test('historical money, branch time, plain text and clearing across receipts',t=
     render();
     assert.equal(panel.hidden,true);
     assert.equal(panel.textContent,'');
+});
+
+test('built-in labels translate but custom methods, reasons and object keys stay literal',()=>{
+    const labels=correctionLabels((key,fallback)=>({lang_cash:'Bar',lang_card:'Karte',
+        lang_pc_mixed_payment_missed:'Aufteilung vergessen'})[key]||fallback);
+    assert.equal(labels.method('Cash'),'Bar');
+    assert.equal(labels.method('Card'),'Karte');
+    assert.equal(labels.reason('Mixed payment missed'),'Aufteilung vergessen');
+    for(const literal of ['constructor','__proto__','toString','Local card','<u>review</u>']){
+        assert.equal(labels.method(literal),literal);
+        assert.equal(labels.reason(literal),literal);
+    }
+});
+
+test('the drawer review instruction ships in each registered language',async()=>{
+    const {readFile}=await import('node:fs/promises');
+    const load=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+    const catalog=await load('../../../api/src/catalogs/wording-core.json');
+    const key='lang_pc_drawer_review';
+    assert.ok(catalog.labels[key]);
+    for(const locale of catalog.locales){
+        const pack=await load('../../../languages/'+(locale==='en'?'_english':locale)+'.json');
+        assert.ok(pack[key]?.trim(),locale);
+        if(locale!=='en')assert.notEqual(pack[key],catalog.labels[key],locale);
+    }
 });

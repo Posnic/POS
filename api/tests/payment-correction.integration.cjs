@@ -277,3 +277,45 @@ test('API process exit leaves only the issuer able to finish the reviewed split 
   assert.deepEqual(drawer.payment_correction_locks, []);
   assert.equal((await sales.findOne({})).payment_corrections.length, 1);
 });
+
+test('drawer check uses the active shift, reveals one owned receipt and never projects a correction', async () => {
+  const { user } = req();
+  user.access.sales.read = true;
+  const session = { licenseId: license, branchId, userId: user._id, register: { id: registerId }, deviceId: 'till' };
+  const drawer = db.collection('cashregister'), sales = db.collection('sales');
+  const check = (patch = {}) => service.lockedReceipt(db, { ...session, ...patch }, user);
+  await drawer.updateOne({}, { $set: { current_user_id: user._id, lock_device_id: 'till' } });
+  assert.deepEqual(await check(), {});
+  await drawer.updateOne({}, { $set: { payment_correction_locks: ['job'] } });
+  assert.deepEqual(await check(), { blocked: true });
+  const origin = await require('../src/services/correction-origin').issue(db, license);
+  const job = { id: 'job', actorId: String(user._id), origin, registers: [registerId], modern: true,
+    reason: 'Never return this to the shortcut', fingerprint: 'private' };
+  await sales.updateOne({}, { $set: { payment_correction_pending: job, sale_process: 'Add',
+    cashregister_id: String(registerId) } });
+  const expected = { receipt: { _id: String(saleId), sale_number: 'S1' } };
+  const before = await sales.findOne({});
+  assert.deepEqual(await check(), expected);
+  for (const patch of [{ branchId: new ObjectId() }, { licenseId: new ObjectId() },
+    { register: { id: new ObjectId() } }, { deviceId: 'another' }]) assert.deepEqual(await check(patch), {});
+  await assert.rejects(check({ userId: new ObjectId() }), {status:403});
+  for (const access of [{ read: true }, { write: true }])
+    await assert.rejects(service.lockedReceipt(db, session, { ...user, access: { sales: access } }), {status:403});
+  const links = Array.from({ length: 530 }, () => ({ sales_id: new ObjectId() }));
+  await drawer.updateOne({}, { $set: { register_sales: links } });
+  assert.deepEqual(await check(), { blocked: true });
+  await drawer.updateOne({}, { $push: { register_sales: { sale_id: String(saleId) } } });
+  const start = performance.now();
+  assert.deepEqual(await check(), expected);
+  console.log('Located correction after 530 drawer links in ms', Math.round(performance.now() - start));
+  assert.deepEqual(await sales.findOne({}), before);
+  const frozen = await drawer.findOne({});
+  for (const extra of [{ actorId: String(new ObjectId()) }, { origin: 'another' }, { registers: [] },
+    { id: 'other' }, { kind: 'paid-bill-edit' }, { modern: false }]) {
+    await sales.updateOne({}, { $set: { payment_correction_pending: { ...job, ...extra } } });
+    assert.deepEqual(await check(), { blocked: true });
+  }
+  assert.deepEqual(await drawer.findOne({}), frozen);
+  await drawer.updateOne({}, { $set: { register_status: 'Closed' } });
+  assert.deepEqual(await check(), {});
+});

@@ -139,6 +139,8 @@ async function open(req, res, next) {
         canQuote: true, quoteBuyers: sales.checkPermission('customer', 'read', req.user),
       } : {}),
       canPreviewReceipt: canPreviewReceipt(req.user),
+      ...(scope.register && !scope.registerUnavailable && canCorrect(req.user) &&
+        require('../utils/branch-access').allowed(req.user, 'sales', 'read') ? { canCheckDrawer: true } : {}),
       ...(canDesign(req.user) ? { canDesignReceipt: true } : {}),
       canReviewReturn: sales.checkPermission('sales', 'read', req.user),
       canExchange: !!scope.register && !scope.registerUnavailable && req.user?.access?.sales?.write === true &&
@@ -1209,6 +1211,18 @@ function canCorrect(user) {
     user.access?.sale?.write !== false && user.access?.sale?.read !== false;
 }
 
+async function lockedReceipt(req, res, next) {
+  try {
+    const scope = await context(req);
+    if (!scope?.register || !canCorrect(req.user)) return res.sendStatus(403);
+    res.set('Cache-Control', 'no-store');
+    return res.json(await require('../services/payment-correction').lockedReceipt(req.db, scope, req.user));
+  } catch (error) {
+    if (error.status === 403 || error.status === 404) return res.sendStatus(error.status);
+    return next(error);
+  }
+}
+
 async function correctPayment(req, res, next) {
   try {
     const scope = await context(req);
@@ -1462,7 +1476,7 @@ module.exports = {
   finishReturnPoints,
   reviewReturn: (req, res, next) => refund(req, res, next, false),
   recordReturn: (req, res, next) => refund(req, res, next, true),
-  receipt, receiptDesign, correctPayment,
+  receipt, receiptDesign, correctPayment, lockedReceipt,
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),

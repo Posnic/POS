@@ -4810,6 +4810,7 @@
   "lang_pc_payment_method": "Metode pembayaran",
   "lang_pc_reason_for_correction": "Alasan koreksi",
   "lang_pc_recorded_as": "Tercatat sebagai",
+  "lang_pc_drawer_review": "Periksa koreksi pembayaran sebelum menutup kasir.",
   "lang_pc_review_correction": "Tinjau koreksi",
   "lang_pc_save_correction": "Simpan koreksi",
   "lang_pc_split_amounts_entered_wrongly": "Membagi jumlah yang dimasukkan secara salah",

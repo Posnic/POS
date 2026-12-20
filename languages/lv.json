@@ -4727,6 +4727,7 @@
   "lang_pc_payment_method": "Maksājuma veids",
   "lang_pc_reason_for_correction": "Korekcijas iemesls",
   "lang_pc_recorded_as": "Ierakstīts kā",
+  "lang_pc_drawer_review": "Pirms kases slēgšanas pārbaudiet maksājuma labojumu.",
   "lang_pc_review_correction": "Pārskatīt korekciju",
   "lang_pc_save_correction": "Saglabāt korekciju",
   "lang_pc_split_amounts_entered_wrongly": "Sadalītās summas, kas ievadītas nepareizi",

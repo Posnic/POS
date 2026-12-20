@@ -4730,6 +4730,7 @@
   "lang_pc_payment_method": "Ödeme yöntemi",
   "lang_pc_reason_for_correction": "Düzeltme nedeni",
   "lang_pc_recorded_as": "Olarak kaydedildi",
+  "lang_pc_drawer_review": "Kasayı kapatmadan önce ödeme düzeltmesini kontrol edin.",
   "lang_pc_review_correction": "Düzeltmeyi gözden geçir",
   "lang_pc_save_correction": "Düzeltmeyi kaydet",
   "lang_pc_split_amounts_entered_wrongly": "Yanlış girilen miktarları bölün",

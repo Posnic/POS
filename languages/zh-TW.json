@@ -4730,6 +4730,7 @@
   "lang_pc_payment_method": "付款方式",
   "lang_pc_reason_for_correction": "更正原因",
   "lang_pc_recorded_as": "記錄為",
+  "lang_pc_drawer_review": "關閉收銀機前，請核對付款更正內容。",
   "lang_pc_review_correction": "複查更正",
   "lang_pc_save_correction": "儲存修正",
   "lang_pc_split_amounts_entered_wrongly": "分割錯誤輸入的金額",

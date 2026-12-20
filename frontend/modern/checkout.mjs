@@ -196,6 +196,13 @@ export function checkout(client, session) {
                     return result.data.queued;
                 }
             },
+            ...(session.canCheckDrawer && register ? {
+                async lockedReceipt(){
+                    const result=await request('get','sales/modern/locked-receipt',attachShift({}));
+                    verifyScope();
+                    return result;
+                }
+            } : {}),
             async correctPayment(id,input){
                 const result=await request('post','sales/modern/payment-correction/'+encodeURIComponent(id),attachShift(input));
                 verifyScope();

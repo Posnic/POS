@@ -4806,6 +4806,7 @@
   "lang_pc_payment_method": "Método de pago",
   "lang_pc_reason_for_correction": "Motivo de la corrección",
   "lang_pc_recorded_as": "Grabado como",
+  "lang_pc_drawer_review": "Revisa la corrección del pago antes de cerrar la caja.",
   "lang_pc_review_correction": "Revisar la corrección",
   "lang_pc_save_correction": "Guardar la corrección",
   "lang_pc_split_amounts_entered_wrongly": "Divida los importes ingresados incorrectamente",

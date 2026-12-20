@@ -3,8 +3,12 @@ const assert=require('node:assert/strict');
 
 module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
     const lost=process.env.CHECK_SPLIT_CORRECTION==='lost';
-    const restart=process.env.CHECK_SPLIT_CORRECTION==='restart';
+    const drawer=process.env.CHECK_SPLIT_CORRECTION==='drawer';
+    const restart=drawer||process.env.CHECK_SPLIT_CORRECTION==='restart';
+    const language=process.env.POSNIC_TEST_HOLD_LANG;
+    const pack=require('../../../languages/'+(language||'_english')+'.json');
     const requests=[];
+    const settle=async()=>{if(touch)await new Promise(done=>setTimeout(done,300));};
     page.on('request',request=>{
         if(request.url().includes('/sales/modern/payment-correction/'))requests.push(JSON.parse(request.postData()));
     });
@@ -45,9 +49,9 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         };
         await enter('Cash','15.25');
         await press(submit);
-        assert.match(await page.$eval(dialog+' [role=alert]',el=>el.innerText),/equal/);
+        assert.equal(await page.$eval(dialog+' [role=alert]',el=>el.innerText),pack.lang_pc_amounts_must_equal_the_payment_already_collected_);
         await capture('invalid');
-        if(first && touch){
+        if(first && touch && !language){
             first=false;
             await page.setViewport({width:320,height:720,hasTouch:true});
             await require('./correction-themes.cjs')(page,capture,dialog,
@@ -55,11 +59,11 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         }
         await enter('Card','24.75');
         await press(submit);
-        assert.match(await page.$eval(dialog+' [role=alert]',el=>el.innerText),/reason/);
+        assert.equal(await page.$eval(dialog+' [role=alert]',el=>el.innerText),pack.lang_pc_choose_a_reason_for_the_correction_);
         await page.select(dialog+' select','Mixed payment missed');
         await press(submit);
         await page.waitForSelector(confirm,{visible:true});
-        assert.match(await page.$eval(dialog+' .pc-decision',el=>el.innerText),/24\.75/);
+        assert.match(await page.$eval(dialog+' .pc-decision',el=>el.innerText),/24\.75|٢٤٫٧٥/);
     };
     await review();
     await key('Escape');
@@ -72,7 +76,7 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
     await page.waitForSelector('#payment-review .sale-keytip',{visible:true,timeout:3000});
     await key('Escape');
     assert.ok(await page.$('#payment-review[open]'));
-    if(touch){
+    if(touch&&!language){
         await page.setViewport({width:320,height:720,hasTouch:true});
         await require('./correction-themes.cjs')(page,capture,dialog,['h2','p','strong','.pc-decision bdi','footer button:last-child'],'review-');
     }
@@ -86,10 +90,62 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         await page.reload();
         if(touch)await press('#open-cart');
         await page.waitForSelector('#find-receipt',{visible:true,timeout:15000});
-        await press('#find-receipt');
-        await press('#browse-receipts');
+        const check='#receipt-drawer-check',shortcut=check+' button';
+        if(drawer && process.env.CHECK_DRAWER_PERMISSIONS){
+            const users=db.collection('users'),filter={username:'bakery'};
+            const user=await users.findOne(filter);
+            const request=()=>page.evaluate(()=>new Promise(resolve=>PosnicPro.get({
+                url:'sales/modern/locked-receipt',data:{register_id:PosnicPro.local.get('cash_register_id')},
+                quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))));
+            try{
+                await users.updateOne(filter,{$set:{usertype:'cashier','access.pos.reprint_receipt':false}});
+                assert.equal(await request(),403);
+                await users.updateOne(filter,{$set:{'access.pos.reprint_receipt':true,'access.sales.read':false}});
+                assert.equal(await request(),403);
+                await users.updateOne(filter,{$set:{'access.sales.read':true,'access.sales.write':false}});
+                assert.equal(await request(),403);
+                await users.updateOne(filter,{$set:{'access.sales.write':true}});
+                assert.equal(await request(),200);
+                console.log('PASS reprint, sales read and sales write checked during the open session');
+            }finally{
+                await users.updateOne(filter,{$set:{usertype:user.usertype,access:user.access}});
+            }
+        }
+        if(drawer){
+            const {origin}=frozen.payment_correction_pending;
+            const collection=db.collection('sales');
+            await collection.updateOne({_id:sale._id},{$unset:{'payment_correction_pending.origin':''}});
+            const lookup=()=>page.waitForResponse(r=>r.url().includes('/sales/modern/locked-receipt'),{timeout:8000});
+            const blocked=lookup();
+            await press('#find-receipt');
+            assert.deepEqual(await (await blocked).json(),{blocked:true});
+            await page.waitForSelector(shortcut,{visible:true});
+            assert.equal(await page.$eval(shortcut,b=>b.innerText),pack.lang_reload);
+            await settle();
+            assert.ok(!(await page.$eval(check,d=>d.innerText)).includes(sale.sales_id));
+            await capture('unowned');
+            // Restore the exact test fixture after checking the legacy state.
+            await collection.updateOne({_id:sale._id},{$set:{'payment_correction_pending.origin':origin}});
+            const ready=lookup();
+            await press(shortcut);
+            const result=await (await ready).json();
+            assert.deepEqual(result,{receipt:{_id:String(sale._id),sale_number:sale.sales_id}});
+            await page.waitForFunction(()=>document.querySelector('#receipt-drawer-check bdi'));
+            assert.equal(await page.$eval(shortcut+' bdi',n=>n.innerText),'#'+sale.sales_id);
+            assert.equal(await page.$eval('#receipt-query',f=>f.value),'');
+            assert.equal(await page.$eval(check+' [role=status]',el=>el.innerText),pack.lang_pc_drawer_review);
+            assert.equal(await page.$eval(check+' [role=status]',el=>getComputedStyle(el).direction),language==='ar'?'rtl':'ltr');
+            await page.$eval(shortcut,b=>b.scrollIntoView({block:'nearest'}));
+            await settle();
+            await capture('located');
+            if(touch&&!language)await require('./correction-themes.cjs')(page,capture,check,['[role=status]','button'],'located-');
+        }else{
+            await press('#find-receipt');
+            await press('#browse-receipts');
+        }
         const response=page.waitForResponse(r=>r.url().includes('/sales/modern/receipt/'));
-        await press('#receipt-picker li button');
+        await press(drawer?shortcut:'#receipt-picker li button');
         const snapshot=await (await response).json();
         assert.deepEqual(Object.keys(snapshot.data),['sales_id']);
         assert.ok(snapshot.pending.resume);
@@ -100,10 +156,13 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         await capture('pending');
         await press('#correct-payment');
         await page.waitForSelector(confirm,{visible:true});
-        assert.equal(await page.$eval(confirm,b=>b.innerText),'Finish');
-        assert.match(await page.$eval(dialog+' .pc-decision',el=>el.innerText),/24\.75/);
-        if(touch)await require('./correction-themes.cjs')(page,capture,dialog,
+        assert.equal(await page.$eval(confirm,b=>b.innerText),pack.lang_finish);
+        await settle();
+        assert.match(await page.$eval(dialog+' .pc-decision',el=>el.innerText),/24\.75|٢٤٫٧٥/);
+        if(touch&&!language)await require('./correction-themes.cjs')(page,capture,dialog,
             ['h2','p','strong','.pc-decision bdi','footer button:last-child'],'resume-');
+        for(const name of [pack.lang_cash,pack.lang_card,pack.lang_pc_mixed_payment_missed])
+            assert.ok((await page.$eval(dialog+' .pc-decision',el=>el.textContent)).includes(name));
         await capture('resume');
         await key('Escape');
         await page.waitForFunction(()=>!document.querySelector('#payment-review').open);
@@ -120,10 +179,12 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         assert.equal((await (await replay).json()).duplicate,true);
         assert.deepEqual(requests[0],requests[1]);
     }
-    await page.waitForFunction(()=>document.querySelector('#saved-receipt [role=alert]').innerText.includes('Payment correction saved'));
+    await page.waitForFunction(saved=>document.querySelector('#saved-receipt [role=alert]').innerText.includes(saved),{},pack.lang_pc_payment_correction_saved_);
     assert.equal(requests.length,lost||restart?2:1);
     await press('#receipt-audit summary');
     await page.$eval('#receipt-audit',el=>el.scrollIntoView({block:'center'}));
+    for(const name of [pack.lang_cash,pack.lang_card,pack.lang_pc_mixed_payment_missed])
+        assert.ok((await page.$eval('#receipt-audit',el=>el.textContent)).includes(name));
     await capture('saved');
     const current=await state('Corrected');
     const register=await db.collection('cashregister').findOne({});
@@ -143,6 +204,13 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
     assert.deepEqual(register.register_sales[0].multi_payment,bill.multi_payment);
     assert.deepEqual(register.payment_correction_locks,[]);
     assert.equal(register.payment_correction_revision,1);
+    if(drawer){
+        await key('Escape');
+        await page.waitForFunction(()=>document.querySelector('#receipt-lookup').open &&
+            document.querySelector('#receipt-drawer-check').hidden);
+        await capture('cleared');
+        console.log('PASS locked register found without a receipt number, unowned job concealed, shortcut removed');
+    }
     if(restart)console.log('PASS renderer restart, pending preview, cancellation, single local recovery');
     console.log('PASS opt-in, validation, cancel, review, one split, one drawer and unchanged stock, retry',lost);
 };

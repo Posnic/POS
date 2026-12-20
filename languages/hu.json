@@ -4727,6 +4727,7 @@
   "lang_pc_payment_method": "Fizetési mód",
   "lang_pc_reason_for_correction": "A korrekció oka",
   "lang_pc_recorded_as": "Felvételként rögzítve",
+  "lang_pc_drawer_review": "A kassza lezárása előtt ellenőrizze a fizetés javítását.",
   "lang_pc_review_correction": "Felülvizsgálati korrekció",
   "lang_pc_save_correction": "Javítás mentése",
   "lang_pc_split_amounts_entered_wrongly": "A tévesen megadott összegek megosztása",

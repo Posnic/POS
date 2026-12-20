@@ -324,15 +324,66 @@ function modernOffer(sale, session, user) {
 // authorized job without exposing its journal, actor or installation marker.
 const resumeKey = (sale, row) => fingerprint([String(sale._id), row.id, row.fingerprint]);
 
-async function review(db, sale, session, user) {
+function sameRegister(sale, session, user) {
   const job = sale.payment_correction_pending;
-  if (!job) return modernOffer(sale, session, user);
-  const blocked = { blocked: true };
   if (!user || !allowed(user, 'sales') || !job.modern || job.kind || session.registerUnavailable ||
       !session.register?.id || String(sale.cashregister_id) !== String(session.register.id) ||
       job.registers?.length !== 1 || String(job.registers[0]) !== String(session.register.id) ||
       String(session.licenseId) !== String(sale.license) || String(session.branchId) !== String(sale.branch_id) ||
-      job.actorId !== String(user._id) || sale.is_deleted || !await origin.owns(db, sale.license, job)) return blocked;
+      job.actorId !== String(user._id) || sale.is_deleted) return false;
+  return true;
+}
+
+// Read-only. A drawer lock is not proof of ownership. Restrict lookup to
+// receipts actually linked to this shift and keep journals off the wire.
+async function lockedReceipt(db, session, user) {
+  if (!user || !allowed(user, 'sales') || !allowed(user, 'sales', 'read') ||
+      !session.register?.id || session.registerUnavailable || !session.deviceId ||
+      String(session.userId) !== String(user._id)) fail('Check the current register.', 403);
+  const register = oid(session.register.id);
+  const branch_id = oid(session.branchId), license = oid(session.licenseId);
+  const drawer = await db.collection('cashregister').findOne({
+    _id: register, license, branch_id, register_status: 'Opened',
+    current_user_id: { $in: [oid(session.userId), String(session.userId)] },
+    lock_device_id: session.deviceId, 'payment_correction_locks.0': { $exists: true },
+  }, { projection: { payment_correction_locks: 1, 'register_sales.sale_id': 1, 'register_sales.sales_id': 1 } });
+  if (!drawer) return {};
+  const locks = Array.isArray(drawer.payment_correction_locks)
+    ? drawer.payment_correction_locks.filter(id => typeof id === 'string' && id.length) : [];
+  const local = await db.collection('payment_correction_origins').findOne({ _id: license });
+  if (!locks.length || !local?.origin) return { blocked: true };
+  const ids = new Set();
+  for (const row of drawer.register_sales || []) {
+    for (const ref of [row.sales_id, row.sale_id])
+      if (/^[a-f0-9]{24}$/i.test(String(ref))) ids.add(String(ref));
+  }
+  const keys = Array.from(ids, id => oid(id));
+  let busy;
+  for (let start = 0; start < keys.length; start += 256) {
+    const candidates = await db.collection('sales').find({
+      _id: { $in: keys.slice(start, start + 256) }, license, branch_id,
+      is_deleted: { $ne: true }, sale_process: { $in: ['Add', 'Edit'] },
+      'payment_correction_pending.id': { $in: locks },
+      'payment_correction_pending.origin': local.origin,
+      'payment_correction_pending.actorId': String(user._id),
+    }, { projection: { branch_id: 1, license: 1, cashregister_id: 1, sales_id: 1,
+      'payment_correction_pending.registers': 1, 'payment_correction_pending.kind': 1,
+      'payment_correction_pending.actorId': 1, 'payment_correction_pending.modern': 1,
+      'payment_correction_pending.until': 1 } }).sort({ _id: 1 }).toArray();
+    for (const sale of candidates) {
+      if (!sameRegister(sale, session, user) || typeof sale.sales_id !== 'string' || !sale.sales_id) continue;
+      const result = { receipt: { _id: String(sale._id), sale_number: sale.sales_id } };
+      if (new Date(sale.payment_correction_pending.until || 0).getTime() < Date.now()) return result;
+      busy ||= result;
+    }
+  }
+  return busy || { blocked: true };
+}
+
+async function review(db, sale, session, user) {
+  const job = sale.payment_correction_pending;
+  if (!job) return modernOffer(sale, session, user);
+  if (!sameRegister(sale, session, user) || !await origin.owns(db, sale.license, job)) return { blocked: true };
   const wait = new Date(job.until || 0).getTime() - Date.now();
   if (wait >= 0) return { processing: wait + 1 };
   return { resume: resumeKey(sale, job), payments: job.before, after: job.after, reason: job.reason,
@@ -453,4 +504,4 @@ async function save(req, session) {
     fail('Check the pending correction.', 409);
   return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
 }
-module.exports = { read, save, review, modernOffer, recover, REASONS, normalize };
+module.exports = { read, save, lockedReceipt, review, modernOffer, recover, REASONS, normalize };
