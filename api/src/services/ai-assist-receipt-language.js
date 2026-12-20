@@ -221,6 +221,9 @@ register(/última (?:nota fiscal|fatura)(?: de venda)?/, {
 register(/(?:última compra|compra mais recente)/, {
   refund: phrase`${portugueseRefund} de tudo (?:o )?que foi vendido na @`,
 });
+register(/(?:última venda|venda mais recente)/,{
+  refund:phrase`${portugueseRefund} da @,? devolvendo tudo (?:o )?que foi (?:comprado|vendido)`,
+});
 register(/(?:última venda(?: registrada| efetuada| feita| constante do registro)?|venda mais recente)/, {
   view: /(?:(?:ah|oi|olá),? )?(?:dá uma olhada(?: aí)?(?: rápido)?,? (?:por favor)?[:,—] )?(?:preciso ver|quero ver|mostre|mostra|abra|exiba) o (?:comprovante|recibo|cupom(?: fiscal)?) da @(?:,? com (?:todos )?os detalhes)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
@@ -317,7 +320,7 @@ const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:
 const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
 // A speaker can introduce the complete list before identifying its
 // receipt. Require both the universal quantifier and a full repayment.
-const listedGoods=/(?:sab|sabhi|saare|sare|saari|sari) (?:cheezein|items|products|samaan)/;
+const listedGoods=/(?:sab|sabhi|saare(?: saare)?|sare(?: sare)?|saari|sari) (?:cheezein|items|products|samaan)/;
 const onReceipt=/(?:pe|par|mein) (?:dikh (?:rahe|rahi) )?(?:hain|hai),? (?:unka|sab ka|sabka)/;
 register(spokenBill,{
   refund:phrase`${listedGoods} @ ${onReceipt} ${fullRepayment}`,
@@ -326,7 +329,16 @@ register(spokenBill,{
   editor:phrase`@ (?:ko )?(?:(?:kholo|khol do),? ${correction}|${correctionPurpose} (?:kholo|khol do))`,
   refund:phrase`@ (?:ka|ke|par) (?:${fullRepayment}(?:,? ${giveBack})?|${wholePayment},? ${allLines})`,
 });
+register(spokenBill,{
+  editor:phrase`@ (?:ko )?${fixVerb} karne ke liye (?:kholo|khol do),? ${errorNoun} (?:thi|tha|hai)`,
+});
+register(/கடைசி (?:ரசீத்ல|பில்லில்|ரசீதில்|பில்லுல)/,{
+  refund:/@ (?:இருக்கிற|உள்ள|இருக்கும்) எல்லா (?:பொருளையும்|பொருட்களையும்|ஐட்டங்களையும்) (?:திரும்ப|திருப்பி) கொடுக்க தயார் (?:செய்யுங்க|செய்யுங்கள்|பண்ணுங்க)/,
+});
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
+register(hindiBill,{
+  refund:/@ (?:की|के) (?:हर चीज़|हर चीज|हर आइटम|सभी आइटम) के लिए (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें)/,
+});
 register(hindiBill,{
   refund:/@ (?:का|पर) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें),? (?:सभी|सारे|सब) (?:सामान|आइटम्स|आइटम|उत्पाद) वापस (?:लेना है|लेने हैं|करना है|करने हैं)/,
 });
@@ -337,7 +349,7 @@ register(/(?:கடைசி|கடைசியாக போட்ட) (?:பி
   refund:/@ (?:முழுசா|முழுமையாக|(?:முழு|மொத்த) (?:தொகையும்|தொகையையும்)) (?:திரும்ப|திருப்பி|திருப்பித்) (?:கொடுக்க|தர) (?:ஏற்பாடு|தயார்) (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்|செய்யவும்)/,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
-  refund: phrase`@ (?:pe|par|mein) (?:${allGoods}|${listedGoods} ka) ${fullRepayment}`,
+  refund: phrase`@ (?:pe|par|mein|ke) (?:${allGoods}|${listedGoods} ka) ${fullRepayment}`,
 });
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund:/@ (?:pe|par|mein) jo bhi (?:cheezein|items|products) (?:hain|hai),? (?:unki|unka) (?:poori|puri|poora|pura) (?:wapas|vaapas|refund) (?:kar do|karo)/,
@@ -369,6 +381,16 @@ const opener=/(?:(?:this just in|quick update|just in)(?: ?[—–-] ?|, |: ))?/
 const goods=/(?:everything|all (?:the )?(?:items|goods|products))/;
 const byBill=phrase`(?:(?:we|i) (?:gotta|need to|want to) )?(?:return|refund) ${goods} (?:on|from) (?:the )?(?:last|latest|most recent|previous) (?:receipt|bill|transaction|checkout|sale)`;
 const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?:wants|needs|would like) to return ${goods}`;
+// Bind universal quantities to one receipt. Modifiers outside this
+// grammar require a selection instead of defaulting to every line.
+const lastDocument=/(?:the |our )?(?:last|latest|most recent|previous) (?:receipt|bill|transaction|sale)/;
+const everyLine=phrase`(?:${goods}|(?:each|every) (?:item|product|line))`;
+register(lastDocument,{
+  refund:phrase`(?:please )?(?:return|refund) ${everyLine}(?: listed| shown| recorded)? (?:on|from|in) @(?: fully| in full)?`,
+});
+register(lastDocument,{
+  refund:phrase`(?:run through|review|check) @ and (?:sort out|prepare|start) a (?:full|complete) refund for ${everyLine}(?:,? just (?:like it shows|as shown) on the receipt)?`,
+});
 const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[—–-] ?|, |[.] )(?:so )?${fullInstruction}$`;
 
 // Print order can differ from checkout order. Date filters apply to reads only.

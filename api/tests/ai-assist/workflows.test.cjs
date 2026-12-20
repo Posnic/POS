@@ -7483,6 +7483,10 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts for Bob','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
     assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
+  const details=await ask('Show me the details of the last sale we made yesterday');
+  assert.equal(details.recent_sales.entries[0].receipt,'Y5');
+  assert.equal(details.recent_sales.entries.length,1);
+  assert.ok(!require('../../src/services/ask-posnic.service').recentRequest('Show the last sale we made today for Bob'));
   const question='Please find 3 receipts in my usual sequence';
   const choice=await ask(question);
   assert.equal(choice.intent,'clarification',choice.answer);
@@ -9677,11 +9681,20 @@ test('whole basket language accepts item-first refund instructions',async()=>{
   const snapshot=()=>sales.find({}).sort({date:1}).toArray();
   await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date()}});
   const before=await snapshot();
+  const edit=await ask('Latest receipt ko thik karne ke liye khol do, galti thi');
+  assert.equal(edit.intent,'sale_editor');
+  assert.equal(edit.receipt_context,String(rows[0]._id));
   const correction=await ask('Ich muss den letzten Kassenzettel öffnen, da ist ein Fehler drin.');
   assert.equal(correction.intent,'sale_editor');
   assert.equal(correction.receipt_context,String(rows[0]._id));
   assert.equal(correction.refund_request,undefined);
   for(const [target,command,exception] of [
+    ['अभी तक के आखिरी बिल','की हर चीज़ के लिए पूरा रिफंड तैयार करो','दूध छोड़कर'],
+    ['Latest receipt','ke saare saare items ka full refund taiyaar karo','ek chhod kar'],
+    ['Refund all items listed','on the latest receipt fully.','except soda'],
+    ['Run through the latest sale','and sort out a full refund for each item, just like it shows on the receipt.','except soda'],
+    ['கடைசி ரசீத்ல','இருக்கிற எல்லா பொருளையும் திரும்ப கொடுக்க தயார் செய்யுங்க','பால் தவிர'],
+    ['Faz o estorno completo','da última venda, devolvendo tudo que foi comprado','menos café'],
     ['अभी के आखिरी बिल','का पूरा रिफंड तैयार करो, सभी आइटम वापस करने हैं','दूध छोड़कर'],
     ['Latest receipt','pe sab items ka full refund taiyaar karo','sirf ek'],
     ['Mach eine vollständige Rückzahlung für alle Artikel','auf dem letzten Zettel bereit.','außer Milch'],
@@ -54101,6 +54114,8 @@ test('report dimensions preserve transaction units, total tender scope and expen
   const lang=require('../../src/services/ai-assist-report-language');
   const {intentFrom}=require('../../src/services/ask-posnic.service');
   for(const q of ['What is the total amount of sales recorded today across all payment methods?',
+    'Tell me the total amount recorded in sales yesterday, combining all payment methods.',
+    'How much have we rung up today across all payment methods, total?',
     'How much in total did we ring up yesterday, counting all payment methods?',
     'How much did we make today total, across all payment methods?',
     'I would kindly like to request the total sales amount from yesterday, inclusive of all payment methods.',
@@ -54117,6 +54132,11 @@ test('report dimensions preserve transaction units, total tender scope and expen
   assert.equal(intentFrom('How much profit did we pull in today from sales before paying the usual running costs?'),'gross_profit');
   assert.equal(intentFrom('How much profit did we pull in today from sales after paying regular operating costs?'),'profit');
   assert.equal(intentFrom('हर लेनदेन के अनुसार आज का औसत रसीद कुल क्या है?'),'receipt_average');
+  const gross=await ask('Batao, aaj ke sales pe chhote-bade sab items mein mila kar operating kharche se pehle kitna gross profit hua?');
+  assert.equal(gross.intent,'gross_profit',gross.answer);
+  assert.equal(gross.period,'today');
+  assert.equal(lang.inventoryIntent('Quais produtos estão agora abaixo do nível que a gente costuma repor?'),'low_stock');
+  assert.notEqual(lang.inventoryIntent('Quais produtos estão agora abaixo do nível que a gente costuma repor exceto café?'),'low_stock');
   assert.equal(intentFrom('Qual é a média do valor por compra hoje, incluindo todos os clientes?'),'receipt_average');
   assert.notEqual(lang.averageIntent('Qual é a média do valor por compra hoje, incluindo todos os fornecedores?'),'receipt_average');
   assert.equal(lang.inventoryIntent('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே உள்ள பொருட்களை பட்டியலிடு'),'low_stock');

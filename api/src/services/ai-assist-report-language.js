@@ -334,7 +334,7 @@ function combinedSales(question) {
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?(?:, (?:in total|total|overall))?$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
@@ -342,7 +342,7 @@ function combinedSales(question) {
     .replace(/^(can|could|would) u /,'$1 you ')
     .replace(/\b(today|yesterday)s (?=(?:total|overall|combined) )/,"$1's ")
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show|report)(?: for)?(?: me| us)? /,'')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show|report|tell)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
@@ -449,6 +449,7 @@ function inventoryIntent(question) {
   if (/^(?:இப்போது |இப்போ |தற்போது )?(?:ரீஆர்டர்|ரீ ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக|குறைவாய்) (?:இருக்கிற|இருக்கும்|உள்ள) (?:பொருட்களை|தயாரிப்புகளை|பொருள்களை) (?:பட்டியல் (?:போடு|போடுங்க|போடுங்கள்)|காட்டுங்க|காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(text))return 'low_stock';
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
+  if (/^quais (?:produtos|itens) estão (?:agora )?abaixo do nível (?:de reposição|que (?:a gente costuma|costumamos) repor)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீ-?ஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு)(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?: பட்டியல் (?:போடு|போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடு(?:ங்கள்)?| எவை| என்னென்ன)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';

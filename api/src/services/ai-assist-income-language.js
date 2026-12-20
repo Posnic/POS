@@ -41,6 +41,8 @@ function expenseBasis(question) {
   const subtractExpenses=/\b(?:subtract|deduct) (?:the )?cogs and (?:operating |shop )?(?:expenses|overheads) from (?:our |the )?(?:revenue|sales|turnover)\b/.test(text);
   if (!/\b(?:earn(?:ed|ings)?|made|how much did (?:we|i|the shop) make|profit|left|keep|kept|remain(?:ed|s)?|munafa|laabh)\b|मुनाफा|लाभ|कमाई|லாபம்|இலாபம்/u.test(text) &&
       !earningsRatio(text) && !subtractExpenses)return;
+  // A combined amount across every item is an outlet measure, not a product ranking.
+  if (/^(?:batao,? )?(?:aaj|kal) (?:ke|ki) sales (?:pe|par) (?:chhote bade )?(?:sab|sabhi|saare) (?:items|products) (?:mein|me) (?:mila kar|milakar|mila ke) (?:operating )?kharch[ae] se p[ae]hle kitna (?:gross profit|munafa) (?:hua|hai)[?.!]*$/.test(text))return 'gross_profit';
   // A shop total cannot answer a filtered, hypothetical or scheduled request.
   if (/\b(?:net|gross|why|forecasts?|predict|next|tomorrow|employees?|cashiers?|customers?|suppliers?|categor(?:y|ies)|branch(?:es)?|items?|sku|by|excluding|without|products|product wise|stock|units|inventory|per|send|schedule|email|weekly|monthly|daily|how to|what if|would|could have|rent|wages|tax(?:es)?|except|only)\b|[%₹$]/u.test(text))return;
   const qualifiers=new Set(Array.from(text.matchAll(expenseQualifier),match=>match[1]));

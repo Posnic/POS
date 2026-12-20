@@ -216,7 +216,7 @@ function receiptLookup(question) {
   const window =
     '(today|yesterday|this (?:week|month|year)|(?:last|previous) (?:week|month|year)|all[ -]time)';
   const single = new RegExp(
-    '^(?:(?:please|can you|could you|show me|give me|show|open|view|get|read me|what was|what is)\\s+)*(?:(?:the|our)\\s+)?(?:last|latest|most recent)\\s+(?:sales?|bill|receipt|invoice|transaction)(?:\\s+(?:details|breakdown|summary))?(?:\\s+(?:for |from )?' +
+    '^(?:(?:please|can you|could you|show me|give me|show|open|view|get|read me|what was|what is)\\s+)*(?:(?:the )?details (?:of|for) )?(?:(?:the|our)\\s+)?(?:last|latest|most recent)\\s+(?:sales?|bill|receipt|invoice|transaction)(?: (?:that )?we (?:made|recorded|processed))?(?:\\s+(?:details|breakdown|summary))?(?:\\s+(?:for |from )?' +
       window +
       ')?[?.!]*$',
     'i'
