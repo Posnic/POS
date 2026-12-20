@@ -53,7 +53,7 @@ register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की)|पिछ
 register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की|का)|(?:सबसे )?नवीनतम|सबसे (?:हालिया|नया|नई|नए|नयी)|(?:सबसे )?ताज़?ा|पिछली|अंतिम|(?:सबसे )?आखिरी) (?:(?:बिक्री|सेल) (?:(?:की|के|का) )?)?(?:रसीद|बिल)/, {
   view: /@(?: (?:के|का) (?:पूरा )?(?:विवरण|ब्योरा))? (?:दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:उसके )?(?:सारे |सभी |सारी )?(?:विवरण|ब्योरे|डिटेल्स|जानकारी) के साथ)?/,
   editor: /(?:@ को (?:गलती )?(?:सुधारने|ठीक करने) के लिए|(?:गलती )?(?:सुधारने|सुधार करने|ठीक करने) (?:के लिए|हेतु) @(?: को)?) (?:खोलो|खोलें)/,
-  refund: /(?:(?:अभी (?:तक )?के )?@ (?:का|पर) (?:पूरा|पूर्ण) (?:रीफंड|रिफंड|रिफ़ंड) तैयार (?:करो|करें)|(?:अभी के )?@ (?:(?:पर|में)(?: लगे| मौजूद| दर्ज| शामिल)?|के|की) (?:सभी|सारे|सब|सारी) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान|चीज़?ों) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड|धनवापसी) (?:(?:की व्यवस्था|की कार्रवाई|तैयार) )?(?:करो|करें)(?:,? अभी)?)/,
+  refund: /(?:(?:अभी (?:तक )?के )?@ (?:का|पर) (?:पूरा|पूर्ण) (?:रीफंड|रिफंड|रिफ़ंड) तैयार (?:करो|करें)|(?:अभी के |थोड़ी देर पहले (?:दिए गए|बने) )?@ (?:(?:पर|में)(?: लगे| मौजूद| दर्ज| शामिल)?|के|की) (?:सभी|सारे|सब|सारी) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान(?:ों)?|चीज़?ों) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड|धनवापसी) (?:(?:की व्यवस्था|की कार्रवाई|तैयार) )?(?:करो|करें|कर दो)(?:,? अभी)?)/,
 });
 register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|banaya gaya) (?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do)(?:,? (?:saare |sabhi )?details ke saath)?/,
@@ -76,7 +76,7 @@ register(/abhi(?: abhi)? jo (?:bech|bikri|sale) hui (?:thi|hai),? (?:us|uss) (?:
 register(/abhi(?: abhi)? (?:ki hui|ki gayi|hui) (?:poori |puri )?(?:sale|bech|bikri)/, {
   refund: /@ ka (?:poora|pura|full) refund (?:tayar|taiyar|taiyaar|tayyar|ready) (?:karo|kar do)/,
 });
-register(/(?:abhi ka )?(?:sabse )?(?:fresh|latest|last|recent|pichle|pichhle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
+register(/(?:abhi (?:ka|ke|ki) )?(?:sabse )?(?:fresh|latest|last|recent|pichle|pichhle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   editor: /@ (?:ko )?(?:sahi|theek|thik|correct) karne ke liye (?:kholo|khol do)/,
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
   refund: /(?:@ (?:pe|par) (?:pure|poore) (?:transaction|bill) ka (?:full|pura|poora) refund (?:bana do|taiyar karo|tayyar karo)|@ (?:ka|ke) (?:poore|pure|saare|sabhi) (?:contents|items|products) ka (?:full|poora|pura) refund (?:tayar|taiyar|taiyaar|tayyar|ready) (?:karo|kar do)|@ (?:mein|me|pe|par) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) (?:karne ki (?:taiyari|taiyaari|tayari) karo|karo|kar do)|@ (?:ke|wale) (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n|cheezon|chizon) ka (?:poora|pura|full) (?:(?:refund|paise wapas|paisa wapas) (?:karo|kar do|(?:karne ke liye )?(?:taiyaar|tayyar|taiyar|tayar) karo)|(?:refund|wapas) karne ka process shuru karo)(?: jaldi se)?|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
@@ -138,6 +138,9 @@ register(new RegExp('den ' + germanReceipt.source), {
 });
 for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) {
   register(new RegExp(article + ' ' + noun.source), {
+    view: /(?:schau|sieh) dir (?:mal )?@ (?:mit (?:allen|sämtlichen) (?:details|angaben|einzelheiten) )?an/,
+  });
+  register(new RegExp(article + ' ' + noun.source), {
     editor: /(?:könntest|kannst|würdest) du (?:mir )?(?:bitte )?(?:mal )?(?:kurz )?@ öffnen,? da (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
   });
   register(new RegExp(article + ' ' + noun.source), {
@@ -148,6 +151,11 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
 const germanFull = /eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanBasket = /für (?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
+// A cancellation needs a separate, explicit full repayment instruction.
+register(germanReceipt, {
+  refund: phrase`(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) @[,—–] (?:mit )?(?:volle|vollständige|komplette) (?:rückzahlung|rückerstattung|erstattung) (?:für alles|${germanBasket})`,
+});
+
 register(germanReceipt, {
   refund: phrase`(?:können|könnten|würden) sie (?:bitte )?(?:die|eine) (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung|rückbuchung) ${germanBasket} (?:auf dem|vom|aus dem) @ (?:vorbereiten|erstellen|veranlassen)`,
 });
@@ -197,7 +205,7 @@ register(wholeTarget,{
   refund: /(?:i|we)(?:['’]ve got| have| need| want) to (?:refund|return) the (?:entire|whole) @[,—–.]? (?:can|could|would) (?:you|ya) (?:please )?(?:set (?:that|it) up|prepare (?:that|it)|start (?:that|it))/,
 });
 register(wholeTarget,{
-  view: /(?:(?:would you )?mind (?:pulling up|opening|showing me)|(?:please )?(?:pull up|open|show me)) @ so (?:i|we) can (?:check|review|see) (?:all )?(?:the )?(?:details|items|lines)/,
+  view: /(?:(?:would you )?mind (?:pulling up|opening|showing me)|(?:please )?(?:pull up|open|show me)) @ so (?:i|we) can (?:check|review|see) (?:all )?(?:the )?(?:details|items|lines)(?: on it)?/,
   refund: phrase`${returnIntro}(?:${wholeAction} for (?:${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) )?@|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
 });
 register(/(?:सबसे हाल (?:ही )?के|पिछले|आखिरी|नवीनतम) (?:बिल|इनवॉइस|रसीद)/,{
@@ -215,7 +223,7 @@ register(/(?:latest|last|pichle|pichhli|sabse naye) (?:bill|receipt|sale)/,{
 });
 
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|பில்லுல|ரசீதில்|ரசீத்ல)/,{
-  refund:/@ (?:உள்ள|இருக்குற|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) (?:முழு|மொத்த) (?:திருப்பித் தரலை|ரீஃபண்ட்|ரீபண்ட்|திரும்ப பணம் தர|திரும்ப கொடுப்பதை|தொகையும் திரும்ப கொடுக்க) தயார் (?:பண்ணு|பண்ணுங்க|செய்க|செய்யுங்கள்|செய்ய சொல்லுங்க)/,
+  refund:/@ (?:உள்ள|இருக்குற|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளுக்கும்|பொருட்களுக்கும்) (?:முழு|மொத்த) (?:திருப்பித் தரலை|திருப்பிக் கொடுப்பனு|ரீஃபண்ட்|ரீபண்ட்|திரும்ப பணம் தர|திரும்ப கொடுப்பதை|தொகையும் திரும்ப கொடுக்க) தயார் (?:பண்ணு|பண்ணுங்க|செய்க|செய்யுங்கள்|செய்ய சொல்லுங்க)/,
 });
 register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|பில்லில்|ரசீதில்|ரசீதுக்கு)/,{
   refund:/@ (?:உள்ள|இருக்கும்|இருக்கிற) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) (?:முழுசா|முழுமையாக) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) தயார் (?:பண்ணுங்க|செய்யுங்க|செய்யுங்கள்)/,

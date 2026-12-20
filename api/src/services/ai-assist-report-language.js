@@ -429,7 +429,7 @@ const { conversational } = require('./ai-assist-request-prefix');
 module.exports={
   salesHours,receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,
   revenueRanking,tradingWindow,periods,standalone,openEndedSales,recordedRegisterTotal,
-  receiptAverage:conversational(receiptAverage),averageIntent:conversational(averageIntent),
-  unitsLeader:conversational(unitsLeader),inventoryIntent:conversational(inventoryIntent),
-  combinedSales:conversational(combinedSales),
+  receiptAverage:conversational(receiptAverage,{report:true}),averageIntent:conversational(averageIntent,{report:true}),
+  unitsLeader:conversational(unitsLeader,{report:true}),inventoryIntent:conversational(inventoryIntent,{report:true}),
+  combinedSales:conversational(combinedSales,{report:true}),
 };

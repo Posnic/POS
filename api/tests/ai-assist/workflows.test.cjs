@@ -9575,6 +9575,10 @@ test('whole basket language handles polite introductions and explicit full retur
     'Oye, procesa la devolución completa de todos los productos del último comprobante.',
     'Tiens, tu pourrais préparer le remboursement complet de tous les produits sur le dernier ticket d’achat ?',
     'Prepare um reembolso integral do último recibo',
+    'Stornieren Sie den gesamten letzten Bon, vollständige Erstattung für sämtliche Artikel',
+    'Abhi ki latest invoice ke saare products ka full refund ready karo',
+    'थोड़ी देर पहले बने आखिरी बिल पर सभी सामानों का पूरा रिफंड तैयार कर दो',
+    'கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு திருப்பிக் கொடுப்பனு தயார் பண்ணுங்க',
     "We've got to return the whole previous sale, could you prepare it?",
     'Hey just so ya know, could ya prepare a complete refund for everything on the last ticket?',
     'Oye, haga el favor de procesar el reembolso completo de todos los productos del último recibo.',
@@ -53342,6 +53346,7 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
     'Hey just a second, can you tell me the total sales amount yesterday. All payment methods combined.',
     'Hey, just need a quick figure—what’s the total sales yesterday, all payment methods included?',
     'How much did we ring up yesterday across all payments?',
+    'Quick question—would you let us know the total sales yesterday across all tenders?',
   ]) {
     assert.equal(language.combinedSales(q),true,q);
     assert.equal(language.combinedSales(q+' except cash'),false);
@@ -53354,6 +53359,10 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   for (const [q,kind] of [
     ['Mind opening the latest receipt so we can review all the items?', 'view'],
     ['Mach den letzten Kassenbon zum Bearbeiten auf', 'editor'],
+    ['Na klar, hier – bitte sieh dir den letzten Bon mit sämtlichen Details an', 'view'],
+    ['Mind opening the latest invoice so we can see the lines on it?', 'view'],
+    ['Storniere den gesamten letzten Beleg, Rückzahlung für Kaffee', undefined],
+    ['Could you let me know, refund the entire last bill', undefined],
     ['Kannst du bitte kurz den letzten Bon öffnen, da ist ein Fehler drin?', 'editor'],
     ['கடைசியாக பதிவான ரசீதின் விவரங்களை காண்பி', 'view'],
     ['I have to return the entire last bill', undefined],
@@ -53365,6 +53374,14 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
   }
   assert.equal(language.inventoryIntent('இன்று 0 அலகுகள் விற்ற கையிருப்பில் உள்ள தயாரிப்புகள் எவை?'),'no_sale_items');
   assert.equal(language.inventoryIntent('மறுஆர்டர் அளவுக்குக் கீழே உள்ள பொருட்களின் பட்டியலை காட்டவும்'),'low_stock');
+  for (const prefix of ['Au fait, pourrais-tu me dire ', 'Pouvez-vous nous dire ']) {
+    const q=prefix+'quel est le montant moyen par facture aujourd’hui ?';
+    assert.equal(language.averageIntent(q),'receipt_average');
+    assert.notEqual(language.averageIntent(q.replace('facture','client')),'receipt_average');
+    const result=await ask(q);
+    assert.equal(result.intent,'receipt_average',result.answer);
+    assert.equal(result.period,'today');
+  }
   assert.equal(activityPeriod('Kal kitna rahega?',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री?',null),undefined);
   for (const q of ['What were our total sales yesterday across all payment methods?',
