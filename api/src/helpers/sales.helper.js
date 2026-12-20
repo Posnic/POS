@@ -997,7 +997,7 @@ const formatSaleListEntry = (saleDoc, { receipt = false } = {}) => {
   // when presenting it in the desktop list.
   const allocation = doc.captain_transfer_allocation;
   const money = require('../utils/currency');
-  const currency = allocation ? money.policy(allocation) : receipt ? money.snapshot(doc) : null;
+  const currency = allocation ? money.policy(allocation) : receipt ? require('./receipt-currency')(doc) : null;
   if (allocation) require('../utils/transfer-allocation').read(doc, currency);
   const amount = currency
     ? (value) => money.fromMinor(money.toMinor(value, currency), currency)

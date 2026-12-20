@@ -122,6 +122,9 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             const [engine,result]=await Promise.all([renderer(),found||readReceipt(selected._id)]);
             if(version!==generation || !dialog.open)return;
             if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
+            // Sync can replace the sale while the picker remains open. Refresh
+            // the whole filtered page and its paid summary after preview.
+            if(listedRevision && result.data.order_revision!==listedRevision)refreshId=selected._id;
             designer=engine;
             designed=!!result.data.receipt_designs;
             presentation=JSON.stringify(result.presentation);
@@ -141,7 +144,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
         }
     }
     on(paper,'change',show);
-    let find,lookup,editor,picker,refreshId;
+    let find,lookup,editor,picker,refreshId,listedRevision;
     if(findReceipt){
         find=document.createElement('button');
         find.id='find-receipt';
@@ -160,7 +163,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
         if(receiptDesign)editor=mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,previewReceiptQr,on,t,currency});
         const field=lookup.querySelector('input'),action=lookup.querySelector('.primary');
         picker=browseReceipts && mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,
-            open:sale=>{selected=sale;dialog.showModal();load();}});
+            open:(sale,revision)=>{selected=sale;listedRevision=revision;dialog.showModal();load();}});
         const browse=picker?.trigger;
         const error=lookup.querySelector('[role=alert]');
         const search=t('lang_modern_find_receipt','Find receipt');
@@ -223,6 +226,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
         generation++;
         clear();
         selected=null;
+        listedRevision=null;
         if(refreshId)picker?.refresh(refreshId);
         refreshId=null;
     });

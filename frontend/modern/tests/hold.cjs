@@ -333,6 +333,7 @@ exports.exercise=async options=>{
 };
 
 async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture,errors,fixture},state){
+    if(mode==='--hold-paid-history-peer')return require('./history-sync.cjs').peer({page,db,key,capture});
     const shift=mode.startsWith('--hold-settle-edit-shift');
     if(shift)assert.match(await page.$eval('header strong',el=>el.textContent),/Bakery till/);
     const editing=mode.startsWith('--hold-settle-edit');
@@ -349,6 +350,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     await page.keyboard.type('5011397027414');
     await key('Enter');
     await page.waitForSelector('#hold-sale:enabled');
+    if(mode==='--hold-paid-discount-sync')
+        return require('./history-sync.cjs').source({page,db,touch,key,capture,fixture,state,verifyFloat,mode});
     if(mode.startsWith('--hold-paid-discount'))
         return require('./discount-correction.cjs')({page,db,touch,key,capture,fixture,state,verifyFloat,mode});
     if(mode.startsWith('--hold-paid-edit'))

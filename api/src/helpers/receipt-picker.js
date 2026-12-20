@@ -24,8 +24,9 @@ function criteria(query, branch, zone) {
   return clauses;
 }
 
-function row({ _id, sales_id, customer_name, date, sales_total, currencyCode, currencyDigits, currencySymbol }) {
-  return { _id, sales_id, customer_name, date, sales_total, currencyCode, currencyDigits, currencySymbol };
+function row({ _id, sales_id, customer_name, date, sales_total, currencyCode, currencyDigits, currencySymbol, updated_date, created_date }) {
+  return { _id, sales_id, customer_name, date, sales_total, currencyCode, currencyDigits, currencySymbol,
+    order_revision: updated_date || created_date || null };
 }
 
 module.exports = { criteria, row };

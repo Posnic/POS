@@ -1562,7 +1562,20 @@ If the full number is unknown, choose **Browse receipts**. A partial
 number from the previous dialog carries over. Combine the receipt number,
 customer name and sale date, then choose Search. Clear filters returns
 to the newest sales. Escape from a selected receipt restores the focused
-row. The cart and customer selection stay intact. All search maps “find
+row. If a synced correction changed the bill between listing and opening,
+closing the preview refreshes that page and its paid totals using the current
+filters. Search again to fetch changes that arrived after the preview opened.
+A disconnected till reads the last local copy. Another shift cannot use this
+receipt to correct the first till's cash payment.
+
+For a two-till regression, set POSNIC_GATEWAY_ROOT to a separate authorized
+Gateway checkout with its agent and Gateway dependencies installed locally.
+Run `node frontend/modern/tests/authenticated.cjs --hold-paid-discount-sync`
+with the local assets built. It starts Chrome and hidden Electron with two
+disposable databases, pauses the sales transfer, then pulls and replays the
+correction through a loopback Gateway. It never starts an installed agent.
+
+The cart and customer selection stay intact. All search maps “find
 receipt”, “browse receipts”, “find receipt by customer”, “reprint receipt”
 and “payment receipt” to Sales History with reprint access.
 
@@ -1574,8 +1587,11 @@ page are sorted by business date and ID in either direction. Dates use
 the branch time zone, with the server default or UTC shown when needed.
 The first count includes matching unpaid bills. Paid sales counts and
 amounts use the existing filtered summary across all pages, grouped by
-currency and precision. An asterisk marks amounts without a stored
-currency. The picker omits contact details, line items and notes. Opening
+currency and precision. Use the saved bill currency first. If it is missing,
+use the server pricing snapshots only when every line records the same
+currency code and precision. Incomplete or conflicting lines keep the
+unknown-currency asterisk. Never substitute the current branch currency
+in history totals. The picker omits contact details, line items and notes. Opening
 a row requests the current receipt by ID with the original access checks.
 No new export, mutation, route or synced record is introduced.
 

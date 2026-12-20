@@ -821,7 +821,8 @@ describe('SalesController', () => {
       require('../../../src/services/sales-history-summary').mockResolvedValue({ count: 1, currencies: [] });
       salesService.getBranchById.mockResolvedValue({ time_zone: 'America/New_York' });
       salesService.listSales.mockResolvedValue({ results: [
-        { _id: VALID_ID, sales_id: 'A.10', customer_name: 'Ali', customer_phone: 'private', items: [] },
+        { _id: VALID_ID, sales_id: 'A.10', customer_name: 'Ali', customer_phone: 'private', items: [],
+          updated_date: new Date('2026-03-08T14:00:00.345Z') },
       ] });
       const res = mockRes();
       await ctrl.getAll(mockReq({ query: { ...pickerQuery, business_day: '2026-03-08',
@@ -837,6 +838,7 @@ describe('SalesController', () => {
       const data = res.json.mock.calls[0][0].data;
       expect(data.receiptZone).toBe('America/New_York');
       expect(data.list[0]).toMatchObject({ sales_id: 'A.10', customer_name: 'Ali' });
+      expect(new Date(data.list[0].order_revision).toISOString()).toBe('2026-03-08T14:00:00.345Z');
       expect(data.list[0]).not.toHaveProperty('customer_phone');
       expect(data.list[0]).not.toHaveProperty('items');
     });

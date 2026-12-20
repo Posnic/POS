@@ -76,7 +76,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 name.textContent=sale.customer_name;
                 when.textContent=sale.date?date.format(new Date(sale.date)):'—';
                 if(restore===sale._id)button.dataset.restore='true';
-                button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id});
+                button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id},sale.order_revision);
                 li.append(button);
                 list.append(li);
             }

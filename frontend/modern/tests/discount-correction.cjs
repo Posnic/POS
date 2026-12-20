@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 
-module.exports=async function discountCorrection({page,db,touch,key,capture,fixture,state,verifyFloat,mode}){
+module.exports=async function discountCorrection({page,db,touch,key,capture,fixture,state,verifyFloat,mode,sync}){
     const percent=mode.includes('percent'),line=mode.endsWith('-line');
     const approval=!percent && !line;
     const total=value=>page.waitForFunction(n=>document.querySelector('output').textContent.endsWith(n+'.00'),{},value);
@@ -21,6 +21,7 @@ module.exports=async function discountCorrection({page,db,touch,key,capture,fixt
     await page.click('#confirm');
     await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Cash sale recorded'));
     const [sale]=(await state('Original')).docs;
+    if(sync)await sync(sale);
     const buyers=await db.collection('customers').countDocuments();
     assert.equal(sale.extra_discount_type,percent?'percent':'price');
     assert.equal(sale.discount_description,'Damaged box');

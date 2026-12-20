@@ -142,3 +142,32 @@ test('legacy currency labels and recorded precision remain separate in receipt t
     expect.objectContaining({ currencyCode: '', total: 2 }),
   ]));
 });
+
+test('receipt rows and paid totals agree on saved line currency, leaving ambiguous records unlabelled', async () => {
+  const { formatSaleListEntry } = require('../../../src/helpers/sales.helper');
+  const line = (currencyCode, currencyDigits) => ({
+    pricing: { version: 1, currency: { currencyCode, currencyDigits } },
+  });
+  const jpy = line('JPY', 0), kwd = line('KWD', 3);
+  const cases = [
+    [{ items: [kwd, kwd] }, 12.345, 'KWD', 3],
+    [{ items: [jpy] }, 123, 'JPY', 0],
+    [{ items: [kwd], currencyCode: 'INR', currencyDigits: 2 }, 1, 'INR', 2],
+    [{ items: [jpy, kwd] }, 2, '', 2],
+    [{ items: [kwd, {}] }, 3, '', 2],
+    [{ items: [kwd, line('KWD', 2)] }, 4, '', 2],
+    [{ items: [line('BADCODE', 2)] }, 5, '', 2],
+    [{ items: [line('INR', 2)], currencyDigits: 3 }, 6, '', 3],
+  ];
+  for (const [fields, sales_total, currencyCode, currencyDigits] of cases) {
+    const doc = { ...fields, sales_total, payment_status: 'Paid', sale_process: 'Add' };
+    await Model.create(doc);
+    expect(formatSaleListEntry(doc, { receipt: true })).toMatchObject({ sales_total, currencyCode, currencyDigits });
+  }
+  const actual = await summary(Model, {});
+  expect(actual.count).toBe(cases.length);
+  expect(actual.currencies).toHaveLength(5);
+  for (const [currencyCode, currencyDigits, total] of [
+    ['KWD', 3, 12.345], ['JPY', 0, 123], ['INR', 2, 1], ['', 2, 14], ['', 3, 6],
+  ]) expect(actual.currencies).toContainEqual(expect.objectContaining({ currencyCode, currencyDigits, total }));
+});

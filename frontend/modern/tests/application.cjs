@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    invoiceEmail = false, invoiceCharges = false, invoice = false, limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    historyPeer = false, invoiceEmail = false, invoiceCharges = false, invoice = false, limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -26,7 +26,10 @@ exports.start = async function ({
     try {
         await mongoose.connect(process.env.MONGODB_URI);
         const db = mongoose.connection.db;
-        const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId(), category = new ObjectId();
+        // Two independent test tills share the synthetic outlet, never the database or session.
+        const license = new ObjectId(historyPeer ? process.env.TEST_HISTORY_LICENSE : undefined);
+        const branch = new ObjectId(historyPeer ? process.env.TEST_HISTORY_BRANCH : undefined);
+        const user = new ObjectId(), category = new ObjectId();
         const password = randomBytes(16).toString('hex');
         await db.collection('branches').insertOne({ _id:branch, license, branch_name:'Test Bakery',
             ...(invoiceCharges ? {custom_charges_enable:true,quick_sale_enable:true,module_tax_enable:true} : {}),
