@@ -720,7 +720,12 @@ router.post(
 // (customer receipt link needs no JWT). See "Public customer receipt link" section.
 
 // Frontend: sales_view.js expects this endpoint for PDF open
-router.get('/salesPdf', bindController(salesController.salesPdf));
+// Receipt access can change between requests on a shared till.
+function privateReceipt(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+}
+router.get('/salesPdf', privateReceipt, bindController(salesController.salesPdf));
 
 // Permanent S3 invoice link (cloud): the key is the secret.
 router.post(['/records/:id/invoiceLink', '/:id/invoiceLink'], bindController(salesController.createInvoiceLink));
@@ -945,8 +950,8 @@ router.get(
 
 // Single sale routes
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
-router.get(['/records/:id/edit', '/:id/edit'], ensureValidSaleIdParam, bindController(salesController.getOne));
-router.get('/:id', ensureValidSaleIdParam, bindController(salesController.getOne));
+router.get(['/records/:id/edit', '/:id/edit'], privateReceipt, ensureValidSaleIdParam, bindController(salesController.getOne));
+router.get('/:id', privateReceipt, ensureValidSaleIdParam, bindController(salesController.getOne));
 router.put(
   '/:id',
   ensureValidSaleIdParam,

@@ -5933,19 +5933,21 @@ test('sale view and invoice download enforce the same company, outlet, role and 
   async function check(label,index,expected){
     const id=String(rows[index]._id);
     const codes=[];
-    for(const endpoint of [id,'salesPdf?id='+id]){
+    for(const endpoint of [id,'salesPdf?id='+id,id+'/edit','records/'+id+'/edit']){
+      const pdf=endpoint.startsWith('salesPdf?');
       const res=await nativeFetch(url+'/api/sales/'+endpoint,{headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch)}});
+      assert.match(res.headers.get('cache-control')||'',/\bno-store\b/i);
       const payload=Buffer.from(await res.arrayBuffer());
       codes.push(res.status);
       assert.equal(res.status,expected,label+' '+endpoint);
-      if(endpoint===id && expected===200)assert.equal(JSON.parse(payload).data.sales_id,rows[index].sales_id);
-      if(endpoint!==id && expected===200)assert.equal(payload.subarray(0,5).toString(),'%PDF-');
+      if(!pdf && expected===200)assert.equal(JSON.parse(payload).data.sales_id,rows[index].sales_id);
+      if(pdf && expected===200)assert.equal(payload.subarray(0,5).toString(),'%PDF-');
       if(expected!==200){
         assert.equal(payload.includes('AUTH-'),false);
         assert.equal(payload.includes('%PDF-'),false);
       }
     }
-    results.push({label,detail:codes[0],pdf:codes[1]});
+    results.push({label,detail:codes[0],pdf:codes[1],edit:codes[2],recordEdit:codes[3]});
   }
   await check('active outlet',0,200);
   await check('other outlet',2,404);
