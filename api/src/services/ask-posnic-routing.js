@@ -89,12 +89,24 @@ function cashbackRequest(text) {
 // Carry the whole basket across a clarification only when the entire
 // instruction binds to the latest purchase. Never drop a quantity or exception.
 const { purchaseRefundScope } = require('./ai-assist-receipt-language');
+// Labels and follow-up recognition share one vocabulary. Candidate IDs
+// remain on the server and are never accepted from the selected label.
+const partyChoices = {
+  en: {sale:'Customer sale', supplier:'Supplier purchase'},
+  fr: {sale:'Vente client', supplier:'Achat fournisseur'},
+  de: {sale:'Kundenverkauf', supplier:'Lieferanteneinkauf'},
+  es: {sale:'Venta al cliente', supplier:'Compra al proveedor'},
+  pt: {sale:'Venda ao cliente', supplier:'Compra do fornecedor'},
+};
+const partyLabels=new Map(Object.values(partyChoices).flatMap(choices=>
+  Object.entries(choices).map(([party,label])=>[label.toLowerCase(),party])));
 function returnParty(question) {
   // Match only an unqualified party. The controller checks that the
   // immediately preceding message offered a full return and rechecks access.
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/[.!]+$/u,'').replace(/,? (?:please|thanks|por favor|merci|s’il vous plaît|s'il vous plaît)$/u,'')
     .replace(/^(?:i mean|i meant|me refiero a|je veux dire) /u,'');
+  if (partyLabels.has(text)) return partyLabels.get(text);
   if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|customer (?:wali|ki) sale|vente client|(?:le )?client|(?:al |el |o |ao )?cliente|venta al cliente|venda ao cliente)$/.test(text)) return 'sale';
   if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|supplier (?:wali|ki) purchase|achat fournisseur|(?:le )?fournisseur|(?:al |el )?proveedor|(?:o |ao )?fornecedor|compra al proveedor|compra do fornecedor)$/.test(text)) return 'supplier';
 }
@@ -765,12 +777,15 @@ async function clarify(question, kind, context, ask = ai.ask) {
   };
   const purchaseScope=kind==='action' && purchaseRefundScope(question);
   if (purchaseScope || (kind === 'action' && ambiguousPurchaseRefund(question))) {
+    const choices=partyChoices[purchaseScope] || partyChoices.en;
     const french=purchaseScope==='fr';
     const spanish=purchaseScope==='es';
     const portuguese=purchaseScope==='pt';
     return {
       mode:'clarification',
-      answer:portuguese
+      answer:purchaseScope==='de'
+        ? 'Möchten Sie den letzten Kundenverkauf erstatten oder Waren an den Lieferanten zurückgeben? Es wurde nichts geändert.'
+        : portuguese
         ? 'Deseja reembolsar a última venda ao cliente ou devolver os itens ao fornecedor? Nada foi alterado.'
         : spanish
         ? '¿Quieres reembolsar la última venta a un cliente o devolver los artículos al proveedor? No se ha hecho ningún cambio.'
@@ -778,10 +793,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
         ? 'Voulez-vous rembourser la dernière vente à un client ou retourner les articles au fournisseur ? Rien n’a été modifié.'
         : 'Do you want to refund a customer sale or return goods to a supplier? Nothing has changed.',
       ...(purchaseScope ? {pending_full_return:true} : {}),
-      suggestions:!purchaseScope || !context.rememberReturn ? []
-        : portuguese ? ['Venda ao cliente','Compra do fornecedor']
-        : spanish ? ['Venta al cliente','Compra al proveedor']
-        : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],
+      suggestions:purchaseScope && context.rememberReturn ? [choices.sale,choices.supplier] : [],
     };
   }
   const correction=correctionQuestion(question,context.currentReceipt);

@@ -1854,6 +1854,10 @@ class AskPosnicController {
             receipts.latestReturnCandidate(req,preferences), purchaseReturn.latestReturnCandidate(req,preferences),
           ]);
           if (preferences.store_conversations) {
+            data.suggestions=data.suggestions.filter(label=>{
+              const party=routing.returnParty(label);
+              return (party==='sale' && sale?.id) || (party==='supplier' && supplier?.id);
+            });
             saved = {...data,return_candidates:{sale:sale?.id,supplier:supplier?.id}};
           } else {
             // History is off. Only offer self-contained, parseable references.

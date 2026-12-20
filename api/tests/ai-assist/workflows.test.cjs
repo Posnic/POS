@@ -7483,6 +7483,13 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts for Bob','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
     assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
+  for(const request of ['Hey, can you pull up the most recent sales receipt and run through all the details for me?',
+    'Show me the most recent receipt with all its details like we just rung it up.',
+    'கடைசியா ஆன விற்பனையோட ரசீதை காட்டுங்க',
+    'Sure thing—mind tossing up the latest receipt on screen so I can eyeball all the bits and pieces?']){
+    const result=await ask(request);
+    assert.equal(result.recent_sales?.entries[0].receipt,'TODAY',request+' '+result.answer);
+  }
   const tamil=await ask('கடைசியா பதிவான பில்ல காண்பி, அதுல இருக்கிற எல்லா விவரமும் சொல்லு.');
   assert.equal(tamil.recent_sales?.entries[0].receipt,'TODAY',tamil.answer);
   const latest=await ask('अभी हाल में हुई बिक्री का रसीद दिखाइए, सभी विवरण सहित।');
@@ -9691,11 +9698,19 @@ test('whole basket language accepts item-first refund instructions',async()=>{
   const edit=await ask('Latest receipt ko thik karne ke liye khol do, galti thi');
   assert.equal(edit.intent,'sale_editor');
   assert.equal(edit.receipt_context,String(rows[0]._id));
+  const reason=await ask('Ich muss den neuesten Kassenzettel öffnen, weil ein Fehler enthalten ist.');
+  assert.equal(reason.intent,'sale_editor',reason.answer);
+  assert.equal(reason.receipt_context,String(rows[0]._id));
   const correction=await ask('Ich muss den letzten Kassenzettel öffnen, da ist ein Fehler drin.');
   assert.equal(correction.intent,'sale_editor');
   assert.equal(correction.receipt_context,String(rows[0]._id));
   assert.equal(correction.refund_request,undefined);
   for(const [target,command,exception] of [
+    ['Veuillez préparer le remboursement complet','de tous les articles présents sur le dernier reçu de caisse.','sauf le lait'],
+    ['Faz o estorno completo','do último comprovante, tudo que foi comprado','exceto chá'],
+    ['கடைசி ரசீத்ல','இருக்கிற எல்லா பொருளுக்கும் முழு ரீஃபண்ட் கொடுக்க ஏற்பாடு பண்ணுங்க','பால் தவிர'],
+    ['Run through all the items on the most recent receipt','and sort out a complete refund for each one.','except tea'],
+    ['Hey man, could you process a full refund for every item listed','on the most recent sales receipt.','except bread'],
     ['Hazme la devolución completa','del último ticket, de todos los artículos','excepto té'],
     ['Faz a devolução completa','de tudo que foi comprado no último comprovante.','exceto chá'],
     ['அனைத்து பொருட்களுக்கும்','கடைசி ரசீத்தில் உள்ள முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்.','பால் தவிர'],
@@ -31581,6 +31596,9 @@ test('changing tills during return clarification keeps the original sale and sup
     assert.equal(initial.return_candidates,undefined);
     return question=>post('ask',{question,conversation_id:initial.conversation_id});
   };
+  const available=await ask('Process a full refund for the latest purchase');
+  assert.deepEqual(available.suggestions,['Customer sale']);
+  assert.equal(available.return_candidates,undefined);
   const missing=await choose();
   const purchase={...scope,_id:new ObjectId(),date:new Date(),receiving_id:'PUR-EARLY',
     receiving_status:'Received',balance:10,
@@ -31614,23 +31632,16 @@ test('changing tills during return clarification keeps the original sale and sup
   assert.deepEqual(await effects(),originalEffects);
 });
 
-test('purchase refund clarification remembers the party only on the next turn and previews eligible units',async()=>{
+async function seedPartyChoice(){
   const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
   const receipts=db.collection('receivings');
   const purchase={...scope,date:new Date(),receiving_id:'PUR-CHOICE',receiving_status:'Partial',balance:15,
     items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:4,qty_received:2,total_amount:8}]};
   await receipts.insertOne(purchase);
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
-  const cases=[
-    ['Realize o reembolso completo de todos os itens presentes na última nota fiscal.', ['Venda ao cliente','Compra do fornecedor']],
-    ['Efetue a devolução integral de todos os itens adquiridos na mais recente compra',['Venda ao cliente','Compra do fornecedor']],
-    ['Realiza la devolución total de todos los productos que aparecen en el último recibo de compra.', ['Venta al cliente','Compra al proveedor']],
-    ['Prepare el reembolso íntegro de todos los artículos que figuran en el ticket de compra más reciente',['Venta al cliente','Compra al proveedor']],
-    ['Realiza la devolución total de todos los productos del comprobante de compra más reciente.', ['Venta al cliente','Compra al proveedor']],
-    ['Prepare el reembolso completo de todos los artículos incluidos en el último comprobante de compra',['Venta al cliente','Compra al proveedor']],
-    ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
-    ['Préparez le remboursement intégral de tous les produits du dernier achat',['Vente client','Achat fournisseur']],
-  ];
+  return {rows,tea,sales,effects,originalEffects,receipts,purchase};
+}
+async function verifyReturnParties(cases,rows){
   const proof=[];
   for(const [question,choices] of cases)for(const choice of choices){
     const first=await ask(question);
@@ -31652,6 +31663,36 @@ test('purchase refund clarification remembers the party only on the next turn an
     }
     proof.push({question,choices,choice,answer:first.answer,review:result.answer,
       intent:result.intent,selection:result.refund_request?.selection,rows:result.presentation?.rows});
+  }
+  return proof;
+}
+test('purchase refund clarification resolves localized sale and supplier labels before preview',async()=>{
+  const {rows,effects,originalEffects}=await seedPartyChoice();
+  await verifyReturnParties([
+    ['Je dois faire un remboursement complet pour tout ce qui était sur le dernier achat.',['Vente client','Achat fournisseur']],
+    ['Bitte bereite eine vollständige Rückerstattung für alle Artikel des letzten Einkaufs vor.',['Kundenverkauf','Lieferanteneinkauf']],
+    ['Storniere den kompletten letzten Einkauf, alles zurückgeben.',['Kundenverkauf','Lieferanteneinkauf']],
+    ['Procesa un reembolso total por todos los productos del último comprobante de compra.',['Venta al cliente','Compra al proveedor']],
+  ],rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+test('purchase refund clarification remembers the party only on the next turn and previews eligible units',async()=>{
+  const {rows,tea,sales,effects,originalEffects,receipts,purchase}=await seedPartyChoice();
+  const cases=[
+    ['Realize o reembolso completo de todos os itens presentes na última nota fiscal.', ['Venda ao cliente','Compra do fornecedor']],
+    ['Efetue a devolução integral de todos os itens adquiridos na mais recente compra',['Venda ao cliente','Compra do fornecedor']],
+    ['Realiza la devolución total de todos los productos que aparecen en el último recibo de compra.', ['Venta al cliente','Compra al proveedor']],
+    ['Prepare el reembolso íntegro de todos los artículos que figuran en el ticket de compra más reciente',['Venta al cliente','Compra al proveedor']],
+    ['Realiza la devolución total de todos los productos del comprobante de compra más reciente.', ['Venta al cliente','Compra al proveedor']],
+    ['Prepare el reembolso completo de todos los artículos incluidos en el último comprobante de compra',['Venta al cliente','Compra al proveedor']],
+    ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
+    ['Préparez le remboursement intégral de tous les produits du dernier achat',['Vente client','Achat fournisseur']],
+  ];
+  const proof=await verifyReturnParties(cases,rows);
+  for(const question of ['Storniere den kompletten letzten Einkauf, alles zurückgeben außer Tee',
+    'Je dois faire un remboursement complet pour tout ce qui était sur le dernier achat sauf le thé',
+    'Storniere den letzten Einkauf', 'Rückerstattung für zwei Artikel des letzten Einkaufs']){
+    assert.equal(require('../../src/services/ai-assist-receipt-language').purchaseRefundScope(question),undefined,question);
   }
   for(const question of ['Process a full refund for the last purchase except tea','Prepare a refund for one item on the last purchase','Realiza la devolución total del último recibo de compra excepto el té']){
     const limited=await ask(question);
@@ -54177,6 +54218,8 @@ test('report dimensions preserve transaction units, total tender scope and expen
   for(const q of ['What is the total amount of sales recorded today across all payment methods?',
     'Tell me the total amount recorded in sales yesterday, combining all payment methods.',
     'नमस्ते, आज की सभी विधियों से हुई कुल बिक्री राशि बताइए।',
+    'हैलो, आज की सभी विधियों से हुई कुल बिक्री राशि बताइए।',
+    'How much did we sell yesterday altogether?',
     'Aaj kitni total sales hui hai, sab products aur sab payment methods ko mila ke, in rupees mein batao?',
     'How much have we rung up today across all payment methods, total?',
     'How much in total did we ring up yesterday, counting all payment methods?',

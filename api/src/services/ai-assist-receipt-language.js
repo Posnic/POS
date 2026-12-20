@@ -140,7 +140,7 @@ const frenchSlip = /(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse
 register(frenchSlip, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
   view: /(?:(?:désolé[e]? de (?:te|vous) déranger[, ]+)?(?:(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:afficher|montrer|présenter|ouvrir)|affiche|montre|présente|ouvrez|ouvre)) le @(?: (?:avec|accompagné de) (?:(?:tous )?(?:les|ses) détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
-  refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|organiser|préparer|effectuer|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est |a été acheté |a été vendu )?sur le) @/,
+  refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|(?:veuillez )?(?:organiser|préparer|effectuer)|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est |était |a été acheté |a été vendu )?sur le) @/,
 });
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
 const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:verkaufsrechnung|verkaufsquittung)/;
@@ -177,7 +177,7 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
   });
 }
 register(germanReceipt, {
-  editor: /(?:ich muss|wir müssen) den @ öffnen,? (?:da|dort) ist ein (?:fehler|irrtum)(?: drin)?/,
+  editor: /(?:ich muss|wir müssen) den @ öffnen,? (?:(?:da|dort) ist ein (?:fehler|irrtum)(?: drin)?|weil (?:ein fehler enthalten ist|ich einen fehler (?:gefunden|gemacht) habe))/,
 });
 const germanFull = /eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
 const germanRefund = /(?:ich brauche|wir brauchen|erstelle|veranlasse|organisiere|mach|mache|stell|stelle|(?:erstellen|veranlassen|organisieren|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
@@ -212,7 +212,12 @@ function purchaseRefundScope(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
   if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
   if (/^(?:faça|prepare|efetue|processe|realize) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:(?:de|referente a) todos os (?:itens|produtos) (?:(?:adquiridos|comprados|presentes|listados) )?(?:na|da) (?:última|mais recente) (?:compra|nota fiscal)|(?:de|referente a) todos os (?:itens|produtos) (?:(?:presentes|listados) )?(?:no|do) (?:último|mais recente) (?:comprovante|recibo) de compra|da (?:última|mais recente) (?:compra|nota fiscal))$/u.test(text)) return 'pt';
-  if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:(?:indicados|incluidos|registrados) )?(?:en el|del)|que (?:aparecen|figuran|constan) en el)|del) (?:último (?:recibo|comprobante|ticket) de compra|(?:recibo|comprobante|ticket) de compra más reciente)$/u.test(text)) return 'es';
+  if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:(?:la|una) devolución (?:total|completa|íntegra)|(?:el|un) reembolso (?:completo|total|íntegro)) (?:(?:de|por) todos los (?:productos|artículos) (?:(?:(?:indicados|incluidos|registrados) )?(?:en el|del)|que (?:aparecen|figuran|constan) en el)|del) (?:último (?:recibo|comprobante|ticket) de compra|(?:recibo|comprobante|ticket) de compra más reciente)$/u.test(text)) return 'es';
+  // An Einkauf or achat can refer to either side of the counter.
+  // A cancellation alone does not specify a refund or which lines to use.
+  if (/^(?:bitte )?(?:bereite|bereiten sie) eine (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung) für (?:alle|sämtliche) (?:artikel|produkte|positionen) (?:des letzten einkaufs|vom letzten einkauf) vor$/u.test(text) ||
+      /^(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) letzten einkauf,? (?:alles|alle artikel) zurückgeben$/u.test(text)) return 'de';
+  if (/^(?:je (?:dois|veux) faire|fais|faites|prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral|total) pour tout ce qui (?:était|est|figure|figurait) sur le dernier achat(?: enregistré| saisi)?$/u.test(text)) return 'fr';
   if (/^(?:prépare|préparez|effectue|effectuez|fais|faites) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré| saisi)?$/u.test(text)) return 'fr';
 }
 const portugueseRefund = /(?:(?:só )?preciso que )?(?:consegue fazer|pode fazer|faz|faça|prepara|prepare|processe|efetue|realize) (?:(?:o |um )?(?:estorno|reembolso) (?:completo|integral|total)|(?:a |uma )?devolução (?:completa|integral|total))/;
@@ -233,6 +238,9 @@ register(/(?:última venda(?: registrada| efetuada| feita| constante do registro
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
 });
 const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/;
+register(portugueseSlip,{
+  refund:phrase`${portugueseRefund} do @,? (?:de )?tudo (?:o )?que foi (?:comprado|vendido|registrado)`,
+});
 // Both clauses must refer to the full return. A named line or an
 // exception in the second clause must keep the selection manual.
 register(portugueseSlip,{
@@ -251,6 +259,16 @@ const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:tra
 // A callback can explain a cashier's request. Require a complete
 // instruction after the separator. This is never approval to issue funds.
 const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:—–-]+ */u;
+// Screen requests can include a second read-only clause. Match both
+// clauses and keep any outlet, employee or date constraint intact.
+const screenRead=/(?:show(?: me)?|display|open|pull up|bring up|put up|toss up|mind (?:showing|pulling up|tossing up))/;
+const detailList=/(?:all )?(?:the |its )?(?:details|items|lines|bits and pieces)/;
+register(wholeTarget,{
+  view:phrase`(?:sure thing[,—– -]+)?${screenRead} @(?: on screen)?(?:,? and (?:run through|show|list|display) ${detailList}(?: for me)?| with ${detailList}(?: (?:like|as) we just (?:rang|rung) it up)?| so (?:i|we) can (?:see|check|review|eyeball) ${detailList})`,
+});
+register(/(?:கடைசியா|கடைசியாக) (?:ஆன|நடந்த|பதிவான) (?:விற்பனையோட|விற்பனையின்) (?:ரசீதை|பில்லை)/,{
+  view:/@ (?:காட்டு|காட்டுங்க|காண்பி|காட்டுங்கள்)/,
+});
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:(?:can|could|would) (?:you|u|ya)|(?:can|could) we)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
 const wholeAction=/(?:prepare|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
@@ -265,7 +283,7 @@ function basketOrder(target, preposition, command) {
   });
 }
 basketOrder(wholeTarget, /on|for|against|from/,
-  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} for ${entireBasket})`);
+  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} for ${entireBasket}(?: listed| shown)?)`);
 basketOrder(spanishSlip, /en el|para el/,
   /(?:reembolsa|devuelve) todos los (?:artículos|productos)/);
 basketOrder(frenchSlip, /sur le|pour le/,
@@ -357,6 +375,9 @@ register(/கடைசி (?:ரசீத்தில்|ரசீதில்|�
 register(/கடைசியா(?:க)? (?:பதிவான|பதிவு செய்த) (?:பில்ல|பில்லை|ரசீதை)/,{
   view:/@ (?:காண்பி|காட்டு|காட்டுங்க),? (?:அதுல|அதில்) (?:இருக்கிற|உள்ள) (?:எல்லா விவரமும்|அனைத்து விவரங்களையும்) (?:சொல்லு|சொல்லுங்க|காட்டு)/,
 });
+register(/கடைசி (?:ரசீத்ல|ரசீத்தில்|பில்லில்|பில்லுல)/,{
+  refund:/@ (?:இருக்கிற|உள்ள) (?:எல்லா|அனைத்து) (?:பொருட்களுக்கும்|பொருளுக்கும்) முழு (?:ரீஃபண்ட்|ரீபண்ட்|பணத்தை) (?:கொடுக்க|தர) ஏற்பாடு (?:செய்|செய்யுங்கள்|பண்ணுங்க)/,
+});
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
 register(hindiBill,{
   refund:/@ (?:की|के) (?:हर चीज़|हर चीज|हर आइटम|सभी आइटम) के लिए (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) तैयार (?:करो|करें)/,
@@ -412,6 +433,9 @@ register(lastDocument,{
 });
 register(lastDocument,{
   refund:phrase`(?:run through|review|check) @ and (?:sort out|prepare|start) a (?:full|complete) refund for ${everyLine}(?:,? just (?:like it shows|as shown) on the receipt)?`,
+});
+register(wholeTarget,{
+  refund:phrase`(?:run through|review|check) ${entireBasket} (?:on|from|in) @ and ${wholeAction} for (?:each one|every one|each item|all of them)`,
 });
 const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[—–-] ?|, |[.] )(?:so )?${fullInstruction}$`;
 

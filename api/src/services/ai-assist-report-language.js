@@ -315,6 +315,7 @@ function combinedSales(question) {
   if (/^(?:mal kurz gefragt[, —–:-]+)?wie sieht (?:denn )?(?:der |unser )?gesamtumsatz (?:für )?(?:heute|gestern) aus,? (?:also )?(?:alles )?(?:inklusive |insgesamt )?(?:aus|mit|bei) allen (?:zahlungsarten|zahlungsmethoden|zahlungsweisen)(?: bis jetzt)?$/.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:में जोड़कर|को मिलाकर) (?:बताएं|बताओ|दिखाओ)।?$/u.test(text)) return true;
   // Explicitly inclusive totals can list examples after the requested day.
+  if (/^how much (?:have we sold|did we sell) (?:today|yesterday|(?:last|this) (?:week|month|year)) (?:altogether|in total|overall)$/.test(text)) return true;
   if (/^how much (?:have we (?:made|collected|taken in)|did we (?:make|collect|take in)) (?:today|yesterday) (?:altogether|in total|overall),? including (?:cash|card|upi) and (?:cash|card|upi)$/.test(text)) return true;
   // Require an inclusive aggregate and a closed list of tenders. A split,
   // exclusion or payment-only qualifier must keep its own scope.
