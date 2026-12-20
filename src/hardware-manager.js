@@ -668,7 +668,10 @@ class HardwareManager {
       // The Windows PDF helper uses the queue form at actual size. A
       // shorter form cuts off the bottom. Route the original HTML with
       // measured dimensions before any submission, never retry a PDF.
-      if (outputMethod === 'pdf' && roll && process.platform === 'win32' &&
+      // A rotated label or additional feed can exceed the queue's short default form.
+      const posRollLabel = options.productLabel === true && customSize && pageSize.width <= 72000 &&
+        /^POS-80C(?:$|\s)/i.test(deviceName);
+      if (outputMethod === 'pdf' && (roll || posRollLabel) && process.platform === 'win32' &&
           (!media || media.source === 'roll') && deviceName) {
         const form = await spooler.describeQueue(deviceName).catch(() => null);
         if (require('./receipt-media').shortRollForm(form, pageSize)) {

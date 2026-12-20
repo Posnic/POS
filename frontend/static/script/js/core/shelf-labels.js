@@ -199,13 +199,97 @@
         var search = String($('#sl-search').val() || '').trim().toLowerCase(), category = $('#sl-category').val();
         return state.entries.filter(function (e) { return (!category || String(e.item.category_id) === category) && (!search || (e.item.name + ' ' + (e.item.barcode_id || '')).toLowerCase().includes(search)); });
     }
+    // Local to this till and printer. Never sync hardware offsets with another shop.
+    function rollSettings(name) {
+        var saved = {};
+        try { saved = JSON.parse(root.localStorage.getItem('posnic.label-placement.' + name)) || {}; } catch (_) {}
+        if (!saved || typeof saved !== 'object') saved = {};
+        return {
+            offset: Number.isFinite(saved.offset) ? saved.offset : 0,
+            before: Number.isFinite(saved.before) ? saved.before : 0,
+            after: Number.isFinite(saved.after) ? saved.after : 0,
+            rotation: [0,90,180,270].includes(saved.rotation) ? saved.rotation : 0,
+            align: ['left','center','right'].includes(saved.align) ? saved.align : 'center',
+            width: ['auto','label','48','72'].includes(saved.width) ? saved.width : 'auto'
+        };
+    }
+    function placementFields(prefix, advanced) {
+        var main = prefix === 'doc-roll-', cls = main ? 'form-select' : 'sl-input';
+        function select(id, title, options) {
+            return '<label class="sl-field">' + title + '<select class="' + cls + '" id="' + prefix + id + '">' +
+                options.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></label>';
+        }
+        function mm(key, title, min) {
+            return '<label class="sl-field">' + title + ' (mm)<input type="number" step="0.1" min="' + min + '" max="100" value="0" class="' +
+                (main ? 'form-control' : 'sl-input') + '" id="' + prefix + key + '"></label>';
+        }
+        if (!advanced) return select('position','Position on roll',[['center','Centre'],['left','Left'],['right','Right']]) +
+            select('rotation','Rotation',[[0,'0°'],[90,'90° clockwise'],[180,'180°'],[270,'90° counterclockwise']]);
+        return select('head-width','Printable width',[['auto','Automatic'],['label','Label width'],['48','48 mm'],['72','72 mm']]) +
+            mm('offset','Shift left (−) or right (+)',-100) + mm('before','Space before',0) + mm('after','Space after',0);
+    }
+    function restorePlacement(prefix, name) {
+        var prefs = rollSettings(name);
+        ['rotation','before','after','offset'].forEach(function(k) { $('#' + prefix + k).val(prefs[k]); });
+        $('#' + prefix + 'position').val(prefs.align);
+        $('#' + prefix + 'head-width').val(prefs.width);
+    }
+    function readPlacement(prefix) {
+        function number(key) {
+            var input = $('#' + prefix + key)[0];
+            return input && input.validity.valid && input.value !== '' ? Number(input.value) : NaN;
+        }
+        return { rotation:Number($('#' + prefix + 'rotation').val()), align:$('#' + prefix + 'position').val(),
+            width:$('#' + prefix + 'head-width').val(), offset:number('offset'), before:number('before'), after:number('after') };
+    }
+    function savePlacement(name, prefs) {
+        if (name) root.localStorage.setItem('posnic.label-placement.' + name, JSON.stringify(prefs));
+    }
+    function rollPlacement(w, h, name, thermal, prefs) {
+        var settings = prefs || rollSettings(name);
+        if (![w,h].every(v => Number.isFinite(v) && v > 0)) throw Error('Enter valid label dimensions.');
+        var before = settings.before ?? 0, after = settings.after ?? 0, shift = settings.offset ?? 0;
+        if (![before,after,shift].every(Number.isFinite) || before < 0 || after < 0 || before > 100 || after > 100 || Math.abs(shift) > 100)
+            throw Error('Use millimetres up to 100 with at most one decimal place. Only horizontal shift can be negative.');
+        var angle = settings.rotation, sideways = angle === 90 || angle === 270;
+        var across = sideways ? h : w, length = sideways ? w : h;
+        // Do not guess the stock width for arbitrary label printers.
+        var auto = /^POS-80C(?:$|\s)/i.test(name) && across <= 72 ? 72 : across;
+        var width = thermal ? 72 : settings.width === 'auto' ? auto :
+            settings.width === 'label' ? across : Number(settings.width);
+        if (across > width) throw Error(t('lang_sl_too_wide', 'Label exceeds the printable width. Change the label size or rotation.'));
+        var offset = (width - across) * (settings.align === 'right' ? 1 : settings.align === 'center' ? 0.5 : 0);
+        offset += shift;
+        if (offset < -0.0001 || offset + across > width + 0.0001) throw Error('Horizontal shift would clip the label. Reduce the shift or increase printable width.');
+        var height = Math.round((before + length + after) * 1000) / 1000;
+        if (height > 1000) throw Error('Reduce the label height or spacing to fit 1000 mm.');
+        var outer = 'position:relative;overflow:hidden;width:' + width + 'mm;height:' + height + 'mm;';
+        var inner = 'position:absolute;width:' + w + 'mm;height:' + h + 'mm;left:' + (offset + (across-w)/2) +
+            'mm;top:' + (before + (length-h)/2) + 'mm;transform-origin:center;transform:rotate(' + angle + 'deg)';
+        return { width:width, height:height, angle:angle, outer:outer, inner:inner,
+            wrap:function (html) {
+                return '<div class="sl-roll-page" style="' + outer + '"><div style="' + inner + '">' + html + '</div></div>';
+            } };
+    }
+    function currentPlacement(s) {
+        if (s.paper !== 'roll' || s.previewPaper === 'a4' || !root.electronAPI?.printer?.print) return null;
+        return rollPlacement(s.width, s.height, $('#sl-printer').val(), $('#sl-print-method').val() === 'thermal', readPlacement('sl-'));
+    }
     function mountPreview(host, cells, s, g) {
         var doc = root.document, page = sheet(doc, cells, s, root.JsBarcode), style = doc.createElement('style'), allCss = css(s, g);
         // Scope preview rules: printing's html/body and @page rules never affect the application.
         style.textContent = allCss.slice(allCss.indexOf('.sl-sheet')).replace(/(^|})(\.sl-[^{]+)/g, '$1' + host + ' $2');
-        var $host = $(host).empty().append(style, page);
+        $(host).empty();
+        var placement = currentPlacement(s);
+        if (placement) {
+            var box = doc.createElement('div'), content = doc.createElement('div');
+            box.style.cssText = placement.outer;
+            content.style.cssText = placement.inner;
+            content.appendChild(page); box.appendChild(content); page = box;
+        }
+        var $host = $(host).append(style, page);
         var thermal = s.paper === 'roll' && $('#sl-print-method').val() === 'thermal';
-        var previewWidth = thermal ? 80 : g.width;
+        var previewWidth = thermal ? 80 : placement ? placement.width : g.width;
         var available = $host.parent().width() || 400;
         var scale = Math.min(1.4, available / (previewWidth * 96 / 25.4));
         if (s.paper === 'a4' && host !== '#sl-sample') {
@@ -222,7 +306,7 @@
             }
         }
         $(page).css({ transform: 'scale(' + scale + ')', transformOrigin: 'top left', marginLeft: thermal ? 4 * 96 / 25.4 * scale + 'px' : 0 });
-        $host.css({ width: previewWidth * 96 / 25.4 * scale + 'px', height: g.height * 96 / 25.4 * scale + 'px', background: '#fff' });
+        $host.css({ width: previewWidth * 96 / 25.4 * scale + 'px', height: (placement ? placement.height : g.height) * 96 / 25.4 * scale + 'px', background: '#fff' });
         $host.attr('aria-label', thermal ? '80 mm roll, 72 mm printable width. Printer feed and cutter margins vary.' : 'Label print preview');
         return page;
     }
@@ -271,6 +355,8 @@
     }
     function refresh() {
         var rawRoll = $('#sl-paper').val() === 'roll' && $('#sl-print-method').val() === 'thermal';
+        $('#sl-placement').prop('hidden', $('#sl-paper').val() !== 'roll');
+        $('#sl-head-width').closest('label').prop('hidden', rawRoll);
         $('#sl-cut-field').prop('hidden', !rawRoll);
         $('#sl-driver-cut-help').prop('hidden', rawRoll || $('#sl-paper').val() !== 'roll');
         var matched = Object.keys(presets).find(function (key) {
@@ -328,7 +414,8 @@
             $('#sl-layout-summary').text(s.paper === 'a4' ? g.columns + ' × ' + g.rows + ' · A4' : s.width + ' × ' + s.height + ' mm');
             $('#sl-page').text((state.page + 1) + ' / ' + result.pages);
             $('#sl-prev').prop('disabled', state.page === 0); $('#sl-next').prop('disabled', state.page === result.pages - 1);
-            $('#sl-job-paper').text(s.paper === 'a4' ? 'A4 · 210 × 297 mm' : s.width + ' × ' + s.height + ' mm');
+            var output = currentPlacement(s) || g;
+            $('#sl-job-paper').text(s.paper === 'a4' ? 'A4 · 210 × 297 mm' : output.width + ' × ' + output.height + ' mm');
             $('#sl-job-total').text(result.amount); $('#sl-job-pages').text(result.pages);
             printPlan(entries, result, from, s, g);
             var busy = !!(state.loading || state.printing);
@@ -529,7 +616,11 @@
                 }));
             }
             var first = slots(entries, g, 0, from, amount), html = '';
-            for (var i = 0; i < first.pages; i++) html += sheet(root.document, slots(entries, g, i, from, amount).cells, s, root.JsBarcode).outerHTML;
+            var placement = currentPlacement(s), paper = placement || g;
+            for (var i = 0; i < first.pages; i++) {
+                var pageHtml = sheet(root.document, slots(entries, g, i, from, amount).cells, s, root.JsBarcode).outerHTML;
+                html += placement ? placement.wrap(pageHtml) : pageHtml;
+            }
             var printer = root.electronAPI && root.electronAPI.printer;
             if (printer && printer.print) {
                 var name = $('#sl-printer').val();
@@ -538,19 +629,22 @@
                 if (!name && outputMethod !== 'save-pdf') throw Error('Choose a shelf-label printer.');
                 var thermal = $('#sl-print-method').val() === 'thermal';
                 var cutMode = $('#sl-cut-mode').val() || 'each';
-                if (thermal && (s.paper !== 'roll' || s.width > 72)) throw Error('For the 80 mm receipt printer, choose Label roll and a label width of 72 mm or less.');
+                if (thermal && (s.paper !== 'roll' || paper.width > 72)) throw Error('For the 80 mm receipt printer, choose Label roll and a label width of 72 mm or less.');
                 state.printing = true;
                 $('#sl-print,#sl-test').prop('disabled', true);
                 $('#sl-status').text('Sending labels to printer…');
                 var documents = thermal ? Array.from({ length: first.pages }, function (_, page) {
                     var labelHtml = sheet(root.document, slots(entries, g, page, from, amount).cells, s, root.JsBarcode).outerHTML;
-                    return '<div class="rd-document" data-receipt-design="80" style="width:72mm;margin:0">' + labelHtml + '</div>';
+                    return '<div class="rd-document" data-receipt-design="80" style="width:72mm;margin:0">' + placement.wrap(labelHtml) + '</div>';
                 }) : [html];
+                var printCss = css(s, g);
+                if (placement) printCss += '@page{size:' + paper.width + 'mm ' + paper.height + 'mm;margin:0}' +
+                    '.sl-roll-page:not(:last-child){break-after:page}.sl-roll-page .sl-sheet{break-after:auto}';
                 for (var job = 0; job < documents.length; job++) {
-                    var result = await printer.print('<!doctype html><html><head><meta charset="utf-8"><style>' + css(s, g) + '</style></head><body>' + documents[job] + '</body></html>', {
-                        printerName: name, pageSize: thermal ? '80mm' : { width: Math.round(g.width * 1000), height: Math.round(g.height * 1000) },
+                    var result = await printer.print('<!doctype html><html><head><meta charset="utf-8"><style>' + printCss + '</style></head><body>' + documents[job] + '</body></html>', {
+                        printerName: name, pageSize: thermal ? '80mm' : { width: Math.round(paper.width * 1000), height: Math.round(paper.height * 1000) },
                         outputMethod: outputMethod === 'driver' ? 'html' : outputMethod,
-                        thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: configured ? configured.copies : 1, landscape: configured ? configured.landscape : false,
+                        thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: configured ? configured.copies : 1, landscape: placement?.angle ? false : configured ? configured.landscape : false,
                         productLabel: true, fitLabelWidth: !!configured && configured.scaling === 'shrink',
                         printBackground: true, margins: { marginType: 'none' }
                     });
@@ -577,6 +671,10 @@
         var printer = root.electronAPI && root.electronAPI.printer;
         var desktop = !!(printer && printer.print && printer.list);
         $('#sl-desktop-printer').prop('hidden', !desktop);
+        if (desktop && !$('#sl-rotation').length) {
+            $('#sl-placement-basic').html(placementFields('sl-', false));
+            $('#sl-placement-extra').html(placementFields('sl-', true));
+        }
         $('#sl-browser-print-help').prop('hidden', desktop);
         var explicitMethod = ['thermal', 'driver'].includes(requestedMethod);
         if (!$('#sl-print-method option[value="pdf"]').length) $('#sl-print-method').append($('<option>').val('pdf').text('PDF · printer driver'), $('<option>').val('save-pdf').text('PDF · save to file'));
@@ -597,6 +695,7 @@
                 $('#sl-print-method').val(configured.method === 'html' ? 'driver' : configured.method);
                 $('#sl-thermal-help').prop('hidden',true);
             }
+            restorePlacement('sl-', $('#sl-printer').val());
             refresh();
         } catch (_) { $('#sl-status').text(PosnicPro.i18n.t('lang_could_not_load_printers_check_the_connecti', 'Could not load printers. Check the connection and refresh printers.')); }
     }
@@ -605,6 +704,15 @@
         $(root.document).on('click', '[data-sl-step]', function () { setStep(Number(this.getAttribute('data-sl-step'))); });
         $(root.document).on('click', '#sl-next-step', function () { setStep(state.step + 1); });
         $(root.document).on('click', '#sl-back', function () { setStep(state.step - 1); });
+        $(root.document).on('change', '#sl-printer', function () { restorePlacement('sl-', this.value); refresh(); });
+        $(root.document).on('change', '#sl-placement select,#sl-placement input', function () {
+            var name = $('#sl-printer').val();
+            if (!name || $('#sl-paper').val() !== 'roll') return;
+            try {
+                currentPlacement(settings());
+                savePlacement(name, readPlacement('sl-'));
+            } catch (e) { error(e); }
+        });
         $(root.document).on('input change', '#view_print_lable input:not(#sl-search):not(#sl-all):not(#sl-page-all):not(#sl-category),#view_print_lable select:not(#sl-category):not(#sl-preset),#view_print_lable textarea', function () {
             if (this.id === 'sl-batch') state.manualBatch = true;
             if (this.id === 'sl-width' || this.id === 'sl-height') { $('#document_width').val(Number($('#sl-width').val()) / 25.4); $('#document_height').val(Number($('#sl-height').val()) / 25.4); }
@@ -663,5 +771,5 @@
         $(root).on('resize', function () { if (state.step > 0) refresh(); });
     }
     init();
-    return { geometry: geometry, count: count, slots: slots, css: css, label: label, sheet: sheet, open: open, print: print, refresh: refresh };
+    return { placementFields, restorePlacement, readPlacement, savePlacement, rollPlacement, geometry: geometry, count: count, slots: slots, css: css, label: label, sheet: sheet, open: open, print: print, refresh: refresh };
 });
