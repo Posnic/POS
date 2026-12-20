@@ -55,7 +55,7 @@
     },
     {
       name: 'Print shelf / product labels', nameKey: 'lang_print_shelf_labels', group: 'Inventory',
-      keywords: 'label design company name move layout MRP discount price barcode QR sticker',
+      keywords: 'label design company name move layout MRP discount price barcode QR sticker percentage offer promotion custom message',
       visible: function () { return aclCan('item', 'read'); },
       run: function () {
         hasher.setHash('items');

@@ -71,6 +71,20 @@
         $('#sl-content-order [data-move]').prop('disabled', false);
         $('#sl-content-order > :first-child [data-move="-1"],#sl-content-order > :last-child [data-move="1"]').prop('disabled', true);
     }
+    function offerPrice(item, percent) {
+        var digits = item.label_currency_digits ?? 2;
+        var units = Number(item.label_price.toFixed(digits).replace('.', ''));
+        if (!Number.isSafeInteger(units) || units <= 0) throw Error(item.name + ': ' + t('lang_sl_no_saving', 'Choose a larger discount or remove this item. The offer does not reduce its price.'));
+        // Round the final price once, half up, in the item's smallest currency unit.
+        var remaining = 10000 - Math.round(percent * 100);
+        var now = Number((BigInt(units) * BigInt(remaining) + 5000n) / 10000n);
+        if (now === units) throw Error(item.name + ': ' + t('lang_sl_no_saving', 'Choose a larger discount or remove this item. The offer does not reduce its price.'));
+        function format(value) {
+            var str = String(value).padStart(digits + 1, '0');
+            return digits ? str.slice(0, -digits) + '.' + str.slice(-digits) : str;
+        }
+        return { price: format(now), saving: format(units - now) };
+    }
     function label(doc, item, s, barcode) {
         if (!Number.isFinite(item.label_price)) throw Error(item.name + ': ' + (item.label_price_error || 'A fixed price is required.'));
         var div = doc.createElement('div'); div.className = 'sl-label';
@@ -96,15 +110,25 @@
                 path.setAttribute('d', pixels); path.setAttribute('fill', '#000'); qr.appendChild(path); div.appendChild(qr);
             }
         }
-        text(s.currency + ' ' + item.label_price.toFixed(item.label_currency_digits ?? 2), 'sl-price');
+        var offer = s.percent ? offerPrice(item, s.percent) : null;
+        if (offer) {
+            text(s.percent + '% ' + t('lang_sl_off', 'OFF'), 'sl-offer');
+            div.lastElementChild.style.cssText = 'font-weight:700;border:1px solid currentColor;align-self:center;padding:0 5px';
+            if (s.offerStyle === 'compare') {
+                text(s.currency + ' ' + item.label_price.toFixed(item.label_currency_digits ?? 2), 'sl-original sl-foot');
+                div.lastElementChild.style.textDecoration = 'line-through';
+            }
+        }
+        text(s.currency + ' ' + (offer ? offer.price : item.label_price.toFixed(item.label_currency_digits ?? 2)), 'sl-price');
+        if (offer && s.offerStyle === 'saving') text(t('lang_sl_save', 'Save') + ' ' + s.currency + ' ' + offer.saving, 'sl-foot sl-saving');
         var mrp = Number(item.mrp_price);
-        if (s.mrp && Number.isFinite(mrp) && mrp > 0) text('MRP ' + s.currency + ' ' + mrp.toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-mrp');
+        if (!offer && s.mrp && Number.isFinite(mrp) && mrp > 0) text('MRP ' + s.currency + ' ' + mrp.toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-mrp');
         if (s.mfg && item.items_mfg_date) text('MFG ' + String(item.items_mfg_date).split(' ')[0], 'sl-foot');
         if (s.exp && item.items_expiry_date) text('EXP ' + String(item.items_expiry_date).split(' ')[0], 'sl-foot');
         if (s.shop) text(s.shop, 'sl-shop');
         if (s.address) text(s.address, 'sl-foot sl-shop-detail');
         if (s.date) text(s.printedDate, 'sl-foot sl-shop-detail');
-        var discounted = s.discount && s.mrp && Number.isFinite(mrp) && mrp > item.label_price && item.label_price >= 0;
+        var discounted = !offer && s.discount && s.mrp && Number.isFinite(mrp) && mrp > item.label_price && item.label_price >= 0;
         if (discounted) {
             div.querySelector('.sl-mrp').style.textDecoration = 'line-through';
             var price = div.querySelector('.sl-price');
@@ -116,11 +140,17 @@
             parts.filter(function (node) {
                 if (key === 'name') return node.classList.contains('sl-name');
                 if (key === 'code') return node.classList.contains('sl-barcode') || node.classList.contains('sl-qr');
-                if (key === 'price') return node.classList.contains('sl-price') || node.classList.contains('sl-mrp') || node.classList.contains('sl-saving');
+                if (key === 'price') return node.classList.contains('sl-offer') || node.classList.contains('sl-original') || node.classList.contains('sl-price') || node.classList.contains('sl-mrp') || node.classList.contains('sl-saving');
                 if (key === 'shop') return node.classList.contains('sl-shop') || node.classList.contains('sl-shop-detail');
-                return node.classList.contains('sl-foot') && !node.classList.contains('sl-mrp') && !node.classList.contains('sl-saving') && !node.classList.contains('sl-shop-detail');
+                return node.classList.contains('sl-foot') && !node.classList.contains('sl-original') && !node.classList.contains('sl-mrp') && !node.classList.contains('sl-saving') && !node.classList.contains('sl-shop-detail');
             }).forEach(function (node) { div.appendChild(node); });
         });
+        if (s.message) {
+            text(s.message, 'sl-foot sl-message');
+            var message = div.lastElementChild;
+            message.style.fontWeight = '700';
+            if (!s.messageBelow) div.prepend(message);
+        }
         if (s.photo && item.image) {
             try {
                 var url = new URL(item.image, doc.baseURI);
@@ -170,10 +200,17 @@
             contentOrder: $('#sl-content-order > [data-label-part]').map(function () { return this.dataset.labelPart; }).get(), discount: $('#sl-discount').is(':checked'),
             photo: $('#sl-photo').is(':checked'), photoSide: $('#sl-photo-side').val(), photoWidth: Number($('#sl-photo-width').val()),
             barcode: $('#sl-show-barcode').is(':checked'), barText: $('#sl-bar-text').is(':checked'), mrp: $('#sl-mrp').is(':checked'), mfg: $('#mfg_checkbox').is(':checked'), exp: $('#exp_checkbox').is(':checked'),
+            message: String($('#sl-message').val() || '').trim(), messageBelow: $('#sl-message-below').is(':checked'),
             shop: $('#sl-shop').is(':checked') ? root.PosnicPro.local.get('branchname') || '' : '', address: $('#address-value').val(),
             date: $('#sl-date').is(':checked'), printedDate: new Date().toLocaleDateString(), currency: root.PosnicPro.local.get('currencySign') || ''
         };
         ['name', 'price', 'shop', 'foot'].forEach(function (key) { s[key + 'Size'] = Number($('#sl-' + key + '-size').val()); s[key + 'Bold'] = $('#sl-' + key + '-bold').is(':checked'); });
+        if ($('#sl-promo').is(':checked')) {
+            var input = $('#sl-percent')[0];
+            if (!input.checkValidity() || !input.valueAsNumber) throw Error(t('lang_sl_invalid_percent', 'Enter a discount above 0% and up to 100% with at most two decimal places.'));
+            s.percent = input.valueAsNumber;
+            s.offerStyle = $('#sl-offer-style').val();
+        }
         if (s.codeKind === 'qr' && (!Number.isFinite(s.qrSize) || s.qrSize < 10 || s.qrSize > 60)) throw Error('QR size must be between 10 and 60 mm.');
         if (s.photo && (!Number.isFinite(s.photoWidth) || s.photoWidth < 15 || s.photoWidth > 50)) throw Error('Image width must be between 15% and 50%.');
         validateDesign(s); geometry(s); return s;
@@ -369,6 +406,10 @@
         selectedCount();
         if (!$('#view_print_lable').hasClass('show')) return;
         $('#sl-a4-settings').prop('hidden', $('#sl-paper').val() !== 'a4');
+        var promo = $('#sl-promo').is(':checked');
+        $('#sl-promo-options').prop('hidden', !promo);
+        $('#sl-mrp,#sl-discount').prop('disabled', promo);
+        if (state.step === 1) $('#sl-sample').empty();
         $('#sl-qr-options').prop('hidden', $('#sl-code-kind').val() !== 'qr');
         $('#sl-qr-custom-field').prop('hidden', $('#sl-qr-source').val() !== 'custom');
         $('#sl-photo-options').prop('hidden', !$('#sl-photo').is(':checked'));
@@ -435,6 +476,7 @@
                 // Validate every selected item, including later pages; never hide a print failure behind a good first sheet.
                 entries.forEach(function (e) {
                     if (!Number.isFinite(e.item.label_price)) throw Error(e.item.name + ': ' + (e.item.label_price_error || t('lang_sl_fixed_price', 'A fixed price is required.')));
+                    if (s.percent) offerPrice(e.item, s.percent);
                     if (s.codeKind === 'qr') label(root.document, e.item, s, root.JsBarcode);
                     if (s.codeKind === 'barcode' && e.item.barcode_id) {
                         try { root.JsBarcode({}, String(e.item.barcode_id), { format: s.format }); }
@@ -528,6 +570,12 @@
         setStep(0); renderRows();
     }
     async function open(id) {
+        // Promotional text belongs to this batch only.
+        $('#sl-promo').prop('checked', false);
+        $('#sl-percent').val('');
+        $('#sl-offer-style').val('compare');
+        $('#sl-message').val('');
+        $('#sl-message-below').prop('checked', false);
         if (root.PosnicPro.printSettings) {
             try { await root.PosnicPro.printSettings.ready(); } catch (_) { /* Keep the existing local label choices offline. */ }
         }
@@ -760,6 +808,7 @@
         });
         $(root.document).on('click', '[data-label-template]', function () {
             var kind = this.dataset.labelTemplate;
+            $('#sl-promo').prop('checked', false);
             setOrder(kind === 'standard' ? defaultOrder : ['shop', 'name', 'price', 'code', 'details']);
             $('#sl-shop').prop('checked', kind !== 'standard');
             $('#sl-mrp,#sl-discount').prop('checked', kind === 'offer');
