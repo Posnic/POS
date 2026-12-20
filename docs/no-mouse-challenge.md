@@ -1,5 +1,7 @@
 # Keyboard checkout and entry guide
 
+For every release, repeat the [timed checkout and auto-print procedure](DESKTOP_RELEASE_QA.md#4-timed-checkout).
+
 Press Alt+M, type part of the action name, use Down or Up to choose and press Enter. Home and End jump within the list. Escape closes the guide. Actions depend on permissions and enabled modules. Alt+/ shows shortcuts and the Edit shortcuts button. Use Tab and Shift+Tab between fields. On the entry screens below F9 focuses the primary action for review. Press Enter separately to activate it.
 
 | Entry | F2 | F3 | F4 | F6 | F7 | F9 |
