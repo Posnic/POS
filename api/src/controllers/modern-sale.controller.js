@@ -328,6 +328,10 @@ async function total(req, res, next, documentType = '') {
     const choices = new Set();
     const linesToPrice = [];
     const quantities = [];
+    const invalidUnits = (data) => res.status(422).json({
+      message: 'Check the selling units and quantities. Refresh the product and try again.',
+      ...(data ? { data } : {}),
+    });
     try {
       for (const input of items) {
         const { item_id, item_quantity, item_unit } = input;
@@ -358,7 +362,19 @@ async function total(req, res, next, documentType = '') {
           line.sale_inline_discount_value = fixed;
           line.sale_inline_discount_pervalue = percent;
         }
-        if (weighed || product.selling_units?.length || item_unit !== undefined) {
+        if (conversion) {
+          // Only the product's base quantity is represented on a catalogue
+          // quotation. Show that unit in approval and tender review as well.
+          const base = sellingUnits.resolve(product);
+          const source = conversion.quote.items[linesToPrice.length];
+          if (!require('../services/quote-booking').baseQuantity(source, base))
+            return invalidUnits({ code: 'quote_unit' });
+          if (weighed || product.selling_units?.length) {
+            if (!product.unit) throw new Error('Missing base unit.');
+            line.item_unit = base.unit;
+            line.line_id = 'quote_' + conversion.draft.source_quote_id + '_' + item_id;
+          }
+        } else if (weighed || product.selling_units?.length || item_unit !== undefined) {
           if (typeof item_unit !== 'string' || !item_unit.trim() || !orderLine.id(input))
             throw new Error('Choose a selling unit.');
           line.item_unit = item_unit.trim();
@@ -373,9 +389,7 @@ async function total(req, res, next, documentType = '') {
       }
       orderLine.validate(linesToPrice);
     } catch {
-      return res.status(422).json({
-        message: 'Check the selling units and quantities. Refresh the product and try again.',
-      });
+      return invalidUnits();
     }
     // Load one current, scoped rate for both the editor label and the preview.
     const quotedRate = charges && taxEnabled(scope.branchSettings)

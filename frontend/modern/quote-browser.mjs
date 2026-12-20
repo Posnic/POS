@@ -459,11 +459,12 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                                 retry.hidden=false;
                                 convert.hidden=true;
                                 retry.focus();
-                            }else alert.textContent=error.message;
+                            }else alert.textContent=error.response?.data?.code==='quote_unit'
+                                ? t('lang_invoice_unit_required','Requires a selling unit. Use New Sale.') : error.message;
                         }finally{
                             if(active() && !convert.hidden){
                                 convert.disabled=false;
-                                if(!root.querySelector('#cash[open],#discount-approval[open]'))convert.focus();
+                                if(!root.querySelector('#cash[open],#discount-approval[open],.seller-picker[open]'))convert.focus();
                             }
                         }
                     });

@@ -2371,8 +2371,21 @@ document. No draft sale, stock or payment is written during preview.
 The server reloads the branch document by ID and reviewed revision, including
 the selected customer account. A contact without an account stays a walk-in.
 Customer read and sale write access are required. Custom and mixed documents
-stay out of direct checkout. Products that need a missing selling unit or a
-price the operator cannot honour must be reviewed separately.
+stay out of direct checkout. Catalogue quantities refer to base units. When
+a product also sells by the box or by weight, the current base unit appears
+in the approval and payment summaries. A quote does not snapshot alternate
+pack sizes. Never treat a quoted piece as a box, even at the same price.
+Missing base units, conflicting unit metadata and prices the operator cannot
+honour require separate review.
+
+For a required seller, choose the seller or scan the badge, then return to
+Convert to sale. A manager can review the seller alongside the buyer, items
+and discount. Cancelling approval returns to the same action. Cashier, seller
+and approver remain separate. Manual card amounts record payment already
+taken. Recover a lost response using Retry same sale. A receipt preview
+requires the usual receipt permission and never submits another payment.
+The quotation continues to use the existing sale, attribution, audit and
+stock records. This UI adds no stored settings or replication commands.
 
 The current document must match the priced tax and line totals as well as
 the amount due. For expired offers the old total appears beside Expired,

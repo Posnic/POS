@@ -5,6 +5,15 @@ const revision = require('../utils/quote-revision');
 const Quote = require('../repositories/quote.repository');
 const Invoice = require('../repositories/invoice.repository');
 
+// Catalogue quotations store product quantities, with no pack conversion.
+// A box can cost the same as a piece while consuming six times the stock.
+function baseQuantity(line, conversion) {
+  return !!conversion && conversion.factor === 1 && conversion.unit === conversion.base_unit &&
+    (!line.item_unit || line.item_unit === conversion.unit) &&
+    (!line.unit_conversion || (line.unit_conversion.factor === 1 &&
+      line.unit_conversion.unit === conversion.unit && line.unit_conversion.base_unit === conversion.base_unit));
+}
+
 // Compare the document against the lines already priced by the sale service.
 // A cart can have a different order. Never silently convert a partial cart.
 function matches(quote, sale, honour) {
@@ -13,6 +22,7 @@ function matches(quote, sale, honour) {
   for (const line of quote.items) {
     const index = remaining.findIndex(item =>
       String(item.item) === String(line.item_id) && Number(item.quantity) === Number(line.qty) &&
+      baseQuantity(line, item.unit_conversion) &&
       (!honour || Number(item.sale_inline_item_price) === Number(line.unit_price)));
     if (index < 0) return false;
     remaining.splice(index, 1);
@@ -120,4 +130,4 @@ async function reserve(db, context, data, sale) {
   };
 }
 
-module.exports = { reserve, recover, prepare };
+module.exports = { reserve, recover, prepare, baseQuantity };

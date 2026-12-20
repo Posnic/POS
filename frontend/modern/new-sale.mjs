@@ -945,7 +945,15 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         const occupied=()=>cart.size || customer.value || discount.value || deferred || pending ||
             uncertain || scanning || cameraOpen || receipt?.pending || quote;
         if(occupied())throw Error(t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.'));
-        if(seller && !seller.valid())throw Error(t('lang_choose_a_valid_salesperson_before_payment','Choose a valid salesperson before payment.'));
+        if(seller && !seller.valid()){
+            // The picker owns the prompt. Leave the document in view and
+            // restore the action on selection or Escape without auto-paying.
+            const picker=sellerMount.querySelector('dialog[open]');
+            if(!picker)throw Error(t('lang_choose_a_valid_salesperson_before_payment','Choose a valid salesperson before payment.'));
+            picker.addEventListener('close',()=>{if(active())get('#quote-to-sale')?.focus();},
+                {once:true,signal:life.signal});
+            return;
+        }
         const fromQuotation={id:q.id,revision:q.saleRevision};
         const pricing=await preview({fromQuotation});
         if(!active() || occupied())return;
@@ -964,10 +972,15 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         };
         if(pricing.discountPolicy?.needsApproval){
             if(!requestApproval)throw Error(t('lang_modern_approval_declined','Approval declined. Check the manager and try again.'));
-            const summary=pricing.items.map(line=>line.name+' × '+line.quantity+' '+discountText(line));
+            const summary=pricing.items.map(line=>line.name+' × '+line.quantity+
+                (line.unit?' '+line.unit:'')+(discountText(line)?' · '+discountText(line):''));
             const discountLabel=t('lang_modern_order_discount','Order discount')+' '+money(pricing.header.salesExtraDiscount);
             const totalLabel=t('lang_sale_total','Sale total')+' '+money(total);
-            requestApproval([label,...summary,discountLabel,totalLabel].join(' · '),tender);
+            const approver=get('#discount-approval');
+            approver.addEventListener('close',()=>{
+                if(active() && !dialog.open)get('#quote-to-sale')?.focus();
+            },{once:true,signal:life.signal});
+            requestApproval([label,sellerLabel(seller?.label()),...summary,discountLabel,totalLabel].filter(Boolean).join(' · '),tender);
         }else tender();
     }
     on(review, 'click', openReview);
