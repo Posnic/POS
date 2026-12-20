@@ -45097,6 +45097,65 @@ test('outlet exception reports check local windows and record only scoped denial
  if(process.env.EXCEPTION_PROOF)fs.writeFileSync(process.env.EXCEPTION_PROOF,JSON.stringify({scope,sales,hours,question,review,day,next,overnight,split,invalid,denied,entries,auditQuestion,past,today},null,2));
 });
 
+test('quotation history keeps both stages scoped to current customer identity and action grants',async t=>{
+  const people=db.collection('customers'),users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
+  const name='Jaya North',key={license:String(license)};
+  const {_id:actor,access}=await users.findOne({_id:owner});
+  const {insertedId}=await people.insertOne({...scope,name});
+  const customer={_id:insertedId};
+  const previous=await prefs.findOne(key);
+  t.after(async()=>{
+    await people.deleteOne(customer);
+    await users.updateOne({_id:actor},{$set:{access}});
+    if(previous)await prefs.replaceOne(key,previous,{upsert:true});
+    else await prefs.deleteOne(key);
+  });
+  const product=await item('QMEM');
+  const snapshot=async()=>({stock:(await db.collection('items').findOne({_id:product})).available_quantity,
+    quotes:await db.collection('quotes').countDocuments(scope),sales:await db.collection('sales').countDocuments(scope)});
+  const before=await snapshot();
+  const start='Prepare a quote for customer '+name,lines='2 x QMEM';
+  const {conversation_id}=await ask(start);
+  const review=await post('ask',{conversation_id,question:lines});
+  assert.ok(review.sale_review,review.answer);
+  const events=[];
+  const check=async(label,visible)=>{
+    const chat=await call(assistant+'history/'+conversation_id);
+    const answers=chat.messages.filter(m=>m.role==='assistant').map(m=>m.payload);
+    assert.deepEqual(answers.map(a=>a.intent),visible?['quotation_customer_prompt','sale_draft_action']:['restricted','restricted'],label);
+    for(const a of answers){
+      assert.equal(a.answer.includes(name),visible,label);
+      assert.equal(Boolean(a.customer_id),visible,label);
+      assert.ok(!a.sale_review && !a.quotation_review);
+    }
+    const page=await call(assistant+'history?page=1');
+    const listed=page.chats.find(c=>c._id===conversation_id).messages.filter(m=>m.role==='assistant').map(m=>m.payload);
+    const summary=rows=>rows.map(({intent,answer})=>({intent,answer}));
+    assert.deepEqual(summary(listed),summary(answers));
+    if(!visible)assert.doesNotMatch(JSON.stringify(listed),/Jaya North/);
+    events.push({label,answers:summary(answers),listed:summary(listed)});
+  };
+  await check('original',true);
+  for(const field of ['customer.read','sales.read','sales.write']){
+    await users.updateOne({_id:actor},{$set:{['access.'+field]:false}});
+    await check(field,false);
+    await users.updateOne({_id:actor},{$set:{access}});
+  }
+  await prefs.updateOne(key,{$set:{allowed_actions:[]}},{upsert:true});
+  await check('disabled',false);
+  await prefs.updateOne(key,{$set:{allowed_actions:['sale_draft']}});
+  for(const [field,value] of Object.entries({name:'Changed name',is_deleted:true,del_status:1,branch_id:otherBranch,license:new ObjectId()})){
+    await people.updateOne(customer,{$set:{[field]:value}});
+    await check(field,false);
+    await people.replaceOne(customer,{...scope,name});
+  }
+  await check('restored',true);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_QUOTE_HISTORY_PROOF)fs.writeFileSync(process.env.ASSIST_QUOTE_HISTORY_PROOF,
+    JSON.stringify({start,lines,events,before,after},null,2));
+});
+
 test('named quotation binds one scoped customer and rechecks identity before saving',async()=>{
   await db.collection('quotes').deleteMany(scope);
   const a=await item('QT1'),b=await item('QT2',{selling_price:25});

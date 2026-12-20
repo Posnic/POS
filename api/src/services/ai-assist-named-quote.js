@@ -67,4 +67,15 @@ async function fromChat(req,question) {
   if (next?.name) return next;
 }
 
-module.exports = {parse, resolve, fromChat};
+// History can span a rename or a customer moving to another outlet. A prior
+// quotation is a snapshot. Do not attach it to a new owner of the same name.
+function visibleInHistory(req, payload, { quoteNames }) {
+  // Older anonymous drafts only carry the enclosing chat's outlet.
+  if (!payload.outlet_id && payload.intent === 'sale_draft_action' &&
+      !payload.customer_id && !payload.customer_name) return true;
+  if (payload.outlet_id !== String(req.tenantContext.branchId)) return false;
+  if (!payload.customer_id && !payload.customer_name) return true;
+  return Boolean(payload.customer_name && quoteNames.get(payload.customer_id) === payload.customer_name);
+}
+
+module.exports = {parse, resolve, fromChat, visibleInHistory};

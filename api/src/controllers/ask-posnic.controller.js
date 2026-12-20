@@ -1737,7 +1737,8 @@ class AskPosnicController {
           const draft = await platform.createDraft(req, 'sale_draft', payload);
           const data = {
             quotation_draft_id: String(draft.id),
-            ...(payload.customer_id ? {customer_id:payload.customer_id} : {}),
+            outlet_id: String(req.tenantContext.branchId),
+            ...(payload.customer_id ? {customer_id:payload.customer_id, customer_name:payload.customer_name} : {}),
             intent,
             conversation_id: conversationId,
             answer:
@@ -2967,7 +2968,8 @@ class AskPosnicController {
           ['help', 'receipt_help', 'offline_help', 'refund_help'].includes(intent) ||
           (intent === 'guided_help' && !message.payload.page && !message.payload.refresh);
         const outletReport=outletReports.find(intent);
-        const action = intent.endsWith('_action');
+        const quotation = intent === 'sale_draft_action' || intent === 'quotation_customer_prompt';
+        const action = quotation || intent.endsWith('_action');
         // Legacy combined reviews did not record whether costs were checked.
         // Keep the financial requirement for them and for cost-bearing results.
         const itemOnlyReport = ['missing_product_images','missing_selling_prices','out_of_stock','negative_stock','zero_stock'].includes(intent) ||
@@ -3066,7 +3068,8 @@ class AskPosnicController {
           (intent !== 'employee_sales' ||
             (visiblePeople.employeeIds.has(message.payload.employee_id) &&
               req.user.access?.sales?.session_filter !== true)) &&
-          (intent !== 'sale_draft_action' || !message.payload.customer_id || visiblePeople.customerIds.has(message.payload.customer_id)) &&
+          (!quotation || (preferences.allowed_actions.includes('sale_draft') &&
+            require('../services/ai-assist-named-quote').visibleInHistory(req, message.payload, visiblePeople))) &&
           ((!['customer_revenue','credit_sale_items'].includes(intent) && !message.payload.receipt_summary?.credit) || visiblePeople.customerIds.has(message.payload.customer_id)) &&
           (intent !== 'branch_count' ||
             outletInsights.canReadSaved(message.payload, branchDirectory)) &&
@@ -3115,7 +3118,7 @@ class AskPosnicController {
                         (intent === 'cash_sale_action' ||
                           (req.assistAccess.restaurant &&
                             require('../services/ai-assist-workflows').canOpenKot(req.user)))
-                      : canPrepare(req, intent.replace(/_action$/, ''))
+                      : canPrepare(req, quotation ? 'sale_draft' : intent.replace(/_action$/, ''))
                     : intent === 'purchase_receive' ? require('../services/ai-assist-delivery').permitted(req,preferences) &&
                       message.payload.scope?.branch_id===platform.scope(req).branch_id
                     : intent === 'purchase_line' ? purchaseOrdersAllowed(req, preferences)

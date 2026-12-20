@@ -468,18 +468,25 @@ async function visibleSavedPeople(req, conversations) {
   const customers = new Set(), employees = new Set();
   const {employeeReportIntents,receivableIntents,customerReportIntents} = require('./ai-assist-report-capabilities');
   const customerReports = new Set(['business_health',...receivableIntents,...customerReportIntents]);
+  const quoteCustomers = new Set(), quoteNames = new Map();
   const customerAccess = req.user?.access?.customer?.read !== false && req.user?.access?.sales?.read !== false &&
     allowed(req.user,'customer','read') && allowed(req.user,'sales','read');
   const employeeAccess = require('./ai-assist-employees').canRead(req) && req.user.access?.report?.read === true;
   for (const row of conversations) {
     for (const message of row.messages || []) {
       const report = message.payload;
-      if (message.role !== 'assistant' || report?.scope?.branch_id !== String(req.tenantContext.branchId)) continue;
+      if (message.role !== 'assistant') continue;
+      if (customerAccess && ['quotation_customer_prompt','sale_draft_action'].includes(report?.intent) &&
+          report.outlet_id === String(req.tenantContext.branchId) && /^[a-f0-9]{24}$/i.test(report.customer_id)) {
+        customers.add(report.customer_id);
+        quoteCustomers.add(report.customer_id);
+      }
+      if (report?.scope?.branch_id !== String(req.tenantContext.branchId)) continue;
       if (report.intent === 'loyalty_points' && /^[a-f0-9]{24}$/i.test(report.customer_id) &&
           require('./ai-assist-loyalty').canRead(req)) customers.add(report.customer_id);
       if (customerAccess && customerReports.has(report.intent) && Array.isArray(report.customer_ids))
         for (const id of report.customer_ids) if (/^[a-f0-9]{24}$/i.test(id)) customers.add(id);
-      if (customerAccess && (['customer_revenue','credit_sale_items','sale_draft_action'].includes(report.intent) || report.receipt_summary?.credit) && /^[a-f0-9]{24}$/i.test(report.customer_id))
+      if (customerAccess && (['customer_revenue','credit_sale_items'].includes(report.intent) || report.receipt_summary?.credit) && /^[a-f0-9]{24}$/i.test(report.customer_id))
         customers.add(report.customer_id);
       if (employeeAccess && (employeeReportIntents.includes(report.intent) ||
           (report.intent==='stock_movements' && report.stock_direction==='outliers')) && Array.isArray(report.employee_ids))
@@ -491,14 +498,19 @@ async function visibleSavedPeople(req, conversations) {
   async function visible(collection, ids, filterFor) {
     if (!ids.size) return ids;
     const filter = await filterFor({_id:{$in:Array.from(ids,id=>new ObjectId(id))}});
-    const rows = await req.db.collection(collection).find(filter,{projection:{_id:1}}).toArray();
+    const withNames = collection === 'customers' && quoteCustomers.size > 0;
+    const rows = await req.db.collection(collection).find(filter,{projection:withNames ? {_id:1,name:1} : {_id:1}}).toArray();
+    if (withNames) for (const row of rows) {
+      const id = String(row._id);
+      if (quoteCustomers.has(id)) quoteNames.set(id, row.name);
+    }
     return new Set(rows.map(row=>String(row._id)));
   }
   const [customerIds, employeeIds] = await Promise.all([
     visible('customers', customers, ids=>customerFilter(req.tenantContext,ids)),
     visible('users', employees, ids=>({...employeeFilter(req.tenantContext), ...ids})),
   ]);
-  return {customerIds, employeeIds};
+  return {customerIds, employeeIds, quoteNames};
 }
 
 // Aggregate financial rights alone do not grant access to individual receipts.
