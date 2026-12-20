@@ -1102,7 +1102,8 @@ const processSale = async (
 
     // A correction needs a fresh sync checkpoint even when the business
     // date is unchanged or the till clock has fallen behind the last edit.
-    const revisionDate = paidRetailEdit
+    const revisingSale = paidRetailEdit || existingSale?.sale_process === 'Hold';
+    const revisionDate = revisingSale
       ? new Date(Math.max(Date.now(), (new Date(existingSale.updated_date).getTime() || 0) + 1))
       : mongo_date;
 
@@ -1751,7 +1752,7 @@ const processSale = async (
       return_tax: 0.0,
       discount: sale_discount_amount,
       return_discount: 0.0,
-      updated_date: paidRetailEdit ? revisionDate : mongo_date,
+      updated_date: revisingSale ? revisionDate : mongo_date,
       // PHP stores username/email in updated_by; mirror that while
       // keeping the ObjectId in updated_by_id.
       updated_by: userName,
@@ -2302,7 +2303,7 @@ const processSale = async (
           line.name = line.item_name;
         }
       }
-      if (paidRetailEdit && doc.$locals) doc.$locals.retailRevision = revisionDate;
+      if (revisingSale && doc.$locals) doc.$locals.retailRevision = revisionDate;
       const repricedFields = ['items', 'changes', 'total', 'sales_total', 'sales_round_off', 'round_off',
         'subtotal', 'sales_sub_total', 'items_total', 'items_subtotal', 'total_companyprice',
         'tax', 'gst', 'discount', 'sale_extra_discount', 'extra_discount', 'number_of_items'];
@@ -2363,17 +2364,16 @@ const processSale = async (
           'payment_pending','partial_balance','partial_check','payment_mode','multi_payment']
           .map(field => [field, updateData[field]])));
       } else {
-        if (paidRetailEdit || existingSale?.sale_process === 'Hold') {
+        if (revisingSale) {
           heldMovements = heldStock.changes(existingSale.items || [], itemsale);
-        }
-        if (paidRetailEdit) {
-          // Compare the first read at the write boundary. A same-total item
-          // swap can change stock without changing the recorded payment.
+          // A second till can change a reservation without changing payment
+          // status or total. Bind the stock delta to the first read, even if
+          // the second read already contains the other till's changes.
           for (const field of ['updated_date', 'sales_total', 'changes']) {
             doc.$where[field] = existingSale[field] === undefined || existingSale.$isDefault?.(field)
               ? { $exists: false } : existingSale[field];
           }
-          if (existingSale.created_date) updateData.created_date = existingSale.created_date;
+          if (paidRetailEdit && existingSale.created_date) updateData.created_date = existingSale.created_date;
         }
         doc.set(updateData);
       }

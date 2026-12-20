@@ -2245,11 +2245,33 @@ describe('SalesService', () => {
         expect(mockRegisterRepositoryInstance.updateSaleRegisterEntry).not.toHaveBeenCalled();
       });
 
-      test.each(['reload', 'save'])('paid edit releases a reservation after a same-total conflict at %s', async stage => {
+      test('settling a hold advances its sync revision even with a later stored clock', async () => {
+        await Model.deleteMany({});
+        const updated = new Date('2099-01-02T03:04:05Z');
+        const original = await Model.create({
+          _id: SALE_ID, branch_id: BRANCH_ID, license: LICENSE_ID, sales_id: 'INV-CLOCK',
+          sale_process: 'Hold', payment_status: 'Unpaid', sales_total: 100, updated_date: updated,
+          items: [{ item_id: ITEM_ID, item_quantity: 1, item_price: 100, track_inventory: true }],
+          changes: [],
+        });
+        salesRepository.getById.mockImplementation(() => Model.findById(original._id));
+        salesRepository.save.mockImplementation(doc => doc.save());
+        const result = await salesService.processSale(makeSaleData(), SALE_ID, 'Edit', makeContext());
+        expect(result.status).toBe(true);
+        const saved = await Model.collection.findOne({ _id: original._id });
+        expect(saved.updated_date.getTime()).toBe(updated.getTime() + 1);
+        expect(saved.items[0].item_quantity).toBe(2);
+        expect(mockItemRepositoryInstance.updateStock).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        ['Edit', 'Paid', 'reload'], ['Edit', 'Paid', 'save'],
+        ['Hold', 'Unpaid', 'reload'], ['Hold', 'Unpaid', 'save'],
+      ])('%s (%s) releases a reservation after a same-total conflict at %s', async (process, status, stage) => {
         await Model.deleteMany({});
         const original = await Model.create({
           _id: SALE_ID, branch_id: BRANCH_ID, license: LICENSE_ID, sales_id: 'INV-RETAIL',
-          sale_process: 'Edit', payment_status: 'Paid', sales_total: 100, payment_pending: 0,
+          sale_process: process, payment_status: status, sales_total: 100, payment_pending: 0,
           items: [{ item_id: ITEM_ID, item_quantity: 1, item_price: 100, track_inventory: true }],
           changes: [],
         });

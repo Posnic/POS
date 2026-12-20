@@ -1048,6 +1048,22 @@ guard. Run --hold-delete-guard with the authenticated harness, then
 --hold-settle-edit to check payment and the retained original reservation.
 Explicit release of reserved stock still needs a separate reconciled flow.
 
+### Concurrent edits on parked sales
+
+When two tills use the same API database, an edit priced against an unpaid
+hold must still match its revision, total and change history at save time.
+Even a same-total item swap can invalidate a pending stock adjustment.
+A confirmed stale write releases only the extra reservation for that
+attempt. Reopen the bill and check the payment before trying again.
+Modern settlement also retains its full reviewed snapshot check.
+
+The existing sales sync lane carries the advancing updated_date, even if
+the business date did not change. No new collection or remote stock
+command is involved. Update all writing APIs before relying on this guard.
+Switching to Classic retains the server check. An older API loses it.
+Disconnected concurrent edits still require reconciliation. The original
+reservation alone remains insufficient to authorize cancellation.
+
 ### Tracking changes on parked sales
 
 New Sale > Parked checks each explicit inventory tracking flag against the
