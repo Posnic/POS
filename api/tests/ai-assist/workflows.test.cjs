@@ -3285,6 +3285,43 @@ async function item(sku,extra={}){
     mrp_price:100,company_price:25,available_quantity:10,track_inventory:true,tax:0,...extra});
   return result.insertedId;
 }
+// The user may still have item write permission when their read grant
+// changes between selecting a file, confirming it and retrying a lost reply.
+async function deniedFileReview(review,stage){
+  const users=db.collection('users');
+  const prior=(await users.findOne({_id:owner})).access.item;
+  const key={_id:new ObjectId(review)};
+  const snapshot=async()=>({
+    review:await db.collection('assist_file_reviews').findOne(key),
+    items:await db.collection('items').find({}).sort({_id:1}).toArray(),
+    movements:await db.collection('stocklogs').find({}).sort({_id:1}).toArray(),
+    applied:await db.collection('audit_log').countDocuments({event:'assist_file_applied'}),
+  });
+  const before=await snapshot();
+  assert.equal(before.review.state,stage);
+  try{
+    await users.updateOne({_id:owner},{$set:{'access.item.read':false,'access.item.write':true}});
+    const response=await confirm(review,{status:403,envelope:true});
+    assert.equal(response.data==null,true);
+    assert.deepEqual(await snapshot(),before);
+  }finally{
+    await users.updateOne({_id:owner},{$set:{'access.item':prior}});
+  }
+}
+for(const type of ['spreadsheet','invoice','prices']){
+  test('file confirmation rechecks item read access on pending and completed '+type,async()=>{
+    const product={name:'Green Tea',itemid:'00047',category_name:'Drinks',supplier_name:'Morning Goods',unit:'qty',
+      tax:'5',tax_type:'inclusive',mrp_price:'55',company_price:'32.50',selling_price:'49'};
+    if(type==='prices')await item('00047');
+    const result=type==='invoice'?await post('files/preview',{extension:'invoice',products:[product]}):
+      await upload(type==='prices'?'itemid,selling_price\n00047,49':
+        fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),'utf8'));
+    await deniedFileReview(result.review,'pending');
+    const done=await confirm(result.review);
+    await deniedFileReview(result.review,'done');
+    assert.deepEqual(await confirm(result.review),done);
+  });
+}
 test('photo review checks the current outlet, permissions and item before appending once',async t=>{
   const {PNG}=require('pngjs');
   const data=PNG.sync.write(new PNG({width:2,height:2})).toString('base64');
@@ -3310,7 +3347,9 @@ test('photo review checks the current outlet, permissions and item before append
   await setMode('read');await confirm(fresh.review,{status:403});await setMode('ask');
   cloud=false;await confirm(fresh.review,{status:403});cloud=true;
   assert.deepEqual(await gallery(id),[cover]);
+  await deniedFileReview(fresh.review,'pending');
   await confirm(fresh.review);
+  await deniedFileReview(fresh.review,'done');
   await confirm(fresh.review);
   const images=await gallery(id);
   assert.equal(images.length,2);

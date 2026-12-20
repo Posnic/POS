@@ -397,7 +397,6 @@ async function recoverySummary(req) {
   if (!rows.length) return {};
   try {
     await catalog.authorize(req, 'file');
-    catalog.right(req, 'item', 'read');
   } catch (error) {
     if (error.statusCode === 403) return {};
     throw error;
@@ -416,7 +415,6 @@ async function recoverySummary(req) {
 
 async function recover(req, res) {
   await catalog.authorize(req, 'file');
-  catalog.right(req, 'item', 'read');
   if (!ObjectId.isValid(req.params.id)) catalog.fail('Invalid review.');
   const reviews = (await Base.getDb()).collection('assist_file_reviews');
   const row = await reviews.findOne(
@@ -455,7 +453,6 @@ async function confirm(req, res) {
   const row = await reviews.findOne(filter);
   if (!row) catalog.fail('Review expired. Select the file again.');
   if (!['prices', 'import', 'photo'].includes(row.kind)) catalog.fail('Unsupported file review.');
-  if (row.invoice || row.kind === 'prices') catalog.right(req, 'item', 'read');
   const staleReview = (message) =>
     res.status(400).json({
       type: 'error',

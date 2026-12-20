@@ -187,7 +187,7 @@ async function authorize(req, kind) {
     fail('Unsupported catalog action.', 400);
   // Verify access to previously displayed product values before claiming
   // the proposal, including retries of a completed price or discount change.
-  if (['price','discount','merge_items','variants','categorise','barcodes','stock_transfer', 'branch_share', 'bundle', 'archive', 'restore'].includes(kind)) right(req, 'item', 'read');
+  if (['file','price','discount','merge_items','variants','categorise','barcodes','stock_transfer', 'branch_share', 'bundle', 'archive', 'restore'].includes(kind)) right(req, 'item', 'read');
   if(['category','categorise'].includes(kind))right(req,'category','read');
   if(['customer_contact','customer_group'].includes(kind))right(req,'customer','read');
   if(kind==='loyalty_program')right(req,'customer','write');
