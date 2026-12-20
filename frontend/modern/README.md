@@ -3028,3 +3028,32 @@ or early for a change before review. Run
 `node frontend/modern/tests/authenticated.cjs --wallet-full`.
 Use interrupt with `--electron --wallet-touch` to exercise ledger recovery
 in the isolated test database.
+
+### An interrupted exchange
+
+Check exchange reads the original request. Verify the receipt numbers
+before acting. Proposed amounts are not evidence that cash changed hands.
+
+* If a return exists but completion is unverified, keep the request open.
+  Ask a manager to reconcile the issuing till's receipts, drawer, stock and
+  any wallet, points or terminal entries. Never submit another exchange
+  to repair this one. The sale writer releases replacement stock after a
+  confirmed validation rejection for that exact missing document. An
+  ambiguous write still needs investigation.
+* Finish linking receipts is available only after the issuing API has
+  checkpointed both writers and the register and verified the pair. The
+  action updates receipt links and the local journal only. Check exchange
+  stays read-only. A missing checkpoint cannot be inferred from a pair
+  of receipt numbers. Loyalty exchanges keep their own points checkpoint.
+* The existing sales lane shares completion markers. A replica must wait
+  for both sides and must never run the local command. Keep pending work
+  on its issuing API with the same user, till and register. Finish before
+  rollback. Older clients cannot finish the new linking state.
+
+For isolated Mongo fixtures use POSNIC_TEST_RETURN=shift,
+POSNIC_TEST_RECEIPT_RETURN=1, POSNIC_TEST_EXCHANGE_REVIEW=1,
+POSNIC_TEST_EXCHANGE_UI=1, POSNIC_TEST_EXCHANGE_SETTLE=refund and
+POSNIC_TEST_EXCHANGE_STOP=insert or link. Run
+`node frontend/modern/tests/authenticated.cjs --keyboard` or replace
+`--keyboard` with `--electron --compact`. These tests temporarily set a
+validation rule in the disposable sales collection.

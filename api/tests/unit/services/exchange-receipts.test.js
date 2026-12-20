@@ -105,3 +105,76 @@ test('a wallet link also requires matching customer and both original and replac
   expect(verified(original, { ...replacement, wallet_amount: 12.34 })).toBe(false);
   expect(verified({ ...original, wallet_amount: 9 }, replacement)).toBe(false);
 });
+
+function interrupted() {
+  const { original, replacement } = pair();
+  const row = original.items_return[0].returnArray;
+  const origin = replacement.exchange_origin;
+  delete origin.completed;
+  Object.assign(replacement, { payment_mode: 'Cash', multi_payment: { Cash: 12.35 } });
+  const scope = { licenseId: filter.license, branchId: filter.branch_id, register: { id: 'till' },
+    deviceId: 'device', userId: 'cashier' };
+  const request = { exchangeReturn: { id: String(original._id) }, exchangeRevision: 'revision' };
+  const command = { state: 'linking', replacement: replacement._id, returnId: origin.return_object_id,
+    hash: require('../../../src/utils/order-request-fingerprint')({ request, device: scope.deviceId, shift: scope.register.id }),
+    result: { _id: String(replacement._id), original_id: String(original._id), sale_number: 'B', return_id: 'R',
+      price: 12.35, credit: 12.3, direction: 'collect', difference: 0.05 } };
+  const write = jest.fn().mockResolvedValue({ matchedCount: 1 });
+  const db = { collection: name => ({
+    findOne: async query => {
+      if (name === 'sale_exchange_commands') return command;
+      expect(name).toBe('sales');
+      expect(query).toMatchObject({ license: filter.license, branch_id: filter.branch_id, is_deleted: { $ne: true } });
+      return query._id.equals(original._id) ? original : replacement;
+    },
+    updateOne: write,
+  }) };
+  const read = async mode => (await require('../../../src/services/exchange-settlement').open(db, scope,
+    { ...request, idempotencyKey: 'receipt-pair-test-key' }, mode)).response;
+  return { read, write, row, scope, replacement, request };
+}
+
+test('only an explicit link retry can set the markers after both writers acknowledged', async () => {
+  const { read, write } = interrupted();
+  for (const mode of ['status', 'points', true]) {
+    expect((await read(mode)).body.data).toEqual({ submission_outcome: 'links_pending', return_id: 'R', sale_number: 'B' });
+  }
+  expect(write).not.toHaveBeenCalled();
+  expect((await read('links')).status).toBe(200);
+  expect(write).toHaveBeenCalledTimes(3);
+  expect(write.mock.calls[0][1].$set['items_return.$.returnArray.exchange.completed']).toBe(true);
+  expect(write.mock.calls[1][1].$set['exchange_origin.completed']).toBe(true);
+  expect(write.mock.calls[2][1].$set.state).toBe('done');
+});
+
+test.each([
+  ['new device', f => { f.scope.deviceId = 'other'; }],
+  ['different register', f => { f.scope.register.id = 'another'; }],
+  ['unavailable shift', f => { f.scope.registerUnavailable = true; }],
+  ['changed request', f => { f.request.exchangeRevision = 'new'; }],
+  ['unresolved return', f => { f.row.review_required = ['stock']; }],
+  ['drawer issue', f => { f.replacement.register_review_required = true; }],
+  ['other payment', f => { f.replacement.multi_payment = { Card: 12.35 }; }],
+  ['other return', f => { f.row.returnId = 'changed'; }],
+  ['other total', f => { f.replacement.sales_total = 10; }],
+  ['pending loyalty', f => { f.row.exchange.points = { earned: 1 }; }],
+])('link repair cannot change records with %s', async (_, change) => {
+  const f = interrupted();
+  change(f);
+  expect((await f.read('links')).body.data).toEqual({ submission_outcome: 'review' });
+  expect(f.write).not.toHaveBeenCalled();
+});
+
+test('a changed cash credit cannot enter the replacement writer', async () => {
+  const { original } = pair();
+  const id = String(original._id);
+  const scope = { licenseId: filter.license, branchId: filter.branch_id, register: { id: 'till' },
+    deviceId: 'device', userId: 'cashier' };
+  const db = { collection: () => ({ findOne: async () => null }) };
+  const gate = await require('../../../src/services/exchange-settlement').open(db, scope,
+    { exchangeReturn: { id }, exchangeCredit: 20, exchangeRevision: 'same', idempotencyKey: 'changed-cash-credit' });
+  const reviewed = { body: { revision: 'same', price: 12.35, credit: 12.3 }, returnConfirmation: true };
+  const answer = await gate.settle({ reviewed });
+  expect(answer.status).toBe(422);
+  expect(answer.body.data.submission_outcome).toBe('not_saved');
+});

@@ -241,6 +241,7 @@ export function checkout(client, session) {
                         if(entry.state!=='pending')throw Error('Check the previous exchange.');
                         try{
                             const route=checkOnly==='points'?'sales/modern/exchange-points':
+                                checkOnly==='links'?'sales/modern/exchange-links':
                                 checkOnly?'sales/modern/exchange-status':'sales/modern/exchange-confirm';
                             const result=await request('post',route,{...entry.payload,...credentials},entry.id);
                             verifyScope();

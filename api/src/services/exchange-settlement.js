@@ -18,7 +18,7 @@ const uncertain = () => ({
 
 // Never copy the execution journal to a second installation. A repeat
 // request reads its original result, even if prices or the receipt changed.
-async function open(db, scope, input, resumePoints = false) {
+async function open(db, scope, input, operation) {
   const { idempotencyKey, ...request } = input;
   delete request.refundApproval;
   delete request.discountApproval;
@@ -47,14 +47,28 @@ async function open(db, scope, input, resumePoints = false) {
     if (saved.state === 'points' || saved.state === 'points_applied') {
       if (!scope.customerAccess || scope.registerUnavailable || !scope.register ||
           String(saved.plan.customer) !== input.customer_id) return uncertain();
-      return resumePoints ? finishPoints(saved) : pending(saved.result.points);
+      return operation === 'points' ? finishPoints(saved) : pending(saved.result.points);
     }
+    if (saved.state === 'linking') return checkLinks(saved);
     if (saved.state === 'started') {
       // The sale may be complete even if the last journal update failed.
       // Confirm both links and the post-register marker. No effect replay.
       const row = await sales.findOne({ ...branch, _id: saved.replacement, is_deleted: { $ne: true },
         'exchange_origin.sale_id': saved.original, 'exchange_origin.completed': true });
-      if (!row) return uncertain();
+      if (!row) {
+        // One visible return does not establish that a second writer failed.
+        // Report its reference, but never restart payment or release the journal.
+        if (!scope.register || scope.registerUnavailable || (input.customer_id && !scope.customerAccess))
+          return uncertain();
+        const first = await sales.findOne({ ...branch, _id: new ObjectId(saved.original), is_deleted: { $ne: true },
+          'items_return.returnArray.exchange.replacement_id': String(saved.replacement) });
+        const rows = first?.items_return?.filter(item =>
+          item.returnArray?.exchange?.replacement_id === String(saved.replacement));
+        if (rows?.length !== 1 || !rows[0].returnArray.returnId) return uncertain();
+        const review = uncertain();
+        review.body.data.return_id = rows[0].returnArray.returnId;
+        return review;
+      }
       const link = row.exchange_origin;
       const original = await sales.findOne({ ...branch, _id: new ObjectId(saved.original),
         items_return: { $elemMatch: {
@@ -94,8 +108,8 @@ async function open(db, scope, input, resumePoints = false) {
     const payment = split ? tenders(split.payment) : { [card ? 'Card' : 'Cash']: review.price };
     const method = Object.keys(payment).join(', ');
     if (fingerprint({ split }) !== fingerprint({ split: input.exchangeSplit }) ||
-        ((split || card) && (input.exchangeCredit !== review.credit ||
-          (wallet ? !scope.walletAccess : !scope.manualMethods?.includes('Card')))) ||
+        ((split || card || input.exchangeCredit !== undefined) && input.exchangeCredit !== review.credit) ||
+        ((split || card) && (wallet ? !scope.walletAccess : !scope.manualMethods?.includes('Card'))) ||
         input.cardRefundConfirmed !== (refundCard ? true : undefined) ||
         input.cardPaymentConfirmed !== (paymentCard ? true : undefined))
       return refuse('Verify the original refund and the replacement payment separately.', 422);
@@ -155,6 +169,10 @@ async function open(db, scope, input, resumePoints = false) {
         // back on an ambiguous error or repeat a refund.
         const row = await sales.findOne({ ...branch, _id: replacement,
           'exchange_origin.return_object_id': refund.sale_id });
+        // A server validation rejection identifies the exact failed insert.
+        // Only then let the sale writer release the unused stock reservation.
+        if (!row && error?.code === 121 && String(error.errInfo?.failingDocumentId) === String(replacement))
+          return null;
         if (!row) throw error;
         return row;
       },
@@ -170,6 +188,7 @@ async function open(db, scope, input, resumePoints = false) {
       await commands.updateOne(identity, { $set: { state: 'refused' } });
       return refuse('Check the replacement price and available stock.');
     }
+    if (!answer?.status && inserting) return (await recover()) || uncertain();
     if (!answer?.status || !refund || String(answer.data._id) !== String(replacement) ||
         refund.review_required?.length || answer.data.register_review_required) return uncertain();
     const data = { _id: String(replacement), sale_number: answer.data.sale_number,
@@ -186,7 +205,51 @@ async function open(db, scope, input, resumePoints = false) {
       if (!saved.matchedCount) return uncertain();
       return finishPoints(checkpoint);
     }
-    return completePair(replacement, refund.sale_id, data, 'started');
+    // Both writers and the register have acknowledged. Persist that boundary
+    // before touching either link so a restart can finish only the metadata.
+    const linked = await commands.updateOne({ ...identity, state: 'started' },
+      { $set: { state: 'linking', result: data, returnId: refund.sale_id } });
+    if (!linked.matchedCount) return uncertain();
+    try {
+      return await completePair(replacement, refund.sale_id, data, 'linking');
+    } catch (error) {
+      if (error.code !== 121) throw error;
+      return checkLinks({ replacement, returnId: refund.sale_id, result: data });
+    }
+  }
+
+  async function checkLinks({ replacement, returnId, result: data }) {
+    if (!scope.register || scope.registerUnavailable || (input.customer_id && !scope.customerAccess))
+      return uncertain();
+    const first = await sales.findOne({ ...branch, _id: new ObjectId(data.original_id), is_deleted: { $ne: true } });
+    const bill = await sales.findOne({ ...branch, _id: replacement, is_deleted: { $ne: true },
+      payment_status: 'Paid', cashregister_id: scope.register.id });
+    const origin = bill?.exchange_origin;
+    const expected = data.split ? tenders(data.split.payment) : { [data.manualCard ? 'Card' : 'Cash']: data.price };
+    if (bill?.payment_mode !== Object.keys(expected).join(', ') ||
+        fingerprint(bill.multi_payment || {}) !== fingerprint(expected)) return uncertain();
+    if (!first || !origin || bill.register_review_required || String(replacement) !== data._id ||
+        bill.sales_id !== data.sale_number || origin.return_object_id !== returnId ||
+        origin.return_id !== data.return_id || origin.credit !== data.credit || origin.price !== data.price ||
+        origin.direction !== data.direction || origin.difference !== data.difference ||
+        String(bill.customer_id || '') !== (input.customer_id || '') ||
+        String(first.customer_id || '') !== String(bill.customer_id || '')) return uncertain();
+    // Validate all reciprocal references and tenders even if one marker is missing.
+    const items = first.items_return?.map(item => {
+      const row = item.returnArray;
+      if (String(row?.returnObjId) !== returnId) return item;
+      return { returnArray: { ...row, exchange: { ...row.exchange, completed: true } } };
+    });
+    const link = items?.find(item => String(item.returnArray?.returnObjId) === returnId)?.returnArray;
+    if (!link || link.exchange.points || link.review_required ||
+        fingerprint(link.refund_allocation || {}) !== fingerprint(data.split?.refund || {})) return uncertain();
+    if (!require('./exchange-receipts').verified({ ...first, items_return: items },
+      { ...bill, exchange_origin: { ...origin, completed: true } })) return uncertain();
+    if (require('./exchange-receipts').verified(first, bill))
+      return { status: 200, body: { type: 'success', data: { ...data, duplicate: true } } };
+    if (operation !== 'links') return { status: 409, body: { message: 'Finish linking both receipts.',
+      data: { submission_outcome: 'links_pending', return_id: data.return_id, sale_number: data.sale_number } } };
+    return completePair(replacement, returnId, data, 'linking', { first, bill });
   }
 
   function pending(movements) {
@@ -219,10 +282,11 @@ async function open(db, scope, input, resumePoints = false) {
     }
   }
 
-  async function completePair(replacement, returnId, data, state) {
+  async function completePair(replacement, returnId, data, state, checked) {
     // Keep the pair visibly incomplete until both writers and drawer
     // projections have succeeded. A retry never re-executes either writer.
     const linked = await sales.updateOne({ ...branch, _id: new ObjectId(data.original_id), is_deleted: { $ne: true },
+      ...(checked ? { updated_date: checked.first.updated_date, sales_id: checked.first.sales_id } : {}),
       items_return: { $elemMatch: {
         'returnArray.exchange.replacement_id': String(replacement),
         'returnArray.returnObjId': new ObjectId(returnId),
@@ -231,6 +295,8 @@ async function open(db, scope, input, resumePoints = false) {
     }, { $set: { 'items_return.$.returnArray.exchange.completed': true, updated_date: new Date() } });
     if (!linked.matchedCount) return uncertain();
     const complete = await sales.updateOne({ ...branch, _id: replacement,
+      ...(checked ? { updated_date: checked.bill.updated_date, exchange_origin: checked.bill.exchange_origin,
+        sales_id: data.sale_number, register_review_required: { $ne: true } } : {}),
       'exchange_origin.return_object_id': returnId, is_deleted: { $ne: true },
       sales_total: data.price, payment_status: 'Paid', cashregister_id: scope.register.id,
     }, { $set: { 'exchange_origin.completed': true, updated_date: new Date() } });

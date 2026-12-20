@@ -117,6 +117,9 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press,re
     }
     await capture('exchange-review');
     assert.deepEqual(await snapshot(),initial);
+    const interruption=process.env.POSNIC_TEST_EXCHANGE_STOP;
+    if(interruption)await db.command({collMod:'sales',validator:interruption==='insert'?
+        {exchange_origin:{$exists:false}}:{'exchange_origin.completed':{$ne:true}}});
     await press(action);
     if(['manager','card'].includes(mode)){
         const pin='#refund-approval input';
@@ -129,6 +132,63 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press,re
         if(mode==='card')await page.select('#refund-approval select','card');
         await page.type(pin,mode==='card'?fixture.managerCard:fixture.managerPin);
         await key('Enter');
+    }
+    if(interruption){
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange needs review',{timeout:12000});
+        await db.command({collMod:'sales',validator:{}});
+        await capture('interrupted');
+        const frozen=await snapshot();
+        const original=frozen[0].find(b=>b.items_return?.length);
+        const returned=original.items_return[0].returnArray;
+        const journal=await db.collection('sale_exchange_commands').findOne({});
+        assert.ok((await page.$eval('#exchange',d=>d.innerText)).includes(returned.returnId));
+        console.log('Interrupted',interruption,journal.state,'bills',frozen[0].length,'return',returned.returnId,
+            'replacement stock',frozen[1].find(i=>i.name==='Cinnamon Roll').available_quantity,
+            'logs',frozen[3].length-initial[3].length,'drawer rows',frozen[2].map(r=>r.register_sales?.length));
+        assert.equal(frozen[0].length,interruption==='insert'?1:2);
+        await page.reload();
+        await page.waitForFunction(()=>document.querySelector('#exchange[open] .primary')?.innerText==='Check exchange',{timeout:15000});
+        await press(action);
+        await page.waitForFunction(()=>document.querySelector('#exchange').getAttribute('aria-busy')==='false'&&
+            document.querySelector('#exchange [role=alert]').textContent.length>0,{timeout:7000});
+        const summary=await page.$eval('#exchange .summary',el=>el.innerText);
+        assert.ok(summary.includes('36.00'),summary);
+        assert.equal(summary.includes('Proposed amounts only'),interruption==='insert');
+        await capture('checked');
+        assert.deepEqual(await snapshot(),frozen);
+        assert.deepEqual(requests.map(r=>r[0]),['/sales/modern/exchange-confirm','/sales/modern/exchange-status']);
+        assert.equal(requests[0][1],requests[1][1]);
+        assert.ok((await page.$eval('#exchange',d=>d.innerText)).includes(returned.returnId));
+        assert.equal(await page.$eval('#exchange .difference bdi',el=>el.innerText),'Net cash out');
+        if(interruption==='insert'){
+            assert.equal(frozen[1].find(i=>i.name===catalog.name).available_quantity,catalog.available_quantity);
+            assert.equal(frozen[3].length,initial[3].length+1);
+            assert.equal(journal.state,'started');
+            assert.equal(await page.$eval(action,b=>b.innerText),'Check exchange');
+            assert.equal(await page.$eval(back,b=>b.disabled),true);
+            await key('Escape');
+            assert.ok(await page.$eval('#exchange',d=>d.open));
+            console.log('PASS unused stock released, one return, manual review after reload, no resubmission');
+            return;
+        }
+        assert.equal(journal.state,'linking');
+        assert.equal(frozen[1].find(i=>i.name===catalog.name).available_quantity,catalog.available_quantity-1);
+        assert.equal(frozen[3].length,initial[3].length+2);
+        assert.ok(await page.$eval('#exchange',el=>el.scrollWidth<=el.clientWidth+1&&
+            el.querySelector('footer').getBoundingClientRect().bottom<=innerHeight));
+        assert.equal(await page.$eval(action,b=>b.innerText),'Finish linking receipts');
+        await press(action);
+        await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange recorded',{timeout:8000});
+        await capture('linked');
+        assert.deepEqual(requests[2],['/sales/modern/exchange-links',requests[0][1]]);
+        assert.equal(requests.length,3);
+        const complete=await snapshot();
+        assert.deepEqual(complete.slice(1),frozen.slice(1));
+        const bill=complete[0].find(b=>b.exchange_origin);
+        assert.ok(require('../../../api/src/services/exchange-receipts').verified(complete[0].find(b=>!b.exchange_origin),bill));
+        assert.equal((await db.collection('sale_exchange_commands').findOne({})).state,'done');
+        console.log('PASS both links repaired, no payment or stock replay');
+        return;
     }
     if(lost){
         await page.waitForFunction(()=>document.querySelector('#exchange .primary').innerText==='Check exchange',{timeout:10000});

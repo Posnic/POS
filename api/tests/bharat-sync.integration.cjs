@@ -573,9 +573,39 @@ test(
         ...commonExchange, ...customerFields, updated_date: new Date(), _id: replacementId, sales_id: 'X-REPLACEMENT',
         sale_process: 'Add', sales_total: 30, items: [unit],
         exchange_origin: { sale_id: String(originalId), number: 'X-ORIGINAL', return_id: 'RET-X', return_object_id: String(returnObject),
-          direction: 'collect', difference: 10, credit: 20, price: 30, completed: true },
+          direction: 'collect', difference: 10, credit: 20, price: 30 },
+        payment_mode: 'Cash', multi_payment: { Cash: 30 }, cashregister_id: String(shift.registerId),
       });
       await pushCollection(a, sa, cfg('a'), 'sales');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      {
+        const receipts = b.collection('sales');
+        const first = await receipts.findOne({ sales_id: 'X-ORIGINAL' });
+        const second = await receipts.findOne({ sales_id: 'X-REPLACEMENT' });
+        assert.equal(require('../src/services/exchange-receipts').verified(first, second), false);
+        const request = { customer_id: String(customerFields.customer_id),
+          exchangeReturn: { id: String(originalId) }, exchangeRevision: 'review' };
+        const fingerprint = require('../src/utils/order-request-fingerprint');
+        const actor = String(shift.userId), requestId = 'reconnect-exchange-links';
+        const registerId = String(shift.registerId);
+        await source.collection('sale_exchange_commands').insertOne({ ...scopeFields,
+          _id: fingerprint({ shop: String(license), branch: String(branch), actor, requestId }),
+          state: 'linking', replacement: replacementId, returnId: String(returnObject),
+          hash: fingerprint({ request, device: shift.deviceId, shift: registerId }),
+          result: { _id: String(replacementId), original_id: String(originalId), sale_number: 'X-REPLACEMENT',
+            return_id: 'RET-X', credit: 20, price: 30, direction: 'collect', difference: 10 } });
+        const repair = mode => require('../src/services/exchange-settlement').open(source,
+          { ...shift, register: { id: registerId }, customerAccess: true },
+          { ...request, idempotencyKey: requestId }, mode);
+        assert.equal((await repair('status')).response.body.data.submission_outcome, 'links_pending');
+        assert.equal((await repair('links')).response.status, 200);
+        assert.equal((await repair('links')).response.body.data.duplicate, true);
+        await pushCollection(a, sa, cfg('a'), 'sales');
+        await pullCollection(b, sb, cfg('b'), 'sales');
+        assert.equal(require('../src/services/exchange-receipts').verified(
+          await receipts.findOne({ sales_id: 'X-ORIGINAL' }), await receipts.findOne({ sales_id: 'X-REPLACEMENT' })), true);
+        console.log('PASS incomplete exchange becomes linked on incremental sync, issuer retry is read only');
+      }
       for (const [target, state, device] of [[b, sb, 'b'], [foreign, sf, 'foreign']]) {
         await pullCollection(target, state, cfg(device), 'sales');
         await state.setPullSince('sales', null);
