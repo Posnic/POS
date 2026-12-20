@@ -622,6 +622,44 @@ test(
       }
       assert.equal(await foreign.collection('sales').countDocuments({ _id: cardKey }), 0);
       console.log('PASS manual card refund replicated as a fact, one return, cash unchanged');
+      // Return a previous shift's split receipt without modifying its original register.
+      const mixedDoc = {
+        ...cardDoc, _id: new ApiId(), sales_id: 'SPLIT-TEST', cashregister_id: String(shift.registerId),
+        multi_payment: { Cash: 12, Card: 28 }, payment_mode: 'Cash, Card',
+        manual_card_amount: 28, updated_date: new Date(),
+      };
+      const previousSession = await sessions.findOne({ _id: new ApiId(String(shift.registerId)) });
+      assert.ok(previousSession);
+      await source.collection('sales').insertOne(mixedDoc);
+      const allocation = { Cash: 5.25, Card: 14.75 };
+      const mixedInput = { ...manual, sales_id: String(mixedDoc._id), refund_preview: 20,
+        refund_revision: require('../src/services/modern-return').revision(mixedDoc), refund_allocation: allocation };
+      const resultMixed = await refunds.returnSalesOrder(mixedInput, { deviceId: 'A' });
+      assert.equal(resultMixed.status, true, JSON.stringify(resultMixed));
+      assert.equal(resultMixed.data.review_required, undefined);
+      assert.equal((await refunds.returnSalesOrder(mixedInput, { deviceId: 'A' })).statusCode, 409);
+      assert.deepEqual(await sessions.findOne({ _id: previousSession._id }), previousSession);
+      for (const lane of ['cashregister', 'sales', 'items', 'stocklogs']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      const mixedKey = new ObjectId(String(mixedDoc._id));
+      for (const database of [a, cloud, b]) {
+        const receipt = await database.collection('sales').findOne({ _id: mixedKey });
+        assert.deepEqual(receipt.items_return[0].returnArray.refund_allocation, allocation);
+        assert.equal(receipt.return_refund_transactions.length, 1);
+        assert.deepEqual(receipt.return_refund_transactions[0].refund_allocation, allocation);
+        const session = await database.collection('cashregister').findOne({ _id: activeKey });
+        assert.deepEqual(session.register_sales[3].multi_payment, { Cash: -5.25, Card: -14.75 });
+        assert.equal(repository._expectedCashAtClose(session), 19.75);
+        assert.equal((await database.collection('items').findOne({ _id: itemKey })).available_quantity, 11);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id: itemKey}), 5);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: mixedKey }), 0);
+      console.log('PASS split refund in later shift, net cash 19.75 after replay, old drawer unchanged');
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);

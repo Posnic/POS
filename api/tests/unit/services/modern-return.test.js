@@ -142,7 +142,7 @@ test('invalid quantities and duplicate lines cannot be confirmed', async () => {
 });
 
 test('the original drawer only pays its portion after a return on another till', async () => {
-  const { applyCashReturn } = require('../../../src/services/business-return-register');
+  const { applyTenderReturn } = require('../../../src/services/business-return-register');
   const { scope, sale } = fixture({
     items_return_total: 36,
     items_return: [{ returnArray: { cashregister_id: String(new ObjectId()), itemsTotalAmount: 36 } }],
@@ -160,14 +160,14 @@ test('the original drawer only pays its portion after a return on another till',
     sale, sessionId: scope.register.id, actorId: new ObjectId(), deviceId: 'A',
     process: 'FullReturn', refunded: 72, digits: 2,
   };
-  expect(await applyCashReturn(db, input)).toBe(true);
+  expect(await applyTenderReturn(db, input)).toBe(true);
   const [filter, update] = updateOne.mock.calls[0];
   expect(filter.register_status).toBe('Opened');
   expect(update.$set['register_sales.$.register_amount']).toBe(36);
   expect(update.$set['register_sales.$.multi_payment']).toEqual({ Cash: 36 });
   expect(update.$set['register_sales.$.registerItems_return_total']).toBe(36);
   row.multi_payment.Cash = 35;
-  expect(await applyCashReturn(db, input)).toBe(false);
+  expect(await applyTenderReturn(db, input)).toBe(false);
   expect(updateOne).toHaveBeenCalledTimes(1);
 });
 
@@ -232,4 +232,61 @@ test('manual card recording requires trusted origin, active method and explicit 
   scope.manualMethods = ['Card'];
   sale.payment_corrections = [{}];
   expect((await call(request, true)).status).toBe(409);
+});
+
+test('split refunds bind the chosen allocation to limits, quote and card consent', async () => {
+  const { scope, call, sale } = fixture({
+    payment_mode: 'Cash, Card', multi_payment: { Cash: 12, Card: 60 }, manual_card_amount: 60,
+  });
+  scope.manualMethods = ['Card'];
+  const { body } = await call();
+  const lines = [{ key: body.lines[0].key, quantity: 1 }];
+  const input = { revision: body.revision, lines };
+  expect((await call(input)).body.limits).toEqual({ min: 0, max: 12 });
+  for (const cash of [-1, 13, '2', 1.001]) expect((await call({ ...input, cash })).status).toBe(409);
+  const { body: quote } = await call({ ...input, cash: 4.25 });
+  expect(quote.allocation).toEqual({ Cash: 4.25, Card: 31.75 });
+  const record = { ...input, confirm: quote.confirm, cash: 4.25 };
+  expect((await call(record, true)).status).toBe(409);
+  record.cardRefundConfirmed = true;
+  expect((await call({ ...record, cash: 5 }, true)).status).toBe(409);
+  expect((await call(record, true)).command.refund_allocation).toEqual(quote.allocation);
+  sale.items_return = [{ returnArray: { itemsTotalAmount: 36, refund_allocation: quote.allocation } }];
+  sale.items_return_total = 36;
+  expect((await call(record, true)).status).toBe(409);
+  const next = (await call()).body;
+  expect((await call({ revision: next.revision, lines })).body.allocation).toEqual({ Cash: 7.75, Card: 28.25 });
+  sale.items_return[0].returnArray.refund_allocation.Card = 32;
+  expect((await call()).body.unavailable).toBe(true);
+});
+
+test.each([0, 36])('a split can return just one tender, cash %s', async cash => {
+  const { scope, call } = fixture({
+    payment_mode: 'Card, Cash', multi_payment: { Card: 36, Cash: 36 }, manual_card_amount: 36,
+  });
+  scope.manualMethods = ['Card'];
+  const { body } = await call();
+  const input = { revision: body.revision, lines: [{ key: body.lines[0].key, quantity: 1 }], cash };
+  const { body: quote } = await call(input);
+  expect(quote.manualCard).toBe(cash === 0);
+  const record = { ...input, confirm: quote.confirm, cardRefundConfirmed: cash === 0 };
+  const { command } = await call(record, true);
+  expect(command.refund_allocation).toEqual({ Cash: cash, Card: 36 - cash });
+  expect(command.manual_refund_method).toBe(cash === 0 ? 'Card' : undefined);
+});
+
+test('split allocation follows the receipt currency and accounts for refunds at another till', () => {
+  const { remaining, allocate } = require('../../../src/services/return-allocation');
+  const sale = {
+    money: { currencyDigits: 3 }, payment_mode: 'Cash, Card', sales_total: 10,
+    multi_payment: { Cash: 6.875, Card: 3.125 }, manual_card_amount: 3.125, items_return_total: 4,
+    items_return: [{ returnArray: {
+      cashregister_id: 'other', itemsTotalAmount: 4, refund_allocation: { Cash: 2.001, Card: 1.999 },
+    } }],
+  };
+  expect(remaining(sale, 'first').cash).toBe(6875);
+  expect(allocate(remaining(sale), 6, 4.874)).toEqual({ Cash: 4.874, Card: 1.126 });
+  expect(allocate(remaining(sale), 6, 4.875)).toBeNull();
+  sale.money.currencyDigits = 0;
+  expect(remaining(sale)).toBeNull();
 });

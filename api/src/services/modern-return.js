@@ -7,6 +7,7 @@ const { key } = require('../utils/order-line');
 const correction = require('../utils/correction-window');
 
 const Money = require('../utils/currency');
+const { remaining, allocate } = require('./return-allocation');
 const payments = require('../helpers/sale-payment-summary');
 
 // Only display an original payment split when the saved tenders reconcile.
@@ -54,7 +55,9 @@ function revision(sale) {
     tip: sale.tip_amount,
     charges: sale.charges,
     tenderPlan: sale.captain_payment_plan,
-    review: sale.items_return?.map((entry) => entry.returnArray.review_required),
+    review: sale.items_return?.map(({ returnArray: row }) =>
+      [row.review_required, row.refund_allocation, row.itemsTotalAmount, row.cashregister_id]),
+    paidCorrections: sale.paid_bill_corrections,
     items: sale.items,
     previous: sale.items_return?.length || 0,
     process: sale.sale_process,
@@ -112,16 +115,26 @@ async function review(db, scope, input, record) {
     reference: row.returnId,
     amount: row.itemsTotalAmount,
     ...(row.manual_refund_method === 'Card' ? { manualCard: true } : {}),
+    ...(row.refund_allocation ? { allocation: { Cash: row.refund_allocation.Cash, Card: row.refund_allocation.Card } } : {}),
     review: !!row.review_required?.length,
   }));
   const receipt = { id: String(sale._id), number: sale.sales_id, history };
   // Manual terminal refunds only record an action completed separately.
   // Never infer this from a Card label or dispatch a provider request.
   const tender = sale.multi_payment || {};
-  const manualCard = scope.manualMethods?.includes('Card') &&
+  const eligible = scope.manualMethods?.includes('Card') && sale.sale_process !== 'Edit' &&
+    !sale.payment_corrections?.length && !sale.paid_bill_corrections?.length;
+  let split;
+  if (eligible) {
+    try {
+      split = remaining(sale);
+    } catch {
+      return stale;
+    }
+  }
+  const manualCard = eligible &&
     sale.payment_mode === 'Card' && sale.manual_card_amount > 0 &&
-    sale.manual_card_amount === sale.sales_total && sale.sale_process !== 'Edit' &&
-    !sale.payment_corrections?.length && !sale.paid_bill_corrections?.length &&
+    sale.manual_card_amount === sale.sales_total &&
     history.every(row => row.manualCard);
   const method = manualCard ? 'Card' : 'Cash';
   if (
@@ -138,9 +151,9 @@ async function review(db, scope, input, record) {
     sale.table_id ||
     sale.charges?.length ||
     sale.captain_payment_plan ||
-    Object.keys(tender).length !== 1 ||
-    !(tender[method] > 0) ||
-    Number(tender[method]) !== Number(sale.sales_total)
+    (!split && (Object.keys(tender).length !== 1 ||
+      !(tender[method] > 0) ||
+      Number(tender[method]) !== Number(sale.sales_total)))
   )
     return record
       ? stale
@@ -190,6 +203,19 @@ async function review(db, scope, input, record) {
     selection.push({ ...original, item_quantity: line.quantity });
   }
   const quote = quoteReturn(sale, selection);
+  let allocation;
+  if (split) {
+    const amount = Money.toMinor(quote.amount, policy);
+    const min = Money.fromMinor(Math.max(0, amount - split.card), policy);
+    const max = Money.fromMinor(Math.min(amount, split.cash), policy);
+    if (min > max || amount <= 0) return stale;
+    if (!record && input.cash === undefined && min !== max)
+      return { status: 200, body: { ...body, amount: quote.amount, limits: { min, max } } };
+    allocation = allocate(split, quote.amount, input.cash ?? (min === max ? min : undefined));
+    if (!allocation) return stale;
+    body.allocation = allocation;
+    body.manualCard = allocation.Card > 0;
+  }
   const confirm = fingerprint({
     version,
     lines: input.lines,
@@ -197,6 +223,7 @@ async function review(db, scope, input, record) {
     device: scope.deviceId,
     amount: quote.amount,
     method,
+    allocation,
     register: scope.register?.id,
   });
   if (!record)
@@ -216,14 +243,15 @@ async function review(db, scope, input, record) {
         })),
       },
     };
-  if (confirm !== input.confirm || (manualCard && input.cardRefundConfirmed !== true)) return stale;
+  if (confirm !== input.confirm || (body.manualCard && input.cardRefundConfirmed !== true)) return stale;
   return {
     command: {
       sales_id: input.id,
       items: quote.kept,
       items_return: quote.returned,
       refund_revision: version,
-      ...(manualCard ? { manual_refund_method: 'Card' } : {}),
+      ...(allocation ? { refund_allocation: allocation } : {}),
+      ...(body.manualCard ? { manual_refund_method: 'Card' } : {}),
       refund_preview: quote.amount,
       refund_discount_amount: quote.discount,
       extra_discount: quote.discount,

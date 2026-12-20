@@ -461,7 +461,7 @@ async function refund(req, res, next, record) {
     if (result.command) {
       // Keep Classic's write permission, manager approval and refund audit.
       req.body = result.command;
-      return sales.returnSales(req, res, result.command.manual_refund_method === 'Card');
+      return sales.returnSales(req, res, true);
     }
     if (result.status === 200)
       result.body.approval = !require('../utils/pos-permission.util').canPos(req.user, 'refund');

@@ -5046,13 +5046,21 @@ class SalesRepository {
         return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
       }
       const manualCard = payload.manual_refund_method === 'Card';
-      if (manualCard && (!payload.refund_revision || saleDocument.payment_mode !== 'Card' ||
+      const { remaining, allocate } = require('../services/return-allocation');
+      const pair = payload.refund_allocation;
+      const allocation = pair && allocate(remaining(saleDocument), payload.refund_preview, pair.Cash);
+      if (pair ? (!payload.refund_revision || !allocation || allocation.Card !== pair.Card ||
+          manualCard !== (allocation.Card > 0)) :
+          manualCard && (!payload.refund_revision || saleDocument.payment_mode !== 'Card' ||
           !saleDocument.manual_card_amount || saleDocument.manual_card_amount !== saleDocument.sales_total ||
           saleDocument.multi_payment?.Card !== saleDocument.sales_total)) {
         await releaseReturnLock();
         return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
       }
-      const refundMethod = manualCard ? { manual_refund_method: 'Card' } : {};
+      const refundMethod = {
+        ...(manualCard ? { manual_refund_method: 'Card' } : {}),
+        ...(allocation ? { refund_allocation: allocation } : {}),
+      };
       const digits = Money.snapshot(saleDocument.money || saleDocument).currencyDigits;
       // Older writers appended history before replacing the bill. If interrupted,
       // the old quantities alone could still appear valid for another refund.
@@ -5788,7 +5796,7 @@ class SalesRepository {
       }
 
       try {
-        const projected = await require('../services/business-return-register').applyCashReturn(db, {
+        const projected = await require('../services/business-return-register').applyTenderReturn(db, {
           sale: saleDocument, sessionId: returnRegisterId, actorId: BaseModel.loggedUser,
           deviceId, process: updatedSaleProcess, refunded: updateData.items_return_total, digits,
           refund: itemsReturnData.returnArray,

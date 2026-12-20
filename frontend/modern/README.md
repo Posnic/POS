@@ -1315,17 +1315,30 @@ or precision must be checked in Sales history. Review never collects money,
 updates a ledger or initiates a provider reversal. Electronic refunds and
 complex tender settlement still need further work.
 
-For a new, fully paid, single manual Card sale, **Return items** can record
+For a new, fully paid manual Card or Cash and Card sale, **Return items** can record
 a refund already completed separately. Check the amount against the terminal
 before confirming. If the response is lost, check history and the terminal
 before taking any further action. The app never sends a provider instruction.
 Manager approval controls the POS record only. The server requires enabled
 manual Card support, its original sale marker and an unchanged quote.
-Legacy card labels, corrected sales and mixed payments do not qualify.
+Legacy card labels, corrected sales and other combinations do not qualify.
 
 The original sale retains manual_card_amount and the returned lines and
-refund history retain manual_refund_method. Only Card is reduced on the
-register. Existing branch sales, cashregister, stocklogs and items sync
+refund history retain manual_refund_method for card movements. A card-only
+refund reduces only Card on the register. On a mixed
+receipt the cashier selects how much to return as cash within the original
+tender balances. If exactly one allocation is possible, review shows it
+directly. Verify the card portion separately before recording. Back retains
+the cash choice and resets verification. Each mixed refund stores refund_allocation
+on both the return and its transaction. Later shifts post negative tender
+movements to the current drawer and leave earlier shifts unchanged.
+The original payment split stays on the sale. A card receipt without a manual
+marker remains read-only. A register review flag requires reconciliation.
+Run --hold-shift-split or --electron --hold-shift-split-touch to exercise
+the complete two-refund sequence. Set POSNIC_TEST_RETURN to manager for
+declined approval and retry, or lost for interrupted confirmation.
+
+Existing branch sales, cashregister, stocklogs and items sync
 carries the result. Classic rollback keeps those facts. Do not replay a
 terminal transaction on another till. Run authenticated.cjs with
 --hold-shift-split-card for the browser or add --electron for touch.

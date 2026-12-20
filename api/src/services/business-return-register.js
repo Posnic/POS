@@ -39,7 +39,7 @@ async function verifiedReturnRegister(db, { sessionId, license, branchId, actorI
 }
 // Keep the original payment on the receipt. The session row is a net
 // projection consumed by both the live tally and the close calculation.
-async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process, refunded, digits, refund }) {
+async function applyTenderReturn(db, { sale, sessionId, actorId, deviceId, process, refunded, digits, refund }) {
   if (!sale.cashregister_id && !sessionId) return true;
   if (!sessionId) return false;
   const { toMinor, fromMinor } = require('../utils/currency');
@@ -48,9 +48,16 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
   const previous = toMinor(sale.items_return_total, money);
   const total = toMinor(refunded, money);
   if (previous > total || total > original) return false;
-  const method = refund?.manual_refund_method === 'Card' ? 'Card' : 'Cash';
+  const { remaining, allocate } = require('./return-allocation');
+  const pair = refund?.refund_allocation;
+  const method = pair ? 'Cash, Card' : refund?.manual_refund_method === 'Card' ? 'Card' : 'Cash';
   const payment = sale.multi_payment;
-  if (!payment || Object.keys(payment).length !== 1 || toMinor(payment[method], money) !== original) return false;
+  if (pair) {
+    const verified = allocate(remaining(sale), fromMinor(total - previous, money), pair.Cash);
+    if (!verified || verified.Card !== pair.Card) return false;
+  } else if (!payment || Object.keys(payment).length !== 1 || toMinor(payment[method], money) !== original) {
+    return false;
+  }
   const collection = db.collection('cashregister');
   const scope = {
     _id: new ObjectId(sessionId), license: sale.license, branch_id: sale.branch_id,
@@ -70,7 +77,7 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
           refund_id: String(refund.returnObjId), refund_sale_id: String(sale._id),
           sale_no: sale.sales_id || refund.returnId, date: refund.returnDate,
           sale_process: process, register_paymentmode: method,
-          register_amount: -amount, multi_payment: { [method]: -amount },
+          register_amount: -amount, multi_payment: pair ? { Cash: -pair.Cash, Card: -pair.Card } : { [method]: -amount },
           registerItems_return_total: amount, register_discount: 0, register_tax: 0,
         } },
         $set: { updated_date: new Date() },
@@ -95,11 +102,22 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
   const localTotal = total - elsewhere;
   const row = matches[0];
   const tender = typeof row.multi_payment === 'string' ? JSON.parse(row.multi_payment) : row.multi_payment;
-  if (!tender || Object.keys(tender).length !== 1 ||
-      toMinor(tender[method], money) !== original - localPrevious ||
-      toMinor(row.register_amount, money) !== original - localPrevious ||
+  if (!tender || toMinor(row.register_amount, money) !== original - localPrevious ||
       toMinor(row.registerItems_return_total, money) !== localPrevious) return false;
   const net = fromMinor(original - localTotal, money);
+  let projection = { [method]: net };
+  if (pair) {
+    const local = remaining(sale, sessionId);
+    if (!local || Object.keys(tender).length !== 2 ||
+        toMinor(tender.Cash, money) !== local.cash || toMinor(tender.Card, money) !== local.card)
+      return false;
+    projection = {
+      Cash: fromMinor(local.cash - toMinor(pair.Cash, money), money),
+      Card: fromMinor(local.card - toMinor(pair.Card, money), money),
+    };
+  } else if (Object.keys(tender).length !== 1 || toMinor(tender[method], money) !== original - localPrevious) {
+    return false;
+  }
   const result = await collection.updateOne(
     { ...scope, register_sales: row },
     {
@@ -107,7 +125,7 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
         updated_date: new Date(),
         'register_sales.$.sale_process': process,
         'register_sales.$.register_amount': net,
-        'register_sales.$.multi_payment': { [method]: net },
+        'register_sales.$.multi_payment': projection,
         'register_sales.$.registerItems_return_total': fromMinor(localTotal, money),
       },
       // A close already calculating expected cash must re-read the changed tally.
@@ -117,4 +135,4 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
   return result.matchedCount === 1;
 }
 
-module.exports = { verifiedReturnRegister, applyCashReturn };
+module.exports = { verifiedReturnRegister, applyTenderReturn };

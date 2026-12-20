@@ -436,6 +436,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
         await capture('paid');
+        if(['--hold-shift-split','--hold-shift-split-touch'].includes(mode))
+            await require('./split-return.cjs')({page,db,key,capture,verifyFloat,touch,fixture,sale:result.docs[0]});
         if(cardOnly)await require('./manual-card.cjs')({page,db,key,capture,verifyFloat,fixture,sale:result.docs[0]});
         console.log('PASS',mode);
         return;

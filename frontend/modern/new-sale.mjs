@@ -140,7 +140,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
-    const refund=refundClient && mountRefund(root,{on,t,money,locale,client:refundClient,refresh:refreshPrices});
+    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,refresh:refreshPrices});
     const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt,receiptShare,onBusy:controls});
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
@@ -1067,7 +1067,7 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
                 mobileStatus.append(' ',number.cloneNode(true));
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
                 if (refund && saved._id && !credit && !wallet &&
-                    (!allocation || (allocation.Card > 0 && Object.keys(allocation).length === 1)))
+                    (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
                     refund.offer(saved,status,mobileStatus);
             }
             showCart(false);

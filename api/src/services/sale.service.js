@@ -1795,10 +1795,9 @@ const processSale = async (
     }
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (id === '' && !preview && !extensionStock && data.modern_split === true &&
-        saleProcess === 'Add' && paymentStatus === 'Paid' && finalSaleData.payment_mode === 'Card' &&
-        Object.keys(finalSaleData.multi_payment).length === 1 &&
-        finalSaleData.multi_payment.Card === finalSaleData.sales_total) {
-      finalSaleData.manual_card_amount = finalSaleData.sales_total;
+        saleProcess === 'Add' && paymentStatus === 'Paid' && finalSaleData.multi_payment?.Card > 0 &&
+        ['Card', 'Cash, Card', 'Card, Cash'].includes(finalSaleData.payment_mode)) {
+      finalSaleData.manual_card_amount = finalSaleData.multi_payment.Card;
     }
     if (extensionStock) {
       if (paymentStatus !== 'Paid')
