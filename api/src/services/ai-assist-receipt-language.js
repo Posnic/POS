@@ -46,6 +46,12 @@ register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bil
   editor: phrase`${editIntro}(?:${openBill}${joinPurpose}(?:(?:we|i) can )?${fixBill}|${fixBill}${joinPurpose}${openBill}|(?:edit|correct|amend|modify) (?:the )?@|${openBill} (?:for editing|to edit|in the editor))`,
 });
 
+register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|sale|invoice|transaction)/, {
+  refund: /(?:please )?refund (?:the (?:entire|full) list of (?:items|products)|every (?:item|product)|all (?:items|products)) (?:from|on) @,? (?:all )?in full/,
+});
+register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|sale|invoice|transaction)/, {
+  refund: /(?:i['’]ve got|i have) a return here[,—– -]+(?:can|could) you (?:process|prepare) a full refund for (?:everything|all items) (?:from|on) @/,
+});
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|sale)/, {
   refund: /(?:(?:just|please) )?(?:give back|return|refund) the (?:full|entire) amount for (?:every (?:item|product)|all (?:the )?(?:items|products)) (?:on|from) @/,
 });
@@ -72,6 +78,12 @@ register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|ba
 });
 register(/(?:jo )?abhi(?: abhi)? (?:ki hui|hui|ki) sales?(?: hai)? (?:uska|uski|ka|ki) (?:bill|receipt|invoice)/, {
   editor: /@ (?:ko )?(?:sahi|theek|thik|correct|edit) karne ke liye (?:kholo|khol do)/,
+});
+register(/(?:सबसे )?(?:आखिरी|अंतिम|नवीनतम) (?:बिक्री (?:का|की) )?(?:बिल|रसीद)/,{
+  editor:/@ (?:खोलो|खोलें),? (?:कोई |एक )?गलती (?:ठीक करनी|सुधारनी) है/,
+});
+register(/(?:abhi ka )?(?:akhri|aakhri|last|latest) (?:bill|invoice|receipt)/, {
+  refund: /(?:sab|sabhi|saare|sare) (?:items|products) ke liye (?:pura|poora|full) refund (?:taiyaar|tayyar|taiyar) (?:karo|kar do) @ ka/,
 });
 register(/(?:अभी के |सबसे )?(?:आखिरी|अंतिम|पिछले) (?:बिल|रसीद)/, {
   refund: /@ की (?:पूरी|पूर्ण) वापसी तैयार (?:करो|करें),? (?:सभी|सारे) (?:सामान|आइटम) के लिए/,

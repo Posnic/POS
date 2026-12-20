@@ -365,7 +365,7 @@ function combinedSales(question) {
   if (/^(?:இன்று|இன்றைக்கு|நேற்று) (?:பல்வேறு|அனைத்து|எல்லா) (?:பணம் செலுத்தும்|கட்டண|பண) (?:முறைகளி|வழிகளி)(?:ல்|லும்) (?:பதிவான |பதிவாகிய |பதிவு செய்யப்பட்ட )?மொத்த விற்பனை(?:த் தொகை| தொகை)?(?:யை)? (?:எவ்வளவு|என்ன|காட்டு|தெரிவிக்கவும்|அறிவிக்கவும்|காண்பிக்கவும்)$/u.test(text)) return true;
   if (/^(?:आज|कल) की (?:सभी|सारी) (?:भुगतान )?(?:विधियों|तरीकों) को मिलाकर कुल बिक्री(?: राशि)? (?:बताएं|दिखाएं|कितनी हुई|कितनी थी)।?$/u.test(text)) return true;
   // Require a sale verb, a single calendar day and all tenders together.
-  const allMethods=/,? (?:sab|sabhi|saare|sare) (?:(?:payment )?(?:methods|modes)|payment ke (?:tareeke|tarike))(?: (?:mein|me|ko|se))? (?:mila (?:ke|kar)|include (?:karke|kar ke)|ke saath)$/.exec(text);
+  const allMethods=/,? (?:sab|sabhi|saare|sare) (?:(?:payment )?(?:methods|modes)|payment ke (?:tareeke|tarike))(?: (?:mein|me|ko|se|ke saath))? (?:mila (?:ke|kar)|include (?:karke|kar ke)|ke saath)$/.exec(text);
   if (allMethods) {
     const measure=text.slice(0,allMethods.index);
     if (/^(?:kitna |kitni )?total (?:record|register) (?:kiya|hua) hai aaj$/.test(measure)) return true;
@@ -397,11 +397,15 @@ function combinedSales(question) {
   const tail=restatement.exec(text);
   const amount=tail && (!tail[1] || /\btoday\b/.test(text)) ? text.slice(0,tail.index) : text;
   const inclusiveText=require('./ai-assist-request-prefix').strip(amount).replace(tenderExamples,'')
+    .replace(/,? so far$/,suffix=>/\btoday\b/.test(amount)?'':suffix)
     .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
     .replace(/^(?:hey|hi)[, ]+/,'')
     .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?(?:, (?:in total|total|overall))?$/.exec(inclusiveText);
+  // A statement of inclusion modifies one total. A request for individual
+  // tender amounts, or a list limited to specific methods, stays separate.
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payments|payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?(?:, (?:in total|total|overall))?$/.exec(inclusiveText)
+    || /,? (?:no matter|regardless of) how (?:our )?(?:customers|buyers|people|shoppers|they) (?:paid|pay|have paid)$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
@@ -414,8 +418,8 @@ function combinedSales(question) {
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
     .replace(/\b(total|overall|combined) (?:amount|money|sum) (?:we (?:took in|collected|received)|we(?:'ve| have) (?:taken in|collected|received))$/,'$1 takings')
-    .replace(/ recorded$/,'')
-    .replace(/\btotal (?:amount|value|sum) (?:of|recorded in|in) (?:the )?(sales|revenue|turnover)$/,'total $1');
+    .replace(/ (?:we )?recorded$/,'')
+    .replace(/\b(total|overall|combined) (?:amount|value|sum) (?:of|recorded in|in) (?:the |all )?(?:recorded )?(sales|revenue|turnover)$/,'$1 $2');
   return /^how much(?: in total| altogether| overall)? (?:(?:did )?we (?:sell|take in|ring up|make|collect|receive)|have we (?:sold|taken in|rung up|made|collected|received))(?: in total| total| overall| altogether)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover|take|takings|cash in)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }
@@ -511,7 +515,9 @@ const zeroSalesQueries=[
 // Consume the entire request to keep forecasts, changes over time, purchase
 // instructions and store-specific qualifiers out of this snapshot.
 const restockQuestions = [
-  /^(?:welche (?:produkte|artikel|waren) sind|zeige (?:mir )?(?:alle )?(?:produkte|artikel|waren)) (?:(?:heute|jetzt|aktuell) )?(?:im bestand )?(?:unterhalb (?:ihres|des) meldebestands|unter (?:ihrem|dem) meldebestand)$/,
+  /^(?:quais (?:produtos|itens) estão|mostre (?:os produtos|os itens)) com estoque abaixo do (?:nível|ponto) de reposição(?: hoje| agora)?$/u,
+  /^(?:(?:தற்போது|இப்போது) )?மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவை விட(?:க்)? குறைவாக உள்ள (?:பொருட்களை|தயாரிப்புகளை) (?:பட்டியலிடு|காட்டு|காட்டுங்கள்)$/u,
+  /^(?:welche (?:produkte|artikel|waren) sind|zeige (?:mir )?(?:alle )?(?:produkte|artikel|waren)) (?:(?:heute|jetzt|aktuell) )?(?:im bestand )?(?:unterhalb (?:ihres|des) (?:meldebestands|wiederbestellniveaus)|unter (?:ihrem|dem) meldebestand)$/,
   /^(?:(?:தற்போது|இப்போது) )?(?:ரீ-?ஆர்டர் (?:லெவலுக்கு|அளவுக்கு)|மறுஆர்டர் அளவுக்கு) கீழே (?:இருக்கற|இருக்கும்|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) (?:எவை|என்ன)$/u,
   /^(?:what needs|(?:which|what) (?:items|products|goods) need) (?:replenishing|restocking|to be (?:replenished|restocked))(?: today| right now| now)?$/,
   /^(?:was braucht|welche (?:artikel|produkte|waren) brauchen) (?:heute |jetzt |aktuell )?nachschub$/,

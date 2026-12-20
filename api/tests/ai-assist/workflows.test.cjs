@@ -9402,6 +9402,45 @@ test('receipt corrections bind the requested interval to editor access without p
     JSON.stringify({proof,none,guide,denied:denied.message,before,after,originalEffects,finalEffects},null,2));
 });
 
+test('calendar receipt views and returns use outlet dates across midnight without crossing days',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const midnight=require('moment-timezone').tz(zone).startOf('day').valueOf();
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date(midnight-1),items_total:50}});
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:new Date(midnight)}});
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [q,i] of [
+    ['Show the complete details of the last sale we rang up yesterday',0],
+    ['Show me the latest sales receipt with all the details from today',1],
+    ['Pull up yesterday’s latest receipt',0],
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,'recent_sales',q+' '+r.answer);
+    assert.equal(r.receipt_context,String(rows[i]._id),q);
+    assert.equal(r.refund_request,undefined);
+  }
+  for(const [q,i] of [
+    ['Refund the entire list of items from today’s most recent sale, all in full.',1],
+    ["Refund every item on yesterday's latest bill in full",0],
+    ['Sab items ke liye poora refund taiyaar karo latest receipt ka',1],
+    ['I’ve got a return here—can you process a full refund for everything on the latest receipt?',1],
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,'sale_return',q+' '+r.answer);
+    assert.equal(r.receipt_context,String(rows[i]._id));
+    assert.deepEqual(r.refund_request.selection.map(x=>x.quantity),i?[3,2]:[1,2],q);
+  }
+  assert.equal((await ask('सबसे आखिरी बिक्री का बिल खोलो, कोई गलती ठीक करनी है।')).intent,'sale_editor');
+  const {parse}=require('../../src/services/ai-assist-receipt-window');
+  for(const q of ["Refund every item on today's latest bill in full except milk",
+    "Show yesterday's latest bill from today","Show the last sale we processed today for Mike",
+    'Refund every item on the latest receipt in full by today'])assert.equal(parse(q),undefined,q);
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
@@ -54138,6 +54177,41 @@ test('spoken sales measures distinguish sentence breaks and zero sales from slow
   assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
   for(const q of ['Welche Lagerartikel hatten heute wenige Verkäufe?', 'Welche Lagerartikel hatten heute null Verkäufe außer Milch?'])
     assert.notEqual(language.inventoryIntent(q),'no_sale_items',q);
+});
+
+test('combined sales preserve a single total across payment methods with recorded amounts',async()=>{
+  const language=require('../../src/services/ai-assist-report-language');
+  const sales=db.collection('sales');
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const bill=(total,method,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
+    date:today.toDate(),payment_method:method,sales_total:total,items_total:total,...extra});
+  await sales.insertMany([bill(30.21,'cash'),bill(15.50,'card'),bill(80,'cash',{branch_id:otherBranch}),
+    bill(92,'cash',{training:true}),bill(24,'card',{date:today.clone().subtract(1,'day').toDate()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const q of ['What’s the total amount of all recorded sales today, no matter how customers paid?',
+    'What was the total sales amount we recorded yesterday across all payment methods?',
+    'Show the combined value of all sales today regardless of how people paid',
+    "what's the total sales amount today, all payment methods included, so far?",
+    'Aaj kitna total bika, sab payment methods ke saath mila ke?']){
+    assert.equal(language.combinedSales(q),true,q);
+    const result=await ask(q);
+    assert.equal(result.intent,'recorded_total',q+' '+result.answer);
+    assert.equal(result.period,q.includes('yesterday')?'yesterday':'today');
+    assert.ok(result.answer.includes(q.includes('yesterday')?'24.00':'45.71'),result.answer);
+  }
+  for(const q of ['Show the total amount of cash sales today regardless of how customers paid',
+    'Show the total sales amount we recorded yesterday by payment method',
+    'Show the total amount of sales today across all payment methods except credit',
+    'Show total sales yesterday across all payment methods so far'])
+    assert.equal(language.combinedSales(q),false,q);
+  for(const q of ['Quais produtos estão com estoque abaixo do nível de reposição hoje?',
+    'Welche Produkte sind heute unterhalb ihres Wiederbestellniveaus?',
+    'தற்போது மீண்டும் ஆர்டர் செய்ய வேண்டிய அளவை விடக் குறைவாக உள்ள பொருட்களை பட்டியலிடு']){
+    assert.equal((await ask(q)).intent,'low_stock',q);
+    assert.equal(language.inventoryIntent(q+' except milk'),undefined);
+  }
+  assert.deepEqual(await snapshot(),before);
 });
 
 test('combined sales across tenders remain distinct from a payment breakdown',async()=>{

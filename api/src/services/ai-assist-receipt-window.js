@@ -43,6 +43,18 @@ function wholeReceiptDay(text) {
 function parse(question) {
   const text=normalize(question);
   if(!span.test(text)){
+    // Keep a receipt's transaction date separate from a command deadline.
+    // Read the full calendar day using the same report as a clock window.
+    const datedView=/^(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) details (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?details)? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)$/.exec(text);
+    if(datedView)return {field:'view',window:{calendar:true,day:days.get(datedView[1]),locale:'en'}};
+    const ownedDay=/\b(today|yesterday)['’]s (?=(?:last|latest|most recent|newest) (?:sales? )?(?:bill|receipt|sale|transaction|invoice)\b)/u.exec(text);
+    if(ownedDay){
+      const action=text.replace(ownedDay[0],'the ');
+      const kind=language.operation(action);
+      const field={view:'view',editor:'editor',refund:'return'}[kind];
+      if(field)return {field,window:{calendar:true,day:days.get(ownedDay[1]),locale:'en'}};
+      return;
+    }
     const whole=wholeReceiptDay(text);
     if(whole)return whole;
     // Bind an explicit provenance phrase to the receipt noun. A bare
@@ -178,7 +190,7 @@ function reply(question,previous) {
 async function constrain(req,db,filter,window,remember,field='return',reportZone) {
   const {start,end,day,locale}=window;
   const valid=value=>typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
-  const calendar=window.calendar===true && (field==='editor'||field==='return') &&
+  const calendar=window.calendar===true && (field==='editor'||field==='return'||field==='view') &&
     (day===0||day===1) && start===undefined && end===undefined;
   if(!calendar && (!valid(start)||!valid(end)||start>=end))
     return {answer:'Choose a start time before the end time on the same day, or enter the receipt number.'};
@@ -240,7 +252,13 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
     const localDate=date.format('YYYY-MM-DD');
     if(window.chosenDate && window.chosenDate!==localDate)
       return {answer:'The outlet day changed. Please choose the receipt again in Sales History.'};
-    return {label:localDate+' ('+zone+')',calendarDay:day,date:localDate,outlet,zone};
+    const label=localDate+' ('+zone+')';
+    if(field==='view'){
+      const start_date=dayFilter.date.$gte;
+      const end_date=new Date(Math.min(+dayFilter.date.$lte,+dayFilter.date.$lt-1));
+      return {label,range:{start_date,end_date,period:'custom',label}};
+    }
+    return {label,calendarDay:day,date:localDate,outlet,zone};
   }
   const label=date.format('YYYY-MM-DD')+' · '+start+'–'+end+' ('+zone+')';
   if(field==='view'){
