@@ -30,12 +30,28 @@ export function customLine({line,i,fields,q,node,t,locale}){
     const original=line.custom;
     const selected=q.customTaxes.find(row=>row.rate===original.rate && row.name===original.name);
     for(const row of q.customTaxes)option(tax,row.id,row.name+' · '+percent.format(row.rate/100));
-    if(original.rate && !selected)option(tax,'unavailable',t('lang_invoice_tax_unavailable','Saved tax unavailable. Choose a current rate.'));
+    let unavailable;
+    if(original.rate && !selected){
+        option(tax,'unavailable',(original.name||t('lang_tax_name','Tax Name'))+' · '+percent.format(original.rate/100));
+        tax.lastElementChild.disabled=true;
+        unavailable=node('small',t('lang_invoice_tax_unavailable','Saved tax unavailable. Choose a current rate.'));
+        unavailable.id='saved-tax-warning-'+i;
+        tax.parentElement.after(unavailable);
+    }
     tax.value=selected?.id||(original.rate?'unavailable':'');
     option(mode,'exclusive',t('lang_invoice_tax_added','Tax added'));
     option(mode,'inclusive',t('lang_invoice_tax_included','Tax included'));
-    mode.value=original.mode||'exclusive';
-    tax.oninput=()=>{mode.parentElement.hidden=!tax.value;};
+    // Quotes include tax by default. A saved line keeps its agreed mode.
+    mode.value=original.mode||(q.quoteDetails?'inclusive':'exclusive');
+    tax.oninput=()=>{
+        mode.parentElement.hidden=!tax.value;
+        if(unavailable){
+            unavailable.hidden=tax.value!=='unavailable';
+            if(unavailable.hidden)tax.removeAttribute('aria-describedby');
+            else tax.setAttribute('aria-describedby',unavailable.id);
+        }
+        if(!tax.value && q.quoteDetails)mode.value='inclusive';
+    };
     tax.oninput();
     tax.parentElement.hidden=!q.customTaxes.length && !original.rate;
     const initial=[name,price,tax,mode].map(el=>el.value);

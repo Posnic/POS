@@ -5019,7 +5019,11 @@ class SettingModel extends BaseModel {
   async getSelectTaxAjaxList(query = null) {
     try {
       const collection = await this.getCollection(this.taxCollection);
-      const filter = this.buildFilter();
+      // Filter before the suggestion limit. Existing document snapshots
+      // keep their rate even after the shop retires the tax.
+      const filter = this.buildFilter({
+        del_status: { $nin: [1, '1', true] }, is_deleted: { $ne: true },
+      });
 
       if (query && typeof query === 'string' && query.trim()) {
         filter.name = { $regex: query.trim(), $options: 'i' };

@@ -30,10 +30,12 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         await capture(step);
         assert.ok(metrics.width>0 && metrics.scroll<=metrics.width+1,'Clipped '+step);
         assert.ok(metrics.paper<=metrics.table+1,'Clipped items '+step);
-        assert.match(metrics.total,/25[.]00/);
+        assert.match(metrics.total,/47[.]00/);
     };
     const inventory=()=>db.collection('items').find({}).sort({_id:1}).toArray();
     const initial=await inventory();
+    const tax=require('./quotation-tax.cjs');
+    await tax.seed(db);
     try {
         await page.evaluate(() => { location.hash='/quotes/new'; });
         await visible('#qe_save');
@@ -42,15 +44,43 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         await fill('.qe-l-name','Cake decoration');
         await fill('.qe-l-qty','2');
         await fill('.qe-l-price','12.50');
+        await page.waitForSelector('.qe-l-taxsel option[value="10"]',{timeout:6000});
+        const first='#qe_lines tr:first-child .qe-l-taxsel';
+        assert.deepEqual(await page.$eval(first,el=>Array.from(el.options,o=>o.value)),['','10']);
+        await page.select(first,'10');
+        await page.click('#quotes_edit_card button[onclick*="edAddCustom"]');
+        const last='#qe_lines tr:last-child ';
+        await fill(last+'.qe-l-name','Setup');
+        await fill(last+'.qe-l-price','20');
+        await page.select(last+'.qe-l-taxsel','10');
+        await page.click(last+'.qe-l-taxflip');
         await capture('editor');
         await page.click('#qe_save');
         await visible('#quotes_view_card');
         const action = '#quotes_view_card [onclick*="invoices.fromQuote"]';
         await page.waitForSelector(action,{timeout:5000});
         const quote=await db.collection('quotes').findOne({});
-        assert.equal(quote.total,25);
+        tax.check(quote,'Classic quotation');
         assert.equal(quote.items[0].item_name,'Cake decoration');
         await inspect('quotes','quotation');
+        await tax.changeRate(db);
+        await page.evaluate(id=>{location.hash='/quotes/'+id+'/edit';},String(quote._id));
+        await visible('#qe_save');
+        await page.waitForSelector('.qe-l-taxsel option[value="12"]',{timeout:6000});
+        for(const choice of await page.$$eval('#qe_lines .qe-l-taxsel',list=>list.map(el=>({
+            text:el.selectedOptions[0].textContent,disabled:el.selectedOptions[0].disabled,
+            values:Array.from(el.options,o=>o.value),
+        })))){
+            assert.equal(choice.text,'Local tax 10%');
+            assert.equal(choice.disabled,true);
+            assert.deepEqual(choice.values,['','saved','12']);
+        }
+        await capture('historical-tax');
+        await page.evaluate(id=>{location.hash='/quotes/'+id;},String(quote._id));
+        await visible('#quotes_view_body .q-grand');
+        assert.deepEqual(await db.collection('quotes').findOne({}),quote);
+        console.log('PASS Classic saved 10% stays selected with active 12% after reopening');
+
         await page.emulateTimezone('America/Los_Angeles');
         const quoteField=name=>'#quotes_view_body .q-edit[data-f="'+name+'"]';
         const typeQuote=async(name,value)=>page.$eval(quoteField(name),(el,v)=>{
@@ -118,7 +148,7 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         await page.$eval('#invoices_view_body .q-grand',el=>el.scrollIntoView({block:'center'}));
         await capture('total');
         const invoice=await db.collection('invoices').findOne({});
-        assert.equal(invoice.total,25);
+        tax.check(invoice,'Classic invoice');
         assert.equal(invoice.status,'draft');
         assert.equal(String(invoice.source_quote_id),String(quote._id));
         assert.equal(String((await db.collection('quotes').findOne({})).invoice_id),String(invoice._id));

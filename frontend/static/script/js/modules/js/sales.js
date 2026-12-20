@@ -9787,11 +9787,16 @@ PosnicPro.quotes = {
        own; a custom line picks from what the shop configured. */
     _taxList: null,
     _loadTaxList: function (done) {
-        if (PosnicPro.quotes._taxList) { done(PosnicPro.quotes._taxList); return; }
-        PosnicPro.get({ url: 'setting/getTaxAjaxList', data: 'query=' }, function (response) {
+        // Rates can be retired or changed between quotes. Never reuse a
+        // previous editor's choices or apply its delayed response.
+        var editor = PosnicPro.quotes._ed;
+        PosnicPro.quotes._taxList = [];
+        function loaded(response) {
+            if (editor !== PosnicPro.quotes._ed) { return; }
             PosnicPro.quotes._taxList = (response && response.suggestions) || [];
             done(PosnicPro.quotes._taxList);
-        }, function () { PosnicPro.quotes._taxList = []; done([]); });
+        }
+        PosnicPro.get({ url: 'setting/getTaxAjaxList', data: 'query=' }, loaded, function () { loaded(null); });
     },
     /* "GST 18%" already names its rate - never print it twice */
     _taxNote: function (l) {
@@ -9866,8 +9871,12 @@ PosnicPro.quotes = {
                 + (l.kind === 'custom'
                     ? '<select class="qe-l-taxsel form-control form-control-sm mt-1" style="max-width:170px;">'
                         + '<option value="" data-t="lang_no_tax">No tax</option>'
+                        + (Number(l.tax_value) > 0 && !(PosnicPro.quotes._taxList || []).some(function (t) {
+                            return Number(t.tax_value) === Number(l.tax_value) && String(t.tax_name) === String(l.tax_name);
+                        }) ? '<option disabled selected value="saved">' + PosnicPro.quotes._taxNote(l) + '</option>' : '')
                         + ((PosnicPro.quotes._taxList || []).map(function (t) {
-                            var sel = Number(l.tax_value) > 0 && String(l.tax_name) === String(t.tax_name) ? ' selected' : '';
+                            var sel = Number(l.tax_value) > 0 && Number(t.tax_value) === Number(l.tax_value)
+                                && String(l.tax_name) === String(t.tax_name) ? ' selected' : '';
                             return '<option value="' + esc(t.tax_value) + '" data-name="' + esc(t.tax_name) + '"' + sel + '>'
                                 + esc(t.tax_name) + ' (' + esc(t.tax_value) + '%)</option>';
                         }).join(''))
@@ -9876,8 +9885,8 @@ PosnicPro.quotes = {
                 + (Number(l.tax_value) > 0
                     ? '<div class="qe-l-tax">' + PosnicPro.quotes._taxNote(l) + ' '
                         + (l.kind === 'custom'
-                            ? '<a href="javascript:void(0)" class="qe-l-taxflip">' + (l.tax_type === 'exclusive' ? 'added on top' : 'included') + '</a>'
-                            : (l.tax_type === 'exclusive' ? 'added on top' : 'included'))
+                            ? '<a href="javascript:void(0)" class="qe-l-taxflip">' + esc(l.tax_type === 'exclusive' ? PosnicPro.i18n.t('lang_invoice_tax_added', 'Tax added') : PosnicPro.i18n.t('lang_invoice_tax_included', 'Tax included')) + '</a>'
+                            : esc(l.tax_type === 'exclusive' ? PosnicPro.i18n.t('lang_invoice_tax_added', 'Tax added') : PosnicPro.i18n.t('lang_invoice_tax_included', 'Tax included')))
                         + '</div>'
                     : '')
                 + '</td>'

@@ -2222,3 +2222,25 @@ is lost, reopen the saved quote before making another change. Close or
 discard pending changes before switching layouts. These edits stay on the
 existing branch document with no new sync lane or replay journal. Separate
 installations and disconnected edits still need replication testing.
+
+### Custom quotation taxes
+
+Classic Quotes → Edit → Custom line maps to Modern Cart → Quotes →
+Edit quote items → Custom line. New custom quote lines start with no tax.
+Choosing a rate includes it in the price by default, as in Classic. Select
+Tax added to charge on top. New invoice lines keep their existing default.
+Saved lines retain their own mode. Modern offers the tax picker when
+branch tax settings and custom-line permissions allow it.
+
+Both views keep the agreed label, rate and inclusion mode on the document.
+Retired rates disappear from active suggestions. Reopening a quote after
+a rate changes shows the historical selection separately. Modern previews
+a replacement before saving. Discard to keep the signed-off amounts. This
+changes neither the branch tax configuration nor stock. Existing quotation
+and invoice sync limitations still apply.
+
+Run the authenticated document-classic and quotation-list-invoice fixtures
+on Chrome and Electron (quotation-list-invoice-touch for Electron). The
+shared quotation-tax fixture checks the saved line breakdown in both
+documents, including after a rate change. The invoice-issue fixtures
+exercise the shared editor with invoice-specific controls.
