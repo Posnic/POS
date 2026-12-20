@@ -33,7 +33,7 @@ class InstallService {
    * @param {Object} data - Installation data from request
    * @returns {Promise<Object>}
    */
-  async processInstallation(data) {
+  async processInstallation(data, sourceSetup = null) {
     try {
       /*
        * REFUSE TO INSTALL OVER A SHOP THAT ALREADY EXISTS.
@@ -142,7 +142,20 @@ class InstallService {
         licenseId,
       });
 
-      if (existingUser) {
+      // Only the local installer can supply the second argument. The HTTP
+      // controller passes the request body as data and cannot resume a shop.
+      if (sourceSetup) {
+        const prior = sourceSetup.owner;
+        if (
+          prior
+            ? !existingUser ||
+              !prior._id.equals(existingUser._id) ||
+              !require('node:util').isDeepStrictEqual(existingUser, prior)
+            : existingUser
+        ) {
+          throw new Error('Source setup owner changed. Review the local installation.');
+        }
+      } else if (existingUser) {
         // For fresh installation, cleanup existing data with same license
         console.log('🧹 Found existing data, cleaning up before fresh installation...');
         await this.repository.cleanupByLicense(licenseId);
@@ -157,15 +170,14 @@ class InstallService {
       oneYearLater.setFullYear(oneYearLater.getFullYear() + DEFAULTS.PLAN_DURATION_YEARS);
 
       // Insert user
-      const recovery = recoveryCodes.enabled() ? recoveryCodes.createBatch(now) : null;
-      const userId = await this._createUser(
-        data,
-        licenseId,
-        usersecretkey,
-        now,
-        oneYearLater,
-        recovery
-      );
+      const recovery = sourceSetup
+        ? sourceSetup.recovery
+        : recoveryCodes.enabled()
+          ? recoveryCodes.createBatch(now)
+          : null;
+      const userId =
+        sourceSetup?.owner?._id ||
+        (await this._createUser(data, licenseId, usersecretkey, now, oneYearLater, recovery));
 
       // Load print templates
       const { regularBodyPrint, thermalBodyPrint } = this._loadPrintTemplates();

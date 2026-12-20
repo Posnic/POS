@@ -166,7 +166,7 @@ provider runs a single shop comfortably.
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Posnic/POS/main/scripts/install-server.sh -o install-server.sh
 less install-server.sh          # read it first - you are about to run it as root
-sudo bash install-server.sh
+sudo POSNIC_BRANCH=main bash install-server.sh
 ```
 
 It installs Node.js 22, MongoDB 8 and Posnic into `/opt/posnic`, generates that
@@ -188,6 +188,9 @@ Full guide, including installing by hand on other systems:
 **[docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)**.
 
 ## Build from source
+
+The commands below start Electron Desktop. For a browser-based shop, follow the
+[self-hosted installation and first-owner instructions](docs/SELF_HOSTING.md).
 
 ```bash
 git clone https://github.com/Posnic/POS.git

@@ -1,5 +1,7 @@
 # Running Posnic on your own server
 
+For interactive first installation, see [the local setup wizard](setup-wizard.md).
+
 Posnic normally runs as a desktop application on the shop computer. It can also
 run on a server, so staff use it from a browser on any till, tablet or phone on
 the network.
@@ -57,20 +59,29 @@ around $10–12 a month at the time of writing.
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Posnic/POS/develop/scripts/install-server.sh -o install-server.sh
+curl -fsSL https://raw.githubusercontent.com/Posnic/POS/main/scripts/install-server.sh -o install-server.sh
 less install-server.sh          # read it first - you are about to run it as root
-sudo bash install-server.sh
+sudo POSNIC_BRANCH=main bash install-server.sh
 ```
 
 It installs Node.js 22, MongoDB 8, and Posnic into `/opt/posnic`, generates
 this machine's own secrets, and runs it under systemd so it comes back after a
 reboot.
 
-When it finishes it prints the address to open. The setup wizard creates your
-shop and your first user.
+Run the installer in a private interactive terminal. It starts the [local wizard](setup-wizard.md)
+on first install. Choose your owner login and leave samples off to start empty.
+There is no default password. Wait for service readiness before signing in.
 
-Re-running it updates Posnic to the latest release and **leaves your secrets
-and your data alone**.
+On an existing installation, use the ordinary update command. A verified initialized
+shop keeps its configuration and accounts. A recognized empty database prompts
+before stopping the service for local setup. This includes servers that reached
+the login page before an owner existed. If prompted, verify the original database,
+a restorable backup and an exclusive maintenance window before accepting.
+If the installer stops after the service is stopped, preserve all files and data.
+Do not delete an owner file or rerun with different keys. Verify the state before
+restarting. Noninteractive runs stop if setup is required. They never create a login.
+
+For updates, use a freshly reviewed installer from your current branch as described below.
 
 ### What it changes
 
@@ -82,7 +93,7 @@ Worth knowing before you run something as root:
 | Adds apt sources | NodeSource, MongoDB                                 |
 | Creates          | `/opt/posnic`, `/etc/systemd/system/posnic.service` |
 | Starts           | `mongod` and `posnic`, both enabled at boot         |
-| Never touches    | an existing `api/.env`, or your database            |
+| Preserves        | existing configuration, owner credentials and shop records |
 
 ---
 
@@ -93,9 +104,10 @@ takes real money.
 
 ### 1. A certificate
 
-Straight after install, Posnic answers plain HTTP on port 3000. **Passwords
-cross the network in the clear.** On a private LAN that is a risk you might
-accept; on the internet it is not.
+Use `http://127.0.0.1:3000/public/` only on the server itself. Substitute your
+configured port if needed. Direct loopback uses a separate local browser session.
+Use HTTPS for other devices, including on a private LAN. Keep the proxy headers
+below so the application recognizes the secure connection.
 
 ```bash
 sudo apt-get install -y nginx certbot python3-certbot-nginx
@@ -174,11 +186,35 @@ A backup nobody has restored is a file, not a backup.
 systemctl status posnic          # is it up
 journalctl -u posnic -f          # what it is doing
 sudo systemctl restart posnic    # after changing api/.env
-sudo bash install-server.sh      # update to the latest release
 ```
 
 Posnic lives in `/opt/posnic`, its settings in `/opt/posnic/api/.env`, and its
 data in MongoDB under the database named in `MONGODB_URI`.
+
+### Updating an existing installation
+
+Schedule downtime and verify backups of the database, configuration, service unit
+and owner file. The installer resets the checkout to the selected branch tip,
+rebuilds dependencies and restarts the service. Preserve local changes separately.
+Check the installed branch with `git -C /opt/posnic branch --show-current`.
+Stop if the branch or installation path is unclear.
+
+Use a fresh script outside the checkout. This example is for the default
+`main` installation. For an existing `develop` checkout set `branch=develop` instead.
+Keep the same installation options, including any custom paths or service account.
+
+```bash
+branch=main
+installer=$(mktemp) && curl -fsSL "https://raw.githubusercontent.com/Posnic/POS/$branch/scripts/install-server.sh" -o "$installer"
+less "$installer"
+# Continue only after a successful download and review.
+sudo POSNIC_BRANCH="$branch" bash "$installer"
+```
+
+The installer checks that the restarted service owns the configured port and
+serves the login page. Sign in with the existing account and verify the shop
+afterwards. If activation fails, preserve the files and check the logs below.
+The checkout may already have changed.
 
 ### If it will not start
 
@@ -189,8 +225,9 @@ journalctl -u posnic -n 50 --no-pager
 The two usual causes:
 
 - **`refusing to start; these are not set`** — `api/.env` is missing or
-  incomplete. Delete it and re-run the installer to regenerate it. Note this
-  signs everybody out.
+  incomplete. Stop and preserve the file, database, service unit and owner file.
+  Restore the original configuration from a verified backup. If no verified
+  copy exists, request administrator review before retrying. Never regenerate keys.
 - **MongoDB is not running** — `systemctl status mongod`.
 
 ---
@@ -206,7 +243,9 @@ On a system the installer will not touch, the shape is:
 5. Write `api/.env` with `JWT_SECRET`, `SESSION_SECRET`, `ENCRYPTION_KEY`
    (16 random bytes as hex), `ENCRYPTION_IV` (8 bytes as hex), `POSNIC_KEY`,
    `POSNIC_SECRET`, `MONGODB_URI` and `PORT`.
-6. Run `node api/server.js` under whatever supervises processes on your system.
+6. From the repository root, run `npm run setup:shop -- "My Shop" owner@example.com USD` once in a private terminal, using your own details. Save the generated password and recovery codes.
+7. Run `node api/server.js` under your supervisor with `NODE_ENV=production`.
+   Open `http://127.0.0.1:3000/public/` on that machine or use your HTTPS address.
 
 The API serves the built frontend itself, so there is no second web server to
 configure — only the reverse proxy that terminates TLS.
@@ -283,3 +322,16 @@ are not covered by the AGPL. See [GOVERNANCE.md](GOVERNANCE.md#trademark-and-res
 **Is this supported?** The software is free and comes with no warranty. Ask in
 [issues](https://github.com/Posnic/POS/issues) and somebody may help. Paid
 support is part of Cloud.
+
+### Retrying an interrupted Ubuntu installation
+
+Use the same installation directory, service account, database and owner directory.
+The installer retains existing configuration and waits up to 30 checks for the local
+login page. If startup fails, check `systemctl status posnic` and
+`journalctl -u posnic -n 50 --no-pager` locally before retrying.
+
+If a previous power loss left an empty file, a masked unit or missing keys, stop.
+Preserve the database and owner file. Have the administrator restore the original
+`api/.env` and service unit from verified backups and check the database and service
+paths. Never generate replacement keys or remove a mask to force setup. Without a
+verified copy, request manual recovery before continuing. Keep sign-in details private.
