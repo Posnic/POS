@@ -36,8 +36,14 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         await key('Enter');
         await page.waitForFunction(()=>document.activeElement.id==='rd-add-text',{timeout:8000});
         assert.equal(await page.$$eval('.rd-block-card',els=>els.length),before);
+        await click('#posnic-header-search');
+        await page.type('#cmdk-input','receipt date format');
+        await key('Enter');
+        await page.waitForFunction(()=>document.activeElement.dataset.prop==='dateFormat',{timeout:8000});
+        assert.equal(await page.$$eval('.rd-block-card',els=>els.length),before);
         await capture('classic');
         await click('[data-format="112"]');
+        assert.ok(await page.$eval('[data-format="112"]',el=>el.getAttribute('aria-pressed')==='true'));
         await page.select('#rd-text-size','16');
         await click('[data-default-format="112"]');
         assert.ok(await page.$eval('[data-format="112"]',el=>el.clientWidth>=96 && el.scrollWidth<=el.clientWidth));

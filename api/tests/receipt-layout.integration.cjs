@@ -19,7 +19,7 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   const scope = { branchId: new ObjectId(), licenseId: new ObjectId() };
   const other = { _id: new ObjectId(), license: scope.licenseId, branch_name: 'Other' };
   await branches.insertMany([
-    { _id: scope.branchId, license: scope.licenseId, branch_name: 'Test', unrelated: true },
+    { _id: scope.branchId, license: scope.licenseId, branch_name: 'Test', country: 'US', unrelated: true },
     other,
   ]);
   const { data } = await edit(db, scope, null);
@@ -67,7 +67,15 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   const revision = (await edit(db, scope, null)).data.revision;
   const plan = original.map(({ id, type, field }) => ({ id, type, field }));
   const write = a5 => edit(db, scope, { ...input, revision, blocks: { a5 } });
+  for (const patch of [{ showBranding: 'false' }, { brandingText: 'x'.repeat(201) }]) {
+    assert.equal((await edit(db, scope, { ...input, revision, ...patch })).status, 400);
+  }
   for (const invalid of [
+    plan.map(b => b.type === 'store' ? { ...b, showName: 1 } : b),
+    plan.map(b => b.type === 'store' ? { ...b, fssaiText: 'Test' } : b),
+    plan.map(b => b.type === 'items' ? { ...b, hsn: true } : b),
+    plan.map(b => b.type === 'transaction' ? { ...b, dateFormat: 'invalid' } : b),
+    plan.map(b => b.type === 'totals' ? { ...b, taxDisplay: 'invalid' } : b),
     plan.filter(b => b.type !== 'items'), plan.filter(b => b.id !== 'kitchen'),
     [...plan].reverse(), [...plan, plan[0]],
     [...plan, { id: 'duplicate', type: 'store' }],

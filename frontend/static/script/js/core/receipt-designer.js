@@ -104,6 +104,28 @@
     function headerValue(value) {
         return '<span class="rd-header-value">' + esc(value) + '</span>';
     }
+    function sampleTaxEnabled(branch) { return ![false, 'false', 'disable'].includes(branch.module_tax_enable); }
+    function sampleIndianGst(branch) {
+        var country = String(branch.branch_country || branch.country || branch.sortname || PosnicPro.local.get('country_setting') || '').trim().toLowerCase();
+        return country ? ['india', 'in', 'ind'].includes(country) : ['gst_on', 'enable', true, 'true'].includes(branch.indian_gst) || ['enable', true, 'true'].includes(branch.gst);
+    }
+    function sampleReceipt(branch, design, format, sampleInterstate, sampleQuoteQr) {
+        var t = label, schema = contract;
+        var item = function (name, price, qty) { return { item_name: name, item_price: price, item_quantity: qty, item_unit: 'ea', total_amount: price * qty, hsn_code: '1234' }; };
+        var tax = sampleTaxEnabled(branch) ? 2.25 : 0;
+        var taxRows = !tax ? [] : sampleIndianGst(branch) ? (sampleInterstate ? [{ label: t('IGST') + ' 5%', amount: tax }] : [{ label: t('CGST') + ' 2.5%', amount: 1.13 }, { label: t('SGST') + ' 2.5%', amount: 1.12 }]) : [{ label: t(schema.taxLabel(branch, PosnicPro.local.get('country_setting'))) + ' 5%', amount: tax }];
+        var sampleQuote = design.quoteFooter && design.quoteFooter.source === 'thirukkural'
+            ? { source: 'thirukkural', number: 1, text: 'அகர முதல எழுத்தெல்லாம் ஆதி\nபகவன் முதற்றே உலகு.', qr: design.quoteFooter.showQr ? sampleQuoteQr : undefined }
+            : design.quoteFooter && design.quoteFooter.source === 'custom'
+                ? { source: 'custom', text: (design.quoteFooter.quotes || [])[0] || '' } : null;
+        return Object.assign({}, branch, { receipt_designs: design, receipt_quote: sampleQuote, sales_id: 'S-000128', created_date: new Date().toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
+            customer_name: 'Alex Morgan', customer_phone: '+1 202 555 0148', customer_email: 'alex@example.com', customer_address: '24 Market Street',
+            customer_gstin: '', customer_tax_number: contract.layoutFor(design, format).blocks.some(function (b) { return b.field === 'customer_tax_number'; }) ? 'TAX-123456' : '',
+            items: [item('Everyday notebook', 12, 2), item('Reusable travel cup', 18, 1), item('Gift wrap', 3, 1)],
+            items_subtotal: 45, items_total: 45 + tax, tax: tax, receipt_tax_rows: taxRows, discount: 0, sale_extra_discount: 0, round_off: 0, charges: [],
+            sales_description: t('Please keep this receipt for your records.'), payment_mode: 'Card', partial_check: 'false',
+            table_number: '12', dine_type: 'Dine in', covers: 2, steward_name: 'Sam', serving_session: 'Lunch', order_source: 'Counter' });
+    }
     function transactionDate(value, block, dateOrder) {
         var text = String(value || '');
         if ((!block.dateFormat || block.dateFormat === 'auto') && (!block.timeFormat || block.timeFormat === 'auto')) return text;
@@ -283,7 +305,7 @@
             if (b.type === 'field' && ((b.field === 'fssai' && headerFssai) || (b.field === 'total_quantity' && quantityInTable))) return '';
             if (b.type === 'field' && !contract.fieldAvailable(b.field, data)) return '';
             if (b.type === 'store') {
-                function storeText(key, fallback) { return String(b[key] || '').trim() || fallback || ''; }
+                function storeText(key, fallback) { return displayText(b[key]).trim() || fallback || ''; }
                 var storeName = storeText('nameText', data.branch_name || data.store_name || PosnicPro.local.get('branchname'));
                 function addressText(value) {
                     var text = plain(value || '').trim();
@@ -305,11 +327,11 @@
             } else if (b.type === 'transaction') {
                 var receiptDate = data.receipt_date || data.created_date || data.date || '';
                 var formattedDate = transactionDate(receiptDate, b, data.receipt_date_order);
-                var customLabel = typeof b.labelText === 'string';
+                var customLabel = displayText(b.labelText).trim();
                 if (sheet) {
                     content = '<div class="rd-invoice-meta"><div class="rd-invoice-title">' + esc(documentTitle) + '</div><dl>';
-                    if (data.sales_id) content += '<dt>' + esc(customLabel ? b.labelText : beforePayment ? text('lang_bill_no', 'Bill no') : text('lang_rd_receipt_number', 'Receipt number')) + '</dt><dd>' + esc(data.sales_id) + '</dd>';
-                    content += '<dt>' + esc(text('lang_date_title', 'Date')) + '</dt><dd>' + esc(receiptDate) + '</dd></dl></div>';
+                    if (data.sales_id) content += '<dt>' + esc(customLabel || (beforePayment ? text('lang_bill_no', 'Bill no') : text('lang_rd_receipt_number', 'Receipt number'))) + '</dt><dd>' + esc(data.sales_id) + '</dd>';
+                    content += '<dt>' + esc(text('lang_date_title', 'Date')) + '</dt><dd>' + esc(formattedDate) + '</dd></dl></div>';
                 } else {
                     var billPrefix = '';
                     if (b.showTitle === false && data.sales_id) {
@@ -320,7 +342,7 @@
                         var headerSize = Number(b.fontSize) || layout.fontSize;
                         if (Array.from(headerText).length * headerSize * 0.605 + 4 <= contract.formats[format].content * 96 / 25.4) billPrefix = prefix;
                     }
-                    content = '<div class="rd-transaction"' + (b.showTitle === false ? ' style="column-gap:4px"' : '') + '><strong>' + (customLabel ? esc(b.labelText) + (b.labelText ? ' ' : '') : b.showTitle === false ? esc(billPrefix) : esc(documentTitle)) + (data.sales_id ? (customLabel || b.showTitle === false ? '' : ' ') + headerValue(data.sales_id) : '') + '</strong><span class="rd-transaction-date">' + thermalDate(formattedDate) + '</span></div>';
+                    content = '<div class="rd-transaction"' + (b.showTitle === false ? ' style="column-gap:4px"' : '') + '><strong>' + (customLabel ? esc(customLabel) + ' ' : b.showTitle === false ? esc(billPrefix) : esc(documentTitle)) + (data.sales_id ? (customLabel || b.showTitle === false ? '' : ' ') + headerValue(data.sales_id) : '') + '</strong><span class="rd-transaction-date">' + thermalDate(formattedDate) + '</span></div>';
                 }
                 if (!data.sales_id && !pendingGoods) content += '<p class="rd-pending-number">' + esc(text('lang_receipt_number_after_save', 'Receipt number is assigned after saving the sale.')) + '</p>';
                 if (present(taxNumber) && !hasField('customer_tax_number')) content += '<p class="rd-customer-tax">' + esc(fieldLabel('customer_tax_number')) + ': ' + esc(String(taxNumber).trim()) + '</p>';
@@ -335,7 +357,7 @@
                 var widths = sheet ? [12, 20, 22] : columns ? (hsnColumn ? [16, 18, 8, 22] : format === '58' ? [23, 12, 25] : [20, 10, 24]) : [compact ? 32 : 40];
                 if (b.showUnit) widths.splice(sheet ? 1 : widths.length - 1, 0, unitWidth);
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
-                content = '<table' + (columns ? ' class="rd-fixed-columns"' : '') + '><colgroup>' + (b.showRowNumbers ? '<col style="width:' + serialWidth + '%">' : '') + '<col style="width:' + itemWidth + '%">' + widths.map(function (width) { return '<col style="width:' + width + '%">'; }).join('') + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((displayText(b.heading) || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
+                content = '<table' + (columns ? ' class="rd-fixed-columns"' : '') + '><colgroup>' + (b.showRowNumbers ? '<col style="width:' + serialWidth + '%">' : '') + '<col style="width:' + itemWidth + '%">' + widths.map(function (width) { return '<col style="width:' + width + '%">'; }).join('') + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : displayText(b.rowNumberLabel)) + '</th>' : '') + '<th>' + esc((displayText(b.heading) || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
                 receiptItems.forEach(function (item, index) {
                     var qty = Number(item.item_quantity || 0);
                     var hsn = item.hsncode || item.hsn_code || item.hsn || (/^\d{4,8}$/.test(item.tax_name || '') ? item.tax_name : '');
@@ -449,7 +471,7 @@
             html += '<section class="rd-block rd-quote" style="display:flex;align-items:center;justify-content:center;gap:2mm;max-width:110mm;margin:2mm auto;' + (format === '58' ? 'flex-direction:column;' : '') + 'text-align:center;font-size:' + quoteFont + 'px;font-family:Nirmala UI,Noto Sans Tamil,sans-serif"><div style="min-width:0;white-space:pre-line;overflow-wrap:anywhere;line-height:1.45">' + esc(data.receipt_quote.text) + '</div>' + (quoteQr ? '<img class="rd-quote-qr" src="' + esc(data.receipt_quote.qr) + '" alt="Scan for Tamil and English meaning" style="display:block;flex-shrink:0;width:' + qrSize + 'mm;height:' + qrSize + 'mm;image-rendering:pixelated">' : '') + '</section>';
         }
         if (designs.customHeading) html = '<div class="rd-custom-heading" style="text-align:center;font-weight:bold;overflow-wrap:anywhere">' + esc(displayText(designs.customHeading)) + '</div>' + html;
-        if (designs.showBranding !== false) html += '<section class="rd-block rd-branding" style="text-align:center;font-size:10px;white-space:pre-line">' + esc(String(designs.brandingText || '').trim() || 'Made with Posnic · posnic.com') + '</section>';
+        if (designs.showBranding !== false) html += '<section class="rd-block rd-branding" style="text-align:center;font-size:10px;white-space:pre-line">' + esc(displayText(designs.brandingText).trim() || 'Made with Posnic · posnic.com') + '</section>';
         if (pendingGoods) html += '<section class="rd-block rd-payment-status">' + esc(label('Payment pending')) + '</section>';
         if (sheet) {
             var notes = '';
@@ -634,5 +656,5 @@
         } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
         finally { activeSale = false; finish(); }
     }
-    PosnicPro.receiptDesigner = { contract: contract, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
+    PosnicPro.receiptDesigner = { contract: contract, sampleReceipt: sampleReceipt, sampleTaxEnabled: sampleTaxEnabled, sampleIndianGst: sampleIndianGst, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());

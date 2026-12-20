@@ -518,6 +518,9 @@
         name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_document_title', 'Document title'),
         group: 'Settings', phrases: ['receipt heading', 'receipt document title'] });
       for (const [control, label, phrases] of [
+        ['rd-branding', PosnicPro.i18n.t('lang_branding', 'Branding'), ['receipt branding', 'show receipt footer']],
+        ['rd-branding-text', PosnicPro.i18n.t('lang_footer_content', 'Footer content'), ['receipt footer text']],
+        ['rd-tax-display', PosnicPro.i18n.t('lang_tax_detail', 'Tax Details'), ['receipt tax display', 'hide receipt tax', 'receipt tax breakdown']],
         ['rd-first-block', PosnicPro.i18n.t('lang_rd_your_layout', 'Your layout'), ['receipt blocks', 'reorder receipt', 'receipt block size']],
         ['rd-add-text', PosnicPro.i18n.t('lang_rd_text', 'Text'), ['add receipt text', 'receipt thank you message']],
         ['rd-add-qr', PosnicPro.i18n.t('lang_rd_qr_code', 'QR code'), ['add receipt qr code', 'receipt qr']],
@@ -526,6 +529,32 @@
       ]) list.set('settings/print@' + control, { hash: 'settings/print', control,
         name: receiptDesign + ' · ' + label, group: 'Settings', phrases,
         addToExisting: phrases.filter(phrase => phrase.startsWith('add ')) });
+      const receiptField = (block, prop, label, phrase) => {
+        const control = 'rd-' + block + '-' + prop;
+        list.set('settings/print@' + control, { hash: 'settings/print', control, block, prop,
+          name: receiptDesign + ' · ' + label, group: 'Settings', phrases: [phrase] });
+      };
+      for (const [key, label, term] of [
+        ['Name', PosnicPro.i18n.t('lang_shop_name', 'Shop name'), 'store name'],
+        ['Address', PosnicPro.i18n.t('lang_address_title', 'Address'), 'address'],
+        ['Phone', PosnicPro.i18n.t('lang_phone_title', 'Phone'), 'phone'],
+        ['Email', PosnicPro.i18n.t('lang_email_title', 'Email'), 'email'],
+        ['Registration', PosnicPro.i18n.t('lang_tax_id', 'Tax ID'), 'tax registration']
+      ]) {
+        receiptField('store', key.toLowerCase() + 'Text', label, 'receipt ' + term);
+        receiptField('store', 'show' + key, PosnicPro.i18n.t('lang_show', 'Show') + ' · ' + label, 'show receipt ' + term);
+      }
+      for (const [block, prop, key, label, phrase] of [
+        ['transaction', 'labelText', 'lang_rd_left_label', 'Custom left label', 'receipt custom label'],
+        ['transaction', 'showTitle', 'lang_rd_show_title', 'Show invoice / receipt title', 'show receipt title'],
+        ['transaction', 'dateFormat', 'lang_rd_date_format', 'Date format', 'receipt date format'],
+        ['transaction', 'timeFormat', 'lang_rd_time_format', 'Time format', 'receipt time format'],
+        ['items', 'rowNumberLabel', 'lang_rd_serial_number', 'S.No', 'receipt row number label'],
+        ['items', 'nameMaxChars', 'lang_rd_max_name_chars', 'Maximum item name characters', 'receipt item name length'],
+        ['items', 'hsn', 'lang_rd_show_hsn_sac_codes', 'Show HSN / SAC codes', 'receipt hsn sac'],
+        ['store', 'fssaiText', 'lang_fssai_number', 'FSSAI licence number', 'receipt fssai'],
+        ['store', 'fssaiInHeader', 'lang_rd_fssai_header', 'Show FSSAI below GSTIN', 'receipt fssai header']
+      ]) receiptField(block, prop, PosnicPro.i18n.t(key, label), phrase);
       list.set('settings/printers', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
       for (const [id,name] of Object.entries({
         'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',
@@ -759,7 +788,15 @@
         clearInterval(handle);
         return;
       }
-      const field = node(entry.control);
+      let field = node(entry.control);
+      if (entry.hash === 'settings/print' && entry.block) {
+        const selector = '.tab-pane.active [data-receipt-block="' + CSS.escape(entry.block) + '"]';
+        const card = document.querySelector(selector);
+        if (!card) return;
+        if (!card.classList.contains('is-selected')) card.querySelector('.rd-select').click();
+        const selected = document.querySelector(selector);
+        field = selected?.querySelector('[data-prop="' + CSS.escape(entry.prop) + '"]') || selected?.querySelector('.rd-select');
+      }
       if (field?.dataset.team && field.closest('.tab-pane.active')) field.click();
       if (field && field.hasAttribute('data-print-tab')) field.click();
       const printPanel = field && field.closest('[data-print-panel]');
@@ -781,7 +818,18 @@
       }
       if (!field.getClientRects().length) return;
       clearInterval(handle);
-      field.scrollIntoView({ block: 'center' });
+      const toolbar = entry.block && field.closest('#receipt-designer')?.querySelector('.rd-topbar');
+      if (toolbar) {
+        // Center inside the independently scrolling block list first. Moving
+        // only the page can leave Save behind the desktop title bar.
+        const layout = field.closest('.rd-layout');
+        if (layout) {
+          const rect = field.getBoundingClientRect();
+          layout.scrollTop += rect.top - layout.getBoundingClientRect().top - (layout.clientHeight - rect.height) / 2;
+        }
+        toolbar.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+      field.scrollIntoView({ block: toolbar ? 'nearest' : 'center' });
       field.focus({ preventScroll: true });
     }, 80);
   }

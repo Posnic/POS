@@ -1147,8 +1147,15 @@ Images are decoded locally, flattened onto white and resized to a maximum
 edge of 768 pixels using the same helper as Classic. The editor sends changed
 image data only at save. The branch stores inline image data and QR text
 with server-generated pixels. There is no separate file to copy on sync.
-Use Classic for quote settings, advanced store and transaction fields,
-tax options and print tests.
+Store details and Receipt details edit the current paper's branch overrides,
+receipt label and date and time formats. Totals controls printed tax detail.
+Branding applies the same footer to all papers. Preview tax and interstate
+selection are synthetic and stay out of the sale. Classic and Modern use
+the same sample builder and receipt renderer. Saved changes remain in
+branches.receipt_designs under the existing branch revision check and
+sync scope. No new collection or sync agent is required. A second till
+needs the updated renderer to honor sheet date and time settings.
+Use Classic for quote settings, layout resets and print tests.
 
 Switching the preview paper leaves the branch default intact. Set as default
 chooses the format for new previews. Text size applies to the selected paper

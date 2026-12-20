@@ -17,6 +17,20 @@ PNG, JPEG or WebP up to 5 MB. Check the picture and choose **Apply**.
 To replace either, select the block and choose **Edit**. Cancel keeps the
 previous block. Apply changes the draft. **Save designs** updates the branch.
 
+Choose **Store details** for receipt-only contact information. Clear an
+override to use branch details or untick Show to hide a line. Under
+**Receipt details**, choose date and time formats or clear the custom
+label to restore the default. Under **Items**, set the row number label
+and, for fixed thermal columns, the maximum name length. Under **Totals**,
+choose a breakdown, one tax total or hide both subtotal and tax lines.
+The amount due stays the same. The example uses a 5% tax when tax is
+enabled. The IGST preview choice applies only to the sample.
+
+**Branding** sets the footer across all six paper sizes. Turn it off to
+hide it without losing the text. In Classic, search for **receipt date
+format**, **receipt store name**, **receipt tax display** or **receipt
+footer text** to go directly to those controls.
+
 In Classic, searching for **receipt blocks**, **add receipt text**,
 **receipt separator**, **add receipt QR code** or **add receipt image**
 focuses the matching control.

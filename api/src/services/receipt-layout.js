@@ -12,7 +12,8 @@ const fields = [
   'website', 'print_type', 'print_width', 'print_logoimg', 'header_print', 'customer_print',
   'print_sale_notes', 'footer_print', 'footer_image_caption', 'footer_qr_url', 'footer_image',
   'receipt_barcode', 'print_url', 'bill_print_hsn', 'bill_print_total_qty', 'country',
-  'table_options', 'logo', 'invoice_terms', 'branch_fssai_number',
+  'table_options', 'logo', 'invoice_terms', 'branch_fssai_number', 'branch_gstin_number',
+  'branch_country', 'module_tax_enable', 'indian_gst', 'gst',
 ];
 
 function snapshot(row) {
@@ -62,14 +63,19 @@ function applyBlocks(layout, edits, branch, qrChanges) {
       const value = patch[key];
       if (key === 'fontSize' && value === null) delete block.fontSize;
       else {
-        if (['width', 'thickness', 'fontSize'].includes(key)) {
+        if (['fssaiText', 'fssaiInHeader'].includes(key) && !fieldAvailable('fssai', branch)) return false;
+        if (key === 'hsn' && !fieldAvailable('hsn', branch)) return false;
+        if (['width', 'thickness', 'fontSize', 'nameMaxChars'].includes(key)) {
           if (!Number.isFinite(value)) return false;
           if (key === 'width' && (value < 15 || value > 100)) return false;
-        } else if (['bold', 'showRowNumbers', 'showUnit', 'showPaymentMethod'].includes(key)) {
+        } else if (key.startsWith('show') || ['bold', 'fssaiInHeader', 'hsn'].includes(key)) {
           if (typeof value !== 'boolean') return false;
         } else if (typeof value !== 'string') return false;
         if (key === 'align' && !['left', 'center', 'right'].includes(value)) return false;
-        block[key] = value;
+        if (key === 'taxDisplay' && !['breakdown', 'total', 'hidden'].includes(value)) return false;
+        if (typeof value === 'string' && (key.endsWith('Text') || key === 'rowNumberLabel') && !value.trim())
+          delete block[key];
+        else block[key] = value;
       }
     }
     next.push(block);
@@ -126,6 +132,14 @@ async function edit(db, scope, input) {
       if (!Object.hasOwn(formats, paper) || !applyBlocks(resolved.layouts[paper], edits, row, qrChanges))
         return { status: 400 };
     }
+  }
+  if (input.showBranding !== undefined) {
+    if (typeof input.showBranding !== 'boolean') return { status: 400 };
+    resolved.showBranding = input.showBranding;
+  }
+  if (input.brandingText !== undefined) {
+    if (typeof input.brandingText !== 'string' || input.brandingText.length > 200) return { status: 400 };
+    resolved.brandingText = input.brandingText.trim();
   }
   resolved.defaultFormat = input.paper;
   resolved.customHeading = input.heading.trim();

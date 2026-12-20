@@ -44,7 +44,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
             await page.select('#re-paper',paper);
             const frame=await (await page.$('#receipt-editor iframe')).contentFrame();
             await frame.waitForSelector('[data-receipt-design="'+paper+'"]',{timeout:5000});
-            assert.match(await frame.evaluate(()=>document.body.innerText),/Croissant/);
+            assert.match(await frame.evaluate(()=>document.body.innerText),/Everyday notebook/);
             assert.ok(await page.$eval('#re-save',el=>el.disabled));
         }
         await page.select('#re-paper','112');
@@ -80,6 +80,7 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         await page.waitForFunction(()=>document.querySelector('#re-heading').value==='Other till');
         await capture('reloaded');
         await input('Morning market');
+        await require('./receipt-advanced.cjs')({page,press,themes,capture});
         await require('./receipt-blocks.cjs')({page,press,themes,capture,key});
         const verifyMedia=await require('./receipt-media.cjs')({page,press,capture,key,desktop});
         await press('#re-save');
@@ -112,6 +113,12 @@ module.exports=async function exercise({page,db,capture,key,errors,desktop,limit
         await frame.waitForSelector('[data-receipt-design="112"]');
         const content=await frame.evaluate(()=>document.body.innerText);
         await verifyMedia(blocks,frame);
+        assert.match(content,/Bakery & Cafe/);
+        assert.match(content,/Market & Co/);
+        assert.doesNotMatch(content,/47[.]25|Everyday notebook/);
+        assert.equal(blocks.find(b=>b.type==='transaction').timeFormat,'none');
+        assert.equal(blocks.find(b=>b.type==='totals').taxDisplay,'total');
+        console.log('PASS store, footer, date, tax display and sample isolation');
         assert.match(content,/Morning market/);
         assert.ok(content.includes('Welcome <daily> & thanks'),content);
         assert.equal(await frame.$('daily'),null);

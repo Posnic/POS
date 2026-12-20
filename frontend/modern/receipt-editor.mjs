@@ -19,9 +19,15 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                 <div class="re-choice"><small></small><button id="re-default"></button></div>
                 <label><span></span><select id="re-size"></select></label>
                 <label><span></span><input id="re-heading" maxlength="60" dir="auto" autocomplete="off"></label>
+                <details id="re-brand">
+                    <summary></summary>
+                    <label><span></span><input type="checkbox" id="re-brand-show"></label>
+                    <label><span></span><textarea id="re-brand-text" dir="auto" maxlength="200"></textarea></label>
+                </details>
                 <details id="re-blocks"></details>
             </div>
-            <div class="re-preview"><b></b><div class="re-page"></div></div>
+            <div class="re-preview"><div><b></b><small id="re-tax"></small>
+                <label><span>IGST 5%</span><input type="checkbox" id="re-interstate"></label></div><div class="re-page"></div></div>
         </div>
         <div role="status" aria-live="polite"></div>
         <footer><button id="re-undo"></button><button id="re-refresh"></button><button id="re-save" class="primary"></button></footer>
@@ -38,6 +44,12 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     heading.previousElementSibling.textContent=t('lang_document_title','Document title');
     const sample=t('lang_rd_sample_sale','Sample sale');
     get('b').textContent=sample;
+    const brand=get('#re-brand-show'),footer=get('#re-brand-text'),interstate=get('#re-interstate');
+    get('#re-brand summary').textContent=t('lang_branding','Branding')+' · '+t('lang_fg_all','All')+' · '+t('lang_print_paper_size','Paper size');
+    brand.previousElementSibling.textContent=t('lang_show','Show');
+    footer.previousElementSibling.textContent=t('lang_footer_content','Footer content');
+    footer.placeholder='Made with Posnic · posnic.com';
+    get('#re-tax').textContent=t('lang_rd_sample_tax_help','Example tax: 5%. Actual receipts use saved sale taxes.');
     undo.textContent=t('lang_rd_undo','Undo');
     reload.textContent=t('lang_reload','Reload');
     save.textContent=t('lang_rd_save_designs','Save designs');
@@ -57,7 +69,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         else edits[paper.value]=next;
         change({blocks:edits},restore);
     }});
-    const dirty=()=>!!draft && (draft.paper!==original.paper || draft.heading!==original.heading ||
+    const dirty=()=>!!draft && (draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
         Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]));
     const format=()=>engine.contract.formats[paper.value];
     function fit(){
@@ -71,7 +83,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     }
     const observer=new ResizeObserver(fit);
     function controls(){
-        for(const field of [close,paper,size,heading])field.disabled=saving;
+        for(const field of [close,paper,size,heading,brand,interstate])field.disabled=saving;
+        footer.disabled=saving || !draft.showBranding;
         blocks.lock(saving);
         primary.disabled=saving || draft.paper===paper.value;
         undo.disabled=saving || !history.length;
@@ -86,17 +99,19 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         const current=draft.blocks[active]||layout.blocks;
         blocks.render({engine,branch:source.presentation,paper:active,blocks:current,restore});
         const layouts={...design.layouts,[active]:{...layout,fontSize,blocks:current}};
-        const receipt={...design,layouts,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
+        const receipt={...design,layouts,showBranding:draft.showBranding,brandingText:draft.brandingText,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
+        brand.checked=draft.showBranding;
+        if(footer.value!==draft.brandingText)footer.value=draft.brandingText;
         if(heading.value!==draft.heading)heading.value=draft.heading;
         if(![...size.options].some(o=>Number(o.value)===fontSize))size.add(new Option(fontSize+' px',fontSize));
         size.value=String(fontSize);
         primary.textContent=draft.paper===active?t('lang_default','Default'):t('lang_rd_set_as_default','Set as default');
         get('small').textContent=t('lang_rd_default_receipt_format','Default receipt format')+' · '+engine.label(engine.contract.formats[draft.paper].name);
         if(!stale)status.textContent=dirty()?t('lang_rd_unsaved_changes','Unsaved changes'):t('lang_rd_editing_a_design_does_not_change_the_default_','Editing a design does not change the default.');
-        const html=engine.render({...source.presentation,receipt_designs:receipt,currency_type:currency,
-            sales_id:'S-000128',created_date:new Date().toLocaleDateString(),customer_name:'Alex Morgan',
-            items:[{item_name:'Croissant',item_price:20,item_quantity:2,total_amount:40}],
-            items_subtotal:40,items_total:40,tax:0,charges:[],discount:0,payment_mode:t('lang_cash','Cash')},active,true);
+        const totals=current.find(b=>b.type==='totals');
+        interstate.parentElement.hidden=get('#re-tax').hidden || !engine.sampleIndianGst(source.presentation) ||
+            ['hidden','total'].includes(totals?.taxDisplay);
+        const html=engine.render({...engine.sampleReceipt(source.presentation,receipt,active,interstate.checked),currency_type:currency},active,true);
         page.replaceChildren(receiptFrame(html,format(),sample));
         fit();
         controls();
@@ -114,7 +129,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
             paper.add(new Option(engine.label(item.name),id));
         }
         paper.value=selected || design.defaultFormat;
-        draft=original={paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
+        get('#re-tax').hidden=!engine.sampleTaxEnabled(result.presentation);
+        draft=original={showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
         stale=false;
         body.hidden=undo.hidden=save.hidden=false;
@@ -127,7 +143,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         blocks.clear();
         page.replaceChildren();
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
-        heading.value=get('strong').textContent='';
+        get('#re-brand').open=brand.checked=interstate.checked=false;
+        footer.value=heading.value=get('strong').textContent='';
         source=design=draft=original=null;
         history=[];
     }
@@ -166,6 +183,9 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     on(paper,'change',()=>draw());
     on(size,'change',()=>change({sizes:{...draft.sizes,[paper.value]:Number(size.value)}}));
     on(primary,'click',()=>change({paper:paper.value}));
+    on(interstate,'change',()=>draw());
+    on(brand,'change',()=>change({showBranding:brand.checked}));
+    on(footer,'input',()=>change({brandingText:footer.value}));
     on(heading,'input',()=>change({heading:heading.value}));
     on(undo,'click',()=>{
         const previous=history.pop();
@@ -180,7 +200,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         controls();
         status.textContent=t('lang_rd_saving_designs_','Saving designs…');
         try{
-            const result=await receiptDesign({...draft,blocks:blockEdits(engine.contract,design,draft.blocks),revision:source.revision,
+            const result=await receiptDesign({...draft,
+                showBranding:draft.showBranding===original.showBranding?undefined:draft.showBranding,
+                brandingText:draft.brandingText===original.brandingText?undefined:draft.brandingText,
+                blocks:blockEdits(engine.contract,design,draft.blocks),revision:source.revision,
                 ...(!source.presentation.receipt_designs?{initial:design}:{})});
             if(!dialog.open)return;
             start(result,paper.value);

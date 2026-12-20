@@ -89,7 +89,7 @@ export function mountBlocks(host,{on,t,previewReceiptQr,update}){
         control(key,text,el);
     }
     function editText(key,text,value,limit){
-        const el=document.createElement(key==='text'?'textarea':'input');
+        const el=document.createElement(['text','addressText'].includes(key)?'textarea':'input');
         el.maxLength=limit;
         el.dir='auto';
         el.value=engine.displayText(value);
@@ -115,7 +115,44 @@ export function mountBlocks(host,{on,t,previewReceiptQr,update}){
         editMedia.hidden=!['qr','image'].includes(b.type);
         editMedia.textContent=t('lang_action_edit','Edit')+' · '+label(b);
         if(b.type==='text')editText('text',t('lang_rd_text_to_print','Text to print'),b.text,1000);
+        function help(text){
+            const note=document.createElement('small');
+            note.textContent=text;
+            fields.append(note);
+        }
+        const fallback=t('lang_rd_use_default','Use default');
+        if(b.type==='store'){
+            help(t('lang_rd_store_override_help','Receipt only. Leave custom text blank to use branch details. Untick a line to hide it.'));
+            for(const [key,title,limit] of [
+                ['Name',t('lang_shop_name','Shop name'),200],
+                ['Address',t('lang_address_title','Address'),1000],
+                ['Phone',t('lang_phone_title','Phone'),100],
+                ['Email',t('lang_email_title','Email'),200],
+                ['Registration',schema.taxRegistrationLabel(branch),100]
+            ]){
+                const prop=key.toLowerCase()+'Text';
+                toggle('show'+key,t('lang_show','Show')+' · '+title,b['show'+key]!==false);
+                editText(prop,title,b[prop],limit);
+            }
+            if(schema.fieldAvailable('fssai',branch)){
+                toggle('fssaiInHeader',t('lang_rd_fssai_header','Show FSSAI below GSTIN'),!!b.fssaiInHeader);
+                editText('fssaiText',t('lang_fssai_number','FSSAI licence number'),b.fssaiText,100);
+            }
+        }
+        if(b.type==='transaction'){
+            if(!schema.formats[paper].height)toggle('showTitle',t('lang_rd_show_title','Show invoice / receipt title'),b.showTitle!==false);
+            editText('labelText',t('lang_rd_left_label','Custom left label'),b.labelText,40);
+            help(t('lang_rd_label_help','Custom text replaces the receipt title. Clear to use the default.'));
+            select('dateFormat',t('lang_rd_date_format','Date format'),[
+                ['auto',fallback],['dmy','DD/MM/YYYY'],['dmy-short','DD/MM/YY'],['mdy','MM/DD/YYYY'],['ymd','YYYY-MM-DD']
+            ],b.dateFormat||'auto');
+            select('timeFormat',t('lang_rd_time_format','Time format'),[
+                ['auto',fallback],['12h','07:05 PM'],['24h','19:05'],['none',t('lang_none','None')]
+            ],b.timeFormat||'auto');
+        }
         if(b.type==='items'){
+            if(schema.fieldAvailable('hsn',branch))toggle('hsn',t('lang_rd_show_hsn_sac_codes','Show HSN / SAC codes'),!!b.hsn);
+            editText('rowNumberLabel',engine.label('Row number label'),b.rowNumberLabel??'S.No',12);
             editText('heading',t('lang_rd_item_column_heading','Item column heading'),b.heading,40);
             toggle('showRowNumbers',t('lang_rd_show_item_row_numbers','Show item row numbers'),!!b.showRowNumbers);
             toggle('showUnit',engine.label('Unit'),!!b.showUnit);
@@ -125,11 +162,17 @@ export function mountBlocks(host,{on,t,previewReceiptQr,update}){
                 ['detailed',t('lang_rd_items_detailed','Detailed - quantity and unit price below')]
             ],b.itemLayout||'detailed');
         }
+        if(b.type==='totals')select('taxDisplay',t('lang_tax_detail','Tax Details'),[
+            ['breakdown',t('lang_tax_detail','Tax Details')],['total',t('lang_total_tax','Total Tax')],
+            ['hidden',t('lang_hidden','Hidden')+' · '+t('lang_subtotal','Subtotal')+' + '+t('lang_tax','Tax')]
+        ],b.taxDisplay||'breakdown');
         if(b.type==='totals')toggle('showPaymentMethod',t('lang_rd_show_payment_method','Show payment method'),b.showPaymentMethod!==false);
         if(b.type==='field')select('width',t('lang_rd_field_width','Field width'),[
             [100,t('lang_rd_full_width','Full width')],[50,t('lang_rd_half_width','Half width')]
         ],b.width??100);
         if(b.type==='divider' || (b.type==='items' && b.itemLayout==='columns' && !schema.formats[paper].height)){
+            if(b.type==='items')select('nameMaxChars',t('lang_rd_max_name_chars','Maximum item name characters'),
+                Array.from({length:73},(_,i)=>[i+8,i+8]),b.nameMaxChars??24);
             select('lineStyle',t('lang_rd_line_style','Line style'),[
                 ['solid',t('lang_rd_solid','Solid')],['dashed',t('lang_rd_dashed','Dashed')],['dotted',t('lang_rd_dotted','Dotted')]
             ],b.lineStyle||(b.type==='divider'?'dashed':'dotted'));
@@ -215,7 +258,7 @@ export function mountBlocks(host,{on,t,previewReceiptQr,update}){
     on(fields,'input',event=>{
         const el=event.target,key=el.dataset.property;
         if(!key)return;
-        const value=el.type==='checkbox'?el.checked:['width','thickness','fontSize'].includes(key)?
+        const value=el.type==='checkbox'?el.checked:['width','thickness','fontSize','nameMaxChars'].includes(key)?
             (el.value===''?null:Number(el.value)):el.value;
         const b={...active(),[key]:value};
         const next=blocks.map(item=>item.id===selected?b:item);

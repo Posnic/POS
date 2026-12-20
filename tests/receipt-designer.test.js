@@ -30,6 +30,21 @@ function setup() {
     return { dom, w, $: w.$, branch, design, sale, engine: w.PosnicPro.receiptDesigner };
 }
 
+test('sample tax choice follows branch and stays separate from saved receipt data', () => {
+    const { dom, engine, branch, design } = setup();
+    try {
+        const sample = (country, interstate, enabled = true) =>
+            engine.sampleReceipt({ ...branch, country, module_tax_enable: enabled }, design, '80', interstate);
+        assert.equal(sample('IN', false).receipt_tax_rows.length, 2);
+        assert.equal(sample('IN', true).receipt_tax_rows[0].label, 'IGST 5%');
+        assert.equal(sample('IN', true).items_total, 47.25);
+        assert.equal(sample('US', true).receipt_tax_rows[0].label, 'Sales Tax 5%');
+        assert.equal(sample('IN', true, false).items_total, 45);
+        assert.equal(sample('IN', true, false).receipt_tax_rows.length, 0);
+        assert.equal(branch.receipt_tax_rows, undefined);
+    } finally { dom.window.close(); }
+});
+
 test('stored receipt labels show literal angle brackets without treating text as markup', () => {
     const { dom, $, engine, sale, design } = setup();
     try {
@@ -1204,6 +1219,29 @@ test('short thermal headers label the bill only when space allows and never trun
     assert.equal(long.find('.rd-transaction strong').text(), sale.sales_id);
     assert.equal(long.find('.rd-transaction-date').text(), sale.created_date);
     dom.window.close();
+});
+
+test('sheet formats honor saved transaction formats and cleared labels restore the default', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        sale.receipt_date = '12/20/2026 07:05 PM';
+        sale.receipt_date_order = 'mdy';
+        for (const format of Object.keys(contract.formats)) {
+            const block = design.layouts[format].blocks.find(b => b.type === 'transaction');
+            Object.assign(block, { dateFormat: 'ymd', timeFormat: '24h' });
+            const render = () => {
+                sale.receipt_designs = contract.normalize(design);
+                return $('<div>').html(engine.render(sale, format, false));
+            };
+            const selector = contract.formats[format].height ? '.rd-invoice-meta' : '.rd-transaction';
+            const expected = render().find(selector).text();
+            assert.match(expected, /2026-12-20 19:05/);
+            block.labelText = '   ';
+            assert.equal(render().find(selector).text(), expected);
+            block.timeFormat = 'none';
+            assert.doesNotMatch(render().find(selector).text(), /19:05|07:05/);
+        }
+    } finally { dom.window.close(); }
 });
 
 test('thermal receipt custom label and date/time choices survive normalization', () => {

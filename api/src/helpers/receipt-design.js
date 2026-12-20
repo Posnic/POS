@@ -142,8 +142,12 @@
     if (!['items', 'totals', 'transaction'].includes(type)) keys.push('align');
     if (type === 'text' || type === 'qr') keys.push('text');
     if (type === 'image') keys.push('src');
-    if (type === 'items') keys.push('heading', 'showRowNumbers', 'showUnit', 'itemLayout', 'lineStyle');
-    if (type === 'totals') keys.push('showPaymentMethod');
+    if (type === 'store') keys.push('nameText', 'addressText', 'phoneText', 'emailText', 'registrationText',
+      'fssaiText', 'showName', 'showAddress', 'showPhone', 'showEmail', 'showRegistration', 'fssaiInHeader');
+    if (type === 'transaction') keys.push('showTitle', 'labelText', 'dateFormat', 'timeFormat');
+    if (type === 'items') keys.push('heading', 'showRowNumbers', 'showUnit', 'itemLayout', 'lineStyle',
+      'nameMaxChars', 'hsn', 'rowNumberLabel');
+    if (type === 'totals') keys.push('showPaymentMethod', 'taxDisplay');
     if (type === 'divider') keys.push('width', 'lineStyle', 'thickness');
     if (['field', 'image', 'qr', 'signature'].includes(type)) keys.push('width');
     return keys;

@@ -14,6 +14,7 @@
 #receipt-designer :is(.rd-topbar button, .rd-library-buttons button, #rd-first-block) {
     scroll-margin-block-start: min(200px, 30vh);
 }
+#receipt-designer .rd-topbar { scroll-margin-block-start:min(175px, 30vh); }
 .rd-topbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 0 0 12px; }
 .rd-topbar h3 { margin: 0; font-size: 18px; font-weight: 650; }
 .rd-library p { margin: 0; color: #66758b; font-size: 13px; }
