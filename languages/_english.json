@@ -1269,7 +1269,7 @@
   "lang_demo_kind_suppliers": "suppliers",
   "lang_demo_start_fresh": "Start fresh",
   "lang_demo_start_fresh_q": "Start fresh?",
-  "lang_demo_start_fresh_warning": "This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers. Every sale with a sample product is removed, including mixed sales with your own products. Sales containing only your own products stay. You cannot undo this here.",
+  "lang_demo_start_fresh_warning": "This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers.\nEvery sale with a sample product is removed, including mixed sales with your own products.\nSales containing only your own products stay.\nYou cannot undo this here.",
   "lang_demodata_hint": "Start fresh to remove sample records, or choose a sample set to keep exploring.",
   "lang_demopack_help": "Choose your trade, then install its samples. To refresh the installed trade, select Reset to fresh samples.",
   "lang_demopack_install": "Install this trade's samples",
