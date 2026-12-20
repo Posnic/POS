@@ -22,6 +22,7 @@ test('header search resolves action wording, settings and role changes through t
     this.removeAttribute('open');
   };
   w.hasher = { setHash: (hash) => routes.push(hash) };
+  let receiptFields;
   w.PosnicPro = { authority: require('./helpers/ui-authority'),
     local: { get: key => key === 'branch_id_set' ? '1234567890abcdef12345678' : null },
     userACL: {
@@ -33,6 +34,7 @@ test('header search resolves action wording, settings and role changes through t
     },
     i18n: { t: (_, s) => s },
     get: (params, done) => {
+      if (params.url === 'search/history' && receiptFields) done({data:{events:[],records:[],receiptFields}});
       if (params.url === 'extensions/v1') done({extensions:[{
         id:'rewards', displayName:'Rewards', searchPages:[
           {target:'ledger', label:'Points history', keywords:['points ledger'], action:'open'},
@@ -57,7 +59,21 @@ test('header search resolves action wording, settings and role changes through t
     matches(phrase)[0].click();
     assert.equal(routes.at(-1), 'settings/print');
   }
+  for(const [fssai,restaurant,hsn] of [[true,false,true],[false,true,false],[true,true,true],[false,false,false]]){
+    receiptFields={fssai,restaurant,hsn};
+    for(const [phrase,allowed] of [['branch fssai',fssai],['receipt fssai header',fssai],['guest bill copies',restaurant],['receipt hsn sac',hsn]]){
+      const rows=matches(phrase);
+      assert.equal(rows.some(row=>row.textContent.includes('Receipt Design')),allowed,phrase);
+      w.PosnicPro.palette.close();
+    }
+  }
+  receiptFields={fssai:true,restaurant:true,hsn:true};
   w.PosnicPro.userACL.branch.write=false;
+  for(const phrase of ['branch fssai','guest bill copies']){
+    assert.ok(!matches(phrase).some(row=>row.textContent.includes('Receipt Design')));
+    w.PosnicPro.palette.close();
+  }
+  receiptFields=undefined;
   for (const phrase of ['receipt designer', 'receipt font size', 'receipt heading', 'receipt blocks', 'edit receipt section', 'add receipt text', 'add receipt divider', 'receipt separator', 'add receipt qr code', 'add receipt image', 'receipt date format', 'receipt time format', 'receipt footer text', 'receipt tax display', 'receipt store name', 'receipt quotes', 'my receipt quotes', 'receipt quote qr size', 'receipt quote order', 'reset receipt template', 'print sample receipt', 'receipt preview zoom', 'receipt designer full screen', 'auto print after sale']) {
     assert.ok(!matches(phrase).some(row=>row.textContent.includes('Receipt Design')));
     w.PosnicPro.palette.close();

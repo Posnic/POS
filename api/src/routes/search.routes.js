@@ -9,6 +9,7 @@ const { withBranchScope } = require('../services/branch-scope');
 const sharing = require('../services/data-sharing');
 const demo = require('../services/demo-data');
 const SettingsRepository = require('../repositories/settings.repository');
+const { fieldAvailable } = require('../helpers/receipt-design');
 const countryCode = require('../utils/branch-country');
 const dialingCodes = require('../json/search-dialing-codes.json');
 
@@ -270,6 +271,20 @@ function createRouter(authenticate = protect) {
     try {
       const cutoff = Date.now() - 30 * 86400000;
       const doc = await history(req).findOne({ _id: owner(req) });
+      // Only return eligibility. The branch number itself never enters search history.
+      let receiptFields;
+      if (resolveAccess(req.user).branch?.write === true) {
+        const { branchId, licenseId } = req.tenantContext;
+        const branch = await req.db.collection('branches').findOne(
+          { _id: branchId, license: licenseId },
+          { projection: { country: 1, branch_country: 1, sortname: 1, table_options: 1, branch_fssai_number: 1 } }
+        );
+        if (branch) receiptFields = {
+          fssai: fieldAvailable('fssai', branch),
+          hsn: fieldAvailable('hsn', branch),
+          restaurant: fieldAvailable('table', branch),
+        };
+      }
       const events = (doc?.events || []).filter((e) => e.at > cutoff);
       const refs = [
         ...new Set(events.map((e) => e.hash).filter((hash) => /^[a-z]+\/[a-f0-9]{24}$/.test(hash))),
@@ -279,6 +294,7 @@ function createRouter(authenticate = protect) {
       res.json({
         type: 'success',
         data: {
+          ...(receiptFields ? { receiptFields } : {}),
           generation: doc?.generation || 0,
           events: events.filter((e) => !/\/[a-f0-9]{24}$/.test(e.hash) || allowed.has(e.hash)),
           records: found.results,

@@ -272,7 +272,8 @@ async function run() {
         }
         if(modes[0]==='--receipt-design' || modes[0]==='--receipt-editor'){
             await db.collection('users').updateOne({username:'bakery'},{$set:{'access.branch.write':true}});
-            await db.collection('branches').updateOne({},{$set:{print_width:'58mm',print_type:'standard'}});
+            await db.collection('branches').updateOne({},{$set:{print_width:'58mm',print_type:'standard',
+                ...(modes[0]==='--receipt-design'?{country:'IN',branch_fssai_number:'01234567890123'}:{})}});
         }
         if (modes.includes('--branch-reference')) {
             // An installed branch has a supplier. With no pointer the settings

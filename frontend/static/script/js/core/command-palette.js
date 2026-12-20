@@ -539,9 +539,22 @@
       ]) list.set('settings/print@' + control, { hash: 'settings/print', control,
         name: receiptDesign + ' · ' + label, group: 'Settings', phrases,
         addToExisting: phrases.filter(phrase => phrase.startsWith('add ')) });
+      const available=scope()===searchScope?historyData.receiptFields:null;
+      if(available?.fssai===true)list.set('settings/print@branch_fssai_number',{
+        hash:'settings/print',control:'branch_fssai_number',group:'Settings',regional:true,
+        name:receiptDesign+' · '+PosnicPro.i18n.t('lang_rd_branch_fssai','Branch FSSAI licence number'),
+        phrases:['branch fssai','food licence number','food license number']
+      });
+      if(available?.restaurant===true)list.set('settings/print@bill_print_copies',{
+        hash:'settings/print',control:'bill_print_copies',group:'Settings',regional:true,
+        name:receiptDesign+' · '+PosnicPro.i18n.t('lang_bill_copies_from_the_floor','Copies of a bill asked for from the floor'),
+        phrases:['guest bill copies','waiter bill copies','captain bill copies']
+      });
       const receiptField = (block, prop, label, phrase) => {
+        const regional=prop.startsWith('fssai')?'fssai':prop==='hsn'?'hsn':null;
+        if(regional && available?.[regional]!==true)return;
         const control = 'rd-' + block + '-' + prop;
-        list.set('settings/print@' + control, { hash: 'settings/print', control, block, prop,
+        list.set('settings/print@' + control, { hash: 'settings/print', control, block, prop, regional:!!regional,
           name: receiptDesign + ' · ' + label, group: 'Settings', phrases: [phrase] });
       };
       for (const [key, label, term] of [
@@ -589,13 +602,18 @@
       const pane = label.closest('[role=tabpanel][id^="v-pills-"]');
       const control = document.getElementById(label.htmlFor);
       if (!pane || !control || control.type === 'hidden' || control.type === 'password') continue;
+      if(['branch_fssai_number','bill_print_copies','printall'].includes(control.id))continue;
+      const billField={bill_print_fssai:'fssai',bill_print_hsn:'hsn'}[control.id];
+      if(billField && (scope()!==searchScope || !aclCan('branch','write') ||
+          historyData.receiptFields?.[billField]!==true || historyData.receiptFields.restaurant!==true ||
+          control.closest('[hidden]')))continue;
       const hash = 'settings/' + pane.id.slice('v-pills-'.length);
       const page = list.get(hash);
       const name = (label.querySelector('lang') || label).textContent.trim();
       if (!page || !name) continue;
       list.set(hash + '@' + control.id, {
         hash,
-        control: control.id,
+        control: control.id, regional:!!billField,
         phrases: [label.title, control.getAttribute('aria-label'), control.placeholder,
           ...(control.dataset.searchAliases || '').split('|')].filter(Boolean),
         name,
@@ -1019,7 +1037,7 @@
       PosnicPro.delete({ url: 'search/history' }, (r) => {
         if (opened && searchScope === owner) {
           requestedSearches.length = 0;
-          historyData = { events: [], records: [], generation: r.data?.generation || 0 };
+          historyData = { events: [], records: [], receiptFields:historyData.receiptFields, generation: r.data?.generation || 0 };
           render();
         }
       });
@@ -1106,7 +1124,13 @@
       (r) => {
         if (!opened || token !== session || scope() !== searchScope) return;
         historyData = r.data || historyData;
-        if (!node('cmdk-input').value) render();
+        const query=node('cmdk-input').value.trim();
+        const regional=historyData.receiptFields?commands().filter(entry=>entry.regional):[];
+        if(regional.length){
+          catalog.push(...regional);
+          actionsByPhrase=actionIndex(catalog);
+        }
+        if (!query || regional.some(entry=>score(query,entry))) render();
       },
       () => {},
     );

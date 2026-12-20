@@ -21,7 +21,7 @@ function snapshot(row) {
   const revision = createHash('sha256').update(JSON.stringify([row._id, presentation])).digest('hex');
   // Only send the first bundled QR for the editor sample. The checkout
   // assigns the actual verse and image when it records the sale.
-  return { revision, presentation, autoPrint: [true, 'true'].includes(row.printall), sampleQuoteQr: require('../data/thirukkural/qr.json')[0] };
+  return { revision, presentation, canEditFoodLicence: fieldAvailable('fssai', row), autoPrint: [true, 'true'].includes(row.printall), sampleQuoteQr: require('../data/thirukkural/qr.json')[0] };
 }
 
 // Classic WebP layouts remain readable. Both editors re-encode new files
@@ -109,9 +109,16 @@ async function edit(db, scope, input) {
     if (typeof input.autoPrint !== 'boolean') return { status: 400 };
     changes.printall = input.autoPrint;
   }
+  if (input.foodLicence !== undefined) {
+    if (!fieldAvailable('fssai', row)) return { status: 403 };
+    if (typeof input.foodLicence !== 'string' || input.foodLicence.length > 20 ||
+        /[<>\r\n]/.test(input.foodLicence)) return { status: 400 };
+    changes.branch_fssai_number = input.foodLicence.trim();
+  }
   // A print preference alone must never import a default design or change the paper.
-  if (input.autoPrintOnly === true) {
-    if (changes.printall === undefined || input.paper !== undefined) return { status: 400 };
+  if (input.autoPrintOnly === true || input.optionsOnly === true) {
+    if (input.paper !== undefined || (changes.printall === undefined &&
+        changes.branch_fssai_number === undefined)) return { status: 400 };
     return commit();
   }
 

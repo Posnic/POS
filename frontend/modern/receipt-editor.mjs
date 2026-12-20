@@ -27,6 +27,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
                     <label><span></span><input type="checkbox" id="re-auto" aria-describedby="re-auto-help"></label>
                     <small id="re-auto-help"></small>
                 </div>
+                <div id="re-licence" hidden>
+                    <label><span></span><input id="re-food" maxlength="20" autocomplete="off" inputmode="numeric" dir="ltr" aria-describedby="re-food-help"></label>
+                    <small id="re-food-help"></small>
+                </div>
                 <details id="re-brand">
                     <summary></summary>
                     <label><span></span><input type="checkbox" id="re-brand-show"></label>
@@ -41,6 +45,10 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         <div role="status" aria-live="polite"></div>
         <footer><button id="re-undo"></button><button id="re-refresh"></button><button id="re-save" class="primary"></button></footer>
         <dialog aria-labelledby="re-question"><h2 id="re-question"></h2><footer><button autofocus></button><button id="re-discard"></button></footer></dialog>
+        <dialog id="re-remove-licence" aria-labelledby="re-remove-title" aria-describedby="re-remove-help">
+            <h2 id="re-remove-title"></h2><p id="re-remove-help"></p>
+            <footer><button autofocus id="re-cancel-remove"></button><button id="re-confirm-remove"></button></footer>
+        </dialog>
         <dialog id="re-reset-confirm" aria-labelledby="re-reset-title">
             <h2 id="re-reset-title"></h2><p></p><footer><button autofocus id="re-keep"></button><button id="re-apply-reset"></button></footer>
         </dialog>`;
@@ -54,6 +62,16 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     paper.previousElementSibling.textContent=t('lang_rd_edit_paper_format','Edit paper format');
     size.previousElementSibling.textContent=t('lang_rd_default_text_size','Default text size');
     heading.previousElementSibling.textContent=t('lang_document_title','Document title');
+    const food=get('#re-food');
+    food.previousElementSibling.textContent=t('lang_rd_branch_fssai','Branch FSSAI licence number');
+    food.placeholder=t('lang_14_digits','14 digits');
+    const removeLicence=get('#re-remove-licence');
+    get('#re-remove-title').textContent=t('lang_rd_remove_licence','Remove the branch FSSAI number?');
+    get('#re-remove-help').textContent=t('lang_rd_remove_help','This saves the draft and hides FSSAI on all retail receipts at this branch, including reprints. You cannot enter a new number here after removal.');
+    get('#re-cancel-remove').textContent=t('lang_cancel','Cancel');
+    get('#re-confirm-remove').textContent=t('lang_rd_remove_save','Remove and save');
+    const invalidLicence=()=>draft.foodLicence!==original.foodLicence &&
+        (draft.foodLicence.length>20 || /[<>\r\n]/.test(draft.foodLicence));
     const auto=get('#re-auto');
     auto.previousElementSibling.textContent=t('lang_autoprintaftersale_title','Auto Print');
     get('#re-auto-help').textContent=t('lang_rd_auto_print_branch','Print a receipt after each sale at this branch. Uses the default paper and each till’s printer settings.');
@@ -93,7 +111,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         else edits[paper.value]=next;
         change({blocks:edits},restore);
     }});
-    const dirty=()=>!!draft && (draft.autoPrint!==original.autoPrint || designChanged());
+    const dirty=()=>!!draft && (draft.autoPrint!==original.autoPrint || draft.foodLicence!==original.foodLicence || designChanged());
     const designChanged=()=>quoteChanged() || draft.showBranding!==original.showBranding || draft.brandingText!==original.brandingText || draft.paper!==original.paper || draft.heading!==original.heading ||
         Object.keys(draft.blocks).length>0 || Object.keys(draft.sizes).some(id=>draft.sizes[id]!==original.sizes[id]);
     const format=()=>engine.contract.formats[paper.value];
@@ -102,15 +120,15 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     on(picker,'click',()=>blocks.select());
     const view=mountView(dialog,{on,t,receiptFrame,sample,select:blocks.select});
     function controls(){
-        for(const field of [close,paper,size,heading,auto,brand,interstate])field.disabled=saving;
+        for(const field of [close,paper,size,heading,auto,food,brand,interstate])field.disabled=saving;
         picker.disabled=reset.disabled=saving;
-        print.disabled=saving || stale || quotes.invalid || !preview;
+        print.disabled=saving || stale || invalidLicence() || quotes.invalid || !preview;
         footer.disabled=saving || !draft.showBranding;
         blocks.lock(saving);
         quotes.lock(saving);
         primary.disabled=saving || draft.paper===paper.value;
         undo.disabled=saving || !history.length;
-        save.disabled=saving || quotes.invalid || stale || !dirty() || !page.firstElementChild;
+        save.disabled=saving || invalidLicence() || quotes.invalid || stale || !dirty() || !page.firstElementChild;
         reload.hidden=!stale;
         reload.disabled=saving;
     }
@@ -125,6 +143,15 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         quotes.render(draft.quote,quoteFooter);
         const receipt={...design,layouts,quoteFooter,showBranding:draft.showBranding,brandingText:draft.brandingText,defaultFormat:draft.paper,customHeading:draft.heading.trim()};
         auto.checked=draft.autoPrint;
+        if(food.value!==(draft.foodLicence??''))food.value=draft.foodLicence??'';
+        if(draft.foodLicence!==undefined){
+            food.setAttribute('aria-invalid',String(invalidLicence()));
+            get('#re-food-help').textContent=invalidLicence()
+                ? t('lang_rd_food_invalid','Use up to 20 characters without angle brackets.')
+                : draft.foodLicence.trim()
+                ? t('lang_rd_branch_fssai_help','Applies to all papers at this branch. A number entered in Store details takes priority on that paper.')
+                : t('lang_rd_branch_fssai_remove','Saving an empty number removes the branch licence and hides FSSAI controls and receipt text for this retail branch.');
+        }
         brand.checked=draft.showBranding;
         if(footer.value!==draft.brandingText)footer.value=draft.brandingText;
         if(heading.value!==draft.heading)heading.value=draft.heading;
@@ -136,7 +163,9 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         const totals=current.find(b=>b.type==='totals');
         interstate.parentElement.hidden=get('#re-tax').hidden || !engine.sampleIndianGst(source.presentation) ||
             ['hidden','total'].includes(totals?.taxDisplay);
-        preview={...engine.sampleReceipt(source.presentation,receipt,active,interstate.checked,source.sampleQuoteQr),currency_type:currency};
+        const presentation=draft.foodLicence===undefined?source.presentation:
+            {...source.presentation,branch_fssai_number:draft.foodLicence.trim()};
+        preview={...engine.sampleReceipt(presentation,receipt,active,interstate.checked,source.sampleQuoteQr),currency_type:currency};
         // Keep the last preview while typing instead of navigating a sandboxed
         // frame per keystroke. Other actions use the latest draft immediately.
         clearTimeout(previewTimer);
@@ -167,7 +196,9 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         paper.value=selected || design.defaultFormat;
         get('#re-tax').hidden=!engine.sampleTaxEnabled(result.presentation);
         get('#re-behaviour').hidden=typeof result.autoPrint!=='boolean';
-        draft=original={autoPrint:result.autoPrint,resets:{},quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
+        const eligible=result.canEditFoodLicence===true && engine.contract.fieldAvailable('fssai',result.presentation);
+        get('#re-licence').hidden=!eligible;
+        draft=original={foodLicence:eligible?String(result.presentation.branch_fssai_number||''):undefined,autoPrint:result.autoPrint,resets:{},quote:quoteDraft(design.quoteFooter,engine.displayText),showBranding:design.showBranding!==false,brandingText:engine.displayText(design.brandingText),paper:design.defaultFormat,heading:engine.displayText(design.customHeading),sizes,blocks:{}};
         history=[];
         editing=null;
         stale=false;
@@ -185,7 +216,8 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         quotes.clear();
         body.hidden=undo.hidden=save.hidden=reload.hidden=true;
         get('#re-brand').open=auto.checked=brand.checked=interstate.checked=false;
-        footer.value=heading.value=get('strong').textContent='';
+        get('#re-licence').hidden=true;
+        food.value=footer.value=heading.value=get('strong').textContent='';
         source=design=draft=original=preview=null;
         history=[];
         editing=null;
@@ -258,6 +290,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
     });
     on(primary,'click',()=>change({paper:paper.value}));
     on(interstate,'change',()=>draw());
+    on(food,'input',()=>change({foodLicence:food.value}));
     on(auto,'change',()=>change({autoPrint:auto.checked}));
     on(brand,'change',()=>change({showBranding:brand.checked}));
     on(footer,'input',()=>change({brandingText:footer.value}));
@@ -270,16 +303,28 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
         draw(previous.selected);
         if(undo.disabled)paper.focus();
     });
-    on(save,'click',async()=>{
-        if(saving || quotes.invalid || !dirty() || stale)return;
+    on(save,'click',()=>{
+        if(draft.foodLicence!==undefined && !draft.foodLicence.trim())removeLicence.showModal();
+        else persist();
+    });
+    on(get('#re-cancel-remove'),'click',()=>removeLicence.close());
+    on(get('#re-confirm-remove'),'click',()=>{
+        removeLicence.close();
+        persist();
+    });
+    async function persist(){
+        if(saving || quotes.invalid || invalidLicence() || !dirty() || stale)return;
         saving=true;
         controls();
         status.textContent=t('lang_rd_saving_designs_','Saving designs…');
         try{
-            const result=await receiptDesign(!designChanged()
-                ? {revision:source.revision,autoPrintOnly:true,autoPrint:draft.autoPrint}
-                : {...draft,quote:undefined,resets:undefined,
+            const options={
                 autoPrint:draft.autoPrint===original.autoPrint?undefined:draft.autoPrint,
+                foodLicence:draft.foodLicence===original.foodLicence?undefined:draft.foodLicence
+            };
+            const result=await receiptDesign(!designChanged()
+                ? {revision:source.revision,...(options.foodLicence===undefined?{autoPrintOnly:true}:{optionsOnly:true}),...options}
+                : {...draft,...options,quote:undefined,resets:undefined,
                 quoteFooter:quoteChanged()?quotePolicy(draft.quote):undefined,
                 showBranding:draft.showBranding===original.showBranding?undefined:draft.showBranding,
                 brandingText:draft.brandingText===original.brandingText?undefined:draft.brandingText,
@@ -299,7 +344,7 @@ export function mountEditor(root,lookup,{renderer,receiptFrame,receiptDesign,pre
             controls();
             (stale?reload:paper).focus();
         }
-    });
+    }
     on(reload,'click',()=>leave(load));
     on(close,'click',()=>leave(()=>dialog.close()));
     on(dialog,'cancel',event=>{

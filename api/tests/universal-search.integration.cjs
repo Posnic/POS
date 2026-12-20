@@ -45,7 +45,7 @@ test('search respects the selected shop, branch, feature and staff permissions',
       req.db = req.get('shop') === 'second' ? other : shop;
       req.user = {
         _id: staff,
-        access: { customer: { read: true }, sales: { read: req.get('sales') === 'yes' } },
+        access: { branch: { write: req.get('owner') === 'yes' }, customer: { read: true }, sales: { read: req.get('sales') === 'yes' } },
       };
       req.tenantContext = { branchId, licenseId, validated: true };
       tenant.runWithTenant({ db: req.db }, next);
@@ -85,6 +85,16 @@ test('search respects the selected shop, branch, feature and staff permissions',
     assert.equal(response.status, 200);
     return (await response.json()).data;
   }
+  const menu = async (headers) => (await call('/history', 'GET', undefined, headers)).receiptFields;
+  const owner = { owner: 'yes' };
+  assert.equal(await menu({}), undefined);
+  assert.deepEqual(await menu(owner), { hsn: true, fssai: false, restaurant: false });
+  await shop.collection('branches').updateOne({ _id: branchId }, { $set: { branch_fssai_number: '12345678901234' } });
+  assert.deepEqual(await menu(owner), { hsn: true, fssai: true, restaurant: false });
+  assert.equal((await menu({ ...owner, shop: 'second' })).fssai, false);
+  await shop.collection('branches').updateOne({ _id: branchId }, { $set: { branch_country: 'US', table_options: true } });
+  assert.deepEqual(await menu(owner), { hsn: false, fssai: false, restaurant: true });
+  await shop.collection('branches').updateOne({ _id: branchId }, { $unset: { branch_country: '', table_options: '', branch_fssai_number: '' } });
   assert.equal(
     (await call('', 'POST', { q: 'SR-12', group: 'Extensions' })).results[0].hash,
     'extensions/posnic.service/find/ticket/SR-12',

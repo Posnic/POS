@@ -64,6 +64,13 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         assert.equal(await page.$$eval('.rd-block-card',els=>els.length),before);
         await capture('pick-search');
         await click('#posnic-header-search');
+        await page.type('#cmdk-input','branch fssai');
+        await page.waitForFunction(()=>document.querySelector('#cmdk-list [role=option]')?.textContent.includes('Branch FSSAI'),{timeout:8000});
+        await key('Enter');
+        await page.waitForFunction(()=>document.activeElement.id==='branch_fssai_number',{timeout:8000});
+        assert.equal(await page.$eval('#branch_fssai_number',el=>el.value),'01234567890123');
+        await capture('licence-search');
+        await click('#posnic-header-search');
         await page.type('#cmdk-input','add receipt text');
         await key('Enter');
         await page.waitForFunction(()=>document.activeElement.id==='rd-add-text',{timeout:8000});
@@ -124,6 +131,7 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         await page.type('#receipt-query',String(sale.sales_id));
         await key('Enter');
         const frame=await preview('112');
+        assert.match(await frame.evaluate(()=>document.body.innerText),/01234567890123/);
         assert.equal(await frame.$eval('.rd-document',el=>getComputedStyle(el).fontSize),'16px');
         const media=saved.layouts['112'].blocks.filter(b=>['qr','image'].includes(b.type));
         assert.equal(media.length,2);

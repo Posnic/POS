@@ -182,3 +182,13 @@ The existing branches sync lane carries this setting. An offline till uses its l
 Click or tap a section on the sample to open Your layout with that block focused. For a narrow divider, an empty field or a keyboard-only workflow, activate Select a block and use the ordered list. Choosing a block leaves the draft, undo history and saved layout unchanged. In Classic, search for “edit receipt section” to reach the first block.
 
 The sample stays in a scriptless, opaque frame. The outer preview handles scrolling. It maps pointer coordinates to the same inert geometry used for whole-page fitting, then resolves a block only against the current paper’s visible options. This keeps receipt scripts, event handlers and arbitrary attributes out of the editor. No selection is stored, sent to the printer or synchronized. Printing and saved-sale previews use their existing render paths.
+
+## Branch food licence and restaurant copies
+
+For an Indian retail branch with a saved FSSAI number, Modern Receipts → Receipt Design shows **Branch FSSAI licence number**. This is the existing branch default. Store details can override it on one paper. Save designs checks the branch revision and updates the default without replacing layouts when only the number changes. Leading zeros are preserved. A marked sample is available before saving.
+
+Removing the number requires confirmation. It hides FSSAI on retail receipts and reprints and removes the control from this editor after save. This editor cannot enroll a new food business. It does not erase individual paper overrides or rewrite the sale. Classic uses the same branch value. Install the API first. Earlier API versions do not advertise editing support.
+
+Search **branch FSSAI** for the branch default or **receipt FSSAI** for the selected paper. For restaurants, **guest bill copies** opens the existing Classic floor bill setting. An explicit handset count takes precedence over the shop default of one and the existing limit is three. It does not select a counter printer or change its copy count. Restaurant checkout remains separate from the retail review.
+
+Search uses branch eligibility flags from the signed-in search session. No licence value is included in those flags. The branch document uses the existing branches sync lane. A disconnected till uses its current local settings until sync resumes. A change does not queue a reprint or synchronize printer commands.

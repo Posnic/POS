@@ -949,7 +949,9 @@
 .modern-sale #receipt-editor .re-options { min-width:0; }
 .modern-sale #receipt-editor .re-preview { align-self:start; position:sticky; top:0; }
 .modern-sale #re-behaviour { border-block-start:var(--edge); padding-block-end:10px; }
-.modern-sale #re-behaviour small { display:block; line-height:1.45; }
+.modern-sale #re-licence small { margin-block-start:6px; }
+.modern-sale #re-licence [aria-invalid=true] { border:2px dashed currentColor; }
+.modern-sale #re-licence small,.modern-sale #re-behaviour small { display:block; line-height:1.45; }
 .modern-sale :is(#re-blocks,#re-brand,#re-quotes) { border-block-start:var(--edge); }
 .modern-sale :is(#re-blocks,#re-brand,#re-quotes) summary { padding-block:12px; min-height:46px; cursor:pointer; font-weight:600; }
 .modern-sale :is(#re-blocks,#re-quotes) fieldset,.modern-sale #re-blocks .rb-fields {
@@ -1034,13 +1036,13 @@
 .modern-sale #rq-error { color:var(--ink); font-weight:700; border-inline-start:4px solid currentColor; padding-inline-start:8px; }
 .modern-sale #rq-list[aria-invalid=true] { border:2px dashed currentColor; }
 
-.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) {
+.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm,#re-remove-licence) {
     width:min(460px,calc(100vw - 24px)); overflow-wrap:anywhere; max-height:calc(100dvh - 24px);
     color:var(--ink); background:var(--paper); border:var(--edge); border-radius:12px; padding:18px;
 }
 .modern-sale #receipt-editor #receipt-sample label { margin-block-start:14px; }
-.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) footer { display:flex; flex-wrap:wrap; }
-.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm) footer button { flex:1 1 8em; }
+.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm,#re-remove-licence) footer { display:flex; flex-wrap:wrap; }
+.modern-sale #receipt-editor :is(#receipt-sample,#re-reset-confirm,#re-remove-licence) footer button { flex:1 1 8em; }
 .modern-sale #receipt-editor .re-choice:has(#re-print) button { flex:1 1 8em; }
 
 .modern-sale #receipt-editor .re-bar { flex-wrap:wrap; overflow-wrap:anywhere; }

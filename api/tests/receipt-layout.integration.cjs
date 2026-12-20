@@ -164,5 +164,24 @@ test('receipt editor scopes edits and preserves Classic layouts across competing
   const combined = await edit(db, scope, { ...input, revision: legacyPrint.revision, autoPrint: false });
   assert.equal(combined.data.autoPrint, false);
   assert.equal((await branches.findOne({ _id: scope.branchId })).bill_print_copies, 3);
+  const request = { revision: combined.data.revision, optionsOnly: true, foodLicence: '00123456789012' };
+  assert.equal(combined.data.canEditFoodLicence, false);
+  assert.equal((await edit(db, scope, request)).status, 403);
+  const target = { _id: scope.branchId };
+  await branches.updateOne(target, { $set: { country: 'IN', branch_fssai_number: '11111111111111' } });
+  const start = (await edit(db, scope, null)).data;
+  assert.equal(start.canEditFoodLicence, true);
+  request.revision = start.revision;
+  for (const foodLicence of [true, {}, 'x'.repeat(21), 'a\nb', '<tag>'])
+    assert.equal((await edit(db, scope, { ...request, foodLicence })).status, 400);
+  const renewed = (await edit(db, scope, request)).data;
+  assert.equal(renewed.presentation.branch_fssai_number, request.foodLicence);
+  assert.deepEqual(renewed.presentation.receipt_designs, start.presentation.receipt_designs);
+  assert.equal((await edit(db, scope, request)).status, 409);
+  const cleared = await edit(db, scope, { ...request, revision: renewed.revision, foodLicence: '' });
+  assert.equal(cleared.data.canEditFoodLicence, false);
+  assert.equal((await edit(db, scope, { ...request, revision: cleared.data.revision })).status, 403);
+  await branches.updateOne(target, { $set: { table_options: true } });
+  assert.equal((await edit(db, scope, null)).status, 403);
   assert.deepEqual(await branches.findOne({ _id: other._id }), other);
 });
