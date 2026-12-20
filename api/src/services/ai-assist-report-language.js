@@ -260,6 +260,9 @@ function openEndedSales(question) {
 // Keep exclusions, comparisons, dates and unsupported terms intact.
 const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )?card|upi)(?:(?:, |,? and )(?:cash|(?:credit |debit )?card|upi))*(?:,? (?:and|or) (?:anything else(?: rung up)?|all other (?:methods|tenders)))?$/;
 function combinedSales(question) {
+  // With all tenders combined the requested measure is a monetary total.
+  // Quantity-only requests have no payment scope and must stay separate.
+  if (/^(?:आज|कल) (?:कुल )?कितना बिका,? (?:सभी|सारे) (?:तरह के )?(?:पेमेंट|भुगतान)(?: तरीकों)? (?:को )?मिलाकर[।?!.]*$/u.test(question.trim().replace(/\s+/gu,' '))) return true;
   const spoken=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.?!।]+$/u,'').trim();
   if(/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि| अमाउंट)?,? (?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) (?:सहित|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)$/u.test(spoken))return true;
   if(/^(?:(?:bhaiya|bhai),? )?(?:aaj|kal) (?:ka|ke|ki) total (?:recorded )?sales(?: amount)? kitna (?:raha|hua|hai),? (?:sab|sabhi|saare) payment (?:methods|modes) (?:mila ke|mila kar|milakar)$/.test(spoken))return true;
@@ -325,7 +328,7 @@ function combinedSales(question) {
   const inclusiveText=text.replace(tenderExamples,'')
     .replace(/[.?!] (?=(?:all|every) (?:payment |tender))/,', ')
     .replace(/^(?:hey|hi)[, ]+/,'')
-    .replace(/^(?:just checking|just wondering|quick question|just a quick one)[,: —–-]+/,'')
+    .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
   const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|covering|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: used| combined| included)?$/.exec(inclusiveText);
   if (!scope) return false;

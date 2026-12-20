@@ -8928,6 +8928,7 @@ async function seedReceiptReview() {
 
 for (const [intent,questions] of [
     ['recent_sales',['Display the information from the most recent transaction.',
+      'Can I see the details of the last receipt that went through?',
       'Let me see the newest bill with all the details, please.',
       'Show me the information on the last sale please',
       'Could I see the last receipt that came through?',
@@ -9506,6 +9507,15 @@ test('whole basket language handles polite introductions and explicit full retur
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
 
   for (const text of [
+    'Could u. prepare a complete return for all goods on the last sales invoice?',
+    'Just so you know, go ahead and process a full refund for all items listed on the most recent sales receipt.',
+    'Olha, só preciso que faça o estorno completo de todos os itens no último comprovante.',
+    'Alors voilà, fais un remboursement total pour tous les articles figurant sur le dernier ticket de caisse.',
+    'Für alle Waren auf dem letzten Kassenbon soll eine vollständige Rückerstattung erstellt werden.',
+    'Kleiner Moment, bitte – es geht darum: Für alle Artikel auf dem letzten Verkaufsbeleg muss eine volle Rückbuchung vorbereitet werden.',
+    'Haz una devolución completa de todo lo del último ticket que se hizo.',
+    'आखिरी बिल का पूरा रिफंड तैयार करो, सभी आइटम्स के लिए',
+    'கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு திருப்பித் தரலை தயார் பண்ணுங்க',
     'Hey there, could you go ahead and process a full refund for everything on the latest receipt?',
     'Just so you know, please prepare a complete return for all products listed on the previous invoice',
     'सबसे नया बिल पूरा वापस करने के लिए तैयार करो',
@@ -53168,14 +53178,18 @@ test('spoken sales measures distinguish sentence breaks and zero sales from slow
   }
   const before=await sales.find({}).sort({_id:1}).toArray();
   for(const question of ['Hey just checking, what’s the total sales amount today. All payment methods combined.',
+    'कल कुल कितना बिका, सभी तरह के पेमेंट मिलाकर?',
+    'आज कितना बिका, सभी भुगतान तरीकों को मिलाकर?',
+    'Hey mind checkin, what’s the total sales amount today. All payment methods combined.',
     'What was the total revenue yesterday? All payment types combined.']){
     assert.equal(language.combinedSales(question),true,question);
     const result=await ask(question);
     assert.equal(result.intent,'recorded_total',result.answer);
-    assert.equal(result.period,question.includes('yesterday')?'yesterday':'today');
-    assert.match(result.answer,question.includes('yesterday')?/\b65\.00\b/:/\b45\.00\b/);
+    const prior=question.includes('yesterday') || question.startsWith('कल');
+    assert.equal(result.period,prior?'yesterday':'today');
+    assert.match(result.answer,prior?/\b65\.00\b/:/\b45\.00\b/);
   }
-  for(const q of ['Sales today. All payment methods separately','Total sales today. All payment types combined except cash'])
+  for(const q of ['कल कितना बिका?', 'कल कितना बिकेगा, सभी पेमेंट मिलाकर?', 'Sales today. All payment methods separately','Total sales today. All payment types combined except cash'])
     assert.equal(language.combinedSales(q),false,q);
   for(const question of ['Na, wie sieht’s aus – welche Lagerartikel hatten heute null Verkäufe?',
     'Welche Produkte auf Lager hatten gestern keine Verkäufe?']){
