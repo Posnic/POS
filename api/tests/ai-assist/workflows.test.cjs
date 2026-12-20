@@ -15481,6 +15481,58 @@ test('cashier checkout and refund recheck current permissions before posting and
     JSON.stringify({prompt,draft,denials,saved,paid,retry,paidReplay,preview,missingRegister,declined,refund,returned,replay,final},null,2),{flag:'wx'});
 });
 
+test('cashier damaged refund rechecks shop and user permissions through status, approval and recovery',async()=>{
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const {sku,snapshot,before}=await prepareRefundTask('RECHECK');
+  const sale=await db.collection('sales').findOne({...scope,billing_transaction_id:'review-steps-RECHECK'});
+  const prefix='receipts/'+sale._id+'/refund-',auth={bearer:staffToken};
+  const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
+  const actor={_id:cashier},shop={license:String(license)};
+  await users.updateOne(actor,{$set:{'access.sales.write':true,'access.item.write':true,'access.pos':{refund:true}}});
+  const selection={selection:[{key:String(sku),quantity:3,condition:'damaged'}],expected_return_count:0};
+  const preview=await post(prefix+'preview',selection,auth);
+  assert.equal(preview.return_amount,3*20-10);
+  assert.ok(preview.review_id);
+  const body={review_id:preview.review_id},checks=[];
+  async function verify(state,expected){
+    const status=await post(prefix+'status',body,auth);
+    assert.equal(status.state,state);
+    assert.equal(status.summary.return_amount,50);
+    assert.deepEqual(await snapshot(),expected);
+    for(const key of ['access.sales.read','access.sales.write','access.item.write','access.pos.refund',
+      'insights_enabled','actions_enabled','roles.insights','roles.actions','allowed_actions']){
+      const [collection,filter]=key.startsWith('access.')?[users,actor]:[prefs,shop];
+      const saved=await collection.findOne(filter);
+      const disabled=key.startsWith('roles.')?['admin']:key==='allowed_actions'?['sale_draft']:false;
+      const prior=key.split('.').reduce((v,k)=>v?.[k],saved);
+      await collection.updateOne(filter,{$set:{[key]:disabled}});
+      try{
+        for(const op of ['status','confirm']){
+          const response=await post(prefix+op,body,{...auth,status:403,envelope:true});
+          assert.equal(response.data,undefined);
+          const actual=await snapshot();
+          assert.deepEqual(actual,expected,key+' '+op);
+          checks.push({state,key,op,status:403,actual});
+        }
+      }finally{
+        await collection.updateOne(filter,prior===undefined?{$unset:{[key]:1}}:{$set:{[key]:prior}});
+      }
+    }
+  }
+  await verify('ready',before);
+  const result=await post(prefix+'confirm',body,auth);
+  assert.equal(result.return_amount,50);
+  const after=await snapshot();
+  assert.deepEqual(after,{paid:50,refunded:50,returns:1,payments:1,stock:5,audit:[50]});
+  await verify('recorded',after);
+  const replay=await post(prefix+'confirm',body,auth);
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.return_id,result.return_id);
+  assert.deepEqual(await snapshot(),after);
+  if(process.env.ASSIST_RETURN_POLICY_PROOF)fs.writeFileSync(process.env.ASSIST_RETURN_POLICY_PROOF,
+    JSON.stringify({before,after,checks,duplicate:replay.duplicate,amount:result.return_amount},null,2),{flag:'wx'});
+});
+
 test('successive partial refunds reconcile recorded tax, remaining subtotal and restocked quantity',async()=>{
   const customer=new ObjectId(),sales=db.collection('sales');
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

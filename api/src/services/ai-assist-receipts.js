@@ -504,7 +504,8 @@ async function previewRefund(req, res) {
 function canRecordRefund(req,prefs) {
   return req.assistAccess.cloud && !req.assistAccess.restaurant && allowed(req.user,'sales','read') &&
     allowed(req.user,'sales','write') && require('../utils/pos-permission.util').canPos(req.user,'refund') &&
-    platform.capabilityAllowed(prefs,'actions',req.user) && prefs.allowed_actions.includes('sale_refund');
+    platform.capabilityAllowed(prefs,'insights',req.user) && platform.capabilityAllowed(prefs,'actions',req.user) &&
+    prefs.allowed_actions.includes('sale_refund');
 }
 function confirmRefund(req,res) {
   return resolveRefund(req,res,false);
@@ -515,7 +516,8 @@ function refundStatus(req,res) {
 async function resolveRefund(req,res,readOnly) {
   await access.requireMode(req,'write');
   const prefs=await platform.getPreferences(req);
-  if (!canRecordRefund(req,prefs) || (readOnly && !platform.capabilityAllowed(prefs,'insights',req.user)))
+  // Both status and confirmation must still satisfy the original preview policy.
+  if (!canRecordRefund(req,prefs))
     return res.status(403).json({message:'Your account cannot record refunds through AI Assist.'});
   if (!ObjectId.isValid(req.params.id) || !ObjectId.isValid(req.body?.review_id))
     return res.status(400).json({message:'Preview the refund before confirming.'});
