@@ -114,10 +114,11 @@ const thresholds = [
   /^¿?(?:qué (?:productos|artículos) están|muéstrame (?:los )?(?:productos|artículos)) (?:por debajo de|bajo) (?:su |el )?(?:punto de (?:reposición|pedido)|nivel mínimo)$/,
 ];
 const current = [
+  /^(?:இப்போ |இப்போது |தற்போது )?எந்த (?:பொருள்கள்|பொருட்கள்|தயாரிப்புகள்) (?:ரீஆர்டர்|மறு ஆர்டர்) (?:லெவல்ல|நிலையில்) அல்லது (?:கீழே|கீழ்) (?:இருக்கு|உள்ளன)$/u,
   /^(?:இப்போ |இப்போது )?(?:ரீஆர்டர்|மறு ஆர்டர்) (?:லெவல்ல|நிலையில்) (?:இருக்குற|உள்ள) அல்லது (?:அதுக்குக்|அதற்கு) (?:கீழ|கீழே) (?:இருக்குற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்) எவை$/u,
   /^(?:necesito ver|muéstrame) los (?:productos|artículos) que están en su nivel mínimo o (?:ya )?bajaron del punto de (?:reorden|reposición)(?:, ¿están por ahí)?$/u,
   /^¿?qu[eé] (?:artículos|productos) están (?:en o por debajo de|al nivel o por debajo de) (?:su |el )?(?:nivel|punto) de (?:reorden|reposición)(?: ahora| en este momento)?$/u,
-  /^quais (?:produtos|itens) (?:estão|tão) (?:com estoque )?(?:igual ou abaixo|no(?: nível)? ou abaixo) do (?:nível|ponto) de reposição(?: agora| neste momento)?$/u,
+  /^(?:quais|(?:mostra|mostre|lista|liste)(?: aí)? os) (?:produtos|itens) (?:que )?(?:estão|tão) (?:com estoque )?(?:igual ou abaixo|no(?: nível)? ou abaixo) do (?:nível|ponto) de reposição(?: agora| neste momento)?$/u,
   /^(?:தற்போது |இப்போது )?(?:மறு ஆர்டர்|மறுஆர்டர்) (?:அளவை|நிலையை) (?:எட்டியுள்ள|அடைந்துள்ள) அல்லது அதற்கு கீழ் உள்ள (?:பொருட்கள்|தயாரிப்புகள்) எவை$/u,
   /^what(?:'s| is) (?:running )?low (?:in|on) stock(?: right now| currently)? based on (?:our |the )?reorder (?:levels|points)$/,
   /^(?:தற்போது |இப்போது )?குறைந்த இருப்பு(?: உள்ள|ள்ள) (?:பொருட்கள்|தயாரிப்புகள்|பொருட்களை|தயாரிப்புகளை)(?:ப்)? (?:எவை|என்ன|பட்டியலிடு(?:ங்கள்|ங்க)?|காட்டு)$/u,
@@ -144,7 +145,7 @@ function restatedLevel(requested) {
 // Exact zero is a different report from both negative and low stock.
 function zeroNow(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
-  return /^(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|கையிருப்பில்|இருப்பில்) (?:பூஜ்யம்|பூஜ்ஜியம்|0) உள்ள (?:பொருட்கள்|தயாரிப்புகள்) எவை$/u.test(text);
+  return /^(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|கையிருப்பில்|இருப்பில்) (?:சரியா(?:க)? )?(?:பூஜ்யம்|பூஜ்ஜியம்|0) (?:உள்ள|இருக்கற) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்) (?:எவை|என்னென்ன)$/u.test(text);
 }
 function snapshot(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/gu,"'").trim()

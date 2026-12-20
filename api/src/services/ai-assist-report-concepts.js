@@ -20,6 +20,8 @@ const concepts = {
   supplier: /suppliers?|vendors?|forneced|proveedor|सप्लायर|आपूर्तिकर्ता|சப்ளைய/u,
   debt: /owed?|unpaid|balanc|due\b|pendiente|pendente|devemos|debemos|बकाया|देना|பாக்கி|நிலுவை/u,
   arrival: /arriv|delivered|received|came in|chegar|llegar|मिले|प्राप्त|வந்த|பெற்ற/u,
+  tax: /\b(?:gst|igst|cgst|sgst|vat|iva|impuestos?|impostos?)\b|जीएसटी|ஜிஎஸ்டி|கெஎஸ்டி|சரக்கு மற்றும் சேவை வரி/u,
+  credit: /credit|cr[ée]dit|deduc|क्रेडिट|கிரெடிட்|கழி/u,
   threshold: /re[- ]?order|replenish|minimum|minim[ao]|m[íi]nim|threshold|seuil|réappro|reorden|nachbestell|meldebestand|mindestbestand|bestellpunkt|reabastec|reposi(?:ção|ción)|repor\b|रीऑर्डर|न्यूनतम|குறைந்தபட்ச|ரீ[- ]?ஆர்டர்|மறுஆர்டர்/u,
   high: /highest|most|biggest|greatest|top\b|best|leading|más|mayor|maior|mais|meisten|häufigsten|höchste|plus\b|mieux|zyada|sabse|सबसे|ज्यादा|அதிக/u,
   earnings: /profit|earnings|ganancia|beneficio|bénéfice|marge|gewinn|lucro|munafa|लाभ|मुनाफ|லாப/u,
@@ -31,6 +33,7 @@ function metricAlternatives(question,keys) {
   const has=Object.fromEntries(Object.entries(concepts).map(([k,re])=>[k,re.test(text)]));
   const result=new Set();
   const offer=(...names)=>names.forEach(name=>{if(keys.includes(name))result.add(name);});
+  if(has.tax && has.credit)offer('tax');
   if(has.image && (has.product||has.inventory))offer('missingProductImages','incompleteCatalog');
   if(has.supplier && has.arrival)offer('inboundDeliveries','outstandingOrders');
   if(has.supplier && has.debt)offer('supplierBalances','payableAgeing');

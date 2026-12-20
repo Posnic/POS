@@ -56898,3 +56898,33 @@ test('incoming stock counts excluded items before applying the display limit',as
   assert.match(result.answer,/Excluded 6 items/);
   assert.equal(await db.collection('stocklogs').countDocuments(scope),57);
 });
+
+test('spoken directory, receipt and stock requests retain filters and require review',async()=>{
+  const directory=require('../../src/services/ai-assist-directory-language');
+  const language=require('../../src/services/ai-assist-receipt-language');
+  const stock=require('../../src/services/ai-assist-stock-snapshot');
+  for(const q of ['Could you show our staff currently in this branch?', 'इस स्टोर में कर्मचारी कौन कौन हैं?',
+    'Olá, poderia listar o pessoal dessa filial, por favor? ?', '¿Quiénes son los empleados de esta sede, che?']){
+    assert.equal(directory.employeeList(q),true,q);
+    assert.equal(directory.employeeList(q+' in Paris'),false,q);
+  }
+  for(const q of ['¿Cuántas sedes tiene nuestra empresa, pues?', 'Quantas filiais a rede possui, mesmo? ?',
+    'इस व्यवसाय के कुल कितने आउटलेट हैं?', 'இந்த நிறுவனத்தில் எத்தனை ஸ்டோர்கள் உள்ளன?']){
+    assert.equal(directory.branchCount(q),true,q);
+    const r=await ask(q);
+    assert.equal(r.intent,'branch_count',q);
+    assert.equal(directory.branchCount(q+' last year'),false);
+  }
+  for(const q of ['Please prep a complete refund of every item on the previous invoice for review',
+    'Vamos devolver tudo da última nota fiscal para análise, tudo bem?', 'Tramita una devolución total de todos los artículos de la última venta, ¿sí?',
+    'पिछली रसीद के सारे आइटम वापसी करके समीक्षा के लिए तैयार करें']){
+    assert.equal(language.operation(q),'refund',q);
+    for(const extra of [' except milk',' at East',' yesterday',' salvo uno',' se possível',' only 2']){
+      assert.notEqual(language.operation(q+extra),'refund',q+extra);
+    }
+  }
+  assert.equal(stock.snapshot('Liste os itens que estão no ou abaixo do ponto de reposição, pode ser? ?')?.below,false);
+  assert.equal(stock.snapshot('Liste os itens que estão no ou abaixo do ponto de reposição em Lisboa, pode ser? ?'),undefined);
+  assert.equal(stock.zeroNow('ஸ்டாக்கில் சரியாக பூஜ்யம் உள்ள பொருட்கள் எவை?'),true);
+  assert.equal(stock.zeroNow('ஸ்டாக்கில் சரியாக பூஜ்யம் உள்ள பொருட்கள் எவை நேற்று?'),false);
+});

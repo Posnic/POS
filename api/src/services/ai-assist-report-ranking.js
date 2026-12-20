@@ -76,6 +76,9 @@ function rankReports(reports,question) {
 // model local context without sending a second copy of the entire catalogue.
 function metricHints(question,reports) {
   const hints=[];
+  if(reports.tax && /ஜிஎஸ்டி|கெஎஸ்டி/u.test(question) && /கிரெடிட்/u.test(question))
+    hints.push('Tamil spoken GST and credit terms can describe the tax payable report. இந்த மாதம் means this month. Do not file or pay.');
+
   if (reports.grossProfit && reports.netProfit) {
     const basis=require('./ai-assist-income-language').expenseBasis(question);
     if (basis==='gross_profit' || basis==='profit')

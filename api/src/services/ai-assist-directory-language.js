@@ -2,8 +2,9 @@
 
 // Only whole directory requests qualify. Never discard location names,
 // time ranges, employee attributes or a second instruction.
+const {conversationalBody} = require('./ai-assist-request-prefix');
 function normalize(question) {
-  return question.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim()
+  return conversationalBody(question).replace(/\s+/gu, ' ').trim()
     .replace(/^¿\s*/u, '').replace(/[?.!।]+$/u, '').trim();
 }
 
@@ -11,15 +12,16 @@ const branches = [
   /^(?:how many (?:active )?(?:branches|outlets|locations|stores)(?: (?:are there|do we have|can i access|does (?:this|the|our|my) (?:company|business|chain) (?:have|run|operate)))?|(?:what is |what's )?(?:the )?total (?:number of (?:branches|outlets|locations|stores)|(?:branch|outlet|store) count))$/,
   /^quantas (?:lojas|filiais|unidades)(?: (?:temos|existem|(?:esta|essa|a|nossa) (?:empresa|loja|rede) (?:tem|possui)))?(?: ao todo| no total)?$/,
   /^cuántas (?:sucursales|tiendas|sedes)(?: (?:tenemos|hay|tiene (?:esta|la|nuestra) (?:empresa|tienda|cadena)))?(?: en total)?$/,
-  /^(?:(?:इस|हमारे|मेरे) (?:व्यवसाय|बिज़नेस|बिजनेस|दुकानदार|स्टोर|दुकान) (?:के पास|में|की|के) |हमारे पास )?(?:कुल )?कितन[ेी] (?:आउटलेट|शाखाएँ|शाखाएं|ब्रांच)(?: हैं| है)?$/u,
-  /^(?:(?:இந்த|எங்கள்|நம்) (?:பிசினஸ்ல|தொழிலுக்கு|தொழில்முறைக்கு|நிறுவனத்தில்|நிறுவனத்திற்கு|கடைக்கு|கடையில்) )?(?:மொத்தம் )?எத்தனை (?:ஔட்லெட்டுங்கிறது|ஔட்லெட்டுகள்|கிளைகள்|கடைகள்|அங்காடிகள்)(?: உள்ளன| இருக்கின்றன| இருக்கு)?$/u,
+  /^(?:(?:(?:इस|हमारे|मेरे) )?(?:व्यवसाय|बिज़नेस|बिजनेस|व्यापारी|दुकानदार|स्टोर|दुकान) (?:के पास|में|की|के) |हमारे पास )?(?:कुल )?कितन[ेी] (?:आउटलेट|शाखाएँ|शाखाएं|ब्रांच)(?: इस (?:व्यापारी|दुकानदार|व्यवसाय) के)?(?: हैं| है)?$/u,
+  /^(?:(?:இந்த|எங்கள்|நம்) (?:பிசினஸ்ல|தொழிலுக்கு|தொழில்முறைக்கு|நிறுவனத்தில்|நிறுவனத்திற்கு|கடைக்கு|கடையில்) )?(?:மொத்தம் )?எத்தனை (?:அங்கங்க )?(?:ஸ்டோர்கள்|ஔட்லெட்டுங்கிறது|ஔட்லெட்டுகள்|கிளைகள்|கடைகள்|அங்காடிகள்)(?: உள்ளன| இருக்கின்றன| இருக்கு)?$/u,
 ];
 
 const employees = [
+  /^(?:இந்த|எங்கள்) (?:ஸ்டோர்ல|கடையில்|கிளையில்) (?:எல்லாரும் )?(?:யாரா|யார்|யாரெல்லாம்) வேலை (?:செஞ்சிட்டு|செய்து) (?:இருக்காங்க|இருக்கிறார்கள்)$/u,
   /^who(?: all)? (?:is|are) (?:rostered|employed|on staff) (?:here|at (?:this|our) (?:store|branch|outlet|shop))$/,
-  /^(?:इस (?:दुकान|शाखा|स्टोर) में )?(?:काम कर रहे )?(?:सभी )?(?:कर्मचारी|स्टाफ) कौन हैं$/u,
+  /^(?:इस (?:दुकान|शाखा|स्टोर) में )?(?:काम कर रहे )?(?:सभी )?(?:कर्मचारी|स्टाफ) कौन(?: कौन)? हैं$/u,
   /^(?:இந்த (?:ஔட்லெட்டுல|கடையில்|கிளையில்) (?:இருக்குற|உள்ள) )?(?:எல்லா |அனைத்து )?(?:ஊழியர்களும்|பணியாளர்களும்) (?:யாரு(?: யாரு)?|யார்)$/u,
-  /^(?:(?:pode|poderia) )?(?:listar|mostrar|liste|mostre|quem são)(?: todos)?(?: os)? (?:funcionários|colaboradores|empregados)(?: (?:desta|da|dessa|nessa|nesta) (?:loja|filial|unidade))?$/,
+  /^(?:(?:pode|poderia) )?(?:listar|mostrar|liste|mostre|quem são) (?:(?:todos )?(?:os )?(?:funcionários|colaboradores|empregados)|(?:todo )?o pessoal)(?: aqui)?(?: (?:desta|da|dessa|nessa|nesta) (?:loja|filial|unidade))?$/,
   /^(?:(?:puedes|podrías) )?(?:listar|mostrar|muéstrame|lista|quiénes son)(?: a)?(?: todos)?(?: los)? (?:empleados|trabajadores)(?: (?:que trabajan (?:aquí )?en|de) (?:esta|la) (?:tienda|sucursal|sede))?$/,
   /^(?:कृपया )?(?:इस (?:आउटलेट|दुकान|शाखा|स्टोर) (?:पर|के|में) )?(?:सभी )?(?:कर्मचारियों|स्टाफ|कर्मचारी)(?: की (?:सूची|लिस्ट))? (?:दिखाओ|दिखाएँ|दिखाएं|दें|बताओ|बताएं)$/u,
   /^(?:(?:இந்த|எங்கள்) (?:கடையில்|அங்காடியில்|கிளையில்)(?: உள்ள)? )?(?:அனைத்து |எல்லா )?(?:ஊழியர்களின்|பணியாளர்களின்) (?:பட்டியல்|பட்டியலை)(?: (?:கொடுக்க|காட்ட|தர) முடியுமா| காட்டு| காட்டுங்கள்)?$/u,
@@ -35,5 +37,5 @@ exports.branchCount = (question) => {
 exports.employeeList = (question) => {
   const text = normalize(question);
   return employees.some(pattern => pattern.test(text)) ||
-    /^(?:(?:please|can you|could you)\s+)*(?:(?:list|show|display)(?: me)? (?:a list of )?|who are |how many )(?:(?:all|the|our|my|current)\s+)*(?:employees?|staff(?: members?)?|team members?)(?: (?:for|at|in) (?:this|my|our|the) (?:shop|branch|outlet|store)| do we have)?$/.test(text);
+    /^(?:(?:please|can you|could you)\s+)*(?:(?:list|show|display)(?: me)? (?:a list of )?|who are |how many )(?:(?:all|the|our|my|current)\s+)*(?:employees?|staff(?: members?)?|team members?)(?: (?:currently )?(?:for|at|in) (?:this|my|our|the) (?:shop|branch|outlet|store)| do we have)?$/.test(text);
 };

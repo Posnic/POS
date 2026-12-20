@@ -21,16 +21,25 @@ const closing=/,? (?:please|por favor|s['’]il (?:te|vous) plaît|bitte|thanks|
 // A request for information may introduce a measure, never an action.
 // Only callers that parse a complete report may consume these phrases.
 const inquiry=/^(?:(?:can|could|would) (?:you|ya) (?:please )?(?:let (?:me|us) know|tell (?:me|us))|(?:peux|pourrais)-tu (?:me|nous) dire|(?:pouvez|pourriez)-vous (?:me|nous) dire)[, :—–-]+/u;
+// Dictation can append a second punctuation mark after a spoken tag.
+// Only peel off comma-delimited courtesy tags, keeping dates, people,
+// location and conditional clauses in the text for scope validation.
+const spokenTag=/, (?:porfa|pues|che|oye|vale|a ver|eh|¿sí|mesmo|hein|então|tudo bem|sim|pode ser|pode)$/u;
+function conversationalBody(question) {
+  return question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
+    .replace(/[.!?। ]+$/u,'').trimEnd()
+    .replace(greeting,'').replace(aside,'').replace(courtesy,'')
+    .replace(spokenTag,'').replace(closing,'').trim();
+}
 function conversational(recognize, {report=false}={}) {
   return function recognizeRequest(question) {
     const direct=recognize(question);
     if (direct || typeof question!=='string') return direct;
-    const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trimEnd();
-    const body=text.replace(greeting,'').replace(aside,'').replace(courtesy,'').replace(closing,'').trim();
-    const result=body && body!==text ? recognize(body) : direct;
+    const body=conversationalBody(question);
+    const result=body && body!==question ? recognize(body) : direct;
     if (result || !report) return result;
     const measure=body.replace(inquiry,'');
     return measure && measure!==body ? recognize(measure) : result;
   };
 }
-module.exports={strip,conversational};
+module.exports={strip,conversational,conversationalBody};

@@ -47,7 +47,7 @@ async function select(req,text){
   // The price basis and the stock scope must both be explicit. Do not
   // turn a historical or filtered Portuguese query into an outlet total.
   if (/\bestoque\b/iu.test(q) && /\b(?:valor|custo|preço)\b/iu.test(q)) {
-    const match=/^(?:(?:qual (?:é )?o |mostre (?:o )?|calcule (?:o )?)?)(?:(valor de venda|preço de venda|custo de compra) do estoque(?: atual)?|(?:valor (?:atual |total )?do|quanto vale (?:todo )?o) estoque(?: atual)? (?:pelo |a |ao |por )(custo(?: de compra)?|preço de venda|valor de venda))$/iu.exec(q);
+    const match=/^(?:(?:qual (?:é )?o |mostre (?:o )?|calcule (?:o )?)?)(?:(valor de venda|preço de venda|custo de compra) do estoque(?: atual)?|(?:valor (?:atual |total )?do|quanto vale (?:todo )?o) estoque(?: atual)? (?:pelo |a |ao |por )(custo(?: de compra)?|preço de venda|valor de venda))$/iu.exec(require('./ai-assist-request-prefix').conversationalBody(q));
     if (!match) return {unsupported:true};
     return {basis:/venda$/iu.test(match[1] || match[2])?'retail':'cost'};
   }

@@ -390,7 +390,7 @@ register(/(?:கடைசியா|கடைசியாக) (?:ஆன|நடந
 });
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:(?:can|could|would) (?:you|u|ya)|(?:can|could) we)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff|bits))/;
-const wholeAction=/(?:prepare|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:customer )?(?:return|refund)/;
+const wholeAction=/(?:prep(?:are)?|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:customer )?(?:return|refund)/;
 // Compose a complete receipt reference with a complete basket command.
 // Neither side may consume free text. Reordering never removes an exception,
 // a second action, a named receipt, or a cashier restriction.
@@ -658,11 +658,23 @@ register(/(?:கடைசி|கடந்த) (?:சேல்ஸ்ல|விற
   editor:/@ (?:ஒரு )?(?:தவறு|பிழை) இருக்கு,? அதை சரி பண்ண திறந்து (?:வைக்க|காட்ட) முடியுமா/u,
 });
 register(/última (?:venda|nota fiscal)/,{
-  refund:/(?:como faço (?:pra|para) |preciso |quero )?devolver tudo da @ (?:pra|para) (?:revisar|análise)/u,
+  refund:/(?:(?:pronto,? )?vamos |como faço (?:pra|para) |preciso |quero )?devolver tudo da @ (?:pra|para) (?:revisar|análise)/u,
   editor:/(?:preciso |quero |pode )?abrir a @ (?:pra|para) corrigir (?:um|o) erro(?:,? como faço)?/u,
 });
 register(/última (?:venta|factura)/,{
   refund:/(?:necesito |quiero )?devolver todo (?:lo )?de la @ para revisión(?:,? ¿me ayudas(?: con eso)?)?/u,
+});
+register(/(?:आखिरी|पिछली|नवीनतम) (?:रसीद|बिल)/,{
+  refund:/@ (?:का|के) (?:सारा सामान|सारे आइटम|सभी सामान) (?:वापसी|वापस) करके (?:रिव्यू|समीक्षा) के लिए तैयार (?:कर दो|करें)/u,
+});
+register(/(?:அந்தக் )?(?:கடைசி|கடந்த) (?:ரசீதுல|ரசீத்ல|பில்லில்)/,{
+  refund:/@ (?:இருக்கற|உள்ள|இருந்த) (?:எல்லா|அனைத்து) (?:பொருளையும்|பொருட்களையும்) திரும்ப (?:வாங்கிட்டு|வாங்கி),? (?:ரிட்டர்ன்|ரீஃபண்ட்) (?:செய்யணும்|செய்ய வேண்டும்)(?:,? ரெடி பண்ணலாமா)?/u,
+});
+register(/(?:கடைசில|கடைசியாக) (?:நாம |நாம் )?கொடுத்த (?:ரசீது|பில்)/,{
+  view:/@ (?:என்ன சொல்லுது,? )?(?:அதன் )?(?:விவரம்|விவரங்கள்) (?:காட்டுங்க|காட்டு|காட்டுங்கள்)/u,
+});
+register(/última (?:venta|factura)/,{
+  refund:/¿?(?:prepara|preparar|tramita) (?:la|una) devolución (?:completa|total) de (?:todo lo|todos los artículos) de la @/u,
 });
 function printedReturn(question) {
   const match = refundPrinted.exec(question.trim().toLowerCase().replace(/\s+/gu,' '));
