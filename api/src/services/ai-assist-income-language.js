@@ -9,13 +9,19 @@ function incomeAfterCosts(text) {
   const operating=/\b(?:overheads?|expenses?|(?:operating|running|shop|store|business) costs?|kharch\w*)\b|खर्च/iu;
   return costs.test(text) && (earnings.test(text) || (remainder.test(text) && operating.test(text)));
 }
+// Bind the requested measure to its operating-cost qualifier. A margin
+// is a ratio even when the operator introduces it with "how much".
+const spanishEarnings=/^¿?(?:(?:cuánto|cuál) (?:fue|es) |muestra )?(?:el margen de (?:beneficio|ganancia)|el beneficio|la ganancia)(?: (?:que dejaron|de) las ventas)? de (?:hoy|ayer),? (antes|después) de (?:deducir|restar|descontar) (?:los )?(?:costos|costes|gastos) (?:de funcionamiento|operativos|de operación)[?.!]*$/u;
 function earningsRatio(text) {
+  if (/\bmargen de (?:beneficio|ganancia)\b/iu.test(text)) return true;
   return /\b(?:margins?|(?:percentage|percent|proportion|share|fraction|ratio) of (?:our |the |my )?(?:revenue|takings|sales|turnover|each sale)|profit (?:percentage|percent|ratio))\b|प्रतिशत|சதவீத/iu.test(text);
 }
 // Keep the modifier bound to its cost type. A request can mention both
 // "after product costs" and "before overheads" in either order.
 const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:(?:usual |regular |routine )?(?:operating|business|shop|store|running|day to day|cash book|cashbook)|usual|regular|routine|other)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
+  const qualifier=spanishEarnings.exec(question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' '));
+  if (qualifier) return qualifier[1]==='antes'?'gross_profit':'profit';
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/[-\s]+/gu,' ')
     // Only normalize exclusions of overheads. Product costs, tax and
     // specific expense categories cannot be substituted for all overheads.

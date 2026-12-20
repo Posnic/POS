@@ -9597,6 +9597,46 @@ test('localized receipt actions expose only matching review tools and preserve s
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('localized receipt relative clauses resolve the last issued document within this outlet',async()=>{
+  const {rows}=await seedReceiptReview();
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  for(const question of ['Bitte zeig mir den Kassenzettel mit allen Details, der zuletzt ausgestellt wurde.',
+    'Zeigen Sie mir die Verkaufsrechnung, die zuletzt erfasst wurde.',
+    'Zeige mir den Kassenbon, der zuletzt registriert wurde, mit allen Einzelheiten']){
+    assert.equal(operation(question),'view',question);
+    const reply=await ask(question);
+    assert.equal(reply.intent,'recent_sales',reply.answer);
+    assert.equal(reply.receipt_context,String(rows[1]._id));
+    assert.equal(reply.refund_request,undefined);
+  }
+  for(const suffix of ['gedruckt wurde','gestern ausgestellt wurde','ausgestellt wurde, außer Milch'])
+    assert.equal(operation('Zeig mir den Bon, der zuletzt '+suffix),undefined);
+});
+
+test('gross margin wording preserves the operating expense basis and monetary units in Spanish',async()=>{
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const bill={...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid'};
+  await db.collection('sales').insertMany([
+    {...bill,date:new Date(),sales_total:200,items_total:200,total_companyprice:90},
+    {...bill,date:yesterday,sales_total:100,items_total:100,total_companyprice:40}]);
+  await db.collection('expenses').insertMany([{...scope,date:new Date(),amount:40},{...scope,date:yesterday,amount:10}]);
+  for(const [q,intent,period,expected] of [
+    ['¿Cuánto fue el margen de beneficio que dejaron las ventas de hoy, antes de deducir los costos de funcionamiento?','gross_margin','today','55%'],
+    ['¿Cuál fue el beneficio de las ventas de hoy antes de descontar los gastos operativos?','gross_profit','today','110.00'],
+    ['¿Cuál fue el margen de ganancia de las ventas de ayer después de restar los gastos operativos?','net_margin','yesterday','50%'],
+    ['¿Cuánto fue la ganancia de ayer después de deducir los costes de funcionamiento?','profit','yesterday','50.00']
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,intent,q+' '+result.answer);
+    assert.equal(result.period,period,q);
+    assert.deepEqual(result.metrics.map(m=>m.value),[expected],q);
+  }
+  const {expenseBasis}=require('../../src/services/ai-assist-income-language');
+  for(const q of ['el beneficio de ayer por empleado antes de restar los gastos operativos',
+    'la ganancia de hoy antes de deducir los impuestos','el margen de beneficio de hoy y de ayer antes de restar los gastos operativos'])
+    assert.ok(!expenseBasis(q),q);
+});
+
 test('whole basket language distinguishes full repayment from edits and preserves prior returns',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
@@ -12692,6 +12732,15 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(result.period,period);
     assert.equal(result.sales_export.totals[0].amount,amount);
   }
+  for(const question of ['What was the total amount recorded in sales yesterday across all payment methods?',
+    'Show total value recorded in revenue yesterday across all tenders']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'recorded_total',reply.answer);
+    assert.equal(reply.period,'yesterday');
+    assert.equal(reply.sales_export.totals[0].amount,'50.00');
+  }
+  for(const filter of ['by cashier','at branch 2','excluding cards','by category'])
+    assert.equal(combinedSales('Total amount recorded in sales yesterday '+filter+' across all payment methods'),false);
   const allMethods=await ask('How much did we ring up yesterday overall, across all payment methods?');
   assert.equal(allMethods.intent,'recorded_total');
   assert.equal(allMethods.period,'yesterday');

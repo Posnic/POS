@@ -344,7 +344,7 @@ function combinedSales(question) {
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
     .replace(/\b(total|overall|combined) (?:amount|money|sum) (?:we (?:took in|collected|received)|we(?:'ve| have) (?:taken in|collected|received))$/,'$1 takings')
     .replace(/ recorded$/,'')
-    .replace(/\btotal (?:amount|value|sum) of (?:the )?(sales|revenue|turnover)$/,'total $1');
+    .replace(/\btotal (?:amount|value|sum) (?:of|recorded in|in) (?:the )?(sales|revenue|turnover)$/,'total $1');
   return /^how much (?:(?:did )?we (?:sell|take in|ring up|make|collect|receive)|have we (?:sold|taken in|rung up|made|collected|received))(?: in total| total| overall| altogether)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover|take|takings|cash in)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }

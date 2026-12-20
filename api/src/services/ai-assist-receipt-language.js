@@ -130,6 +130,18 @@ register(frenchSlip, {
 });
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
 const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:verkaufsrechnung|verkaufsquittung)/;
+// Relative clauses put recency after the receipt. Printing is a
+// separate event and cannot be used as a synonym for issuing a sale.
+const issuedLast=/zuletzt (?:ausgestellt|erfasst|registriert) wurde/;
+const withDetails=/mit (?:allen |sämtlichen )?(?:details|einzelheiten|angaben)/;
+for(const [document,relative] of [
+  [/den (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkaufsbeleg|bon)/,/der/],
+  [/die (?:verkaufsrechnung|verkaufsquittung)/,/die/],
+]){
+  const issued=phrase`${relative} ${issuedLast}`;
+  const target=phrase`${document}(?:,? ${issued}(?:,? ${withDetails})?| ${withDetails},? ${issued})`;
+  register(target,{view:/(?:bitte )?(?:zeig|zeige|zeigen sie) (?:mir )?(?:bitte )?@/});
+}
 // Cancellation alone is ambiguous. Require an explicit repayment for every line.
 register(germanReceipt, {
   refund: /(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) @ mit (?:rückerstattung|erstattung) für (?:alle|sämtliche) (?:artikel|positionen)/,
