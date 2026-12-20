@@ -208,6 +208,10 @@ async function total(req, res, next, documentType = '') {
       data: { code: 'register_unavailable' },
       message: 'Check your register session. Resume it on this device before continuing.',
     });
+    const exchange = req.body?.exchangeReturn !== undefined;
+    if (exchange && (documentType || req.body.fromQuotation !== undefined || !scope.userId ||
+        !sales.checkPermission('sales', 'read', req.user)))
+      return res.status(403).json({ message: 'Exchange review unavailable.' });
     const quotations = canQuote(scope, req.user);
     const invoices = canRecordInvoice(scope, req.user);
     let conversion;
@@ -307,7 +311,7 @@ async function total(req, res, next, documentType = '') {
         return res.status(422).json({ message: 'Choose the saved customer or enter a different name.' });
     }
     const ids = [...new Set(items.map((line) => line.item_id))].map((id) => new ObjectId(id));
-    const visible = conversion ? await require('../services/demo-data').filterFor('items', scope) : {};
+    const visible = conversion || exchange ? await require('../services/demo-data').filterFor('items', scope) : {};
     const products = await saleProducts(db, license, branch, ids, visible);
     if (products.length !== ids.length)
       return res.status(422).json({ message: 'An item is unavailable for this sale.' });
@@ -447,6 +451,18 @@ async function total(req, res, next, documentType = '') {
           sales_total: header.salesTotalForDoc,
         })
       : undefined;
+    let exchangeReview;
+    if (exchange) {
+      const reviewed = await require('../services/exchange-review').review(db, scope, req.body.exchangeReturn, {
+        items: linesToPrice, prices: lines, header, customer_id, charges: result.data.charges,
+        extra_discount, extra_discount_type, discountPolicy,
+      });
+      if (reviewed.status !== 200) return res.status(reviewed.status).json(reviewed.body);
+      exchangeReview = {
+        ...reviewed.body,
+        approval: !require('../utils/pos-permission.util').canPos(req.user, 'refund'),
+      };
+    }
     const quotation = (quotations || invoices) && (customer_id && !canRead
       ? { issue: 'customer' }
       : cartQuote.prepare(result.data, buyer, linesToPrice, discountPolicy, inputDraft));
@@ -475,6 +491,7 @@ async function total(req, res, next, documentType = '') {
     const wallet = canRead && !result.data.tip?.collect &&
       walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
     return res.json({
+      ...(exchangeReview ? { exchangeReview } : {}),
       ...(conversion ? { saleDraft: conversion.draft } : {}),
       ...(quotations ? { quotation: documentReview } : {}),
       ...(invoices ? { invoice: documentReview } : {}),
@@ -1189,6 +1206,8 @@ async function refund(req, res, next, record) {
     const scope = await context(req);
     if (!scope?.userId || !sales.checkPermission('sales', 'read', req.user))
       return res.status(403).json({ message: 'Return unavailable.' });
+    if (record && (req.body?.exchangeReview !== undefined || req.body?.exchangeReturn !== undefined))
+      return res.status(409).json({ message: 'An exchange review cannot be submitted as a refund.' });
     scope.walletAccess = sales.checkPermission('customer', 'read', req.user);
     const result = await require('../services/modern-return').review(
       await BaseModel.getDb(), scope, req.body, record

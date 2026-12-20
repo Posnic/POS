@@ -116,6 +116,8 @@ export function checkout(client, session) {
     }
     async function commit(payload,pricedLines,approval) {
         verifyScope();
+        if(payload.exchangeReturn!==undefined || payload.exchangeReview!==undefined)
+            throw Error('An exchange review cannot be submitted as a sale.');
         const entry=session.journal.save(attachShift(payload));
         if (entry.state !== 'pending') throw Error('Check the previous sale in Classic.');
         try {
@@ -221,6 +223,15 @@ export function checkout(client, session) {
         } : {}),
         ...(session.canReviewReturn ? {
             refundClient: {
+                async previewExchange({id,revision,lines},draft){
+                    const response=await request('post',session.previewRoute,
+                        attachShift({...draft,exchangeReturn:{id,revision,lines}}));
+                    verifyScope();
+                    const result=response?.exchangeReview;
+                    if(!result?.revision || result.id!==id || result.price!==response.header?.salesTotalForDoc)
+                        throw Error('Check the original receipt and replacement.');
+                    return response;
+                },
                 async review(input) {
                     const response=await request('post','sales/modern/return-review',attachShift(input));
                     verifyScope();

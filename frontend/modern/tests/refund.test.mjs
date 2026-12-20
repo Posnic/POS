@@ -27,6 +27,27 @@ test('return transport follows the session capability, active register and branc
     assert.equal(requests.length,2);
 });
 
+test('exchange review preserves the current shift and cannot enter the sale journal',async()=>{
+    const state={userid:'cashier',branch_id_set:'shop',cash_register_id:'till'};
+    const draft={items:[{item_id:'roll',item_quantity:1}]};
+    const selection={id:'sale',revision:'base',lines:[{key:'pastry',quantity:1}]};
+    let saved=false,reply;
+    const adapter=checkout({local:{get:key=>state[key]},post(params,ok){
+        assert.equal(params.url,'sales/modern/total');
+        assert.deepEqual(JSON.parse(params.data),{...draft,exchangeReturn:selection,register_id:'till'});
+        ok(reply);
+    }},{branch:'shop',user:'cashier',register:{id:'till'},canReviewReturn:true,
+        previewRoute:'sales/modern/total',journal:{save(){saved=true;}}});
+    reply={header:{salesTotalForDoc:60}};
+    await assert.rejects(adapter.refundClient.previewExchange(selection,draft),/original receipt/);
+    reply.exchangeReview={id:'other',price:60,revision:'reviewed'};
+    await assert.rejects(adapter.refundClient.previewExchange(selection,draft),/original receipt/);
+    reply.exchangeReview.id='sale';
+    assert.equal(await adapter.refundClient.previewExchange(selection,draft),reply);
+    await assert.rejects(adapter.pay({...draft,exchangeReturn:selection},60,'key'),/exchange review/);
+    assert.equal(saved,false);
+});
+
 test('localized fractional quantities, safe item labels, back and double confirmation',async t=>{
     const dom=new JSDOM('<main dir="rtl"><div id="status"></div></main>');
     t.after(()=>dom.window.close());

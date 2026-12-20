@@ -55,6 +55,17 @@ async function preview(items, extra = {}) {
   return res;
 }
 
+test('a checkout writer without sales read cannot price an exchange or discover a receipt', async () => {
+  sales.buildSaleContext.mockResolvedValue({
+    userId: new ObjectId(), branchId: branch, licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false },
+  });
+  sales.checkPermission.mockImplementation((module, action) => action === 'write');
+  const res = await preview([], { exchangeReturn: { id: String(new ObjectId()) } });
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(service.previewSale).not.toHaveBeenCalled();
+});
+
 test('one scoped catalog query covers two units and only approved fields reach pricing', async () => {
   service.previewSale.mockResolvedValue({
     status: true,

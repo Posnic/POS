@@ -1643,6 +1643,30 @@ POSNIC_TEST_LINKED_PAYMENT=lost with --electron --wallet-debt-balance-split-part
 These checks include stale ledger rejection, canceling an invalid amount,
 reopening and reconciling the original bill.
 
+### Exchange pricing and return credit
+
+The Modern checkout adapter can request a read-only cash exchange review.
+Pass the selected return ID, revision and lines alongside a separate New
+Sale draft using refundClient.previewExchange. The server prices current
+products and applies the existing return rules to the original receipt.
+It compares the two amounts in branch minor units. The response identifies
+the original bill, replacement total, credit, amount to collect or return,
+approval requirement and review revision. A missing review on an older
+server is an error. Discard the response on a branch or shift change.
+
+This is an internal pricing step. It cannot authorize payment or reserve stock.
+It does not expose a cashier action yet. No new stored fields or sync lanes.
+A replacement must never be included in the retained lines of the original
+bill. Settlement still needs a durable link between both records, a stock
+check, all applicable approvals, drawer reconciliation and recovery before
+exposing the action. Card, wallet and split returns require a separate
+tender decision. Keep the ordinary return and checkout paths available.
+
+To exercise the pricing step in the isolated receipt tests, set
+POSNIC_TEST_EXCHANGE_REVIEW=1 and POSNIC_TEST_RECEIPT_RETURN=1 alongside
+POSNIC_TEST_RETURN=manager with --keyboard or card with --electron --compact.
+The fixture checks snapshots before proceeding with an ordinary refund.
+
 ### Return from receipt
 
 From Cart > Receipts > Browse receipts, use the customer, number or date

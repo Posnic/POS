@@ -760,6 +760,8 @@ class SalesController extends BaseController {
       await this.ensureContext(req); // Ensure BaseModel globals are set
       const user = req.user || {};
       // A pending hold must never be replayed as a sale by an older recovery panel.
+      if (payload.exchangeReturn !== undefined || payload.exchangeReview !== undefined)
+        return this.error(res, 'An exchange review cannot be submitted as a sale.', 409);
       if (payload.settle_balance !== undefined)
         return this.error(res, 'Recover this payment on the original credit sale.', 409);
       if (payload.settle_hold !== undefined)
@@ -6080,6 +6082,9 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
 
+      // Reject a preview before checking a single-use manager approval.
+      if (req.body?.exchangeReturn !== undefined || req.body?.exchangeReview !== undefined)
+        return this.error(res, 'An exchange review cannot be submitted as a refund.', 409);
       // Refund enforcement (mirrors the void gate). Require a valid manager
       // approval token when this user can't refund on their own; fails open for
       // unconfigured users so existing tills keep working.

@@ -4,6 +4,13 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     const next='#refund .primary';
     const input='#refund input';
     const record='/sales/modern/return-record';
+    let exchangeSelection;
+    if(process.env.POSNIC_TEST_EXCHANGE_REVIEW)page.on('request',request=>{
+        if(request.method()==='POST' && new URL(request.url()).pathname.endsWith('/modern/return-review')){
+            const body=JSON.parse(request.postData());
+            if(body.lines)exchangeSelection=body;
+        }
+    });
     let attempts=0;
     const countAttempt=request=>{if(new URL(request.url()).pathname===record) attempts++;};
     page.on('request',countAttempt);
@@ -196,6 +203,9 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,restart,mode}
     await page.click(next);
     await page.waitForFunction(()=>document.querySelector('#refund section').innerText.includes('36.00'),{timeout:5000});
     await capture('refund-review');
+    if(process.env.POSNIC_TEST_EXCHANGE_REVIEW){
+        await require('./exchange-review.cjs')({page,db,recorded,selection:exchangeSelection,mode});
+    }
     await page.click('#refund footer button');
     assert.equal(await page.$eval(input,el=>el.value),'1');
     await page.click(next);

@@ -45,6 +45,47 @@ function fixture(patch = {}) {
   return { scope, sale, call, findOne, find, limit };
 }
 
+test.each([
+  [0, 'JPY', 37, 'collect', 1],
+  [2, 'INR', 35.99, 'refund', 0.01],
+  [3, 'KWD', 36.001, 'collect', 0.001],
+  [3, 'KWD', 36, 'even', 0],
+])('exchange review uses the approved return and %i-digit currency', async (digits, code, price, direction, difference) => {
+  const { sale, scope, call, findOne } = fixture({ money: { currencyCode: code, currencyDigits: digits } });
+  scope.branchSettings = sale.money;
+  scope.userId = new ObjectId();
+  const { body } = await call();
+  const selection = { id: body.id, revision: body.revision, lines: [{ key: body.lines[0].key, quantity: 1 }] };
+  const review = (value, input = selection) => require('../../../src/services/exchange-review').review(
+    { collection: () => ({ findOne }) }, scope, input,
+    { header: { salesTotalForDoc: value }, items: [{ item_id: 'replacement' }] }
+  );
+  const result = await review(price);
+  expect(result.body).toMatchObject({ price, direction, difference, credit: 36, currencyCode: code });
+  expect(result.body.confirm).toBeUndefined();
+  expect((await review(price + 1)).body.revision).not.toEqual(result.body.revision);
+  expect((await review(price + 10 ** -(digits + 1))).status).toBe(409);
+  expect((await review(price, { ...selection, revision: 'old' })).status).toBe(409);
+  scope.registerUnavailable = true;
+  expect((await review(price)).status).toBe(409);
+});
+
+test('exchange cannot convert a manual terminal refund to cash', async () => {
+  const { scope, call, findOne } = fixture({
+    payment_mode: 'Card', manual_card_amount: 72, multi_payment: { Card: 72 },
+  });
+  scope.userId = new ObjectId();
+  scope.manualMethods = ['Card'];
+  const { body } = await call();
+  expect(body.manualCard).toBe(true);
+  const result = await require('../../../src/services/exchange-review').review(
+    { collection: () => ({ findOne }) }, scope,
+    { id: body.id, revision: body.revision, lines: [{ key: body.lines[0].key, quantity: 1 }] },
+    { header: { salesTotalForDoc: 40 } }
+  );
+  expect(result.status).toBe(409);
+});
+
 test('an exact scoped receipt number can start review only when unique', async () => {
   const { call, scope, sale, find, limit } = fixture();
   const input = { id: undefined, number: ' TEST-1 ' };
@@ -208,6 +249,22 @@ test.each([
   const { call } = fixture({ money });
   expect((await call()).status).toBe(409);
   expect((await call({}, true)).status).toBe(409);
+});
+
+test('return review and submission reject mismatched line currency even without a header code', async () => {
+  const { sale, call } = fixture();
+  const { body } = await call();
+  const request = { revision: body.revision, lines: [{ key: body.lines[0].key, quantity: 1 }] };
+  const { confirm } = (await call(request)).body;
+  sale.items[0].pricing = { version: 1, currency: { currencyCode: 'USD', currencyDigits: 2 } };
+  expect((await call()).status).toBe(409);
+  expect((await call({ ...request, confirm }, true)).status).toBe(409);
+  sale.items[0].pricing.currency = { currencyCode: 'INR', currencyDigits: 3 };
+  expect((await call()).status).toBe(409);
+  sale.items[0].pricing.currency.currencyDigits = 2;
+  expect((await call()).status).toBe(200);
+  sale.items.push({ ...sale.items[0], pricing: { version: 1, currency: { currencyCode: 'USD' } } });
+  expect((await call()).status).toBe(409);
 });
 
 test('manual card recording requires trusted origin, active method and explicit confirmation', async () => {

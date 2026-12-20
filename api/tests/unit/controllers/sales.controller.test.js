@@ -494,6 +494,17 @@ describe('SalesController', () => {
       );
     });
 
+    test.each(['exchangeReturn', 'exchangeReview'])('a %s cannot become a standalone sale or refund', async field => {
+      const body = { [field]: {}, items: [{ item_id: VALID_ID, item_quantity: 1 }], sales_total: 100 };
+      for (const action of ['create', 'returnSales']) {
+        const res = mockRes();
+        await ctrl[action](mockReq({ body }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(409);
+      }
+      expect(salesService.processSale).not.toHaveBeenCalled();
+      expect(salesService.returnSalesOrder).not.toHaveBeenCalled();
+    });
+
     test('400 when service status false', async () => {
       salesService.processSale.mockResolvedValue({
         status: false,

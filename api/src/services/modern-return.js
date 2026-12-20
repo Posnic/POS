@@ -110,6 +110,14 @@ async function review(db, scope, input, record) {
   // relabel a historical amount or issue it from a different currency.
   const policy = Money.snapshot(sale.money || sale);
   const current = Money.policy(scope.branchSettings);
+  // Some legacy headers have no currency. Check every saved pricing snapshot
+  // before the counter displays a refund or applies it to an exchange.
+  for (const line of sale.items || []) {
+    const saved = line?.pricing?.currency;
+    if (line?.pricing?.version !== 1 || !saved) continue;
+    if ((saved.currencyCode && saved.currencyCode !== current.currencyCode) ||
+        (saved.currencyDigits != null && saved.currencyDigits !== current.currencyDigits)) return stale;
+  }
   if ((policy.currencyCode && current.currencyCode && policy.currencyCode !== current.currencyCode) ||
       policy.currencyDigits !== current.currencyDigits) return stale;
   const history = (sale.items_return || []).map(({ returnArray: row }) => ({
