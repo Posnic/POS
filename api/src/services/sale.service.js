@@ -471,6 +471,8 @@ const processSale = async (
           String(existingSale.license) !== String(licenseId)))
         return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
+        if (existingSale.hold_cancellation || existingSale.get?.('hold_cancellation'))
+          return { status: false, message: 'This hold is being cancelled or was already cancelled.' };
         if (existingSale.exchange_origin)
           return { status: false, message: 'Review the linked exchange before changing this sale.' };
         paidRetailEdit = process === 'Edit' && !preparePaidEdit && !heldCash && !balanceCash &&
@@ -2299,12 +2301,6 @@ const processSale = async (
           throw error;
         }
       }
-      if (holdCommand) {
-        // A cleanup failure after commit cannot reverse a successful hold.
-        try { await holdCommand.finish(false); } catch {
-          console.warn('[hold] Local reservation cleanup pending');
-        }
-      }
       await quoteBooking?.inserted();
     } else {
       // EDIT: load the existing document and apply the PHP-compatible
@@ -2334,6 +2330,7 @@ const processSale = async (
       // absence rather than requiring that synthesized default in MongoDB.
       doc.$where = { ...(doc.$where || {}) };
       for (const field of [
+        'hold_cancellation',
         'payment_correction_pending',
         'payment_corrections',
         'payment_status',
@@ -2811,6 +2808,11 @@ const processSale = async (
       }
     }
     const answer = await savedAnswer(saleId, salePrefixedId);
+    if (holdCommand) {
+      try { await holdCommand.finish(false, undefined, !registerReview); } catch {
+        console.warn('[hold] Local reservation cleanup pending');
+      }
+    }
     if (collectionReview && answer.status) answer.data.collection_review_required = true;
     if (registerReview && answer.status) answer.data.register_review_required = true;
     if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {

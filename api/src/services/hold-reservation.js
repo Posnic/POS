@@ -158,7 +158,7 @@ async function begin(db, sale, requests) {
       { $set: { state: 'inserting' } });
     if (won.matchedCount !== 1) throw new Error('Check pending hold');
   }
-  async function finish(release, count = plan.length) {
+  async function finish(release, count = plan.length, archive = false) {
     // Only the claimant that encountered a shortage, or the single
     // insert owner after a definitive rejection, can restore inventory.
     if (release) {
@@ -173,6 +173,17 @@ async function begin(db, sale, requests) {
       const result = await items.updateOne({ ...base(id), [field + '.quantity']: quantity },
         { $unset: { [field]: '' } });
       if (!result.matchedCount) throw new Error('Check reserved stock');
+    }
+    if (archive && plan.length) {
+      const sale = await db.collection('sales').findOne({ ...scope, _id: saleId, sale_process: 'Hold',
+        payment_status: 'Unpaid', submission_payload_hash: payload });
+      if (sale) {
+        await commands.updateOne({ ...owner, state: 'inserting' }, {
+          $set: { state: 'saved', revision: require('./hold-cancellation').revision(sale) },
+          $unset: { next: '', plan: '' },
+        });
+        return;
+      }
     }
     await commands.deleteOne(owner);
   }

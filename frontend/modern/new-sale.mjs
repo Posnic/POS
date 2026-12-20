@@ -22,7 +22,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -610,7 +610,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
     if(receipt && (refund || balance))receipt.connectActions(refund,balance);
     const holdControls=hold && mountHolds(root,{t,
         recoverShift,
-        seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
+        seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         refresh:update,

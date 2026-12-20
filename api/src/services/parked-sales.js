@@ -39,7 +39,7 @@ function branchScope({ branchId, licenseId, userId }) {
   return {
     license, branch, userId,
     filter: {
-      license, sale_process: 'Hold',
+      license, sale_process: 'Hold', hold_cancellation: { $exists: false },
       $or: branchMatch(branch),
     },
   };
@@ -124,7 +124,8 @@ function visibilityStages() {
     },
     {
       $match: {
-        $or: [{ sale_process: { $ne: 'Hold' } }, { '_parkedClearance.0': { $exists: false } }],
+        'hold_cancellation.state': { $ne: 'complete' },
+        $or: [{ 'hold_cancellation.state': 'releasing' }, { sale_process: { $ne: 'Hold' } }, { '_parkedClearance.0': { $exists: false } }],
       },
     },
     { $project: { _parkedClearance: 0 } },

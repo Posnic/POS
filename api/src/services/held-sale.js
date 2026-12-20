@@ -75,7 +75,9 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
 
   // Snapshot the issuing database document, including nested line IDs and dates.
   // The atomic save below compares the same document that was reviewed.
-  const revision = fingerprint({ snapshot: JSON.stringify(sale) });
+  const cancellation = sale.hold_cancellation;
+  if (cancellation && (settle || editing || cancellation.state !== 'releasing')) return changed();
+  const revision = cancellation?.revision || fingerprint({ snapshot: JSON.stringify(sale) });
   // Recheck the original assignment on both review and confirmation. Never
   // transfer credit to the resuming cashier or a reused staff code.
   const team = scope.branchSettings?.sales_team_enable === true;
@@ -91,7 +93,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     }
   }
   const attribution = team && seller?.id ? { salesperson: seller.name } : {};
-  const eligible = validSeller && transferable(sale, scope.branchSettings, scope.register) &&
+  const eligible = !cancellation && validSeller && transferable(sale, scope.branchSettings, scope.register) &&
     !await db.collection('transaction').findOne({ license: where.license, sale_id: sale._id }, { projection: { _id: 1 } });
   if (!settle && !editing) {
     const policy = eligible && heldStock.trackingPolicy(sale.items);
@@ -105,6 +107,9 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
         items.some(item => policy.get(String(item._id)) !== heldStock.tracked(item));
     }
     return { status: 200, body: {
+      ...(cancellation ? { cancelling: true } : {}),
+      ...(scope.canCancelHold && (cancellation || (eligible && !trackingChanged)) &&
+        await require('./hold-cancellation').proof(db, sale, revision) ? { canCancel: true } : {}),
       id, revision, eligible: eligible && !trackingChanged, ...(trackingChanged ? { trackingChanged } : {}),
       ...attribution, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
       items: (sale.items || []).map(item => ({

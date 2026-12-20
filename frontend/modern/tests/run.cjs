@@ -90,8 +90,9 @@ async function test(shop, origin) {
                 ...(hold?{hold:async()=>{throw Error('Unexpected hold submit');},parked:async()=>[{sales_document_id:'sample',customer_name:'Walk-in',total_amount:40}],
                     reviewClear:async()=>({count:1250,shop:'Bakery · Central Station East Concourse',revision:'preview'}),
                     clearParked:async()=>{throw Error('Unexpected list change');},
-                    reviewHold:async id=>({id,number:'S-77',customer:'Walk-in',total:40,eligible:true,
+                    reviewHold:async id=>({id,number:'S-77',customer:'Walk-in',total:40,eligible:true,canCancel:true,
                         items:[{item_name:'Croissant · Butter and almonds',item_quantity:1,total_amount:40}]}),
+                    cancelHold:async()=>{throw Error('Unexpected cancellation');},
                     resumeRegister:async()=>{throw Error('Unexpected transfer');},
                     settleHold:async()=>{throw Object.assign(Error('Shift moved'),{
                         response:{data:{code:'register_unavailable',submission_outcome:'not_saved'}}
@@ -159,6 +160,16 @@ async function test(shop, origin) {
                     if(process.env.PROOF && ['default','dark','custom'].includes(preset))
                         await page.screenshot({path:path.join(process.env.PROOF,client+(resume?'-resume-':'-hold-')+preset+'-'+width+'.png')});
                     if(resume){
+                        await page.tap('#cancel-parked');
+                        assert.equal(await page.evaluate(()=>document.activeElement.id),'keep-parked-sale');
+                        for(const selector of ['#keep-parked-sale','#release-parked','#resume-help'])
+                            assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                        assert.ok(await page.$eval('#resume-hold',el=>el.scrollWidth<=el.clientWidth+1 &&
+                            [...el.querySelectorAll('#cancel-parked-actions button')].every(b=>b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth+1)));
+                        if(process.env.PROOF && ['default','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-cancel-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await page.waitForFunction(()=>document.activeElement.id==='cancel-parked');
                         await page.tap('#adjust-held');
                         await page.waitForSelector('#held-quantities input',{visible:true});
                         await key('F1');

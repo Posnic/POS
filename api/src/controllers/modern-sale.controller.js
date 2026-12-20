@@ -1227,12 +1227,38 @@ async function retail(req, res, next, save) {
   }
 }
 
+function canCancelHold(user) {
+  return user?.access?.sales?.delete === true && user.access.sales.write === true &&
+    user.access.sales.read === true && sales.checkPermission('sales', 'delete', user) &&
+    require('../utils/pos-permission.util').canPos(user, 'void_sale');
+}
+
+async function cancelHold(req, res) {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const scope = await context(req);
+    if (!scope?.userId || !sales.checkPermission('sales', 'read', req.user) || !canCancelHold(req.user))
+      return res.status(403).json({ message: 'Sale access required.' });
+    scope.canCancelHold = true;
+    const StockLogs = require('../repositories/stock-log.repository');
+    const result = await require('../services/hold-cancellation').cancel(
+      await BaseModel.getDb(), scope, req.body, new StockLogs()
+    );
+    if (result.body.cancelled && !result.body.duplicate)
+      await sales.auditHoldCancellation(req, result.body.number, result.body.id);
+    return res.status(result.status).json(result.body);
+  } catch {
+    return res.status(503).json({ message: 'Check the cancellation in Parked.' });
+  }
+}
+
 async function heldSale(req, res, next, settle) {
   try {
     res.set('Cache-Control', 'no-store');
     const scope = await context(req, settle);
     if (!scope || !scope.userId || !sales.checkPermission('sales', 'read', req.user))
       return res.status(403).json({ message: 'Sale access required.' });
+    scope.canCancelHold = canCancelHold(req.user);
     const result = await require('../services/held-sale').reviewOrSettle(
       await BaseModel.getDb(), scope, req.body, settle, service.processSale
     );
@@ -1417,6 +1443,7 @@ module.exports = {
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewRetail: (req, res, next) => retail(req, res, next, false),
   confirmRetail: (req, res, next) => retail(req, res, next, true),
+  cancelHold,
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
   settleHold: (req, res, next) => heldSale(req, res, next, true),
 };

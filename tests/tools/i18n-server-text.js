@@ -39,6 +39,8 @@ const B = String.fromCharCode(92);
 const NL = B + 'n';                 // a message never spans a line: a match that
                                         // does has run off the end of the literal
 const FORMS = [
+  // Both literal responses to a simple flag are translatable.
+  /\bmessage:\s*!?[\w.]+\s*\?\s*'((?:[^'\n\\]|\\.)*)'\s*:\s*'((?:[^'\n\\]|\\.)*)'/g,
   new RegExp("message:" + B + "s*'((?:[^'" + NL + B + B + "]|" + B + B + ".)*)'", 'g'),
   new RegExp('message:' + B + 's*"((?:[^"' + NL + B + B + ']|' + B + B + '.)*)"', 'g'),
   new RegExp('message:' + B + 's*`([^`$' + NL + ']*)`', 'g'),
@@ -66,10 +68,12 @@ function collect() {
     const src = fs.readFileSync(file, 'utf8');
     for (const form of FORMS) {
       for (const m of src.matchAll(form)) {
-        if (!isWords(m[1])) continue;
-        const rel = path.relative(API, file).replace(/\\/g, '/');
-        if (!found.has(m[1])) found.set(m[1], new Set());
-        found.get(m[1]).add(rel);
+        for (const sentence of m.slice(1)) {
+          if (!isWords(sentence)) continue;
+          const rel = path.relative(API, file).replace(/\\/g, '/');
+          if (!found.has(sentence)) found.set(sentence, new Set());
+          found.get(sentence).add(rel);
+        }
       }
     }
   }

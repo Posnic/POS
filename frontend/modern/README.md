@@ -1046,7 +1046,35 @@ collection, worker or client setting is required. Roll out server support
 before relying on the record. An older server can omit it and lacks the
 guard. Run --hold-delete-guard with the authenticated harness, then
 --hold-settle-edit to check payment and the retained original reservation.
-Explicit release of reserved stock still needs a separate reconciled flow.
+### Cancel an unchanged parked sale
+
+In Modern, open New Sale → Parked → the saved sale → Cancel hold.
+Keep hold has initial focus. Escape returns to the reviewed sale. This
+action belongs to a reviewed record and has no independent search route.
+It requires sales read, write and delete rights and permission to void.
+Clear Parked still only hides rows. Generic deletion stays blocked.
+
+On the originating API, an unchanged unpaid retail hold with a matching
+saved command and fully reserved tracked lines can return stock. Legacy
+holds, edits, unsupported lines and replicas without proof do not offer
+this action. Keep the updated API during layout rollback. Resolve pending
+cancellations in Modern before switching back. A sale in recovery stays
+visible despite list clearance and cannot be settled. Check cancellation
+retries the same release. A completed sale stays in history as a cancelled
+hold without recording a payment or refund.
+
+The sale claims the reviewed revision before any item changes. Each
+increment stores a local cancel_hold_ receipt on that item. Keep these
+receipts for late replies and retries. They grow with cancelled holds.
+Stock logs reuse the operation ID. Existing sales, items and stock log
+sync carry outcomes only. Keep the agent and Gateway receipt exclusions
+in place. No new transport or command replay is needed. This does not
+arbitrate concurrent offline writes from independent databases.
+
+Run the authenticated harness with POSNIC_TEST_CANCEL_HOLD set to 1,
+interrupt, lost, race or paid and --hold-delete-guard. Use --hold-modern
+for the restricted cashier. The --resume theme suite exercises confirmation
+and keyboard return without sending a cancellation.
 
 ### Interrupted deduction before parking
 
@@ -1064,7 +1092,9 @@ sale ID and progress. The temporary hold_ entry in the existing
 extension_stock_effects map is written atomically with the quantity.
 The agent and Gateway omit this map on outbound writes and preserve
 local values on inbound updates. Both receipts and commands stay on the
-originating installation. Successful holds clear them. Stock and
+originating installation. Successful holds clear temporary item receipts
+and retain a compact saved command with the reviewed sale fingerprint
+when eligible for cancellation. Stock and
 completed sales continue on their normal sync lanes. No new agent or
 Gateway lane is needed.
 

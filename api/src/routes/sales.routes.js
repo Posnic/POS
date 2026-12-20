@@ -518,6 +518,7 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   router.post('/modern/retail-confirm', review.confirmRetail);
   router.post('/modern/hold-review', review.reviewHold);
   router.post('/modern/hold-settle', review.settleHold);
+  router.post('/modern/hold-cancel', review.cancelHold);
   router.post(
     '/modern/customer',
     review.prepareCustomer,

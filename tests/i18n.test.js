@@ -864,6 +864,13 @@ test('the modules have nothing left to tag', () => {
 
 /* ------------------------------------------- the words the server writes --- */
 
+test('both outcomes of a loyalty reversal are available to translators', () => {
+  const found = require('./tools/i18n-server-text.js').collect();
+  for (const sentence of ['Loyalty reversed', 'Nothing to reverse']) {
+    assert.ok(found.get(sentence)?.has('src/services/loyalty-reversal.js'), sentence);
+  }
+});
+
 test("the server writes its own sentences, and they can be answered here", () => {
   /*
    * Every save, delete and refusal a shopkeeper sees is a toast, and the words

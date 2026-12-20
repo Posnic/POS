@@ -8730,6 +8730,12 @@ class SalesController extends BaseController {
     }
   }
 
+  async auditHoldCancellation(req, number, id) {
+    await writeSaleAudit(req, 'cancel', number, 'Parked sale cancelled', {
+      sales_id: number, sale_process: 'Hold', sale_document_id: id,
+    });
+  }
+
   /**
    * Cancel a KOT sale
    * Frontend: PosnicPro.get('sales/cancel/' + saleId)

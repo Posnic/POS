@@ -733,7 +733,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     }
     assert.equal(first.logs,1);
     if(process.env.POSNIC_TEST_HOLD_ACK==='stock'){
-        assert.equal(await db.collection('sale_hold_commands').countDocuments(),0);
+        assert.equal(await db.collection('sale_hold_commands').countDocuments({state:'saved'}),1);
         const item=await db.collection('items').findOne({name:'Croissant'});
         assert.deepEqual(item.extension_stock_effects,{});
     }
@@ -743,6 +743,9 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.ok(requests[0].idempotencyKey);
     assert.equal(requests[0].hold_request,true);
     assert.deepEqual(requests[0],requests.at(-1));
+    if(process.env.POSNIC_TEST_CANCEL_HOLD){
+        return require('./cancel-hold.cjs')({page,db,capture,key,sale,labels,state,mode});
+    }
     if(mode==='--hold-delete-guard'){
         const snapshot=()=>Promise.all(['sales','items','stocklogs','transaction','recycle_bin','data_change_log']
             .map(name=>db.collection(name).find().sort({_id:1}).toArray()));

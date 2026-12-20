@@ -546,6 +546,9 @@
 .modern-sale #parked-list footer { margin-block-start: 10px; }
 
 .modern-sale #resume-hold :is(li,p,dd) { overflow-wrap: anywhere; }
+.modern-sale #resume-hold #cancel-parked { margin-block-start: 1rem; inline-size: 100%; }
+.modern-sale #resume-hold #cancel-parked-actions button { flex: 1 1 100%; overflow-wrap: anywhere; }
+.modern-sale #resume-hold #resume-title { overflow-wrap: anywhere; }
 .modern-sale #resume-hold ul { padding-inline-start: 1.4em; }
 .modern-sale #resume-hold footer .primary { flex-basis: 100%; }
 

@@ -151,6 +151,7 @@ test(
       }
 
       const localProof = {
+        cancel_hold_test: { quantity: 1, opening: 5.952, operation: 'cancel-test' },
         hold_test: { quantity: 3.048, closing: 6.952 },
         hold_restored: { quantity: 1, closing: 5.952, released: true },
       };
@@ -1451,6 +1452,24 @@ test(
         console.log(discount ? 'PASS retail discount and activity 114 to 34' : 'PASS paid retail edit 120 to 40', ' offline B, one drawer row, nine in stock after replay, other branch excluded');
       }
 
+      const cancelled = new ObjectId();
+      await a.collection('sales').insertOne({
+        _id: cancelled, license, branch_id: branch, sales_id: 'CANCEL-TEST', sale_process: 'Hold',
+        payment_status: 'Unpaid', status: 'cancelled', updated_date: new Date(Date.now() + 90000),
+        hold_cancellation: { state: 'complete' },
+      });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await pullCollection(foreign, sf, cfg('foreign'), 'sales');
+      for (const db of [cloud, b]) {
+        const key = { _id: cancelled };
+        assert.equal((await db.collection('sales').findOne(key)).hold_cancellation.state, 'complete');
+        assert.equal(await db.collection('sales').aggregate([{ $match: key }, ...parked.visibilityStages()]).hasNext(), false);
+        assert.equal(await db.collection('sale_hold_commands').countDocuments(), 0);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: cancelled }), 0);
+      console.log('PASS cancelled hold hidden on cloud and peer, no local commands or foreign sale');
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));
       await apiClient.close();

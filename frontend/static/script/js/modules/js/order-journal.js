@@ -113,8 +113,10 @@
                 data.direction !== payload.direction || data.difference !== payload.difference ||
                 (data.manualCard === true) !== card || ((card || split) && data.credit !== payload.exchangeCredit) ||
                 !!data.split !== !!split || !!split !== (wallet || payload.exchangeReturn.method === 'Cash, Card')) return false;
+            // These are stored payment keys, independent of the cashier's language.
+            var amounts = wallet ? ['Cash', 'Wallet'] : ['Cash', 'Card'];
             return !split || ['refund', 'payment', 'cash', wallet ? 'wallet' : 'card'].every(function (key) {
-                var fields = key === 'refund' || key === 'payment' ? ['Cash', wallet ? 'Wallet' : 'Card'] : ['direction', 'difference'];
+                var fields = key === 'refund' || key === 'payment' ? amounts : ['direction', 'difference'];
                 return data.split[key] && fields.every(function (field) {
                     return data.split[key][field] === split[key][field];
                 });

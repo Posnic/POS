@@ -2349,6 +2349,7 @@ describe('SalesService', () => {
           ['sale_process', 'Add'],
           ['floor_closed_at', new Date('2026-10-01T06:00:00Z')],
           ['order_state', 'cancelled'],
+          ['hold_cancellation', { state: 'releasing' }],
         ].flatMap(([field, value]) => ['reload', 'save'].map((stage) => [stage, field, value]))
       )('does not overwrite newer state at %s: %s or move stock', async (stage, field, value) => {
         await Model.deleteMany({});

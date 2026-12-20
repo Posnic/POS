@@ -40,7 +40,7 @@ exports.start = async function ({
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
             activate:true, usertype:limitedQuotes || restricted || discountCap || refundManager ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{...(invoiceEmail ? {branch:{write:true},messaging:{send_email:true,send_whatsapp:true}} : {}),sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
+            access:{...(invoiceEmail ? {branch:{write:true},messaging:{send_email:true,send_whatsapp:true}} : {}),sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(deleteSales?{void_sale:true}:{}),...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
                 ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();
@@ -112,6 +112,35 @@ exports.start = async function ({
         if(process.env.POSNIC_TEST_KEEP_LOST)loseReply='retain';
         let skipFirstBalance=process.env.POSNIC_TEST_LINKED_PAYMENT==='lost';
         if(skipFirstBalance)loseReply='balance';
+        if (process.env.POSNIC_TEST_CANCEL_HOLD === 'interrupt') {
+            const collection = api('mongodb').Collection.prototype;
+            const update = collection.findOneAndUpdate;
+            collection.findOneAndUpdate = async function (filter, ...args) {
+                const row = await update.call(this,filter,...args);
+                if (this.collectionName==='items' && row &&
+                    Object.keys(filter).some(k=>k.startsWith('extension_stock_effects.cancel_hold_'))) {
+                    collection.findOneAndUpdate=update;
+                    console.log('Fixture interrupted cancellation after restoring stock');
+                    throw new Error('Stock acknowledgement lost');
+                }
+                return row;
+            };
+        }
+        if (process.env.POSNIC_TEST_CANCEL_HOLD === 'lost') {
+            let first=true;
+            host.post('/sales/modern/hold-cancel',(_,res,next)=>{
+                const send=res.json.bind(res);
+                res.json=answer=>{
+                    if(first && answer.cancelled){
+                        first=false;
+                        res.status(503);
+                        return send({message:'Confirmation unavailable'});
+                    }
+                    return send(answer);
+                };
+                next();
+            });
+        }
         if (process.env.POSNIC_TEST_HOLD_ACK === 'release') {
             loseReply = false;
             const collection = api('mongodb').Collection.prototype;

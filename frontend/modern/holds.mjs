@@ -2,7 +2,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -110,17 +110,27 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         <dl><dt>Cash due</dt><dd></dd></dl>
         <p id="resume-help"></p><p id="held-alert" role="alert"></p>
         <footer><button id="leave-hold">Back</button><button id="edit-held">Edit in Classic</button>
-        <button id="collect-held" class="primary">Confirm cash</button></footer>`;
+        <button id="collect-held" class="primary">Confirm cash</button></footer>
+        <button id="cancel-parked" hidden></button>
+        <footer id="cancel-parked-actions" hidden><button id="keep-parked-sale"></button>
+        <button id="release-parked" class="primary"></button></footer>`;
     detail.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(detail);
     if(reviewHold)list.querySelector('p').textContent='Choose a sale to review its items and amount due.';
     const leave=get('#leave-hold'), edit=get('#edit-held'), collect=get('#collect-held');
     const adjust=get('#adjust-held'), form=get('#held-quantities'), alert=detail.querySelector('[role=alert]');
     const quantityText=new Intl.NumberFormat(locale,{maximumFractionDigits:3,useGrouping:false});
+    const cancel=get('#cancel-parked'), cancelActions=get('#cancel-parked-actions');
+    const keep=get('#keep-parked-sale'), release=get('#release-parked');
+    const checkLabel=t('lang_hold_release_check','Check cancellation');
+    const pendingLabel=t('lang_hold_release_pending','Cancellation is pending. Do not take payment. Check with the till that parked this sale.');
+    cancel.textContent=t('lang_hold_cancel_action','Cancel hold');
     let chosen,original;
     function present(info){
         if(!info.pricing)original=info;
-        form.hidden=true;
+        release.hidden=false;
+        form.hidden=cancelActions.hidden=true;
+        cancel.hidden=!info.canCancel || !cancelHold || !!info.pricing;
         form.querySelector('[type=submit]').disabled=false;
         adjust.hidden=!info.eligible;
         detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=false;
@@ -146,9 +156,58 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             'Open this sale in Classic to check the payment details.';
         collect.textContent='Confirm cash';
         detail.querySelector('[role=alert]').textContent='';
+        if(info.cancelling){
+            edit.hidden=collect.hidden=cancel.hidden=adjust.hidden=true;
+            get('#resume-help').textContent=pendingLabel;
+            if(info.canCancel && cancelHold)showCancellation(true);
+        }
         if(info.pricing)get('#resume-help').textContent='Original total '+money(original.total)+'. Confirm only after receiving cash.';
     }
+    function showCancellation(pending){
+        cancel.hidden=adjust.hidden=collect.parentElement.hidden=true;
+        cancelActions.hidden=false;
+        get('#resume-title').textContent=pending?checkLabel:t('lang_hold_release_title','Cancel this hold?');
+        detail.querySelector('dt').textContent=t('lang_hold_parked_total','Parked total');
+        get('#resume-help').textContent=pending?pendingLabel:t('lang_hold_release_help',
+            'Return the listed items to stock and remove this sale from Parked. No payment or refund will be recorded.');
+        keep.textContent=pending?t('lang_back','Back'):t('lang_hold_keep','Keep hold');
+        release.textContent=pending?checkLabel:t('lang_hold_release_confirm','Cancel hold and return stock');
+        if(detail.open)keep.focus();
+    }
+    on(cancel,'click',()=>{
+        if(!saving && !unknown && chosen?.info.canCancel && !cancel.hidden)showCancellation(false);
+    });
+    on(keep,'click',()=>{
+        if(saving)return;
+        if(chosen.info.cancelling){detail.close();open.focus();return;}
+        present(original);
+        cancel.focus();
+    });
+    on(release,'click',async()=>{
+        if(saving || cancelActions.hidden || !chosen?.info.canCancel)return;
+        const {info}=chosen;
+        saving=keep.disabled=release.disabled=true;
+        busy(true,false);
+        try{
+            await cancelHold(info);
+            chosen=null;
+            detail.close();
+            saved(t('lang_hold_cancelled','Hold cancelled · Stock returned')+' · '+info.number,true);
+        }catch(cause){
+            chosen.info={...info,cancelling:true};
+            showCancellation(true);
+            if(cause.status===409 || cause.status===403){
+                release.hidden=true;
+                get('#resume-help').textContent=t('lang_hold_release_changed','Check Parked and the payment status before trying again.');
+            }
+        }finally{
+            saving=keep.disabled=release.disabled=false;
+            busy(false,false);
+            if(detail.open)keep.focus();
+        }
+    });
     function changeQuantities(){
+        cancel.hidden=true;
         if(saving || unknown || !chosen)return;
         const {info}=chosen;
         adjust.hidden=detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=true;
@@ -230,7 +289,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             present(info);
             list.close();
             detail.showModal();
-            leave.focus();
+            (cancelActions.hidden?leave:keep).focus();
         }catch{
             if(request===sequence)message.textContent='Hold unavailable. Refresh Parked and try again.';
         }
@@ -239,6 +298,11 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
     // Keep keyboard navigation within the editor until its own Back action.
     on(detail,'keydown',e=>{
         if(e.key!=='Escape' || e.isComposing || detail.querySelector('.sale-keytip'))return;
+        if(!saving && !cancelActions.hidden){
+            e.preventDefault();
+            if(!e.repeat)keep.click();
+            return;
+        }
         if(saving || unknown || !form.hidden){
             e.preventDefault();
             if(!saving && !unknown && !e.repeat)cancelEdit();
@@ -258,6 +322,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
     on(collect,'click',async()=>{
         if(!chosen || saving || collect.hidden || !detail.open)return;
         const {info,key}=chosen;
+        cancel.hidden=true;
         saving=leave.disabled=edit.disabled=adjust.disabled=collect.disabled=true;
         busy(true,unknown);
         try{

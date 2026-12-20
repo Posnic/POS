@@ -321,6 +321,13 @@ export function checkout(client, session) {
                 verifyScope();
                 return value;
             },
+            async cancelHold(review){
+                const reply=await request('post','sales/modern/hold-cancel',attachShift({
+                    id:review.id,revision:review.revision,confirmed:true
+                }));
+                verifyScope();
+                if(reply?.id!==review.id || reply.cancelled!==true)throw Error('Check Parked.');
+            },
             settleHold(review,key){
                 return commit({settle_hold:review.id,revision:review.revision,items:review.items,
                     ...(review.pricing?{pricing:review.pricing,quantities:review.quantities}:{}),
