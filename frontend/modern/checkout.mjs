@@ -229,6 +229,13 @@ export function checkout(client, session) {
             invoiceClient: {
                 ...(session.canDraftInvoice ? cartDocument(true) : {}),
                 buyers:session.invoiceBuyers === true,
+                async createLink(id,paperRevision,pdf_base64){
+                    const result=await request('post','sales/modern/invoice-link',
+                        attachShift({id,paperRevision,pdf_base64}));
+                    verifyScope();
+                    if(result?.type!=='success' || !result.data?.url || new URL(result.data.url).protocol!=='https:')throw Error();
+                    return result.data;
+                },
                 ...(session.canEmailInvoice===true && session.invoiceBuyers===true ? {
                     async email(id,paperRevision,to,pdf_base64){
                         const result=await request('post','sales/modern/invoice-email',

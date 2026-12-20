@@ -1366,6 +1366,12 @@
   "Invoice issued - booked as sale ": [
     "src/services/invoice-booking.js"
   ],
+  "Invoice link ready": [
+    "src/services/invoice-link.js"
+  ],
+  "Invoice links are not configured on this server - PDF, Email and WhatsApp text still work": [
+    "src/services/invoice-link.js"
+  ],
   "Invoice not found": [
     "src/controllers/modern-sale.controller.js",
     "src/repositories/invoice.repository.js"

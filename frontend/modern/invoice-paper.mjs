@@ -18,6 +18,12 @@ async function logo(){
     }catch{return null;}
 }
 
+function encodedPdf(bytes){
+    let binary='';
+    for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+    return btoa(binary);
+}
+
 export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}){
     const dialog=node('dialog','');
     dialog.id='invoice-paper';
@@ -143,10 +149,65 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
         const email=node('button',t('lang_invoice_email_pdf','Email PDF'));
         email.id='invoice-email';
         if(client.email)footer.append(email);
+        const link=node('button',t('lang_invoice_create_link','Create PDF link'));
+        link.id='invoice-link';
+        if(q.canLink)footer.append(link);
+        let shared;
+        function showLink(preview){
+            preview({q,client,panel:dialog,message:link,t,node,signal,link:shared.url});
+        }
+        link.onclick=async()=>{
+            if(busy || backToPaper)return;
+            let previewMessage;
+            try{({previewMessage}=await import('./invoice-message.mjs'));}
+            catch{failed();return;}
+            if(!active() || busy || backToPaper)return;
+            if(shared)return showLink(previewMessage);
+            const original=status.textContent;
+            status.textContent=t('lang_invoice_link_warning','Anyone with the link can view this PDF, including buyer details. Later edits will not update the hosted copy.');
+            const review=node('footer','');
+            const cancel=node('button',t('lang_cancel','Cancel'));
+            const publish=node('button',t('lang_invoice_create_link','Create PDF link'));
+            publish.id='invoice-publish';
+            review.append(publish,cancel);
+            footer.hidden=true;
+            dialog.append(review);
+            cancel.focus();
+            function restore(){
+                review.remove();
+                backToPaper=null;
+                footer.hidden=false;
+                status.textContent=original;
+                link.focus();
+            }
+            backToPaper=cancel.onclick=restore;
+            publish.onclick=async()=>{
+                if(busy || !active())return;
+                busy=publish.disabled=cancel.disabled=close.disabled=true;
+                status.textContent=t('lang_loading_3','Loading…');
+                try{
+                    shared=await client.createLink(q.id,q.paperRevision,encodedPdf(bytes));
+                    if(!active())return;
+                    if(q.reviewedAt)q.reviewedAt=shared.updated_date;
+                    link.textContent=t('lang_invoice_link_ready','Invoice link ready');
+                    restore();
+                    showLink(previewMessage);
+                }catch(error){
+                    if(!active())return;
+                    restore();
+                    if([403,404,409].includes(error.status))expire();
+                    else{
+                        link.disabled=true;
+                        status.textContent=t('lang_invoice_link_failed','Link unconfirmed. Check before trying again. You can still download the PDF.');
+                        download.focus();
+                    }
+                }finally{busy=close.disabled=false;}
+            };
+        };
         function expire(){
             frame.remove();
             bar.remove();
-            print.disabled=download.disabled=email.disabled=true;
+            print.disabled=download.disabled=email.disabled=link.disabled=true;
             status.textContent=t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.');
             close.focus();
         }
@@ -220,9 +281,7 @@ export async function previewInvoice({q,client,panel,paper,t,node,signal,amount}
                 status.textContent=t('lang_loading_3','Loading…');
                 let stale=false;
                 try{
-                    let binary='';
-                    for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
-                    const pdf=btoa(binary);
+                    const pdf=encodedPdf(bytes);
                     await client.email(q.id,q.paperRevision,to,pdf);
                     if(!active())return;
                     restore();

@@ -330,17 +330,17 @@ describe('InvoiceRepository', () => {
 
   test('sharing records the newest revision and the first time it left the shop, changing no status', async () => {
     mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
-    const r = await repo.recordShare(
-      INVOICE,
-      { key: 'b/abc', url: 'https://x/b/abc', rev: 2 },
-      ctx
-    );
+    const reviewed = { _id: INVOICE, status: 'draft', total: 80, updated_date: new Date() };
+    const r = await repo.recordShare(INVOICE, { key: 'b/abc', url: 'https://x/b/abc' }, ctx, reviewed);
     expect(r.status).toBe(true);
-    expect(mockCollection.updateOne.mock.calls[0][1].$set.share.rev).toBe(2);
-    const sent = mockCollection.updateOne.mock.calls[1];
-    expect(sent[0].sent_date).toEqual({ $exists: false });
-    expect(sent[1].$set.sent_date).toBeInstanceOf(Date);
-    expect(sent[1].$set.status).toBeUndefined();
+    expect(mockCollection.updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = mockCollection.updateOne.mock.calls[0];
+    expect(filter).toMatchObject({
+      updated_date: reviewed.updated_date, 'share.rev': null, pending_receipt: null, issue_pending: null,
+    });
+    expect(update.$set.share.rev).toBe(1);
+    expect(update.$set.sent_date).toBeInstanceOf(Date);
+    expect(update.$set.status).toBeUndefined();
   });
 
   test('overdue is read off the due date of an ISSUED invoice, never stored - a proforma is not a receivable', () => {

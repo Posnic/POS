@@ -478,6 +478,35 @@ exports.issue=async ({page,db,capture,errors,interrupted})=>{
         assert.match(drafts[0],/Balance due.*50\.00/);
         assert.match(drafts[1],/Cancelled/i);
         assert.doesNotMatch(drafts[1],/balance|due|private reason|80\.00/i);
+        const files=require('./invoice-link.cjs').intercept();
+        try{
+            await page.evaluate(()=>{
+                window.linkCopies=[];
+                window.whatsAppDrafts=[];
+                window.open=url=>window.whatsAppDrafts.push(new URL(url).searchParams.get('text'));
+                Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+                    async writeText(url){window.linkCopies.push(url);}
+                }});
+                PosnicPro.invoices.shareLink();
+            });
+            await page.waitForFunction(()=>window.linkCopies.length===1,{timeout:9000});
+            const shared=await lookup();
+            assert.equal(shared.share.rev,1);
+            assert.equal(shared.balance,50);
+            assert.deepEqual(await page.evaluate(()=>window.linkCopies),[shared.share.url]);
+            assert.equal(files.uploads.length,1);
+            assert.ok(files.uploads[0].body.toString('latin1').includes('50.00'));
+            await capture('link');
+            files.off=true;
+            await page.evaluate(()=>PosnicPro.invoices.whatsappInvoice());
+            await page.waitForFunction(()=>window.whatsAppDrafts.length===1,{timeout:9000});
+            const draft=await page.evaluate(()=>window.whatsAppDrafts[0]);
+            assert.match(draft,/Croissant/);
+            assert.doesNotMatch(draft,/https:/);
+            assert.equal(files.uploads.length,1);
+            assert.deepEqual((await lookup()).share,shared.share);
+            console.log('PASS Classic exact link copy, unconfigured storage WhatsApp text fallback, no additional upload');
+        }finally{files.restore();}
         const transport=require('../../../api/src/utils/email');
         const originalTransport=transport.resolveShopTransport;
         const jobs=[];

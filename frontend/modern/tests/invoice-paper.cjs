@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 
 exports.exercise=async({page,db,capture,key,errors,desktop})=>{
+    const files=require('./invoice-link.cjs').intercept();
     const invoices=db.collection('invoices');
     const transport=require('../../../api/src/utils/email');
     const resolveShopTransport=transport.resolveShopTransport;
@@ -135,6 +136,9 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
             await press(open);
             await visible(frame);
         };
+        await require('./invoice-link.cjs').exercise({
+            page,press,visible,key,capture,desktop,themes,reopen,invoices,sample,files,bytes
+        });
         await reopen();
         await openEmail();
         await press(review);
@@ -304,5 +308,5 @@ exports.exercise=async({page,db,capture,key,errors,desktop})=>{
         }));
         await capture('failure');
         throw error;
-    }finally{transport.resolveShopTransport=resolveShopTransport;}
+    }finally{files.restore();transport.resolveShopTransport=resolveShopTransport;}
 };

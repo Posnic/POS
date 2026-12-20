@@ -951,13 +951,15 @@ PosnicPro.invoices = {
             var b64 = String(doc.output('datauristring')).split(',')[1] || '';
             PosnicPro.post({
                 url: 'invoices/' + inv._id + '/share',
-                data: JSON.stringify({ pdf_base64: b64 })
+                data: JSON.stringify({ pdf_base64: b64, reviewedAt: inv.updated_date })
             }, function (r) {
                 if (r.type !== 'success' || !r.data || !r.data.url) {
                     PosnicPro.alert(r.type === 'success' ? 'error' : r.type, r.message || 'Could not create the link');
                     if (then) { then(null); }
                     return;
                 }
+                if (PosnicPro.invoices._current !== inv) { return; }
+                if (r.data.updated_date) { inv.updated_date = r.data.updated_date; }
                 inv.share = { url: r.data.url, rev: r.data.rev };
                 if (then) { then(r.data.url); return; }
                 var url = r.data.url;
@@ -970,7 +972,7 @@ PosnicPro.invoices = {
             }, function (xhr) {
                 var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
                 PosnicPro.alert('warning', resp.message || 'Could not create the link');
-                if (then) { then(null); }
+                if (then && xhr.status === 503 && resp.code === 'links_unconfigured') { then(null); }
             });
         });
     },

@@ -37,7 +37,7 @@ exports.start = async function ({
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
             activate:true, usertype:limitedQuotes || restricted || discountCap || refundManager ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{...(invoiceEmail ? {branch:{write:true},messaging:{send_email:true}} : {}),sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
+            access:{...(invoiceEmail ? {branch:{write:true},messaging:{send_email:true,send_whatsapp:true}} : {}),sales:{write:!restricted,read:true,...(deleteSales ? {delete:true} : {})}, customer:{read:!limitedQuotes}, pos:{...(refundManager?{refund:false,reprint_receipt:true,no_sale_open_drawer:true}:{}),discount_apply:!restricted, discount_max_percent:discountCap},
                 ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();

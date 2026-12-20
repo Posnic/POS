@@ -2321,17 +2321,18 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
 
   // Handle new window requests - allow downloads but prevent empty windows
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    // For PDF URLs, trigger download and prevent window
-    if (url.includes('Pdf') || url.includes('pdf') || url.includes('PDF')) {
-      // Download the file using Electron's download manager
-      mainWindow.webContents.downloadURL(url);
-      return { action: 'deny' };
-    }
-
     let parsed = null;
     try { parsed = new URL(url); } catch (e) { parsed = null; }
     const isLocalApp =
       parsed && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+
+    // A WhatsApp draft may mention PDF in its message or snapshot key.
+    // Preserve existing local report URLs that select PDF in the query.
+    const draft = parsed?.origin === 'https://wa.me' && parsed.searchParams.has('text');
+    if (!draft && (url.includes('Pdf') || url.includes('pdf') || url.includes('PDF'))) {
+      mainWindow.webContents.downloadURL(url);
+      return { action: 'deny' };
+    }
 
     // Internal app pages opened with target="_blank" (Customer Display,
     // Catalog Display, etc.) must open as a real second window pointing at

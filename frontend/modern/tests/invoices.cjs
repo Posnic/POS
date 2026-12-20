@@ -73,7 +73,7 @@ exports.exercise=async({page,db,capture,key,errors,touch,limited})=>{
             const selected=(await check({id:String(docs[25]._id)})).data;
             assert.equal(selected.details,undefined);
             assert.equal(selected.paperRevision,undefined);
-            for(const url of ['sales/modern/invoice-email','reports/email']){
+            for(const url of ['sales/modern/invoice-email','sales/modern/invoice-link','reports/email']){
                 const status=await page.evaluate((url,id)=>new Promise(resolve=>PosnicPro.post({
                     url,data:JSON.stringify({id,paperRevision:'not-current'}),quietStatuses:[403]
                 },()=>resolve(200),xhr=>resolve(xhr.status))),url,String(docs[25]._id));

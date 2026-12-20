@@ -1,9 +1,9 @@
-// Explicit local copy only. Never create a link or contact a delivery service.
-export function previewMessage({q,client,panel,message,t,node,signal}){
+// Previewing never creates a link or opens an external application.
+export function previewMessage({q,client,panel,message,t,node,signal,link}){
     const dialog=node('dialog','');
     dialog.id='invoice-message';
     dialog.setAttribute('aria-labelledby','invoice-message-title');
-    const title=node('h2',message.textContent);
+    const title=node('h2',link?t('lang_invoice_link_ready','Invoice link ready'):message.textContent);
     title.id='invoice-message-title';
     const close=node('button',t('lang_close','Close'));
     close.autofocus=true;
@@ -17,7 +17,13 @@ export function previewMessage({q,client,panel,message,t,node,signal}){
     text.setAttribute('aria-labelledby',title.id);
     const copy=node('button',t('lang_copy_message','Copy message'));
     const retry=node('button',t('lang_retry','Retry'));
-    dialog.append(header,status,text,retry,copy);
+    const whatsapp=node('button',t('lang_invoice_open_whatsapp','Open WhatsApp'));
+    whatsapp.id='invoice-whatsapp';
+    const copyLink=node('button',t('lang_invoice_copy_link','Copy link'));
+    copyLink.id='invoice-copy-link';
+    dialog.append(header,status,text,whatsapp);
+    if(link)dialog.append(copyLink);
+    dialog.append(retry,copy);
     panel.append(dialog);
     const active=()=>dialog.open && panel.open && message.isConnected && !signal.aborted;
     function dispose(){
@@ -40,44 +46,51 @@ export function previewMessage({q,client,panel,message,t,node,signal}){
     async function review(write){
         status.textContent=t('lang_loading_3','Loading…');
         retry.hidden=true;
-        copy.disabled=true;
-        if(!write)text.hidden=copy.hidden=true;
+        copy.disabled=copyLink.disabled=whatsapp.disabled=true;
+        if(!write)text.hidden=copy.hidden=copyLink.hidden=whatsapp.hidden=true;
         try{
-            const [{paper}]=await Promise.all([client.read({id:q.id,paperRevision:q.paperRevision}),
+            const [{paper,canWhatsApp}]=await Promise.all([client.read({id:q.id,paperRevision:q.paperRevision}),
                 import('../static/script/js/core/document-pdf.js')]);
             if(!active())return;
-            const body=window.PosnicPro.documentPdf.invoiceMessage(paper,client.shop,client.currency).replace(/\r\n?/g,'\n');
+            const body=window.PosnicPro.documentPdf.invoiceMessage(paper,client.shop,client.currency,link).replace(/\r\n?/g,'\n');
             if(!body || (write && body!==text.value))throw Object.assign(Error(),{status:409});
             text.value=body;
-            text.hidden=copy.hidden=false;
+            text.hidden=copy.hidden=copyLink.hidden=false;
+            whatsapp.hidden=!canWhatsApp;
             status.textContent='';
-            if(write){
+            if(write==='whatsapp' && canWhatsApp){
+                window.open('https://wa.me/?text='+encodeURIComponent(body),'_blank','noopener,noreferrer');
+                status.textContent=t('lang_invoice_whatsapp_hint','Choose the recipient in WhatsApp. If it did not open, copy the message.');
+            }else if(write && write!=='whatsapp'){
                 try{
-                    await navigator.clipboard.writeText(body);
+                    await navigator.clipboard.writeText(write==='link'?link:body);
                     if(!active())return;
-                    status.textContent=t('lang_message_copied','Message copied.');
+                    status.textContent=write==='link'?t('lang_link_copied','Address copied'):t('lang_message_copied','Message copied.');
                 }catch{
                     if(!active())return;
                     text.focus();
-                    text.select();
+                    if(write==='link')text.setSelectionRange(body.lastIndexOf(link),body.length);
+                    else text.select();
                     status.textContent=t('lang_invoice_message_manual','Copy unavailable. Select the message and copy it manually.');
                     return;
                 }
             }
-            copy.disabled=false;
-            copy.focus();
+            copy.disabled=copyLink.disabled=whatsapp.disabled=false;
+            (write==='link'?copyLink:write==='whatsapp' && canWhatsApp?whatsapp:copy).focus();
         }catch(error){
             if(!active())return;
             text.value='';
-            text.hidden=copy.hidden=true;
+            text.hidden=copy.hidden=copyLink.hidden=whatsapp.hidden=true;
             const expired=[403,404,409].includes(error.status);
             retry.hidden=expired;
             status.textContent=expired?t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.'):
                 t('lang_could_not_load_invoices_try_again','Could not load invoices - try again.');
             (expired?close:retry).focus();
-        }finally{copy.disabled=false;}
+        }finally{copy.disabled=copyLink.disabled=whatsapp.disabled=false;}
     }
-    copy.onclick=()=>review(true);
+    whatsapp.onclick=()=>review('whatsapp');
+    copyLink.onclick=()=>review('link');
+    copy.onclick=()=>review('copy');
     retry.onclick=()=>review(false);
     dialog.showModal();
     review(false);

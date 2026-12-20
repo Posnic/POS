@@ -1103,38 +1103,34 @@ class InvoiceRepository extends BaseModel {
      when it first left the shop. Sharing changes no status - a shared draft
      is a proforma, a shared issued invoice is a bill - so `sent_date` is
      a fact on the record, not a state of it. */
-  async recordShare(id, share, context) {
-    try {
-      const wall = this._wall(context);
-      if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
-      if (!ObjectId.isValid(String(id))) {
-        return { status: false, data: null, message: 'Invalid invoice id' };
-      }
-      const collection = await this.getCollection(this.collectionName);
-      const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall },
-        {
-          $set: {
-            share: {
-              key: String(share.key || ''),
-              url: String(share.url || ''),
-              rev: Number(share.rev) || 1,
-              at: new Date(),
-            },
-            updated_date: new Date(),
-          },
-        }
-      );
-      if (!result.matchedCount) return { status: false, data: null, message: 'Invoice not found' };
-      await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall, sent_date: { $exists: false } },
-        { $set: { sent_date: new Date() } }
-      );
-      return { status: true, data: { rev: Number(share.rev) || 1 }, message: 'Share recorded' };
-    } catch (error) {
-      console.error('Error in InvoiceRepository.recordShare:', error);
-      return { status: false, data: null, message: error.message };
+  async recordShare(id, share, context, reviewed) {
+    const wall = this._wall(context);
+    if (!wall || !reviewed || String(reviewed._id) !== String(id) || !ObjectId.isValid(String(id))) {
+      return { status: false, conflict: true };
     }
+    // The upload can race a second till. Commit the pointer and first-share
+    // time together, only if this is still the document we actually read.
+    const rev = Number(reviewed.share?.rev ?? 0) + 1;
+    const at = new Date(Math.max(Date.now(), new Date(reviewed.updated_date ?? 0).getTime() + 1));
+    const collection = await this.getCollection(this.collectionName);
+    const result = await collection.updateOne(
+      {
+        _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility,
+        updated_date: reviewed.updated_date ?? null, 'share.rev': reviewed.share?.rev ?? null,
+        status: reviewed.status, sale_id: reviewed.sale_id ?? null, total: reviewed.total,
+        paid_amount: reviewed.paid_amount ?? null, balance: reviewed.balance ?? null,
+        pending_receipt: null, issue_pending: null,
+      },
+      {
+        $set: {
+          share: { key: share.key, url: share.url, rev, at },
+          updated_date: at,
+          ...(!reviewed.sent_date ? { sent_date: at } : {}),
+        },
+      }
+    );
+    if (!result.matchedCount) return { status: false, conflict: true };
+    return { status: true, data: { rev, updated_date: at }, message: 'Share recorded' };
   }
 
   // Keep the document behind an invoiced quote. Only a refused conversion

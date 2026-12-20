@@ -2066,3 +2066,39 @@ with intercepted test transports only. Test branch and messaging grants,
 wrong recipients, cancelled review, double activation, changed balances,
 unconfigured email and uncertain provider responses. No customer email
 or provider credentials are required.
+
+### Invoice PDF links and WhatsApp drafts
+
+Classic Share → Copy link maps to Invoices → Preview invoice PDF →
+Create PDF link. Search for “share invoice”, “copy invoice link” or
+“WhatsApp invoice”. Review the privacy warning before publishing. A hosted
+copy contains the reviewed PDF including printed buyer details. Anyone with
+the URL can view that copy subject to the storage policy. The URL does not
+track future edits. Earlier published copies remain available under the
+existing retention policy. No automatic revocation is implied.
+
+Modern shows the link action for eligible documents when a storage bucket
+and supported public URL are configured. The server checks the active
+branch, write access, buyer visibility and reviewed document revision.
+Use Copy link for the address alone or Copy message for the short summary
+and URL. Reopening the link in that preview reuses it. Preview invoice
+message remains a separate text-only path that does not upload a PDF.
+Open WhatsApp is available in Modern with the messaging grant. Choose
+the recipient in WhatsApp. The till cannot confirm that the draft was sent.
+Use Copy message if the external app does not open.
+
+Both layouts conditionally record share.key, url, rev, at, first sent_date
+and updated_date on the authoritative invoice. The database rejects an
+outdated upload after payment, editing or a competing link update. On a
+confirmed conflict only the uncommitted upload is removed. A lost response
+or storage cleanup failure needs reconciliation before retry. Link creation
+does not change amounts, invoice status, payments, inventory or the cart.
+No offline replay. Other sessions on that API see the new revision after
+refresh. Independent installations do not have verified invoice sync.
+No new agent or Gateway lane. The PDF remains in configured object storage.
+
+Deploy the API changes before enabling this UI. Return to Classic by closing
+the preview and switching layouts. Run the invoice link integration test
+and --invoices-paper, --invoices-limited and --document-issue-classic with
+isolated fixtures. Real storage availability, retention, device clipboard,
+WhatsApp delivery and separate installation sync need independent checks.

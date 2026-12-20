@@ -145,38 +145,17 @@ module.exports = {
   async share(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const { s3Config, uploadObject } = require('../utils/s3');
-      if (!s3Config().bucket) {
-        return fail(
-          res,
-          'Invoice links are not configured on this server - PDF, Email and WhatsApp text still work',
-          503
-        );
-      }
-      const b64 = String((req.body && req.body.pdf_base64) || '');
-      if (!b64) return fail(res, 'A rendered PDF is required', 400);
-      if (b64.length > 14 * 1024 * 1024) return fail(res, 'PDF too large', 400);
       const ctx = contextOf(req);
+      ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
       const found = await repository.getInvoice(req.params.id, ctx);
-      if (!found.status) return fail(res, found.message, 404);
-      const doc = found.data;
-      const rev = ((doc.share && doc.share.rev) || 0) + 1;
-      const crypto = require('crypto');
-      /* b/<code>: bills, beside the sales' i/<code> and the quotes' q/<code>.
-         12 url-safe chars = 72 random bits; the key is the secret. */
-      const key = `${process.env.SHARE_LINK_PREFIX || ''}b/${crypto.randomBytes(9).toString('base64url')}`;
-      const up = await uploadObject({
-        key,
-        body: Buffer.from(b64, 'base64'),
-        contentType: 'application/pdf',
-        contentDisposition: `inline; filename="invoice-${String(doc.invoice_id || 'invoice').replace(/[^\w.-]/g, '_')}.pdf"`,
-      });
-      const rec = await repository.recordShare(req.params.id, { key, url: up.Location, rev }, ctx);
-      if (!rec.status) return fail(res, rec.message);
-      return ok(res, { url: up.Location, rev }, 'Invoice link ready');
-    } catch (error) {
-      console.error('Error in invoices share:', error);
-      return fail(res, error.message, 500);
+      if (!found.status) return fail(res, found.message, found.unavailable ? 503 : 404);
+      if (req.body?.reviewedAt !== undefined &&
+          new Date(req.body.reviewedAt).getTime() !== new Date(found.data.updated_date).getTime()) {
+        return fail(res, 'Invoice changed. Reopen it before sharing.', 409);
+      }
+      return await require('../services/invoice-link').publish(repository, ctx, found.data, req.body?.pdf_base64, res);
+    } catch {
+      return fail(res, 'Could not create the link', 503);
     }
   },
 

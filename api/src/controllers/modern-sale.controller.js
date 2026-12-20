@@ -660,10 +660,14 @@ function savedInvoices(req, res, next) {
 }
 
 function emailInvoice(req, res, next) {
-  return savedDocuments(req, res, next, true, true);
+  return savedDocuments(req, res, next, true, 'email');
 }
 
-async function savedDocuments(req, res, next, invoices, sendEmail = false) {
+function shareInvoice(req, res, next) {
+  return savedDocuments(req, res, next, true, 'link');
+}
+
+async function savedDocuments(req, res, next, invoices, action) {
   try {
     res.set('Cache-Control', 'no-store');
     const scope = await context(req);
@@ -674,10 +678,12 @@ async function savedDocuments(req, res, next, invoices, sendEmail = false) {
     const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
       invoiceSummary: invoices, quoteSummary: !invoices, includeBuyer };
     const body = req.body || {};
-    // Only the explicit email endpoint may send. Reject missing fields
-    // before a malformed command can fall through to a list or detail read.
-    if (sendEmail) {
-      if (!includeBuyer || !documentEmail.canEmail(req.user)) return res.status(403).json(unavailable());
+    // Only the dedicated command routes may send or publish a document.
+    const shareAllowed = invoices && includeBuyer && canRecordInvoice(scope, req.user);
+    if (action) {
+      if (!includeBuyer || !(action === 'link' ? shareAllowed : documentEmail.canEmail(req.user))) {
+        return res.status(403).json(unavailable());
+      }
       if (!body.id || !body.paperRevision) return res.status(400).json(unavailable());
     }
     if (invoices || body.linked === true)
@@ -743,6 +749,7 @@ async function savedDocuments(req, res, next, invoices, sendEmail = false) {
       });
       return {
         ...invoiceSummary(doc), ...breakdown(doc),
+        ...(revision && shareAllowed && require('../services/invoice-link').configured() ? { canLink: true } : {}),
         ...(revision ? { paperRevision:revision, ...(body.paperRevision === revision ? { paper } : {}) } : {}),
         ...(doc.status === 'cancelled' && includeBuyer && doc.cancel_reason ? { reason: doc.cancel_reason } : {}),
         ...(draft ? {
@@ -789,14 +796,21 @@ async function savedDocuments(req, res, next, invoices, sendEmail = false) {
         if (Object.hasOwn(body, 'paperRevision')) {
           if (!includeBuyer) return res.status(403).json(unavailable());
           if (!detail.paper) return res.status(409).json(unavailable());
-          if (sendEmail) {
+          if (action === 'link') {
+            return await require('../services/invoice-link').publish(repository, ctx, found.data, body.pdf_base64, res);
+          }
+          if (action === 'email') {
             const label = detail.paper.status === 'draft' ? 'Proforma invoice' : 'Invoice';
             return await documentEmail.deliver(res, scope.branchSettings, scope.branchSettings.branch_name || 'Posnic POS', {
               to: body.to, pdf_base64: body.pdf_base64,
               filename: detail.number, title: label + ' ' + detail.number,
             });
           }
-          return res.json({ paper:detail.paper });
+          return res.json({
+            paper: detail.paper,
+            ...(shareAllowed && require('../utils/messaging-access').allowed(req.user, 'send_whatsapp')
+              ? { canWhatsApp: true } : {}),
+          });
         }
         return res.json(detail);
       }
@@ -1028,7 +1042,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, savedInvoices, emailInvoice, shareInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
