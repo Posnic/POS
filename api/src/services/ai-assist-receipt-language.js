@@ -259,7 +259,23 @@ register(/(?:last|latest|pichli) sale (?:hui|huyi) (?:hai|thi)/,{
 // In spoken Hindi the quantity can be expressed by a pair of clauses.
 // Require both a universal subject and an explicit full repayment.
 const allGoods=/(?:jitne bhi|jo bhi) (?:saman|samaan|items|products|cheezein) (?:hain|hai),? (?:un sabka|sab ka|sabka|unka)/;
-const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full) refund (?:tayar|taiyar|taiyaar|ready) (?:kar do|kardo|karo)/;
+const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full) refund (?:tayar|tayyar|taiyar|taiyaar|ready) (?:kar do|kardo|karo)/;
+// The trailing clause may explain why the cashier wants the bill opened
+// or repeat the whole-return scope. Match it in full so a condition,
+// exception or second operation cannot silently change the selection.
+const spokenBill=/(?:last|latest|pichla|pichle|aakhri|akhri|sabse naya|sabse naye) (?:bill|receipt|invoice)/;
+const correction=/(?:ek )?(?:mistake|galti|error) (?:sahi|theek|thik|correct) (?:karni|karna) hai/;
+const giveBack=/(?:sab kuch|saara samaan|sara saman|sabhi items) (?:wapas|vaapas|return) (?:karna hai|karne hain)/;
+register(spokenBill,{
+  editor:phrase`@ (?:ko )?(?:kholo|khol do),? ${correction}`,
+  refund:phrase`@ (?:ka|ke|par) ${fullRepayment}(?:,? ${giveBack})?`,
+});
+register(/(?:अभी (?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/,{
+  refund:/@ (?:का पूरा पैसा|की पूरी (?:रकम|राशि)|के सारे पैसे) वापस (?:करना है|करनी है|करने हैं)(?:,? तैयार (?:करो|करें))?/,
+});
+register(/(?:கடைசி|கடைசியாக போட்ட) (?:பில்லுக்கு|பில்லுக்கே|ரசீதுக்கு)/,{
+  refund:/@ (?:முழுசா|முழுமையாக) (?:திரும்ப|திருப்பி) (?:கொடுக்க|தர) ஏற்பாடு (?:பண்ணலாமா|பண்ணுங்க|செய்யுங்கள்)/,
+});
 register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
   refund: phrase`@ (?:pe|par|mein) ${allGoods} ${fullRepayment}`,
 });

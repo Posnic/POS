@@ -9562,6 +9562,51 @@ test('conversational envelopes retain full constraints across receipts and repor
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('whole basket language distinguishes full repayment from edits and preserves prior returns',async()=>{
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({date:1}).toArray();
+  for(const question of ['Sabse naya bill kholo, ek mistake theek karni hai.',
+    'Latest receipt khol do, galti sahi karna hai']){
+    const edit=await ask(question);
+    assert.equal(edit.intent,'sale_editor',question+' '+edit.answer);
+    assert.equal(edit.receipt_context,String(rows[1]._id));
+    assert.equal(edit.refund_request,undefined);
+  }
+  assert.deepEqual(await snapshot(),rows);
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date()}});
+  const before=await snapshot();
+  for(const [target,command,exception] of [
+    ['अभी के आखिरी बिल','का पूरा पैसा वापस करना है, तैयार करो','दूध छोड़कर'],
+    ['पिछले बिल','की पूरी रकम वापस करनी है','अगर नकद था'],
+    ['Last receipt','ka poora refund tayyar karo, sab kuch wapas karna hai','milk chhod ke'],
+    ['Sabse naye invoice','ka pura refund ready kar do','sirf chai'],
+    ['கடைசி பில்லுக்கே','முழுசா திரும்ப கொடுக்க ஏற்பாடு பண்ணலாமா?','பால் தவிர'],
+    ['கடைசி பில்லுக்கு','முழுமையாக திருப்பி தர ஏற்பாடு செய்யுங்கள்','இன்று மட்டும்']
+  ]){
+    const q=target+' '+command;
+    assert.equal(reference(q)?.selectAll,true,q);
+    assert.equal(literalGoods(q,undefined,[],new Map()),entireReceipt,q);
+    for(const limit of [exception,'50%','only 1','except tea','at branch 2','if paid']){
+      for(const text of [q+' '+limit,target+' '+limit+' '+command]){
+        assert.ok(!reference(text)?.selectAll,text);
+        assert.notEqual(literalGoods(text,undefined,[],new Map()),entireReceipt,text);
+      }
+    }
+    const reply=await ask(q);
+    assert.equal(reply.intent,'sale_return',q+' '+reply.answer);
+    assert.equal(reply.receipt_context,String(rows[0]._id));
+    assert.deepEqual(reply.refund_request.selection.map(x=>x.quantity),[1,2]);
+    const quote=await post('receipts/'+reply.receipt_context+'/refund-preview',
+      {...reply.refund_request,refund_turn:reply.refund_turn});
+    assert.ok(quote.review_id,q);
+    assert.equal(quote.return_amount,1*10+2*20);
+    assert.deepEqual(await snapshot(),before);
+    assert.deepEqual(await effects(),originalEffects);
+  }
+});
+
 test('whole basket language resolves reordered receipt and quantity clauses before pricing',async()=>{
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {literalGoods,entireReceipt}=require('../../src/services/ai-assist-return-selection');
