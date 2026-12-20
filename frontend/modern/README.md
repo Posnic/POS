@@ -1783,7 +1783,28 @@ enabled manual split methods are required. Linked or returned bills and
 inconsistent drawers need separate review. After a connection failure,
 retry the same correction before starting another.
 
-Run authenticated.cjs with CHECK_SPLIT_CORRECTION=1 and --hold-paid-edit
+If the screen has restarted, open Receipts on the original register as the
+same cashier. On a narrow screen open View cart first. Select the original
+receipt and choose Review correction. The recorded and proposed split
+are read-only. Cancel leaves recovery pending. Finish completes the
+original change without printing or collecting again. A busy job shows
+a retry time. Check the register if its entry differs from the sale.
+Pending details cannot be printed or shared in Modern.
+
+The issuing database keeps a per-license marker in
+`payment_correction_origins` outside sync. Both Classic and Modern verify
+it before resuming drawer or stock changes. This distinguishes separate
+installations, including a remote copy of the unfinished sale. It cannot
+distinguish a full database clone that includes the local marker. Never
+operate two copies of an installation as independent tills. Before
+upgrading, reconcile pending jobs on their original database. Legacy
+jobs without proof require manual reconciliation. Do not manufacture a
+marker, clear a lock or rerun a payment. Deploy compatible Gateway and
+agent guards before using this API with sync. Keep the recovery checks
+in place when switching back to Classic.
+
+Use CHECK_SPLIT_CORRECTION=restart for an interrupted write and renderer
+reload. Run authenticated.cjs with CHECK_SPLIT_CORRECTION=1 and --hold-paid-edit
 for keyboard coverage. Use CHECK_SPLIT_CORRECTION=lost with --electron
 --hold-paid-edit-touch for a lost acknowledgement and retry.
 

@@ -7,7 +7,8 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
     trigger.type='button';
     trigger.hidden=true;
     trigger.setAttribute('aria-haspopup','dialog');
-    trigger.textContent=t('lang_pc_correct_payment_method','Correct payment method');
+    const title=t('lang_pc_correct_payment_method','Correct payment method');
+    trigger.textContent=title;
     receipt.querySelector('section').before(trigger);
     const dialog=document.createElement('dialog');
     dialog.id='payment-review';
@@ -101,6 +102,13 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         get('form>bdi').textContent='#'+sale.sale_number;
         breakdown(get('.pc-original'),t('lang_pc_already_collected','Already collected')+' · '+money(info.total),info.payments);
         rows.replaceChildren();
+        if(info.resume){
+            editing();
+            request={resume:info.resume};
+            dialog.showModal();
+            decisionView(info.after,info.reason);
+            return;
+        }
         for(const method of info.methods){
             const line=document.createElement('label'),name=document.createElement('bdi');
             const input=document.createElement('input');
@@ -150,18 +158,22 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
             t('lang_pc_choose_a_reason_for_the_correction_','Choose a reason for the correction.'));
         error.textContent='';
         request={requestId:crypto.randomUUID(),revision:info.revision,payments,reason:note};
+        decisionView(payments,note);
+    });
+    function decisionView(payments,note){
         breakdown(decision,t('lang_pc_corrected_payment','Corrected payment'),payments);
         const why=document.createElement('bdi');
         why.textContent=choose+' · '+(labels[note]||note);
         decision.append(why);
         review.hidden=edit.hidden=true;
         decision.hidden=confirm.hidden=false;
-        back.textContent=t('lang_pc_back','Back');
+        back.textContent=info.resume?cancel:t('lang_pc_back','Back');
+        if(info.resume)confirm.textContent=t('lang_finish','Finish');
         confirm.focus();
-    });
+    }
     on(back,'click',()=>{
         if(busy)return;
-        if(!request||outcome)return dialog.close();
+        if(!request||outcome||info.resume)return dialog.close();
         editing();
         review.focus();
     });
@@ -209,6 +221,7 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
     return {trigger,get pending(){return busy;},offer(selected,details){
         sale=selected;
         info=details;
+        get('h2').textContent=trigger.textContent=info?.resume?review.textContent:title;
         trigger.hidden=!info;
     }};
 }

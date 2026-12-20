@@ -1393,6 +1393,15 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
       snapshot = await sales.findOne({ ...filter, _id: new ObjectId(req.params.id) });
     }
     if (!snapshot) return missing();
+    if (snapshot.payment_correction_pending) {
+      if (sharing) return res.status(409).json({ code: 'check' });
+      res.set('Cache-Control', 'no-store');
+      const pending = canCorrect(req.user)
+        ? await require('../services/payment-correction').review(db, snapshot, scope, req.user)
+        : { blocked: true };
+      return res.json({ data: { sales_id: snapshot.sales_id }, pending,
+        ...(byNumber ? { receiptId: String(snapshot._id) } : {}) });
+    }
     const projected = require('../services/return-receipt').project(snapshot);
     if (!projected) return missing();
     const offer = projected.receipt_returns ? null : await shareOption(req.user, scope, snapshot).catch(() => null);

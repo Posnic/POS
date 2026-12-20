@@ -109,3 +109,32 @@ test('repricing cannot silently change tracking on retained items',async()=>{
  assert.equal(sale.payment_correction_pending,undefined);
  assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,4);
 });
+
+test('a copied paid edit cannot project stock or drawer changes on another installation', async () => {
+  request.db = { collection(name) {
+    const coll = db.collection(name);
+    if (name !== 'cashregister') return coll;
+    return new Proxy(coll, { get(target, key) {
+      if (key === 'updateOne') return async (filter, changes, ...args) => {
+        if (changes.$addToSet?.payment_correction_locks) throw Error('interrupted paid edit');
+        return target.updateOne(filter, changes, ...args);
+      };
+      const value = target[key];
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  } };
+  await assert.rejects(apply(), /interrupted paid edit/);
+  request.db = db;
+  const replica = client.db('paid_edit_copy');
+  const names = ['branches', 'sales', 'items', 'cashregister', 'captain_payment_plans'];
+  for (const name of names) await replica.collection(name).insertMany(await db.collection(name).find({}).toArray());
+  const snapshot = async () => Promise.all(names.map(name => replica.collection(name).find({}).sort({_id:1}).toArray()));
+  const before = await snapshot();
+  await assert.rejects(service.recover(replica, { branchId, license }, id), /original installation/);
+  await assert.rejects(require('../src/services/payment-correction').read({ ...request, db: replica }), /original installation/);
+  assert.deepEqual(await snapshot(), before);
+  await apply();
+  await apply();
+  assert.equal((await db.collection('sales').findOne({_id:id})).paid_bill_corrections.length, 1);
+  assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity, 5);
+});

@@ -120,3 +120,11 @@ test('only the issuing API can own a pending loyalty checkout', () => {
   assert.ok(!decisions.synced.loyalty_checkouts);
   assert.ok(!decisions.undecided.loyalty_checkouts);
 });
+
+test('correction recovery belongs to the issuer while completed sales and drawers remain shared', () => {
+  assert.strictEqual(decisions.synced.sales, 'branch');
+  assert.strictEqual(decisions.synced.cashregister, 'branch');
+  assert.ok(decisions.local_only.payment_correction_origins);
+  assert.ok(!decisions.synced.payment_correction_origins);
+  assert.ok(!decisions.undecided.payment_correction_origins);
+});

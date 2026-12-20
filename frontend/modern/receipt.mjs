@@ -105,7 +105,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
     on(zoom,'change',sizePage);
     let generation=0,selected,designer,data,presentation,designed;
     const output=mountOutput(dialog,{on,t,readReceipt,revoked:failed,refresh:()=>load(true),documentFor(result,current){
-        if(String(result.data.sales_id)!==String(current.number) ||
+        if(result.pending || String(result.data.sales_id)!==String(current.number) ||
             !!result.data.receipt_designs!==designed || JSON.stringify(result.presentation)!==presentation)return false;
         const updated={...result.presentation,...result.data};
         if(!updated.receipt_designs)updated.receipt_designs=data.receipt_designs;
@@ -190,6 +190,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
         preview.replaceChildren();
         zoom.hidden=true;
         zoom.value='fit';
+        paper.parentElement.hidden=true;
         paper.disabled=true;
         paper.replaceChildren();
         data=null;
@@ -226,6 +227,21 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
                 message.textContent=unavailable;
                 return;
             }
+            if(result.pending){
+                receiptLabel(get('h2'),t('lang_payment_details_2','Payment details'),selected.sale_number);
+                message.textContent=result.pending.blocked?t('lang_credit_check_original_till','Check on the original till'):
+                    result.pending.processing?t('lang_retry','Retry')+' · '+
+                    new Date(Date.now()+result.pending.processing).toLocaleTimeString(locale):
+                    t('lang_hold_register_check','Check the register entry.');
+                if(result.pending.resume && paymentCorrection){
+                    paymentCorrection.offer(selected,result.pending);
+                    paymentCorrection.trigger.focus();
+                }else{
+                    retry.hidden=false;
+                    retry.focus();
+                }
+                return;
+            }
             // Sync can replace the sale while the picker remains open. Refresh
             // the whole filtered page and its paid summary after preview.
             if(listedRevision && (source || result.data.order_revision!==listedRevision))refreshId=(first||selected)._id;
@@ -241,6 +257,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
                 paper.add(new Option('\u2068'+designer.label(format.name)+'\u2069',value));
             }
             paper.value=data.receipt_designs.defaultFormat;
+            paper.parentElement.hidden=false;
             paper.disabled=false;
             message.textContent='';
             if(result.exchanges || first)receiptLabel(get('h2'),title,selected.sale_number);
@@ -365,7 +382,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctPayment,co
     }
     async function automatic(id,number){
         const [engine,result]=await Promise.all([renderer(),readReceipt(id)]);
-        if(String(result.data.sales_id)!==String(number))throw Error();
+        if(result.pending || String(result.data.sales_id)!==String(number))throw Error();
         const payload={...result.presentation,...result.data};
         if(!payload.currency_type)payload.currency_type=currency;
         const api=window.electronAPI;

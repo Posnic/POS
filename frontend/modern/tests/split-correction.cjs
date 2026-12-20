@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 
 module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
     const lost=process.env.CHECK_SPLIT_CORRECTION==='lost';
+    const restart=process.env.CHECK_SPLIT_CORRECTION==='restart';
     const requests=[];
     page.on('request',request=>{
         if(request.url().includes('/sales/modern/payment-correction/'))requests.push(JSON.parse(request.postData()));
@@ -76,6 +77,41 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         await require('./correction-themes.cjs')(page,capture,dialog,['h2','p','strong','.pc-decision bdi','footer button:last-child'],'review-');
     }
     await press(confirm);
+    if(restart){
+        await page.waitForSelector('#payment-review [role=alert]:not(:empty)',{visible:true});
+        const frozen=await db.collection('sales').findOne({_id:sale._id});
+        assert.ok(frozen.payment_correction_pending);
+        const shift=await db.collection('cashregister').findOne({});
+        assert.equal(shift.register_sales[0].multi_payment.Cash,40);
+        await page.reload();
+        if(touch)await press('#open-cart');
+        await page.waitForSelector('#find-receipt',{visible:true,timeout:15000});
+        await press('#find-receipt');
+        await press('#browse-receipts');
+        const response=page.waitForResponse(r=>r.url().includes('/sales/modern/receipt/'));
+        await press('#receipt-picker li button');
+        const snapshot=await (await response).json();
+        assert.deepEqual(Object.keys(snapshot.data),['sales_id']);
+        assert.ok(snapshot.pending.resume);
+        assert.ok(!JSON.stringify(snapshot).includes(frozen.payment_correction_pending.origin));
+        await page.waitForSelector('#correct-payment',{visible:true});
+        assert.equal(await page.$('#saved-receipt iframe'),null);
+        assert.ok(await page.$eval('#saved-receipt label',el=>!el.offsetWidth));
+        await capture('pending');
+        await press('#correct-payment');
+        await page.waitForSelector(confirm,{visible:true});
+        assert.equal(await page.$eval(confirm,b=>b.innerText),'Finish');
+        assert.match(await page.$eval(dialog+' .pc-decision',el=>el.innerText),/24\.75/);
+        if(touch)await require('./correction-themes.cjs')(page,capture,dialog,
+            ['h2','p','strong','.pc-decision bdi','footer button:last-child'],'resume-');
+        await capture('resume');
+        await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#payment-review').open);
+        assert.deepEqual(await db.collection('sales').findOne({_id:sale._id}),frozen);
+        assert.deepEqual(await db.collection('cashregister').findOne({}),shift);
+        await press('#correct-payment');
+        await press(confirm);
+    }
     if(lost){
         await page.waitForFunction(()=>document.querySelector('#payment-review [role=alert]').innerText.includes('Retry'));
         await capture('unconfirmed');
@@ -85,7 +121,7 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
         assert.deepEqual(requests[0],requests[1]);
     }
     await page.waitForFunction(()=>document.querySelector('#saved-receipt [role=alert]').innerText.includes('Payment correction saved'));
-    assert.equal(requests.length,lost?2:1);
+    assert.equal(requests.length,lost||restart?2:1);
     await press('#receipt-audit summary');
     await page.$eval('#receipt-audit',el=>el.scrollIntoView({block:'center'}));
     await capture('saved');
@@ -106,5 +142,7 @@ module.exports=async function run({page,db,sale,touch,key,capture,press,state}){
     assert.equal(register.register_sales.length,1);
     assert.deepEqual(register.register_sales[0].multi_payment,bill.multi_payment);
     assert.deepEqual(register.payment_correction_locks,[]);
+    assert.equal(register.payment_correction_revision,1);
+    if(restart)console.log('PASS renderer restart, pending preview, cancellation, single local recovery');
     console.log('PASS opt-in, validation, cancel, review, one split, one drawer and unchanged stock, retry',lost);
 };

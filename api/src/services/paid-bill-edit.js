@@ -2,6 +2,7 @@
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const { context, allowed, fail } = require('../utils/branch-access');
+const origin = require('./correction-origin');
 const summary = require('../helpers/sale-payment-summary');
 const Money = require('../utils/currency');
 const { trackingPolicy, tracked } = require('./held-stock');
@@ -30,12 +31,14 @@ async function recover(db, c, id) {
   let sale = await sales.findOne({ ...scope(c), _id: id });
   const job = sale?.payment_correction_pending;
   if (!job || job.kind !== 'paid-bill-edit') return sale;
+  await origin.requireOrigin(db, c.license, job);
   const worker = crypto.randomUUID();
   const lease = await sales.updateOne(
     {
       ...scope(c),
       _id: id,
       'payment_correction_pending.id': job.id,
+      'payment_correction_pending.origin': job.origin,
       $or: [
         { 'payment_correction_pending.until': { $exists: false } },
         { 'payment_correction_pending.until': { $lt: new Date() } },
@@ -396,6 +399,7 @@ async function amend(req, payload, saleContext, options = {}) {
   if (after.payment_description === 'Collected in Captain')
     after.payment_description = 'Corrected recorded payment';
   const job = {
+    origin: await origin.issue(db, c.license),
     kind: 'paid-bill-edit',
     id: request.id,
     fingerprint,

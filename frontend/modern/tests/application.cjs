@@ -67,6 +67,19 @@ exports.start = async function ({
             const card = await service.setRfid({userId:id,cardUid:managerCard,license});
             if (!pin.status || !card.status) throw Error('Manager fixture unavailable');
         }
+        if (process.env.CHECK_SPLIT_CORRECTION==='restart') {
+            // Isolated process. Interrupt after the real receipt update.
+            const proto=Object.getPrototypeOf(db.collection('cashregister'));
+            const original=proto.updateOne;
+            proto.updateOne=async function(filter,update,...args){
+                if(this.collectionName==='cashregister' && update.$inc?.payment_correction_revision){
+                    proto.updateOne=original;
+                    console.log('Interrupted before drawer projection');
+                    throw Object.assign(Error('Simulated interruption'),{status:409});
+                }
+                return original.call(this,filter,update,...args);
+            };
+        }
         if (interruptBalanceSave) {
             // Test process only. Interrupt after the real Mongo save, before
             // either projection is written. Do not mock the recovery code.

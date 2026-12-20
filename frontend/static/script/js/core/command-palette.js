@@ -436,6 +436,8 @@
         'reprint returned sale', 'return from receipt', 'refund from receipt',
         PosnicPro.i18n.t('lang_pc_correct_payment_method','Correct payment method'),
         'fix receipt split', 'change recorded payment',
+        PosnicPro.i18n.t('lang_pc_review_correction','Review correction'),
+        'finish payment correction', 'resume receipt correction',
         PosnicPro.i18n.t('lang_pc_payment_correction_history','Payment correction history'),
         'payment change history', 'receipt audit history',
         PosnicPro.i18n.t('lang_retail_correct','Correct quantities'), 'correct paid bill', 'change receipt quantity');

@@ -149,6 +149,7 @@
     "coupons": "The issuing database owns offers and checkout reservations. API workers share the same conditional claim on the coupon. Independent offline installations must not inherit an in-flight claim, sale binding, eligibility or usage counter.",
     "wallet_checkouts": "Local issuing database owns pending wallet reservations, sale bindings and refund claims. Never replay debits or credits on another installation.",
     "loyalty_ledger": "Only the issuing API posts earned, redeemed and reversing entries. Other authorized tills read sales award and return snapshots and the customer balance. Never replay ledger movements from sync.",
+    "payment_correction_origins": "Issuer identity for interrupted receipt and drawer corrections. Only the original database may resume payment and stock projections. Never replicate this marker.",
     "loyalty_checkouts": "The issuing API owns each temporary points claim and unresolved sale binding. Never replay a balance debit when synchronizing the completed sale to another till.",
     "coupon_redemptions": "The issuing API records and reverses uses against its sales. Replicate the sale discount through sales, never replay redemption on receipt. Shared limits across independent APIs require an authenticated reservation at the issuer.",
     "cashback_settings": "Coupon issuance and messaging settings belong to the issuing API. Independent offline tills must not execute cloned issuance rules; the UI shows only the connected authority configuration.",
