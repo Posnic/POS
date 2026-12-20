@@ -792,6 +792,16 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         await press('.quote-blocks [data-remove]');
         await press('#quote-undo-section');
         assert.equal(await page.$eval('.quote-blocks input',el=>el.value),'Collect by noon');
+        assert.equal(await page.$eval('.quote-move small',el=>{
+            const parent=el.parentElement;
+            const original=parent.dir;
+            try{
+                parent.dir='rtl';
+                const [used,max]=el.querySelectorAll('bdi > bdi');
+                return used.textContent==='2' && max.textContent==='10' &&
+                    used.getBoundingClientRect().right<=max.getBoundingClientRect().left;
+            }finally{parent.dir=original;}
+        }),true);
         await capture('layout');
         if(touch)await themes('layout',['.quote-order span','.quote-blocks input','.quote-blocks textarea','#quote-add-section']);
         await press(save);

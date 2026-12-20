@@ -8,6 +8,12 @@ export function quoteLayout({form,node,t,original,invalidate,locale}){
         notes:t('lang_notes_title','Notes')
     };
     const numbers=new Intl.NumberFormat(locale);
+    function fraction(value,limit){
+        const pair=node('bdi','');
+        pair.dir='ltr';
+        pair.append(node('bdi',numbers.format(value)),' / ',node('bdi',numbers.format(limit)));
+        return pair;
+    }
     const hint=node('p',t('lang_quote_layout_hint','Arrange the sections below the total. Empty sections are skipped. Payment and bank details stay together.'));
     hint.className='quote-field-hint';
     const groups=node('ol','');
@@ -35,7 +41,7 @@ export function quoteLayout({form,node,t,original,invalidate,locale}){
                 else other.after(item);
                 refresh();
                 button.focus();
-                live.textContent=name()+' · '+numbers.format(position(list,item)+1)+' / '+numbers.format(list.children.length);
+                live.replaceChildren(name()+' · ',fraction(position(list,item)+1,list.children.length));
             });
             button.dataset.step=String(delta);
             button.title=verb;
@@ -64,7 +70,7 @@ export function quoteLayout({form,node,t,original,invalidate,locale}){
         }
         add.hidden=blocks.children.length>=10;
         undo.hidden=add.hidden || !removed.length;
-        count.textContent=numbers.format(blocks.children.length)+' / '+numbers.format(10);
+        count.replaceChildren(fraction(blocks.children.length,10));
         live.textContent='';
     }
     function refresh(){
