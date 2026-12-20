@@ -179,7 +179,7 @@ register(spanishSlip,{
 register(spanishSlip,{
   refund:/(?:voy|vamos) a (?:devolverle|reembolsarle) todo al cliente del @,? ¿?(?:preparamos|procesamos) la devolución (?:completa|total)/,
 });
-const spanishRefundRequest=/(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz(?:me)?|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro))/;
+const spanishRefundRequest=/(?:(?:oye|mira),? )?¿?(?:(?:puedes|podrías|puede|podría) (?:preparar|procesar|realizar)|prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz(?:me)?|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro))/;
 const spanishRepayment=phrase`(?:${spanishRefundRequest} de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente))`;
 const spanishLines=/todos los (?:artículos|productos)(?: (?:adquiridos|indicados|incluidos|registrados|que aparecen|que figuran))?/;
 const spanishSale=/(?:última (?:factura(?: de venta)?|venta|transacción)|(?:factura(?: de venta)?|venta|transacción) más reciente)/;
@@ -336,12 +336,12 @@ register(/(?:última venda(?: registrada| efetuada| feita| constante do registro
 register(/último (?:comprovante|recibo|cupom fiscal)(?: de venda)?/,{
   refund:/(?:vou |vamos )?(?:estornar|reembolsar) tudo do @,? devolver todos os (?:itens|produtos)(?: comprados)?/,
 });
-const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/;
+const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: d[ae] venda)?)/;
 register(portugueseSlip,{
   refund:phrase`${portugueseRefund} do @,? (?:de )?tudo (?:o )?que foi (?:comprado|vendido|registrado)`,
 });
 register(portugueseSlip,{
-  editor: /(?:ei,? )?(?:abre|abra|pode abrir) o @(?: aí)? (?:pra|para) (?:eu )?(?:(?:corrigir|ajustar) (?:um|o)|dar uma ajustada (?:num|no)) (?:erro|engano)/,
+  editor: /(?:ei,? )?(?:(?:abre|abra|pode abrir) o|dá uma aberta(?: aí)? no) @(?: aí)? (?:pra|para) (?:eu )?(?:(?:corrigir|ajustar|consertar) (?:um|o)|dar uma ajustada (?:num|no)) (?:erro|engano)/,
 });
 // Require an explicit whole basket and a sales reference. A purchase
 // receipt or a request for a subset must not become a whole-sale refund.
@@ -457,6 +457,12 @@ register(/(?:கடைசி|சமீபத்திய) (?:விற்பன�
 });
 // An amount instruction must explicitly cover the whole payment. If
 // goods are also mentioned, they must independently cover every line.
+register(/(?:last|latest|pichle|aakhri) (?:bill|receipt|sale|invoice)/,{
+  refund:/@ (?:ke|ki) (?:saare|sare|sabhi|sab) (?:saman|samaan|items|products) (?:wapas|vaapas) karke (?:poora|poore|pure|saare) paise (?:wapas karo|lauta do|lautao)/,
+});
+register(/(?:den )?(?:letzten|neuesten) (?:verkaufszettel|verkaufsbeleg|kassenbon)/,{
+  view:/(?:zeig|zeige) mir (?:bitte )?@ (?:mit (?:allen|sämtlichen) (?:einzelheiten|details)|im detail)/,
+});
 const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:kar do|kardo|karo)/;
 const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
 // A speaker can introduce the complete list before identifying its

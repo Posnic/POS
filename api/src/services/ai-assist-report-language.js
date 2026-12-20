@@ -392,6 +392,7 @@ function combinedSales(question) {
     const subject=text.slice(0,pagamentos.index);
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
   }
+  if (/^(?:(?:oye|mira),? )?¿?(?:me das|dame|muéstrame) el total de ventas de hoy,? con todo lo (?:vendido|que se ha vendido) hasta ahora sumado$/.test(text))return true;
   // A leading all-tender clause can also qualify a single amount in Spanish.
   if (/^(?:(?:a ver|oye|mira),? )?(?:entre|con) tod(?:as las formas|os los (?:métodos|medios)) de pago,? ¿?cuánto (?:llevamos|tenemos|sumamos) en ventas(?: totales)? (?:hoy(?: hasta ahora)?|ayer)$/.test(text)) return true;
   // Voice dictation can split a trailing all-method qualifier into

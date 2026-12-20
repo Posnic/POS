@@ -9586,6 +9586,8 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
   for(const [q,expected] of [
     ['Abra o recibo mais recente que está aqui, preciso ajustar uma falha','sale_editor'],
     ['Oye, ¿me abres el comprobante de venta más reciente para arreglar un error?', 'sale_editor'],
+    ['Zeige mir bitte den neuesten Verkaufsbeleg mit allen Details','recent_sales'],
+    ['Dá uma aberta no recibo mais recente de venda para eu consertar o erro','sale_editor'],
     ['Mach den letzten Verkauf mal zum Nachbessern auf.', 'sale_editor'],
     ['Ei, abre o comprovante mais recente aí pra eu dar uma ajustada num engano.', 'sale_editor'],
     ['Could you please pull up the complete breakdown of the last transaction we recorded today?','recent_sales'],
@@ -30945,6 +30947,29 @@ test('stock snapshot compares exact reorder thresholds before limiting rows and 
     assert.deepEqual(native.list.map(i=>i.itemid),['EXACT','SHORT','DEFAULT']);
     const inclusive=await ask('Show low stock');
     assert.deepEqual(inclusive.presentation.rows.map(row=>row[0]),['Drink EXACT','Drink SHORT','Drink DEFAULT']);
+    const {clarify}=require('../../src/services/ask-posnic-routing');
+    const choice=await clarify('List items under reorder level except tea','interpret',
+      {reportAllowed:true,catalogReportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({report:'lowStock'})}}));
+    assert.equal(choice.mode,'clarification');
+    assert.equal(choice.tool,undefined);
+    assert.match(choice.answer,/exactly at their reorder point/);
+    assert.equal(choice.suggestions.length,2);
+    for(const [q,atPoint] of [[choice.suggestions[0],false],[choice.suggestions[1],true],
+      ['Fetch all SKUs that are currently sitting below their reorder thresholds',false],
+      ['Which goods remain no higher than the minimum stock level?',true],
+      ['List products at or under their reorder level',true],
+      ['Could you grab a list of what is actually lower than the reorder point?',false],
+      ['Zeige mir welche Artikel jetzt unter dem Meldebestand sind',false],
+      ['Dame la lista de artículos por debajo del punto de reposición',false],
+      ['Montre-moi la liste des produits dont le niveau est sous le seuil de réappro',false],
+      ['Quais itens estão com quantidade em estoque abaixo do ponto de reposição?',false],
+      ['कौन से आइटम कम पड़ रहे हैं, रीऑर्डर पॉइंट से नीचे?',false],
+      ['இப்போது மறு ஆர்டர் அளவை விட குறைவாக இருக்கிற பொருட்கள் லிஸ்ட் பண்ணுங்க',false]]){
+      const r=await ask(q);
+      assert.equal(r.intent,'low_stock',q+' '+r.answer);
+      assert.equal(r.link,atPoint?'#/lowstockitems':'#/lowstockitems/filter/below',q);
+      assert.deepEqual(r.presentation.rows,inclusive.presentation.rows.slice(atPoint?0:1),q);
+    }
     const base=await items.findOne({...scope,itemid:'SHORT'});
     await items.insertMany(Array.from({length:52},(_,i)=>({...base,_id:new ObjectId(),itemid:'CASE'+i,name:'Case '+i,available_quantity:1})));
     const many=await ask(query);
@@ -54676,6 +54701,7 @@ test('combined sales preserve a single total across payment methods with recorde
   for(const q of ['What’s the total amount of all recorded sales today, no matter how customers paid?',
     'What was the total sales amount we recorded yesterday across all payment methods?',
     'Can you let us know the total sales across all payment types combined for yesterday?',
+    'Dame el total de ventas de hoy con todo lo vendido hasta ahora sumado',
     'Show the combined value of all sales today regardless of how people paid',
     "what's the total sales amount today, all payment methods included, so far?",
     'Aaj kitna total bika, sab payment methods ke saath mila ke?']){
@@ -55611,6 +55637,8 @@ test('whole-bill requests in spoken Spanish, Tamil and Hinglish prepare a scoped
   const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
   const before=await sales.find({}).sort({_id:1}).toArray();
   for(const q of ['Devolvé todo lo del último comprobante, nomás.',
+    '¿Podrías procesar el reembolso total de todos los productos del último recibo?',
+    'Last bill ke sabhi items vaapas karke poore paise lauta do',
     'Could you prepare a full refund for all items shown on the last bill?',
     'Vamos a reembolsarle todo al cliente del último recibo, ¿procesamos la devolución total?',
     'Estornar tudo do último recibo, devolver todos os produtos',

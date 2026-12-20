@@ -1380,7 +1380,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // that redundant argument only after proving the requested scope.
     const stockNow=plan.report==='lowStock' && require('./ai-assist-stock-snapshot').snapshot(question);
     if(plan.report==='lowStock' && !stockNow &&
-        require('./ai-assist-stock-snapshot').unresolvedThreshold(question))return fallback;
+        require('./ai-assist-stock-snapshot').unresolvedThreshold(question)){
+      return {mode:'clarification',
+        answer:'I couldn’t verify all the filters. For this outlet right now, should I include items exactly at their reorder point?',
+        suggestions:['List items below their reorder point','List items at or below their reorder point']};
+    }
     if(stockNow && plan.period==='today')plan.period=null;
     // A model may default a rolling chart to a single period. The trend
     // service reads the full count and inclusion rules from the user text.
