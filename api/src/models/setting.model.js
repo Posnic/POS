@@ -132,8 +132,30 @@ class SettingModel extends BaseModel {
    * PHP: getDefaultCustomerModel()
    * Get default customer details by ID
    */
-  async getDefaultCustomer(customerId) {
+  async getDefaultCustomer(customerId, { checkout = false } = {}) {
     try {
+      const licenseFilter = this.licenseId ? { license: this.normalizeId(this.licenseId) } : {};
+      const branches = this.branchId ? await this.getCollection('branches') : null;
+      const fieldSettings = branches
+        ? await branches.findOne(
+            { _id: this.normalizeId(this.branchId), ...licenseFilter },
+            { projection: { sales_customer_fields: 1, default_customer: 1 } }
+          )
+        : null;
+      let configured;
+      if (checkout) {
+        if (!this.licenseId || !fieldSettings) {
+          return { status: false, data: null, message: 'Branch not found' };
+        }
+        if (fieldSettings.default_customer) {
+          const customers = await this.getCollection('customers');
+          configured = await customers.findOne({
+            _id: this.normalizeId(fieldSettings.default_customer),
+            ...licenseFilter,
+          });
+        }
+        customerId = configured?._id;
+      }
       /*
        * Self-heal (owner ask): a branch without a configured default
        * customer sells to Walk-In. Asked with no id, find - or create -
@@ -146,7 +168,7 @@ class SettingModel extends BaseModel {
         const branchIdNorm = this.normalizeId(this.branchId);
         let walkin = await customersHeal.findOne({
           branch_id: branchIdNorm,
-          name: { $regex: /walk[- ]?in/i },
+          name: { $regex: /^walk[- ]?in(?: customer)?$/i },
           ...healLicense,
         });
         if (!walkin) {
@@ -173,11 +195,16 @@ class SettingModel extends BaseModel {
           walkin = { ...seed, _id: ins.insertedId };
         }
         try {
-          const branches = await this.getCollection('branch');
-          await branches.updateOne(
-            { _id: branchIdNorm },
-            { $set: { default_customer: walkin._id } }
-          );
+          // Never overwrite a concurrent default change in Settings.
+          if (fieldSettings && this.licenseId)
+            await branches.updateOne(
+              {
+                _id: branchIdNorm,
+                ...healLicense,
+                default_customer: fieldSettings.default_customer ?? null,
+              },
+              { $set: { default_customer: walkin._id, updated_date: new Date() } }
+            );
         } catch (e) {
           /* pointer update is best-effort - the lookup below still answers */
         }
@@ -192,13 +219,19 @@ class SettingModel extends BaseModel {
         };
       }
 
-      const customersCollection = await this.getCollection('customers');
-      const licenseFilter = this.licenseId ? { license: this.normalizeId(this.licenseId) } : {};
-
-      const customer = await customersCollection.findOne({
-        _id: this.normalizeId(customerId),
-        ...licenseFilter,
-      });
+      let customer = configured;
+      if (!customer) {
+        // Only a scalar identifier may reach the database, including explicit settings lookups.
+        if (typeof customerId !== 'string' && !(customerId instanceof ObjectId)) {
+          return { status: false, data: null, message: 'Customer not found' };
+        }
+        const id = String(customerId);
+        const customersCollection = await this.getCollection('customers');
+        customer = await customersCollection.findOne({
+          _id: this.normalizeId(id),
+          ...licenseFilter,
+        });
+      }
 
       if (!customer) {
         return {
@@ -208,14 +241,6 @@ class SettingModel extends BaseModel {
         };
       }
 
-      const fieldSettings = this.branchId
-        ? await (
-            await this.getCollection('branch')
-          ).findOne(
-            { _id: this.normalizeId(this.branchId), ...licenseFilter },
-            { projection: { sales_customer_fields: 1 } }
-          )
-        : null;
       const defaultCustomer = {
         customer_id: customer._id?.toString?.() || customer._id,
         customer_name: customer.name || '',

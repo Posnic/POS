@@ -482,7 +482,7 @@ PosnicPro = {
         var defId = (customerDefaultData && customerDefaultData.customer_id) || '';
         var params = {
             url: 'setting/getDefaultCustomer',
-            data: { data: { customer: defId } }
+            data: { checkout: '1', data: { customer: defId } }
         };
         PosnicPro.get(params, function (response) {
             if (response.type === 'success') {

@@ -80,10 +80,12 @@ class SettingController extends BaseController {
 
     // Extract branchId - PHP uses $_SESSION['PosnicPro']['settings']['_id']
     // In Node.js, user may have branch_access array (primary) or direct branch_id
-    let branchId = req.tenantContext?.branchId || null;
+    let branchId = null;
 
     // 1. Try to get from session.selectedBranchId (set by changeBranch endpoint)
-    if (!branchId && req.session?.selectedBranchId) {
+    if (req.tenantContext?.branchId) {
+      branchId = req.tenantContext.branchId;
+    } else if (req.session?.selectedBranchId) {
       branchId = req.session.selectedBranchId;
     }
     // 2. Try to get from session.branch_id (set at login)
@@ -293,7 +295,12 @@ class SettingController extends BaseController {
       // context (finds or creates the branch's Walk-in) and only a truly
       // contextless call fails. The 400 here kept the heal dead code.
       const settingModel = this.createModelWithContext(req);
-      const result = await settingModel.getDefaultCustomer(customerId);
+      // Checkout uses the current branch default even after a demo reset.
+      // Explicit customer lookups must still report a miss.
+      const result =
+        req.query?.checkout === '1'
+          ? await settingModel.getDefaultCustomer(customerId, { checkout: true })
+          : await settingModel.getDefaultCustomer(customerId);
 
       if (result.status) {
         return res.status(200).json({
