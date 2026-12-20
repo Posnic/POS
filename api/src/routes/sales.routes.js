@@ -496,6 +496,8 @@ if (require('../utils/runtime-info').modernSaleReview(process.env)) {
   router.post('/modern/invoice-delete', review.deleteInvoice);
   router.post('/modern/invoice-edit', review.editInvoice);
   router.post('/modern/quotations', review.savedQuotations);
+  router.post('/modern/quotation-email', review.emailQuotation);
+  router.post('/modern/quotation-link', require('../middleware/auth-rate-limit').invoiceLimiter, review.shareQuotation);
   router.post('/modern/quotation-edit', review.editQuotation);
   router.post('/modern/quotation-decision', review.decideQuotation);
   router.post('/modern/quotation-delete', review.deleteQuotation);

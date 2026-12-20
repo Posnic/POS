@@ -2400,3 +2400,39 @@ must use the authoritative branch database for coordination. The existing
 sales lane carries the sale document with source_quote_id and
 quote_price_honoured. Do not propagate sale_pending as a command or assume
 that a second independent database sees the reservation. No new sync lane.
+
+### Sharing a saved quotation
+
+Classic Quotes → Share maps to two choices under Modern Cart → Quotes.
+Preview · Message shows text for copying or opening WhatsApp. It includes
+the shop, quote number, amounts and applicable validity day. It omits
+contact fields, private notes, bank details and hidden pricing fields.
+Opening WhatsApp is a handoff to the operator. It never marks delivery.
+Preview quotation PDF → Email PDF or Create PDF link works on the same
+rendered bytes as print and download. The recipient confirmation and
+public link warning are separate explicit actions. Search for copy quote
+message, copy quotation link, WhatsApp quotation or email quote PDF.
+
+Modern reads require the original shop and branch and buyer access.
+Recheck sales document eligibility, the current register, the reviewed
+paper revision and the relevant messaging permission before the action.
+Email also needs branch write. Keep the message dialog available on first
+open without a network round trip. Load the rendering library only after
+a successful read. A failed read cannot copy stale text.
+
+Only provider acceptance can trigger the open/draft → sent email update.
+A newer edit wins if it races the acceptance. Check status after reopening
+and avoid resending an unconfirmed job. Link creation stores the hosted
+snapshot and marks an open or draft sent in one guarded write. This is the
+existing quotation status convention. It cannot establish recipient access
+or inbox delivery. A definite conflict removes only the unpublished object.
+An uncertain write keeps the object for reconciliation. Earlier links still
+refer to their original PDF and are not revoked by editing the quotation.
+
+Use matching API and assets including Classic, which now supplies its
+reviewed revision for link creation and sent status. Older clients without
+that revision must reload. Switching layouts does not undo external actions.
+Existing quote share metadata and timestamps stay on the authoritative
+branch database. File hosting is separate. No new replication lane or
+delivery job, and no mail or upload replay on reconnect. Other independent
+installations cannot assume they see the latest link.

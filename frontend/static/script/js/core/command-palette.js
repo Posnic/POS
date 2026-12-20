@@ -447,9 +447,12 @@
       if (aclCan('customer','read')) quotes.phrases.push('print quotation', 'download quote PDF', 'preview quote PDF',
         PosnicPro.i18n.t('lang_quote_preview_pdf','Preview quotation PDF'));
       if (aclCan('sales','write') && aclCan('customer','read')) {
+        if (aclCan('messaging','send_whatsapp')) quotes.phrases.push('whatsapp quotation');
+        if (aclCan('branch','write') && aclCan('messaging','send_email')) quotes.phrases.push('email quote pdf', 'send quotation by email');
         if (aclCan('sales','delete') && PosnicPro.userACL.sale?.delete !== false)
           quotes.phrases.push('delete quote','delete quotation','remove quote',PosnicPro.i18n.t('lang_quote_delete','Delete quote'));
         quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
+          'preview quotation message', 'copy quote message', 'share quotation', 'copy quotation link',
           'check quote sale', 'quote sale status', 'convert quote to sale', 'sell quotation', 'quotation checkout', 'sale from quote',
           'accept quote', 'decline quote', 'cancel quotation', 'cancel quote', 'record quote decision',
           PosnicPro.i18n.t('lang_quote_accept','Mark accepted'), PosnicPro.i18n.t('lang_quote_decline','Mark declined'),

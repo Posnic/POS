@@ -36,6 +36,26 @@ export function checkout(client, session) {
         return session.automaticReceipt===true && typeof phone==='string' && phone.trim()
             ? {id,name,receiptPhone:phone.trim()} : {id,name};
     }
+    function delivery(kind,canEmail){
+        return {
+            async createLink(id,paperRevision,pdf_base64){
+                const result=await request('post','sales/modern/'+kind+'-link',
+                    attachShift({id,paperRevision,pdf_base64}));
+                verifyScope();
+                if(result?.type!=='success' || !result.data?.url || new URL(result.data.url).protocol!=='https:')throw Error();
+                return result.data;
+            },
+            ...(canEmail ? {
+                async email(id,paperRevision,to,pdf_base64){
+                    const result=await request('post','sales/modern/'+kind+'-email',
+                        attachShift({id,paperRevision,to,pdf_base64}));
+                    verifyScope();
+                    if(result?.type!=='success' || result.data?.to!==to)throw Error();
+                    return result.data;
+                }
+            } : {})
+        };
+    }
     function cartDocument(invoice){
         return {
             storageKey: (invoice?'posnic.invoice.':'posnic.quotation.')+JSON.stringify([branch,user,register || '']),
@@ -234,21 +254,7 @@ export function checkout(client, session) {
                     verifyScope();
                     if(result?.refreshed!==true)throw Error();
                 },
-                async createLink(id,paperRevision,pdf_base64){
-                    const result=await request('post','sales/modern/invoice-link',
-                        attachShift({id,paperRevision,pdf_base64}));
-                    verifyScope();
-                    if(result?.type!=='success' || !result.data?.url || new URL(result.data.url).protocol!=='https:')throw Error();
-                    return result.data;
-                },
-                ...(session.canEmailInvoice===true && session.invoiceBuyers===true ? {
-                    async email(id,paperRevision,to,pdf_base64){
-                        const result=await request('post','sales/modern/invoice-email',
-                            attachShift({id,paperRevision,to,pdf_base64}));
-                        verifyScope();
-                        if(result?.type!=='success' || result.data?.to!==to)throw Error();
-                    }
-                } : {}),
+                ...delivery('invoice',session.canEmailInvoice===true && session.invoiceBuyers===true),
                 currency:session.currency, shop:session.shop,
                 ...(session.invoiceBuyers===true?{customerMatches}:{}),
                 products:query=>items(query,'normal'),
@@ -289,6 +295,7 @@ export function checkout(client, session) {
         } : {}),
         ...(session.canQuote ? {
             quotationClient: {
+                ...delivery('quotation',session.quoteBuyers===true),
                 buyers:session.quoteBuyers === true, currency:session.currency, shop:session.shop,
                 products:query=>items(query,'normal'),
                 async edit(id,reviewedAt,details,section) {

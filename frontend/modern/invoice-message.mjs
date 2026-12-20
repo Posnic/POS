@@ -1,9 +1,10 @@
 // Previewing never creates a link or opens an external application.
-export function previewMessage({q,client,panel,message,t,node,signal,link}){
+export function previewMessage({q,client,panel,message,t,node,signal,link,quotation=false}){
     const dialog=node('dialog','');
     dialog.id='invoice-message';
     dialog.setAttribute('aria-labelledby','invoice-message-title');
-    const title=node('h2',link?t('lang_invoice_link_ready','Invoice link ready'):message.textContent);
+    const title=node('h2',link?(quotation?t('lang_share','Share')+' · '+q.number:
+        t('lang_invoice_link_ready','Invoice link ready')):message.textContent);
     title.id='invoice-message-title';
     const close=node('button',t('lang_close','Close'));
     close.autofocus=true;
@@ -49,10 +50,14 @@ export function previewMessage({q,client,panel,message,t,node,signal,link}){
         copy.disabled=copyLink.disabled=whatsapp.disabled=true;
         if(!write)text.hidden=copy.hidden=copyLink.hidden=whatsapp.hidden=true;
         try{
-            const [{paper,canWhatsApp}]=await Promise.all([client.read({id:q.id,paperRevision:q.paperRevision}),
-                import('../static/script/js/core/document-pdf.js')]);
+            // A failed first module fetch can persist across reconnect.
+            // Leave rendering tools untouched until the shop answers.
+            const {paper,canWhatsApp}=await client.read({id:q.id,paperRevision:q.paperRevision,...(quotation?{message:true}:{})});
             if(!active())return;
-            const body=window.PosnicPro.documentPdf.invoiceMessage(paper,client.shop,client.currency,link).replace(/\r\n?/g,'\n');
+            await import('../static/script/js/core/document-pdf.js');
+            if(!active())return;
+            const tools=window.PosnicPro.documentPdf;
+            const body=(quotation?tools.quotationMessage:tools.invoiceMessage)(paper,client.shop,client.currency,link).replace(/\r\n?/g,'\n');
             if(!body || (write && body!==text.value))throw Object.assign(Error(),{status:409});
             text.value=body;
             text.hidden=copy.hidden=copyLink.hidden=false;
@@ -83,8 +88,10 @@ export function previewMessage({q,client,panel,message,t,node,signal,link}){
             text.hidden=copy.hidden=copyLink.hidden=whatsapp.hidden=true;
             const expired=[403,404,409].includes(error.status);
             retry.hidden=expired;
-            status.textContent=expired?t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.'):
-                t('lang_could_not_load_invoices_try_again','Could not load invoices - try again.');
+            status.textContent=quotation?(expired?t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.'):
+                t('lang_could_not_load_quotes_try_again','Could not load quotes - try again.')):
+                expired?t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.'):
+                    t('lang_could_not_load_invoices_try_again','Could not load invoices - try again.');
             (expired?close:retry).focus();
         }finally{copy.disabled=copyLink.disabled=whatsapp.disabled=false;}
     }

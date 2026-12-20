@@ -321,12 +321,13 @@ describe('QuoteRepository', () => {
     const r = await repo.recordShare(
       QUOTE_ID,
       { key: 'quotes/x/y.pdf', url: 'https://b.s3/x.pdf', rev: 1 },
-      ctx
+      ctx, { _id:new ObjectId(QUOTE_ID), status:'open' }
     );
     expect(r.status).toBe(true);
-    /* second write flips open/draft to sent, scoped in the query itself */
-    const statusCall = mockCollection.updateOne.mock.calls[1];
-    expect(statusCall[0].status).toEqual({ $in: ['open', 'draft'] });
+    expect(mockCollection.updateOne).toHaveBeenCalledTimes(1);
+    const statusCall = mockCollection.updateOne.mock.calls[0];
+    expect(statusCall[0]).toMatchObject({ status:'open', updated_date:null, sale_pending:null, 'share.rev':null });
+    expect(statusCall[1].$set.share.rev).toBe(1);
     expect(statusCall[1].$set.status).toBe('sent');
 
     mockCollection.findOne.mockResolvedValue({ _id: new ObjectId(QUOTE_ID), status: 'sent' });

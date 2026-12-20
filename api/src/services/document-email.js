@@ -8,7 +8,7 @@ function canEmail(user) {
   return user?.access?.branch?.write === true && allowed(user, 'send_email');
 }
 
-async function deliver(res, branch, shop, { to, pdf_base64: pdf, filename, title }) {
+async function deliver(res, branch, shop, { to, pdf_base64: pdf, filename, title }, afterAcceptance) {
   const uncertain = () => res.status(502).json({
     type: 'error', message: 'Email acceptance could not be confirmed. Check before sending again.',
   });
@@ -41,9 +41,15 @@ async function deliver(res, branch, shop, { to, pdf_base64: pdf, filename, title
       String(address).toLowerCase() === to.toLowerCase())) {
       return uncertain();
     }
+    // Provider acceptance is final even if the document changed while
+    // the message was in flight. Never turn that into a resend prompt.
+    let recorded;
+    if (afterAcceptance) {
+      try { recorded = !!(await afterAcceptance()); } catch { recorded = false; }
+    }
     return res.json({
       type: 'success',
-      data: { to, messageId: info.messageId || '' },
+      data: { to, messageId: info.messageId || '', ...(afterAcceptance ? { recorded } : {}) },
       message: 'Report emailed',
     });
   } catch {

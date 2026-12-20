@@ -1,3 +1,4 @@
+import { previewMessage } from './invoice-message.mjs';
 import { offerDecision } from './quote-decision.mjs';
 import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
@@ -573,24 +574,18 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     t('lang_quote_preview_pdf','Preview quotation PDF'));
                 paper.id=invoices?'invoice-preview-pdf':'quote-preview-pdf';
                 paper.setAttribute('aria-haspopup','dialog');
-                const message=node('button',t('lang_invoice_message_preview','Preview invoice message'));
-                message.id='invoice-preview-message';
+                const message=node('button',invoices?t('lang_invoice_message_preview','Preview invoice message'):
+                    t('lang_preview','Preview')+' · '+t('lang_message','Message'));
+                message.id=invoices?'invoice-preview-message':'quote-preview-message';
                 message.setAttribute('aria-haspopup','dialog');
                 const previews=node('div','');
                 previews.className='invoice-previews';
                 previews.append(paper);
-                if(invoices)previews.append(message);
+                if(invoices || q.canMessage)previews.append(message);
                 detail.append(previews);
-                message.onclick=async()=>{
-                    if(message.disabled)return;
-                    message.disabled=true;
+                message.onclick=()=>{
                     alert.textContent='';
-                    try{
-                        const module=await import('./invoice-message.mjs');
-                        if(message.isConnected && panel.open)module.previewMessage({q,client,panel,message,t,node,signal});
-                    }catch{
-                        alert.textContent=t('lang_could_not_load_invoices_try_again','Could not load invoices - try again.');
-                    }finally{message.disabled=false;}
+                    previewMessage({q,client,panel,message,t,node,signal,quotation:!invoices});
                 };
                 paper.onclick=async()=>{
                     if(paper.disabled)return;
@@ -598,7 +593,15 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                     alert.textContent='';
                     try{
                         const module=await import('./invoice-paper.mjs');
-                        if(paper.isConnected && panel.open)await module.previewDocument({q,client,panel,paper,t,node,signal,amount,quotation:!invoices});
+                        if(paper.isConnected && panel.open)await module.previewDocument({
+                            q,client,panel,paper,t,node,signal,amount,quotation:!invoices,
+                            reload:async()=>{
+                                if(!live(request))return;
+                                refresh=true;
+                                await showDocument(id);
+                                if(panel.open && retry.hidden)get('#quote-preview-pdf')?.focus();
+                            }
+                        });
                     }catch(e){
                         if(paper.isConnected)alert.textContent=e.status===409?
                             (invoices?t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):

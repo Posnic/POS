@@ -226,6 +226,13 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch,quoteL
         },()=>resolve(200),xhr=>resolve(xhr.status))),{id:String(id),revision,decision});
         if(limited){
             assert.equal(await decide(docs[1]._id,'missing','accept'),403);
+            for(const kind of ['email','link']){
+                const result=await page.evaluate(({kind,id})=>new Promise(resolve=>PosnicPro.post({
+                    url:'sales/modern/quotation-'+kind,data:JSON.stringify({id,paperRevision:'old'}),quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),{kind,id:String(docs[1]._id)});
+                assert.equal(result,403);
+            }
+            console.log('PASS restricted quotation email and link denied');
             assert.equal(await page.$eval('#quote-browser label span',el=>el.textContent),'Quote number');
             assert.equal((await check({search:'Maple'})).data.rows.length,0);
             const read=await check({id:String(docs[0]._id)});

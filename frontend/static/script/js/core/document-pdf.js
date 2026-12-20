@@ -490,6 +490,32 @@ PosnicPro.documentPdf = {
     },
     // Plain text is customer-facing. Omit contact details, bank information,
     // private notes and cancellation reasons even when present on the record.
+    quotationMessage: function (q, shop, currency, link) {
+        if (!q || !q.quote_id || q.sale_pending) return '';
+        var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+        var money = function (n) { return PosnicPro.documentPdf._pdfMoney(n, currency); };
+        var lines = [shop, t('lang_quotation_2', 'Quotation') + ' ' + q.quote_id].filter(Boolean);
+        var status = {
+            cancelled: t('lang_cancelled', 'Cancelled'), declined: t('lang_declined', 'Declined'),
+            converted: t('lang_converted', 'Converted'), invoiced: t('lang_invoiced', 'Invoiced'),
+            accepted: t('lang_accepted', 'Accepted'), draft: t('lang_draft_quotation', 'Draft quotation')
+        };
+        if (Object.hasOwn(status, q.status)) lines.push(status[q.status]);
+        if (!['cancelled', 'declined'].includes(q.status)) {
+            lines.push(t('lang_total', 'Total') + ': ' + money(q.total));
+            if (q.valid_until) lines.push(t('lang_valid_till', 'Valid till') + ': ' + new Date(q.valid_until).toISOString().slice(0, 10));
+            if (!link) {
+                lines.push('', t('lang_items', 'Items'));
+                (q.items || []).forEach(function (item) {
+                    lines.push('- ' + item.item_name + ' × ' + item.qty + ' = ' + money(item.line_total));
+                });
+                if (q.discount && q.discount.computed) lines.push(t('lang_quote_discount', 'Quote discount') + ': -' + money(q.discount.computed));
+                (q.charges || []).forEach(function (c) { lines.push(c.name + ': ' + money(c.sign * c.computed)); });
+            }
+        }
+        if (link) lines.push('', link);
+        return lines.join('\n');
+    },
     invoiceMessage: function (inv, shop, currency, link) {
         if (!inv || inv.payment_check || inv.pending_receipt || inv.issue_pending) return '';
         var draft = inv.status === 'draft', cancelled = inv.status === 'cancelled';

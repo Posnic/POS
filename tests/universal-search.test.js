@@ -121,14 +121,21 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.palette.close();
   assert.match(matches('quotation pricing')[0].textContent,/Pricing for new quotations/i);
   w.PosnicPro.palette.close();
-  for (const phrase of ['check quote sale','quote sale status','convert quote to sale','sell quotation', 'quotation checkout', 'sale from quote','delete quote','delete quotation','remove quote','accept quote','decline quote','cancel quotation','cancel quote','record quote decision','quotation layout','reorder quote sections','custom quotation sections','quotation footer','print quotation','download quote PDF','preview quote PDF','pricing for this quote','edit quote pricing','saved quote pricing', 'change quote pricing mode', 'show quotation markup', 'hide quote markup', 'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address','quote email','quote phone','quotation tax ID','quote bank details','quote payment instructions','edit quote details','quote validity','quotation terms','change quote expiry','find quotation','saved quotes','view estimate','convert quote to invoice','view linked invoice']) {
+  for (const phrase of ['copy quote message','preview quotation message','share quotation','copy quotation link','check quote sale','quote sale status','convert quote to sale','sell quotation', 'quotation checkout', 'sale from quote','delete quote','delete quotation','remove quote','accept quote','decline quote','cancel quotation','cancel quote','record quote decision','quotation layout','reorder quote sections','custom quotation sections','quotation footer','print quotation','download quote PDF','preview quote PDF','pricing for this quote','edit quote pricing','saved quote pricing', 'change quote pricing mode', 'show quotation markup', 'hide quote markup', 'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address','quote email','quote phone','quotation tax ID','quote bank details','quote payment instructions','edit quote details','quote validity','quotation terms','change quote expiry','find quotation','saved quotes','view estimate','convert quote to invoice','view linked invoice']) {
     assert.match(matches(phrase)[0].textContent,/Quotes/i,phrase);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'quotes');
   }
+  const previousMessaging=w.PosnicPro.userACL.messaging;
+  w.PosnicPro.userACL.messaging={send_email:true,send_whatsapp:true};
+  for(const phrase of ['email quote pdf','send quotation by email','whatsapp quotation']){
+    w.PosnicPro.palette.close();
+    assert.match(matches(phrase)[0].textContent,/Quotes/i,phrase);
+  }
+  w.PosnicPro.userACL.messaging=previousMessaging;
   delete w.PosnicPro.userACL.customer.read;
   w.PosnicPro.palette.close();
-  for (const term of ['check quote sale','quote sale status','convert quote to sale','sell quotation', 'quotation checkout', 'sale from quote','delete quote','delete quotation','remove quote','accept quote','decline quote','cancel quotation','cancel quote','record quote decision','quotation layout','reorder quote sections','custom quotation sections','quotation footer','print quotation','download quote PDF','preview quote PDF','pricing for this quote','edit quote pricing','saved quote pricing','show quotation markup','hide quote markup','edit quote items','quotation markup','quotation charges','quote validity','quote contact','quote bank details','quote payment instructions']) {
+  for (const term of ['copy quote message','preview quotation message','share quotation','copy quotation link','check quote sale','quote sale status','convert quote to sale','sell quotation', 'quotation checkout', 'sale from quote','delete quote','delete quotation','remove quote','accept quote','decline quote','cancel quotation','cancel quote','record quote decision','quotation layout','reorder quote sections','custom quotation sections','quotation footer','print quotation','download quote PDF','preview quote PDF','pricing for this quote','edit quote pricing','saved quote pricing','show quotation markup','hide quote markup','edit quote items','quotation markup','quotation charges','quote validity','quote contact','quote bank details','quote payment instructions']) {
     assert.ok(!matches(term).some(row=>/Quotes/i.test(row.textContent)),term);
     w.PosnicPro.palette.close();
   }

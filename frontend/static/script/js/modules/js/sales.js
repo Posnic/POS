@@ -10910,6 +10910,7 @@ PosnicPro.quotes = {
     },
     emailQuote: function () {
         var q = PosnicPro.quotes._current || {};
+        var revision = q.shareRevision;
         PosnicPro.reportExport.email('quotes_view_body', {
             title: PosnicPro.i18n.t('lang_quotation_2', 'Quotation ') + (q.quote_id || ''),
             filename: (q.quote_id || 'quote').toLowerCase(),
@@ -10920,10 +10921,10 @@ PosnicPro.quotes = {
                 if (!q._id) { return; }
                 PosnicPro.post({
                     url: 'quotes/' + q._id + '/transition',
-                    data: JSON.stringify({ action: 'send' })
+                    data: JSON.stringify({ action: 'send', revision: revision })
                 }, function () {
-                    if (q.status === 'open' || q.status === 'draft') { q.status = 'sent'; }
-                }, function () { /* the email still went - status is cosmetic */ });
+                    if (q === PosnicPro.quotes._current && PosnicPro.quotes._inSplit()) PosnicPro.quotes.showDetails(q._id);
+                }, function () { /* the email still went - do not resubmit */ });
             }
         }, PosnicPro.quotes._withQuoteDoc);
     },
@@ -10935,11 +10936,12 @@ PosnicPro.quotes = {
     shareLink: function (then) {
         var q = PosnicPro.quotes._current;
         if (!q) { if (then) { then(null); } return; }
+        var revision = q.shareRevision;
         PosnicPro.quotes._withQuoteDoc(function (doc) {
             var b64 = String(doc.output('datauristring')).split(',')[1] || '';
             PosnicPro.post({
                 url: 'quotes/' + q._id + '/share',
-                data: JSON.stringify({ pdf_base64: b64 })
+                data: JSON.stringify({ pdf_base64: b64, revision: revision })
             }, function (r) {
                 if (r.type !== 'success' || !r.data || !r.data.url) {
                     PosnicPro.alert(r.type === 'success' ? 'error' : r.type, r.message || 'Could not create the link');
@@ -10947,6 +10949,12 @@ PosnicPro.quotes = {
                     return;
                 }
                 q.share = { url: r.data.url, rev: r.data.rev };
+                q.shareRevision = r.data.shareRevision;
+                q.updated_date = r.data.updated_date;
+                q.status = r.data.status;
+                if (q.saleRevision) q.saleRevision = r.data.shareRevision;
+                if (q.deleteRevision) q.deleteRevision = r.data.shareRevision;
+                if (q === PosnicPro.quotes._current && PosnicPro.quotes._inSplit()) PosnicPro.quotes.showDetails(q._id);
                 if (then) { then(r.data.url); return; }
                 var url = r.data.url;
                 var copied = function () { PosnicPro.alert('success', 'Link copied - paste it anywhere. ' + url); };

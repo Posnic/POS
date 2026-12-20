@@ -828,39 +828,26 @@ class QuoteRepository extends BaseModel {
   /* Share metadata: which S3 object currently represents this quote. Any
      status may share - sending a converted quote's record is legitimate.
      Revisions are the caller's job; this only persists the newest one. */
-  async recordShare(id, share, context) {
+  async recordShare(id, share, context, reviewed) {
     try {
       const wall = this._wall(context);
-      if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
-      if (!ObjectId.isValid(String(id))) {
-        return { status: false, data: null, message: 'Invalid quote id' };
-      }
+      if (!wall || !reviewed || String(id) !== String(reviewed._id))
+        return { status: false, conflict: true };
       const collection = await this.getCollection(this.collectionName);
-      const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall, sale_pending: null },
-        {
-          $set: {
-            share: {
-              key: String(share.key || ''),
-              url: String(share.url || ''),
-              rev: Number(share.rev) || 1,
-              at: new Date(),
-            },
-            updated_date: new Date(),
-          },
-        }
-      );
-      if (!result.matchedCount) return { status: false, data: null, message: 'Quote not found' };
-      /* A shared quote has been SENT - open/draft move on; anything else
-         (sent already, accepted, history) is left exactly as it is. */
-      await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall, sale_pending: null, status: { $in: ['open', 'draft'] } },
-        { $set: { status: 'sent', sent_date: new Date() } }
-      );
-      return { status: true, data: { rev: Number(share.rev) || 1 }, message: 'Share recorded' };
-    } catch (error) {
-      console.error('Error in QuoteRepository.recordShare:', error);
-      return { status: false, data: null, message: error.message };
+      const now = new Date();
+      const changes = {
+        share: { key: share.key, url: share.url, rev: share.rev, at: now },
+        updated_date: now,
+        ...(['open','draft'].includes(reviewed.status) ? { status: 'sent', sent_date: now } : {}),
+      };
+      const result = await collection.updateOne({
+        _id: reviewed._id, ...wall, sale_pending: null, status: reviewed.status,
+        updated_date: reviewed.updated_date ?? null, 'share.rev': reviewed.share?.rev ?? null,
+      }, { $set: changes });
+      if (!result.matchedCount) return { status: false, conflict: true, message: 'Quote not found' };
+      return { status: true, data: changes, message: 'Share recorded' };
+    } catch {
+      return { status: false, uncertain: true };
     }
   }
 

@@ -1,5 +1,7 @@
-// Load local paper tools only for an explicit preview. This module never
-// starts a sale, records a payment, or contacts a customer.
+import { previewMessage } from './invoice-message.mjs';
+
+// Opening the preview is read-only. Email and publishing require separate
+// explicit confirmation of the rendered document.
 async function logo(){
     const src=window.PosnicPro.local.get('branchimage');
     if(!src || src==='store.png')return null;
@@ -24,7 +26,7 @@ function encodedPdf(bytes){
     return btoa(binary);
 }
 
-export async function previewDocument({q,client,panel,paper,t,node,signal,amount,quotation=false}){
+export async function previewDocument({q,client,panel,paper,t,node,signal,amount,quotation=false,reload}){
     const kind=quotation?'quotation':'invoice';
     const dialog=node('dialog','');
     dialog.id='invoice-paper';
@@ -39,7 +41,7 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
     header.append(heading,close);
     dialog.append(header,status);
     panel.append(dialog);
-    let url,loader,backToPaper,busy=false;
+    let url,loader,backToPaper,busy=false,refresh=false;
     const active=()=>dialog.open && panel.open && !signal.aborted;
     function dispose(){
         loader?.destroy();
@@ -49,7 +51,10 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
         dialog.remove();
         signal.removeEventListener('abort',dispose);
         panel.removeEventListener('close',dispose);
-        if(paper.isConnected && panel.open)paper.focus();
+        if(paper.isConnected && panel.open){
+            if(refresh)reload?.();
+            else paper.focus();
+        }
     }
     signal.addEventListener('abort',dispose,{once:true});
     panel.addEventListener('close',dispose,{once:true});
@@ -150,21 +155,18 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
         dialog.append(bar,frame,footer);
         const email=node('button',t('lang_invoice_email_pdf','Email PDF'));
         email.id='invoice-email';
-        if(!quotation && client.email)footer.append(email);
+        if(client.email && (!quotation || q.canEmail))footer.append(email);
         const link=node('button',t('lang_invoice_create_link','Create PDF link'));
         link.id='invoice-link';
-        if(!quotation && q.canLink)footer.append(link);
+        if(q.canLink)footer.append(link);
         let shared;
-        function showLink(preview){
-            preview({q,client,panel:dialog,message:link,t,node,signal,link:shared.url});
+        function showLink(){
+            previewMessage({q:quotation?{...q,paperRevision:shared.paperRevision}:q,
+                client,panel:dialog,message:link,t,node,signal,link:shared.url,quotation});
         }
         link.onclick=async()=>{
-            if(busy || backToPaper)return;
-            let previewMessage;
-            try{({previewMessage}=await import('./invoice-message.mjs'));}
-            catch{failed();return;}
             if(!active() || busy || backToPaper)return;
-            if(shared)return showLink(previewMessage);
+            if(shared)return showLink();
             const original=status.textContent;
             status.textContent=t('lang_invoice_link_warning','Anyone with the link can view this PDF, including buyer details. Later edits will not update the hosted copy.');
             const review=node('footer','');
@@ -187,13 +189,20 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
                 if(busy || !active())return;
                 busy=publish.disabled=cancel.disabled=close.disabled=true;
                 status.textContent=t('lang_loading_3','Loading…');
+                refresh=quotation;
                 try{
                     shared=await client.createLink(q.id,q.paperRevision,encodedPdf(bytes));
                     if(!active())return;
                     if(q.reviewedAt)q.reviewedAt=shared.updated_date;
-                    link.textContent=t('lang_invoice_link_ready','Invoice link ready');
+                    if(quotation){
+                        // The hosted copy is exactly the old preview. A status
+                        // change needs a new PDF before other actions can run.
+                        if(!shared.paperRevision)throw Error();
+                        link.textContent=t('lang_share','Share')+' · '+t('lang_pdf','PDF');
+                        email.hidden=print.hidden=download.hidden=true;
+                    }else link.textContent=t('lang_invoice_link_ready','Invoice link ready');
                     restore();
-                    showLink(previewMessage);
+                    showLink();
                 }catch(error){
                     if(!active())return;
                     restore();
@@ -210,7 +219,9 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
             frame.remove();
             bar.remove();
             print.disabled=download.disabled=email.disabled=link.disabled=true;
-            status.textContent=t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.');
+            if(quotation)footer.hidden=true;
+            status.textContent=quotation?t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.'):
+                t('lang_invoice_message_changed','Invoice changed. Reopen it to review the latest details.');
             close.focus();
         }
         email.onclick=()=>{
@@ -284,10 +295,15 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
                 let stale=false;
                 try{
                     const pdf=encodedPdf(bytes);
-                    await client.email(q.id,q.paperRevision,to,pdf);
+                    refresh=quotation;
+                    const delivery=await client.email(q.id,q.paperRevision,to,pdf);
                     if(!active())return;
                     restore();
                     status.textContent=t('lang_invoice_email_accepted','Mail provider accepted the PDF for delivery.')+' '+to;
+                    if(quotation){
+                        print.hidden=download.hidden=link.hidden=true;
+                        if(!delivery?.recorded)status.textContent+=' · '+t('lang_business_check_status','Check status');
+                    }
                 }catch(error){
                     if(!active())return;
                     restore();
@@ -303,7 +319,7 @@ export async function previewDocument({q,client,panel,paper,t,node,signal,amount
                     busy=close.disabled=false;
                     email.disabled=true;
                     email.hidden=true;
-                    if(active())(stale?close:download).focus();
+                    if(active())(stale || download.hidden?close:download).focus();
                 }
             };
         };

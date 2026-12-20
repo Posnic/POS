@@ -735,6 +735,14 @@ function savedInvoices(req, res, next) {
   return savedDocuments(req, res, next, true);
 }
 
+function emailQuotation(req, res, next) {
+  return savedDocuments(req, res, next, false, 'email');
+}
+
+function shareQuotation(req, res, next) {
+  return savedDocuments(req, res, next, false, 'link');
+}
+
 function emailInvoice(req, res, next) {
   return savedDocuments(req, res, next, true, 'email');
 }
@@ -809,10 +817,13 @@ async function savedDocuments(req, res, next, invoices, action) {
       if (!canRecordInvoice(scope, req.user)) return res.status(403).json(unavailable());
       if (!body.id) return res.status(400).json(unavailable());
     } else if (action) {
-      if (!includeBuyer || !(action === 'link' ? shareAllowed : documentEmail.canEmail(req.user))) {
+      const mayPublish = invoices ? shareAllowed : canEditQuote;
+      const mayEmail = (invoices ? includeBuyer : canEditQuote) && documentEmail.canEmail(req.user);
+      if (action === 'link' ? !mayPublish : !mayEmail) {
         return res.status(403).json(unavailable());
       }
-      if (!body.id || !body.paperRevision) return res.status(400).json(unavailable());
+      if (!body.id || !body.paperRevision || body.linked || Object.hasOwn(body, 'section'))
+        return res.status(400).json(unavailable());
     }
     if (invoices || body.linked === true)
       ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
@@ -1006,16 +1017,37 @@ async function savedDocuments(req, res, next, invoices, action) {
         return res.json({ ...await invoiceDetail(found.data), id: String(q._id), linked: true });
       }
       const paper = includeBuyer && paperOf(q, true);
-      const paperRevision = paper && require('../utils/order-request-fingerprint')({
-        id:String(q._id), document:JSON.parse(JSON.stringify(paper)),
+      const revisionOf = doc => require('../utils/order-request-fingerprint')({
+        id:String(doc._id), document:JSON.parse(JSON.stringify(paperOf(doc, true))),
       });
+      const paperRevision = paper && revisionOf(q);
+      const deliverable = canEditQuote && !q.sale_pending;
       if (Object.hasOwn(body, 'paperRevision')) {
         if (!paper) return res.status(403).json(unavailable());
         if (body.paperRevision !== paperRevision) return res.status(409).json(unavailable());
-        return res.json({ id:String(q._id), paperRevision, paper });
+        if (action && !deliverable) return res.status(409).json(unavailable());
+        if (action === 'link')
+          return await require('../services/quote-link').publish(repository, ctx, q, body.pdf_base64, res, revisionOf);
+        if (action === 'email') {
+          return await documentEmail.deliver(res, scope.branchSettings, scope.branchSettings.branch_name || 'Posnic POS', {
+            to: body.to, pdf_base64: body.pdf_base64,
+            filename: q.quote_id, title: 'Quotation ' + q.quote_id,
+          }, async () => !['open','draft'].includes(q.status) ||
+            (await repository.transition(body.id, 'send', {}, ctx, q)).status);
+        }
+        if (body.message && !deliverable) return res.status(409).json(unavailable());
+        return res.json({ id:String(q._id), paperRevision, paper,
+          ...(deliverable && require('../utils/messaging-access').allowed(req.user, 'send_whatsapp')
+            ? { canWhatsApp: true } : {}),
+        });
       }
       return res.json({
         ...(paperRevision ? { paperRevision } : {}),
+        ...(deliverable ? {
+          canMessage: true,
+          ...(documentEmail.canEmail(req.user) ? { canEmail: true } : {}),
+          ...(require('../services/quote-link').configured() ? { canLink: true } : {}),
+        } : {}),
         ...(q.sale_pending && canEditQuote ? { checkSale: true } : {}),
         ...(canEditQuote && !q.sale_pending && !q.invoice_id && !q.converted_sale_id &&
           ['open', 'draft', 'sent', 'accepted'].includes(q.status) && q.items?.length &&
@@ -1243,7 +1275,7 @@ module.exports = {
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, 'quotation'),
   draftInvoice: (req, res, next) => total(req, res, next, 'invoice'),
-  open, total, quotationInvoice, savedQuotations, editQuotation, decideQuotation, deleteQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, emailQuotation, shareQuotation, savedQuotations, editQuotation, decideQuotation, deleteQuotation, savedInvoices, emailInvoice, shareInvoice, refreshInvoice, invoicePayment, invoiceIssue, editInvoice, cancelInvoice, deleteInvoice, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
