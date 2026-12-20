@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Optional diagnostics · synthetic review</title>
+  <style>
+    body {
+      font: 16px/1.5 system-ui;
+      color: #193551;
+      background: #eef4fa;
+      margin: 5vw auto;
+      max-width: 680px;
+      padding: 12px;
+    }
+    section {
+      padding: 24px;
+      background: white;
+      border-radius: 16px;
+    }
+    label {
+      display: block;
+      padding: 10px 0;
+    }
+    input {
+      width: 18px;
+      height: 18px;
+    }
+    button {
+      font: inherit;
+      background: #205e96;
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px;
+      margin: 4px;
+    }
+    pre {
+      overflow: auto;
+      font-size: 13px;
+      background: #edf4fc;
+      padding: 10px;
+    }
+    small {
+      font-weight: bold;
+      color: #94510d;
+    }
+  </style>
+  <small>LOCAL SYNTHETIC REVIEW · DRAFT 1</small>
+  <h1>AI Assist</h1>
+  <p>
+    Review service terms and necessary processing separately. Your diagnostics choices do not affect
+    access.
+  </p>
+  <button id="enable">Simulate enabling AI Assist</button
+  ><button id="future">Simulate another feature</button
+  ><button id="settings">Privacy settings</button>
+  <section hidden>
+    <h2>Share optional diagnostics?</h2>
+    <p>
+      Help Posnic improve compatibility and reliability. Choose any categories or skip. Only Posnic
+      would receive these diagnostics. Pending reports expire after seven days and stored reports
+      after 30 days. Withdraw here anytime to clear pending reports immediately and request deletion
+      on reconnect.
+    </p>
+    <label><input type="checkbox" value="usage" /> Usage · adoption and configured country</label>
+    <label
+      ><input type="checkbox" value="hardware" /> Hardware and performance · compatibility and
+      speed</label
+    >
+    <label><input type="checkbox" value="crash" /> Crash codes · session reliability</label>
+    <p>No conversations, receipts or logs. This preview uses invented values only.</p>
+    <button id="defer">Continue without sharing</button>
+    <button id="save">Save choices</button><button id="skip">Decline all and reset</button>
+    <div role="status"></div>
+    <h3>Exact pending reports</h3>
+    <pre>[]</pre>
+  </section>
+  <script src="/fixture.js"></script>
+  <script>
+    const panel = document.querySelector('section'),
+      boxes = [...document.querySelectorAll('input')];
+    const vault = { profiles: new Map() },
+      profile = 'demo',
+      client = reporter(vault, profile, () => true, true);
+    let source;
+    function openPanel(from) {
+      if (from !== 'settings' && !client.offer()) return;
+      source = from;
+      panel.hidden = false;
+      document.querySelector('#defer').hidden = from === 'settings';
+      for (const box of boxes)
+        box.checked = vault.profiles.get(profile).receipt?.selected.includes(box.value) || false;
+    }
+    document.querySelector('#enable').onclick = () => openPanel('assist');
+    document.querySelector('#future').onclick = () => openPanel('future');
+    document.querySelector('#settings').onclick = () => openPanel('settings');
+    function save(clear) {
+      if (clear) for (const box of boxes) box.checked = false;
+      const now = Date.now();
+      client.decide(
+        boxes.filter((box) => box.checked).map((box) => box.value),
+        source,
+        now,
+      );
+      for (const [k, data] of Object.entries(fixture()))
+        client.sample(k, () => data, Math.floor(now / 86400000));
+      document.querySelector('pre').textContent = JSON.stringify(client.preview(), null, 2);
+      document.querySelector('[role=status]').textContent =
+        'Saved locally · v1 · ' + source + ' · ' + new Date(now).toISOString();
+      document.querySelector('#defer').hidden = true;
+      source = 'settings';
+    }
+    document.querySelector('#save').onclick = () => save(false);
+    document.querySelector('#defer').onclick = () => {
+      save(true);
+      panel.hidden = true;
+    };
+    document.querySelector('#skip').onclick = () => save(true);
+  </script>
+</html>
