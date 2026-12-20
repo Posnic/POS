@@ -192,9 +192,21 @@ test('resumed hold uses payment and search only for the loaded sale', async t =>
   assert.equal(w.document.activeElement.id,'sales_new_item_name');
   press('F9');
   assert.equal(payments,1);
-  w.PosnicPro.userACL.sales.write = false;
+  w.location.hash = '#/sales/' + id + '/edit';
+  const sales = w.PosnicPro.sales;
+  sales.SaleAction = 'edit';
+  sales.EditRecentSaleParams = {sale_process:'Add',payment_status:'Paid'};
+  sales.paymentOnlyMode = true;
   press('F9');
   assert.equal(payments,1);
+  sales.paymentOnlyMode = false;
+  press('F4');
+  press('F9');
+  assert.equal(holds,0);
+  assert.equal(payments,2);
+  w.PosnicPro.userACL.sales.write = false;
+  press('F9');
+  assert.equal(payments,2);
 });
 
 test('F9 opens payment through the visible Pay control without submitting a sale', () => {

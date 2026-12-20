@@ -224,6 +224,7 @@ const processSale = async (
   let quoteBooking;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let paidRetailEdit = false;
   let wallet;
   try {
     // Only the invoice service can bind a new sale. JSON cannot supply
@@ -455,6 +456,14 @@ const processSale = async (
           String(existingSale.license) !== String(licenseId)))
         return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
+        paidRetailEdit = process === 'Edit' && !preparePaidEdit && !heldCash && !balanceCash &&
+          data.collect_balance === undefined && !existingSale.captain_payment_plan &&
+          existingSale.payment_status === 'Paid' && ['Add', 'Edit'].includes(existingSale.sale_process);
+        if (data.retail_revision !== undefined && (!paidRetailEdit ||
+            data.retail_revision !== new Date(existingSale.updated_date || existingSale.created_date || 0).toISOString() ||
+            Number(data.retail_original_total) !== Number(existingSale.sales_total)))
+          return { status: false, message: 'This bill changed. Reopen it before editing. Check any cash received.',
+            data: { code: 'retail_bill_changed' } };
         if (registerSnapshot) {
           const links = (registerSnapshot.register_sales || []).filter(
             row => String(row.sales_id ?? row.sale_id) === String(id)
@@ -592,7 +601,7 @@ const processSale = async (
     }
     const itemsale = [];
     const heldInventory = preview && heldCash ? new Map() : null;
-    const holdPolicy = existingSale?.sale_process === 'Hold'
+    const originalPolicy = paidRetailEdit || existingSale?.sale_process === 'Hold'
       ? heldStock.trackingPolicy(heldCash?.snapshot?.items || existingSale.items || [])
       : null;
     const total_available_qty_map = {}; // To track simulated deductions within this batch
@@ -625,7 +634,7 @@ const processSale = async (
         };
       }
 
-      if (holdPolicy) heldStock.checkTracking(holdPolicy, itemId, document);
+      if (originalPolicy) heldStock.checkTracking(originalPolicy, itemId, document);
       if (heldInventory) heldInventory.set(itemId, document);
 
       // Determine Values (Logic from PHP)
@@ -2286,13 +2295,23 @@ const processSale = async (
           'payment_pending','partial_balance','partial_check','payment_mode','multi_payment']
           .map(field => [field, updateData[field]])));
       } else {
-        if (existingSale?.sale_process === 'Hold') {
+        if (paidRetailEdit || existingSale?.sale_process === 'Hold') {
           heldMovements = heldStock.changes(existingSale.items || [], itemsale);
+        }
+        if (paidRetailEdit) {
+          // Compare the first read at the write boundary. A same-total item
+          // swap can change stock without changing the recorded payment.
+          for (const field of ['updated_date', 'sales_total', 'changes']) {
+            doc.$where[field] = existingSale[field] === undefined || existingSale.$isDefault?.(field)
+              ? { $exists: false } : existingSale[field];
+          }
+          if (existingSale.created_date) updateData.created_date = existingSale.created_date;
         }
         doc.set(updateData);
       }
       result = heldMovements
-        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc), holdPolicy)
+        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc),
+          paidRetailEdit ? heldStock.trackingPolicy([...(existingSale.items || []), ...itemsale]) : originalPolicy)
         : await salesRepository.save(doc);
     }
 
@@ -2419,7 +2438,7 @@ const processSale = async (
           newAvailable = opening - qtyChange;
           action = 'Subtract';
           count = `-${qtyChange}`;
-          // A held-sale increase was reserved before the conditional save.
+          // A guarded increase was reserved before the conditional save.
           if (!change.reservation) await itemRepository.updateStock(doc._id, -qtyChange);
         } else {
           // Cancelled/Reduced items -> Increase Stock
@@ -2649,6 +2668,12 @@ const processSale = async (
     }
     return answer;
   } catch (error) {
+    if (paidRetailEdit && error instanceof heldStock.HeldTrackingChanged)
+      return { status: false, message: 'Inventory tracking changed. The bill was not edited. Check the item settings and any cash received.',
+        data: { code: 'retail_tracking_changed' } };
+    if (paidRetailEdit && error instanceof heldStock.HeldStockShortage)
+      return { status: false, message: 'Stock changed. The original bill is unchanged. Reduce the quantity and check any cash received.',
+        data: { code: 'retail_stock_shortage' } };
     if (error instanceof heldStock.HeldTrackingChanged) {
       return { status: false, message: error.message, data: { code: 'held_tracking_changed' } };
     }

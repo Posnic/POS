@@ -50,6 +50,83 @@ exports.exercise=async options=>{
                 !window.jQuery.active,{},value);
             await page.focus('#sales_new_item_name');
         }
+        if(options.holdCase.startsWith('--hold-paid-')){
+            const tracking=options.holdCase==='--hold-paid-tracking-classic';
+            target=tracking?3:1;
+            if(tracking)await quantity(target);
+            assert.equal((await pay('initial-payment')).status(),200);
+            await page.waitForFunction(()=>!window.jQuery.active && !window.jQuery(':animated').length);
+            const original=await state('Original bill');
+            assert.equal(original.docs.length,1);
+            const bill=original.docs[0];
+            assert.equal(bill.payment_status,'Paid');
+            assert.equal(original.stock,10-target);
+            const drawer=async expected=>{
+                const session=await db.collection('cashregister').findOne({});
+                assert.equal(session.register_sales.length,1);
+                assert.equal(String(session.register_sales[0].sales_id),String(bill._id));
+                assert.equal(session.register_sales[0].register_amount,expected);
+                await verifyFloat(db,session,25+expected);
+            };
+            await drawer(bill.sales_total);
+            await page.waitForSelector('.sale-done-primary',{visible:true});
+            await page.click('.sale-done-primary');
+            await page.waitForFunction(()=>!window.jQuery.active && !document.querySelector('#sales_new_items_table .cart-qty') &&
+                !document.querySelector('#infobar-settings-sidebar-tender-details')?.classList.contains('sidebarview'));
+            await page.evaluate(id=>hasher.setHash('sales/'+id+'/edit'),String(bill._id));
+            await page.waitForFunction(n=>Number(document.querySelector('#sales_new_items_table .cart-qty')?.value)===n &&
+                !window.jQuery.active && location.hash.endsWith('/edit'),{},target);
+            await capture('paid-edit');
+            target=tracking?1:3;
+            await quantity(target);
+            const response=await pay('paid-review',!tracking,tracking);
+            const after=await state('After competing change');
+            assert.equal(response.status(),400);
+            assert.deepEqual(after.docs,original.docs);
+            assert.equal(after.logs,original.logs);
+            assert.equal(after.ledger,original.ledger);
+            assert.equal(after.stock,tracking?7:1);
+            await drawer(bill.sales_total);
+            await page.waitForFunction(()=>!window.jQuery.active &&
+                document.querySelector('#infobar-settings-sidebar-tender-details').getBoundingClientRect().left>=innerWidth-1);
+            const sent=JSON.parse(response.request().postData());
+            assert.equal(sent.retail_revision,bill.updated_date.toISOString());
+            assert.equal(sent.retail_original_total,bill.sales_total);
+            assert.equal((await response.json()).data.code,tracking?'retail_tracking_changed':'retail_stock_shortage');
+            await capture('paid-blocked');
+            if(tracking)await db.collection('items').updateOne({name:'Croissant'},{$set:{track_inventory:true}});
+            else target=2;
+            await quantity(target);
+            const recovered=await pay('paid-corrected');
+            assert.equal(recovered.status(),200);
+            const final=await state('Corrected bill');
+            assert.equal(final.docs.length,1);
+            assert.equal(String(final.docs[0]._id),String(bill._id));
+            assert.equal(final.docs[0].sales_id,bill.sales_id);
+            assert.deepEqual(final.docs[0].created_date,bill.created_date);
+            assert.equal(final.docs[0].sales_total,target*40);
+            const {rows}=require('../../../api/src/helpers/sale-payment-summary');
+            assert.deepEqual(rows(final.docs[0]),[{method:'Cash',amount:target*40}]);
+            assert.equal(final.docs[0].changes.length,bill.changes.length+1);
+            assert.equal(final.stock,tracking?9:0);
+            assert.equal(final.logs,2);
+            assert.equal(final.ledger,0);
+            await drawer(target*40);
+            const history='#sales_list_rows tr[data-id="'+bill._id+'"]';
+            await page.waitForSelector(history,{visible:true});
+            assert.match(await page.$eval(history,el=>el.innerText),new RegExp((target*40)+'[.]00'));
+            assert.ok(!await page.$('.jq-toast-single.jq-icon-error'));
+            await capture('paid-complete');
+            const stale=await page.evaluate(({id,body})=>new Promise(resolve=>PosnicPro.request({
+                method:'PUT',url:'sales/'+id,data:body,quietStatuses:[400]
+            },()=>resolve('saved'),xhr=>resolve(xhr.responseJSON?.data?.code||xhr.data?.code||xhr.status))),
+            {id:String(bill._id),body:recovered.request().postData()});
+            assert.equal(stale,'retail_bill_changed');
+            assert.deepEqual(await state('Stale resubmission'),final);
+            await drawer(target*40);
+            console.log('PASS paid edit preserves bill identity and applies only the stock difference');
+            return;
+        }
         if(decrease)await quantity(initial);
         await park();
         const first=await state('First');
@@ -87,10 +164,17 @@ exports.exercise=async options=>{
             assert.equal(pending.stock,first.stock);
             assert.deepEqual(pending.docs,first.docs);
         }
-        async function pay(step,competingSale=false){
+        async function pay(step,competingSale=false,disableTracking=false){
             await key('F9');
             await page.waitForFunction(()=>document.querySelector('#save_btn:enabled')?.offsetWidth &&
                 !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
+            if(step.startsWith('paid-')){
+                const original=options.holdCase==='--hold-paid-tracking-classic'?120:40;
+                const delta=target*40-original;
+                assert.deepEqual(await page.$$eval('#retail-paid-review bdi',els=>els.map(el=>el.textContent)),
+                    [original.toFixed(2),(delta>0?'+':'')+delta.toFixed(2)]);
+                assert.ok(await page.$eval('#retail-paid-review',el=>el.offsetHeight>0 && el.scrollWidth<=el.clientWidth+1));
+            }else assert.ok(await page.$eval('#retail-paid-review',el=>el.hidden));
             await capture(step);
             assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),target*40);
             if(split){
@@ -170,6 +254,7 @@ exports.exercise=async options=>{
                 }
             }
             // Another till takes eight units after this cashier reviewed payment.
+            if(disableTracking)await db.collection('items').updateOne({name:'Croissant'},{$set:{track_inventory:false}});
             if(competingSale)await db.collection('items').updateOne({name:'Croissant'},{$inc:{available_quantity:-8}});
             const paid=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/sales') &&
                 ['PUT','POST'].includes(r.request().method()));

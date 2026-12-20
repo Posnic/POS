@@ -2517,6 +2517,26 @@ PosnicPro.sales = {
             }
         }
         const bill = PosnicPro.sales.EditRecentSaleParams;
+        // An edit replaces the recorded total. Make the difference explicit
+        // before a cashier reaches the tender field or presses Enter.
+        var review = $('#retail-paid-review').empty().prop('hidden', true);
+        var paidTotal = Number(bill?.recorded_bill?.sales_total);
+        if (PosnicPro.sales.SaleAction === 'edit' && !PosnicPro.sales.paymentOnlyMode &&
+            !PosnicPro.sales.refundSaleAction && bill?.payment_status === 'Paid' &&
+            ['Add', 'Edit'].includes(bill.sale_process) && Number.isFinite(paidTotal)) {
+            var difference = Math.round(saleNewTot * 100) - Math.round(paidTotal * 100);
+            var detail = function (label, amount) {
+                var line = $('<div class="d-flex flex-wrap justify-content-between">');
+                line.append($('<span>').text(label), $('<bdi dir="ltr" class="font-weight-bold">').text(amount));
+                review.append(line);
+            };
+            detail(PosnicPro.i18n.t('lang_retail_original_paid', 'Original paid total'), paidTotal.toFixed(2));
+            detail(PosnicPro.i18n.t('lang_retail_bill_change', 'Change to bill'),
+                (difference > 0 ? '+' : '') + (difference / 100).toFixed(2));
+            review.append($('<div class="mt-1">').text(PosnicPro.i18n.t('lang_retail_verify_cash',
+                'Check the payment already received. Update does not issue a refund.')));
+            review.prop('hidden', false);
+        }
         const collect = PosnicPro.sales.paymentOnlyMode && !isKotPaymentOnlyFlow &&
             ['Add','Edit'].includes(bill?.sale_process) && /^(unpaid|partial{1,2}y? paid)$/i.test(bill.payment_status) &&
             Number(bill.payment_pending)>0 && String(bill.partial_check)==='true';
@@ -5343,6 +5363,13 @@ PosnicPro.sales.editSale = {
                 if (!Object.keys(payments).length && payment_mode_val)
                     dataEdit.multi_payment = { [payment_mode_val]: Number(dataEdit.partial_balance) };
             }
+            var originalBill = PosnicPro.sales.EditRecentSaleParams;
+            if (!PosnicPro.sales.paymentOnlyMode && originalBill.payment_status === 'Paid' &&
+                !originalBill.captain_payment_plan && !originalBill.paid_bill_corrected &&
+                ['Add', 'Edit'].includes(originalBill.sale_process) && originalBill.recorded_bill?.updated_date) {
+                dataEdit.retail_revision = originalBill.recorded_bill.updated_date;
+                dataEdit.retail_original_total = originalBill.recorded_bill.sales_total;
+            }
             var paramsEdit = {
                 method: 'PUT',
                 url: 'sales/' + SalesDocumentId + (dataEdit.collect_balance !== undefined ? '/collect' : ''),
@@ -5381,7 +5408,10 @@ PosnicPro.sales.editSale = {
                      * block some action like close from mobile"). Errors
                      * still toast - the card never shows for those.
                      */
-                    if (!(response.type === 'success' && PosnicPro.local.get('balance_view') === 'true')) {
+                    // A retail correction returns to history without the completion card.
+                    // Replace any earlier stock error, but keep reconciliation warnings.
+                    if (!response.data?.register_review_required && !response.data?.collection_review_required &&
+                        (dataEdit.retail_revision || PosnicPro.local.get('balance_view') !== 'true')) {
                         PosnicPro.alert(response.type, response.message);
                     }
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
@@ -5545,7 +5575,7 @@ PosnicPro.sales.editSale = {
                 }
                 PosnicPro.alert(response.type, response.message);
 
-                if (response.data && response.data.code === 'held_stock_shortage') {
+                if (response.data && ['held_stock_shortage', 'retail_stock_shortage'].includes(response.data.code)) {
                     PosnicPro.sales.itemsMenu.refreshStock();
                 }
 

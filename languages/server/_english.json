@@ -1354,6 +1354,9 @@
   "Invalid user ID format. ID must be a 24 character hex string.": [
     "src/routes/users.routes.js"
   ],
+  "Inventory tracking changed. The bill was not edited. Check the item settings and any cash received.": [
+    "src/services/sale.service.js"
+  ],
   "Invoice ": [
     "src/repositories/invoice.repository.js"
   ],
@@ -2268,7 +2271,8 @@
   ],
   "Review the updated quotation.": [
     "src/controllers/modern-sale.controller.js",
-    "src/repositories/quote.repository.js"
+    "src/repositories/quote.repository.js",
+    "src/services/sale.service.js"
   ],
   "Review this draft before confirming.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2422,7 +2426,8 @@
   ],
   "Share recorded": [
     "src/repositories/invoice.repository.js",
-    "src/repositories/quote.repository.js"
+    "src/repositories/quote.repository.js",
+    "src/services/quote-link.js"
   ],
   "Shift not found": [
     "src/repositories/shift.repository.js"
@@ -2452,6 +2457,9 @@
     "app.js"
   ],
   "Stock changed at another billing counter. Please refresh the item and try again.": [
+    "src/services/sale.service.js"
+  ],
+  "Stock changed. The original bill is unchanged. Reduce the quantity and check any cash received.": [
     "src/services/sale.service.js"
   ],
   "Stock count": [
@@ -2792,6 +2800,9 @@
   ],
   "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "This bill changed. Reopen it before editing. Check any cash received.": [
+    "src/services/sale.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",

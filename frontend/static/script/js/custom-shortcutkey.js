@@ -453,14 +453,17 @@ $(document).ready(function () {
     PosnicPro.tillDefaults = () => defaults.slice();
     // Expose the validated profile, never raw local storage, to layout adapters.
     PosnicPro.tillBindings = () => Object.fromEntries(mapping());
-    // A reopened hold may still be loading. Never target the previous
-    // basket, or run create-only actions such as Hold and Clear here.
-    function resumedHold() {
-        const id = /^#\/sales\/([a-f0-9]{24})\/hold$/i.exec(location.hash)?.[1];
-        return !!id && id === PosnicPro.sales?.editSaleId &&
-            PosnicPro.sales.EditRecentSaleParams?.sale_process === 'Hold';
+    // Only bind the currently loaded bill. Never run create-only actions
+    // such as Hold and Clear on an existing sale.
+    function editingSale() {
+        const route = /^#\/sales\/([a-f0-9]{24})\/(hold|edit)$/i.exec(location.hash);
+        const sales = PosnicPro.sales, bill = sales?.EditRecentSaleParams;
+        if (!route || route[1] !== sales?.editSaleId || !bill) return false;
+        if (route[2] === 'hold') return bill.sale_process === 'Hold';
+        return sales.SaleAction === 'edit' && !sales.paymentOnlyMode && !sales.refundSaleAction &&
+            bill.payment_status === 'Paid' && ['Add', 'Edit'].includes(bill.sale_process);
     }
-    const holdKeys = new Set(['F2', 'F9']);
+    const editKeys = new Set(['F2', 'F9']);
     function pages() {
         return PosnicPro.palette?.shortcutPages?.() || [];
     }
@@ -590,10 +593,10 @@ $(document).ready(function () {
             const el = byId(field);
             if (el?.closest('.page_loader')?.id === page) add(el,key);
         }
-        if (location.hash === '#/sales/new' || resumedHold()) {
+        if (location.hash === '#/sales/new' || editingSale()) {
             const controls = { F2:'sales_new_item_name', F3:'sales_customer_add_new', F4:'holdSaleButton', F8:'clearSaleButton' };
             for (const [id,binding] of Object.entries(TILL_KEYS)) {
-                if (resumedHold() && !holdKeys.has(id)) continue;
+                if (editingSale() && !editKeys.has(id)) continue;
                 if (!allowed(binding,true)) continue;
                 const el = id === 'F9' ? $('#sales_new .change-pay-text').filter(':visible')[0] :
                     controls[id] ? byId(controls[id]) : binding.target?.();
@@ -682,7 +685,7 @@ $(document).ready(function () {
         const action = $('#keys_action'), choice = $('#keys_choice').val('');
         const editButton = $('#keys_manage');
         let editing = manage === true;
-        const defaultGuide = route === '#/sales/new' || resumedHold() ? 'sale' : (currentControls.length ? 'page' : 'nav');
+        const defaultGuide = route === '#/sales/new' || editingSale() ? 'sale' : (currentControls.length ? 'page' : 'nav');
         let guideGroup = defaultGuide, guideQuery = '';
         group.val(editing ? 'sale' : initialGroup || defaultGuide);
 
@@ -698,10 +701,10 @@ $(document).ready(function () {
             if (mode === 'sale') {
                 for (const id of defaults) {
                     const binding = TILL_KEYS[id];
-                    if (!editing && resumedHold() && !holdKeys.has(id)) continue;
+                    if (!editing && editingSale() && !editKeys.has(id)) continue;
                     if (!allowed(binding, editing || route !== '#/sales/new')) continue;
                     entries.push({ id, label: binding.label, key: keys.get(id), original: id,
-                        run: route !== '#/sales/new' && !(holdKeys.has(id) && resumedHold()) ? null : () => { if (allowed(binding)) binding.run(); } });
+                        run: route !== '#/sales/new' && !(editKeys.has(id) && editingSale()) ? null : () => { if (allowed(binding)) binding.run(); } });
                 }
             } else if (mode === 'page') {
                 for (const control of currentControls) {
@@ -990,7 +993,7 @@ $(document).ready(function () {
             openPage(match[0].slice(5));
             return false;
         }
-        if (window.location.hash.slice(1) !== '/sales/new' && !(holdKeys.has(match[0]) && resumedHold())) return;
+        if (window.location.hash.slice(1) !== '/sales/new' && !(editKeys.has(match[0]) && editingSale())) return;
         var binding = TILL_KEYS[match[0]];
         if (!allowed(binding)) return;
         e.preventDefault();

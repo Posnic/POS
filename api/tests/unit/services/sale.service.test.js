@@ -2184,6 +2184,35 @@ describe('SalesService', () => {
         expect(salesRepository.save).toHaveBeenCalledTimes(1);
       });
 
+      test.each(['reload', 'save'])('paid edit releases a reservation after a same-total conflict at %s', async stage => {
+        await Model.deleteMany({});
+        const original = await Model.create({
+          _id: SALE_ID, branch_id: BRANCH_ID, license: LICENSE_ID, sales_id: 'INV-RETAIL',
+          sale_process: 'Edit', payment_status: 'Paid', sales_total: 100, payment_pending: 0,
+          items: [{ item_id: ITEM_ID, item_quantity: 1, item_price: 100, track_inventory: true }],
+          changes: [],
+        });
+        const competing = { items: [{ item_id: ITEM_ID, item_quantity: 1, process: 'cancel' }] };
+        const change = () => Model.collection.updateOne({ _id: original._id }, { $push: { changes: competing } });
+        salesRepository.getById.mockResolvedValueOnce(original).mockImplementationOnce(async () => {
+          if (stage === 'reload') await change();
+          return Model.findById(original._id);
+        });
+        salesRepository.save.mockImplementation(async doc => {
+          if (stage === 'save') await change();
+          return doc.save();
+        });
+        const result = await salesService.processSale(makeSaleData(), SALE_ID, 'Edit', makeContext());
+        expect(result.status).toBe(false);
+        expect(salesRepository.save).toHaveBeenCalledTimes(1);
+        expect(mockItemRepositoryInstance.deductStockIfAvailable).toHaveBeenCalledWith(expect.anything(), 1);
+        expect(mockItemRepositoryInstance.updateStock).toHaveBeenCalledTimes(1);
+        expect(mockItemRepositoryInstance.updateStock).toHaveBeenCalledWith(expect.anything(), 1);
+        expect((await Model.collection.findOne({ _id: original._id })).changes).toEqual([competing]);
+        expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+        expect(mockRegisterRepositoryInstance.updateSaleRegisterEntry).not.toHaveBeenCalled();
+      });
+
       test.each(
         [
           ['payment_status', 'Paid'],

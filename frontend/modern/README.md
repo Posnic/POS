@@ -1489,6 +1489,34 @@ and wallet_checkouts locally. No Gateway or agent change is required.
 Use authenticated.cjs --wallet-full with POSNIC_TEST_RETURN=changed,
 --wallet-part with replica, or --electron --wallet-touch with lost.
 
+### Paid retail corrections during transition
+
+The receipt browser remains read-only. For ordinary retail corrections,
+open **Classic > Sales History > Edit** with sales write access. On a
+loaded paid Add or Edit bill F2 focuses item search and F9 opens the visible
+Pay control. These follow the existing till mappings. F4 and Clear stay
+unavailable as shortcuts. Review the original recorded total and signed
+difference before Update. Verify the actual payment separately. Use the
+return workflow for a real refund.
+
+Classic sends the original revision and total when available. The API
+checks them before repricing and compares the original revision, amount
+and change history again at save. It groups quantity changes in base units
+and reserves increases before saving when negative stock is disabled.
+A rejected save releases those reservations on definite failure. Explicit
+tracking conflicts leave the bill unchanged. A stale request needs a fresh
+review. Legacy clients lack the first check. Captain corrections, balance
+collections and returns have their own paths.
+
+No new business fields or sync lanes. Deploy compatible API support on
+every writer before relying on these checks. Existing sale, item and
+register snapshots replicate independently. Never apply change history
+as a second stock or payment command. A lost acknowledgement or interrupted
+post-save stock or register update needs reconciliation. No guarantee of
+atomicity between disconnected writers. Keep server protections on layout
+rollback. Run authenticated.cjs with --hold-paid-short-classic and
+--hold-paid-tracking-classic on web and Electron.
+
 ### Payment receipts and finding a previous bill
 
 After **Take payment**, use **Receipt preview** to review the updated
