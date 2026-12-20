@@ -148,6 +148,9 @@ for(const [document,source,article,possessive] of [
 register(/dernière (?:facture(?: de vente)?|vente)/, {
   refund: /(?:(?:tu (?:peux|pourrais)|vous (?:pouvez|pourriez)) )?(?:organiser|préparer|effectuer|prépare|fais) (?:un|le) remboursement (?:total|complet|intégral) (?:sur|pour|de) (?:tous les (?:articles|produits) (?:de la|(?:(?:figurant|indiqués|listés) )?sur la)|tout ce qui (?:était|est|figure|figurait) sur la) @/,
 });
+register(/(?:le dernier (?:article|produit|truc) vendu|la dernière vente)/, {
+  view:/@,? (?:t['’]as|tu as|avez-vous|as-tu) le (?:reçu|ticket(?: de caisse)?) (?:avec (?:tous )?les détails|détaillé)/,
+});
 const frenchSlip = /(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse| d['’]achat)?|reçu(?: de (?:vente|caisse)| des ventes)?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse)| des ventes)?) le plus récent)/;
 register(frenchSlip, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,

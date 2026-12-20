@@ -203,6 +203,8 @@ async function refreshReturnHistory(req,rows) {
 // Keep ordinal actions bound to the original report, including tied bills
 // and currency groups. A customer invoice list also carries a customer scope.
 function reportReceipts(payload) {
+  if(payload?.intent==='receipt_help' && payload.pending_dated_return)
+    return payload.pending_dated_return.options.map(o=>o.id);
   if (payload?.intent === 'recent_sales' ||
       (payload?.intent === 'customer_revenue' && payload.recent_sales)) {
     const entries = payload.recent_sales?.entries;
@@ -763,7 +765,7 @@ async function propose(req, question, ref, prefs) {
   if (ref.field === 'editor' || ref.field === 'return') {
     const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
-    let keepSummary,quantitySummary,windowLabel,printedNumber;
+    let keepSummary,quantitySummary,windowLabel,printedNumber,dayScope,pendingChoice;
     if (!req.assistAccess.cloud) {
       if (!platform.capabilityAllowed(prefs, 'help', req.user))
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
@@ -775,6 +777,9 @@ async function propose(req, question, ref, prefs) {
       result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
     } else if (returning && ref.damage && (!allowed(req.user,'item','write') || !supportsConditions(req))) {
       result.answer='For damaged goods, use AI Assist on the web with item write permission. Keep these goods out of sellable stock.';
+    } else if (ref.staleChoice) {
+      result.mode='clarification';
+      result.answer='This choice has expired. Select the receipt again in Sales History.';
     } else if (ref.clarifyOperation) {
       result.answer = 'Do you want to refund a completed sale or cancel an unpaid order? For a refund, specify the bill and which items to return.';
       result.mode = 'clarification';
@@ -817,6 +822,7 @@ async function propose(req, question, ref, prefs) {
         if(returning && ref.window.calendar && window.calendarDay!==undefined &&
             window.calendarDay===ref.window.day) ref={...ref,selectAll:true};
         windowLabel=window.label;
+        dayScope=window;
       }
       const previous = ref.current
         ? await priorReport(req, prefs, await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: ref.receiptTopic }), filter)
@@ -862,7 +868,7 @@ async function propose(req, question, ref, prefs) {
           ? { sales_id:1, sale_process:1, ...(ref.selectAll || ref.requested || ref.fromModel || ref.damage || ref.chooseOnly ? selectedProjection :
               {payment_status:1,'items.item_name':1,'items.item_quantity':1}) }
           : { sales_id: 1 },
-      }).limit(ref.number ? 2 : 1).toArray();
+      }).limit(returning && ref.window?.findOne ? 6 : ref.number ? 2 : 1).toArray();
       const sale = candidates[0];
       const remaining = returning && Array.isArray(sale?.items)
         ? sale.items.filter(line => Number(line?.item_quantity) > 0)
@@ -874,6 +880,32 @@ async function propose(req, question, ref, prefs) {
         result.answer='No recorded sale was found in your available history for '+windowLabel+'.';
       } else if (ref.mine && !sale) {
         result.answer = 'There are no recorded sales under your account in the available history for this outlet.';
+      } else if (returning && ref.window?.chosenNumber && String(sale.sales_id)!==ref.window.chosenNumber) {
+        result.answer='The receipt number changed. Check the bill in Sales History.';
+      } else if (returning && ref.window?.findOne && candidates.length>1) {
+        const fr=ref.window.locale==='fr';
+        result.mode='clarification';
+        result.answer=fr ? 'Plusieurs tickets correspondent au '+windowLabel+'. Aucun remboursement effectué. Choisissez un ticket dans l’historique des ventes.'
+          : 'Several receipts match '+windowLabel+'. Nothing has been refunded. Select a receipt in Sales History.';
+        if(prefs.store_conversations!==false && !req.assistAccess.restaurant &&
+           platform.capabilityAllowed(prefs,'insights',req.user) &&
+           require('../controllers/dashboard.controller').canSeeFinancials(req.user) &&
+           require('./ai-assist-largest-bill').canReadReceipts(req,'recent_sales')){
+          const options=[];
+          for(const row of candidates.slice(0,5)){
+            const number=String(row.sales_id??'');
+            if(!/^[\p{L}\p{N}./_-]{1,64}$/u.test(number) ||
+                candidates.filter(c=>String(c.sales_id)===number).length!==1)continue;
+            options.push({id:String(row._id),number,label:(fr?'Choisir':'Review')+' · '+(options.length+1)+' · '+number});
+          }
+          if(options.length){
+            const {outlet,zone,date,calendarDay:day}=dayScope;
+            pendingChoice={outlet,zone,date,day,locale:ref.window.locale,options};
+            result.scope={branch_id:outlet};
+            result.suggestions=options.map(o=>o.label);
+            result.answer+=fr?' Ou choisissez un ticket ci-dessous.':' Or choose a receipt below.';
+          }
+        }
       } else if (candidates.length > 1) {
         result.answer = 'More than one bill has that number. Open the intended receipt in Sales History.';
       } else if (ref.number && !sale) {
@@ -979,14 +1011,17 @@ async function propose(req, question, ref, prefs) {
         es:'Último comprobante · '+windowLabel+'. Revisa los artículos y las cantidades antes de confirmar el reembolso.',
         pt:'Última venda · '+windowLabel+'. Confira os itens e as quantidades antes de confirmar o estorno.',
       };
-      result.answer=messages[ref.window.locale] || 'Latest matching receipt · '+windowLabel+'. '+result.answer;
+      if(ref.window.findOne || ref.window.chosenNumber)
+        result.answer=ref.window.locale==='fr' ? 'Reçu sélectionné · '+windowLabel+'. Vérifiez les articles et les quantités avant de confirmer le remboursement.'
+          : 'Selected receipt · '+windowLabel+'. '+result.answer;
+      else result.answer=messages[ref.window.locale] || 'Latest matching receipt · '+windowLabel+'. '+result.answer;
     }
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
     if (result.intent==='sale_return' && result.receipt_context)
       result.refund_turn=await saveRefundFence(req,result,conversation_id,prefs);
-    await platform.saveMessage(req, conversation_id, 'assistant', result);
+    await platform.saveMessage(req, conversation_id, 'assistant', pendingChoice ? {...result,pending_dated_return:pendingChoice} : result);
     return { ...result, conversation_id };
   }
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {

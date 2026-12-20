@@ -9490,6 +9490,40 @@ test('timed receipt views keep the read-only operation after a day reply',async(
   },null,2));
 });
 
+test('day-bound refund requires a choice before reviewing a matching receipt',async()=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const start=require('moment-timezone').tz(zone).startOf('day').valueOf();
+  for(const i of [0,1])await sales.updateOne({_id:rows[i]._id},{$set:{date:new Date(start+i)}});
+  const q='Rembourse-moi tout le ticket de ce jour, s’l te plaît, tout c’qu’y a dessus.';
+  const prompt=await ask(q);
+  assert.equal(prompt.mode,'clarification',prompt.answer);
+  assert.equal(prompt.refund_request,undefined);
+  assert.deepEqual(prompt.suggestions,['Choisir · 1 · SHOP-002','Choisir · 2 · MINE-001']);
+  const another=await ask("Refund everything on today's receipt");
+  assert.equal(another.mode,'clarification',another.answer);
+  await sales.insertOne({...rows[1],_id:new ObjectId(),sales_id:'NEW-004',date:new Date(start+2)});
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const choose=p=>post('ask',{conversation_id:p.conversation_id,question:p.suggestions[0]});
+  const selected=await choose(prompt);
+  assert.equal(selected.receipt_context,String(rows[1]._id),selected.answer);
+  assert.deepEqual(selected.refund_request.selection.map(x=>x.quantity),[3,2]);
+  assert.match(selected.answer,/Reçu sélectionné/);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:new Date(start-1)}});
+  assert.equal((await choose(another)).refund_request,undefined);
+  const only=await ask("Refund yesterday’s bill in full");
+  assert.equal(only.receipt_context,String(rows[1]._id),only.answer);
+  assert.deepEqual(await effects(),originalEffects);
+  const parse=require('../../src/services/ai-assist-receipt-window').parse;
+  for(const tail of [' except milk',' at another outlet',' and pay cash',' if possible'])
+    assert.equal(parse("Refund yesterday’s bill in full"+tail),undefined);
+  const read=await ask("Le dernier truc vendu, t'as le reçu avec tous les détails ?");
+  assert.equal(read.intent,'recent_sales',read.answer);
+  assert.equal(read.receipt_context,String(before.find(row=>row.sales_id==='NEW-004')._id));
+});
+
 test('calendar receipt actions bind the sale day before selecting or editing goods',async()=>{
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';

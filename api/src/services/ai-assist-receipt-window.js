@@ -30,9 +30,21 @@ const time = (value,half) => {
 
 // Accept one complete time expression at the edge of a complete action.
 // A missing date is a clarification, never permission to use the latest bill.
+const choice=/^(?:Review|Choisir) · [1-5] · [\p{L}\p{N}./_-]{1,64}$/u;
+function wholeReceiptDay(text) {
+  const en=/^(?:refund (?:everything|all (?:the )?items) (?:on|from)|(?:prepare |process |issue )?(?:a )?full (?:refund|return) (?:on|for)) (?:the (?:bill|receipt|invoice|sale) from (today|yesterday)|(today|yesterday)['’]s (?:bill|receipt|invoice|sale))$/.exec(text)
+    || /^refund (?:the (?:receipt|bill|invoice|sale) from (today|yesterday)|(today|yesterday)['’]s (?:bill|receipt|invoice|sale)) in full$/.exec(text);
+  const fr=/^(?:rembourse(?:z)?(?:-moi)? (?:tout le|l['’]intégralité du)|préparez? (?:un|le) remboursement (?:complet|total|intégral) du) (?:ticket(?: de caisse)?|reçu) (de ce jour|d['’]aujourd['’]hui|d['’]hier)(?:,? s['’]i?l (?:te|vous) plaît)?(?:,? tout (?:ce |c['’])?qu['’]y a dessus)?$/u.exec(text);
+  if(!en && !fr)return;
+  const day=en ? days.get(en[1]||en[2]) : Number(fr[1].endsWith('hier'));
+  return {field:'return',window:{calendar:true,day,locale:fr?'fr':'en',findOne:true}};
+}
+
 function parse(question) {
   const text=normalize(question);
   if(!span.test(text)){
+    const whole=wholeReceiptDay(text);
+    if(whole)return whole;
     // Bind an explicit provenance phrase to the receipt noun. A bare
     // "today" after a command may instead be a deadline for a refund.
     let date;
@@ -131,6 +143,14 @@ function parse(question) {
 
 const halfReply=/^(?:(today|yesterday) )?(am|pm|morning|afternoon)$/;
 function reply(question,previous) {
+  if(choice.test(question.trim())){
+    const pending=previous?.pending_dated_return;
+    const option=pending?.options?.find(o=>o.label===question.trim());
+    if(previous?.intent!=='receipt_help'||!option||!/^[a-f0-9]{24}$/i.test(option.id))
+      return {field:'return',staleChoice:true};
+    const {day,locale,outlet,zone,date}=pending;
+    return {field:'return',id:option.id,window:{calendar:true,day,locale,outlet,zone,chosenDate:date,chosenNumber:option.number}};
+  }
   const pending=previous?.pending_receipt_window;
   if(previous?.intent!=='receipt_help' || !pending)return;
   const {field,...bounds}=pending;
@@ -217,7 +237,10 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
   const dayFilter={date:{$gte:date.toDate(),$lt:date.clone().add(1,'day').startOf('day').toDate(),$lte:new Date()}};
   if(calendar){
     filter.$and.push(dayFilter);
-    return {label:date.format('YYYY-MM-DD')+' ('+zone+')',calendarDay:day};
+    const localDate=date.format('YYYY-MM-DD');
+    if(window.chosenDate && window.chosenDate!==localDate)
+      return {answer:'The outlet day changed. Please choose the receipt again in Sales History.'};
+    return {label:localDate+' ('+zone+')',calendarDay:day,date:localDate,outlet,zone};
   }
   const label=date.format('YYYY-MM-DD')+' · '+start+'–'+end+' ('+zone+')';
   if(field==='view'){
@@ -239,4 +262,4 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
   return {label};
 }
 
-module.exports={parse,reply,constrain,isReply:question=>normalize(question)==='sale time'||days.has(normalize(question))||halfReply.test(normalize(question))};
+module.exports={parse,reply,constrain,isReply:question=>choice.test(question.trim())||normalize(question)==='sale time'||days.has(normalize(question))||halfReply.test(normalize(question))};
