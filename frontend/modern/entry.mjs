@@ -50,7 +50,7 @@ async function start() {
     const firstPage = await api.loadTiles(0);
     function open() {
         const dispose = mountSale(root, {
-            ...api, shop:session.shop, registerName:session.register?.name, locale, t, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
+            ...api, saleTimeZone:session.saleTimeZone, shop:session.shop, registerName:session.register?.name, locale, t, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
             bindings, sellerClient:session.salesTeamEnabled ? client : null, tipsEnabled:session.tipsEnabled === true, couponsEnabled:session.couponsEnabled === true, chargesEnabled:session.chargesEnabled === true, quickEdit:session.quickEdit === true, askQuantity:session.askQuantity === true, scale:session.scaleEnabled ? window.WeightBridge : null, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();

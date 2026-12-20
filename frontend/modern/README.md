@@ -3288,3 +3288,27 @@ POSNIC_TEST_RETURN=modern. Use POSNIC_TEST_CARD_EXCHANGE=refund with
 --hold-shift-split. Run the latter with --electron --hold-shift-split-touch
 and POSNIC_TEST_KEEP_LOST=1 to exercise status after a lost response.
 All terminal checks use synthetic amounts and operator confirmations.
+
+### Reviewing the sale date
+
+F9 opens payment review with Now selected. With a known branch time zone
+and sale date editing allowed, open Sale date and time, choose a minute
+on the shop clock and apply it. Escape discards edits. Now returns to
+server time. Leaving payment review discards the override. Quotations,
+held bills and changes to existing receipts do not use this control.
+
+The request fingerprint covers the chosen zone and minute. The API checks
+the current branch policy and zone after replay lookup and before writes.
+Future, skipped or repeated local minutes are rejected. No override means
+the regular sale clock remains in effect. No new persisted field or sync
+lane is required. Existing sales and stocklogs carry business dates and
+separate revision times. Deploy compatible API support before enabling the
+client. Resolve pending submissions before rolling back the client first.
+
+For a synthetic two-till run, set TZ=UTC, CHECK_HISTORICAL_SYNC=modern,
+POSNIC_GATEWAY_ROOT to the separate Gateway checkout and PROOF to an empty
+local directory. Run node frontend/modern/tests/authenticated.cjs
+--hold-paid-discount-sync with and without --electron. The browser test
+uses touch emulation at 320 pixels. Both use the actual payment form and
+a disconnected Electron reader. The native operating system picker and
+physical touch still need device checks.

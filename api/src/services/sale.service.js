@@ -1,5 +1,5 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
-const { saleInstant } = require('../helpers/sale-instant');
+const { saleInstant, reviewedSaleTime } = require('../helpers/sale-instant');
 const heldStock = require('./held-stock');
 const holdReservation = require('./hold-reservation');
 const pricingAuthority = require('./pricing-authority');
@@ -388,6 +388,19 @@ const processSale = async (
         message: 'Payment methods changed. Review the sale again.',
         data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
       };
+    }
+
+    let reviewedDate;
+    if (data.modern_sale_time !== undefined) {
+      if (process === 'Add' && id === '' && !data.source_quote_id && data.date === undefined)
+        reviewedDate = reviewedSaleTime(data.modern_sale_time, context.branchSettings);
+      if (!reviewedDate) {
+        return {
+          status: false,
+          message: 'Check the sale time and shop settings. Choose a valid, unambiguous past time or use Now.',
+          data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+        };
+      }
     }
 
     // 2. Check Plan / Max Sales (Skipped for now, assuming valid plan)
@@ -1106,7 +1119,7 @@ const processSale = async (
     );
 
     // Date
-    let mongo_date = saleInstant(
+    let mongo_date = reviewedDate || saleInstant(
       data.date,
       pricingBranch.time_zone,
       paidRetailEdit && data.date && existingSale.date ? new Date(existingSale.date) : undefined

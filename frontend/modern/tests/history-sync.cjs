@@ -19,6 +19,49 @@ async function waitMessage(channel){
     return message;
 }
 
+async function pickDate({page,key,capture},minute) {
+    const trigger='#sale-time', panel='#sale-time-editor', input=panel+' input';
+    const open=async()=>{
+        await page.focus(trigger);
+        await key('Enter');
+        await page.waitForSelector(panel+'[open]',{visible:true});
+        assert.ok(await page.$eval(input,el=>el===document.activeElement));
+    };
+    const choose=async value=>{
+        await page.$eval(input,(el,value)=>{
+            el.value=value;
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+        },value);
+        await page.click(panel+' .primary');
+    };
+    await open();
+    await choose('2099-12-01T18:00');
+    assert.ok(await page.$eval(input,el=>el.validity.rangeOverflow));
+    await key('Escape');
+    await page.waitForSelector(panel+':not([open])');
+    assert.equal(await page.$eval(trigger,el=>el.hasAttribute('data-chosen')),false);
+    await open();
+    await choose(minute);
+    await open();
+    assert.equal(await page.$eval(input,el=>el.value),minute);
+    await page.click('#sale-time-now');
+    assert.equal(await page.$eval(trigger,el=>el.hasAttribute('data-chosen')),false);
+    await open();
+    await capture('sale-clock');
+    const narrow=!process.argv.includes('--electron');
+    console.log('Checking date editor themes',narrow?'320px':'desktop');
+    if(narrow) await page.setViewport({width:320,height:740,hasTouch:true});
+    await require('./correction-themes.cjs')(page,capture,panel,['h2','input','button','.primary'],'clock-');
+    if(narrow) await page.setViewport({width:1024,height:768,hasTouch:true});
+    await choose(minute);
+    await page.waitForSelector(trigger+'[data-chosen]');
+    assert.ok(await page.$eval(trigger,el=>el.textContent.includes('Asia/Kathmandu')));
+    assert.ok(await page.$eval(trigger,el=>document.activeElement===el));
+    await capture('dated-payment');
+    console.log('PASS selected Modern sale time, rejected future date, cancel, reset and focus',minute);
+}
+
 exports.source=async options=>{
     const express=api('express');
     const {createSyncRouter}=require(path.join(root,'apps/sync-gateway/src/routes/sync'));
@@ -26,7 +69,7 @@ exports.source=async options=>{
     const a=client.db(),cloud=client.db('history_cloud'),state=new SyncState(a);
     const deviceA=randomUUID(),deviceB=randomUUID();
     let server,child,finished,config;
-    const historical=['1','wall'].includes(process.env.CHECK_HISTORICAL_SYNC);
+    const historical=['1','wall','modern'].includes(process.env.CHECK_HISTORICAL_SYNC);
     const checkpoint=new Date(Date.now()-60000);
     const issued=new Date(checkpoint.getTime()-36*3600000);
     issued.setUTCSeconds(0,0);
@@ -80,7 +123,10 @@ exports.source=async options=>{
                 ? api('moment-timezone')(issued).tz(time_zone).format('YYYY/MM/DD hh:mm A')
                 : new Date(+issued + 345*60000).toISOString().slice(0,-1)+'+05:45';
             console.log('Historical test clock',process.env.CHECK_HISTORICAL_SYNC,time_zone,Intl.DateTimeFormat().resolvedOptions().timeZone);
-            await options.page.evaluate(date=>{
+            if(process.env.CHECK_HISTORICAL_SYNC==='modern'){
+                const minute=api('moment-timezone')(issued).tz(time_zone).format('YYYY-MM-DDTHH:mm');
+                options.beforePayment=()=>pickDate(options,minute);
+            }else await options.page.evaluate(date=>{
                 const post=PosnicPro.post;
                 PosnicPro.post=function(params,...rest){
                     if(params.url==='sales'){
@@ -116,7 +162,7 @@ exports.peer=async({page,db,key,capture})=>{
     const config=await settings;
     const client=await MongoClient.connect(process.env.MONGODB_URI);
     const b=client.db(),state=new SyncState(b);
-    const historical=['1','wall'].includes(process.env.CHECK_HISTORICAL_SYNC);
+    const historical=['1','wall','modern'].includes(process.env.CHECK_HISTORICAL_SYNC);
     const pull=async()=>{
         await pullCollection(b,state,config,'sales');
         if(historical)await pullCollection(b,state,config,'stocklogs');

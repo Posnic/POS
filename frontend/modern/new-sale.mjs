@@ -17,12 +17,13 @@ import { mountWeight } from './weight.mjs';
 import { lineKey, mountUnits, remainingBase } from './units.mjs';
 import { mountDrawer } from './drawer.mjs';
 import { mountReceipt } from './receipt.mjs';
+import { mountSaleTime } from './sale-time.mjs';
 import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -110,6 +111,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
           <label>Cash received<input id="cash-given" inputmode="decimal" autocomplete="off" aria-describedby="change-result"></label>
           <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
         </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div role="alert"></div>
+        <button type="button" id="sale-time" aria-haspopup="dialog" hidden></button>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
     const get = selector => root.querySelector(selector);
@@ -140,6 +142,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
     const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
+    const saleTime = mountSaleTime(root,{zone:saleTimeZone,locale,on,t});
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
     const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,digits,readReceipt,findReceipt,browseReceipts,correctBill,requestApproval,money,
@@ -1078,6 +1081,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         walletButton.disabled=false;
         showTender(false);
         get('#cash [role=alert]').textContent = '';
+        saleTime?.open(!quote.fromQuotation);
         dialog.showModal();
     }
     on(dialog,'close',()=>{
@@ -1096,6 +1100,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
         }
         const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
         let correctCredit=false, declined=false;
+        saleTime?.lock(true);
         pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
         try {
             const {draft,total,key,wallet,credit,allocation} = quote;
@@ -1171,7 +1176,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             }
             const quoteCustomer=quote.pricing.loyalty;
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
-            const saved=await pay(attributed,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
+            const saved=await pay(saleTime?.apply(attributed) ?? attributed,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             quote.done?.();
             drawer?.afterSale(saved);
             uncertain = false;
@@ -1257,6 +1262,7 @@ export function mountSale(root, { invoiceClient, quotationClient, refundClient, 
             });
         } finally {
             pending = confirm.disabled = false;
+            saleTime?.lock(uncertain);
             split.lock(uncertain);
             given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;
             get('#cancel').disabled = uncertain;

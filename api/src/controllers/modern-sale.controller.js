@@ -154,6 +154,7 @@ async function open(req, res, next) {
       tipsEnabled: branch.staff_shifts_enable !== false && branch.staff_tips_enable === true,
       couponsEnabled: branch.module_marketing_enable === true,
       chargesEnabled: branch.custom_charges_enable === true,
+      saleTimeZone: require('../helpers/sale-instant').editableZone(branch),
       quickEdit: branch.sale_quick_edit_enable !== false,
       askQuantity: branch.sales_ask_quantity === true,
       scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
