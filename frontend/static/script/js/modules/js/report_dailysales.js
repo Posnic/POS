@@ -1,7 +1,7 @@
 PosnicPro.quickreport = {
   meal: 'full',
   chooseRange: function (preset) {
-    var zone = PosnicPro.timeZone();
+    var zone = this.zone || PosnicPro.timeZone();
     var start = moment.tz ? moment.tz(zone) : moment();
     if (preset === 'yesterday') start.subtract(1, 'day');
     if (preset === 'last-month') start.subtract(1, 'month');
@@ -30,7 +30,9 @@ PosnicPro.quickreport = {
     PosnicPro.mountServingPeriodFilter({ host: '#daily-meal-filter', select: '#daily-serving-period', hint: '#daily-period-hint',
       branch: $('#dailysale_branch_value').val(), custom: true,
       change: function (value) { PosnicPro.quickreport.chooseMeal(value === '__custom' ? 'custom' : value ? 'period:' + value : 'full'); },
-      ready: function (value) {
+      ready: function (value, zone) {
+        PosnicPro.quickreport.zone = zone;
+        $('#view_dailysale_report_daterange').triggerHandler('reportZone', [zone]);
         PosnicPro.quickreport.meal = value === '__custom' ? 'custom' : value ? 'period:' + value : 'full';
         $('#daily-meal-custom').toggle(value === '__custom');
         if (ready) ready();
@@ -1168,37 +1170,6 @@ PosnicPro.quickreport = {
     );
   },
 };
-
-$(document).ready(function () {
-  setTimeout(function () {
-    var fullHash = window.location.hash;
-    var hash = fullHash.replace(/^#\/?/, "");
-    if (hash === "quickreport") {
-      var loader = $(".loader-dailysale-report");
-      loader.find(".loadingSpinner:first").remove();
-      $("#view_dailysale_report_daterange")
-        .data("daterangepicker")
-        .setStartDate(moment().startOf("day"));
-      $("#view_dailysale_report_daterange")
-        .data("daterangepicker")
-        .setEndDate(moment().endOf("day"));
-      $("#view_dailysale_report_daterange span").html(
-        '<span><lang class="lang_this_day">Today</lang></span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="bottom" data-original-title="' +
-          moment().startOf("day").format("YYYY/MM/DD h:mm A") +
-          " - " +
-          moment().endOf("day").format("YYYY/MM/DD h:mm A") +
-          '"><i class="feather icon-help-circle setfeather_font"></i></span>'
-      );
-      $("#view_dailysale_report_daterange").val(
-        moment().startOf("day").format("YYYY/MM/DD h:mm A") +
-          " - " +
-          moment().endOf("day").format("YYYY/MM/DD h:mm A")
-      );
-
-      PosnicPro.quickreport.salereportTable();
-    }
-  }, 3000);
-});
 
 // validate signup form on keyup and submit
 $(".to_email_form").validate({

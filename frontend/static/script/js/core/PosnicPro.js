@@ -59,85 +59,53 @@ function __posnicDashboardSelects(fields, panel) {
  * with its own content, markup byte-identical to the old page, so every
  * selector and test downstream behaves as before.
  *
- * Desktop inflates everything right here, at core load - before any other
- * bundle file runs, which keeps desktop behaviour indistinguishable from
- * the pre-template page. A phone keeps the panes furled and inflates them
- * at ONE choke point: the first PosnicPro.lazy.load('reports') call - the
- * moment a report route is actually entered - which also runs before the
- * chunk's own top-level code can look for its markup.
+ * New Sale and touch devices keep report panes outside the active DOM.
+ * Other desktop entries retain their initial controls. Attach only once,
+ * before running report scripts, and populate only the late controls.
  */
-var __panesInflatedLate = false;
+var __lateReportRoots = [];
 function __posnicInflatePanes() {
     document.querySelectorAll('template.pane-defer').forEach(function (tpl) {
-        if (tpl.content && tpl.content.firstChild) {
-            tpl.replaceWith(tpl.content);
-        } else if (tpl.__paneHtml) {
-            /* phone path: the pane lives as a STRING - parse it back into
-               exactly the spot the template holds */
-            tpl.insertAdjacentHTML('beforebegin', tpl.__paneHtml);
-            tpl.__paneHtml = null;
-            tpl.remove();
-            __panesInflatedLate = true;
-        } else {
-            tpl.remove();
-        }
+        if (tpl.__paneHtml) tpl.innerHTML = tpl.__paneHtml;
+        if (__deferReportPanes) __lateReportRoots.push(...tpl.content.children);
+        tpl.replaceWith(tpl.content);
     });
 }
 
-/*
- * A pane inflated after boot missed every boot-time BROADCAST: the branch
- * fill (setBranchDropdownOption writes every .load-select-branch select on
- * the page - the Day-End report's own filter among them), the tax fill,
- * the currency signs, the date pickers. The owner's first phone report
- * after the furl: "i dont see any details inside" - the report's guard
- * read its empty branch select and silently returned.
- *
- * So inflation owes a repair, and the branch fill must COMPLETE before a
- * report can run its guard - it is awaited inside the reports chunk's
- * load promise; the rest may land eventually.
- */
 function __posnicRepairInflatedPanes() {
-    if (!__panesInflatedLate) { return Promise.resolve(); }
-    __panesInflatedLate = false;
-    try { $('.display-currency').html(PosnicPro.local.get('currencySign') || ''); } catch (e) { }
-    /* selects born after boot never met select2 - the branch setter calls
-       .select2('val', ...) and select2 throws at uninitialised elements */
-    try {
-        __posnicDashboardSelects();
-    } catch (e) { }
-    try { PosnicPro.dashboard.datePicker(); } catch (e) { }
-    try { PosnicPro.getBranchTaxList(); } catch (e) { }
-    return new Promise(function (resolve) {
-        var done = function () { resolve(); };
-        try {
-            PosnicPro.get('branches/getBranchList', function (response) {
-                try {
-                    if (response.type === 'success') {
-                        PosnicPro.setBranchDropdownOption(response.data);
-                    }
-                } catch (e) { }
-                done();
-            }, done);
-        } catch (e) { done(); }
+    if (!__lateReportRoots.length) return Promise.resolve();
+    var scope = $(__lateReportRoots);
+    var branch = PosnicPro.local.get('branch_id_set');
+    var user = PosnicPro.local.get('userid');
+    return new Promise(function (resolve, reject) {
+        PosnicPro.get('branches/getBranchList', function (response) {
+            try {
+                if (response.type !== 'success' || branch !== PosnicPro.local.get('branch_id_set') ||
+                    user !== PosnicPro.local.get('userid')) throw new Error('Report branch unavailable');
+                scope.find('.display-currency').text(PosnicPro.local.get('currencySign') || '');
+                __posnicDashboardSelects(scope.find('select.select2'));
+                PosnicPro.dashboard.reportPeriods(scope);
+                PosnicPro.setBranchDropdownOption(response.data, scope);
+                __lateReportRoots.length = 0;
+                resolve();
+            } catch (err) { reject(err); }
+        }, reject);
     });
 }
 window.__posnicInflatePanes = __posnicInflatePanes;
-if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
+var __deferReportPanes = location.hash === '#/sales/new';
+if (!__deferReportPanes && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
     __posnicInflatePanes();
 } else {
-    /*
-     * The honest phone win is NODE MEMORY, and a template's content is
-     * still 6,442 parsed nodes - display:none panes never had render
-     * boxes to save. So on a phone the furled panes are demoted further:
-     * each template keeps its pane as one STRING (bytes, roughly a tenth
-     * of the same markup as live nodes) and the parsed fragment is
-     * dropped for the collector. The empty template element stays as the
-     * position marker; inflation parses the string back into place.
-     */
-    document.querySelectorAll('template.pane-defer').forEach(function (tpl) {
-        tpl.__paneHtml = tpl.innerHTML;
-        tpl.innerHTML = '';
-    });
+    __deferReportPanes = true;
+    // On phones release the parsed fragments too. Desktop keeps the
+    // fragments so first use moves the nodes without reparsing HTML.
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+        document.querySelectorAll('template.pane-defer').forEach(function (tpl) {
+            tpl.__paneHtml = tpl.innerHTML;
+            tpl.innerHTML = '';
+        });
+    }
 }
 
 PosnicPro = {
@@ -617,20 +585,21 @@ PosnicPro = {
             }
         });
     },
-    setBranchDropdownOption: function (data) {
-        PosnicPro.renderBranchSwitcher(data);
+    setBranchDropdownOption: function (data, panes) {
+        var scope = panes || $(document);
+        if (!panes) PosnicPro.renderBranchSwitcher(data);
         var allbranch = [];
         var branchOption = [];
         var dashboardBranchOption = [];
         var AllbranchOption = [];
         var addNewBranch = [];
-        $('#change_branch_list').html('');
+        if (!panes) $('#change_branch_list').html('');
         $.each(data, function (index, Value) {
             allbranch.push(Value.id);
             branchOption += '<option selected="selected" value="' + Value.id + '" data-logo="' + Value.branch_image + '" >' + Value.branch_name + '</option>';
             dashboardBranchOption += '<option value="' + Value.id + '">' + Value.branch_name + '</option>';
             var branch_id = PosnicPro.local.get('branch_id_set');
-            if (branch_id !== Value.id) {
+            if (!panes && branch_id !== Value.id) {
                 var change_branch_value = '<a href="#/branches/' + Value.id + '/change" class="dropdown-item" data-id="' + Value.id + '">' + Value.branch_name + '' +
                     '</a>';
                 $('#change_branch_list').append(change_branch_value);
@@ -638,15 +607,17 @@ PosnicPro = {
         });
         if (allbranch.length > 1) {
             AllbranchOption += '<option name="selectall" value="' + allbranch + '">selectall</option><option name="removeall" value="' + allbranch + '">removeall</option>';
-            $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'pointer' });
-            $('#dropdownMenuLink').addClass('dropdown-toggle');
-            if (document.getElementById("dropdownMenuLink")) document.getElementById("dropdownMenuLink").disabled = false;
-        } else if ($("#change_branch_list").is(":empty")) {
+            if (!panes) {
+                $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'pointer' });
+                $('#dropdownMenuLink').addClass('dropdown-toggle');
+                if (document.getElementById("dropdownMenuLink")) document.getElementById("dropdownMenuLink").disabled = false;
+            }
+        } else if (!panes && $("#change_branch_list").is(":empty")) {
             $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'auto' });
             $('#dropdownMenuLink').removeClass('dropdown-toggle');
             if (document.getElementById("dropdownMenuLink")) document.getElementById("dropdownMenuLink").disabled = true;
         }
-        $('.row_filter .custom_search_input').each(function () {
+        scope.find('.row_filter .custom_search_input').each(function () {
             var input = $(this), bar = input.closest('.row_filter');
             var apply = bar.find('button[onclick*="PosnicPro.search("]').first();
             if (!apply.length || input.data('quickSearch')) return;
@@ -662,7 +633,7 @@ PosnicPro = {
                 .on('keydown',function (e) { if(e.key==='Enter'){e.preventDefault();clearTimeout(delay);commit();} });
             bar.find('select[id$="_fields"]').on('change',function () { if(input.val()) commit(); });
         });
-        $('.row_filter').each(function () {
+        scope.find('.row_filter').each(function () {
             var bar = $(this), period = bar.find('.daterange-style').first();
             var apply = bar.find('button').filter(function(){return $(this).text().trim()==='Apply' || $(this).find('.lang_filter_title').length && !$(this).hasClass('click-action-button');}).last();
 
@@ -738,9 +709,9 @@ PosnicPro = {
             });
         });
         var listBranch = AllbranchOption.concat(branchOption);
-        $('.branch-switch-control').prop('hidden', allbranch.length <= 1);
-        $('.row_filter .load-branch, .row_filter .load-select-branch').closest('.tb_filter').toggleClass('single-branch-filter', allbranch.length <= 1);
-        $('.row_filter:has(.report-period)').each(function () {
+        scope.find('.branch-switch-control').prop('hidden', allbranch.length <= 1);
+        scope.find('.row_filter .load-branch, .row_filter .load-select-branch').closest('.tb_filter').toggleClass('single-branch-filter', allbranch.length <= 1);
+        scope.find('.row_filter:has(.report-period)').each(function () {
             var row = $(this);
             var widget = row.find('.tb_widget').first();
             if (!widget.length) return;
@@ -761,10 +732,11 @@ PosnicPro = {
             widget.empty().addClass('lf-quick report-options-trigger');
             PosnicPro.listFilter.reportPopup(widget, panel, $(), trigger);
         });
-        $('.load-branch').html(listBranch);
-        $('.load-select-branch').html(branchOption);
+        scope.find('.load-branch').html(listBranch);
+        scope.find('.load-select-branch').html(branchOption);
         var branch_id = PosnicPro.local.get('branch_id_set');
-        $('.display-current-branch').select2('val', [branch_id]);
+        scope.find('.display-current-branch').select2('val', [branch_id]);
+        if (panes) return;
 
         addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
         if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
@@ -1033,12 +1005,7 @@ PosnicPro = {
             var files = PosnicPro.lazy._sets[name] || [];
             var p = files.reduce(function (prev, url) {
                 return prev.then(function () { return PosnicPro.lazy._script(url); });
-            }, Promise.resolve());
-            if (name === 'reports') {
-                /* the late panes' broadcasts (branch fill above all) must be
-                   in place before the router runs a report's own code */
-                p = p.then(function () { return __posnicRepairInflatedPanes(); });
-            }
+            }, name === 'reports' ? __posnicRepairInflatedPanes() : Promise.resolve());
             p = p.catch(function (err) {
                 /* A failed load must be retryable on the next click, never
                    cached as forever-broken. */
@@ -7388,7 +7355,7 @@ PosnicPro.mountServingPeriodFilter = function (options) {
         select.val(data.restaurant_enabled && previous && (previous === '__custom' || periods.some(function (p) { return p.id === previous && p.hours; })) ? previous : '');
         select.prop('disabled', !data.restaurant_enabled);
         hint.text(periods.length ? '' : PosnicPro.i18n.t('lang_set_serving_periods', 'Set breakfast, lunch and dinner in Restaurant > Menu.'));
-        if (options.ready) options.ready(select.val() || '');
+        if (options.ready) options.ready(select.val() || '', data.timezone);
     }, fail);
 };
 

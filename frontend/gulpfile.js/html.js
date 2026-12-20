@@ -155,9 +155,9 @@ function buildAllHtml(cb, skip) {
  * JS in the lazy `reports` chunk - so nothing in the boot bundle touches its
  * markup, and the owner's own ruling stands ("no one sees that report in
  * mobile"). Wrapped in <template> they are parsed but never rendered: no
- * render tree, no style matching, no standing nodes. Desktop inflates them
- * all immediately at boot (byte-identical behaviour); a phone inflates them
- * the first time the reports chunk is asked for. Every pane here was checked
+ * render tree or style matching. New Sale and touch devices defer them to
+ * the first report request. Other desktop routes mount at startup.
+ * Every pane here was checked
  * script-free - adopting template content executes any <script> it holds.
  */
 const PHONE_DEFER = new Set([

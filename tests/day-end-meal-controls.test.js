@@ -104,3 +104,34 @@ test("configured names and hours replace hardcoded breakfast timings", () => {
   assert.equal($('#daily-serving-period option[value=tea]').prop('disabled'), true);
   w.close();
 });
+
+test('day end uses the outlet calendar for presets and keeps a custom interval across zone refresh', t => {
+  const {w, $, r} = setup();
+  t.after(() => w.close());
+  const read = file => fs.readFileSync('frontend/static/script/js/' + file, 'utf8');
+  for (const file of ['moment.js', 'moment-timezone-with-data.min.js', 'daterangepicker.min.js']) w.eval(read(file));
+  w.moment.now = () => Date.parse('2026-12-31T19:05:00Z');
+  const source = read('modules/js/dashboard.js');
+  const start = source.indexOf('    reportPeriods: function');
+  const end = source.indexOf('\n    },', start);
+  const init = w.eval('({' + source.slice(start, end) + '\n}})').reportPeriods;
+  init($(w.document));
+  const field = $('#view_dailysale_report_daterange');
+  const picker = field.data('daterangepicker');
+  for (const [zone, expected] of [['Asia/Kathmandu', '2027/01/01'], ['America/New_York', '2026/12/31']]) {
+    w.periodOptions = {timezone:zone, restaurant_enabled:false, serving_periods:[]};
+    r.loadPeriods();
+    assert.equal(field.val(), expected + ' 12:00 AM - ' + expected + ' 11:59 PM');
+    assert.equal(picker.maxDate.format('YYYY/MM/DD'), expected);
+    assert.equal(picker.ranges.Today[0].format('YYYY/MM/DD'), expected);
+  }
+  picker.setStartDate(w.moment('2026-03-01').startOf('day'));
+  picker.setEndDate(w.moment('2026-03-08').endOf('day'));
+  picker.chosenLabel='Custom range';
+  field.trigger('apply.daterangepicker',[picker]);
+  w.periodOptions.timezone='Asia/Kathmandu';
+  r.loadPeriods();
+  assert.equal(field.val(),'2026/03/01 12:00 AM - 2026/03/08 11:59 PM');
+  field.triggerHandler('reportClear');
+  assert.equal(field.val(),'1970/01/01 12:00 AM - 2027/01/01 11:59 PM');
+});

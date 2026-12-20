@@ -1,4 +1,5 @@
 var currentHash = '';
+var routeSequence = 0;
 /*
  * The report pages live in a lazy chunk (bundle-split slice 2). A route
  * whose module is not on the window yet loads the chunk once and retries;
@@ -12,9 +13,16 @@ function withModule(module, run) {
     }
     if (PosnicPro[module]) { run(); return; }
     if (PosnicPro.lazy && PosnicPro.lazy._sets && PosnicPro.lazy._sets.reports) {
+        var request = routeSequence;
         PosnicPro.lazy.load('reports').then(function () {
+            // A cashier may already be back on the till by the time this
+            // chunk is ready. Even A → B → A must only enter A once.
+            if (request !== routeSequence) return;
             if (PosnicPro[module]) { run(); }
             else { console.error('[routes] unknown module: ' + module); }
+        }, function () {
+            // The lazy loader already reported the failure and cleared its
+            // cache. Leave the previous page available for a retry.
         });
         return;
     }
@@ -255,6 +263,7 @@ $(document).ready(function () {
     }
 
     function parseHash(newHash, oldHash) {
+        routeSequence++;
         currentHash = newHash;
         crossroads.parse(newHash);
         /*

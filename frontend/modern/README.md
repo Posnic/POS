@@ -215,6 +215,15 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+With --wallet-debt-collect, CHECK_DAY_END=1 delays the first Classic
+report script after switching layouts. Return to New Sale before it
+arrives and check that checkout keeps focus on the sale route. Reopen
+Day-End and compare branch Today, Yesterday and Today again against the
+fixture sale and tenders. Uses the existing serving-period timezone and
+branch list with the signed-in user's permissions. No additional writes
+or settings. Rolling back these assets restores eager desktop report
+initialization and browser-local defaults.
+
 CHECK_CATEGORY_SCALE=1 inserts 120 synthetic customer categories before
 returning to Classic. Run with CHECK_HANDOFF_SEARCH=1 to measure the
 first product result. The fixture opens the customer panel, expands

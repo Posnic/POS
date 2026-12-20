@@ -1104,6 +1104,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(ledger[0].pending,0);
         assert.equal(stock,9);
         assert.equal(movements,1);
+        if(process.env.CHECK_DAY_END==='1')
+            await require('./first-report.cjs')({page,capture,sale,db});
     }
     console.log('PASS',mode);
 }
