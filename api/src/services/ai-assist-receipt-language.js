@@ -136,7 +136,7 @@ const frenchSlip = /(?:(?:(?:tout )?dernier|plus récent) (?:ticket(?: de caisse
 register(frenchSlip, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez|(?:pouvez|pourriez)-vous(?:,? s'il vous plaît,?)? ouvrir) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
   view: /(?:(?:désolé[e]? de (?:te|vous) déranger[, ]+)?(?:(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:afficher|montrer|présenter|ouvrir)|affiche|montre|présente|ouvrez|ouvre)) le @(?: (?:avec|accompagné de) (?:(?:tous )?(?:les|ses) détails|toutes les informations|l'ensemble (?:des|de ses) (?:informations|détails)))?/,
-  refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|organiser|préparer|effectuer|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est )?sur le) @/,
+  refund: /(?:(?:fais|faites|prépare|effectue|préparez|effectuez|organise|organisez|organiser|préparer|effectuer|tu (?:peux|pourrais) (?:organiser|préparer|effectuer)|(?:pourriez|pouvez)-vous(?:,? s['’]il vous plaît,?)? (?:organiser|préparer|effectuer)) (?:un |le )?|(?:procède|procédez) au )remboursement (?:complet|intégral|total) (?:du|(?:pour|de) (?:tous les|l['’]ensemble des) (?:articles|produits) (?:du|(?:(?:figurant|indiqués|listés|présents) )?sur le)|pour tout ce qui (?:est |a été acheté |a été vendu )?sur le) @/,
 });
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
 const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:verkaufsrechnung|verkaufsquittung)/;
@@ -247,7 +247,7 @@ const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:tra
 // A callback can explain a cashier's request. Require a complete
 // instruction after the separator. This is never approval to issue funds.
 const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:—–-]+ */u;
-const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) (?:you|u|ya)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
+const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:(?:can|could|would) (?:you|u|ya)|(?:can|could) we)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
 const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
 const wholeAction=/(?:prepare|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
 // Compose a complete receipt reference with a complete basket command.
@@ -334,6 +334,15 @@ register(spokenBill,{
 });
 register(/கடைசி (?:ரசீத்ல|பில்லில்|ரசீதில்|பில்லுல)/,{
   refund:/@ (?:இருக்கிற|உள்ள|இருக்கும்) எல்லா (?:பொருளையும்|பொருட்களையும்|ஐட்டங்களையும்) (?:திரும்ப|திருப்பி) கொடுக்க தயார் (?:செய்யுங்க|செய்யுங்கள்|பண்ணுங்க)/,
+});
+register(spokenBill,{
+  refund:/@ (?:ka|ke) (?:poora|pura|full) (?:wapas|wapis) (?:kar do|karo),? sab (?:wapas|wapis) (?:kar do|karo)/,
+});
+register(/(?:last|latest|pichli) (?:wali )?sale (?:ka|ki) (?:bill|receipt)/,{
+  editor:/@ (?:khol|khul) (?:ke|kar) (?:dikhao|dikha do),? (?:thoda )?(?:edit|correct|theek) karna hai/,
+});
+register(/(?:अभी |सबसे )?हाल (?:ही )?में हुई (?:बिक्री|सेल) (?:का|की) (?:रसीद|बिल)/,{
+  view:/@ (?:दिखाइए|दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:सभी|सारे|पूरे) (?:विवरण|ब्योरे) (?:सहित|के साथ))?/,
 });
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
 register(hindiBill,{

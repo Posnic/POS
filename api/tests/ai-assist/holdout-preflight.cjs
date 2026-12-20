@@ -11,6 +11,14 @@ const ratio = /\b(?:margin|margen|margem|marge|marge bénéficiaire|percentage|p
 function scopeConflict({goal,question}) {
   if (typeof question !== 'string' || !question.trim()) return 'Missing question';
   const text = question.normalize('NFC').replace(/\s+/gu,' ').trim();
+  // The fixture has multiple receipts per buyer and uses INR. A different
+  // denominator or requested currency requires a separate expected result.
+  if (goal === 'average' &&
+      /\b(?:per (?:customer|buyer|shopper)|each (?:customer|buyer|shopper)|por cliente|cada cliente|par client|chaque client|pro kunde|jeder kunde|har customer)\b|प्रति ग्राहक|ஒவ்வொரு வாடிக்கையாளர்/iu.test(text))
+    return 'Buyer average instead of transaction average';
+  if (['total','yesterday','average','profit'].includes(goal) &&
+      /[$€£]|\b(?:usd|eur|gbp|dollars?|euros?|dólares?|pounds?)\b/iu.test(text))
+    return 'Currency differs from fixture';
   if (goal === 'last' && printAction.test(text)) return 'Printing changes a view-only task';
   if (dayReports.has(goal) && openRange.test(text)) return 'Starting date unclear';
   if (dayReports.has(goal) && partDay.test(text)) return 'Partial day instead of calendar day';

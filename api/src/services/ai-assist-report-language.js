@@ -398,8 +398,8 @@ function unitsLeader(question) {
 const unsoldStock = new RegExp([
   /^(?:(?:hey|hi)[, ]+)?(?:(?:uh|um|just checking)[, ]+)?/,
   /(?:what(?:['’]s| is) (?:sitting )?|(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?(?:sitting )?))/,
-  /(?:on hand|in stock),? (?:but |that |and |which )?/,
-  /(?:(?:didn['’]?t|did not|haven['’]?t|have not) (?:sell|move|shift|sold|moved|shifted)(?: at all| any(?: units?)?| a single unit| even one unit)|(?:didn['’]?t|did not) sell|had (?:zero|no) sales|sold (?:none|nothing|zero units))/,
+  /(?:on hand|in stock|on the (?:shelf|shelves))(?: right now)?,? (?:but |that |and |which )?/,
+  /(?:(?:didn['’]?t|did not|haven['’]?t|have not|hasn['’]?t|has not) (?:sell|move|shift|sold|moved|shifted)(?: at all| any(?: units?)?| a single unit| even one unit| one thing)|(?:didn['’]?t|did not) sell|had (?:zero|no) sales|sold (?:none|nothing|zero units))/,
   / (?:today|yesterday|(?:this|last) (?:week|month|year))$/,
 ].map(part=>part.source).join(''),'u');
 

@@ -7483,6 +7483,8 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts for Bob','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
     assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
+  const latest=await ask('अभी हाल में हुई बिक्री का रसीद दिखाइए, सभी विवरण सहित।');
+  assert.equal(latest.recent_sales?.entries[0].receipt,'TODAY',latest.answer);
   const details=await ask('Show me the details of the last sale we made yesterday');
   assert.equal(details.recent_sales.entries[0].receipt,'Y5');
   assert.equal(details.recent_sales.entries.length,1);
@@ -9681,6 +9683,9 @@ test('whole basket language accepts item-first refund instructions',async()=>{
   const snapshot=()=>sales.find({}).sort({date:1}).toArray();
   await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date()}});
   const before=await snapshot();
+  const change=await ask('Last wali sale ka bill khul ke dikhao, thoda edit karna hai');
+  assert.equal(change.intent,'sale_editor',change.answer);
+  assert.equal(change.receipt_context,String(rows[0]._id));
   const edit=await ask('Latest receipt ko thik karne ke liye khol do, galti thi');
   assert.equal(edit.intent,'sale_editor');
   assert.equal(edit.receipt_context,String(rows[0]._id));
@@ -9689,6 +9694,9 @@ test('whole basket language accepts item-first refund instructions',async()=>{
   assert.equal(correction.receipt_context,String(rows[0]._id));
   assert.equal(correction.refund_request,undefined);
   for(const [target,command,exception] of [
+    ['Can we process a full refund for everything','on the most recent ticket?','except ice'],
+    ['Fais un remboursement complet pour tout ce qui a été acheté','sur le dernier ticket.','sauf le thé'],
+    ['Last bill','ka poora wapas kar do, sab wapas karo','sirf ek'],
     ['अभी तक के आखिरी बिल','की हर चीज़ के लिए पूरा रिफंड तैयार करो','दूध छोड़कर'],
     ['Latest receipt','ke saare saare items ka full refund taiyaar karo','ek chhod kar'],
     ['Refund all items listed','on the latest receipt fully.','except soda'],
@@ -54110,6 +54118,16 @@ test('distinct customer spending separates receipt value, guest sales and calend
   },null,2));
 });
 
+test('report dimensions preserve the fixture currency and average denominator before sealing',()=>{
+  const {scopeConflict}=require('./holdout-preflight.cjs');
+  for(const question of ['Average spend per buyer today','Promedio que gasta cada cliente hoy','Total moyen par client'])
+    assert.match(scopeConflict({goal:'average',question}),/Buyer/);
+  for(const question of ['Total sales in dollars','Vendas em euros','Revenue in USD'])
+    assert.match(scopeConflict({goal:'total',question}),/Currency/);
+  assert.equal(scopeConflict({goal:'total',question:'Gross sales in INR today'}),undefined);
+  assert.equal(scopeConflict({goal:'average',question:'Average per receipt for all customers'}),undefined);
+});
+
 test('report dimensions preserve transaction units, total tender scope and expense timing',async()=>{
   const lang=require('../../src/services/ai-assist-report-language');
   const {intentFrom}=require('../../src/services/ask-posnic.service');
@@ -54132,6 +54150,11 @@ test('report dimensions preserve transaction units, total tender scope and expen
   assert.equal(intentFrom('How much profit did we pull in today from sales before paying the usual running costs?'),'gross_profit');
   assert.equal(intentFrom('How much profit did we pull in today from sales after paying regular operating costs?'),'profit');
   assert.equal(intentFrom('हर लेनदेन के अनुसार आज का औसत रसीद कुल क्या है?'),'receipt_average');
+  const shelf=await ask('What’s sitting on the shelf right now that hasn’t sold one thing today?');
+  assert.equal(shelf.intent,'no_sale_items',shelf.answer);
+  assert.equal(shelf.period,'today');
+  for(const q of ["What's sitting on the shelf that hasn't sold much today?", "Which items in stock haven't sold a single unit today except tea?"])
+    assert.notEqual(lang.inventoryIntent(q),'no_sale_items');
   const gross=await ask('Batao, aaj ke sales pe chhote-bade sab items mein mila kar operating kharche se pehle kitna gross profit hua?');
   assert.equal(gross.intent,'gross_profit',gross.answer);
   assert.equal(gross.period,'today');
