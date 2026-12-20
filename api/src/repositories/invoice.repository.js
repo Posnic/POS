@@ -253,6 +253,10 @@ class InvoiceRepository extends BaseModel {
         }
         if (await this.hasBooking(id, context))
           return { status: false, message: 'Check invoice status before trying to issue again.' };
+        // Preserve the source quotation footer when the editing form
+        // does not own these fields. Explicit empty arrays still clear.
+        if (data.layout === undefined) delete doc.layout;
+        if (data.custom_blocks === undefined) delete doc.custom_blocks;
         /* An edit keeps the balance honest: nothing is owed on a draft, so
            the balance IS the total until a sale says otherwise. */
         doc.balance = money.total;

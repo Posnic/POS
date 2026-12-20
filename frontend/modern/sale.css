@@ -822,6 +822,19 @@
     grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));
 }
 .modern-sale #quote-browser .quote-edit-actions button { min-width:0; min-height:46px; overflow-wrap:anywhere; }
+.modern-sale #quote-details .quote-order { display:grid; gap:4px; padding:0; margin:0; }
+.modern-sale #quote-details .quote-order li, .modern-sale #quote-details .quote-move {
+    display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between;
+}
+.modern-sale #quote-details .quote-order li { padding-block:4px; border-bottom:var(--edge); }
+.modern-sale #quote-details .quote-order span { min-width:0; flex:1 1 7rem; overflow-wrap:anywhere; }
+.modern-sale #quote-details .quote-move button { min-height:46px; min-width:46px; margin:0; }
+.modern-sale #quote-details .quote-move [data-step] { font-size:1.3em; padding:4px; }
+.modern-sale #quote-details .quote-move [aria-disabled=true] { opacity:.55; cursor:default; }
+.modern-sale #quote-details .quote-move [hidden], .modern-sale #quote-details .quote-blocks:empty,
+.modern-sale #quote-details .quote-order ~ small:empty { display:none; }
+.modern-sale #quote-details .quote-blocks { display:grid; min-width:0; gap:12px; }
+.modern-sale #quote-details .quote-blocks textarea { min-height:6em; }
 .modern-sale #quote-details .quote-field-hint { margin:0; font-size:.95em; line-height:1.4; }
 .modern-sale #quote-details .quote-disclosure {
     display:flex; align-items:center; gap:12px; min-height:48px; cursor:pointer; margin-block:4px;

@@ -176,7 +176,9 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
   assert.equal(changed.total,changed.balance);
   assert.equal((await edit({confirm})).status,writes[0].status);
   assert.deepEqual(await current(),changed);
-  const second = await repo.upsertInvoice({items},'',ctx);
+  const footer = {layout:['billto','items','charges','custom','terms','payment','notes'],
+    custom_blocks:[{title:'Delivery',text:'Before noon'}]};
+  const second = await repo.upsertInvoice({items,...footer},'',ctx);
   const secondId = second.data.id;
   const reread = async () => (await repo.getInvoice(secondId,ctx)).data;
   const adjusted = {reviewedAt:(await reread()).updated_date.toISOString(),lines:[{...line,price:45}],confirm:null};
@@ -190,6 +192,8 @@ test('calendar days, branch midnight and competing invoice editors', async t => 
   const again = await reread();
   assert.equal(again.items[0].counter_price_override,true);
   assert.equal(again.notes,'Classic');
+  assert.deepEqual(again.layout,footer.layout);
+  assert.deepEqual(again.custom_blocks,footer.custom_blocks);
   const other = {items:[{...items[0],unit_price:1,counter_price_override:true}],reviewedAt:again.updated_date.toISOString()};
   assert.equal((await repo.upsertInvoice(other,secondId,ctx)).status,true);
   assert.equal((await reread()).items[0].counter_price_override,undefined);

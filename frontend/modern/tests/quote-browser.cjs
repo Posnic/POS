@@ -12,6 +12,10 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         items:[{item_name:i===0?'Hazelnut tart':'Croissant',qty:2,unit_price:20+i,line_total:40+i*2}],
         subtotal:40+i*2,total:40+i*2,bank_details:'Private fixture',customer_phone:'Private fixture'
     }));
+    if(invoice)Object.assign(docs[1],{
+        layout:['billto','items','charges','custom','payment','terms','notes'],
+        custom_blocks:[{title:'Delivery',text:'Leave at reception'},{title:'Collect by noon',text:''}]
+    });
     await quotes.insertMany(docs);
     const foreign={...docs[0],_id:new branch_id.constructor(),branch_id:new branch_id.constructor()};
     await quotes.insertOne(foreign);
@@ -61,7 +65,7 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
             assert.ok(!Object.hasOwn(open.data,'quoteDetails'));
             assert.ok(!Object.hasOwn(open.data,'paperRevision'));
             assert.equal((await check({id:String(docs[1]._id),paperRevision:'unavailable'})).status,403);
-            for(const section of ['contact','instructions','lines','pricing']){
+            for(const section of ['contact','instructions','lines','pricing','layout']){
                 const result=await check({id:String(docs[1]._id),section,reviewedAt:null});
                 assert.equal(result.status,403);
             }
@@ -281,6 +285,8 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
             await press(action);
             await visible(linked);
             const copy=await drafts.findOne({source_quote_id:second});
+            assert.deepEqual(copy.layout,docs[1].layout);
+            assert.deepEqual(copy.custom_blocks,docs[1].custom_blocks);
             assert.equal(copy.bank_details,'');
             assert.equal(copy.payment_method,'Cash on collection');
             assert.equal(copy.customer_email,'orders@example.test');
@@ -751,6 +757,60 @@ exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
         assert.equal((await read()).show_markup,false);
         assert.equal((await read()).notes,'New agreement');
         console.log('PASS reviewed disclosure only, stale refusal, markup to discount and back, undo, base 20, totals 67.50 / 60 / 55 / 60');
+        const layout='#edit-quote-layout',up='.quote-order [data-key=custom] [data-step="-1"]';
+        const beforeLayout=await read();
+        const footer=(await check({id:number,section:'layout',reviewedAt:beforeLayout.updated_date.toISOString()})).data.fields;
+        assert.deepEqual(Object.keys(footer).sort(),['blocks','defaults','order']);
+        await openSection(layout,'');
+        await press(up);
+        await press('.quote-order + button');
+        assert.equal(await page.$eval(save,el=>el.disabled),true);
+        await press('#quote-add-section');
+        await key('Escape');
+        await press('#invoice-edit-discard');
+        await savedSection(layout);
+        assert.deepEqual(await read(),beforeLayout);
+        await openSection(layout,'');
+        if(touch){await press(up);await press(up);}
+        else{await page.focus(up);await key('Enter');await key('Enter');}
+        assert.equal(await page.$eval(up,el=>el.getAttribute('aria-disabled')),'true');
+        await press('#quote-add-section');
+        await press(save);
+        assert.ok(await page.$eval('.quote-blocks input',el=>el.validity.customError));
+        const heading='Saturday delivery instructions for the bakery reception and storage ENDMARK';
+        const content='Leave at reception\nCall before arrival';
+        const fillBlock=(part,value)=>page.$$eval('.quote-blocks '+part,(items,value)=>{
+            const el=items.at(-1);
+            el.value=value;
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+        },value);
+        await fillBlock('input',heading);
+        await fillBlock('textarea',content);
+        await press('#quote-add-section');
+        await fillBlock('input','Collect by noon');
+        await press('.quote-blocks fieldset:last-child [data-step="-1"]');
+        await press('.quote-blocks [data-remove]');
+        await press('#quote-undo-section');
+        assert.equal(await page.$eval('.quote-blocks input',el=>el.value),'Collect by noon');
+        await capture('layout');
+        if(touch)await themes('layout',['.quote-order span','.quote-blocks input','.quote-blocks textarea','#quote-add-section']);
+        await press(save);
+        await savedSection(layout);
+        const arranged=await read();
+        assert.deepEqual(arranged,{...beforeLayout,updated_date:arranged.updated_date,
+            layout:['billto','items','charges','custom','payment','terms','notes'],
+            custom_blocks:[{title:'Collect by noon',text:''},{title:heading,text:content}]});
+        await press(paperButton);
+        await visible(canvas);
+        const paperText=await page.$eval(canvas,el=>el.getAttribute('aria-label'));
+        assert.match(paperText,/COLLECT BY NOON.*ENDMARK.*Leave at reception.*Call before arrival.*PAYMENT DETAILS/is);
+        const layoutBytes=Buffer.from(await page.evaluate(async()=>Array.from(new Uint8Array(await window.previewBytes))));
+        if(process.env.PROOF)require('node:fs').writeFileSync(require('node:path').join(process.env.PROOF,
+            (touch?'electron-':'chrome-')+'layout.pdf'),layoutBytes);
+        await capture('layout-pdf');
+        await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#invoice-paper') && document.activeElement?.id==='quote-preview-pdf',{timeout:6000});
+        console.log('PASS quotation section order, reset, discard, blank validation, undo, long title, title only and multiline PDF');
         console.log('PASS quotation lines, stale confirmation, removal and undo, quantity, base and markup, reviewed 67.50, preserved notes and instructions');
         console.log('PASS on-demand quote contact and payment instructions, validation, stale reload, discard, unchanged customer and prices');
         await key('Escape');

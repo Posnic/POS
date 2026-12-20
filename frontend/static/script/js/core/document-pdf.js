@@ -394,16 +394,21 @@ PosnicPro.documentPdf = {
           var height = 10.5 + lines.length * 4.3;
           ensure(height <= bottom - M - 2 ? height : 13);
         }
-        var block = function (label, text) {
-          if (!text) { return; }
+        var block = function (label, text, custom) {
+          if (!text && !(custom && label)) { return; }
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-          var lines = type.wrap(txt(text), tableW);
-          keepTogether(lines);
-          doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(138, 148, 166);
-          type.write(label, M, y + 4);
+          var lines = text ? String(text).split(/\r\n?|\n/).flatMap(function (part) {
+            return part.trim() ? type.wrap(txt(part), tableW) : [''];
+          }) : [];
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5);
+          var heading = type.wrap(txt(label || 'NOTE'), tableW);
+          var height = 6.2 + (heading.length + lines.length) * 4.3;
+          ensure(height <= bottom - M - 2 ? height : 8.5 + heading.length * 4.3);
+          doc.setTextColor(138, 148, 166);
+          heading.forEach(function (ln) { type.write(ln, M, y + 4); y += 4.3; });
           doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(60, 68, 82);
-          y += 8.5;
-          lines.forEach(function (ln) { ensure(4.3); type.write(ln, M, y); y += 4.3; });
+          y += 4.2;
+          lines.forEach(function (ln) { ensure(4.3); if (ln) type.write(ln, M, y); y += 4.3; });
           y += 2;
         };
         /* Footer sections obey the quote's own layout order (dragged on the
@@ -439,7 +444,7 @@ PosnicPro.documentPdf = {
           else if (t === 'terms') { block('TERMS & CONDITIONS', q.terms || q.note); }
           else if (t === 'custom') {
             (q.custom_blocks || []).forEach(function (b) {
-              block(String(b.title || 'NOTE').toUpperCase().slice(0, 60), b.text);
+              block(String(b.title || '').toUpperCase(), b.text, true);
             });
           } else if (t === 'notes') { block('NOTES', q.notes); }
         });

@@ -448,6 +448,8 @@
         PosnicPro.i18n.t('lang_quote_preview_pdf','Preview quotation PDF'));
       if (aclCan('sales','write') && aclCan('customer','read')) {
         quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
+          'quote layout', 'reorder quote sections', 'custom quotation sections', 'quotation footer',
+          PosnicPro.i18n.t('lang_quote_layout','Quotation layout'),
           'edit quote pricing', 'saved quote pricing', 'change quote pricing mode', 'show quotation markup', 'hide quote markup', 'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address', 'quote email', 'quote phone', 'quotation tax ID', 'quote bank details', 'quote payment instructions',
           PosnicPro.i18n.t('lang_quote_pricing_current','Pricing for this quote'),
           PosnicPro.i18n.t('lang_quote_contact','Quote contact'),

@@ -63,6 +63,9 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         tax.check(quote,'Classic quotation');
         assert.equal(quote.items[0].item_name,'Cake decoration');
         await inspect('quotes','quotation');
+        const footer={layout:['billto','items','charges','notes','custom','payment','terms'],
+            custom_blocks:[{title:'Delivery',text:'Collect by noon'}]};
+        await db.collection('quotes').updateOne({_id:quote._id},{$set:footer});
         await tax.changeRate(db);
         await page.evaluate(id=>{location.hash='/quotes/'+id+'/edit';},String(quote._id));
         await visible('#qe_save');
@@ -76,9 +79,14 @@ exports.classic = async ({page,db,capture,key,errors}) => {
             assert.deepEqual(choice.values,['','saved','12']);
         }
         await capture('historical-tax');
-        await page.evaluate(id=>{location.hash='/quotes/'+id;},String(quote._id));
+        assert.deepEqual(await db.collection('quotes').findOne({}),{...quote,...footer});
+        await page.click('#qe_save');
         await visible('#quotes_view_body .q-grand');
-        assert.deepEqual(await db.collection('quotes').findOne({}),quote);
+        const reopened=await db.collection('quotes').findOne({});
+        tax.check(reopened,'Classic quotation after edit');
+        assert.deepEqual(reopened.layout,footer.layout);
+        assert.deepEqual(reopened.custom_blocks,footer.custom_blocks);
+        console.log('PASS Classic full quotation edit retains custom sections and order');
         console.log('PASS Classic saved 10% stays selected with active 12% after reopening');
 
         await page.emulateTimezone('America/Los_Angeles');

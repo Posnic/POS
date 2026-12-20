@@ -32,6 +32,7 @@ const STATUSES = Object.freeze([
    it is the INVOICE that converts to the sale - which stamps the quote
    converted in turn, so the chain reads quote -> invoice -> sale. */
 const EDITABLE = Object.freeze(['open', 'draft', 'sent']);
+const FOOTER = Object.freeze(['payment', 'terms', 'custom', 'notes']);
 const CONTACT = Object.freeze({
   customer_name: 300, customer_phone: 60, customer_address: 300, customer_email: 120, customer_gstin: 20,
 });
@@ -142,6 +143,14 @@ class QuoteRepository extends BaseModel {
 
   // Return only the requested fields, never a complete customer or quote.
   static section(doc, section) {
+    if (section === 'layout' && QuoteRepository.editable(doc)) {
+      const stored = docMath.normalizeLayout(doc.layout) || [];
+      return {
+        defaults: FOOTER,
+        order: [...new Set([...stored.filter(key => FOOTER.includes(key)), ...FOOTER])],
+        blocks: (doc.custom_blocks || []).map(block => ({ title: block.title || '', text: block.text || '' })),
+      };
+    }
     const fields = sectionFields(section);
     if (!fields || !QuoteRepository.editable(doc)) return null;
     return Object.fromEntries(Object.keys(fields).map(key => [key, String(doc[key] ?? '')]));
@@ -177,7 +186,27 @@ class QuoteRepository extends BaseModel {
     const limits = section === undefined ? { terms: 1500, notes: 2000 } : sectionFields(section);
     if (classic && !section) Object.assign(limits, CONTACT, INSTRUCTIONS);
     const invalid = { status: false, message: 'Check the quotation details.' };
-    if (!limits || !data || typeof data !== 'object' || Array.isArray(data) || reviewedAt === undefined) return invalid;
+    if (!data || typeof data !== 'object' || Array.isArray(data) || reviewedAt === undefined) return invalid;
+    if (section === 'layout') {
+      const { order, blocks } = data;
+      if (Object.keys(data).some(key => !['order', 'blocks'].includes(key))) return invalid;
+      const changes = {};
+      if (order !== undefined) {
+        if (!Array.isArray(order) || order.length !== FOOTER.length ||
+            !FOOTER.every(key => order.includes(key))) return invalid;
+        changes.layout = ['billto', 'items', 'charges', ...order];
+      }
+      if (blocks !== undefined) {
+        if (!Array.isArray(blocks) || blocks.length > 10 || blocks.some(b =>
+          typeof b?.title !== 'string' || typeof b.text !== 'string' ||
+          b.title.length > 80 || b.text.length > 2000 || /[\r\n]/.test(b.title) ||
+          (!b.title.trim() && !b.text.trim()))) return invalid;
+        changes.custom_blocks = this._normalizeBlocks(blocks);
+      }
+      if (!Object.keys(changes).length) return invalid;
+      return this._writeReviewed(id, reviewedAt, changes, context);
+    }
+    if (!limits) return invalid;
     const fields = {};
     for (const [key, value] of Object.entries(data)) {
       if (classic && key === 'layout' && Array.isArray(value)) {
@@ -289,7 +318,13 @@ class QuoteRepository extends BaseModel {
       };
       if (wall.license) doc.license = wall.license;
 
-      if (id) return await this._writeReviewed(id, data.reviewedAt, doc, context);
+      if (id) {
+        // Full Classic forms omit footer controls. Only an explicit update
+        // may replace a saved order or remove the operator's custom text.
+        if (data.layout === undefined) delete doc.layout;
+        if (data.custom_blocks === undefined) delete doc.custom_blocks;
+        return await this._writeReviewed(id, data.reviewedAt, doc, context);
+      }
 
       /* A new quote starts from the shop's quotation defaults (settings)
          wherever the sale screen sent nothing - each stays editable on the

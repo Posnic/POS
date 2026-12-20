@@ -103,6 +103,20 @@ test('PDF renders markup with the shop currency, or final price only when hidden
     }
 });
 
+test('quotation PDF keeps the whole heading, title-only sections and explicit lines across pages', () => {
+    const { q } = editor();
+    const { jsPDF } = require('../frontend/static/script/js/jspdf.umd.min.js');
+    const doc = { quote_id: 'QUO-002', items: [], total: 0, custom_blocks: [
+        { title: 'W'.repeat(76) + 'TAIL', text: '' },
+        { title: 'Arrival', text: Array.from({ length: 96 }, (_, i) => 'Delivery ' + i).join('\n') }
+    ] };
+    const pdf = q._buildPdf(jsPDF, doc, { name: 'Lira' }, null, { paperSize: 'a5' });
+    assert.ok(pdf.getNumberOfPages() > 1);
+    const text = pdf.documentPageText.flat().join(' ');
+    assert.ok(text.replace(/\s/g, '').includes('W'.repeat(76) + 'TAIL'));
+    assert.equal(text.match(/Delivery \d+/g).length, 96);
+});
+
 test('the quoted price remains valid through the branch calendar day', () => {
     const { q } = editor();
     q._dayAfter = () => '2028-02-29';

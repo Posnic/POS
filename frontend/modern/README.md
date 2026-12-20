@@ -2275,3 +2275,22 @@ printer settings and print jobs local. No new sync lanes or automatic
 print retries. Independent till replication is still unverified. Local
 tests use a browser print frame and an isolated Electron print queue.
 Physical output and installed clients require separate verification.
+
+### Quotation layout
+
+Classic quotation preview drag controls map to Modern Cart → Quotes →
+select an editable quotation → Quotation layout. Search for “reorder
+quote sections” to find saved quotes. Use the up and down buttons with
+touch or the keyboard. Reset restores only the group order. Payment and
+bank details stay together. Add up to ten sections with a heading, text
+or both. Undo a removal before saving or discard to leave the quote
+unchanged. Check Preview quotation PDF for the customer copy.
+
+The Modern editor reads just the order and blocks on demand through the
+existing quote permission and revision checks. It submits only changed
+groups of fields. The branch database owns layout and custom_blocks.
+A second client on that server must reopen the quote before saving over
+a newer revision. Classic full edits preserve omitted fields, including
+on the converted invoice. Reopen in Classic after closing the editor.
+No change to sync transport, agent configuration or payment journals.
+Independent installations and offline replication still need verification.

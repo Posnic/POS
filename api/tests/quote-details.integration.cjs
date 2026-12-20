@@ -155,6 +155,28 @@ test('quote details preserve pricing and reject stale or closed documents', asyn
   ]) assert.equal((await edit(section, changes)).status, false);
   assert.deepEqual(await docs.findOne(), retained);
   assert.equal(Repository.section({ ...retained, status: 'accepted' }, 'instructions'), null);
+  assert.equal(Repository.section({ ...retained, status: 'accepted' }, 'layout'), null);
+  const order = ['custom', 'payment', 'notes', 'terms'];
+  const blocks = Array.from({ length: 10 }, () => ({ title: 'A'.repeat(80), text: 'B'.repeat(2000) }));
+  for (const fields of [{}, { order, total: 0 }, { order: order.slice(1) },
+    { order: ['custom', 'payment', 'notes', 'notes'] }, { blocks: [...blocks, blocks[0]] },
+    { blocks: [null] }, { blocks: [{ title: ' ', text: '' }] },
+    { blocks: [{ title: 'A'.repeat(81), text: '' }] }, { blocks: [{ title: '', text: 'B'.repeat(2001) }] }]) {
+    assert.equal((await edit('layout', fields)).status, false);
+  }
+  assert.deepEqual(await docs.findOne(), retained);
+  const writes = await Promise.all([edit('layout', { blocks }), edit('layout', { blocks })]);
+  assert.equal(writes.filter(r => r.status).length, 1);
+  const full = await docs.findOne();
+  assert.deepEqual(full.custom_blocks, blocks);
+  assert.equal((await edit('layout', { order })).conflict, true);
+  assert.equal((await edit('layout', { order }, full)).status, true);
+  const sorted = await docs.findOne();
+  assert.deepEqual(sorted.layout, ['billto', 'items', 'charges', ...order]);
+  assert.deepEqual(sorted.custom_blocks, blocks);
+  assert.equal((await edit('layout', { blocks: [] }, sorted)).status, true);
+  assert.deepEqual((await docs.findOne()).custom_blocks, []);
+  await docs.replaceOne({}, retained);
   assert.equal(Repository.section(retained, 'instructions').customer_name, undefined);
   assert.equal(Repository.section(retained, 'contact').bank_details, undefined);
   const contact = { customer_phone: '+٩١ ١٢٣٤', customer_email: 'orders@example.test',

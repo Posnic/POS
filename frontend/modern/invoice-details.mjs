@@ -1,3 +1,4 @@
+import { quoteLayout } from './quote-layout.mjs';
 import { quotePricing } from './quote-pricing.mjs';
 import { customLine } from './invoice-custom.mjs';
 import { invoiceMoney } from './invoice-money.mjs';
@@ -49,6 +50,9 @@ export function offerQuoteDetails(options){
     if(q.canPrice)offerEditor({...options,actions,quotation:true,section:'pricing',label:t('lang_quote_pricing_current','Pricing for this quote'),
         save:(id,stamp,values)=>options.save(id,stamp,values,'pricing'),
         refresh:saved=>options.refresh(saved,'pricing')},false);
+    offerEditor({...options,actions,quotation:true,section:'layout',label:t('lang_quote_layout','Quotation layout'),
+        save:(id,stamp,values)=>options.save(id,stamp,values,'layout'),
+        refresh:saved=>options.refresh(saved,'layout')},false);
     for(const [section,label,fields,hint] of [
         ['contact',t('lang_quote_contact','Quote contact'),[
             ['customer_name',t('lang_quote_bill_name','Name on quote'),300],
@@ -148,8 +152,9 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
             if(row.added)form.insertBefore(group,form.querySelector(':scope > details')||preview);
             else form.append(group);
         }
-        let selected,mode;
-        if(section==='pricing')mode=quotePricing({form,node,t,original});
+        let selected,mode,layout;
+        if(section==='layout')layout=quoteLayout({form,node,t,original,invalidate,locale});
+        else if(section==='pricing')mode=quotePricing({form,node,t,original});
         else if(buyer){
             const current=node('strong',q.buyer||t('lang_walk_in_customer','Walk-in customer'));
             current.dir='auto';
@@ -263,7 +268,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
         const actions=node('footer','');
         actions.append(cancel,submit);
         form.append(preview,error,actions);
-        const first=mode?mode.first:section && !items?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
+        const first=layout?layout.first:mode?mode.first:section && !items?controls[fields[0][0]]:buyer?picker.input:controls.qty0||controls.due_date||controls.valid_until;
         const review=t('lang_review_changes','Review changes');
         function showReview(result,lines){
             revision=result.revision;
@@ -319,7 +324,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
         choice.hidden=true;
         dialog.append(title,form,choice);
         detail.append(dialog);
-        const changed=()=>mode?mode.changed():buyer?!!selected:items?fees?.changed() || header?.changed() || rows.some((row,i)=>row.removed?!row.added:
+        const changed=()=>layout?layout.changed():mode?mode.changed():buyer?!!selected:items?fees?.changed() || header?.changed() || rows.some((row,i)=>row.removed?!row.added:
             row.added || row.custom?.changed() || row.money?.changed() || ['qty','description'].some(field=>controls[field+i].value!==original[field+i])):
             Object.entries(controls).some(([key,input])=>input.value!==original[key]);
         let busy=false;
@@ -428,6 +433,7 @@ function offerEditor({q:documentData,t,node,detail,save,refresh,signal,amount,lo
                 if(header && !header.read(values,'invoiceDiscount'))return;
                 if(fees && !fees.read(values))return;
             }
+            if(layout && !layout.read(values))return;
             picker?.clear();
             busy=true;
             for(const input of form.elements)input.disabled=true;
