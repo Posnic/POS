@@ -10582,6 +10582,12 @@ test('whole basket language keeps multilingual refund requests in review',async(
     'Stellen Sie eine volle Rückzahlung für alle Produkte der neuesten Verkaufsrechnung bereit.',
     'Efectúe el reembolso total de todos los productos del último ticket.',
     'Last bill ke sabhi products ka pura refund kar do jaldi se',
+    'Okay, quickly prepare a complete return for all goods from the latest sale, please',
+    'Prepara la devolución completa del último comprobante de venta',
+    'Erstelle bitte eine vollständige Erstattung für alle Produkte vom letzten Kassenbon',
+    'Prepare uma devolução integral de todos os itens na venda mais recente',
+    'Sabse naye bill par sabhi products ka full refund karo',
+    'கடைசி பில்லில் உள்ள அனைத்து பொருட்களுக்கும் முழு ரீபண்ட் தயார் செய்யவும்',
   ]) {
     for (const qualifier of [' außer Milch',' exceto leite',' somente café',' vom Montag',' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
       assert.ok(!reference(text+qualifier)?.selectAll,text+qualifier);
@@ -30992,6 +30998,11 @@ test('stock snapshot compares exact reorder thresholds before limiting rows and 
       'Hey, could you pull up which items we’ve dipped under the reorder level on right now?',
       'Abhi kaun si cheezin apne reorder level se neeche chali gayi hain?',
       'Welche Produkte liegen jetzt unter dem Mindestbestand?',
+      'Was läuft knapp? Welche Artikel sind schon unter ihrem Bestellpunkt?',
+      'Na, was läuft knapp bei uns – welche Produkte sind schon unter dem Mindestbestand?',
+      'Abhi kaun se items unke reorder point se niche hain?',
+      'अभी कौन से उत्पाद ऐसे हैं जिनका स्टॉक रीऑर्डर पॉइंट से कम है?',
+      "Montre-moi la liste des articles sous le seuil de réapprovisionnement pour l’instant",
       'Ei, me mostra quais produtos estão com estoque abaixo do ponto de reposição agora?',
       'Hey, could you just run me a quick list of what’s running low—stuff that’s dipped below the reorder level right now?',
       'Show me which goods are actually below their reorder points',

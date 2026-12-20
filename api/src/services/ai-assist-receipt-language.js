@@ -32,12 +32,17 @@ register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoi
 const editIntro=/(?:(?:hey|hi|hello)[, ]+)?(?:(?:just a (?:sec(?:ond)?|moment)|quick question)[,—–: -]+)?/;
 const lineDetails=/(?:all )?(?:the |its )?(?:items|products|lines) and (?:units sold|quantities|totals|prices)/;
 register(/(?:last|latest|most recent|newest) (?:sales? )?(?:bill|transaction|receipt|invoice)/,{
-  view:phrase`(?:show(?: me)?|display|pull up|bring up|open|get) (?:the )?@ with ${lineDetails}(?:[?.!] (?:just )?(?:want|need) to see (?:exactly )?what (?:went through|was sold) last)?`,
+  view:phrase`(?:show(?: me)?|display|pull up|bring up|open|get) (?:the )?@ with ${lineDetails}(?:[,?.!—–-]+ *(?:just )?(?:(?:want|need) to|wanna) see (?:exactly )?what (?:went through|was sold)(?: the register)? (?:last|latest))?`,
 });
 register(/(?:सबसे (?:नया|नए|नवीन|हाल का)|आखिरी|अंतिम) (?:बिल|इनवॉइस)/,{
   refund:/@ में (?:जितने भी|सभी) (?:सामान|आइटम|उत्पाद) बिके (?:हैं|थे),? (?:उन )?सबका पूरा (?:रिफंड|रीफंड) तैयार (?:कर दो|करो|करें)/,
 });
 const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )?(?:open|grab|bring up|pull up|show me|get) (?:that |the )?@(?: for (?:me|us))?(?:,? (?:please|real quick))?/;
+// Match whole-bill language against the full request. Keep unknown
+// qualifiers intact so a partial return cannot select the entire bill.
+register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:bill|receipt|invoice|sale)/,{
+  refund: /(?:(?:alright|okay|ok),? )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start) (?:a|that|the) (?:full|complete) (?:refund|return) for (?:everything|all (?:the )?(?:goods|items|products)) (?:on|from) @(?:, (?:please|will (?:you|ya)))?/,
+});
 const fixBill=/(?:(?:(?:i|we) (?:need to|want to|have to|gotta)|gotta) )?(?:fix|correct|sort out) (?:a |an |the |that )?(?:mistake|error|typo)(?: (?:on|in) it)?(?: real quick)?/;
 // Treat a spoken playback clause as a request for receipt detail only.
 // Keep the full date in the request for the report's calendar filter.
@@ -180,6 +185,9 @@ register(spanishSlip,{
   refund:/(?:voy|vamos) a (?:devolverle|reembolsarle) todo al cliente del @,? ¿?(?:preparamos|procesamos) la devolución (?:completa|total)/,
 });
 const spanishRefundRequest=/(?:(?:oye|mira),? )?¿?(?:(?:puedes|podrías|puede|podría) (?:preparar|procesar|realizar)|prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz(?:me)?|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro))/;
+register(/último (?:ticket|recibo|comprobante)(?: de venta)?/,{
+  refund:phrase`(?:voy a devolverle todo al cliente,? )?${spanishRefundRequest} del @`,
+});
 const spanishRepayment=phrase`(?:${spanishRefundRequest} de|(?:procede a |proceda a )?reembolsar (?:por completo|íntegramente)|reembolsa (?:por completo|íntegramente))`;
 const spanishLines=/todos los (?:artículos|productos)(?: (?:adquiridos|indicados|incluidos|registrados|que aparecen|que figuran))?/;
 const spanishSale=/(?:última (?:factura(?: de venta)?|venta|transacción)|(?:factura(?: de venta)?|venta|transacción) más reciente)/;
@@ -214,7 +222,8 @@ register(frenchSlip, {
 });
 const germanReceipt = /(?:jüngsten|letzten|neuesten|aktuellsten|zuletzt (?:ausgestellten|erfassten|registrierten)) (?:kassenzettel|kassenbon|kassenbeleg|beleg|verkauf|verkaufsbeleg|bon|zettel)/;
 register(germanReceipt,{
-  editor:/(?:mach|mache) (?:bitte )?den @ (?:nochmal |noch mal |wieder )?auf,? (?:da|dort) (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
+  refund:/(?:na klar,? )?(?:mach|mache|erstelle|starte) (?:mal )?(?:bitte )?eine (?:komplette|vollständige|volle) (?:rückerstattung|erstattung) für (?:alle artikel|alle produkte) (?:vom|auf dem) @/,
+  editor:/(?:(?:mach|mache) (?:bitte )?den @ (?:nochmal |noch mal |wieder )?auf|(?:öffne|öffnen sie) (?:bitte )?den @),? (?:da|dort) (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
 });
 register(/(?:allerneuesten|neuesten|letzten|aktuellsten) (?:kassenzettel|kassenbon|beleg|verkaufsbeleg)/,{
   view:/(?:na klar,? )?(?:zeig|zeige|zeigen sie) (?:mir )?(?:doch )?(?:einfach )?(?:mal )?den @[, —–-]+mit (?:jeder (?:einzelnen )?position|allen (?:artikeln|positionen))(?: drauf)?/,
@@ -327,7 +336,7 @@ register(/(?:última compra|compra mais recente)/, {
   refund: phrase`${portugueseRefund} de tudo (?:o )?que foi vendido na @`,
 });
 register(/(?:última venda|venda mais recente)/,{
-  refund:phrase`${portugueseRefund} da @,? (?:devolvendo )?tudo (?:o )?que foi (?:comprado|vendido)`,
+  refund:phrase`${portugueseRefund} (?:da @,? (?:devolvendo )?tudo (?:o )?que foi (?:comprado|vendido)|de (?:tudo|todos os itens) (?:na|da) @)`,
 });
 register(/(?:última venda(?: registrada| efetuada| feita| constante do registro)?|venda mais recente)/, {
   view: /(?:(?:ah|oi|olá),? )?(?:dá uma olhada(?: aí)?(?: rápido)?,? (?:por favor)?[:,—] )?(?:preciso ver|quero ver|mostre|mostra|abra|exiba) o (?:comprovante|recibo|cupom(?: fiscal)?) da @(?:,? com (?:todos )?os detalhes)?/,
@@ -464,6 +473,9 @@ register(/(?:den )?(?:letzten|neuesten) (?:verkaufszettel|verkaufsbeleg|kassenbo
   view:/(?:zeig|zeige) mir (?:bitte )?@ (?:mit (?:allen|sämtlichen) (?:einzelheiten|details)|im detail)/,
 });
 const wholePayment=/(?:poora|pura|full) (?:refund|pais[ae] (?:wapas|vaapas)) (?:kar do|kardo|karo)/;
+register(spokenBill,{
+  refund:/(?:arre )?(?:bhai,? )?@ (?:pe|par|mein) (?:aaye |jo )?(?:sab|saare|sare|sabhi) (?:samaan|saman|items|products) ka (?:poora|pura|full) refund (?:kar do|karo|kardo)(?:,? bas (?:yahi|itna) karna hai)?/,
+});
 const allLines=/(?:sab|saare|sare|sabhi) (?:cheezon|items|products) ke (?:saath|sath)/;
 // A speaker can introduce the complete list before identifying its
 // receipt. Require both the universal quantifier and a full repayment.
@@ -504,7 +516,7 @@ register(/கடைசியா(?:க)? (?:பதிவான|பதிவு �
   view:/@ (?:காண்பி|காட்டு|காட்டுங்க),? (?:அதுல|அதில்) (?:இருக்கிற|உள்ள) (?:எல்லா விவரமும்|அனைத்து விவரங்களையும்) (?:சொல்லு|சொல்லுங்க|காட்டு)/,
 });
 register(/கடைசி (?:ரசீத்ல|ரசீத்தில்|பில்லில்|பில்லுல)/,{
-  refund:/@ (?:இருக்கிற|உள்ள) (?:எல்லா|அனைத்து) (?:பொருட்களுக்கும்|பொருளுக்கும்) முழு (?:ரீஃபண்ட்|ரீபண்ட்|பணத்தை) (?:கொடுக்க|தர) ஏற்பாடு (?:செய்|செய்யுங்கள்|பண்ணுங்க)/,
+  refund:/@ (?:இருக்கிற|உள்ள) (?:எல்லா|அனைத்து) (?:பொருட்களுக்கும்|பொருளுக்கும்) முழு (?:(?:ரீஃபண்ட்|ரீபண்ட்|பணத்தை) (?:கொடுக்க|தர) ஏற்பாடு|(?:திரும்ப கொடுப்பு|ரீஃபண்ட்|ரீபண்ட்) தயார்) (?:செய்|செய்யவும்|செய்யுங்கள்|பண்ணுங்க)/,
 });
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
 register(hindiBill,{
