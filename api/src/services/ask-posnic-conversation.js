@@ -610,13 +610,20 @@ function operationChoice(question) {
       : 'I can’t verify a pending return here. Open the receipt in Sales History to check recorded returns. No new return was started.',
     suggestions: /\b(?:last|latest|most recent)\b|கடைசி/.test(text) ? ['Show latest sale'] : [],
   };
+  if (/\b(?:run out|sell out|go out of stock)\b.*\b(?:within|next|in \d+|tomorrow)\b/.test(text)) {
+    const projection = require('./ask-posnic-reorder.service').coverWindow(question);
+    if (!projection || projection.days < 1 || projection.days > 90) return {
+      answer: 'I can forecast stock across this outlet for 1 to 90 days. Which period should I check for all products?',
+      suggestions: ['Which items will run out within 7 days?', 'Which products will run out within 30 days?'],
+    };
+  }
   const comparison = /\b(?:below|less than|short of|lower than|meet|cover|enough for|keep up with)\b/.test(text)
     || /\b(?:kam|kum|ghat)\b|कम/.test(text);
   if (comparison && /\b(?:demand|maang|mang)\b|मांग|माँग/.test(text) &&
       /\b(?:stock|inventory|supply|supplies)\b|स्टॉक/.test(text) &&
       !/\b(?:purchase|order|reorder|transfer|days?|weeks?|months?)\b/.test(text)) return {
     answer: 'A reorder point alone cannot tell us whether stock will meet demand. Check how many days the current stock will last at recent sales rates, then compare that with your next delivery.',
-    suggestions: ['Calculate how many days the current inventory will last'],
+    suggestions: ['Calculate how many days the current inventory will last', 'Which products will run out in the next 7 days?'],
   };
   return null;
 }

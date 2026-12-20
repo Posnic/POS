@@ -43,6 +43,19 @@ function options(input = {}, question = '') {
   };
 }
 
+// Resolve the complete question before narrowing a stock projection. The
+// planning API also uses coverage_days for supplier orders, so that number
+// alone must never silently filter the ordinary days-of-stock report.
+function coverWindow(question) {
+  const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'');
+  const normalized = text.replace(/ next (day|week)$/, ' next 1 $1');
+  const match = /^(?:(?:please|can you|could you) )?(?:(?:what|which|show|list)(?: me)? (?:products|items|goods|stock|skus)(?: that)?(?: will| could| might| may| are likely to)? (?:run out|sell out|go out of stock)|what (?:will|might|could) (?:run out|sell out)|(?:show|list)(?: me)? (?:products|items|skus) with (?:at most|up to)) (?:within |in )?(?:the )?(?:next )?(\d+|one|two|three|four|a) (days?|weeks?)(?: of (?:stock|inventory)(?: left)?)?$/.exec(normalized);
+  if (!match) return;
+  const days = ({a:1,one:1,two:2,three:3,four:4}[match[1]] ?? Number(match[1] || 1)) *
+    (match[2].startsWith('week') ? 7 : 1);
+  return {days};
+}
+
 const reportFilters = {
   reorder_suggestions: { suggested: { $gt: 0 } },
   stock_cover: {},
@@ -52,7 +65,7 @@ const reportFilters = {
   clearance_review: { stock: { $gt: 0 }, excess: { $gte: 1 } },
 };
 const intents = Object.keys(reportFilters);
-async function read(model, input, at = new Date(), intent = 'reorder_suggestions', {transfer=false}={}) {
+async function read(model, input, at = new Date(), intent = 'reorder_suggestions', {transfer=false,withinHorizon=false}={}) {
   if (!intents.includes(intent)) throw new Error('Unknown demand report.');
   if (!model?.branchId || !model?.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
@@ -77,6 +90,16 @@ async function read(model, input, at = new Date(), intent = 'reorder_suggestions
     stock_excess: { excess: -1 }, stock_velocity: { unit: 1, sold: -1 },
     dormant_stock: { stock: -1 }, clearance_review: { excess: -1 },
   };
+  const limited = intent === 'stock_cover' && withinHorizon;
+  // Compare unrounded stock and sales before sorting, counting or limiting.
+  // Products with no observed sales have no defensible depletion date.
+  const matches = limited ? {
+    sold: { $gt: 0 },
+    $expr: { $lte: [
+      { $multiply: [{ $toDecimal: '$stock' }, settings.lookback_days] },
+      { $multiply: [{ $toDecimal: '$sold' }, settings.coverage_days] },
+    ] },
+  } : reportFilters[intent];
   const soldQuantity = reportStockUnits();
   const factor = numeric({ $ifNull: ['$items.unit_conversion.factor', 1] });
   const fullHistory = transfer || ['dormant_stock','clearance_review'].includes(intent);
@@ -194,13 +217,13 @@ async function read(model, input, at = new Date(), intent = 'reorder_suggestions
         { $facet: {
           excluded: [{ $match: { valid: false } }, { $count: 'value' }],
           invalidOrders: [{ $match: { incoming_invalid: { $gt: 0 } } }, { $limit: 1 }],
-          rows: [{ $match: { valid: true, ...reportFilters[intent] } },
+          rows: [{ $match: { valid: true, ...matches } },
             ...(intent === 'stock_velocity' ? [{ $setWindowFields: {
               partitionBy: { $ifNull: ['$unit', ''] },
               output: { fastest: { $max: '$sold' }, slowest: { $min: '$sold' } },
             } }] : []),
             { $sort: { ...order[intent], name: 1, _id: 1 } }, { $limit: transfer ? 5000 : 500 }],
-          count: [{ $match: { valid: true, ...reportFilters[intent] } }, { $count: 'value' }],
+          count: [{ $match: { valid: true, ...matches } }, { $count: 'value' }],
         } },
       ],
       { maxTimeMS: 15000, allowDiskUse: true }
@@ -253,6 +276,7 @@ async function read(model, input, at = new Date(), intent = 'reorder_suggestions
     excluded: data.excluded?.[0]?.value || 0,
     plan: {
       ...settings,
+      ...(limited ? {within_horizon:true} : {}),
       timezone,
       from: start.toISOString(),
       to: end.clone().subtract(1, 'millisecond').toISOString(),
@@ -300,11 +324,13 @@ function stockAnswer(result, intent) {
   const { lookback_days: history, coverage_days: horizon } = plan;
   const views = {
     stock_cover: {
-      title: 'Days of stock remaining',
+      title: plan.within_horizon ? 'Stock risk · ' + horizon + (horizon === 1 ? ' day' : ' days') : 'Days of stock remaining',
       columns: ['On hand', 'Sold', 'Per day', 'Days left', 'Incoming'],
       values: row => [row.current_quantity, row.sold, row.daily_rate,
         row.days === null ? 'No sales' : row.days, row.incoming],
-      note: 'On hand divided by daily sales. Incoming orders are shown separately. No sales means there is no reliable end date.',
+      note: plan.within_horizon
+        ? 'Projected to run out within ' + horizon + (horizon === 1 ? ' day' : ' days') + ' at average daily sales. Includes depleted items with recorded sales. Excludes items without sales. Incoming orders are shown separately and do not extend the estimate.'
+        : 'On hand divided by daily sales. Incoming orders are shown separately. No sales means there is no reliable end date.',
     },
     stock_excess: {
       title: 'Stock above the ' + horizon + '-day target',
@@ -329,7 +355,8 @@ function stockAnswer(result, intent) {
   const label = row => row.item_name + (row.barcode_id && row.item_name !== row.barcode_id ? ' · ' + row.barcode_id : '');
   const note = view.note + (count > rows.length ? ' Showing the first ' + rows.length + ' of ' + count + '.' : '') +
     (excluded ? ' Excluded ' + excluded + ' records with incomplete data' + (intent === 'dormant_stock' ? ' or insufficient history' : '') + '.' : '');
-  const answer = view.title + ' · ' + count + ' matching product' + (count === 1 ? '' : 's') + ' over the last ' + history + ' complete days.';
+  const heading = plan.within_horizon ? 'Stock running out within ' + horizon + (horizon === 1 ? ' day' : ' days') : view.title;
+  const answer = heading + ' · ' + count + ' matching product' + (count === 1 ? '' : 's') + ' over the last ' + history + ' complete days.';
   return {
     answer, summary: answer, metrics: [],
     presentation: { version: 1, layout: 'stockPlanning', title: view.title, columns: ['Product', 'Unit', ...view.columns],
@@ -453,4 +480,4 @@ async function validate(model, payload) {
     }
 }
 
-module.exports = { intents, options, read, answer, prepare, validate };
+module.exports = { intents, options, read, answer, prepare, validate, coverWindow };

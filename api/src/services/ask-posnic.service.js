@@ -324,6 +324,7 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';
   if (reportLanguage.tradingWindow(question)) return 'unknown';
   const timedMeasure=reportLanguage.salesHours(question);
   if(timedMeasure)return timedMeasure.intent;

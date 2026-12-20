@@ -2155,7 +2155,11 @@ class AskPosnicController {
           await platform.audit(req,'question',{intent:data.intent,plan:planning,report:plan.source});
           return res.json({type:'success',data});
         }
-        const result = await reorder.read(model, planning, new Date(), intent);
+        const window = intent === 'stock_cover' && reorder.coverWindow(question);
+        const withinHorizon = intent === 'stock_cover' &&
+          Boolean(window || followup.planning?.within_horizon || (followup.planning && /\bnext\b/i.test(question)));
+        if (window) planning.coverage_days = window.days;
+        const result = await reorder.read(model, planning, new Date(), intent, {withinHorizon});
         const data = {
           intent,
           period: 'reorder_planning',

@@ -37655,7 +37655,8 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
     ['Identify excess stock','stock_excess','0074',3],
     ['Find slow-moving and fast-moving products','stock_velocity','0072',3],
     ['Identify dead stock','dormant_stock','0075',2],
-    ['Recommend purchasing quantities based on expected demand','reorder_suggestions','0073 bags',2]
+    ['Recommend purchasing quantities based on expected demand','reorder_suggestions','0073 bags',2],
+    ['Which products will run out in the next 7 days?','stock_cover','0073',2]
   ];
   const {page,panel,audit}=await openReviewWidget(t,width,dir,cases[0][0],false);
   if(width>320)await page.click('#ai-assist-chat [data-do="expand"]');
@@ -37678,6 +37679,7 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
       const feed=el.closest('.assist-feed');
       feed.scrollTop+=el.getBoundingClientRect().top-feed.getBoundingClientRect().top-6;
     });
+    if(i===1||i===6)await panel.screenshot({path:path.join(dir,'StockTask-'+width+'-'+i+'-all.png')});
     await field.type(query);
     const filtered=await rows();
     assert.equal(filtered.length,1);
@@ -37700,6 +37702,29 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
   const after=await snapshot();
   assert.deepEqual(after,before);
   fs.writeFileSync(path.join(dir,'StockTask-'+width+'.json'),JSON.stringify({width,fixture,before,after,runs},null,2));
+});
+
+test('stock depletion filters before the display limit and keeps precise boundary quantities',async ()=>{
+  for(const question of ['Which items will run out within 91 days?', 'What will run out next week except tea?', 'Which items will run out within 0 days?']){
+    const clarified=await post('ask',{question});
+    assert.match(clarified.answer,/1 to 90 days/);
+    assert.equal(clarified.action,undefined);
+  }
+  const question='Which items will run out within 6 days?';
+  const empty=await post('ask',{question});
+  assert.equal(empty.presentation.stats[0][1],0);
+  const products=Array.from({length:503},(_,i)=>({
+    ...scope,_id:new ObjectId(),name:'Item '+i,itemid:'SKU'+i,track_inventory:true,
+    available_quantity:i===0?6.00001:6,unit:'pieces'
+  }));
+  await db.collection('items').insertMany(products);
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-172800000),sale_process:'Add',
+    items:products.map(p=>({item_id:p._id,item_quantity:30}))});
+  const report=await post('ask',{question});
+  assert.equal(report.presentation.stats[0][1],502);
+  assert.equal(report.presentation.rows.length,500);
+  assert.ok(report.presentation.rows.every(row=>row[0]!=='Item 0'&&row[5]===6));
+  assert.match(report.presentation.note,/500 of 502/);
 });
 
 test('demand reports reconcile outlet stock, days left, velocity and purchases over complete local days',async t=>{
@@ -37767,6 +37792,26 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   assert.deepEqual(idle,[['Jam','pieces',7,0,0]]);
   assert.deepEqual(purchase,buy);
   assert.deepEqual(buy,[['Bread',14,0,0,14,60,'Bread','pieces'],['Coffee',7,3,4,14,60,'Coffee','pieces'],['Rice',0.25,1.5,0,1.75,7.5,'Rice','kg']]);
+  const question='Which items will run out within 6 days?';
+  const limited=await ask(question);
+  assert.equal(limited.intent,'stock_cover',limited.answer);
+  assert.equal(limited.scope.within_horizon,true);
+  assert.equal(limited.scope.coverage_days,6);
+  assert.deepEqual(limited.presentation.rows,cover.filter(row=>['Coffee','Bread','Rice'].includes(row[0])));
+  assert.equal(limited.presentation.stats[0][1],3);
+  assert.match(limited.presentation.title,/6 days/);
+  assert.match(limited.answer,/within 6 days/);
+  assert.equal(limited.action,undefined);
+  const shorter=await post('ask',{question:'What about the next two days?',conversation_id:limited.conversation_id});
+  assert.deepEqual(shorter.presentation.rows.map(row=>row[0]),['Bread','Coffee']);
+  const recent=await post('ask',{question:'last 14 days',conversation_id:limited.conversation_id});
+  assert.equal(recent.scope.coverage_days,2);
+  assert.equal(recent.scope.lookback_days,14);
+  assert.deepEqual(recent.presentation.rows.map(row=>row[0]),['Bread','Coffee']);
+  const week=await ask('What will run out next week?');
+  assert.equal(week.scope.coverage_days,7);
+  assert.deepEqual(week.presentation.rows,limited.presentation.rows);
+  await post('ask',{question},{bearer:staffToken,status:403});
   const cid=runs[4].reply.conversation_id;
   const next=await post('ask',{conversation_id:cid,question:'What about the next two weeks?'});
   assert.equal(next.scope.coverage_days,14);
@@ -37781,7 +37826,7 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   await post('ask',{question:runs[0].question},{status:403});
   const history=await call(assistant+'history/'+cid);
   assert.ok(!JSON.stringify(history).includes('Coffee'));
-  if(process.env.DEMAND_PROOF)fs.writeFileSync(process.env.DEMAND_PROOF,JSON.stringify({fixture,receipts,order,runs,next,past,before,after:await orders.countDocuments()},null,2));
+  if(process.env.DEMAND_PROOF)fs.writeFileSync(process.env.DEMAND_PROOF,JSON.stringify({fixture,receipts,order,runs,next,past,before,after:await orders.countDocuments(),question,limited,shorter,recent,week},null,2));
 });
 
 test('every composable report rechecks outlet and saved period on history replay', async t=>{

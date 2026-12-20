@@ -28,7 +28,7 @@ const reportCapabilities = {
   returningCustomers: {intent:'returning_customers',permission:'visitReportAllowed',
     description:'Identify regular shoppers by distinct purchase days, at least two days in this or last calendar week, month or year, or a rolling window. Default three months. No additional filters.'},
   stockCover: {intent:'stock_cover', permission:'reorderReportAllowed',
-    description:'Days until existing stock runs out, by product using recent unit sales. Exclude incoming orders from days remaining.'},
+    description:'Days until existing stock runs out, by product using recent unit sales. For a horizon of 1 to 90 days ask which items will run out in the next N days. Exclude incoming orders from days remaining.'},
   surplusStock: {intent:'stock_excess', permission:'reorderReportAllowed',
     description:'Identify excess stock above demand and reorder levels across the current outlet.'},
   stockVelocity: {intent:'stock_velocity', permission:'reorderReportAllowed',
