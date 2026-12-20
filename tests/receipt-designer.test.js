@@ -1817,6 +1817,18 @@ test('fast rolls align headers, numbers and totals without dropping long descrip
     } finally { dom.window.close(); }
 });
 
+test('receipt names restore encoded angle brackets once as printable text', () => {
+    const {dom, engine, sale, $} = setup();
+    try {
+        sale.items[0].item_name = 'Wrap &lt;silver&gt; & "gold" &lt;em&gt; &amp;lt;';
+        for (const size of ['58','80','112','a4']) {
+            const cell = $('<div>').html(engine.render(sale, size, false)).find('tbody td').first();
+            assert.ok(cell.text().startsWith('Wrap <silver> & "gold" <em> &amp;lt;'));
+            assert.equal(cell.find('silver,em').length,0);
+        }
+    } finally { dom.window.close(); }
+});
+
 test('large thermal type keeps the dollar tight and reserves separate rate and quantity columns', () => {
     const { dom, engine, design, sale, $ } = setup();
     try {
