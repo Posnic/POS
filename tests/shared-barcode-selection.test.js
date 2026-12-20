@@ -44,6 +44,32 @@ test('fresh barcode choice cannot reuse a stale cached price for the same ID',()
  assert.deepEqual(fetched,['items/B']);
 });
 
+test('explicit Enter joins visible digits and the pending scanner suffix once', () => {
+ const {pos,$} = setup([]);
+ const input = $('input')[0];
+ const win = input.ownerDocument.defaultView;
+ const found = [];
+ pos.sales.addByBarcode = value=>found.push(value);
+ let timer;
+ const context = {jQuery:$, $, PosnicPro:pos, setTimeout:fn=>(timer=fn), clearTimeout:()=>{timer=null;}};
+ vm.runInNewContext(fs.readFileSync('frontend/static/script/js/jquery.scannerdetection.js','utf8'),context);
+ const start = source.indexOf("$('#sales_new_item_name').scannerDetection");
+ vm.runInNewContext(source.slice(start, source.indexOf('\n});',start)+4),context);
+ for (const suffix of ['14','027414']) {
+   input.value = '5011397027414'.slice(0,-suffix.length);
+   for (const key of suffix) {
+     input.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true}));
+     $(input).trigger($.Event('keypress',{which:key.charCodeAt(0)}));
+   }
+   input.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',which:13,bubbles:true,cancelable:true}));
+   if (timer) timer();
+   assert.equal(input.value,'');
+   assert.equal(pos.sales._searchScanPending,false);
+ }
+ assert.deepEqual(found,['5011397027414','5011397027414']);
+ win.close();
+});
+
 test('slow barcode input needs explicit Enter and resolves once even across a pause', () => {
  const dom = new JSDOM('<input id="sales_new_item_name">');
  const $ = require('jquery')(dom.window);

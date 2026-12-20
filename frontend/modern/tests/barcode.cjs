@@ -93,7 +93,15 @@ exports.exercise = async ({page,db,classicScan:classic,mobileScan,capture,key,er
         await key('F2');
     }
     await idle();
-    await enter(single);
+    if (classic && !mobileScan) {
+        // Let the slow prefix settle into autocomplete, then finish before the next idle timeout.
+        const prefix = single.slice(0,-2);
+        await page.keyboard.type(prefix,{delay:65});
+        await page.waitForFunction((s,p)=>document.querySelector(s).value===p,{},search,prefix);
+        await capture('paused');
+        await enter(single.slice(-2));
+        assert.equal(await page.$eval(search,e=>e.value),'');
+    } else await enter(single);
     await quantity(2);
     if (!classic) {
         await idle();

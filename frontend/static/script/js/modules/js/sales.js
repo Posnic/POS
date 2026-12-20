@@ -11362,9 +11362,16 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
             PosnicPro.sales.openTenderModel(false, true);
             return;
         }
+        // A pause can flush the prefix to autocomplete while the scanner
+        // still owns the last digits. Consume both on the same explicit Enter.
+        var scanner = $(input).data('scannerDetection');
+        var suffix = code && scanner && scanner.pending ? scanner.pending() : '';
+        code += suffix;
         if (!/^\d{7,}$/.test(code) && !(PosnicPro.sales.seller && /^PNSELL1-/i.test(code))) { return; }
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (suffix) { scanner.reset(); }
+        PosnicPro.sales._searchScanPending = false;
         input.value = '';
         PosnicPro.sales.addByBarcode(code);
     }, true);
