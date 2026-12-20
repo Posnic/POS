@@ -9536,6 +9536,14 @@ test('whole receipt previews preserve all lines across localized refund construc
   const language=require('../../src/services/ai-assist-receipt-language');
   for(const q of [
     'Faites un remboursement intégral de tous les produits de la dernière vente',
+    'Hey, could you sort out a full customer refund for all the items on the most recent sale, please?',
+    'On the last sales invoice, prepare a complete customer return for every item, right now',
+    'Hey can we sort a full refund for all the items on the latest receipt, like, right now?',
+    'Hey, just sort a full refund for all the bits on the latest receipt, yeah?',
+    'கடைசி விற்பனை ரசீதில் உள்ள அனைத்து பொருட்களுக்கும் முழு திரும்ப பெறுதலை தயார் செய்யவும்',
+    'Oye, ¿puedes hacer una devolución completa de todo lo que salió en el último comprobante?',
+    'Hé, tu peux préparer le remboursement complet de tous les articles sur le dernier ticket de caisse ?',
+    'Vou precisar estornar tudo do último comprovante, devolver todos os itens.',
     'Just refund the whole latest receipt, everything on it, no conditions—do it today',
     'Please return the entire last invoice, all lines',
     'Storniere einfach alles vom letzten Kassenzettel – vollständige Rückgabe aller Artikel, Punkt.',
@@ -9577,6 +9585,9 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
   }
   for(const [q,expected] of [
     ['Abra o recibo mais recente que está aqui, preciso ajustar uma falha','sale_editor'],
+    ['Oye, ¿me abres el comprobante de venta más reciente para arreglar un error?', 'sale_editor'],
+    ['Mach den letzten Verkauf mal zum Nachbessern auf.', 'sale_editor'],
+    ['Ei, abre o comprovante mais recente aí pra eu dar uma ajustada num engano.', 'sale_editor'],
     ['Could you please pull up the complete breakdown of the last transaction we recorded today?','recent_sales'],
     ['Mach den letzten Kassenbon wieder auf, dort ist ein Fehler drin','sale_editor'],
     ['आज की तारीख में सबसे हाल की रसीद गलती सुधारने के लिए खोल दो','sale_editor'],
@@ -9603,6 +9614,14 @@ test('as-of receipt lookup includes earlier days and excludes later transactions
     assert.equal(r.receipt_context,String(rows[1]._id));
   }
   const windows=require('../../src/services/ai-assist-receipt-window');
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['Storniere den kompletten letzten Einkauf vom Kunden.',
+    'Storniere einfach alles vom letzten Kassenzettel',
+    'Please sort a full refund for all the bits on the latest receipt, except the bag',
+    'Vou precisar estornar tudo do último comprovante, devolver todos os itens menos um',
+    '¿Me abres el último ticket para arreglar un error solo si es de ayer?',
+    'Mach den letzten Verkauf von Ben mal zum Nachbessern auf.'])
+    assert.equal(language.operation(q),undefined,q);
   assert.equal(windows.parse('Show the last bill with items and amounts from yesterday’s latest sale').window.day,1);
   assert.equal(windows.parse('நேற்று பதிவான சமீபத்திய பில்லில் இருக்கும் எல்லா பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தர ஏற்பாடு செய்யவும்').window.day,1);
   for(const q of ['Show the last bill with items and amounts from yesterday’s first sale',

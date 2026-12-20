@@ -52,8 +52,8 @@ register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bil
 register(/(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction|sale)/,{
   refund: /(?:just |please )?(?:refund|return) (?:the )?(?:entire|whole|full) @(?:[,—– -]+(?:everything on it|all (?:items|lines|products)|every item))?(?:[,—– -]+no (?:conditions|exceptions))?(?:[,—– -]+(?:do (?:it|this)|process it) (?:today|now))?/,
 });
-register(/(?:கடைசி|சமீபத்திய) (?:ரசீதில்|பில்லில்)/,{
-  refund: /@ (?:உள்ள|இருக்கும்) (?:அனைத்துப்|எல்லா|அனைத்து) பொருட்களுக்கும் முழு(?:த்)? தொகையையும் திருப்பி(?:த்)? (?:தர|கொடுக்க) (?:ஏற்பாடு|தயார்) (?:செய்யுங்க|செய்யுங்கள்|செய்யவும்|செய்)/,
+register(/(?:கடைசி|சமீபத்திய) (?:விற்பனை )?(?:ரசீதில்|பில்லில்)/,{
+  refund: /@ (?:உள்ள|இருக்கும்) (?:அனைத்துப்|எல்லா|அனைத்து) பொருட்களுக்கும் முழு(?:த்)? (?:தொகையையும் திருப்பி(?:த்)? (?:தர|கொடுக்க) (?:ஏற்பாடு|தயார்)|திரும்ப(?:ப்)? பெறுதலை தயார்) (?:செய்யுங்க|செய்யுங்கள்|செய்யவும்|செய்)/,
 });
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction)/, {
   refund:/refund all (?:items|products) (?:from|on) @,? (?:no conditions[,—– -]+)?(?:just )?(?:a )?full (?:return|refund) on every (?:transaction |sale )?line/,
@@ -164,6 +164,9 @@ register(/(?:el último (?:comprobante(?: de venta)?|recibo(?: de venta)?|ticket
   editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir|abro)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error(?: que (?:noté|vi|encontré|cometí))?|(?:hacer|realizar) una corrección)(?:,? ¿?está bien)?/,
 });
 const spanishSlip = /(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket)(?: de venta)? más reciente)/;
+register(spanishSlip,{
+  editor: /¿?(?:(?:me )?abres|(?:puedes|podrías) abrir(?:me)?|abre) el @ para (?:arreglar|corregir|subsanar) (?:un|el) (?:error|fallo)/,
+});
 // Bind the entire refund instruction and its item scope independently
 // of the article and noun used for the sales document.
 const spanishRefundRequest=/(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz(?:me)?|haga|(?:haz|haga) el favor de (?:preparar|procesar|realizar)) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro))/;
@@ -279,7 +282,7 @@ register(germanReceipt, {
   refund: phrase`(?:bereite|bereiten sie) (?:bitte )?eine (?:volle|vollständige|komplette) (?:rückerstattung|rückzahlung) ${germanBasket} (?:auf dem|vom|aus dem) @ vor`,
 });
 register(germanReceipt, {
-  editor: /(?:mach(?:e)? den @ zum (?:ändern|bearbeiten) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:bitte )?(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir )?(?:bitte )?den @,? (?:ich muss (?:einen|den) fehler (?:korrigieren|berichtigen)|um (?:einen|den) fehler zu (?:korrigieren|berichtigen)|damit ich (?:einen|den) fehler (?:korrigieren|berichtigen) kann))/,
+  editor: /(?:mach(?:e)? den @ (?:mal )?zum (?:ändern|bearbeiten|nachbessern|korrigieren) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:bitte )?(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir )?(?:bitte )?den @,? (?:ich muss (?:einen|den) fehler (?:korrigieren|berichtigen)|um (?:einen|den) fehler zu (?:korrigieren|berichtigen)|damit ich (?:einen|den) fehler (?:korrigieren|berichtigen) kann))/,
   refund: phrase`${germanRefund} ${germanBasket} (?:des @s|(?:auf|aus|von) dem @|vom @)(?: sicher| bereit| in aussicht)?`,
 });
 register(/(?:letzten|neuesten|aktuellsten|zuletzt (?:erfassten|ausgestellten)) verkaufsrechnung/, {
@@ -321,6 +324,9 @@ const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: d
 register(portugueseSlip,{
   refund:phrase`${portugueseRefund} do @,? (?:de )?tudo (?:o )?que foi (?:comprado|vendido|registrado)`,
 });
+register(portugueseSlip,{
+  editor: /(?:ei,? )?(?:abre|abra|pode abrir) o @(?: aí)? (?:pra|para) (?:eu )?(?:(?:corrigir|ajustar) (?:um|o)|dar uma ajustada (?:num|no)) (?:erro|engano)/,
+});
 // Require an explicit whole basket and a sales reference. A purchase
 // receipt or a request for a subset must not become a whole-sale refund.
 register(portugueseSlip,{
@@ -332,7 +338,7 @@ register(/(?:dernière|plus récente) (?:transaction|vente)/,{
 // Both clauses must refer to the full return. A named line or an
 // exception in the second clause must keep the selection manual.
 register(portugueseSlip,{
-  refund:/(?:vou|quero|preciso) (?:estornar|reembolsar) tudo do @,? devolvendo todos os (?:itens|produtos)(?: vendidos)?/,
+  refund:/(?:vou(?: precisar)?|quero|preciso) (?:estornar|reembolsar) tudo do @,? (?:devolvendo|devolver) todos os (?:itens|produtos)(?: vendidos)?/,
 });
 register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
@@ -358,20 +364,23 @@ register(/(?:கடைசியா|கடைசியாக) (?:ஆன|நடந
   view:/@ (?:காட்டு|காட்டுங்க|காண்பி|காட்டுங்கள்)/,
 });
 const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:(?:can|could|would) (?:you|u|ya)|(?:can|could) we)[,.]? )?(?:(?:please|just) )?(?:go ahead and )?/;
-const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff))/;
-const wholeAction=/(?:prepare|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:return|refund)/;
+const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods|stuff|bits))/;
+const wholeAction=/(?:prepare|start|issue|process|run|ring up|give|sort(?: out)?|set up) (?:a |the )?(?:full|complete) (?:customer )?(?:return|refund)/;
 // Compose a complete receipt reference with a complete basket command.
 // Neither side may consume free text. Reordering never removes an exception,
 // a second action, a named receipt, or a cashier restriction.
-function basketOrder(target, preposition, command) {
+function basketOrder(target, preposition, command, ending=/(?:)/) {
   const receipt=phrase`${preposition} @`;
   const pause=/(?:[,.:] | ?[—–] ?)/;
   register(target,{
-    refund:phrase`${receipt}${pause}${command}|${command} ${receipt}`,
+    refund:phrase`(?:${receipt}${pause}${command}|${command} ${receipt})${ending}`,
   });
 }
 basketOrder(wholeTarget, /on|for|against|from/,
-  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} for ${entireBasket}(?: listed| shown)?)`);
+  phrase`${returnIntro}(?:(?:return|take back|refund|reimburse) ${entireBasket}(?: in full)?|${wholeAction} for ${entireBasket}(?: listed| shown)?)`,
+  /(?:,? (?:please|yeah|(?:like,? )?(?:right )?now))?/);
+basketOrder(spanishSlip, /en el|para el/,
+  /¿?(?:(?:puedes|podrías) (?:hacer|preparar|tramitar)|haz|prepara) (?:una devolución (?:completa|total)|un reembolso (?:completo|total)) de todo lo que (?:salió|se vendió|figura)/);
 basketOrder(spanishSlip, /en el|para el/,
   /(?:reembolsa|devuelve) todos los (?:artículos|productos)/);
 basketOrder(frenchSlip, /sur le|pour le/,
@@ -492,6 +501,7 @@ register(/(?:last|latest|pichle|sabse naye) (?:bill|receipt|invoice)/,{
 // Strip only closed, neutral introductions. Never discard a free-form
 // clause that could contain an exception, a different bill or a second task.
 const introductions=[
+  /^(?:hé|salut|bonjour)[, !]+(?=tu (?:peux|pourrais) )/,
   /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so (?:you|ya) know)[, —–-]+)?/,
   /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+(?:(?:thoda )?busy lag raha hai,? lekin )?(?:ek kaam (?:kar do|kardo|karo)[, —–-]+)?/,
   /^just so you know[, —–-]+/,
