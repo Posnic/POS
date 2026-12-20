@@ -577,6 +577,27 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         console.log('PASS',mode);
         return;
     }
+    const language=process.env.POSNIC_TEST_HOLD_LANG;
+    const labels=language?require('../../../languages/'+language+'.json'):require('../../../languages/_english.json');
+    async function checkNarrow(step){
+        if(!language)return;
+        const viewport=page.viewport();
+        try{
+            await page.setViewport({...viewport,width:320,height:640});
+            await capture(step+'-320');
+            const overflow=await page.$eval('#park-cart',dialog=>
+                [dialog,...dialog.querySelectorAll('button:not([hidden]), h2, p:not([hidden]), dl')]
+                    .filter(el=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>320 ||
+                        el.getBoundingClientRect().left<0).map(el=>el.id || el.tagName));
+            assert.deepEqual(overflow,[]);
+            assert.ok(await page.$eval('#open-cart b',amount=>{
+                const range=document.createRange();
+                range.selectNodeContents(amount);
+                return new Set([...range.getClientRects()].map(rect=>rect.top)).size===1 &&
+                    amount.scrollWidth<=amount.clientWidth+1;
+            }),'cart total must stay together at 320px');
+        }finally{await page.setViewport(viewport);}
+    }
     const seller=mode==='--hold-settle-edit-seller';
     if(seller){
         const directory=await db.collection('settings').findOne({kind:'sales_team'});
@@ -593,14 +614,51 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     await park();
     await page.waitForSelector('#park-confirm:enabled',{visible:true});
     if(seller)assert.match(await page.$eval('#hold-buyer',el=>el.textContent),/Meena/);
+    assert.equal(await page.$eval('#hold-help',el=>el.textContent),labels.lang_hold_reserve);
     await capture('hold');
+    await checkNarrow('hold');
+    if(process.env.POSNIC_TEST_HOLD_SHORT){
+        await db.collection('items').updateOne({name:'Croissant'},{$set:{available_quantity:0}});
+    }
     if(touch)await page.tap('#park-confirm');
     else await key('Enter');
+    if(process.env.POSNIC_TEST_HOLD_SHORT){
+        await page.waitForFunction(()=>document.querySelector('#park-confirm').hidden &&
+            document.activeElement.id==='stay' && !document.activeElement.disabled);
+        assert.equal(await page.$eval('#park-cart [role=alert]',el=>el.textContent),labels.lang_hold_stock_short);
+        assert.ok(await page.$eval('#hold-help',el=>el.hidden));
+        await capture('short');
+        await checkNarrow('short');
+        await key('Enter');
+        await page.waitForSelector('#park-cart',{hidden:true});
+        const short=await state('Short');
+        assert.equal(short.docs.length,0);
+        assert.equal(short.stock,0);
+        assert.equal(short.logs,0);
+        assert.equal(await db.collection('sale_hold_commands').countDocuments(),0);
+        const journal=await page.evaluate(()=>Object.keys(localStorage)
+            .filter(k=>k.startsWith('posnic.order-journal.v1:'))
+            .map(k=>JSON.parse(localStorage.getItem(k)))
+            .filter(entry=>entry.payload.hold_request).map(entry=>entry.state));
+        assert.deepEqual(journal,['rejected']);
+        console.log('PASS unavailable hold released the request, Back received focus');
+        return;
+    }
     if(['--hold-retry','--hold-reload'].includes(mode)){
-        await page.waitForFunction(()=>document.querySelector('#park-confirm').textContent==='Retry same hold');
+        await page.waitForFunction(label=>document.querySelector('#park-confirm').textContent===label,{},labels.lang_hold_retry);
+        assert.equal(await page.$eval('#park-cart [role=alert]',el=>el.textContent),labels.lang_hold_unknown);
+        assert.ok(await page.$eval('#hold-help',el=>el.hidden));
         await key('Escape');
         assert.ok(await page.$eval('#park-cart',el=>el.open));
         await capture('retry');
+        await checkNarrow('retry');
+        if(process.env.POSNIC_TEST_HOLD_ACK==='stock'){
+            const interrupted=await state('Interrupted');
+            assert.equal(interrupted.stock,10-initial);
+            assert.equal(interrupted.docs.length,0);
+            assert.equal(interrupted.logs,0);
+            assert.equal(await db.collection('sale_hold_commands').countDocuments(),1);
+        }
         if(mode==='--hold-reload'){
             await page.reload();
             await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
@@ -612,7 +670,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }else await key('Enter');
     }
     if(mode!=='--hold-reload'){
-        await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Sale held'));
+        await page.waitForFunction(label=>document.querySelector('#receipt-status').textContent.includes(label),{},labels.lang_hold_saved);
         if(touch)await page.tap('#open-cart');
         await capture('held');
         await page.click('#parked');
@@ -644,6 +702,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await verifyFloat(db,session,25);
     }
     assert.equal(first.logs,1);
+    if(process.env.POSNIC_TEST_HOLD_ACK==='stock'){
+        assert.equal(await db.collection('sale_hold_commands').countDocuments(),0);
+        const item=await db.collection('items').findOne({name:'Croissant'});
+        assert.deepEqual(item.extension_stock_effects,{});
+    }
     assert.equal(first.ledger,0);
     assert.equal(writes(),0);
     assert.equal(requests.length,['--hold-retry','--hold-reload'].includes(mode)?2:1);

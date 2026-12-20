@@ -1048,6 +1048,38 @@ guard. Run --hold-delete-guard with the authenticated harness, then
 --hold-settle-edit to check payment and the retained original reservation.
 Explicit release of reserved stock still needs a separate reconciled flow.
 
+### Interrupted deduction before parking
+
+A Modern hold has a stable request key. Retry it on the originating API,
+including through the Classic pending-order panel. When a tracked item's
+stock write succeeds but its acknowledgement is lost, retry reads the
+original quantity and closing balance from the item. The same request
+can finish parking even if that was the last unit. Only one caller can
+start the sale insert. A shortage on a later item releases earlier
+deductions once. Back returns to the cart after a confirmed refusal.
+
+The branch and cashier are part of the request identity. The local
+sale_hold_commands collection stores the payload fingerprint, item plan,
+sale ID and progress. The temporary hold_ entry in the existing
+extension_stock_effects map is written atomically with the quantity.
+The agent and Gateway omit this map on outbound writes and preserve
+local values on inbound updates. Both receipts and commands stay on the
+originating installation. Successful completion clears them. Stock and
+completed sales continue on their normal sync lanes. No new agent or
+Gateway lane is needed.
+
+Deploy only with the existing local item receipt protections. Reconcile
+pending holds before API rollback. A missing receipt after claiming an
+item, an interrupted release or an insert with no provable outcome needs
+review. Do not clear local commands to retry or use another installation
+to finish the hold. Legacy unkeyed holds, post-insert negative stock,
+disconnected concurrent writes and cancellation remain separate concerns.
+
+Run api/tests/hold-reservation.integration.cjs with node --test. For the
+authenticated fixture set POSNIC_TEST_HOLD_ACK=stock with --hold-retry or
+--electron --hold-reload. Separately set POSNIC_TEST_HOLD_SHORT=1 with
+--hold-modern to exhaust stock while the review is open.
+
 ### Lost confirmation while parking
 
 For a new ordinary hold the API allocates the sale ID before insertion.

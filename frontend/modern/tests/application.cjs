@@ -112,6 +112,22 @@ exports.start = async function ({
         if(process.env.POSNIC_TEST_KEEP_LOST)loseReply='retain';
         let skipFirstBalance=process.env.POSNIC_TEST_LINKED_PAYMENT==='lost';
         if(skipFirstBalance)loseReply='balance';
+        if (process.env.POSNIC_TEST_HOLD_ACK === 'stock') {
+            // Stop after the item write but before processSale sees the result.
+            loseReply = false;
+            const items = api('./src/repositories/item.repository').prototype;
+            const deduct = items.deductStockIfAvailable;
+            items.deductStockIfAvailable = async function (...args) {
+                const result = await deduct.apply(this,args);
+                if (result) {
+                    items.deductStockIfAvailable = deduct;
+                    lostHoldAck = true;
+                    console.log('Fixture interrupted after deduction',result.available_quantity);
+                    throw new Error('Stock acknowledgement lost');
+                }
+                return result;
+            };
+        }
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
             host.post(loseReply==='retain'?'/sales/modern/exchange-return-only':loseReply==='exchange'?'/sales/modern/exchange-confirm':loseReply==='retail'?'/sales/modern/retail-confirm':loseReply==='invoice'?'/sales/modern/invoice-draft':loseReply==='draft'?'/sales/modern/quotation-invoice':loseReply==='quotation'?'/sales/modern/quotation':loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
@@ -152,8 +168,8 @@ exports.start = async function ({
         await require('node:events').once(server,'listening');
         return { db, close: async () => {
             await close();
-            if (process.env.POSNIC_TEST_HOLD_ACK === 'lost' && !lostHoldAck)
-                throw new Error('Expected a committed hold with a lost acknowledgement');
+            if (process.env.POSNIC_TEST_HOLD_ACK && !lostHoldAck)
+                throw new Error('Expected the selected hold interruption');
         }, password, managerPin, managerCard, customer, branch, paymentStarted, resume:() => resume(),
             origin:'http://127.0.0.1:' + server.address().port };
     } catch (error) {

@@ -161,6 +161,7 @@ test(
           stock_locations: ['Rack 5 / Shelf 2'],
           selling_units: [{ unit: 'ft', factor: 0.3048, price: 32 }],
           available_quantity: 6.952,
+          extension_stock_effects: { hold_test: { quantity: 3.048, closing: 6.952 } },
           updated_date: now,
         });
       await a
@@ -198,6 +199,11 @@ test(
       assert.deepEqual((await b.collection('items').findOne({ _id: itemId })).stock_locations, [
         'Rack 5 / Shelf 2',
       ]);
+      for (const replica of [cloud, b]) {
+        const item = await replica.collection('items').findOne({ _id: itemId });
+        assert.equal(item.available_quantity, 6.952);
+        assert.equal(item.extension_stock_effects, undefined);
+      }
       const received = await b.collection('sales').findOne({ _id: saleId });
       assert.deepEqual(received.items[0].unit_conversion, conversion);
       assert.deepEqual(received.hold_initial_reservations, [
@@ -371,6 +377,8 @@ test(
           }
         );
       await pullCollection(a, sa, cfg('a'), 'items');
+      assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).extension_stock_effects,
+        { hold_test: { quantity: 3.048, closing: 6.952 } });
       assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).selling_units, []);
       assert.deepEqual((await a.collection('items').findOne({ _id: itemId })).stock_locations, []);
       await pullCollection(b, sb, cfg('b'), 'items');

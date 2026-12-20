@@ -1,5 +1,6 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
 const heldStock = require('./held-stock');
+const holdReservation = require('./hold-reservation');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
 const { ObjectId } = require('mongodb');
@@ -1936,8 +1937,13 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // A retry may already own the last unit. The atomic deduction below
+    // checks availability on the first attempt and the receipt on retry.
+    const keyedHold = id === '' && process === 'Hold' && data.hold_request === true &&
+      submissionDb && !extensionStock && !finalSaleData._id;
+    let holdCommand;
     // Inventory Verification BEFORE Insert (PHP lines 653-690)
-    if (id === '' && !extensionStock) {
+    if (id === '' && !extensionStock && !keyedHold) {
       const insufficientItems = [];
       for (const item of items) {
         const doc = staged?.get(item.item_id)?.document || await itemRepository.findItemById(item.item_id);
@@ -2081,12 +2087,31 @@ const processSale = async (
         stockRequests.set(key, request);
       }
 
+      if (keyedHold) {
+        try {
+          holdCommand = await holdReservation.begin(submissionDb, finalSaleData, stockRequests);
+        } catch {
+          return holdReservation.unknown();
+        }
+      }
       for (const request of stockRequests.values()) {
-        const reserved = await itemRepository.deductStockIfAvailable(
-          request.doc._id,
-          request.quantity
-        );
+        let reserved;
+        if (holdCommand) {
+          try {
+            reserved = await holdCommand.deduct(itemRepository, stockReservations.size);
+            if (!reserved) await holdCommand.finish(true, stockReservations.size);
+          } catch {
+            return holdReservation.unknown();
+          }
+        } else {
+          reserved = await itemRepository.deductStockIfAvailable(request.doc._id, request.quantity);
+        }
         if (!reserved) {
+          if (holdCommand) return {
+            status: false,
+            data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey, code: 'hold_stock_short' },
+            message: 'Stock changed. Review the quantities before holding this sale.',
+          };
           for (const reservation of stockReservations.values()) {
             await itemRepository.updateStock(reservation.itemId, reservation.quantity);
           }
@@ -2111,6 +2136,14 @@ const processSale = async (
           opening: Number(reserved.available_quantity) + request.quantity,
           closing: Number(reserved.available_quantity),
         });
+      }
+    }
+
+    if (holdCommand) {
+      try {
+        await holdCommand.lock();
+      } catch {
+        return holdReservation.unknown();
       }
     }
 
@@ -2183,7 +2216,7 @@ const processSale = async (
         if (saleProcess === 'Hold' && !finalSaleData._id && !quoteBooking && !exchange) {
           // Identify this exact write, not another till's successful duplicate
           // with the same request key. Keep the ID across bill-number retries.
-          finalSaleData._id = new ObjectId();
+          finalSaleData._id = holdCommand?.saleId || new ObjectId();
           holdInsert = {
             _id: finalSaleData._id, license: licenseId, branch_id: branchId,
             sale_process: 'Hold', payment_status: 'Unpaid',
@@ -2226,9 +2259,13 @@ const processSale = async (
         }
         if (!result) {
           let released = true;
-          for (const reservation of stockReservations.values()) {
-            const restored = await itemRepository.updateStock(reservation.itemId, reservation.quantity);
-            if (restored?.matchedCount !== 1) released = false;
+          if (holdCommand) {
+            try { await holdCommand.finish(true); } catch { return holdReservation.unknown(); }
+          } else {
+            for (const reservation of stockReservations.values()) {
+              const restored = await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+              if (restored?.matchedCount !== 1) released = false;
+            }
           }
           if (released) await exchange?.stockReleased?.();
           await wallet?.insertFailed(error, finalSaleData._id);
@@ -2253,6 +2290,12 @@ const processSale = async (
             if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
           }
           throw error;
+        }
+      }
+      if (holdCommand) {
+        // A cleanup failure after commit cannot reverse a successful hold.
+        try { await holdCommand.finish(false); } catch {
+          console.warn('[hold] Local reservation cleanup pending');
         }
       }
       await quoteBooking?.inserted();

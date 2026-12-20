@@ -8298,7 +8298,7 @@ class ItemRepository extends BaseModel {
    * Atomically deduct stock only when the requested quantity is available.
    * This prevents two billing counters from both passing a stale read check.
    */
-  async deductStockIfAvailable(itemId, quantity) {
+  async deductStockIfAvailable(itemId, quantity, hold) {
     const collection = await this.getCollection(this.collectionName);
     const objectId = this.toObjectId(itemId);
     const qty = Number(quantity);
@@ -8306,12 +8306,17 @@ class ItemRepository extends BaseModel {
 
     const result = await collection.findOneAndUpdate(
       {
+        ...(hold ? { ...hold.filter, [hold.field]: { $exists: false } } : {}),
         _id: objectId,
         available_quantity: { $gte: qty },
         track_inventory: { $in: [true, 'true'] },
         negative_stock: { $ne: true },
       },
-      { $inc: { available_quantity: -qty }, $set: { updated_date: new Date() } },
+      hold ? [{ $set: {
+        available_quantity: { $subtract: ['$available_quantity', qty] },
+        updated_date: '$$NOW',
+        [hold.field]: { quantity: qty, closing: { $subtract: ['$available_quantity', qty] } },
+      } }] : { $inc: { available_quantity: -qty }, $set: { updated_date: new Date() } },
       { returnDocument: 'after' }
     );
 

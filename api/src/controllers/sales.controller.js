@@ -876,6 +876,19 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (processValue === 'Hold' && payload.hold_request && result.data?.submission_outcome === 'not_saved') {
+          const holds = require('../services/hold-reservation');
+          let pending = true;
+          try {
+            pending = await holds.pending(await BaseModel.getDb(), context, payload);
+          } catch {
+            // A failed lookup cannot authorize dropping the original key.
+          }
+          if (pending) {
+            const unknown = holds.unknown();
+            return this.error(res, unknown.message, 503, unknown.data);
+          }
+        }
         if (processValue === 'Hold' && result.data?.submission_outcome === 'unknown')
           return this.error(res, result.message, 503, result.data);
         if (decisionOptions && result.decisionError) {

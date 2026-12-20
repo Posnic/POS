@@ -31,7 +31,11 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
     for(const modal of [panel,list])modal.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(panel,list);
     const park=get('#hold-sale'), open=get('#parked'), back=get('#stay'), confirm=get('#park-confirm');
-    const error=panel.querySelector('[role=alert]');
+    const error=panel.querySelector('[role=alert]'), help=get('#hold-help');
+    const holdLabel=t('lang_hold_sale','Hold sale');
+    back.textContent=t('lang_back','Back');
+    get('#park-title').textContent=holdLabel;
+    panel.querySelector('dt').textContent=t('lang_total','Total');
     let attempt, saving=false, unknown=false;
     on(park,'click',()=>{
         const quote=current();
@@ -44,9 +48,10 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             total===0?'Review this zero-total sale before completing it.':'';
         get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
-        get('#hold-help').textContent=issue || 'Reserve stock now. No payment will be taken. Resume from Parked.';
+        help.hidden=false;
+        help.textContent=issue || t('lang_hold_reserve','Reserve stock now. No payment will be taken. Resume from Parked.');
         confirm.hidden=!!issue;
-        confirm.textContent='Hold sale';
+        confirm.textContent=holdLabel;
         error.textContent='';
         const note=get('#discount-note').value.trim();
         attempt={quote,key:crypto.randomUUID(),draft:{...draft,...(seller?{salesperson_code:seller.value()}:{}),...(note?{discount_description:note}:{})}};
@@ -69,16 +74,20 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             unknown=false;
             attempt=null;
             panel.close();
-            saved('Sale held · '+money(quote.total)+' · No payment taken'+(result?.register_review_required?' · Check the register entry.':''));
+            saved([t('lang_hold_saved','Sale held'),money(quote.total),t('lang_hold_unpaid','No payment taken'),
+                result?.register_review_required?t('lang_hold_register_check','Check the register entry.'):''].filter(Boolean).join(' · '));
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             if(unknown){
-                confirm.textContent='Retry same hold';
-                error.textContent='Hold status unknown. Retry this hold before starting another sale.';
+                help.hidden=true;
+                confirm.textContent=t('lang_hold_retry','Retry same hold');
+                error.textContent=t('lang_hold_unknown','Hold status unknown. Retry this hold before starting another sale.');
             }else{
                 error.textContent=cause.message;
                 if(cause.response?.data?.submission_outcome==='not_saved'){
-                    confirm.hidden=true;
+                    help.hidden=confirm.hidden=true;
+                    if(cause.response.data.code==='hold_stock_short')
+                        error.textContent=t('lang_hold_stock_short','Stock changed. Go back and check the quantities. No sale was held.');
                     await refresh();
                 }
             }

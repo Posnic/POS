@@ -123,6 +123,7 @@
     "takeaway_numbers": "Atomic number reservations and request bindings belong to the allocating server. Last-writer-wins replication could reuse numbers or bind one reservation to different orders; completed sales carry their assigned display number through sales sync.",
     "dojo_payment_operations": "Payment attempt identities, reservations and recovery belong to the executing installation. Finalized ordinary sales sync normally; command journals must not be replayed on another server.",
     "extension_payments": "Payment attempt identities, reservations and recovery belong to the executing installation. Finalized ordinary sales sync normally; command journals must not be replayed on another server.",
+    "sale_hold_commands": "Local hold execution claims bind a request to its originating inventory deductions. Sales and item balances sync separately. Never repeat these operations on another installation.",
     "sale_exchange_commands": "Execution and retry state belongs only to the originating API. Linked return and replacement facts travel in branch sales. Never replay refund, stock or drawer writes on a replica.",
     "extension_command_receipts": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
     "extension_stock_commands": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",

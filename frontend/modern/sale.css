@@ -205,8 +205,11 @@
     .modern-sale header strong { font-size: 1em; border: none; padding: 0; margin-inline-end: auto; }
     .modern-sale header span, .modern-sale:not(.show-cart) aside, .modern-sale.show-cart #products { display: none; }
     .modern-sale :is(section,aside) { padding: 14px; gap: 12px; }
+    .modern-sale #open-cart > span { flex: 1 1 8em; text-align: start; }
+    .modern-sale #open-cart > b { flex: none; max-inline-size: 100%; margin-inline-start: auto; }
     .modern-sale:not(.show-cart) #open-cart {
         display: flex;
+        flex-wrap: wrap;
         gap: 10px;
         align-items: center;
         justify-content: space-between;

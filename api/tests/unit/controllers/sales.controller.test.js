@@ -1602,6 +1602,24 @@ describe('SalesController', () => {
       expect(salesService.processSale).not.toHaveBeenCalled();
     });
 
+    test.each([true, false])('pricing refusal checks for unfinished inventory work (%s)', async pending => {
+      const lookup = jest.spyOn(require('../../../src/services/hold-reservation'), 'pending').mockResolvedValueOnce(pending);
+      try {
+        salesService.processSale.mockResolvedValueOnce({
+          status: false, message: 'Price changed', data: { submission_outcome: 'not_saved', request_id: 'park-1' },
+        });
+        const res = mockRes();
+        await ctrl.holdSale(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(res.status).toHaveBeenCalledWith(pending ? 503 : 400);
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+          data: expect.objectContaining({ submission_outcome: pending ? 'unknown' : 'not_saved' }),
+        }));
+      } finally {
+        lookup.mockRestore();
+      }
+    });
+
     test('unknown hold write keeps the cashier on the original retry key', async () => {
       salesService.processSale.mockResolvedValueOnce({
         status: false, message: 'Check hold', data: { submission_outcome: 'unknown' },
