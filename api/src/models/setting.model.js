@@ -3123,16 +3123,17 @@ class SettingModel extends BaseModel {
         license: this.normalizeId(this.licenseId),
       };
 
-      console.log('DEBUG - deletePaymentFiledModel filter:', filter);
-
       const doc = await collection.findOne(filter);
-      if (doc) await BaseModel.deletedDocumentBackup(this.paymentCollection, doc);
+      if (!doc) {
+        return { status: false, data: 0, message: 'Payment not found or already deleted' };
+      }
+      // Peers learn about removals through the recycle_bin sync lane.
+      // The backup helper reports write failures without throwing.
+      const backup = await BaseModel.deletedDocumentBackup(this.paymentCollection, doc);
+      if (!backup?.status) {
+        return { status: false, data: 0, message: 'Could not record payment method removal. Retry.' };
+      }
       const result = await collection.deleteOne(filter);
-
-      console.log('DEBUG - deletePaymentFiledModel result:', {
-        deletedCount: result.deletedCount,
-        acknowledged: result.acknowledged,
-      });
 
       // Only return success if something was actually deleted
       if (result.deletedCount > 0) {

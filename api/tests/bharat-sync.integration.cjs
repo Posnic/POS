@@ -419,7 +419,7 @@ test(
       await pushCollection(a, sa, cfg('a'), 'sales');
       await pullCollection(b, sb, cfg('b'), 'sales');
       await a.collection('payment_method').updateOne({ _id: card }, {
-        $set: { enabled: false, updated_date: new Date(Date.now() + 1000) },
+        $set: { enabled: false, updated_date: new Date() },
       });
       await pushCollection(a, sa, cfg('a'), 'payment_method');
       await pullCollection(b, sb, cfg('b'), 'payment_method');
@@ -441,6 +441,37 @@ test(
         assert.equal(await foreign.collection(name).countDocuments(), 0);
       }
       console.log('PASS split 50 cash, 70 card, drawer 75, disabled method, replay and isolation');
+
+      // Opt only the synthetic tenant into the existing delete rollout.
+      await client.db(process.env.CONTROL_DB || 'posnic_control').collection('tenants')
+        .insertOne({ tenantDb: 'cloud', deletePropagation: 'on' });
+      const settings = new (require('../src/models/setting.model'))();
+      settings.getCollection = async (name) => apiClient.db('till_a').collection(name);
+      settings.branchId = shift.branchId;
+      settings.licenseId = shift.licenseId;
+      assert.equal((await settings.deletePaymentFiledModel(String(card))).status, true);
+      assert.equal((await settings.deletePaymentFiledModel(String(card))).status, false);
+      assert.equal(await a.collection('payment_method').countDocuments({ _id: card }), 0);
+      assert.equal(await pushCollection(a, sa, cfg('a'), 'recycle_bin'), 1);
+      const agentConfig = require(path.join(gatewayRoot, 'apps/sync-agent/sync-config.json'));
+      const deletes = { deletePropagation: 'on', collections: Object.keys(agentConfig.collections) };
+      await pullCollection(b, sb, cfg('b'), 'recycle_bin', deletes);
+      await sb.setPullSince('recycle_bin', null);
+      await pullCollection(b, sb, cfg('b'), 'recycle_bin', deletes);
+      await pullCollection(foreign, sf, cfg('foreign'), 'recycle_bin', deletes);
+      assert.equal(await foreign.collection('recycle_bin').countDocuments({ _id: card }), 0);
+      // Gateway applies the deletion asynchronously after acknowledging the push.
+      for (let i = 0; i < 100 && await cloud.collection('payment_method').findOne({ _id: card }); i++)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      for (const database of [a, cloud, b]) {
+        assert.equal(await database.collection('payment_method').findOne({ _id: card }), null);
+        assert.equal(await database.collection('recycle_bin').countDocuments({
+          _id: card, document_name: 'payment_method',
+        }), 1);
+        const receipt = await database.collection('sales').findOne({ _id: splitSale });
+        assert.deepEqual(receipt.multi_payment, { Cash: 50, Card: 70 });
+      }
+      console.log('PASS payment method removal, replay, branch isolation and historical split');
 
       const credit = new (require('../src/services/credit.service'))();
       // A corrected deferred draft materializes only after its original sale.

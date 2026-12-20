@@ -1708,9 +1708,10 @@ describe('deletePaymentFiledModel', () => {
     const doc = { _id: BRANCH_ID, branch_id: BRANCH_ID, license: LICENSE_ID, payment_field: 'Upi' };
     col.findOne.mockResolvedValue(doc);
     col.deleteOne.mockResolvedValue({ deletedCount: 1 });
-    const backup = jest.spyOn(BaseModel, 'deletedDocumentBackup').mockResolvedValue({});
+    const backup = jest.spyOn(BaseModel, 'deletedDocumentBackup').mockResolvedValue({ status: true });
     const result = await m.deletePaymentFiledModel(BRANCH_ID);
     expect(result.status).toBe(true);
+    expect(result.data).toBe(1);
     expect(backup).toHaveBeenCalledWith('payment_method', doc);
     expect(backup.mock.invocationCallOrder[0]).toBeLessThan(
       col.deleteOne.mock.invocationCallOrder[0]
@@ -1726,15 +1727,24 @@ describe('deletePaymentFiledModel', () => {
   test('returns status:false when not found (deletedCount 0)', async () => {
     col.deleteOne.mockResolvedValue({ deletedCount: 0 });
     const r = await m.deletePaymentFiledModel(BRANCH_ID);
+    expect(col.deleteOne).not.toHaveBeenCalled();
     expect(r.status).toBe(false);
     expect(r.message).toMatch(/not found/i);
   });
 
-  test('returns status:true on success', async () => {
+  test('keeps the payment method when the deletion cannot be recorded', async () => {
+    col.findOne.mockResolvedValue({ _id: BRANCH_ID, branch_id: BRANCH_ID, license: LICENSE_ID });
     col.deleteOne.mockResolvedValue({ deletedCount: 1 });
-    const r = await m.deletePaymentFiledModel(BRANCH_ID);
-    expect(r.status).toBe(true);
-    expect(r.data).toBe(1);
+    const backup = jest.spyOn(BaseModel, 'deletedDocumentBackup')
+      .mockResolvedValue({ status: false, message: 'internal database detail' });
+    try {
+      const result = await m.deletePaymentFiledModel(BRANCH_ID);
+      expect(result.status).toBe(false);
+      expect(result.message).not.toContain('internal database detail');
+      expect(col.deleteOne).not.toHaveBeenCalled();
+    } finally {
+      backup.mockRestore();
+    }
   });
 });
 
