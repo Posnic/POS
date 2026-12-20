@@ -56846,3 +56846,55 @@ test('conversational scope preserves review boundaries and dates',async()=>{
   assert.equal(value.measure('What is our inventory worth based on what I paid for it?'),'cost');
   assert.equal(value.measure('What is our inventory worth based on what I paid for it at West?'),'unsupported');
 });
+
+test('incoming stock preserves ledger precision and excludes inactive or future movements',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const line={...scope,date:new Date(),action:'Add',process:'Receive Purchase',item_name:'Spice',view_item_id:new ObjectId(),item_quantity:0.000125};
+  await db.collection('stocklogs').insertMany([
+    line,{...line,item_quantity:'0.000000001',process:'Add Receiving'},
+    {...line,item_quantity:10,is_deleted:true},{...line,item_quantity:20,deleted:true},
+    {...line,item_quantity:40,training:true},{...line,item_quantity:80,is_training:true},
+    {...line,item_quantity:160,date:new Date(Date.now()+60000)},
+    {...line,item_quantity:320,license:new ObjectId()},
+    {...line,item_quantity:640,branch_id:otherBranch},
+  ]);
+  const result=await ask('What stock arrived today?');
+  assert.equal(result.intent,'stock_received');
+  assert.deepEqual(result.presentation.rows,[['Spice',0.000125001]]);
+  assert.match(result.answer,/0\.000125001/);
+});
+
+test('incoming stock reports incomplete quantities without claiming a false zero or a partial item total',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const row={...scope,date:new Date(),action:'Add',process:'Add Receiving',item_name:'Flour',view_item_id:new ObjectId(),item_quantity:'unknown'};
+  await db.collection('stocklogs').insertOne({...row});
+  const unavailable=await ask('What items were received today?');
+  assert.doesNotMatch(unavailable.answer,/no incoming/i);
+  assert.match(unavailable.answer,/incomplete/i);
+  await db.collection('stocklogs').insertMany([
+    {...row,item_quantity:2},{...row,item_quantity:true},{...row,item_quantity:Infinity},
+    {...row,item_quantity:4,item_name:'Sugar',view_item_id:new ObjectId()},
+  ]);
+  const result=await ask('List items received today');
+  assert.deepEqual(result.presentation.rows,[['Sugar',4]]);
+  assert.match(result.summary,/incomplete/i);
+  assert.match(result.presentation.note,/3 invalid/i);
+  assert.doesNotMatch(result.answer,/Flour ×/);
+});
+
+test('incoming stock counts excluded items before applying the display limit',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const line={...scope,date:new Date(),action:'Add',process:'Receive Purchase'};
+  const valid=Array.from({length:51},(_,i)=>({...line,item_name:'Product '+i,view_item_id:new ObjectId(),item_quantity:i+1}));
+  const invalid=[null,NaN,-2,0,1e-10,Number.MAX_SAFE_INTEGER+1].map((item_quantity,i)=>({
+    ...line,item_name:'Invalid '+i,view_item_id:new ObjectId(),item_quantity
+  }));
+  await db.collection('stocklogs').insertMany([...valid,...invalid]);
+  const result=await ask('What products arrived today?');
+  assert.equal(result.presentation.rows.length,50);
+  assert.deepEqual(result.presentation.rows[0],['Product 50',51]);
+  assert.deepEqual(result.presentation.rows[49],['Product 1',2]);
+  assert.match(result.presentation.note,/6 invalid quantities.*first 50/);
+  assert.match(result.answer,/Excluded 6 items/);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),57);
+});

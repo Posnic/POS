@@ -54,13 +54,18 @@ async function answer(req, question, preferences) {
   const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
   const range = reportWindow(question, receivedPeriod(question) || periodFrom(question), branchTimezone(branch), branch);
-  const date = { $lte: range.end_date };
+  const date = { $lte: new Date(Math.min(Date.now(), +range.end_date)) };
+  const visibility = await require('./demo-data').filterFor('stocklogs', { branchId, licenseId });
   if (range.start_date) date.$gte = range.start_date;
-  const rows = await db
+  const [result] = await db
     .collection('stocklogs')
     .aggregate([
       {
         $match: {
+          ...visibility,
+          deleted: { $ne: true },
+          training: { $ne: true },
+          is_training: { $ne: true },
           license: licenseId,
           branch_id: branchId,
           date,
@@ -71,26 +76,55 @@ async function answer(req, question, preferences) {
       },
       {
         $set: {
-          quantity: { $convert: { input: '$item_quantity', to: 'double', onError: 0, onNull: 0 } },
+          // Never coerce flags or dates to units. Sum in decimal before
+          // converting to the same nine-place precision used by stockBalance.
+          // Direct double-to-decimal conversion rounds to 15 digits, which
+          // can turn an unsafe quantity into an apparently safe integer.
+          quantity: { $cond: [
+            { $in: [{ $type: '$item_quantity' }, ['int','long','double','decimal','string']] },
+            { $convert: { input: { $toString: '$item_quantity' }, to: 'decimal', onError: null, onNull: null } },
+            null,
+          ] },
         },
       },
-      { $match: { quantity: { $gt: 0 } } },
       { $sort: { date: 1, _id: 1 } },
       {
         $group: {
           _id: { $ifNull: [{ $toString: '$view_item_id' }, { name: '$item_name' }] },
           name: { $last: '$item_name' },
           quantity: { $sum: '$quantity' },
+          invalid: { $sum: { $cond: [{ $and: [
+            { $gte: ['$quantity', { $toDecimal: '0.000000001' }] },
+            { $lte: ['$quantity', Number.MAX_SAFE_INTEGER] },
+          ] }, 0, 1] } },
         },
       },
-      { $sort: { quantity: -1, name: 1, _id: 1 } },
-      { $limit: 51 },
-    ])
+      // An unreadable movement invalidates that item's entire total.
+      // Count problems before limiting the display to the top 50.
+      { $facet: {
+        rows: [
+          { $match: { invalid: 0, quantity: { $lte: Number.MAX_SAFE_INTEGER } } },
+          { $sort: { quantity: -1, name: 1, _id: 1 } },
+          { $limit: 51 },
+        ],
+        issues: [
+          { $match: { $or: [{ invalid: { $gt: 0 } }, { quantity: { $gt: Number.MAX_SAFE_INTEGER } }] } },
+          { $group: { _id: null, items: { $sum: 1 }, invalid: { $sum: '$invalid' } } },
+        ],
+      } },
+    ], { maxTimeMS: 15000, allowDiskUse: true })
     .toArray();
-  const tableRows=rows.slice(0,50).map(row=>[row.name || 'Unnamed item',Number(row.quantity.toFixed(3))]);
+  const { rows, issues: [issue] } = result;
+  const tableRows=rows.slice(0,50).map(row=>[row.name || 'Unnamed item',Number(Number(row.quantity).toFixed(9))]);
+  const warning=issue ? [
+    'Incomplete report.',
+    issue.invalid ? issue.invalid+' invalid '+(issue.invalid===1?'quantity.':'quantities.') : '',
+    'Excluded '+issue.items+(issue.items===1?' item':' items')+' with unreliable totals. Check Receivings.',
+  ].filter(Boolean).join(' ') : '';
+  const note=[warning,rows.length>50 ? 'Showing the first 50 items by units received.' : ''].filter(Boolean).join(' ');
   const coverage=branch.stock_management === true ? '' : '\nStock management is currently off. Check Receivings for purchase documents.';
-  const summary=(rows.length ? 'Stock received for '+range.label+' (tracked items).'
-    : 'No incoming items appear in the stock movement log for '+range.label+'.')+coverage;
+  const summary=(rows.length || issue ? 'Stock received for '+range.label+' (tracked items).'
+    : 'No incoming items appear in the stock movement log for '+range.label+'.')+(warning ? ' '+warning : '')+coverage;
   const answer=tableRows.length ? [summary,...tableRows.map(([name,quantity])=>'• '+name+' × '+quantity)].join('\n') : summary;
   return {
     intent: 'stock_received',
@@ -101,7 +135,7 @@ async function answer(req, question, preferences) {
     ...(tableRows.length ? {
       summary,
       presentation:{version:1,title:'Supplier deliveries',columns:['Item','Units received'],rows:tableRows,
-        ...(rows.length>50 ? {note:'Showing the first 50 items by units received.'} : {})}
+        ...(note ? {note} : {})}
     } : {}),
     link: '#/receivings',
   };
