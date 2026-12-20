@@ -589,3 +589,18 @@ test('roll placement centres narrow labels and rotates the full design on this p
     assert.throws(()=>w.PosnicShelfLabels.rollPlacement(50,80,'POS-80C',true),/exceeds/);
     dom.window.close();
 });
+
+test('roll settings keep placement visible and group adjustments and copies behind disclosures', async () => {
+    const {dom,w,$,next}=setup();
+    w.electronAPI={printer:{list:async()=>[{name:'POS-80C'}],print:async()=>({success:true})}};
+    w.PosnicShelfLabels.open('0'); await tick(); next(); next(); next();
+    for (const id of ['printer','print-method','rotation','position','test']) {
+        assert.equal($('#sl-'+id).length,1,id);
+        assert.equal($('#sl-'+id).closest('details').length,0,id);
+    }
+    for (const id of ['offset','before','after','head-width','cut-mode','batch','from','plan-products']) {
+        assert.equal($('#sl-'+id).closest('details').prop('open'),false,id);
+    }
+    assert.equal($('#sl-print-sample').closest('.sl-live-preview').length,1);
+    dom.window.close();
+});
