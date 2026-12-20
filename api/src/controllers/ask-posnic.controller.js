@@ -91,7 +91,7 @@ function canPrepare(req, type) {
   return false;
 }
 
-function canReadActionHistory(req, preferences, payload) {
+function canReadActionHistory(req, preferences, payload, at, session) {
   const { intent } = payload;
   if (intent === 'expense_action') {
     const current = platform.scope(req);
@@ -99,6 +99,13 @@ function canReadActionHistory(req, preferences, payload) {
       ['branch_id','license','user_id'].every(field => payload.scope?.[field] === current[field]);
   }
   const kitchen = intent === 'kitchen_action' || intent === 'kitchen_preview_action';
+  // A historical checkout includes the basket and tender even before we
+  // restore its receipt link. Apply the read boundary to both chat views.
+  if (kitchen || intent === 'cash_sale_action') {
+    if (!require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')) return false;
+    if (req.user.access?.sales?.session_filter === true &&
+        !(session && at instanceof Date && at >= session.$gte && at <= session.$lte)) return false;
+  }
   if (kitchen && !(req.assistAccess.restaurant && require('../services/ai-assist-workflows').canOpenKot(req.user)))
     return false;
   const type = kitchen || intent === 'cash_sale_action' || intent === 'quotation_customer_prompt'
@@ -3095,7 +3102,9 @@ class AskPosnicController {
       hasActionButtons ? require('../services/ai-assist-access').get(req) : null,
     ]);
     const sessionRestricted = req.user.access?.sales?.session_filter === true;
-    const session = sessionRestricted && id
+    const session = sessionRestricted && (id || rows.some(row => row.messages?.some(
+      m => ['cash_sale_action','kitchen_action','kitchen_preview_action'].includes(m.payload?.intent)
+    )))
       ? await receiptSessionDates(req, await require('../models/base.model').getDb())
       : null;
     function coversSavedPeriod(scope, from, to) {
@@ -3251,7 +3260,7 @@ class AskPosnicController {
                         )
                       : intent === 'return_status' || intent === 'receipt_tax' || receipts.canPrintReceipt(req, preferences))
                   : action
-                    ? canReadActionHistory(req, preferences, message.payload)
+                    ? canReadActionHistory(req, preferences, message.payload, message.at, session)
                     : intent === 'purchase_receive' ? require('../services/ai-assist-delivery').permitted(req,preferences) &&
                       message.payload.scope?.branch_id===platform.scope(req).branch_id
                     : intent === 'purchase_line' ? purchaseOrdersAllowed(req, preferences)

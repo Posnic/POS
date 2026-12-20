@@ -6319,6 +6319,19 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   assert.match(named.answer,/3 × Meal and Two Sides/);
   assert.equal(await db.collection('sales').countDocuments(scope),2);
   const typed=await post('restaurant/tickets/'+proposed.kitchen_review+'/confirm',{});
+  const ticketsInHistory=async restricted=>{
+    for(const request of [previewOnly,proposed]){
+      const saved=(await call(assistant+'history/'+request.conversation_id)).messages.at(-1).payload;
+      assert.equal(saved.intent,restricted?'restricted':request.intent);
+      if(restricted) assert.doesNotMatch(JSON.stringify(saved),/Salt and Vinegar|Drink TEA|checkoutKey|table B3/);
+      else assert.match(saved.answer,/Salt and Vinegar/);
+    }
+  };
+  await ticketsInHistory(false);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  try { await ticketsInHistory(true); }
+  finally { await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':false}}); }
+  await ticketsInHistory(false);
   assert.equal((await db.collection('sales').findOne({_id:new ObjectId(typed.sale_id)})).payment_status,'Unpaid');
   const savedChat=await call(assistant+'history/'+proposed.conversation_id);
   assert.equal(savedChat.messages.at(-1).payload.answer,proposed.answer+'\nKitchen ticket sent · '+typed.sales_id);
@@ -57369,4 +57382,42 @@ test('implicit editor follows only the single receipt just shown in this convers
   const denied=await follow(stale.conversation_id);
   assert.equal(denied.intent,'receipt_help',denied.answer);
   assert.equal(denied.receipt_context,undefined);
+});
+
+test('checkout history enforces current receipt read access even when sale creation remains enabled',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const sku=await item('TEA',{name:'Tea',selling_price:45,available_quantity:10});
+  const draft=await ask('Sell 2 TEA for cash');
+  assert.ok(draft.cash_review,draft.answer);
+  const paid=await post('cash-sales/'+draft.cash_review+'/confirm',{revision:0,cash_received:'100'});
+  const history=async()=> (await call(assistant+'history/'+draft.conversation_id)).messages.at(-1).payload;
+  const before=await history();
+  assert.equal(before.checkout_status,'recorded');
+  assert.equal(before.receipt_context,paid.sales_id);
+  assert.equal(before.change_due,10);
+  const grant=fields=>db.collection('users').updateOne({_id:owner},{$set:fields});
+  await grant({'access.sales.read':false,'access.sales.write':true});
+  const checkHidden=async()=>{
+    const list=await call(assistant+'history');
+    const page=await call(assistant+'history?page=1');
+    const last=rows=>rows.find(row=>row._id===draft.conversation_id).messages.at(-1).payload;
+    for(const hidden of [await history(),last(list),last(page.chats)]){
+      assert.equal(hidden.intent,'restricted');
+      assert.doesNotMatch(JSON.stringify(hidden),/receipt_summary|receipt_context|checkoutKey|cash_received|change_due|sale_number/);
+    }
+  };
+  await checkHidden();
+  await grant({'access.sales.read':true,'access.sales.session_filter':true});
+  await checkHidden();
+  const sessions=db.collection('user_sessions');
+  const {insertedId}=await sessions.insertOne({...scope,user_id:owner,is_active:true,login_time:new Date()});
+  await checkHidden();
+  await sessions.updateOne({_id:insertedId},{$set:{login_time:new Date(Date.now()-60000)}});
+  assert.deepEqual(await history(),before);
+  await grant({'access.sales.session_filter':false});
+  assert.deepEqual(await history(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,8);
 });
