@@ -56928,3 +56928,49 @@ test('spoken directory, receipt and stock requests retain filters and require re
   assert.equal(stock.zeroNow('ஸ்டாக்கில் சரியாக பூஜ்யம் உள்ள பொருட்கள் எவை?'),true);
   assert.equal(stock.zeroNow('ஸ்டாக்கில் சரியாக பூஜ்யம் உள்ள பொருட்கள் எவை நேற்று?'),false);
 });
+
+test('stock ledger reconciles fractional movements and detects a one nanounit gap outside the preview',async()=>{
+  const sku=await item('BULK-9');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  const journal=db.collection('stocklogs');
+  const day=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).valueOf();
+  const line={...scope,view_item_id:sku,item_name:'Bulk spice',process:'Receive Purchase'};
+  const qty=i=>'5000000.'+String(125001*i).padStart(9,'0');
+  const entries=Array.from({length:52},(_,i)=>({...line,date:new Date(day+i),opening_balance:qty(i),closing_balance:qty(i+1)}));
+  const write=await journal.insertMany(entries);
+  const read=()=>ask('Show stock movements for BULK-9 yesterday');
+  const clean=await read();
+  assert.deepEqual(clean.presentation.stats,[['Opening balance',5000000],['Closing balance',5000000.006500052],['Net change',0.006500052]]);
+  assert.deepEqual(clean.presentation.rows.map(row=>row[5]),Array(50).fill(0.000125001));
+  await journal.updateOne({_id:write.insertedIds[0]},{$set:{closing_balance:'5000000.000125002'}});
+  const broken=await read();
+  assert.equal(broken.presentation.stats,undefined);
+  assert.match(broken.answer,/incomplete|gap/i);
+  assert.deepEqual(broken.presentation.rows,clean.presentation.rows);
+});
+
+test('stock ledger excludes nonbusiness logs and keeps fractional transfer changes visible',async()=>{
+  const sku=await item('HERB-9');
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const line={...scope,view_item_id:sku,item_name:'Herb',process:'Transfer Out',date,opening_balance:'0.000000002',closing_balance:'0.000000001'};
+  const journal=db.collection('stocklogs');
+  await journal.insertMany([line,...[{training:true},{is_training:true},{deleted:true},{is_deleted:true},{stocklog:false},{branch_id:otherBranch},{license:new ObjectId()}].map(flag=>({...line,...flag,item_name:'Excluded'}))]);
+  const page=await ask('Show outgoing stock transfers for HERB-9 yesterday');
+  assert.deepEqual(page.presentation.rows.map(r=>r.slice(1)),[['Herb','Transfer Out',2e-9,1e-9,-1e-9]]);
+  const all=await ask('Show stock movements yesterday');
+  assert.deepEqual(all.presentation.rows.map(r=>r.slice(1)),[['Herb','Transfer Out',2e-9,1e-9,-1e-9]]);
+});
+
+test('stock ledger with invalid or unrepresentable balances withholds change totals',async()=>{
+  const sku=await item('BULK-BAD');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  const journal=db.collection('stocklogs');
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const {insertedId}=await journal.insertOne({...scope,view_item_id:sku,date,process:'Damage',opening_balance:'1.2',closing_balance:'0.3'});
+  for(const bad of [true,Infinity,'1e309','bad','9007199254740993',null]){
+    await journal.updateOne({_id:insertedId},{$set:{opening_balance:bad}});
+    const page=await ask('Show stock movements for BULK-BAD yesterday');
+    assert.equal(page.presentation.stats,undefined,String(bad));
+    assert.deepEqual(page.presentation.rows[0].slice(3),['—',0.3,'—']);
+  }
+});

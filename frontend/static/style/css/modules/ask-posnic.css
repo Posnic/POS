@@ -3815,3 +3815,17 @@
     min-height:44px; background:#3154cf; border-color:#3154cf; color:white;
 }
 #ai-assist-chat .assist-new-price button:disabled { opacity:.55; }
+@container (max-width: 600px) {
+    .assist-data-pane .assist-ledger thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+    .assist-data-pane .assist-ledger,
+    .assist-data-pane .assist-ledger tbody { display:block; width:100%; }
+    .assist-data-pane .assist-ledger tbody tr { display:grid; padding-block:8px; border-top:1px solid #8884; }
+    .assist-data-pane .assist-ledger tbody td[data-label] {
+        display:grid; grid-template-columns:38% minmax(0,1fr); gap:8px; padding:4px 0;
+        width:auto; white-space:normal; overflow-wrap:anywhere; border:0;
+        text-align:end; font-variant-numeric:tabular-nums;
+    }
+    .assist-data-pane .assist-ledger td[data-label]::before {
+        content:attr(data-label); text-align:start; font-weight:500; opacity:.8;
+    }
+}

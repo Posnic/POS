@@ -2066,6 +2066,11 @@ $(function () {
     function businessReport(view, scope, paginate = false, intent, views=[view], report) {
         const employeeTable=['employee_performance','employee_ranking'].includes(intent);
         if(!reportShape(view,report,paginate))return;
+        // Keep ledger values numeric for sorting and export. Display tiny
+        // movements in the same decimal notation as the stock editor.
+        const stockLabel=value=>['stock_movements','stock_received'].includes(intent) &&
+            Number.isFinite(value) && value!==0 && Math.abs(value)<0.000001 && Math.abs(value)>=1e-9
+            ? value.toFixed(9).replace(/0+$/,'') : value;
         const adjustmentReview=intent==='stock_movements' && report?.stock_direction==='outliers' && view?.layout==='visitHistory';
         const productEarnings = ['product_revenue','product_profit','product_margin','product_loss'].includes(intent);
         const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
@@ -2108,7 +2113,7 @@ $(function () {
                 if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(scalar)) continue;
                 const cell = $('<div>').appendTo(list);
                 $('<dt>').text(pair[0]).appendTo(cell);
-                let display=pair[1];
+                let display=stockLabel(pair[1]);
                 // Group KPI digits without rounding the original amount or changing its export.
                 if(groupMetrics && /^-?\d+(?:\.\d{1,4})?$/.test(String(display))){
                     const digits=String(display).split('.')[1]?.length||0;
@@ -2516,6 +2521,8 @@ $(function () {
             if (view.columns.length===2 && view.columns[0]==='Measure' && ['Amount','Value'].includes(view.columns[1]))
                 table.addClass('assist-measure-table');
             if (intent==='schedule_management' && view.columns.length===5) table.addClass('assist-run-history');
+            const ledger=intent==='stock_movements' && !adjustmentReview;
+            if (ledger) table.addClass('assist-ledger');
             if (adjustmentReview && view.columns.length>=9)
                 table.addClass('assist-adjustment-table');
             if (['reversal_review','refund_patterns','cancellation_patterns'].includes(intent))
@@ -2571,7 +2578,7 @@ $(function () {
                         $('<small class="assist-stock-identity">').text('SKU '+row[6]+' · Unit '+row[7]).appendTo(cell);
                         return;
                     }
-                    if ((compactCatalog && column>1) || (planning && column>0)) cell.attr('data-label',view.columns[column]);
+                    if (ledger || (compactCatalog && column>1) || (planning && column>0)) cell.attr('data-label',view.columns[column]);
                     if (value === null) {
                         cell.text(i18n.t('lang_unavailable', 'Unavailable'));
                         return;
@@ -2600,7 +2607,7 @@ $(function () {
                     } else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
                         $('<time>').attr('datetime',value).text(value).appendTo(cell);
                     } else {
-                        cell.text(moneyCell(value,column)??value);
+                        cell.text(moneyCell(value,column)??stockLabel(value));
                         customerSales?.bar(cell,index,column);
                         const peak=expensePeaks.get(row[1]);
                         if(peak && expenseColumns.includes(column) && Number(value)>=0){

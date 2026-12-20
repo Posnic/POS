@@ -3387,3 +3387,34 @@ if(process.env.ASSIST_PAIR_TRIAL)test('pair controls from captured API reports r
     await page.close();
   }
 });
+
+test('fractional stock ledger displays the smallest movement without scientific notation',async t=>{
+  const browser=await puppeteer.launch({executablePath:process.env.ASSIST_BROWSER_BIN,pipe:true});
+  t.after(()=>browser.close());
+  for(const width of [320,768,1440]){
+    const {page,ask,panel}=await presentationFixture(browser,{width,height:844});
+    const reply={intent:'stock_movements',answer:'Stock movements for Herb',presentation:{
+      version:1,title:'Stock movements',columns:['Outlet time','Item','Movement','Before','After','Change'],
+      rows:[['12/12/26, 14:20','Herb','Transfer Out',2e-9,1e-9,-1e-9]],
+      stats:[['Opening balance',2e-9],['Closing balance',1e-9],['Net change',-1e-9]],
+    }};
+    await ask('Show stock movements for Herb',reply);
+    const card=await page.waitForSelector(panel+' .assist-business-report');
+    const read=selector=>card.$$eval(selector,els=>els.map(el=>el.textContent.trim()));
+    const amounts=['0.000000002','0.000000001','-0.000000001'];
+    assert.deepEqual(await read('dd'),amounts);
+    assert.deepEqual((await read('tbody td')).slice(-3),amounts);
+    assert.ok(await page.$eval(panel,el=>el.scrollWidth<=el.clientWidth+1));
+    assert.ok(await card.$eval('.assist-data-pane',el=>el.scrollWidth<=el.clientWidth+1));
+    await capture(await page.$(panel),'ledger-'+width+'.png');
+    await card.$eval('.assist-open-report',button=>button.click());
+    const dialog=await page.waitForSelector('dialog[open] .assist-report-body',{visible:true});
+    assert.deepEqual(await dialog.$$eval('tbody td',cells=>cells.map(el=>el.textContent.trim()).slice(-3)),amounts);
+    assert.ok(await dialog.$eval('.assist-data-pane',el=>el.scrollWidth<=el.clientWidth+1));
+    await capture(await page.$('dialog[open]'),'ledger-full-'+width+'.png');
+    await page.click('dialog[open] .assist-report-back');
+    await page.waitForSelector('dialog[open]',{hidden:true});
+    assert.deepEqual(await read('dd'),amounts);
+    await page.close();
+  }
+});

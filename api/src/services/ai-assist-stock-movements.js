@@ -20,22 +20,36 @@ function query(question) {
     || /^why did (?:the )?(?:stock|inventory) (?:for|of) (.+?) (?:change|drop|rise|fall)$/i.exec(text);
   return match ? {item:match[1]?.trim() || '',when:suffix?.[1] || 'today'} : null;
 }
+// Convert stored strings and BSON numbers through their decimal text.
+// Subtract before converting to display numbers so two large, close balances
+// still produce a change at the till's nine-place stock precision.
+function ledgerQuantity(field) {
+  return {$let:{
+    vars:{qty:{$cond:[
+      {$in:[{$type:field},['string','int','long','double','decimal']]},
+      {$convert:{input:{$toString:field},to:'decimal',onError:null,onNull:null}},null,
+    ]}},
+    in:{$cond:[{$and:[
+      {$gte:['$$qty',-Number.MAX_SAFE_INTEGER]},{$lte:['$$qty',Number.MAX_SAFE_INTEGER]},
+      {$eq:['$$qty',{$round:['$$qty',9]}]},
+    ]},'$$qty',null]},
+  }};
+}
 async function readLedger(collection, filter, reconcile) {
-  const fields = {item_name:1,process:1,opening_balance:1,closing_balance:1,date:1,note:1};
-  const latest = {date:-1,_id:-1};
-  if (!reconcile) {
-    return {logs:await collection.find(filter,{projection:fields}).sort(latest).limit(51).toArray()};
-  }
-  const numeric = field => ({$cond:[
-    {$in:[{$type:field},['string','int','long','double','decimal']]},
-    {$convert:{input:field,to:'double',onError:null,onNull:null}}, null,
-  ]});
-  const valid = field => ({$and:[
-    {$ne:[field,null]}, {$gte:[field,-Number.MAX_VALUE]}, {$lte:[field,Number.MAX_VALUE]},
-  ]});
+  const latest={date:-1,_id:-1};
+  const pipeline=[{$match:filter}];
+  // Transfers and multi-item views only need the preview. A single SKU
+  // needs the full period, including discontinuities beyond the first page.
+  if(!reconcile)pipeline.push({$sort:latest},{$limit:51});
+  pipeline.push(
+    {$project:{item_name:1,process:1,date:1,note:1,
+      opening:ledgerQuantity('$opening_balance'),closing:ledgerQuantity('$closing_balance')}},
+    {$set:{change:{$subtract:['$closing','$opening']}}},
+  );
+  const options={maxTimeMS:15000,allowDiskUse:true};
+  if(!reconcile)return {logs:await collection.aggregate(pipeline,options).toArray()};
   const [page] = await collection.aggregate([
-    {$match:filter}, {$project:fields},
-    {$set:{opening:numeric('$opening_balance'),closing:numeric('$closing_balance')}},
+    ...pipeline,
     {$setWindowFields:{sortBy:latest,output:{
       newerOpening:{$shift:{output:'$opening',by:-1,default:null}},
     }}},
@@ -47,16 +61,32 @@ async function readLedger(collection, filter, reconcile) {
         before:{$bottom:{sortBy:latest,output:'$opening'}},
         after:{$top:{sortBy:latest,output:'$closing'}},
         gaps:{$sum:{$cond:[{$and:[
-          valid('$opening'),valid('$closing'),
-          {$or:[{$eq:['$newerOpening',null]},{$lt:[{$abs:{$subtract:['$newerOpening','$closing']}},0.000001]}]},
+          {$ne:['$opening',null]},{$ne:['$closing',null]},
+          {$or:[{$eq:['$newerOpening',null]},{$eq:['$newerOpening','$closing']}]},
         ]},0,1]}},
-      }}],
+      }},{$set:{change:{$subtract:['$after','$before']}}}],
     }},
-  ],{maxTimeMS:15000,allowDiskUse:true}).toArray();
+  ],options).toArray();
   return {logs:page.logs,balances:page.balances[0]};
 }
 
+// Keep the normal numeric table format, but retain a decimal string if
+// converting it to a JavaScript number would change the recorded value.
+function displayQuantity(value) {
+  if(value==null)return '—';
+  const text=value.toString();
+  const number=Number(text);
+  if(!Number.isFinite(number))return '—';
+  const canonical=s=>s.includes('.') ? s.replace(/0+$/,'').replace(/[.]$/,'') : s;
+  return canonical(number.toFixed(9))===canonical(text) || String(number)===text.toLowerCase()
+    ? number : text;
+}
+
 const canRead = req => allowed(req.user,'branch','write');
+function balanceLabel(value) {
+  return typeof value==='number' && Math.abs(value)<0.000001 && value!==0
+    ? value.toFixed(9).replace(/0+$/,'') : value;
+}
 async function answer(req,question,preferences,item,itemId,direction) {
   if (!canRead(req) || !platform.capabilityAllowed(preferences,'insights',req.user))
     throw Object.assign(new Error('Stock log access and AI Assist insights are required.'),{statusCode:403});
@@ -68,7 +98,11 @@ async function answer(req,question,preferences,item,itemId,direction) {
   const when=query(question)?.when || question;
   const range=reportWindow(when,periodFrom(when),branchTimezone(branch),branch);
   const result={intent:'stock_movements',mode:'direct',period:range.period,stock_item:item,scope:{branch_id:String(branchId)},link:'#/stocklogs'};
-  const filter={...scope,is_deleted:{$ne:true},date:{$lte:range.end_date}};
+  const demo=require('./demo-data');
+  const visibility=await demo.filterFor('stocklogs',{branchId,licenseId});
+  const filter={...scope,...visibility,is_deleted:{$ne:true},deleted:{$ne:true},
+    is_training:{$ne:true},training:{$ne:true},stocklog:{$ne:false},
+    date:{$lte:new Date(Math.min(+range.end_date,Date.now()))}};
   let subject='stock movements';
   if(direction==='outliers'){
     result.stock_direction=direction;
@@ -83,7 +117,7 @@ async function answer(req,question,preferences,item,itemId,direction) {
   if (item) {
     const outletIds=[branchId,String(branchId)];
     const catalogue=db.collection('items');
-    const visibleItems={license:licenseId,is_deleted:{$ne:true},
+    const visibleItems={license:licenseId,...await demo.filterFor('items',{branchId,licenseId}),is_deleted:{$ne:true},deleted:{$ne:true},
       $or:[{branch_id:{$in:outletIds}},{'branch_access.branch_id':{$in:outletIds}}]};
     const findItems=filter=>catalogue.find({...visibleItems,...filter},{projection:{itemid:1,name:1}})
       .collation({locale:'en',strength:2}).sort({name:1,itemid:1,_id:1}).limit(6).toArray();
@@ -113,28 +147,28 @@ async function answer(req,question,preferences,item,itemId,direction) {
     filter.view_item_id={$in:[matches[0]._id,String(matches[0]._id)]};
   }
   if(direction==='outliers') return require('./ai-assist-stock-outliers').read(req,result,filter,range,branchTimezone(branch),branch.stock_management===true && branch.stock_management_log!==false);
+  const tracking=branch.stock_management===true && branch.stock_management_log!==false;
   const {logs,balances}=await readLedger(db.collection('stocklogs'),filter,
-    !direction && !!item && branch.stock_management===true);
-  const coverage=branch.stock_management===true?'':' Stock management is off for this outlet. Some quantity changes may have no ledger entry.';
+    !direction && !!item && tracking);
+  const coverage=tracking?'':' Stock management or logging is off for this outlet. Some quantity changes may have no ledger entry.';
   if(!logs.length)return {...result,answer:'No recorded '+subject+' for '+(item?item+' during ':'')+range.label+'.'+coverage};
-  const balance=v=>(typeof v==='number' || typeof v==='string' || v?._bsontype==='Decimal128' || v?._bsontype==='Long') && String(v).trim()!=='' && Number.isFinite(Number(v))?Number(v):null;
   const dates=new Intl.DateTimeFormat('en-GB',{timeZone:branchTimezone(branch),dateStyle:'short',timeStyle:'short'});
   const visible=logs.slice(0,50);
   const showNotes=visible.some(log=>typeof log.note==='string' && log.note.trim());
   const columns=['Outlet time','Item','Movement','Before','After','Change'];
   if(showNotes) columns.push('Note');
-  const rows=visible.map(log=>{
-    const opening=balance(log.opening_balance),closing=balance(log.closing_balance);
-    return [dates.format(log.date),log.item_name||item||'Unnamed item',log.process||'Unspecified',opening??'—',closing??'—',
-      opening===null||closing===null?'—':Number((closing-opening).toFixed(3)),...(showNotes?[String(log.note||'')]:[])];
-  });
+  const rows=visible.map(log=>[
+    dates.format(log.date),log.item_name||item||'Unnamed item',log.process||'Unspecified',
+    displayQuantity(log.opening),displayQuantity(log.closing),displayQuantity(log.change),
+    ...(showNotes?[String(log.note||'')]:[]),
+  ]);
   let summary='Rows are newest first.';
   let stats;
   if (balances) {
     if (balances.gaps===0) {
-      const {before,after}=balances;
-      stats=[['Opening balance',before],['Closing balance',after],['Net change',Number((after-before).toFixed(3))]];
-      summary='Recorded opening balance: '+before+'. Closing balance: '+after+'. Net change: '+Number((after-before).toFixed(3))+'. '+summary;
+      const [before,after,change]=[balances.before,balances.after,balances.change].map(displayQuantity);
+      stats=[['Opening balance',before],['Closing balance',after],['Net change',change]];
+      summary='Recorded opening balance: '+balanceLabel(before)+'. Closing balance: '+balanceLabel(after)+'. Net change: '+balanceLabel(change)+'. '+summary;
     } else {
       summary='The recorded balances are incomplete or do not join between movements. Review the stock log. '+summary;
     }
