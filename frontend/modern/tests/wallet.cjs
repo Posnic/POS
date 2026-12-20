@@ -807,15 +807,23 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
         console.log('Classic handoff ms',Date.now()-handoff);
         console.log('Classic click to visible ms',Date.now()-clickStart);
-        if(profile) await profile();
-        if(process.env.CHECK_HANDOFF_SEARCH==='1'){
+        const checkSearch=process.env.CHECK_HANDOFF_SEARCH==='1';
+        if(profile && !checkSearch) await profile();
+        if(checkSearch){
             const input='#sales_new_item_name';
-            console.log('Classic initial focus',await page.$eval(input,el=>document.activeElement===el));
-            await page.click(input);
+            const focused=await page.$eval(input,el=>document.activeElement===el);
+            console.log('Classic initial focus',focused);
+            assert.equal(focused,true,'cashier should be able to type without a click');
+            const typingStart=Date.now();
             await page.keyboard.type('Croiss',{delay:100});
+            const typed=Date.now();
             await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
                 .some(el=>el.getClientRects().length && el.textContent.includes('Croissant')));
-            console.log('Classic click to product result ms',Date.now()-clickStart);
+            const resultAt=Date.now();
+            if(profile) await profile();
+            console.log('Classic click to product result ms',resultAt-clickStart);
+            console.log('Classic search ms',JSON.stringify({typing:typed-typingStart,afterTyping:resultAt-typed}));
+            assert.equal(await page.$eval(input,el=>el.value),'Croiss');
             await capture('first-search');
             await page.keyboard.press('Escape');
             await page.keyboard.down('Control');
@@ -823,6 +831,31 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.up('Control');
             await page.keyboard.press('Backspace');
             assert.equal(await page.$eval(input,el=>el.value),'');
+            // Hold only the response from the real product search. Escape
+            // must dismiss the request even before suggestions are drawn.
+            await page.evaluate(()=>{
+                const get=PosnicPro.get;
+                PosnicPro.get=function(params,done,fail){
+                    if(params.url!=='items/getOnlineItemsAjaxList' || params.data.query!=='C')
+                        return get.apply(this,arguments);
+                    PosnicPro.get=get;
+                    return get.call(this,params,response=>{
+                        window.resumeLookup=()=>done(response);
+                    },fail);
+                };
+            });
+            await page.keyboard.type('C');
+            await page.waitForFunction(()=>typeof window.resumeLookup==='function');
+            await page.keyboard.press('Escape');
+            const reopened=await page.evaluate(()=>{
+                window.resumeLookup();
+                delete window.resumeLookup;
+                return $('#sales_new_item_name').autocomplete().visible;
+            });
+            console.log('Reopened after Escape',reopened);
+            await capture('escape-lookup');
+            assert.equal(reopened,false);
+            await page.keyboard.press('Backspace');
         }
         if(large){
             await page.waitForFunction(()=>document.querySelector('#customer_category')?.options.length>=120);

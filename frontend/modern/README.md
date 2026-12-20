@@ -226,7 +226,12 @@ initialization and browser-local defaults.
 
 CHECK_CATEGORY_SCALE=1 inserts 120 synthetic customer categories before
 returning to Classic. Run with CHECK_HANDOFF_SEARCH=1 to measure the
-first product result. The fixture opens the customer panel, expands
+first product result. The fixture types directly into the focused field,
+records typing and response times before stopping any profiler, then
+holds a real response until Escape. A cancelled lookup must stay closed.
+Run node tests/tools/billing-search-keyboard-proof.cjs from the repository
+root for clearing, replacement, blur and keyboard selection checks.
+The fixture opens the customer panel, expands
 Category, searches a quoted multilingual name, selects with Enter and
 refreshes the list. CHECK_CATEGORY_NARROW=1 runs the panel at 360 pixels
 and restores the original viewport. Combine with CHECK_SHELF_RACE=1 to

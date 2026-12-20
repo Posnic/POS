@@ -12238,14 +12238,25 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
 
 /* Owner: typing here must NEVER wait. One-time widget init (the old code
    re-created the whole autocomplete on every keydown AND keyup), requests
-   use the loaded catalogue immediately, and late responses for stale queries are
-   dropped. The lookup itself is async - the input never blocks on it. */
+   search the full catalogue asynchronously. The widget only handles Escape
+   once suggestions are visible, and clearing the input starts no new lookup.
+   Invalidate pending responses before the widget can consume those events. */
 $(function () {
     var itemLookupSeq = 0;
-    $('#sales_new_item_name').autocomplete({
+    var itemSearch = $('#sales_new_item_name');
+    itemSearch.on('keydown.saleLookup blur.saleLookup input.saleLookup', function (event) {
+        if (event.type === 'blur' || (event.type === 'input' && !this.value) ||
+            (event.type === 'keydown' && (event.key === 'Escape' || event.which === 27))) {
+            itemLookupSeq++;
+        }
+    });
+    itemSearch.autocomplete({
         deferRequestBy: 0,
         lookup: function (query, done) {
             var seq = ++itemLookupSeq;
+            function current() {
+                return seq === itemLookupSeq && itemSearch.val() === query;
+            }
             var result = {};
             var suggestions = [];
             var params = {
@@ -12255,7 +12266,7 @@ $(function () {
             function receive(response) {
                 response = response || { suggestions: [] };
                 response.suggestions = response.suggestions || [];
-                if (seq !== itemLookupSeq) { return; }
+                if (!current()) { return; }
                 if (response.suggestions.length > 0) {
                     $.map(response.suggestions, function (dataItem) {
                         let items_expiry_date = dataItem.items_expiry_date;
@@ -12278,7 +12289,7 @@ $(function () {
                 done(result);
             }
             PosnicPro.get(params, receive, function () {
-                if (seq === itemLookupSeq) done({ suggestions: [] });
+                if (current()) done({ suggestions: [] });
             });
         },
         onSelect: function (suggestion) {
