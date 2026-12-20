@@ -429,6 +429,8 @@
     if (quotes && aclCan('sales','read')) {
       quotes.phrases = [...(quotes.phrases || []), 'find quotation', 'saved quotes', 'view estimate',
         PosnicPro.i18n.t('lang_quotes_title','Quotes')];
+      if (list.has('invoices') && aclCan('sales','write'))
+        quotes.phrases.push('convert quote to invoice', 'draft invoice from quotation');
     }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {

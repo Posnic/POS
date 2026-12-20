@@ -376,7 +376,9 @@ describe('InvoiceRepository', () => {
 
   test('a quote becomes a draft invoice at the quoted numbers, remembering where it came from', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
-    mockCollection.findOne.mockResolvedValue({ invoice_terms: 'Pay in 30 days.' });
+    mockCollection.findOne.mockImplementation(async filter =>
+      filter.source_quote_id ? null : { invoice_terms: 'Pay in 30 days.' }
+    );
     const quote = {
       _id: new ObjectId(QUOTE),
       quote_id: 'QUO-000012',

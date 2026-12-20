@@ -1,4 +1,4 @@
-// Read-only. A historical quote number can identify multiple documents.
+// A historical quote number can identify multiple documents.
 export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     const open=document.createElement('button');
     open.id='saved-quotes';
@@ -79,6 +79,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     let generation=0,page=1,selected,scroll=0,again,timer;
     function begin(){
         retry.hidden=true;
+        retry.textContent=t('lang_retry','Retry');
         alert.textContent='';
         status.textContent=t('lang_loading_3','Loading…');
         return ++generation;
@@ -101,12 +102,67 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
         footer.hidden=!list.childElementCount;
         alert.textContent=status.textContent='';
     }
-    function returnToList(){
+    let refresh=false;
+    async function returnToList(){
         showList();
+        if(refresh){
+            refresh=false;
+            const id=selected?.dataset.id;
+            await load(page);
+            if(!panel.open || form.hidden || !retry.hidden)return;
+            selected=Array.from(list.children).find(el=>el.dataset.id===id);
+            if(!selected){input.focus();return;}
+        }
         list.scrollTop=scroll;
         selected?.focus({preventScroll:true});
     }
+    function offerDraft(q){
+        const label=t('lang_modern_linked_invoice','Linked invoice');
+        if(q.invoice)detail.append(node('strong',label+' · '+q.invoice));
+        if(!q.revision)return;
+        const action=node('button',t('lang_modern_create_draft','Create draft invoice'));
+        action.id='quote-invoice';
+        const note=node('p',t('lang_modern_draft_effect','This links the quote to a draft. No payment is taken and stock stays unchanged.'));
+        const now=new Date();
+        if(q.valid && Date.parse(q.valid)<Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())){
+            note.prepend(node('strong',t('lang_modern_quote_elapsed','The validity date has passed. Check the agreed price.')),' ');
+        }
+        note.id='quote-effect';
+        action.setAttribute('aria-describedby',note.id);
+        detail.append(note,action);
+        action.onclick=async ()=>{
+            if(action.disabled)return;
+            action.disabled=back.disabled=close.disabled=true;
+            const request=begin();
+            refresh=true;
+            try{
+                const number=await client.convert(q.id,q.revision);
+                if(!live(request))return;
+                note.remove();
+                action.remove();
+                status.textContent=label+' · '+number;
+                detail.querySelector('strong').textContent=[state({status:'invoiced'}),buyer(q)].filter(Boolean).join(' · ');
+                back.disabled=false;
+                back.focus();
+            }catch(error){
+                if(!live(request))return;
+                status.textContent='';
+                alert.textContent=error.uncertain?
+                    t('lang_modern_check_draft','Could not confirm the draft. Reload the quote to check its status.'):
+                    t('lang_modern_review_draft','Draft not confirmed. Reload and check the quote and existing invoices.');
+                note.remove();
+                action.remove();
+                retry.textContent=t('lang_reload','Reload');
+                again=()=>showQuote(q.id);
+                retry.hidden=false;
+                retry.focus();
+            }finally{
+                back.disabled=close.disabled=false;
+            }
+        };
+    }
     async function showQuote(id){
+        detail.replaceChildren();
         form.hidden=list.hidden=footer.hidden=true;
         back.hidden=false;
         heading.textContent=t('lang_quotation_2','Quotation');
@@ -136,6 +192,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
+            offerDraft(q);
             status.textContent='';
             detail.hidden=false;
             detail.scrollTop=0;
@@ -192,7 +249,7 @@ export function mountQuoteBrowser(root,{client,on,t,money,locale,signal}) {
     });
     on(close,'click',()=>panel.close());
     on(back,'click',returnToList);
-    on(panel,'cancel',e=>{if(!back.hidden){e.preventDefault();returnToList();}});
+    on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();returnToList();}});
     on(panel,'close',()=>{
         generation++;
         list.replaceChildren();

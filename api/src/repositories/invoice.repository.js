@@ -34,6 +34,7 @@
  */
 
 const BaseModel = require('../models/base.model');
+const fingerprint = require('../utils/order-request-fingerprint');
 const { ObjectId } = require('mongodb');
 const { ensureIndexOnce } = require('../db/ensure-index');
 const docMath = require('../services/document-math');
@@ -276,11 +277,6 @@ class InvoiceRepository extends BaseModel {
         doc.due_date = new Date(now.getTime() + days * 86400000);
       }
 
-      doc.invoice_id = await this._nextInvoiceId(
-        collection,
-        wall,
-        InvoiceRepository._prefixOf(defaults)
-      );
       doc.status = 'draft';
       doc.issue_date = now;
       doc.paid_amount = 0;
@@ -297,7 +293,28 @@ class InvoiceRepository extends BaseModel {
         .slice(0, 40);
       doc.created_date = now;
       doc.created_by = String(context.userName || '');
-      const inserted = await collection.insertOne(doc);
+      // Mongo's unique _id protects concurrent retries of the same stored
+      // quote, even on standalone tills without multi-document transactions.
+      // Only createFromQuote supplies the server-side snapshot.
+      if (context.quoteRevision) {
+        doc._id = new ObjectId(context.quoteRevision.slice(0, 24));
+        const prior = await collection.findOne({ ...wall, source_quote_id: doc.source_quote_id });
+        if (prior) return this._resumeDraft(prior, doc);
+      }
+      doc.invoice_id = await this._nextInvoiceId(
+        collection,
+        wall,
+        InvoiceRepository._prefixOf(defaults)
+      );
+      let inserted;
+      try {
+        inserted = await collection.insertOne(doc);
+      } catch (error) {
+        if (!context.quoteRevision) throw error;
+        const saved = await collection.findOne({ ...wall, _id: doc._id });
+        if (!saved) throw error;
+        return this._resumeDraft(saved, doc);
+      }
       return {
         status: true,
         data: { id: String(inserted.insertedId), invoice_id: doc.invoice_id },
@@ -315,6 +332,26 @@ class InvoiceRepository extends BaseModel {
    * invoice bills. Terms are the shop's INVOICE terms (a quotation's "valid
    * till" wording has no place on a bill); everything else carries over.
    */
+  static quoteRevision(quote) {
+    return fingerprint({ quotation: JSON.parse(JSON.stringify(quote)) });
+  }
+
+  _resumeDraft(saved, doc) {
+    if (
+      !doc._id.equals(saved._id) ||
+      !doc.source_quote_id.equals(saved.source_quote_id) ||
+      saved.status !== 'draft' ||
+      saved.updated_date?.getTime() !== saved.created_date?.getTime() ||
+      saved.total !== doc.total
+    ) {
+      return { status: false, message: 'Review the existing invoice before converting this quote.' };
+    }
+    return {
+      status: true,
+      data: { id: String(saved._id), invoice_id: saved.invoice_id, existing: true },
+    };
+  }
+
   async createFromQuote(quote, context = {}) {
     if (!quote || !Array.isArray(quote.items) || !quote.items.length) {
       return { status: false, data: null, message: 'This quote has no lines to invoice' };
@@ -358,7 +395,10 @@ class InvoiceRepository extends BaseModel {
       source_quote_id: String(quote._id || ''),
       source_quote_number: quote.quote_id || '',
     };
-    return this.upsertInvoice(payload, '', context);
+    return this.upsertInvoice(payload, '', {
+      ...context,
+      quoteRevision: InvoiceRepository.quoteRevision(quote),
+    });
   }
 
   async listInvoices(params = {}, context = {}) {
@@ -756,6 +796,10 @@ class InvoiceRepository extends BaseModel {
         _id: new ObjectId(String(id)),
         ...wall,
         status: { $in: EDITABLE },
+        ...(context.cleanupQuote ? {
+          source_quote_id: context.cleanupQuote,
+          $expr: { $eq: ['$created_date', '$updated_date'] },
+        } : {}),
       });
       if (!result.deletedCount) {
         return {

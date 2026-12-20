@@ -426,6 +426,27 @@ async function total(req, res, next, savingQuote = false) {
   }
 }
 
+const InvoiceRepository = require('../repositories/invoice.repository');
+
+async function quotationInvoice(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope || !canQuote(scope, req.user) || scope.branchSettings.invoices_enable !== true)
+      return res.status(403).json({ message: 'Quotations unavailable.' });
+    const { id, revision } = req.body || {};
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id) ||
+        typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision))
+      return res.status(400).json({ message: 'Review the updated quotation.' });
+    return await require('./invoices.controller').convertQuotation(req, res, {
+      branchId: scope.branchId, licenseId: scope.licenseId, branchName: scope.branchSettings.branch_name,
+      userId: scope.userId, userName: req.user.username || req.user.email || '',
+    }, id, revision);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function savedQuotations(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -449,6 +470,11 @@ async function savedQuotations(req, res, next) {
       if (!record.status) return missing();
       const q = record.data;
       return res.json({
+        ...(scope.branchSettings.invoices_enable === true ? {
+          ...(['open', 'draft', 'sent', 'accepted'].includes(q.status)
+            ? { revision: InvoiceRepository.quoteRevision(q) } : {}),
+          ...(q.status === 'invoiced' ? { invoice: q.invoice_number } : {}),
+        } : {}),
         ...summary(q), subtotal: q.subtotal, tax: q.tax_total, discount: q.discount?.computed,
         items: q.items.map(line => ({
           name: line.item_name, description: line.description, qty: line.qty, price: line.unit_price,
@@ -663,7 +689,7 @@ module.exports = {
   findReceipt: (req, res, next) => receipt(req, res, next, false, true),
   share: (req, res, next) => receipt(req, res, next, true),
   quotation: (req, res, next) => total(req, res, next, true),
-  open, total, savedQuotations, prepareCustomer, reviewClear, resumeRegister,
+  open, total, quotationInvoice, savedQuotations, prepareCustomer, reviewClear, resumeRegister,
   reviewBalance: (req, res, next) => balance(req, res, next, false),
   settleBalance: (req, res, next) => balance(req, res, next, true),
   reviewHold: (req, res, next) => heldSale(req, res, next, false),

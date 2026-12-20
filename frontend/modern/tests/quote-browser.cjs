@@ -2,7 +2,7 @@
 
 const assert=require('node:assert/strict');
 
-exports.exercise=async ({page,db,capture,key,errors,limited,touch})=>{
+exports.exercise=async ({page,db,capture,key,errors,invoice,limited,touch})=>{
     const quotes=db.collection('quotes');
     const {_id:branch_id,license}=await db.collection('branches').findOne({});
     const docs=Array.from({length:26},(_,i)=>({
@@ -63,7 +63,7 @@ exports.exercise=async ({page,db,capture,key,errors,limited,touch})=>{
         const cart=()=>page.$eval('#sale-cart',el=>el.innerText);
         const active=await cart();
         await press('#saved-quotes');
-        if(!touch && !limited){
+        if(!touch && !limited && !invoice){
             await visible('#quote-retry');
             await capture('retry');
             await press('#quote-retry');
@@ -132,6 +132,52 @@ exports.exercise=async ({page,db,capture,key,errors,limited,touch})=>{
         assert.doesNotMatch(text,/Private fixture|Willow Cafe/);
         await evaluateBounds();
         await capture('detail');
+        if(invoice){
+            const action='#quote-invoice:enabled';
+            await visible(action);
+            await page.focus(action);
+            await evaluateBounds();
+            await capture('review');
+            const id=docs[0]._id;
+            await quotes.updateOne({_id:id},{$set:{'items.0.unit_price':22,'items.0.line_total':44,total:44,subtotal:44}});
+            await key('Enter');
+            await visible('#quote-retry');
+            await capture('stale');
+            const drafts=db.collection('invoices');
+            assert.equal(await drafts.countDocuments(),0);
+            await press('#quote-retry');
+            await visible(action);
+            assert.match(await page.$eval(panel+' dl',el=>el.innerText),/44/);
+            await press(action);
+            if(touch){
+                await visible('#quote-retry');
+                await capture('uncertain');
+                await press('#quote-retry');
+            }
+            await page.waitForFunction(()=>document.querySelector('#quote-browser').innerText.includes('Linked invoice'),{timeout:6000});
+            await evaluateBounds();
+            await capture('linked');
+            const draft=await drafts.findOne({source_quote_id:id});
+            assert.equal(draft.total,44);
+            assert.equal(draft.status,'draft');
+            assert.equal(String((await quotes.findOne({_id:id})).invoice_id),String(draft._id));
+            await key('Escape');
+            await page.waitForFunction(sel=>document.activeElement.matches(sel),{timeout:6000},chosen);
+            assert.match(await page.$eval(chosen,el=>el.innerText),/invoiced/i);
+            await press(chosen);
+            await visible(panel+' .qb-detail dl');
+            assert.equal(await page.$('#quote-invoice'),null);
+            assert.ok((await page.$eval(panel,el=>el.innerText)).includes(draft.invoice_id));
+            await press(panel+' .qb-head button:last-child');
+            assert.equal(await cart(),active);
+            await press('[aria-label="Decrease Croissant"]');
+            assert.equal(await drafts.countDocuments(),1);
+            for(const name of ['sales','transaction'])assert.equal(await db.collection(name).countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('PASS stale price refused, refreshed 44 linked once, no sale or transaction, cart and list focus restored', {touch,lostReply:touch});
+            return;
+        }
+        assert.equal(await page.$('#quote-invoice'),null);
         if(touch)await themes('detail',['h2','dt','dd','.qb-head button']);
         await key('Escape');
         assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),String(docs[0]._id));

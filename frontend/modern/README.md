@@ -1502,8 +1502,8 @@ workflow needs a separate decision about numbering before rollout.
 
 Classic Quotes maps to Cart > Quotes in Modern checkout. Header search in
 Classic opens the quote list for “saved quotes” and the existing entry form
-for “save quotation”. Neither search submits a document. The Modern view is
-read-only, including when opened with an active cart. Find a number or buyer,
+for “save quotation”. “Convert quote to invoice” opens the list for authorized
+writers. Search never submits a document. Find a number or buyer,
 filter by status and local creation date, and sort by date, amount or validity.
 Search runs before paging through the shared quotation list adapter. Arrow
 keys move between results and the search field. Enter reads the selected ID,
@@ -1515,8 +1515,17 @@ customer read permission can search by quote number only. The API checks the
 cashier, quotation setting, active register and outlet on every request and
 omits buyer names from their response. No bank settings, contact details,
 costs or signing links are part of the read model. Hidden samples remain
-excluded from number search and direct reads. This screen has no write,
-export, conversion or payment action. Use Classic for those workflows.
+excluded from number search and direct reads. When both modules are enabled, open a
+quote and review its validity, prices and total before selecting Create draft
+invoice. Use Classic for editing, issuing, exporting or recording payment.
+
+Only the quote ID and reviewed revision are submitted with the register.
+The shared Classic conversion uses stored prices. Retries on one database
+recover an untouched draft from the same snapshot. A changed quote or draft
+requires review. Reload after a timeout reads the link without resubmitting.
+There is no new collection or sync channel. Independent databases still need
+conflict handling before cross-till use. Switching to Classic retains all
+saved quotes and invoices.
 
 The list indexes now include a stable ID tie-breaker for equal dates or
 amounts. Existing indexes and records are retained. This read path uses the

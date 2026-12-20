@@ -66,7 +66,8 @@ test('two cashiers converting the same quote retain one linked draft', async (t)
   );
   const delayed = await convert();
   assert.equal(winner?.type, 'success', delayed.message);
-  assert.equal(delayed.type, 'error');
+  assert.equal(delayed.type, 'success');
+  assert.equal(delayed.data.id, winner.data.id);
   assert.equal(await drafts.countDocuments(), 1);
   const saved = await quotes.findOne({ _id: quote._id });
   assert.equal(String(saved.invoice_id), winner.data.id);
@@ -126,4 +127,22 @@ test('two cashiers converting the same quote retain one linked draft', async (t)
     await drafts.findOne({ _id: new ObjectId(recovered.data.id), source_quote_id: interrupted })
   );
   assert.equal(await drafts.countDocuments(), 2);
+
+  const gap = new ObjectId();
+  await quotes.insertOne({ ...quote, _id: gap, quote_id: 'Q-4' });
+  t.mock.method(quotes, 'updateOne', async () => { throw Error('disconnected'); }, { times: 1 });
+  assert.equal((await convert(gap)).type, 'error');
+  const orphan = await drafts.findOne({ source_quote_id: gap });
+  assert.equal((await convert(gap)).data.id, String(orphan._id));
+  assert.equal(await drafts.countDocuments(), 3);
+  await drafts.deleteOne({ _id: orphan._id });
+  assert.equal((await convert(gap)).type, 'error');
+
+  const changed = new ObjectId();
+  await quotes.insertOne({ ...quote, _id: changed, quote_id: 'Q-5' });
+  t.mock.method(quotes, 'updateOne', async () => { throw Error('disconnected'); }, { times: 1 });
+  assert.equal((await convert(changed)).type, 'error');
+  await drafts.updateOne({ source_quote_id: changed }, { $set: { updated_date: new Date(1) } });
+  assert.equal((await convert(changed)).type, 'error');
+  assert.equal(await drafts.countDocuments({ source_quote_id: changed }), 1);
 });

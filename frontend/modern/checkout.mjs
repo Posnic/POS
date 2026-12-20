@@ -206,6 +206,12 @@ export function checkout(client, session) {
         ...(session.canQuote ? {
             quotationClient: {
                 buyers:session.quoteBuyers === true,
+                async convert(id,revision) {
+                    const response=await request('post','sales/modern/quotation-invoice',attachShift({id,revision}));
+                    verifyScope();
+                    if(!response?.data?.invoice_id)throw Object.assign(Error(),{uncertain:true});
+                    return response.data.invoice_id;
+                },
                 async read(query) {
                     const response=await request('post','sales/modern/quotations',attachShift(query));
                     verifyScope();

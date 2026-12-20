@@ -72,14 +72,21 @@ module.exports = {
    * meanwhile - the invoice just created is removed again rather than left
    * as a second bill for one promise.
    */
-  async fromQuote(req, res) {
+  fromQuote(req, res) {
+    return module.exports.convertQuotation(req, res, contextOf(req), req.params.quoteId);
+  },
+
+  async convertQuotation(req, res, ctx, id, revision) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const ctx = contextOf(req);
-      const q = await quotes.getQuote(req.params.quoteId, ctx);
+      const q = await quotes.getQuote(id, ctx);
+      if (q.unavailable) return fail(res, 'Quotations unavailable.', 503);
       if (!q.status) return fail(res, q.message, 404);
       const quote = q.data;
       if (quote.status === 'invoiced' && quote.invoice_id) {
+        const linked = await repository.getInvoice(quote.invoice_id, ctx);
+        if (!linked.status || String(linked.data.source_quote_id) !== String(quote._id))
+          return fail(res, 'Check the linked invoice before continuing.', 409);
         return ok(
           res,
           { id: String(quote.invoice_id), invoice_id: quote.invoice_number || '', existing: true },
@@ -89,6 +96,8 @@ module.exports = {
       if (!['open', 'draft', 'sent', 'accepted'].includes(quote.status)) {
         return fail(res, 'Only an open or accepted quote can become an invoice');
       }
+      if (revision !== undefined && InvoiceRepository.quoteRevision(quote) !== revision)
+        return fail(res, 'Review the updated quotation.', 409);
       const created = await repository.createFromQuote(quote, ctx);
       if (!created.status) return fail(res, created.message);
       const stamped = await quotes.transition(
@@ -108,7 +117,7 @@ module.exports = {
             503
           );
         }
-        const removed = await repository.deleteInvoice(created.data.id, ctx);
+        const removed = await repository.deleteInvoice(created.data.id, { ...ctx, cleanupQuote: quote._id });
         if (!removed.status) {
           return fail(res, 'Check the extra invoice draft before continuing.', 409);
         }

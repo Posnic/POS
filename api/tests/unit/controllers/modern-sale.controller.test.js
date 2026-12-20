@@ -631,6 +631,26 @@ test.each([undefined,false,'false',true])('quotation requires opt-in and both sa
   expect(service.previewSale).not.toHaveBeenCalled();
 });
 
+test.each([undefined, false, 'true', true])('draft conversion checks both modules and the reviewed revision (%s)', async enabled => {
+  const { quotationInvoice } = require('../../../src/controllers/modern-sale.controller');
+  const branchSettings = { _id: branch, license, cash_register_enable: false, quotes_enable: true, invoices_enable: enabled };
+  sales.buildSaleContext.mockResolvedValue({ branchId: branch, licenseId: license, userId: new ObjectId(), branchSettings });
+  sales.checkPermission.mockReturnValue(true);
+  const res = { set(){}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const req = { user: {}, body: { id: String(product) } };
+  const next = e => { throw e; };
+  await quotationInvoice(req, res, next);
+  expect(res.status).toHaveBeenLastCalledWith(enabled === true ? 400 : 403);
+  req.body.revision = 'a'.repeat(64);
+  req.user.access = { sale: { write: false } };
+  await quotationInvoice(req, res, next);
+  expect(res.status).toHaveBeenLastCalledWith(403);
+  req.user.access.sale.write = true;
+  branchSettings.quotes_enable = false;
+  await quotationInvoice(req, res, next);
+  expect(res.status).toHaveBeenLastCalledWith(403);
+});
+
 test('cashiers without customer read see only quote number search and no buyer data',async()=>{
   const {savedQuotations}=require('../../../src/controllers/modern-sale.controller');
   const Repository=require('../../../src/repositories/quote.repository');

@@ -112,7 +112,7 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
-  for (const phrase of ['find quotation','saved quotes','view estimate']) {
+  for (const phrase of ['find quotation','saved quotes','view estimate','convert quote to invoice']) {
     assert.match(matches(phrase)[0].textContent,/Quotes/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
     assert.equal(routes.at(-1),'quotes');
@@ -123,6 +123,7 @@ test('header search resolves action wording, settings and role changes through t
     assert.equal(routes.at(-1),'quotes/new');
   }
   w.PosnicPro.userACL.sales.write = false;
+  assert.ok(!matches('convert quote to invoice').some(row=>row.textContent.includes('Quotes')));
   assert.ok(!matches('prepare estimate').some(row=>/New quotation/i.test(row.textContent)));
   w.PosnicPro.palette.close();
   assert.equal(matches('new sales').length, 0);
