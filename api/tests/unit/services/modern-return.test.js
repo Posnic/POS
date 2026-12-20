@@ -395,3 +395,54 @@ test('split allocation follows the receipt currency and accounts for refunds at 
   sale.money.currencyDigits = 0;
   expect(remaining(sale)).toBeNull();
 });
+
+test.each([0, 12.75, 40])('split exchange validates each terminal action for %s replacement cash', async cash => {
+  const { scope, call, findOne } = fixture({
+    payment_mode: 'Cash, Card', manual_card_amount: 42, multi_payment: { Cash: 30, Card: 42 },
+  });
+  scope.userId = new ObjectId();
+  scope.deviceId = 'test-terminal';
+  scope.manualMethods = ['Card'];
+  const db = { collection: () => ({ findOne }) };
+  const { body } = await call();
+  const exchangeReturn = { id: body.id, revision: body.revision, method: 'Cash, Card', cash: 18.25, replacementCash: cash,
+    lines: [{ key: body.lines[0].key, quantity: 1 }] };
+  const preview = input => require('../../../src/services/exchange-review').review(
+    db, scope, input, { header: { salesTotalForDoc: 40 } }
+  );
+  expect((await preview({ ...exchangeReturn, method: 'Cash' })).status).toBe(409);
+  const step = await preview({ ...exchangeReturn, replacementCash: undefined });
+  expect(step.body).toEqual({ id: body.id, credit: 36, price: 40, needsPayment: true });
+  expect(step.returnConfirmation).toBeUndefined();
+  for (const replacementCash of [-1, 40.01, 1.234, '10', null])
+    expect((await preview({ ...exchangeReturn, replacementCash })).status).toBe(409);
+  expect((await preview({ ...exchangeReturn, cash: 31 })).status).toBe(409);
+  const reviewed = await preview(exchangeReturn);
+  expect(reviewed.body).toMatchObject({ manualCard: true, price: 40, credit: 36, difference: 4 });
+  const authorize = jest.fn(() => false);
+  const commands = { findOne: jest.fn(async () => null), insertOne: jest.fn() };
+  const store = { collection: name => name === 'sales' ? { findOne } : commands };
+  const attempt = async flags => {
+    const gate = await require('../../../src/services/exchange-settlement').open(store, scope, {
+      exchangeReturn, exchangeCredit: 36, exchangeRevision: reviewed.body.revision, idempotencyKey: 'test-manual-exchange-001', ...flags,
+    });
+    return gate.settle({ reviewed, authorize });
+  };
+  const { split } = reviewed.body;
+  expect(split.refund).toEqual({ Cash: 18.25, Card: 17.75 });
+  expect(split.payment).toEqual({ Cash: cash, Card: 40 - cash });
+  expect(split.cash.difference).toBe(Math.abs(cash - 18.25));
+  expect(split.card.difference).toBe(Math.abs(22.25 - cash));
+  expect((await preview({ ...exchangeReturn, replacementCash: cash === 40 ? 0 : 40 })).body.revision)
+    .not.toBe(reviewed.body.revision);
+  const valid = { exchangeSplit: split, cardRefundConfirmed: true, ...(cash < 40 ? { cardPaymentConfirmed: true } : {}) };
+  for (const flags of [{ exchangeSplit: undefined }, { cardRefundConfirmed: undefined },
+    { cardPaymentConfirmed: cash < 40 ? undefined : true }, { exchangeSplit: { ...split, payment: split.refund } }])
+    expect((await attempt({ ...valid, ...flags })).status).toBe(422);
+  expect(authorize).not.toHaveBeenCalled();
+  expect((await attempt(valid)).status).toBe(403);
+  expect(authorize).toHaveBeenCalledTimes(1);
+  expect(commands.insertOne).not.toHaveBeenCalled();
+  scope.manualMethods = [];
+  expect((await preview(exchangeReturn)).status).toBe(409);
+});

@@ -15,6 +15,24 @@ function app(header=false){
  w.$=fn=>fn();w.eval(source);
  return {dom,w,scope,journal,entry,calls,alerts,recovery:w.PosnicPro.orderRecovery};
 }
+test('Classic keeps a split exchange pending until both amounts and directions agree',()=>{
+ const a=app();
+ const split={refund:{Cash:15.25,Card:64.75},payment:{Cash:40,Card:30},
+    cash:{direction:'collect',difference:24.75},card:{direction:'refund',difference:34.75}};
+ const command=a.journal.save({idempotencyKey:'split-exchange',exchangeReturn:{id:'bill',method:'Cash, Card'},
+    originalNumber:'B1',exchangeCredit:80,sales_total:70,exchangeSplit:split,direction:'refund',difference:10});
+ a.recovery.show();
+ assert.match(a.w.document.querySelector('dialog').textContent,/Check cash and terminal/);
+ for(const [i,value] of [undefined,{...split,cash:split.card},{...split,payment:split.refund},split].entries()){
+    a.recovery.retry(command);
+    assert.equal(a.calls[i][0].url,'sales/modern/exchange-status');
+    a.calls[i][1]({type:'success',data:{_id:'new',original_id:'bill',price:70,credit:80,return_id:'r',
+        manualCard:true,split:value,direction:'refund',difference:10}});
+    assert.equal(a.journal.pending().length,i===3?1:2);
+ }
+ a.dom.window.close();
+});
+
 test('manual card exchange recovery requires matching method and refund credit',()=>{
  const a=app();
  const command=a.journal.save({idempotencyKey:'manual-exchange',exchangeReturn:{id:'bill',method:'Card'},

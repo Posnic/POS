@@ -212,12 +212,12 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             get('input')?.select();
         }
     }
-    function allocate(result,lines){
+    function allocate(result,lines,swapping=false){
         splitQuote=result;
-        command={lines,limits:result.limits};
+        command={lines,swapping,limits:result.limits};
         show('allocate',result.wallet?t('lang_wallet_return_split','Enter the cash refund to see the amount to credit to the wallet.'):
             t('lang_refund_split_choose','Enter the cash refund to see the amount for the original card.'),
-            t('lang_modern_review_return','Review refund'));
+            swapping?t('lang_exchange_items','Exchange items'):t('lang_modern_review_return','Review refund'));
         summary(t('lang_refundpaytotal_title','Return Total'),result.amount);
         const label=add(area,'label','');
         const {min,max}=result.limits;
@@ -247,13 +247,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         try {
             const input={id:saved._id,revision:review.revision,lines,cash};
             const result=await client.review(input);
+            if(result.limits){allocate(result,lines,swapping);return;}
             if(swapping){
                 if(!result.canExchange||!result.confirm) {await load();return;}
-                if(result.manualCard)input.method='Card';
+                if(result.allocation){
+                    input.method='Cash, Card';
+                    input.cash=result.allocation.Cash;
+                }else if(result.manualCard)input.method='Card';
                 exchange.open(input,result);
                 return;
             }
-            if(result.limits){allocate(result,lines);return;}
             if(!result.confirm) { await load(); return; }
             command={...input,confirm:result.confirm};
             show('confirm',result.allocation?.Wallet>0?
@@ -340,7 +343,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 input.select();
                 return;
             }
-            confirm(command.lines,cash);
+            confirm(command.lines,cash,command.swapping);
         } else if(state==='confirm'){
             if(review.manualCard){
                 if(!get('#terminal-refund')?.checked)return;

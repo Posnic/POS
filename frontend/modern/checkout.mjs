@@ -244,11 +244,7 @@ export function checkout(client, session) {
                             const result=await request('post',route,{...entry.payload,...credentials},entry.id);
                             verifyScope();
                             const data=result?.data;
-                            if(!data?._id || !data.sale_number || !data.return_id ||
-                                data.original_id!==payload.exchangeReturn.id || data.price!==payload.sales_total ||
-                                (data.manualCard===true)!==(payload.exchangeReturn.method==='Card') ||
-                                (data.manualCard && data.credit!==payload.exchangeCredit) ||
-                                data.direction!==payload.direction || data.difference!==payload.difference)
+                            if(!data?.sale_number||!session.journal.matchesExchange(payload,data))
                                 throw Error('Check the exchange receipts.');
                             session.journal.confirm(entry,result);
                             return data;
@@ -263,12 +259,13 @@ export function checkout(client, session) {
                         }
                     }
                 } : {}),
-                async previewExchange({id,revision,lines,method},draft){
+                async previewExchange({id,revision,lines,method,cash,replacementCash},draft){
                     const response=await request('post',session.previewRoute,
-                        attachShift({...draft,exchangeReturn:{id,revision,lines,method}}));
+                        attachShift({...draft,exchangeReturn:{id,revision,lines,method,cash,replacementCash}}));
                     verifyScope();
                     const result=response?.exchangeReview;
-                    if(!result?.revision || result.id!==id || result.price!==response.header?.salesTotalForDoc)
+                    const allocating=method==='Cash, Card' && replacementCash===undefined && result?.needsPayment===true;
+                    if((!allocating&&!result?.revision) || result.id!==id || result.price!==response.header?.salesTotalForDoc)
                         throw Error('Check the original receipt and replacement.');
                     return response;
                 },

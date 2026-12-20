@@ -20,12 +20,21 @@ function verified(original, replacement) {
       String(row.returnObjId) !== source.return_object_id || source.price !== replacement.sales_total ||
       source.credit !== row.itemsTotalAmount || source.price !== link.price ||
       source.direction !== link.direction || source.difference !== link.difference) return false;
-  if (row.manual_refund_method === 'Card' || replacement.manual_card_amount > 0) {
+  const policy = Money.snapshot(link);
+  if (row.refund_allocation) {
+    const { breakdown, tenders } = require('./exchange-split');
+    const paid = replacement.multi_payment;
+    const split = breakdown(policy, source.credit, source.price, row.refund_allocation, paid?.Cash ?? 0);
+    if (!split || (row.manual_refund_method === 'Card') !== (split.refund.Card > 0) ||
+        (replacement.manual_card_amount ?? 0) !== split.payment.Card ||
+        replacement.payment_mode !== Object.keys(tenders(split.payment)).join(', ') ||
+        !paid || Object.keys(paid).length !== Object.keys(tenders(split.payment)).length ||
+        Object.entries(paid).some(([key, value]) => !value || split.payment[key] !== value)) return false;
+  } else if (row.manual_refund_method === 'Card' || replacement.manual_card_amount > 0) {
     if (row.manual_refund_method !== 'Card' || replacement.payment_mode !== 'Card' ||
         replacement.manual_card_amount !== source.price || replacement.multi_payment?.Card !== source.price)
       return false;
   }
-  const policy = Money.snapshot(link);
   const minor = value => Money.toMinor(value, policy);
   const amounts = [source.credit, source.price, source.difference];
   if (!amounts.every(value => Number.isFinite(value) && value >= 0 &&
@@ -45,8 +54,8 @@ async function related(sales, filter, current) {
   if (!refs.length) return;
   const ids = refs.map(([, id]) => id).filter(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id));
   const projection = { sales_id: 1, sales_total: 1, exchange_origin: 1,
-    payment_mode: 1, manual_card_amount: 1, 'multi_payment.Card': 1 };
-  for (const key of ['exchange', 'manual_refund_method', 'returnObjId', 'returnId', 'itemsTotalAmount', 'review_required'])
+    payment_mode: 1, manual_card_amount: 1, multi_payment: 1 };
+  for (const key of ['exchange', 'refund_allocation', 'manual_refund_method', 'returnObjId', 'returnId', 'itemsTotalAmount', 'review_required'])
     projection['items_return.returnArray.' + key] = 1;
   const records = ids.length ? await sales.find({ ...filter, _id: { $in: ids.map(id => new ObjectId(id)) } },
     { projection }).toArray() : [];

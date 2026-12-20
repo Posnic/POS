@@ -11,23 +11,30 @@ async function review(db, scope, selection, replacement) {
   if (!selection?.id || !selection.revision || !Array.isArray(selection.lines) ||
       !scope.userId || scope.registerUnavailable) return stale;
   const { id, revision, lines } = selection;
-  const result = await returns.review(db, scope, { id, revision, lines }, false);
+  const result = await returns.review(db, scope, { id, revision, lines, cash: selection.cash }, false);
   if (result.status !== 200) return result;
   const original = result.body;
   // The cashier must explicitly request the saved manual channel. A Card
   // label alone is not proof of an independently completed terminal sale.
-  const card = original.manualCard === true;
-  if (!original.confirm || !original.canExchange || original.wallet || original.allocation ||
-      original.limits || original.unavailable || (card ? selection.method !== 'Card' :
-        selection.method !== undefined && selection.method !== 'Cash')) return stale;
+  const allocated = !!original.allocation;
+  const method = allocated ? 'Cash, Card' : original.manualCard ? 'Card' : 'Cash';
+  if (!original.confirm || !original.canExchange || original.wallet ||
+      original.limits || original.unavailable || (selection.method ?? 'Cash') !== method ||
+      (!allocated && (selection.cash !== undefined || selection.replacementCash !== undefined))) return stale;
   const policy = money.policy(scope.branchSettings);
   const credit = original.amount;
   const price = replacement.header.salesTotalForDoc;
   const exact = value => Number.isFinite(value) && value >= 0 &&
     money.fromMinor(money.toMinor(value, policy), policy) === value;
-  let difference;
+  let difference, split;
   try {
     if (!exact(price) || !exact(credit)) return stale;
+    if (allocated) {
+      if (selection.replacementCash === undefined)
+        return { status: 200, body: { id: original.id, credit, price, needsPayment: true } };
+      split = require('./exchange-split').breakdown(policy, credit, price, original.allocation, selection.replacementCash);
+      if (!split) return stale;
+    }
     difference = money.toMinor(price, policy) - money.toMinor(credit, policy);
   } catch {
     return stale;
@@ -39,7 +46,8 @@ async function review(db, scope, selection, replacement) {
       id: original.id,
       number: original.number,
       selected: original.selected,
-      ...(card ? { manualCard: true } : {}),
+      ...(split ? { split } : {}),
+      ...(original.manualCard || split?.payment.Card > 0 ? { manualCard: true } : {}),
       credit,
       price,
       direction: difference > 0 ? 'collect' : difference < 0 ? 'refund' : 'even',
@@ -48,7 +56,7 @@ async function review(db, scope, selection, replacement) {
       currencyDigits: policy.currencyDigits,
       revision: fingerprint({
         branch: String(scope.branchId), shop: String(scope.licenseId),
-        receipt: original.confirm, policy, replacement,
+        receipt: original.confirm, policy, replacement, ...(split ? { split } : {}),
       }),
     },
   };

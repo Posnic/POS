@@ -84,7 +84,22 @@
             storage.setItem(key(scope, entry.id), JSON.stringify(saved));
             return true;
         }
-        return { save: save, pending: pending, confirm: confirm, reject: reject };
+        function matchesExchange(payload, data) {
+            var split = payload.exchangeSplit;
+            var card = split ? split.refund.Card > 0 || split.payment.Card > 0 : payload.exchangeReturn.method === 'Card';
+            if (!data || !data._id || !data.return_id ||
+                data.original_id !== payload.exchangeReturn.id || data.price !== payload.sales_total ||
+                data.direction !== payload.direction || data.difference !== payload.difference ||
+                (data.manualCard === true) !== card || ((card || split) && data.credit !== payload.exchangeCredit) ||
+                !!data.split !== !!split || !!split !== (payload.exchangeReturn.method === 'Cash, Card')) return false;
+            return !split || ['refund', 'payment', 'cash', 'card'].every(function (key) {
+                var fields = key === 'refund' || key === 'payment' ? ['Cash', 'Card'] : ['direction', 'difference'];
+                return data.split[key] && fields.every(function (field) {
+                    return data.split[key][field] === split[key][field];
+                });
+            });
+        }
+        return { matchesExchange: matchesExchange, save: save, pending: pending, confirm: confirm, reject: reject };
     }
     if (typeof module === 'object' && module.exports) module.exports = { create: create };
     else root.PosnicOrderJournal = { create: create };

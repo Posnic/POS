@@ -529,8 +529,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
         await capture('paid');
-        if(['--hold-shift-split','--hold-shift-split-touch'].includes(mode))
+        if(['--hold-shift-split','--hold-shift-split-touch'].includes(mode)){
+            if(process.env.POSNIC_TEST_SPLIT_EXCHANGE)
+                return require('./card-exchange.cjs')({page,db,key,capture,verifyFloat,fixture,touch,sale:result.docs[0],errors});
             await require('./split-return.cjs')({page,db,key,capture,verifyFloat,touch,fixture,sale:result.docs[0]});
+        }
         if(cardOnly&&process.env.POSNIC_TEST_CARD_EXCHANGE)
             return require('./card-exchange.cjs')({page,db,key,capture,verifyFloat,fixture,touch,sale:result.docs[0],errors});
         if(cardOnly)await require('./manual-card.cjs')({page,db,key,capture,verifyFloat,fixture,sale:result.docs[0]});

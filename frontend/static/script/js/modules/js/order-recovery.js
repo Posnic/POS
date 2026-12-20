@@ -45,11 +45,7 @@
                     PosnicPro.post(params, function (response) {
                         try {
                             if (response.type !== 'success') throw new Error(response.message || t('lang_submission_save_failed','Could not save the order.'));
-                            if (entry.payload.exchangeReturn && (!response.data || !response.data.return_id ||
-                                response.data.original_id !== entry.payload.exchangeReturn.id ||
-                                (response.data.manualCard === true) !== (entry.payload.exchangeReturn.method === 'Card') ||
-                                (response.data.manualCard && response.data.credit !== entry.payload.exchangeCredit) ||
-                                response.data.price !== entry.payload.sales_total))
+                            if (entry.payload.exchangeReturn && !PosnicPro.sales.submissionJournal().matchesExchange(entry.payload, response.data))
                                 throw new Error(t('lang_exchange_check','Check exchange'));
                             PosnicPro.sales.submissionJournal().confirm(entry, response);
                             PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
@@ -81,7 +77,9 @@
                 var section=node('section',undefined,'border rounded p-3 mb-3');
                 section.appendChild(node('h5',entry.payload.exchangeReturn ? t('lang_exchange_items','Exchange items')+' #'+entry.payload.originalNumber : entry.payload.settle_balance ? t('lang_payment','Payment')+' #'+entry.payload.sale_number : entry.payload.settle_hold ? t('lang_payment','Payment') : entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
                 section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
-                if (entry.payload.exchangeReturn && entry.payload.exchangeReturn.method === 'Card') {
+                if (entry.payload.exchangeSplit) {
+                    section.appendChild(node('p',t('lang_exchange_split_check','Check cash and terminal records. Do not repeat any payment or refund.')));
+                } else if (entry.payload.exchangeReturn && entry.payload.exchangeReturn.method === 'Card') {
                     section.appendChild(node('p',t('lang_exchange_terminal_check','Check both terminal records. Do not repeat the refund or payment.')));
                     section.appendChild(node('p',t('lang_exchange_credit','Return credit')+': '+String(entry.payload.exchangeCredit)));
                 }

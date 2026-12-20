@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict');
 
 module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors})=>{
-    const kind=process.env.POSNIC_TEST_CARD_EXCHANGE;
+    const split=!!process.env.POSNIC_TEST_SPLIT_EXCHANGE;
+    const kind=split?'refund':process.env.POSNIC_TEST_CARD_EXCHANGE;
     const lost=!!process.env.POSNIC_TEST_EXCHANGE_LOST;
     const [count,price,label]={
         collect:[1,70,'Net card increase'],refund:[2,70,'Net card decrease'],even:[1,40,'No net card change']
@@ -28,11 +29,29 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
     await page.waitForSelector('#refund .refund-line input',{visible:true});
     for(let i=0;i<count;i++)await press('#refund .refund-line button:last-child');
     await press('#start-exchange');
+    if(split){
+        await page.waitForSelector('#refund-cash',{visible:true,timeout:4000});
+        await page.type('#refund-cash','15.25');
+        await capture('refund-cash');
+        await press('#refund .primary');
+    }
+    const allocate=async()=>{
+        const input='#exchange-cash';
+        await page.waitForSelector(input,{visible:true,timeout:5000});
+        await page.type(input,'71');
+        await press(next);
+        assert.equal(await page.$eval(input,el=>el.getAttribute('aria-invalid')),'true');
+        await page.$eval(input,el=>{el.value='';});
+        await page.type(input,'40');
+        await capture('payment-cash');
+        await press(next);
+    };
     const search='#exchange input[type=search]';
     await page.waitForSelector(search,{visible:true,timeout:5000});
     await page.type(search,kind==='even'?'Croissant':'Danish');
     await press('#exchange .matches button');
     await press(next);
+    if(split)await allocate();
     const refund='#exchange-card-refund',payment='#exchange-card-payment';
     await page.waitForSelector(refund,{visible:true,timeout:6000});
     const check=async selector=>{
@@ -41,14 +60,17 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
     };
     const disabled=()=>page.$eval(next,el=>el.disabled);
     const text=await page.$eval('#exchange .summary',el=>el.innerText);
-    assert.ok(text.includes(label)&&!text.includes('cash'),text);
+    assert.ok(text.includes(label),text);
+    if(split){
+        for(const value of ['Collect cash','24.75','34.75','64.75','30.00'])assert.ok(text.includes(value),text);
+    }else assert.ok(!text.includes('cash'));
     assert.ok(text.includes(credit.toFixed(2))&&text.includes(price.toFixed(2)));
     assert.equal(await disabled(),true);
     await check(refund);
     assert.equal(await disabled(),true);
     await capture('card-one');
     await press(back);
-    await press(next);
+    if(split)await allocate();else await press(next);
     await page.waitForSelector(refund,{visible:true});
     assert.equal(await page.$eval(refund,el=>el.checked),false);
     await check(payment);
@@ -69,6 +91,8 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
             },preset);
             assert.ok(await contrast(page,next)>=4.5,preset);
             assert.ok(await page.$eval('#exchange',el=>el.scrollWidth<=el.clientWidth+1 &&
+                el.querySelector('footer').getBoundingClientRect().bottom<=innerHeight &&
+                el.querySelector('.exchange-scroll').scrollWidth<=el.querySelector('.exchange-scroll').clientWidth+1 &&
                 [...el.querySelectorAll('.exchange-terminal label,footer button')].every(b=>
                     b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth+1)),preset);
             if(preset==='custom')assert.ok(await page.$$eval('.exchange-terminal p,.exchange-terminal span',
@@ -99,11 +123,11 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
         await capture('card-unknown');
         await key('Escape');
         const paid=await snapshot();
-        if(kind==='even'){
+        if(kind==='even'||split){
             await page.reload();
             await page.waitForFunction(()=>document.querySelector('#exchange[open] .primary')?.innerText==='Check exchange');
             const restored=await page.$eval('#exchange',el=>el.innerText);
-            assert.ok(restored.includes(label)&&restored.includes('Do not repeat')&&!restored.includes('cash'),restored);
+            assert.ok(restored.includes(label)&&restored.includes('Do not repeat')&&!restored.includes('Collect cash'),restored);
             await capture('card-restored');
         }
         await press(next);
@@ -115,7 +139,7 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
     await page.waitForFunction(()=>document.querySelector('#exchange-heading').innerText==='Exchange recorded',{timeout:8500});
     assert.equal(calls.length,lost?2:1);
     assert.deepEqual(external,[]);
-    assert.ok(await page.$eval('#exchange [role=alert]',el=>el.textContent.includes('Do not repeat')));
+    if(!split||lost)assert.ok(await page.$eval('#exchange [role=alert]',el=>el.textContent.includes('Do not repeat')));
     await capture('card-saved');
     const [bills,items,logs,registers]=await snapshot();
     assert.equal(bills.length,2);
@@ -126,13 +150,15 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
     assert.equal(original.items_return[0].returnArray.exchange.completed,true);
     assert.equal(replacement.exchange_origin.completed,true);
     assert.equal(replacement.exchange_origin.difference,Math.abs(price-credit));
-    assert.equal(replacement.manual_card_amount,price);
-    assert.deepEqual(replacement.multi_payment,{Card:price});
+    if(split)assert.deepEqual(original.items_return[0].returnArray.refund_allocation,{Cash:15.25,Card:64.75});
+    assert.equal(replacement.manual_card_amount,split?30:price);
+    assert.deepEqual(replacement.multi_payment,split?{Cash:40,Card:30}:{Card:price});
     assert.equal(logs.length,before[2].length+2);
     assert.equal(items.find(row=>row.name==='Croissant').available_quantity,7+count-(kind==='even'?1:0));
     assert.equal(items.find(row=>row.name==='Danish Pastry').available_quantity,kind==='even'?10:9);
-    assert.deepEqual(registers[0].register_sales.map(row=>row.multi_payment),[{Card:120-credit},{Card:price}]);
-    assert.equal((await verifyFloat(db,registers[0],25)).Card,120-credit+price);
+    assert.deepEqual(registers[0].register_sales.map(row=>row.multi_payment),split?
+        [{Cash:34.75,Card:5.25},{Cash:40,Card:30}]:[{Card:120-credit},{Card:price}]);
+    assert.equal((await verifyFloat(db,registers[0],split?99.75:25)).Card,split?35.25:120-credit+price);
     if(touch)assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events')),[String(sale._id),'pulse']);
     const linked=await page.evaluate(async id=>{
         const app=window.PosnicPro;
@@ -141,5 +167,6 @@ module.exports=async({page,db,key,capture,verifyFloat,fixture,touch,sale,errors}
     },String(replacement._id));
     assert.deepEqual(linked,{incomplete:false,links:[{kind:'original',number:sale.sales_id,id:String(sale._id)}]});
     assert.deepEqual(errors,[]);
-    console.log('PASS manual card exchange',kind,'verified refund',credit,'payment',price,'card tally',120-credit+price,'cash 25, no provider request');
+    if(split)console.log('PASS split exchange: cash +24.75 card -34.75, drawer 99.75 card 35.25, no provider request');
+    else console.log('PASS manual card exchange',kind,'verified refund',credit,'payment',price,'card tally',120-credit+price,'cash 25, no provider request');
 };

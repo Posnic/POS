@@ -74,3 +74,20 @@ test('missing, duplicate and incomplete return links cannot establish a pair', a
   original.items_return.push(block);
   expect(await related(sales, filter, original)).toEqual(missing);
 });
+
+test('split links require exact saved allocations and terminal amounts', async () => {
+  const { original, replacement } = pair();
+  const row = original.items_return[0].returnArray;
+  row.refund_allocation = { Cash: 2.3, Card: 10 };
+  row.manual_refund_method = 'Card';
+  Object.assign(replacement, { payment_mode: 'Cash, Card', multi_payment: { Cash: 8, Card: 4.35 }, manual_card_amount: 4.35 });
+  const check = async () => (await related(fixture(replacement), filter, original)).incomplete;
+  expect(await check()).toBe(false);
+  replacement.multi_payment.Cash = 8.01;
+  expect(await check()).toBe(true);
+  replacement.multi_payment.Cash = 8;
+  delete row.manual_refund_method;
+  expect(await check()).toBe(true);
+  row.refund_allocation = { Cash: 12.3, Card: 0 };
+  expect(await check()).toBe(false);
+});

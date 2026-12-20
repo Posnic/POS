@@ -1704,7 +1704,18 @@ set to collect, refund or even. Add --electron with POSNIC_TEST_RETURN=manager
 for the approval and touch checks. POSNIC_TEST_EXCHANGE_LOST=1 exercises a
 lost reply and the even scenario reloads before status lookup.
 
-Provider-controlled card payments, split, credit, wallet, customer, charge
+For a verified cash and manual card receipt, enter the refund cash within
+the remaining original tender limits. Choose the replacement cash separately.
+The remainder of each amount is card. Verify only positive terminal amounts.
+An ₹80 return (₹15.25 cash) and ₹70 replacement (₹40 cash) mean collect
+₹24.75 cash and verify a ₹64.75 card refund and ₹30 card payment. Check
+both directions on recovery. Existing refund_allocation and multi_payment
+travel with branch sales. Use compatible API and clients together and check
+pending commands on the originating till before rollback. Run authenticated.cjs
+with POSNIC_TEST_SPLIT_EXCHANGE=1 and --hold-shift-split for web or
+--electron --hold-shift-split-touch for the simulated drawer.
+
+Provider-controlled card payments, credit, wallet, customer, charge
 and coupon exchanges require separate settlement decisions. An interrupted confirmation is
 checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check

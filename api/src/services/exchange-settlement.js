@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const returns = require('./modern-return');
+const { tenders } = require('./exchange-split');
 const service = require('./sale.service');
 
 const refuse = (message, status = 409) => ({
@@ -61,7 +62,8 @@ async function open(db, scope, input) {
       return { status: 200, body: { type: 'success', data: {
         _id: String(row._id), sale_number: row.sales_id, original_id: saved.original,
         return_id: link.return_id, credit: link.credit, price: link.price,
-        ...(row.manual_card_amount > 0 ? { manualCard: true } : {}),
+        ...(input.exchangeSplit ? { split: input.exchangeSplit } : {}),
+        ...(row.manual_card_amount > 0 || input.exchangeSplit?.refund.Card > 0 ? { manualCard: true } : {}),
         difference: link.difference, direction: link.direction, duplicate: true,
       } } };
     }
@@ -77,17 +79,22 @@ async function open(db, scope, input) {
         !scope.register || !scope.deviceId || review.price <= 0)
       return refuse('Review the return, replacement and current register again.');
     const card = review.manualCard === true;
-    const method = card ? 'Card' : 'Cash';
-    if (card ? input.exchangeCredit !== review.credit || input.cardRefundConfirmed !== true || input.cardPaymentConfirmed !== true ||
-        !scope.manualMethods?.includes('Card') : input.cardRefundConfirmed !== undefined ||
-        input.cardPaymentConfirmed !== undefined)
+    const { split } = review;
+    const refundCard = split ? split.refund.Card > 0 : card;
+    const paymentCard = split ? split.payment.Card > 0 : card;
+    const payment = split ? tenders(split.payment) : { [card ? 'Card' : 'Cash']: review.price };
+    const method = Object.keys(payment).join(', ');
+    if (fingerprint({ split }) !== fingerprint({ split: input.exchangeSplit }) ||
+        ((split || card) && (input.exchangeCredit !== review.credit || !scope.manualMethods?.includes('Card'))) ||
+        input.cardRefundConfirmed !== (refundCard ? true : undefined) ||
+        input.cardPaymentConfirmed !== (paymentCard ? true : undefined))
       return refuse('Verify the original refund and the replacement payment separately.', 422);
     const original = await returns.review(db, scope, {
       id: review.id, lines: input.exchangeReturn.lines, revision: input.exchangeReturn.revision,
-      confirm: reviewed.returnConfirmation, cardRefundConfirmed: input.cardRefundConfirmed,
+      cash: input.exchangeReturn.cash, confirm: reviewed.returnConfirmation, cardRefundConfirmed: input.cardRefundConfirmed,
     }, true);
     if (!original.command || original.command.refund_preview !== review.credit ||
-        (original.command.manual_refund_method === 'Card') !== card)
+        (original.command.manual_refund_method === 'Card') !== refundCard)
       return refuse('The original receipt changed.');
     if (!authorize()) return refuse('Manager approval required.', 403);
     const replacement = new ObjectId();
@@ -106,8 +113,8 @@ async function open(db, scope, input) {
       check(actual, document) {
         if (fingerprint(actual) !== fingerprint(pricing) || document.sales_total !== review.price ||
             document.payment_status !== 'Paid' || document.cashregister_id !== scope.register.id ||
-            document.multi_payment?.[method] !== review.price || document.payment_mode !== method ||
-            (card && document.manual_card_amount !== review.price))
+            fingerprint(document.multi_payment || {}) !== fingerprint(payment) || document.payment_mode !== method ||
+            (document.manual_card_amount ?? 0) !== (payment.Card ?? 0))
           throw new Error('Replacement pricing changed.');
         reserving = true;
       },
@@ -136,8 +143,8 @@ async function open(db, scope, input) {
     };
     const answer = await service.processSale({
       ...payload, register_id: scope.register.id, payment_mode: method,
-      ...(card ? { modern_split: true } : {}),
-      multi_payment: { [method]: review.price }, sales_total: review.price,
+      ...(paymentCard ? { modern_split: true } : {}),
+      multi_payment: payment, sales_total: review.price,
       idempotencyKey: 'exchange-' + replacement,
     }, '', 'Add', scope, { exchange });
     if (!answer?.status && (!reserving || (!inserting && Array.isArray(answer?.data)))) {
@@ -163,6 +170,7 @@ async function open(db, scope, input) {
     if (!complete.matchedCount) return uncertain();
     const data = { _id: String(replacement), sale_number: answer.data.sale_number,
       original_id: review.id, return_id: refund.return_id, credit: review.credit,
+      ...(split ? { split } : {}),
       ...(card ? { manualCard: true } : {}),
       price: review.price, difference: review.difference, direction: review.direction };
     await commands.updateOne({ ...identity, state: 'started' },
