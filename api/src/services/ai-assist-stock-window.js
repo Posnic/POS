@@ -94,6 +94,16 @@ function reply(question) {
 }
 
 function morning(text) {
+  // Opening is a local clock boundary when paired with "now". An
+  // unqualified "since opening" may instead refer to the shop's lifetime.
+  const shelf=text.replace(/^(?:hey[, ]+)?(?:just checking|quick question)[, —:-]+/,'');
+  const opening=/ (?:between (?:opening|when we opened) and now|from (?:opening|when we opened) (?:to|until|till) now|since (?:opening|we opened) this morning)$/.exec(shelf);
+  if(opening){
+    const subject=shelf.slice(0,opening.index);
+    if(/^(?:what's|what is|anything) (?:still )?(?:sitting )?on (?:the )?(?:shelf|shelves) (?:that )?(?:didn't move|hasn't moved|didn't sell|hasn't sold|with no sales)(?: at all)?$/.test(subject) ||
+       /^(?:show|list|find) (?:me )?(?:all )?unsold (?:stock|items|products)$/.test(subject))
+      return {key:'unsold',period:'today',locale:'en',morning:true,opening:true};
+  }
   const languages={
     es:/^(?:oye,? )?(?:entre lo que (?:aún )?tenemos en stock,? ¿?cuáles|¿?qué productos en stock) no (?:han vendido nada|se han vendido) desde esta mañana(?: hasta ahora)?$/,
     fr:/^(?:dites-moi,? )?(?:parmi les (?:produits|articles) en stock,? lesquels|quels (?:produits|articles) en stock) n'ont (?:pas eu de vente|eu aucune vente) depuis ce matin jusqu'à maintenant$/,

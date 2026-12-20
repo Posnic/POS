@@ -9461,6 +9461,13 @@ test('whole basket language previews complete sales slips without committing ret
     'Efetue o reembolso total de todos os itens adquiridos na última venda constante do registro.',
     'சமீபத்திய ரசீத்ல உள்ள அனைத்துப் பொருட்களுக்கும் முழுத் தொகையையும் திருப்பிச் செலுத்த ஏற்பாடு செய்யவும்.',
     'Run a full refund for all items on the latest sales slip',
+    'Could you prepare a complete return for every item from the most recent invoice?',
+    'We need to issue a full refund for all the products on the latest sale, start the return.',
+    'Send back the entire previous checkout for a full refund',
+    'पिछले बिल की पूरी रकम वापस देने के लिए तैयार करें',
+    'முந்தைய ரசீதுக்கு முழுத் தொகையையும் திருப்பி தர தயார் செய்யுங்கள்',
+    'Prepara un reembolso total de todo lo del último recibo.',
+    'Saari cheezein last receipt ki wapas karke poore paise lauta do',
     'Stellen Sie eine komplette Rückerstattung für sämtliche Artikel des jüngsten Verkaufsbelegs bereit.',
     'கடைசி ரசீத்ல இருக்குற எல்லா பொருளையும் முழுமையா திரும்பத் தர தயார் செய்யுங்க',
   ]){
@@ -12374,7 +12381,9 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(result.intent,'payment_mix');
     assert.ok(result.answer.includes('combined · INR '+expected+'. All methods · INR 62.00'),result.answer);
   }
-  for (const q of ['Total takings today from cash and cards','What’s the total take for today so far, cash and card both?']) {
+  for (const q of ['Total takings today from cash and cards',
+    'What is the total take from all sales today, cash and card both?',
+    'Combined revenue from sales today for both cash and cards','What’s the total take for today so far, cash and card both?']) {
     const subtotal=await ask(q);
     assert.equal(subtotal.intent,'payment_mix');
     assert.match(subtotal.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
@@ -54003,6 +54012,9 @@ test('unsold hours distinguish opening time, ambiguous clocks and unsupported fi
 test('unsold hours ask for the local morning start and accept a clock reply',async()=>{
   await item('Shelf');
   for(const question of [
+    "What is still on the shelf that hasn't sold between opening and now?",
+    'Just checking—what’s still on the shelves that didn’t move at all between opening and now?',
+    'Show me unsold items from when we opened until now',
     '¿Qué productos en stock no se han vendido desde esta mañana hasta ahora?',
     'Quels articles en stock n’ont pas eu de vente depuis ce matin jusqu’à maintenant ?',
     'Quais itens em estoque não venderam nada desde hoje de manhã até agora?',

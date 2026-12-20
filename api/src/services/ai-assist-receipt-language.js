@@ -149,6 +149,29 @@ register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| regis
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo no) @`,
 });
 
+// Bind the entire amount or basket to a single recorded sale. Keep
+// preparation separate from payment, including when the operator repeats
+// the action after a pause. Partial amounts and exceptions must not match.
+const wholeTarget=/(?:the )?(?:last|latest|most recent|previous) (?:transaction|sale|checkout|receipt|bill|invoice)/;
+const returnIntro=/(?:(?:i|we) (?:need|want) to |(?:can|could|would) you )?(?:please )?/;
+const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|products|goods))/;
+const wholeAction=/(?:prepare|start|issue|process|give) (?:a |the )?(?:full|complete) (?:return|refund)/;
+register(wholeTarget,{
+  refund: phrase`${returnIntro}(?:${wholeAction} for ${entireBasket} (?:on|from) @|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
+});
+register(/(?:सबसे हाल (?:ही )?के|पिछले|आखिरी|नवीनतम) (?:बिल|इनवॉइस|रसीद)/,{
+  refund:/@ (?:का|की) (?:पूरा पैसा|पूरी राशि|पूरी रकम|सारे पैसे) वापस (?:करने|देने) के लिए तैयार (?:करो|करें)/,
+});
+register(/(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லுக்கு|ரசீதுக்கு|விற்பனைக்கு)/,{
+  refund:/@ (?:முழு தொகையையும்|மொத்த தொகையையும்|முழுத் தொகையையும்) (?:திருப்பிக்|திருப்பி) (?:கொடுக்க|தர) (?:தயார் செய்யுங்க|தயார் செய்யுங்கள்|தயாராக்குங்க)/,
+});
+register(/(?:último (?:ticket|recibo|comprobante)|(?:ticket|recibo|comprobante) más reciente)/,{
+  refund:/(?:hazme|haz|prepara|procesa) (?:(?:la|una) devolución (?:completa|total)|(?:el|un) reembolso (?:completo|total)) de (?:todo lo|todos los artículos|todos los productos) del @/,
+});
+register(/(?:latest|last|pichle|pichhli|sabse naye) (?:bill|receipt|sale)/,{
+  refund:/(?:sabhi|saari|sari|saare|sare) (?:cheezein|cheezon|items|samaan|saman) @ (?:ki|ke|ka) (?:wapas|vaapas) karke (?:pure|poore|saare|sare) paise (?:lautao|wapas karo|lauta do)/,
+});
+
 // A second clause can restate the same full return. Match both clauses
 // completely. A product, condition, different bill or exception must not
 // disappear when an operator repeats the request in conversational speech.

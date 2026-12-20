@@ -812,6 +812,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
       }[locale];
       return {mode:'clarification',answer,suggestions:[]};
     }
+    if(windowRequest.opening && key==='unsold'){
+      return {mode:'clarification',period_selection:true,pending_calendar:key,
+        answer:'What time did this outlet open today? Enter the local start time (for example, 08:00) or choose today for the full day.',
+        suggestions:[period]};
+    }
     if(windowRequest.morning){
       const answer={
         es:'¿Desde qué hora de hoy busco productos en stock sin ventas? Indica la hora local (por ejemplo, 08:00).',
@@ -1039,7 +1044,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       .replace(/^(?:please )?(?:what['’]?s |what is |show (?:me )?|give me |calculate )?(?:the )?/,'');
     // Also accept the tender pair after the calendar window. Keep this
     // anchored so a named cashier, exclusions or another day cannot be dropped.
-    const trailing=/^(?:total|overall|combined|sum of) (?:take|takings|sales|payments|revenue|money (?:we(?:['’]ve| have) )?(?:taken in|collected)) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
+    const trailing=/^(?:total|overall|combined|sum of) (?:(?:take|takings|revenue)(?: from (?:all )?sales)?|sales|payments|money (?:we(?:['’]ve| have) )?(?:taken in|collected)) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
     const spoken=/^how much did we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| included| combined| together)?$/.exec(request);
     // The day precedes the pair in Hindi. Keep the complete request anchored
     // and avoid "kal", which can mean either yesterday or tomorrow.
