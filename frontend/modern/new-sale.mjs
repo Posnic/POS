@@ -850,6 +850,12 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         if (!scanning) get('#scan-notice').textContent = '';
         shelf();
     });
+    // Enter can queue a single match while the catalogue is loading.
+    // Leaving the field or switching windows cancels that intent, even
+    // when focus returns before the response. Keep the results browsable.
+    const cancelPendingSelection = () => { acceptUnique = false; };
+    on(search, 'blur', cancelPendingSelection);
+    on(window, 'blur', cancelPendingSelection);
     on(search, 'keydown', e => {
         if (e.key !== 'Enter' || e.repeat || e.isComposing || !search.value.trim()) return;
         e.preventDefault();

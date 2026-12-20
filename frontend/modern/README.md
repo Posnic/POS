@@ -215,6 +215,13 @@ records aggregate CPU samples. Measure elapsed time from the Classic
 button click returning to visibility of the sale item input. Record the
 original bill, payment, balance and stock after collection too.
 
+For Modern product search, CHECK_PENDING_SEARCH=1 with --wallet-debt-collect
+holds a real single match after Enter. Escape clears the search. Moving
+focus away and back or simulating window blur keeps the match available
+without adding it. A fresh Enter adds it once. CHECK_PENDING_SEARCH=direct
+keeps focus throughout and verifies that the original Enter still works.
+Both paths continue through payment and stock reconciliation.
+
 With --wallet-debt-collect, CHECK_DAY_END=1 delays the first Classic
 report script after switching layouts. Return to New Sale before it
 arrives and check that checkout keeps focus on the sale route. Reopen

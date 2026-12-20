@@ -208,8 +208,64 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
         assert.fail('Unreachable '+selector);
     };
     await page.focus('#product-query');
-    await page.keyboard.type('5011397027414');
-    await key('Enter');
+    const pendingSearch=process.env.CHECK_PENDING_SEARCH;
+    if(pendingSearch==='1' || pendingSearch==='direct'){
+        const direct=pendingSearch==='direct';
+        for(const interruption of direct?['none']:['escape','window','keyboard']){
+            await page.evaluate(()=>{
+                const get=PosnicPro.get;
+                PosnicPro.get=function(params,done,fail){
+                    if(params.url!=='items/getOnlineItemsAjaxList' || params.data.query!=='Croiss')
+                        return get.apply(this,arguments);
+                    PosnicPro.get=get;
+                    return get.call(this,params,response=>{
+                        window.releaseMatch=()=>done(response);
+                    },fail);
+                };
+            });
+            await page.keyboard.type('Croiss');
+            await page.waitForFunction(()=>!!window.releaseMatch);
+            await key('Enter');
+            if(interruption==='keyboard'){
+                await key('Tab');
+                assert.equal(await page.$eval('#product-query',el=>el===document.activeElement),false);
+                await page.keyboard.down('Shift');
+                await key('Tab');
+                await page.keyboard.up('Shift');
+                assert.equal(await page.$eval('#product-query',el=>el===document.activeElement),true);
+            }else if(interruption==='window'){
+                // Synthetic blur keeps this test away from the user's desktop.
+                await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+            }else if(interruption==='escape'){
+                await key('Escape');
+            }
+            await page.evaluate(()=>{window.releaseMatch();delete window.releaseMatch;});
+            if(direct){
+                await page.waitForSelector('#review:enabled');
+                await capture('pending-direct');
+                break;
+            }
+            await page.waitForFunction(()=>document.querySelector('.shelf button') || !document.querySelector('#review').disabled);
+            await capture('pending-'+interruption);
+            const state=await page.evaluate(()=>({
+                term:document.querySelector('#product-query').value,
+                choices:document.querySelectorAll('.shelf button').length,
+                empty:document.querySelector('#review').disabled
+            }));
+            console.log('After interruption',interruption,state);
+            if(interruption==='escape'){
+                assert.equal(state.term,'');
+                assert.ok(state.choices>1 && state.empty);
+            }else{
+                assert.deepEqual(state,{term:'Croiss',choices:1,empty:true});
+            }
+            if(interruption==='window') await key('Escape');
+        }
+        if(!direct) await key('Enter');
+    }else{
+        await page.keyboard.type('5011397027414');
+        await key('Enter');
+    }
     await page.waitForSelector('#review:enabled');
     if(touch){
         await page.setViewport({width:390,height:768,hasTouch:true});
