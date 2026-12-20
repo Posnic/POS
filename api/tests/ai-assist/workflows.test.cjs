@@ -7552,19 +7552,26 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
-test('ranking direction returns the highest unit seller for spoken Hindi without mixing other outlets',async()=>{
+test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async()=>{
   const sales=db.collection('sales');
   const line=(item_name,item_quantity)=>({item_name,item_quantity,item_id:String(new ObjectId()),total_amount:item_quantity});
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
     items:[line('Belt',2),line('Notebook',9)]};
   await sales.insertMany([sale,{...sale,branch_id:otherBranch,items:[line('Bottle',60)]}]);
-  for(const q of ['आज कौन सा सामान सबसे ज्यादा यूनिट में निकल गया, भैया?', 'आज सबसे ज़्यादा पीस कौनसा उत्पाद बिका?']){
+  for(const q of ['இன்று எந்த பொருள் கூடுதல் யூனிட்டுல போச்சு?', 'இன்றைக்கு எந்த ஐட்டம் அதிகமா பீஸ் விற்றது?',
+    'आज कौन सा सामान सबसे ज्यादा यूनिट में निकल गया, भैया?', 'आज सबसे ज़्यादा पीस कौनसा उत्पाद बिका?']){
     const result=await ask(q);
     assert.equal(result.intent,'top_items',result.answer);
     assert.equal(result.period,'today');
     assert.deepEqual(result.metrics.map(m=>[m.label,m.value]),[['Notebook',9],['Belt',2]]);
   }
+  await sales.insertOne({...sale,_id:new ObjectId(),date:require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate(),
+    items:[line('Pen',7)]});
+  const prior=await ask('நேற்று எந்த பொருள் அதிகமாக யூனிட் விற்றது?');
+  assert.equal(prior.period,'yesterday');
+  assert.deepEqual(prior.metrics.map(m=>[m.label,m.value]),[['Pen',7]]);
   const lang=require('../../src/services/ai-assist-report-language');
+  assert.equal(!!lang.unitsLeader('இன்று எந்த பொருள் குறைவாக யூனிட் விற்றது?'),false);
   assert.equal(lang.unitsLeader('आज कौन सा सामान सबसे ज्यादा यूनिट में बिका दिल्ली में?'),false);
 });
 
@@ -9504,6 +9511,7 @@ test('calendar receipt actions bind the sale day before selecting or editing goo
     ['Prepare a full refund for the last receipt from yesterday',0,false],
     ['Refund all items from the latest bill from today',1,false],
     ['अभी तक के आखिरी बिल में सारी चीजों का पूरा रिफंड तैयार करो',1,false],
+    ['கடைசி ரசீத்ல உள்ள எல்லா பொருளையும் திருப்பித் தர தயார் செய்யுங்க',1,false],
   ]){
     const result=await ask(q);
     assert.equal(result.intent,edit?'sale_editor':'sale_return',q+' '+result.answer);
@@ -9514,6 +9522,8 @@ test('calendar receipt actions bind the sale day before selecting or editing goo
   const parse=require('../../src/services/ai-assist-receipt-window').parse;
   for(const tail of [' except milk',' if still in stock',' at another branch',' and pay it',' from today'])
     assert.equal(parse('Refund everything from the last receipt from yesterday'+tail),undefined);
+  assert.equal(require('../../src/services/ai-assist-receipt-language').operation(
+    'கடைசி ரசீத்ல உள்ள எல்லா பொருளையும் திருப்பித் தர தயார் செய்யுங்க பால் தவிர'),undefined);
   assert.equal(parse('Prepare a full refund for the latest receipt by today'),undefined);
   assert.equal(parse('Prepare um reembolso integral do último recibo de ayer'),undefined);
   assert.equal(parse('Prepare a full refund for the last receipt from yesterday').selectAll,undefined);

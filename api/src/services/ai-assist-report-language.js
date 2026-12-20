@@ -462,8 +462,9 @@ function conflictsWithRanking(question, keys) {
 
 function unitsLeader(question) {
   if (quantityLeaderScope(question)) return true;
-  const hindi=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.।]+$/u,'');
-  if (/^आज (?:कौन ?सा (?:सामान|उत्पाद|आइटम) सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस)(?: में)?|सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस) कौन ?सा (?:सामान|उत्पाद|आइटम)) (?:बिका|निकल गया)(?:,? (?:भैया|जी))?$/u.test(hindi)) return true;
+  const normalized=question.normalize('NFC').trim().replace(/\s+/gu,' ').replace(/[?!.।]+$/u,'');
+  if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று|நேத்து) எந்த (?:பொருள்|ஐட்டம்|தயாரிப்பு) (?:கூடுதல்|கூடுதலா|அதிகமா|அதிகமாக) (?:யூனிட்|யூனிட்டுல|யூனிட்களில்|பீஸ்|பீஸ்கள்|அலகுகள்) (?:போச்சு|விற்றது|விற்பனையானது|வித்தது)$/u.test(normalized)) return true;
+  if (/^आज (?:कौन ?सा (?:सामान|उत्पाद|आइटम) सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस)(?: में)?|सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:यूनिट|पीस) कौन ?सा (?:सामान|उत्पाद|आइटम)) (?:बिका|निकल गया)(?:,? (?:भैया|जी))?$/u.test(normalized)) return true;
   const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
 }
