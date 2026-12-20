@@ -1448,3 +1448,34 @@ same temporary profile. Reopen New Sale, choose Modern checkout and use
 Returns to check the saved receipt before deciding whether any action is
 needed. The synthetic local API stays running. This covers a desktop client
 restart only. It does not simulate a database crash or a power cut.
+
+## Cart quotations in the isolated Modern review
+
+Classic Save Quote maps to Cart > Save quotation. The action saves the current
+priced cart once, then shows the number, lines and total. Escape returns to
+product search. The standalone New quotation editor remains available in Classic.
+All search opens that editor without submitting the form. Return to Classic
+with an empty cart to edit, share, print or convert an existing quote.
+
+The API requires an explicit quotes_enable flag, a two-decimal shop, sales
+read and write access and the same branch and register as pricing. The save
+endpoint repeats authorized sale preview and compares the reviewed document
+revision before using QuoteRepository. The quote has the existing open status,
+branch defaults and seven-day validity. A cart with an unrepresentable unit,
+a deferred customer, a taxed charge, a manager override, points, a tip or a
+coupon stays intact. No promotion redemption, hold, stock movement, drawer,
+invoice, print or sale-journal action runs when saving a quotation.
+
+A scoped request ID and pricing revision identify one document. Only those
+opaque values go into the tab's session storage. On lost acknowledgement,
+Retry uses the identical attempt. A reload checks for that document without
+resubmitting the cart. This does not restore an unsaved cart after tab closure.
+Closing the tab loses the recovery marker. Check Quotes before starting over.
+Rollback uses the existing Classic preference. Keep the matching API available
+until pending confirmations have been checked.
+
+The existing quotes collection stays on the originating installation.
+Cross-till visibility, numbering under parallel independent saves, conflict
+resolution, removal and offline conversion require further work. Do not
+replicate issue or payment commands. The shared service integration remains
+open. This is an isolated review workflow only.

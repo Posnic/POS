@@ -6,6 +6,9 @@ app.whenReady().then(() => {
         titleBarStyle:'hidden',
         webPreferences: { sandbox: true, backgroundThrottling: false, offscreen: true,
             ...(controls ? {preload:path.resolve(__dirname,'../../../src/preload.js')} : {}) } });
+    // Simulate the operator accepting the unsaved-cart prompt for this test only.
+    if(process.argv.includes('--confirm-reload'))
+        window.webContents.once('will-prevent-unload',event=>event.preventDefault());
     if (controls) {
         // Real preload, isolated host. Never show, move or close the user's desktop.
         if (process.argv.includes('--scale-fixture')) {

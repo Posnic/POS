@@ -617,6 +617,9 @@
   "Could not complete the sign-in": [
     "src/controllers/users.controller.js"
   ],
+  "Could not confirm the quotation.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Could not create \"": [
     "src/services/item.service.js"
   ],
@@ -2019,6 +2022,12 @@
   "Queued": [
     "src/repositories/print-job.repository.js"
   ],
+  "Quotation not found.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Quotations unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Quote ": [
     "src/repositories/quote.repository.js"
   ],
@@ -2032,6 +2041,9 @@
     "src/repositories/quote.repository.js"
   ],
   "Quote cancelled": [
+    "src/repositories/quote.repository.js"
+  ],
+  "Quote changed. Reload it before trying again.": [
     "src/repositories/quote.repository.js"
   ],
   "Quote converted": [
@@ -2174,6 +2186,9 @@
   ],
   "Review the payment amount including the staff tip before saving.": [
     "src/services/sale.service.js"
+  ],
+  "Review the quotation again.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Review the receipt again before returning items.": [
     "src/repositories/sale.repository.js",
@@ -2622,6 +2637,9 @@
   ],
   "The cart changed. Review it before holding.": [
     "src/services/sale.service.js"
+  ],
+  "The cart changed. Review the quotation again.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "The count changed. Reload Cash Register before closing.": [
     "src/repositories/register.repository.js"

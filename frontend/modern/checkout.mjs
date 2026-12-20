@@ -203,6 +203,19 @@ export function checkout(client, session) {
                     sales_total:review.total,idempotencyKey:key},[]);
             }
         } : {}),
+        ...(session.canQuote ? {
+            quotationClient: {
+                storageKey: 'posnic.quotation.'+JSON.stringify([branch,user,register || '']),
+                async submit(identity,draft) {
+                    const response=await request('post','sales/modern/quotation',
+                        attachShift({...draft,key:identity.key,revision:identity.revision,checkOnly:!draft}));
+                    verifyScope();
+                    if(typeof response?.number!=='string'||!response.number)
+                        throw Object.assign(Error('Missing quotation number.'),{uncertain:true});
+                    return response.number;
+                }
+            }
+        } : {}),
         ...(session.canHold ? {
             async reviewClear(){
                 const result=await request('get','sales/modern/parked-review',attachShift({}));

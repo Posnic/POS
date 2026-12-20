@@ -607,3 +607,21 @@ test.each([
   await open({ user: {} }, res, err => { throw err; });
   expect(res.json.mock.calls[0][0].automaticReceipt).toBe(expected);
 });
+
+test.each([undefined,false,'false',true])('quotation requires opt-in and both sales permissions (%s)',async enabled=>{
+  const {quotation}=require('../../../src/controllers/modern-sale.controller');
+  sales.buildSaleContext.mockResolvedValue({
+    branchId:branch,licenseId:license,userId:new ObjectId(),
+    branchSettings:{_id:branch,license,cash_register_enable:false,quotes_enable:enabled},
+  });
+  const res={set(){},status:jest.fn().mockReturnThis(),json:jest.fn()};
+  const next=error=>{throw error;};
+  const user={access:{sale:{write:enabled!==true}}};
+  await quotation({user,body:{}},res,next);
+  expect(res.status).toHaveBeenCalledWith(403);
+  user.access.sale.write=true;
+  sales.checkPermission.mockImplementation((_,permission)=>permission!=='read');
+  await quotation({user,body:{}},res,next);
+  expect(res.status).toHaveBeenLastCalledWith(403);
+  expect(service.previewSale).not.toHaveBeenCalled();
+});

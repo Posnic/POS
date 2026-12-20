@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -29,6 +29,7 @@ exports.start = async function ({
         const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId(), category = new ObjectId();
         const password = randomBytes(16).toString('hex');
         await db.collection('branches').insertOne({ _id:branch, license, branch_name:'Test Bakery',
+            ...(quotation ? {quotes_enable:true} : {}),
             sales_prefix:'T', cash_register_enable:false, balance_view:true, register:[], first_run_decided:true,
             theme_settings:{preset:'github'}, currency:'INR', currency_symbol:'₹', stock_management:true });
         const refundManager=['manager','card'].includes(process.env.POSNIC_TEST_RETURN);
@@ -105,10 +106,10 @@ exports.start = async function ({
         if (['lost','reload','restart'].includes(process.env.POSNIC_TEST_RETURN)) loseReply='refund';
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
-            host.post(loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
+            host.post(loseReply==='quotation'?'/sales/modern/quotation':loseReply==='refund'?'/sales/modern/return-record':loseReply==='balance'?'/sales/modern/balance-settle':loseReply==='count'?'/registers/registerCountedAmount':loseReply==='clear'?'/sales/parked/clear':loseReply==='settle'?'/sales/modern/hold-settle':['/sales','/sales/hold'], (_, res, next) => {
                 const send = res.json.bind(res);
                 res.json = result => {
-                    if (loseReply && result.type === 'success') {
+                    if (loseReply && (loseReply==='quotation' ? result.number : result.type === 'success')) {
                         loseReply = false;
                         res.status(503);
                         return send({message:'Confirmation unavailable'});

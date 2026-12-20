@@ -424,7 +424,12 @@
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {
-        list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
+        const quotation = module === 'quotes';
+        list.set(module + '/new', {
+          name: quotation ? PosnicPro.i18n.t('lang_new_quotation', name) : name,
+          hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true,
+          ...(quotation ? { phrases: ['prepare estimate', 'make a quote', 'save quotation', PosnicPro.i18n.t('lang_save_quotation', 'Save quotation')] } : {}),
+        });
       }
     }
     if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&

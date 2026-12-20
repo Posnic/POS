@@ -232,6 +232,7 @@ class QuoteRepository extends BaseModel {
         }
       }
 
+      if (context.cartQuoteId instanceof ObjectId) doc._id = context.cartQuoteId;
       doc.quote_id = await this._nextQuoteId(collection, wall);
       doc.status = context.askPosnicAction ? 'draft' : 'open';
       doc.converted_sale_id = null;
@@ -487,7 +488,8 @@ class QuoteRepository extends BaseModel {
 
       // Check the state in the write itself. Invoice creation starts before
       // this read, so its guard must cover the copy used to price the draft.
-      const commit = async (update, message) => {
+      // Keep literal message properties discoverable by the server language inventory.
+      const commit = async (update, { message }) => {
         const original = sourceQuote || doc;
         const key = { _id: doc._id, ...wall };
         const result = await collection.updateOne(
@@ -528,7 +530,7 @@ class QuoteRepository extends BaseModel {
         }
         return await commit(
           { $set: { status: 'cancelled', updated_date: new Date() } },
-          'Quote cancelled'
+          { message: 'Quote cancelled' }
         );
       }
 
@@ -546,7 +548,7 @@ class QuoteRepository extends BaseModel {
         }
         return await commit(
           { $set: { status: 'sent', sent_date: new Date(), updated_date: new Date() } },
-          'Quote marked sent'
+          { message: 'Quote marked sent' }
         );
       }
 
@@ -563,7 +565,7 @@ class QuoteRepository extends BaseModel {
         const status = action === 'accept' ? 'accepted' : 'declined';
         return await commit(
           { $set: { status, [action + 'ed_date']: new Date(), updated_date: new Date() } },
-          'Quote ' + status
+          { message: 'Quote ' + status }
         );
       }
 
@@ -602,7 +604,7 @@ class QuoteRepository extends BaseModel {
               updated_date: new Date(),
             },
           },
-          'Quote invoiced'
+          { message: 'Quote invoiced' }
         );
       }
 
@@ -640,7 +642,7 @@ class QuoteRepository extends BaseModel {
               updated_date: new Date(),
             },
           },
-          'Quote converted'
+          { message: 'Quote converted' }
         );
       }
 

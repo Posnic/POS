@@ -89,3 +89,105 @@ exports.classic = async ({page,db,capture,key,errors}) => {
         throw e;
     }
 };
+
+exports.modern = async ({page,db,capture,key,errors,mode}) => {
+    const inventory=()=>db.collection('items').find({}).sort({_id:1}).toArray();
+    const initial=await inventory();
+    const button='#save-quotation', panel='#cart-quotation';
+    const seen=[];
+    page.on('request',request=>{
+        if(new URL(request.url()).pathname==='/sales/modern/quotation'){
+            seen.push(JSON.parse(request.postData()));
+        }
+    });
+    try{
+        await page.waitForSelector(button,{timeout:5000});
+        await page.click('[aria-label^="Croissant "]');
+        await page.click('[aria-label="Increase Croissant"]');
+        const priced=()=>page.waitForSelector(button+':enabled',{timeout:5000});
+        await priced();
+        if(mode==='--quotation-touch'){
+            await page.setViewport({width:320,height:768,hasTouch:true});
+            await page.tap('#open-cart');
+            await page.$eval(button,b=>b.scrollIntoView({block:'center'}));
+        }
+        if(mode==='--quotation-discount'){
+            await page.click('.discount input');
+            await page.keyboard.type('5');
+            await priced();
+        }
+        await capture('cart');
+        if(mode==='--quotation-stale'){
+            await db.collection('items').updateOne({name:'Croissant'},{$set:{selling_price:45}});
+        }
+        if(mode==='--quotation-touch')await page.tap(button);
+        else{
+            await page.focus(button);
+            await key('Enter');
+        }
+        if(mode==='--quotation-stale'){
+            await page.waitForFunction(()=>document.querySelector('#cart-quotation [role=alert]').textContent.length);
+            assert.equal(await db.collection('quotes').countDocuments(),0);
+            await capture('reprice');
+            await key('Escape');
+            await priced();
+            await page.click(button);
+        }
+        if(['--quotation-retry','--quotation-reload'].includes(mode)){
+            await page.waitForSelector(panel+' .primary:not([hidden]):enabled',{timeout:5000});
+            await capture('interrupted');
+            assert.equal(await db.collection('quotes').countDocuments(),1);
+            if(mode==='--quotation-retry'){
+                await key('Escape');
+                await page.click(panel+' .primary');
+            }else{
+                if(!process.argv.includes('--electron'))page.once('dialog',d=>d.accept());
+                await page.reload();
+            }
+        }
+        await page.waitForFunction(()=>document.querySelector('#cart-quotation [role=status] bdi')?.textContent,{timeout:6000});
+        await capture('saved');
+        const quote=await db.collection('quotes').findOne({});
+        assert.equal(await db.collection('quotes').countDocuments(),1);
+        assert.equal(quote.total,mode==='--quotation-stale'?90:mode==='--quotation-discount'?75:80);
+        if(mode==='--quotation-discount')assert.equal(quote.discount.computed,5);
+        assert.ok(await page.$eval(panel,p=>p.scrollWidth<=p.clientWidth+1 && p.getBoundingClientRect().right<=innerWidth));
+        assert.equal(quote.items[0].qty,2);
+        assert.equal(quote.items[0].item_name,'Croissant');
+        assert.equal(quote.status,'open');
+        assert.equal(await page.$eval(panel+' bdi',el=>el.textContent),quote.quote_id);
+        if(mode==='--quotation-touch'){
+            const contrast=require('./contrast.cjs');
+            const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+            for(const preset of [...presets,'custom']){
+                await page.evaluate(async preset=>{
+                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                        ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                    await document.fonts.ready;
+                },preset);
+                for(const selector of ['h2','[role=status]','dt','dd','footer button'])
+                    assert.ok(await contrast(page,panel+' '+selector)>=4.5,preset+' '+selector);
+                assert.ok(await page.$eval(panel,p=>p.scrollWidth<=p.clientWidth+1 &&
+                    p.querySelector('footer button').getBoundingClientRect().height>=44),preset);
+                if(['dark','default','custom'].includes(preset))await capture('saved-'+preset);
+            }
+            console.log('PASS narrow quote preview contrast, width and target height',presets.length,'themes plus custom RTL');
+        }
+        if(mode.includes('retry')||mode.includes('reload')){
+            assert.equal(seen.length,2);
+            assert.equal(seen[0].key,seen[1].key);
+            assert.equal(seen[1].checkOnly,mode.includes('reload'));
+        }
+        await key('Escape');
+        await page.waitForSelector(button+':disabled');
+        if(mode!=='--quotation-stale')assert.deepEqual(await inventory(),initial);
+        for(const name of ['transaction','sales','invoices'])assert.equal(await db.collection(name).countDocuments(),0);
+        assert.deepEqual(errors,[]);
+        console.log('PASS Modern',mode,quote.quote_id,quote.total,'requests',seen.length);
+    }catch(e){
+        console.log(await page.evaluate(()=>document.body.innerText.slice(-460)));
+        await capture('failure');
+        throw e;
+    }
+};

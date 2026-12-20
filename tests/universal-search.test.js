@@ -112,7 +112,14 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
+  for (const phrase of ['save quotation','prepare estimate','make a quote']) {
+    assert.match(matches(phrase)[0].textContent,/New quotation/i);
+    d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    assert.equal(routes.at(-1),'quotes/new');
+  }
   w.PosnicPro.userACL.sales.write = false;
+  assert.ok(!matches('prepare estimate').some(row=>/New quotation/i.test(row.textContent)));
+  w.PosnicPro.palette.close();
   assert.equal(matches('new sales').length, 0);
   w.PosnicPro.palette.close();
   for (const phrase of ['refund sale','return by receipt number','find receipt for refund', 'record card refund', 'wallet refund']) {
