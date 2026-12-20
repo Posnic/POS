@@ -3558,10 +3558,10 @@ class AskPosnicController {
           const actionContext = { ...context, askPosnicAction: { id: String(draft._id), step: 0 } };
           const preferences = await platform.getPreferences(req);
           if (!platform.capabilityAllowed(preferences, 'actions', req.user))
-            throw new Error('AI Assist actions are not enabled for your role.');
+            throw Object.assign(new Error('AI Assist actions are not enabled for your role.'), { statusCode: 403 });
           if (!preferences.allowed_actions.includes(type))
-            throw new Error('That AI Assist action is disabled.');
-          if (!canPrepare(req, type)) throw new Error('Your role cannot confirm that action.');
+            throw Object.assign(new Error('That AI Assist action is disabled.'), { statusCode: 403 });
+          if (!canPrepare(req, type)) throw Object.assign(new Error('Your role cannot confirm that action.'), { statusCode: 403 });
           if (type === 'purchase_return') {
             await require('../services/ai-assist-access').requireMode(req,'write');
             const result = await require('../models/receiving-return.model').returnReceivingOrder({id:payload.id,items_return:payload.lines},payload.revision,draft._id);

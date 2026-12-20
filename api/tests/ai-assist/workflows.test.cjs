@@ -32887,7 +32887,8 @@ test('full supplier return from chat requires approval and returns only delivere
   await post('actions/confirm',{token:stale.purchase_return_token},{status:400});
   const denied=await ask(question);
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:[]}});
-  await post('actions/confirm',{token:denied.purchase_return_token},{status:400});
+  const disabled=await post('actions/confirm',{token:denied.purchase_return_token},{status:403,envelope:true});
+  assert.equal(disabled.message,'That AI Assist action is disabled.');
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
   const fresh=await ask(question);
   assert.deepEqual(fresh.presentation.rows,[['Tea',1,'1.00'],['Coffee',2,'12.00']]);
@@ -44494,6 +44495,55 @@ test('purchase allocation respects whole packs, minimums and available funds for
     assert.ok(total<=limit);
     assert.equal(limit-total,left);
   }
+});
+
+test('supplier pack draft rechecks current operator, outlet, mode and receiving rights before a single save',async t=>{
+  const {products}=await budgetFixture(t);
+  const question='Restock from Tea Supply within ₹240, packs of 2, minimum 3 per item';
+  const report=await ask(question);
+  const budget={...report.scope.budget,version:1,snapshot:report.budget_review.snapshot,quantities:[4]};
+  const request={type:'purchase_order',payload:{source:'demand',budget}};
+  const orders=db.collection('purchase_orders');
+  const snapshot=async()=>({
+    orders:await orders.countDocuments({}),
+    movements:await db.collection('stocklogs').countDocuments({}),
+    stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))
+  });
+  const before=await snapshot(),events=[];
+  const preview=await post('actions/draft',request,{status:201});
+  const confirm={token:preview.token};
+  const deny=async (reason,options={},draft=false)=>{
+    const route=draft?'actions/draft':'actions/confirm';
+    const response=await post(route,draft?request:confirm,{...options,status:403,envelope:true,
+      onStatus:status=>events.push({reason,route,status})});
+    assert.ok(response.data===undefined || response.data===null);
+    const state=await snapshot();
+    assert.deepEqual(state,before,reason);
+    events.at(-1).state=state;
+  };
+  await deny('different outlet',{outlet:otherBranch});
+  await deny('staff without receiving rights',{bearer:staffToken},true);
+  const mode=mode=>call(assistant+'access',{method:'PUT',body:{mode}});
+  await mode('read');
+  await deny('read only');
+  await mode('ask');
+  const write=enabled=>db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.write':enabled}});
+  await write(false);
+  await deny('receiving write withdrawn',{},true);
+  await deny('receiving write withdrawn');
+  await write(true);
+  await post('actions/confirm',confirm,{status:400,onStatus:status=>events.push({reason:'old review after access restored',status})});
+  assert.deepEqual(await snapshot(),before);
+  const fresh=await post('actions/draft',request,{status:201});
+  await post('actions/confirm',{token:fresh.token});
+  const after=await snapshot();
+  assert.deepEqual(after,{...before,orders:before.orders+1});
+  const saved=await orders.findOne({...scope,'items.item_id':{$in:[products[0],String(products[0])]}});
+  assert.equal(saved.status,'draft');
+  assert.equal(saved.grand_total,160);
+  assert.equal(saved.items[0].qty_ordered,4);
+  if(process.env.LOT_RIGHTS)fs.writeFileSync(process.env.LOT_RIGHTS,JSON.stringify({question,before,events,after,
+    saved:{id:String(saved._id),status:saved.status,total:saved.grand_total,qty:saved.items[0].qty_ordered}},null,2));
 });
 
 test('purchase lot rules apply to demand, affordable quantities, revised limits and signed approvals',async t=>{
