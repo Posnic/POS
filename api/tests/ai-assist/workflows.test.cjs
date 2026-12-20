@@ -9562,6 +9562,25 @@ test('conversational envelopes retain full constraints across receipts and repor
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('localized receipt corrections ask about an unspecified receipt or printing condition',async t=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const planner=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,
+    data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'latest'}}})}}));
+  for(const [q,expected] of [
+    ['ரசீதில் உள்ள தவறைத் திருத்த அதைத் திறந்து வைக்கவும்.',/ரசீது எண்/],
+    ['Abre o último comprovante pra eu corrigir um erro ali, já que ainda não foi impresso.',/impressão/]
+  ]){
+    const reply=await ask(q);
+    assert.equal(reply.mode,'clarification',reply.answer);
+    assert.match(reply.answer,expected);
+    assert.equal(reply.receipt_context,undefined);
+    assert.equal(reply.refund_request,undefined);
+  }
+  assert.equal(planner.mock.callCount(),0);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('localized receipt actions expose only matching review tools and preserve stored records',async t=>{
   const routing=require('../../src/services/ask-posnic-routing');
   const ai=require('../../src/services/ai.service');
@@ -9665,6 +9684,8 @@ test('whole basket language distinguishes full repayment from edits and preserve
     assert.notEqual(literalGoods(text,undefined,[],new Map()),entireReceipt,text);
   }
   for(const question of ['Sabse naya bill kholo, ek mistake theek karni hai.',
+    'Sabse naya receipt galti sudharne ke liye kholo.',
+    'Last bill ko ek mistake correct karne ke liye khol do',
     'Latest receipt khol do, galti sahi karna hai']){
     const edit=await ask(question);
     assert.equal(edit.intent,'sale_editor',question+' '+edit.answer);
@@ -9687,6 +9708,10 @@ test('whole basket language distinguishes full repayment from edits and preserve
     ['Realiza el reembolso total de todos los productos adquiridos','en la última venta','si se pagó'],
     ['Storniere sämtliche Artikel des letzten Verkaufs','mit einer vollständigen Rückzahlung','außer Milch'],
     ['Bitte stornieren Sie alle Positionen auf dem neuesten Kassenbon','mit voller Rückerstattung','nur Tee'],
+    ['கடைசி ரசீத்ல','இருக்குற எல்லா பொருளுக்கும் முழு திரும்ப கொடுக்க தயார் செய்','பால் தவிர'],
+    ['முந்தைய பில்லில்','உள்ள அனைத்து பொருட்களையும் முழு திரும்ப தர தயார் செய்யவும்','பாதி மட்டும்'],
+    ['Vou estornar tudo','do último comprovante, devolvendo todos os itens vendidos','exceto leite'],
+    ['Quero reembolsar tudo','do último recibo, devolvendo todos os produtos','se puder'],
     ['Go ahead and ring up a full refund for all the stuff','on the latest receipt','except milk'],
     ['Could you ring up the complete return for every product','from the previous invoice','if paid'],
     ['Last receipt','ka poora paise wapas kar do sab cheezon ke saath','sirf ek'],
@@ -12767,6 +12792,8 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(result.sales_export.totals[0].amount,amount);
   }
   for(const question of ['What was the total amount recorded in sales yesterday across all payment methods?',
+    'Report the total amount recorded in sales yesterday, combining all payment methods.',
+    'Please report the total sales yesterday across all tenders',
     'Show total value recorded in revenue yesterday across all tenders']){
     const reply=await ask(question);
     assert.equal(reply.intent,'recorded_total',reply.answer);

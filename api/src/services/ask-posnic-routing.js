@@ -121,6 +121,18 @@ function ambiguousReversal(text) {
     !guide.test(text) && !excludedReceiptRequest.test(text) &&
     !/\b(?:supplier|vendor|purchase order|customer|refund|not|never|no|without|history)\b/i.test(text);
 }
+// The latest-sale lookup has no print-state predicate. Keep that condition
+// visible instead of letting a report response silently remove it.
+function correctionQuestion(question, current) {
+  const text=question.normalize('NFC').toLowerCase().replace(/\s+/gu,' ').trim();
+  if (/(?:corrigir|consertar|editar|retificar)/u.test(text) &&
+      /(?:comprovante|recibo|cupom|venda)/u.test(text) &&
+      /(?:não (?:foi |está |estiver )?impress[oa]|sem impressão|não imprimi)/u.test(text))
+    return 'Não consigo verificar a condição de impressão nesta consulta. Qual é o número do comprovante que deseja corrigir?';
+  if (!current && /(?:ரசீ|பில்)/u.test(text) && /(?:திருத்த|சரி செய்ய)/u.test(text) &&
+      !/[\p{N}#]/u.test(text) && !mostRecentCheckout(text) && !currentReceipt.test(text))
+    return 'எந்த ரசீதைத் திருத்த வேண்டும்? ரசீது எண் அல்லது கடைசி விற்பனை என்று குறிப்பிடுங்கள்.';
+}
 function receiptWorkflowRequest(text) {
   if (!mostRecentCheckout(text) || /\b(?:how many|how much|count|report|rate|percentage)\b/i.test(text)) return false;
   if (receiptOperation(text)) return true;
@@ -778,6 +790,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
         : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],
     };
   }
+  const correction=correctionQuestion(question,context.currentReceipt);
+  if (correction) return {mode:'clarification',answer:correction,suggestions:[]};
   if (kind === 'action' && receiptBuyback(question)) return {
     mode:'clarification',
     answer:'Meinen Sie eine Rückerstattung für den letzten Verkauf oder einen separaten Ankauf? Es wurde nichts geändert.',

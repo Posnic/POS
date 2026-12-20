@@ -338,7 +338,7 @@ function combinedSales(question) {
     .replace(/^(can|could|would) u /,'$1 you ')
     .replace(/\b(today|yesterday)s (?=(?:total|overall|combined) )/,"$1's ")
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show)(?: for)?(?: me| us)? /,'')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show|report)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')

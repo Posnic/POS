@@ -98,7 +98,7 @@ register(/la (?:última (?:venta|factura|transacción)|(?:venta|factura|transacc
 });
 const tamilCorrection = /(?:தவறு|தப்பு|பிழை|தவறை|பிழையை)(?:ச்)? சரி (?:செய்ய|பண்ண) திறந்து (?:வைக்கவும்|வைங்க|வையுங்கள்)|திறந்து,? (?:தவறை|பிழையை)(?:ச்)? சரி செய்ய (?:வசதி செய்|வசதி செய்யவும்|ஏற்பாடு செய்யவும்)|திறந்து,? (?:தவறு|தப்பு|பிழை) (?:இருந்தா|இருந்தால்) சரி (?:பண்ணலாம்|செய்யலாம்|பண்ணு)/;
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க|குறிப்பிட்டுள்ள) )?(?:அனைத்து(?:ப்)?|எல்லா(?:ப்)?) (?:பொருட்களுக்கும்|பொருளையும்|பொருட்களையும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
-const tamilRepayment = /முழு திரும்ப (?:கொடுக்க|தர) (?:தயாராக்குங்க|தயாராக்கவும்)|(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திருப்பிக் கொடுக்க|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்|ச்|க்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க|செலுத்த) (?:ஏற்பாடு|தயார்) (?:செய்யவும்|செய்|பண்ணுங்க)))/;
+const tamilRepayment = /முழு திரும்ப (?:கொடுக்க|தர) (?:தயாராக்குங்க|தயாராக்கவும்|தயார் (?:செய்|செய்யவும்|செய்யுங்க|பண்ணுங்க|பண்ணு))|(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திருப்பிக் கொடுக்க|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்|ச்|க்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க|செலுத்த) (?:ஏற்பாடு|தயார்) (?:செய்யவும்|செய்|பண்ணுங்க)))/;
 register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:(?:விற்பனை|சேல்ஸ்) )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|ரசீத்துல்|ரசீத்துல|பில்லில்|பில்லுக்கு)/, {
   refund: phrase`@ ${tamilBasket} ${tamilRepayment}`,
 });
@@ -216,6 +216,11 @@ register(/(?:última venda(?: registrada| efetuada| feita| constante do registro
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
 });
 const portugueseSlip = /(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) (?:de venda )?mais (?:recente|atual)(?: da venda)?)/;
+// Both clauses must refer to the full return. A named line or an
+// exception in the second clause must keep the selection manual.
+register(portugueseSlip,{
+  refund:/(?:vou|quero|preciso) (?:estornar|reembolsar) tudo do @,? devolvendo todos os (?:itens|produtos)(?: vendidos)?/,
+});
 register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
   editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre) o @(?: aí| aqui)?(?:,? por favor,?)? (?:para|pra) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:um|o) (?:erro|equívoco|engano)(?: rápido| rapidamente)?/,
@@ -291,7 +296,10 @@ const fullRepayment=/(?:poora(?: poora)?|pura(?: pura)?|full) refund (?:tayar|ta
 // or repeat the whole-return scope. Match it in full so a condition,
 // exception or second operation cannot silently change the selection.
 const spokenBill=/(?:last|latest|pichla|pichle|aakhri|akhri|sabse naya|sabse naye) (?:bill|receipt|invoice)/;
-const correction=/(?:ek )?(?:mistake|galti|error) (?:sahi|theek|thik|correct) (?:karni|karna) hai/;
+const errorNoun=/(?:ek )?(?:mistake|galti|error)/;
+const fixVerb=/(?:sahi|theek|thik|correct)/;
+const correction=phrase`${errorNoun} ${fixVerb} (?:karni|karna) hai`;
+const correctionPurpose=phrase`${errorNoun} (?:sudharne|${fixVerb} karne) ke liye`;
 const giveBack=/(?:sab kuch|saara samaan|sara saman|sabhi items) (?:wapas|vaapas|return) (?:karna hai|karne hain)/;
 // An amount instruction must explicitly cover the whole payment. If
 // goods are also mentioned, they must independently cover every line.
@@ -305,7 +313,7 @@ register(spokenBill,{
   refund:phrase`${listedGoods} @ ${onReceipt} ${fullRepayment}`,
 });
 register(spokenBill,{
-  editor:phrase`@ (?:ko )?(?:kholo|khol do),? ${correction}`,
+  editor:phrase`@ (?:ko )?(?:(?:kholo|khol do),? ${correction}|${correctionPurpose} (?:kholo|khol do))`,
   refund:phrase`@ (?:ka|ke|par) (?:${fullRepayment}(?:,? ${giveBack})?|${wholePayment},? ${allLines})`,
 });
 const hindiBill=/(?:अभी (?:तक )?(?:के|का) )?(?:आखिरी|आख़िरी|पिछले|पिछला|अंतिम) (?:बिल|इनवॉइस)/;
