@@ -14,6 +14,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
           <div role="status"></div><div class="matches"></div>
           <h3></h3><div class="replacements"></div>
           <label class="reduction"><span></span><input inputmode="decimal" placeholder="0"></label>
+          <label class="exchange-wallet" hidden><input type="checkbox" id="exchange-use-wallet"><span dir="auto"></span></label>
         </div>
         <div class="summary"></div><p role="alert" dir="auto"></p></div>
         <footer><button type="button"></button><button type="button" class="primary"></button></footer>`;
@@ -36,9 +37,15 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     const cardRefund=t('lang_modern_terminal_verified','I verified the card refund of {amount}.');
     const splitWarning=t('lang_exchange_split_check','Check cash and terminal records. Do not repeat any payment or refund.');
     const cashName=t('lang_cash','Cash'),cardName=t('lang_card','Card');
+    const walletName=t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'');
+    const walletCheck=t('lang_exchange_wallet_check','Check cash and the original wallet. Do not repeat the exchange.');
+    const walletLabel={collect:t('lang_exchange_wallet_less','Wallet balance decreases'),
+        refund:t('lang_exchange_wallet_more','Wallet balance increases'),even:t('lang_exchange_wallet_even','No wallet balance change')};
+    const useWallet=get('#exchange-use-wallet');
+    const walletPrompt=t('lang_exchange_wallet_use','Use up to {amount} from the original wallet after the refund. Pay any remainder in cash.');
     const split=()=>command?.exchangeSplit;
     const card=()=>split()?split().payment.Card>0||split().refund.Card>0:original?.manualCard===true;
-    const caution=()=>split()?splitWarning:card()?terminalWarning:warning;
+    const caution=()=>split()?.wallet?walletCheck:split()?splitWarning:card()?terminalWarning:warning;
     const reference=value=>'\u2066#'+value+'\u2069';
     const confirm=t('lang_exchange_confirm','Confirm exchange');
     const retry=t('lang_exchange_check','Check exchange');
@@ -103,7 +110,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         const value=await measure(item,before,{
             stock,addLabel:t('lang_exchange_add_weight','Add to exchange'),
             async quote(product,count){
-                const quote=await client.previewExchange(selection,{customer_id:'',extra_discount:0,
+                const quote=await client.previewExchange(original.wallet?{...selection,useWallet:false}:selection,{customer_id:original.walletBuyer||'',extra_discount:0,
                     extra_discount_type:'price',items:[entry({item:product,count,lineId:'weight_preview'})]});
                 return quote.items[0].total;
             }
@@ -216,14 +223,15 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     }
     function breakdown(pair){
         row(summary,cashName,money(pair.Cash));
-        row(summary,cardName,money(pair.Card));
+        row(summary,pair.Wallet!==undefined?walletName:cardName,money(pair.Wallet??pair.Card));
     }
     function differences(recorded=false){
-        const {cash,card:change}=split();
+        const {cash,wallet}=split();
+        const change=wallet||split().card;
         const label=cash.direction==='even'?t('lang_exchange_cash_even','No cash change'):
             (recorded?recordedLabel:amountLabel)[cash.direction];
         row(summary,label,money(cash.difference)).className='difference cash-change';
-        row(summary,cardLabel[change.direction],money(change.difference)).className='difference';
+        row(summary,(wallet?walletLabel:cardLabel)[change.direction],money(change.difference)).className='difference';
     }
     function allocate(info){
         reveal();
@@ -261,12 +269,12 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             discount.focus();
             return;
         }
-        const draft={customer_id:'',extra_discount:amount,extra_discount_type:'price',
+        const draft={customer_id:original.walletBuyer||'',extra_discount:amount,extra_discount_type:'price',
             items:[...lines.values()].map(entry)};
         lock(true);
         alert.textContent='';
         try{
-            const request={...selection,replacementCash};
+            const request={...selection,replacementCash,...(original.wallet?{useWallet:useWallet.checked}:{})};
             const priced=await client.previewExchange(request,draft);
             const info=priced.exchangeReview;
             if(info.credit!==original.amount||!(info.price>0))throw Error();
@@ -275,7 +283,10 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 return allocate(info);
             }
             if(!amountLabel[info.direction]||!!info.split!==!!original.allocation)throw Error();
-            if(info.split){
+            if(original.wallet){
+                if(info.walletAvailable!==original.walletAvailable||!info.split?.wallet||info.split.refund.Wallet!==original.allocation.Wallet||
+                    info.split.refund.Cash!==original.allocation.Cash||useWallet.checked!==(info.split.payment.Wallet>0))throw Error();
+            }else if(info.split){
                 if(info.price!==price.exchangeReview.price||info.split.refund.Cash!==original.allocation.Cash||
                     info.split.refund.Card!==original.allocation.Card||info.split.payment.Cash!==replacementCash)throw Error();
             }else if((info.manualCard===true)!==(original.manualCard===true))throw Error();
@@ -334,7 +345,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             get('.origin').textContent=reference(original.number)+' → '+reference(result.sale_number);
             if(split()){
                 get('.exchange-terminal')?.remove();
-                if(check)alert.textContent=splitWarning;
+                if(check)alert.textContent=caution();
             }else if(card()){
                 get('.exchange-terminal')?.remove();
                 alert.textContent=terminalWarning;
@@ -388,7 +399,8 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(card()&&!verified())return;
         const description=reference(original.number)+' · '+(split()?
             [cashName+' '+money(split().refund.Cash)+' → '+money(split().payment.Cash),
-                cardName+' '+money(split().refund.Card)+' → '+money(split().payment.Card)].join(' · '):card()?
+                split().wallet?walletName+' '+money(split().refund.Wallet)+' → '+money(split().payment.Wallet):
+                    cardName+' '+money(split().refund.Card)+' → '+money(split().payment.Card)].join(' · '):card()?
             t('lang_card','Card')+' · '+money(original.amount)+' → '+money(command.sales_total):
             amountLabel[command.direction]+' '+money(command.difference));
         const authorize=discountApproval=>{
@@ -398,7 +410,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(price.discountPolicy?.needsApproval)approveDiscount(description+' · '+money(command.extra_discount),authorize);
         else authorize();
     });
-    on(back,'click',()=>{if(state==='review'&&split()){allocate(price.exchangeReview);get('#exchange-cash').focus();}
+    on(back,'click',()=>{if(state==='review'&&split()&&!split().wallet){allocate(price.exchangeReview);get('#exchange-cash').focus();}
         else if(state==='allocate'||state==='review')edit();else if(!busy&&state!=='unknown')dialog.close();});
     on(dialog,'cancel',event=>{if(busy||state==='unknown')event.preventDefault();});
     on(dialog,'close',()=>{
@@ -429,6 +441,9 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         if(dialog.open||busy)return;
         selection=value;
         original=info;
+        get('.exchange-wallet').hidden=!info.wallet||!(info.walletAvailable>0);
+        get('.exchange-wallet span').textContent=info.wallet?walletPrompt.replace('{amount}',money(info.walletAvailable)):'';
+        useWallet.checked=false;
         result=command=price=null;
         lines.clear();
         search.value=discount.value=status.textContent='';

@@ -25,8 +25,10 @@ function verified(original, replacement) {
     const { breakdown, tenders } = require('./exchange-split');
     const paid = replacement.multi_payment;
     const split = breakdown(policy, source.credit, source.price, row.refund_allocation, paid?.Cash ?? 0);
+    if (!!original.wallet_amount !== !!split?.wallet || (split?.wallet && (!original.customer_id || String(original.customer_id) !== String(replacement.customer_id) ||
+        original.wallet_amount < split.refund.Wallet || (replacement.wallet_amount ?? 0) !== split.payment.Wallet))) return false;
     if (!split || (row.manual_refund_method === 'Card') !== (split.refund.Card > 0) ||
-        (replacement.manual_card_amount ?? 0) !== split.payment.Card ||
+        (replacement.manual_card_amount ?? 0) !== (split.payment.Card ?? 0) ||
         replacement.payment_mode !== Object.keys(tenders(split.payment)).join(', ') ||
         !paid || Object.keys(paid).length !== Object.keys(tenders(split.payment)).length ||
         Object.entries(paid).some(([key, value]) => !value || split.payment[key] !== value)) return false;
@@ -54,7 +56,7 @@ async function related(sales, filter, current) {
   if (!refs.length) return;
   const ids = refs.map(([, id]) => id).filter(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id));
   const projection = { sales_id: 1, sales_total: 1, exchange_origin: 1,
-    payment_mode: 1, manual_card_amount: 1, multi_payment: 1 };
+    payment_mode: 1, ...(current.customer_id ? { customer_id: 1 } : {}), wallet_amount: 1, manual_card_amount: 1, multi_payment: 1 };
   for (const key of ['exchange', 'refund_allocation', 'manual_refund_method', 'returnObjId', 'returnId', 'itemsTotalAmount', 'review_required'])
     projection['items_return.returnArray.' + key] = 1;
   const records = ids.length ? await sales.find({ ...filter, _id: { $in: ids.map(id => new ObjectId(id)) } },

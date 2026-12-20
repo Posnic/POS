@@ -326,6 +326,8 @@ const processSale = async (
       const walletBalance = id === '' && [true, 'true'].includes(data.wallet_check)
         ? await require('./wallet-checkout').finishWallet(await BaseModel.getDb(), context, saleId)
         : undefined;
+      if (exchange?.walletTransfer && walletBalance === undefined)
+        throw new Error('Check the exchange wallet debit.');
       if (data.create_customer_on_save === true)
         await require('./sale-customer').finish(
           await BaseModel.getDb(),
@@ -2039,7 +2041,11 @@ const processSale = async (
       if (!quoteBooking) return { status: false, message: 'Review the updated quotation.' };
     }
     // Lock the reviewed customer funds before acquiring stock.
-    if (id === '' && [true, 'true'].includes(data.wallet_check)) {
+    if (exchange?.walletTransfer) {
+      // The issuer binds this debit while completing the original return.
+      // Do not acquire the same customer twice or run legacy wallet logic.
+      finalSaleData.wallet_amount = exchange.walletTransfer.amount;
+    } else if (id === '' && [true, 'true'].includes(data.wallet_check)) {
       if (extensionStock || process !== 'Add')
         return { status: false, message: 'Review wallet payment on a new sale.' };
       wallet = require('./wallet-checkout').walletCheckout(await BaseModel.getDb(), context, data);
@@ -2576,7 +2582,7 @@ const processSale = async (
       } catch {
         collectionReview = true;
       }
-    } else if (process !== 'Hold' && !wallet && partialCheck && String(partialCheck) === 'true') {
+    } else if (process !== 'Hold' && !wallet && !exchange?.walletTransfer && partialCheck && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
       const transactionCollection = db.collection('transaction');
 
@@ -4981,9 +4987,9 @@ module.exports = {
   },
   // Thin wrappers around additional legacy static helpers used by
   // the controller outside of the main reporting endpoints.
-  returnSalesOrder: async (data, { SaleModel, deviceId, exchange } = {}) =>
+  returnSalesOrder: async (data, { SaleModel, deviceId, exchange, walletTransfer } = {}) =>
     salesRepository.returnSalesOrder(data, {
-      ...(exchange ? { exchange } : {}),
+      ...(exchange ? { exchange, walletTransfer } : {}),
       SaleModel: getModel(SaleModel),
       deviceId,
     }),

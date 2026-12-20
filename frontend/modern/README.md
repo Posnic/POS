@@ -1662,9 +1662,9 @@ the original bill, replacement total, credit, amount to collect or return,
 approval requirement and review revision. A missing review on an older
 server is an error. Discard the response on a branch or shift change.
 
-### Linked cash and manual card exchanges
+### Linked cash, manual card and wallet exchanges
 
-The internal modern/exchange-confirm API accepts a reviewed walk-in
+The internal modern/exchange-confirm API accepts a reviewed replacement
 basket and the original selection on an open register. It requires sales
 read and write access, discount approval when applicable and the same
 refund permission or manager approval as a return. From an eligible paid
@@ -1679,7 +1679,7 @@ New Sale and exchanges share the selling unit picker and weight dialog.
 The exchange tracks one line per product and unit, using the combined base
 stock for all units of a product. Select a weight to correct it or remove
 the line. Re-selecting a measured item edits the current weight. Pricing
-uses the exchange preview with walk-in terms and the selected receipt.
+uses the selected receipt and walk-in terms except for wallet exchanges.
 The existing sale unit snapshot and stock log carry the conversion through
 the same branch sync lanes. No new stored fields or device preferences.
 
@@ -1723,7 +1723,33 @@ pending commands on the originating till before rollback. Run authenticated.cjs
 with POSNIC_TEST_SPLIT_EXCHANGE=1 and --hold-shift-split for web or
 --electron --hold-shift-split-touch for the simulated drawer.
 
-Provider-controlled card payments, credit, wallet, customer, charge
+For a Wallet or Cash and Wallet receipt, the original issuing database
+must verify the ledger and the operator needs customer read access. Keep
+the original customer on the replacement. Check the refund cash first.
+Leave the wallet option clear to pay cash for the new item. Select it to
+use up to the original wallet's available balance after the credit. This
+includes any existing balance. Check both changes before confirming.
+A ₹40 wallet refund with ₹20 already available can pay ₹60 toward a ₹70
+item. Collect ₹10 cash. The wallet balance decreases by ₹20.
+
+The server rechecks identity, amounts, register and balance. The issuer
+hands the credit reservation directly to the replacement debit without
+unlocking the account. A failed insert can leave a bound claim. Reconcile
+the original return, replacement ID, both ledger movements and inventory
+on the issuing API before proceeding. Never release a bound claim based
+on elapsed time. Use the same status request on interrupted responses.
+Both layouts require compatible assets and API for recovery. Keep the
+issuer API when reverting the layout. Branch sales and customer records
+sync as before. Wallet claims, ledger movements and exchange commands stay
+local. Other tills can read linked receipts without repeating transactions.
+
+Run authenticated.cjs with POSNIC_TEST_EXCHANGE_SETTLE=wallet and
+--wallet-full, --wallet-part or --electron --wallet-touch. Set
+POSNIC_TEST_WALLET_PAYMENT=cash for a cash replacement or less to spend
+less than the credit. Use POSNIC_TEST_RETURN=manager and
+POSNIC_TEST_EXCHANGE_LOST=1 to test a denied PIN and restart after commit.
+
+Provider-controlled card payments, credit, other customer, charge
 and coupon exchanges require separate settlement decisions. An interrupted confirmation is
 checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check

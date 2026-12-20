@@ -593,6 +593,40 @@ test(
       assert.equal(await foreign.collection('sales').countDocuments({ sales_id: /^X-/ }), 0);
       console.log('PASS exchange links on cloud and reconnected till after replay, foreign branch excluded');
 
+      // The wallet ledger stays local even when both halves of the exchange
+      // are readable at the other till after an interrupted pull.
+      const owner = new ApiId(), from = new ApiId(), to = new ApiId(), creditId = new ApiId();
+      const movement = { direction: 'collect', difference: 10, completed: true, price: 30 };
+      const receiptBase = { ...commonExchange, customer_id: owner, updated_date: new Date() };
+      await source.collection('sales').insertMany([
+        { ...receiptBase, _id: from, sales_id: 'WX-1', sales_total: 20, sale_process: 'FullReturn', items: [],
+          payment_mode: 'Wallet', multi_payment: { Wallet: 20 }, wallet_amount: 20, items_return_total: 20,
+          items_return: [{ returnArray: { returnId: 'RET-WX', returnObjId: creditId, itemsTotalAmount: 20,
+            refund_allocation: { Cash: 0, Wallet: 20 }, exchange: { ...movement, replacement_id: String(to) } } }] },
+        { ...receiptBase, _id: to, sales_id: 'WX-2', sales_total: 30, sale_process: 'Add', items: [unit],
+          payment_mode: 'Cash, Wallet', multi_payment: { Cash: 5, Wallet: 25 }, wallet_amount: 25,
+          exchange_origin: { ...movement, sale_id: String(from), number: 'WX-1', return_id: 'RET-WX',
+            credit: 20, return_object_id: String(creditId) } },
+      ]);
+      await source.collection('transaction').insertMany([
+        { ...scopeFields, _id: creditId, customer_id: owner, sale_id: from, type: 'in', amount: 20 },
+        { ...scopeFields, customer_id: owner, sale_id: to, type: 'out', amount: 25 },
+      ]);
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      for (const [target, state, device] of [[b, sb, 'b'], [foreign, sf, 'foreign']]) {
+        await pullCollection(target, state, cfg(device), 'sales');
+        await state.setPullSince('sales', null);
+        await pullCollection(target, state, cfg(device), 'sales');
+      }
+      for (const database of [cloud, b]) {
+        const receipts = await database.collection('sales').find({ sales_id: /^WX-/ }).sort({ sales_id: 1 }).toArray();
+        assert.equal(receipts.length, 2);
+        assert.equal(require('../src/services/exchange-receipts').verified(...receipts), true);
+        assert.equal(await database.collection('transaction').countDocuments({ customer_id: new ObjectId(String(owner)) }), 0);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ sales_id: /^WX-/ }), 0);
+      console.log('PASS wallet exchange pair and tenders match after replay without copying debit or credit');
+
       // The register can be idle for an entire count. Sync must pick up
       // edits without relying on a later sale, cash movement or close.
       const counts = new RegisterRepository({

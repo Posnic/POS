@@ -17,8 +17,11 @@ async function review(db, scope, selection, replacement) {
   // The cashier must explicitly request the saved manual channel. A Card
   // label alone is not proof of an independently completed terminal sale.
   const allocated = !!original.allocation;
-  const method = allocated ? 'Cash, Card' : original.manualCard ? 'Card' : 'Cash';
-  if (!original.confirm || !original.canExchange || original.wallet ||
+  const method = original.wallet ? 'Wallet' : allocated ? 'Cash, Card' : original.manualCard ? 'Card' : 'Cash';
+  if (!original.confirm || !original.canExchange ||
+      (original.wallet ? !original.walletBuyer || replacement.customer_id !== original.walletBuyer ||
+        typeof selection.useWallet !== 'boolean' || selection.replacementCash !== undefined :
+        !!replacement.customer_id || selection.useWallet !== undefined) ||
       original.limits || original.unavailable || (selection.method ?? 'Cash') !== method ||
       (!allocated && (selection.cash !== undefined || selection.replacementCash !== undefined))) return stale;
   const policy = money.policy(scope.branchSettings);
@@ -29,7 +32,14 @@ async function review(db, scope, selection, replacement) {
   let difference, split;
   try {
     if (!exact(price) || !exact(credit)) return stale;
-    if (allocated) {
+    if (original.wallet) {
+      const available = original.walletAvailable;
+      const offer = require('./wallet-checkout').walletOffer({ partial_balance: true, balance: available }, price, policy);
+      if (selection.useWallet && !offer) return stale;
+      split = require('./exchange-split').breakdown(policy, credit, price, original.allocation,
+        selection.useWallet ? offer.remaining : price);
+      if (!split) return stale;
+    } else if (allocated) {
       if (selection.replacementCash === undefined)
         return { status: 200, body: { id: original.id, credit, price, needsPayment: true } };
       split = require('./exchange-split').breakdown(policy, credit, price, original.allocation, selection.replacementCash);
@@ -46,6 +56,7 @@ async function review(db, scope, selection, replacement) {
       id: original.id,
       number: original.number,
       selected: original.selected,
+      ...(original.wallet ? { walletAvailable: original.walletAvailable } : {}),
       ...(split ? { split } : {}),
       ...(original.manualCard || split?.payment.Card > 0 ? { manualCard: true } : {}),
       credit,

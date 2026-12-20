@@ -77,7 +77,9 @@
                 var section=node('section',undefined,'border rounded p-3 mb-3');
                 section.appendChild(node('h5',entry.payload.exchangeReturn ? t('lang_exchange_items','Exchange items')+' #'+entry.payload.originalNumber : entry.payload.settle_balance ? t('lang_payment','Payment')+' #'+entry.payload.sale_number : entry.payload.settle_hold ? t('lang_payment','Payment') : entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
                 section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
-                if (entry.payload.exchangeSplit) {
+                if (entry.payload.exchangeSplit && entry.payload.exchangeSplit.wallet) {
+                    section.appendChild(node('p',t('lang_exchange_wallet_check','Check cash and the original wallet. Do not repeat the exchange.')));
+                } else if (entry.payload.exchangeSplit) {
                     section.appendChild(node('p',t('lang_exchange_split_check','Check cash and terminal records. Do not repeat any payment or refund.')));
                 } else if (entry.payload.exchangeReturn && entry.payload.exchangeReturn.method === 'Card') {
                     section.appendChild(node('p',t('lang_exchange_terminal_check','Check both terminal records. Do not repeat the refund or payment.')));

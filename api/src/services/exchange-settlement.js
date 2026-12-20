@@ -80,12 +80,14 @@ async function open(db, scope, input) {
       return refuse('Review the return, replacement and current register again.');
     const card = review.manualCard === true;
     const { split } = review;
+    const wallet = !!split?.wallet;
     const refundCard = split ? split.refund.Card > 0 : card;
     const paymentCard = split ? split.payment.Card > 0 : card;
     const payment = split ? tenders(split.payment) : { [card ? 'Card' : 'Cash']: review.price };
     const method = Object.keys(payment).join(', ');
     if (fingerprint({ split }) !== fingerprint({ split: input.exchangeSplit }) ||
-        ((split || card) && (input.exchangeCredit !== review.credit || !scope.manualMethods?.includes('Card'))) ||
+        ((split || card) && (input.exchangeCredit !== review.credit ||
+          (wallet ? !scope.walletAccess : !scope.manualMethods?.includes('Card')))) ||
         input.cardRefundConfirmed !== (refundCard ? true : undefined) ||
         input.cardPaymentConfirmed !== (paymentCard ? true : undefined))
       return refuse('Verify the original refund and the replacement payment separately.', 422);
@@ -109,20 +111,25 @@ async function open(db, scope, input) {
       return (await recover()) || uncertain();
     }
     let refund, inserting = false, reserving = false;
+    const walletTransfer = payment.Wallet > 0 ? { customer: payload.customer_id, saleId: replacement,
+      amount: payment.Wallet, total: review.price } : undefined;
     const exchange = {
+      walletTransfer,
       check(actual, document) {
         if (fingerprint(actual) !== fingerprint(pricing) || document.sales_total !== review.price ||
             document.payment_status !== 'Paid' || document.cashregister_id !== scope.register.id ||
             fingerprint(document.multi_payment || {}) !== fingerprint(payment) || document.payment_mode !== method ||
-            (document.manual_card_amount ?? 0) !== (payment.Card ?? 0))
+            (document.manual_card_amount ?? 0) !== (payment.Card ?? 0) ||
+            (wallet && (String(document.customer_id) !== payload.customer_id ||
+              (document.wallet_amount ?? 0) !== (payment.Wallet ?? 0))))
           throw new Error('Replacement pricing changed.');
         reserving = true;
       },
       async bind(document) {
         // Stock was reserved by the normal sale writer. Only now attempt
         // the original return, under its existing revision and receipt lock.
-        const result = await service.returnSalesOrder(original.command, { deviceId: scope.deviceId, exchange: link });
-        if (!result.status) throw new Error('Return not confirmed.');
+        const result = await service.returnSalesOrder(original.command, { deviceId: scope.deviceId, exchange: link, walletTransfer });
+        if (!result.status || result.data?.review_required?.length) throw new Error('Return not confirmed.');
         refund = result.data;
         await audit(refund, replacement);
         document._id = replacement;
@@ -144,6 +151,7 @@ async function open(db, scope, input) {
     const answer = await service.processSale({
       ...payload, register_id: scope.register.id, payment_mode: method,
       ...(paymentCard ? { modern_split: true } : {}),
+      ...(walletTransfer ? { wallet_check: true, partial_check: true, partial_balance: review.price } : {}),
       multi_payment: payment, sales_total: review.price,
       idempotencyKey: 'exchange-' + replacement,
     }, '', 'Add', scope, { exchange });

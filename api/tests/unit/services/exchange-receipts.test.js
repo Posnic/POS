@@ -91,3 +91,17 @@ test('split links require exact saved allocations and terminal amounts', async (
   row.refund_allocation = { Cash: 12.3, Card: 0 };
   expect(await check()).toBe(false);
 });
+
+test('a wallet link also requires matching customer and both original and replacement wallet amounts', () => {
+  const { verified } = require('../../../src/services/exchange-receipts');
+  const { original, replacement } = pair();
+  original.customer_id = new ObjectId();
+  original.wallet_amount = 10;
+  original.items_return[0].returnArray.refund_allocation = { Cash: 2.3, Wallet: 10 };
+  Object.assign(replacement, { customer_id: String(original.customer_id), payment_mode: 'Wallet',
+    multi_payment: { Wallet: 12.35 }, wallet_amount: 12.35 });
+  expect(verified(original, replacement)).toBe(true);
+  expect(verified(original, { ...replacement, customer_id: new ObjectId() })).toBe(false);
+  expect(verified(original, { ...replacement, wallet_amount: 12.34 })).toBe(false);
+  expect(verified({ ...original, wallet_amount: 9 }, replacement)).toBe(false);
+});

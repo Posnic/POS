@@ -177,6 +177,8 @@ exports.exercise=async options=>{
         assert.equal(String(entries[0].sale_id),String(sale._id));
         assert.equal(entries[0].amount,wallet);
         assert.equal(entries[0].pending,debt);
+        if(process.env.POSNIC_TEST_EXCHANGE_SETTLE==='wallet')
+            return require('./wallet-exchange.cjs')({...options,sale,buyer,errors});
         if(['--wallet-full','--wallet-part','--wallet-touch'].includes(walletCase))
             await require('./wallet-return.cjs')({...options,sale,buyer});
         if(walletCase==='--wallet-split'){

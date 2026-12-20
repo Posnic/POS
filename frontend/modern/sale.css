@@ -1151,6 +1151,9 @@
 .modern-sale #exchange .replacements button { padding: 0; width: 46px; }
 .modern-sale #exchange .measured { flex-wrap: wrap; }
 .modern-sale #exchange .measured button { width: auto; padding-inline: 12px; }
+.modern-sale #exchange .exchange-wallet[hidden] { display: none; }
+.modern-sale #exchange .exchange-wallet { grid-template-columns: 28px 1fr; align-items: center; min-height: 48px; margin-block-start: 12px; }
+.modern-sale #exchange #exchange-use-wallet { width: 22px; height: 22px; min-height: 22px; margin: 0; accent-color: var(--accent); }
 .modern-sale #exchange .reduction { margin-block-start: 12px; }
 .modern-sale #exchange .reduction input { width: 8em; text-align: end; }
 .modern-sale #exchange .summary>label { display: grid; gap: 6px; margin-block: 12px; }

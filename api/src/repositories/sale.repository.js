@@ -4837,7 +4837,7 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId, exchange } = {}) {
+  async returnSalesOrder(payload = {}, { SaleModel, deviceId, exchange, walletTransfer } = {}) {
     let returnLockContext = null;
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
@@ -5707,7 +5707,7 @@ class SalesRepository {
 
       const walletReturn = allocation?.Wallet !== undefined;
       const claim = walletReturn && await require('../services/wallet-return').reserve(
-        db, saleDocument, branchSettings, payload, returnObjId
+        db, saleDocument, branchSettings, payload, returnObjId, walletTransfer
       );
       if (walletReturn && !claim) {
         await releaseReturnLock();

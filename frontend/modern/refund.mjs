@@ -254,7 +254,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             if(swapping){
                 if(!result.canExchange||!result.confirm) {await load();return;}
                 if(result.allocation){
-                    input.method='Cash, Card';
+                    input.method=result.wallet?'Wallet':'Cash, Card';
                     input.cash=result.allocation.Cash;
                 }else if(result.manualCard)input.method='Card';
                 exchange.open(input,result);

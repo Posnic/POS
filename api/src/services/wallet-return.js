@@ -39,13 +39,26 @@ async function account(db, sale, context) {
   return result?.pending ? null : result;
 }
 
-async function reserve(db, sale, branchSettings, payload, returnId) {
+async function reserve(db, sale, branchSettings, payload, returnId, transfer) {
   const context = { branchSettings, branchId: sale.branch_id, licenseId: sale.license };
   const current = await account(db, sale, context);
   if (!current || current.version !== payload.wallet_revision) return null;
   const { identity, buyer } = current;
   const amount = payload.refund_allocation.Wallet;
   const after = Money.fromMinor(current.amount + Money.toMinor(amount, branchSettings), branchSettings);
+  // Only the internal exchange coordinator may nominate a replacement.
+  // Validate its debit before committing any part of the original return.
+  let debit;
+  if (transfer) {
+    const offer = require('./wallet-checkout').walletOffer({ partial_balance: true, balance: after },
+      transfer.total, branchSettings);
+    if (!offer || offer.amount !== transfer.amount || transfer.customer !== String(identity.customer_id) ||
+        !(transfer.saleId instanceof ObjectId)) return null;
+    debit = { sale_id: transfer.saleId, token: new ObjectId(), total: transfer.total,
+      paid: transfer.total, status: 'Paid', pending: 0, amount: offer.amount, before: after,
+      previous: buyer.lastWalletSale ?? null, after: Money.fromMinor(
+        Money.toMinor(after, branchSettings) - Money.toMinor(offer.amount, branchSettings), branchSettings) };
+  }
   const date = new Date();
   const claims = db.collection('wallet_checkouts');
   const key = { _id: identity.customer_id, license: identity.license, refund_id: returnId };
@@ -91,6 +104,15 @@ async function reserve(db, sale, branchSettings, payload, returnId) {
           balance: buyer.balance, lastWalletSale: buyer.lastWalletSale ?? null,
         }, { $set: { balance: after, updated_date: date } });
         if (!result.matchedCount) return false;
+      }
+      if (debit) {
+        // Keep ownership across the credit and debit. This bound claim never
+        // expires, even when inserting the replacement loses its response.
+        const bound = await claims.replaceOne({ ...key, started: { $exists: true } }, {
+          _id: identity.customer_id, license: identity.license, branch_id: identity.branch_id,
+          ...debit, date: new Date(),
+        });
+        return bound.matchedCount === 1;
       }
       return (await claims.deleteOne(key)).deletedCount === 1;
     },

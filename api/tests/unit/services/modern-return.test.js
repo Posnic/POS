@@ -446,3 +446,54 @@ test.each([0, 12.75, 40])('split exchange validates each terminal action for %s 
   scope.manualMethods = [];
   expect((await preview(exchangeReturn)).status).toBe(409);
 });
+
+test('wallet exchanges require issuer access, same customer, live funds and an explicit debit choice', async () => {
+  const customer = new ObjectId();
+  const { scope, call, findOne } = fixture({
+    customer_id: customer, payment_mode: 'Cash, Wallet', wallet_amount: 42,
+    multi_payment: { Cash: 30, Wallet: 42 },
+  });
+  scope.userId = new ObjectId();
+  scope.deviceId = 'test-wallet';
+  const db = { collection: () => ({ findOne }) };
+  const issuer = jest.spyOn(require('../../../src/services/wallet-return'), 'inspect');
+  let amount = 1200;
+  issuer.mockImplementation(async () => ({ identity: { customer_id: customer }, amount, version: String(amount) }));
+  try {
+    const unavailable = (await call()).body;
+    expect(unavailable.walletRestricted).toBe(true);
+    expect(unavailable.walletBuyer).toBeUndefined();
+    expect(issuer).not.toHaveBeenCalled();
+    scope.walletAccess = true;
+    const { body } = await call();
+    const input = { id: body.id, revision: body.revision, method: 'Wallet', cash: 8, useWallet: true,
+      lines: [{ key: body.lines[0].key, quantity: 1 }] };
+    const preview = (patch, buyer = String(customer)) => require('../../../src/services/exchange-review').review(
+      db, scope, { ...input, ...patch }, { customer_id: buyer, header: { salesTotalForDoc: 45 } }
+    );
+    for (const buyer of ['', String(new ObjectId())]) expect((await preview({}, buyer)).status).toBe(409);
+    for (const patch of [{ method: 'Cash, Card' }, { useWallet: undefined }, { useWallet: 'true' }, { replacementCash: 4 }])
+      expect((await preview(patch)).status).toBe(409);
+    const reviewed = await preview();
+    expect(reviewed.body).toMatchObject({ walletAvailable: 40, split: {
+      payment: { Cash: 5, Wallet: 40 }, refund: { Cash: 8, Wallet: 28 },
+      wallet: { direction: 'collect', difference: 12 }, cash: { direction: 'refund', difference: 3 },
+    } });
+    expect((await preview({ useWallet: false })).body.split.payment).toEqual({ Cash: 45, Wallet: 0 });
+    amount += 100;
+    const changed = await preview();
+    expect(changed.body.revision).not.toBe(reviewed.body.revision);
+    expect(changed.body.split.payment).toEqual({ Cash: 4, Wallet: 41 });
+    const gate = await require('../../../src/services/exchange-settlement').open({
+      collection: () => ({ findOne: async () => null }),
+    }, scope, { exchangeReturn: input, exchangeRevision: reviewed.body.revision, exchangeCredit: reviewed.body.credit,
+      exchangeSplit: reviewed.body.split, idempotencyKey: 'changed-wallet-amount' });
+    const authorize = jest.fn();
+    expect((await gate.settle({ reviewed: changed, authorize })).status).toBe(409);
+    expect(authorize).not.toHaveBeenCalled();
+    scope.walletAccess = false;
+    expect((await preview()).status).toBe(409);
+  } finally {
+    issuer.mockRestore();
+  }
+});

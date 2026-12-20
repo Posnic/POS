@@ -33,6 +33,24 @@ test('Classic keeps a split exchange pending until both amounts and directions a
  a.dom.window.close();
 });
 
+test('wallet exchange recovery checks the original account amounts before clearing a pending command',()=>{
+ const a=app();
+ const split={refund:{Cash:0,Wallet:40},payment:{Cash:10,Wallet:60},
+    cash:{direction:'collect',difference:10},wallet:{direction:'collect',difference:20}};
+ const command=a.journal.save({idempotencyKey:'wallet-exchange',exchangeReturn:{id:'bill',method:'Wallet'},
+    originalNumber:'B1',exchangeCredit:40,sales_total:70,exchangeSplit:split,direction:'collect',difference:30});
+ a.recovery.show();
+ assert.match(a.w.document.querySelector('dialog').textContent,/original wallet/);
+ for(const [i,value] of [{...split,wallet:split.cash},{...split,payment:{Wallet:50,Cash:20}},split].entries()){
+    a.recovery.retry(command);
+    assert.equal(a.calls[i][0].url,'sales/modern/exchange-status');
+    a.calls[i][1]({type:'success',data:{_id:'new',original_id:'bill',price:70,credit:40,return_id:'r',
+        split:value,direction:'collect',difference:30}});
+    assert.equal(a.journal.pending().length,i===2?1:2);
+ }
+ a.dom.window.close();
+});
+
 test('manual card exchange recovery requires matching method and refund credit',()=>{
  const a=app();
  const command=a.journal.save({idempotencyKey:'manual-exchange',exchangeReturn:{id:'bill',method:'Card'},

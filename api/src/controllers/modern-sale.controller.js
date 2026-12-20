@@ -210,10 +210,16 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
       data: { code: 'register_unavailable' },
       message: 'Check your register session. Resume it on this device before continuing.',
     });
+    const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
     const exchange = settleExchange || req.body?.exchangeReturn !== undefined;
     if (exchange && (documentType || req.body.fromQuotation !== undefined || !scope.userId ||
         !sales.checkPermission('sales', 'read', req.user)))
       return res.status(403).json({ message: 'Exchange review unavailable.' });
+    if (exchange && req.body.exchangeReturn?.method === 'Wallet') {
+      scope.walletAccess = sales.checkPermission('customer', 'read', req.user);
+      if (!scope.walletAccess || !validId(req.body.customer_id))
+        return res.status(403).json({ message: 'Customer wallet unavailable.' });
+    }
     let coordinator;
     if (settleExchange) {
       if (req.user?.access?.sales?.write !== true)
@@ -223,10 +229,10 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
         return res.status(coordinator.response.status).json(coordinator.response.body);
       if (settleExchange === 'status')
         return res.status(409).json({ message: 'Check the original till before continuing.' });
-      // Only an ordinary walk-in replacement basket is supported by this writer.
-      if (req.body.customer_id !== '' || req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
+      // The return review checks the original wallet owner before any write.
+      if ((!scope.walletAccess && req.body.customer_id !== '') || req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
           req.body.charges !== undefined || req.body.coupon_code !== undefined || req.body.tip_amount !== undefined)
-        return res.status(422).json({ message: 'Use a walk-in replacement without additional charges.' });
+        return res.status(422).json({ message: 'Check the original customer and remove extra charges.' });
     }
     // Only explicit pre-write refusals may release this till's pending
     // exchange. A status lookup never enters the pricing or write path.
@@ -271,7 +277,6 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
     }
     const inputDraft = conversion?.draft || req.body || {};
     const { items, customer_id, extra_discount, extra_discount_type } = inputDraft;
-    const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
     if (
       !Array.isArray(items) ||
       !items.length ||

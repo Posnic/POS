@@ -233,3 +233,37 @@ test('a completed wallet change just before acquisition invalidates the refund w
   expect(await db.collection('transaction').countDocuments({ sale_id: doc._id })).toBe(1);
   expect((await db.collection('customers').findOne({ _id: customer._id })).balance).toBe(25);
 });
+
+test('refund binds the replacement debit before releasing the account, even if sale insertion is interrupted', async () => {
+  const { account, reserve } = require('../../../src/services/wallet-return');
+  const doc = await paidWallet();
+  const current = await account(db, doc, context);
+  const payload = { wallet_revision: current.version, refund_allocation: { Cash: 0, Wallet: 40 } };
+  const transfer = { saleId: new ObjectId(), customer: String(customer._id), total: 70, amount: 60 };
+  for (const invalid of [{ customer: String(new ObjectId()) }, { amount: 61 }, { amount: 59 }]) {
+    expect(await reserve(db, doc, context.branchSettings, payload, new ObjectId(), { ...transfer, ...invalid })).toBeNull();
+    expect(await claims.findOne({ _id: customer._id })).toBeNull();
+  }
+  const claim = await reserve(db, doc, context.branchSettings, payload, new ObjectId(), transfer);
+  const competing = walletCheckout(db, context, draft({ idempotencyKey: 'other-till' }));
+  expect(await competing.reserve(sale(), 40)).toMatch(/pending/);
+  expect(await claim.complete()).toBe(true);
+  await claim.release();
+  expect(await claim.complete()).toBe(false);
+  const key = { _id: customer._id };
+  const bound = await claims.findOne(key);
+  expect(bound.sale_id).toEqual(transfer.saleId);
+  expect(bound.expires).toBeUndefined();
+  expect(await competing.reserve(sale(), 40)).toMatch(/pending/);
+  await expect(finishWallet(db, context, transfer.saleId)).rejects.toThrow(/pending/);
+  expect(await claims.findOne(key)).toEqual(bound);
+  expect((await db.collection('customers').findOne(key)).balance).toBe(60);
+  await db.collection('sales').insertOne({ ...sale(), _id: transfer.saleId, wallet_amount: 60,
+    sales_total: 70, partial_balance: 70, payment_pending: 0, multi_payment: { Wallet: 60, Cash: 10 } });
+  expect(await finishWallet(db, context, transfer.saleId)).toBe(0);
+  await finishWallet(db, context, transfer.saleId);
+  expect(await db.collection('transaction').countDocuments({ sale_id: transfer.saleId })).toBe(1);
+  expect(await db.collection('transaction').countDocuments({ sale_id: doc._id, type: 'in' })).toBe(1);
+  expect((await db.collection('customers').findOne(key)).balance).toBe(0);
+  expect(await claims.findOne(key)).toBeNull();
+});

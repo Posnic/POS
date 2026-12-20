@@ -259,9 +259,9 @@ export function checkout(client, session) {
                         }
                     }
                 } : {}),
-                async previewExchange({id,revision,lines,method,cash,replacementCash},draft){
+                async previewExchange({id,revision,lines,method,cash,replacementCash,useWallet},draft){
                     const response=await request('post',session.previewRoute,
-                        attachShift({...draft,exchangeReturn:{id,revision,lines,method,cash,replacementCash}}));
+                        attachShift({...draft,exchangeReturn:{id,revision,lines,method,cash,replacementCash,useWallet}}));
                     verifyScope();
                     const result=response?.exchangeReview;
                     const allocating=method==='Cash, Card' && replacementCash===undefined && result?.needsPayment===true;
