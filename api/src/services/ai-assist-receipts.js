@@ -667,9 +667,16 @@ async function timedView(req,question,ref,prefs) {
   else {
     const model=await dashboard.ensureContext(req);
     const report=await reports.read(req,model,'custom',question,'recent_sales',window.range,
-      undefined,undefined,{count:'1',single:true});
+      undefined,undefined,{count:ref.window.findOne?'11':'1',single:true});
     result={...report,intent:'recent_sales',mode:'direct',source:'Sales report'};
-    if(report.receipt_context){
+    const list=result.recent_sales;
+    if(ref.window.findOne && list.entries.length>1){
+      const more=list.entries.length>10;
+      list.entries=list.entries.slice(0,10).map(({lines,returnBreakdown,...entry})=>entry);
+      delete list.single;
+      list.heading=(more?'Latest 10 matching receipts':'Matching receipts')+' · '+window.label;
+      result.answer=list.heading+'\nChoose a receipt to view its details.';
+    }else if(report.receipt_context){
       result.recent_sales.heading+=' · '+window.label;
       result.answer+=' · '+window.label;
     }

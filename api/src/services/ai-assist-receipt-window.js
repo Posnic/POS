@@ -7,10 +7,15 @@ const days = new Map([
   ['yesterday',1],['ayer',1],['ontem',1],['gestern',1],['hier',1],
 ]);
 const normalize = text => text.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
-const clock = /(?:[01]?\d|2[0-3])(?::[0-5]\d|h(?:[0-5]\d)?)/;
+const clock = /(?:[01]?\d|2[0-3])(?::[0-5]\d(?: ?[ap]\.?m\.?)?|h(?:[0-5]\d)?)/;
 const span = new RegExp('(?:between|zwischen|entre(?: las)?|from|das) ('+clock.source+') (?:and|und|y|e|et|to|às) ('+clock.source+')(?: uhr)?|(?:before|avant|antes de las|antes das) ('+clock.source+')','u');
-const time = value => {
-  const [hour,minute]=value.split(/[:h]/);
+const meridiem=value=>value?.match(/([ap])\.?m\.?$/)?.[1];
+const time = (value,half) => {
+  const [hour,minute]=value.replace(/ ?[ap]\.?m\.?$/,'').split(/[:h]/);
+  if(half){
+    if(Number(hour)<1 || Number(hour)>12)return null;
+    return String(Number(hour)%12+(half==='p'?12:0)).padStart(2,'0')+':'+minute;
+  }
   return hour.padStart(2,'0')+':'+(minute || '00');
 };
 
@@ -43,21 +48,39 @@ function parse(question) {
   const kind=language.operation(action);
   const lookup=/^(?:(?:show(?: me)?|pull up|get|display) (?:the )?)?(?:last|latest|most recent) (?:sale|transaction|receipt|bill|invoice)(?: details)?$/.test(action);
   const full=/^(?:refund (?:the )?(?:latest|last|most recent) (?:receipt|bill|sale|transaction) in full|(?:prepare |process )?(?:a )?full refund (?:on|for) (?:the )?(?:last|latest|most recent) (?:receipt|bill|sale|transaction))$/.test(action);
-  if(!lookup && kind!=='view' && kind!=='refund' && !full)return;
-  const start=match[1]?time(match[1]):'00:00',end=time(match[2]||match[3]);
+  // A definite article does not request the newest of multiple receipts.
+  const findOne=/^(?:(?:just )?a quick (?:one|question)[,:—–-] *)?(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|find|display|pull up|get|open)(?: (?:the )?details (?:of|for))? (?:the|a|an) (?:sale|receipt|bill|transaction|invoice)(?: (?:that )?(?:came through|was (?:made|recorded)))?$/.test(action);
+  if(!lookup && !findOne && kind!=='view' && kind!=='refund' && !full)return;
+  const first=meridiem(match[1]),last=meridiem(match[2]||match[3]);
+  const start=match[1]?time(match[1],first||last):'00:00',end=time(match[2]||match[3],last||first);
   const locale=/^avant | et /.test(match[0])?'fr':/^zwischen /.test(match[0])?'de':/^(?:antes das|das) | (?:e|às) /.test(match[0])?'pt':
     /^(?:antes de las|entre las) | y /.test(match[0])?'es':'en';
   const window={start,end,day,locale};
-  return lookup || kind==='view'?{field:'view',window}:{field:'return',selectAll:true,window};
+  if(findOne)window.findOne=true;
+  if(locale==='en' && !first && !last && /^(?:[1-9]|1[01]):/.test(match[1]) &&
+      /^(?:[1-9]|1[01]):/.test(match[2]))window.ambiguous=true;
+  return lookup || findOne || kind==='view'?{field:'view',window}:{field:'return',selectAll:true,window};
 }
 
+const halfReply=/^(?:(today|yesterday) )?(am|pm|morning|afternoon)$/;
 function reply(question,previous) {
-  const day=days.get(normalize(question));
   const pending=previous?.pending_receipt_window;
-  if(day===undefined || previous?.intent!=='receipt_help' || !pending)return;
+  if(previous?.intent!=='receipt_help' || !pending)return;
   const {field,...bounds}=pending;
-  if(field==='view')return {field,window:{...bounds,day}};
-  if(field==='return')return {field,selectAll:true,window:{...bounds,day}};
+  const text=normalize(question);
+  const half=halfReply.exec(text);
+  if(half && !bounds.ambiguous)return;
+  const day=days.get(half?half[1]:text);
+  if(day===undefined && !half)return;
+  if(day!==undefined)bounds.day=day;
+  if(half){
+    const period=['morning','am'].includes(half[2])?'a':'p';
+    bounds.start=time(bounds.start,period);
+    bounds.end=time(bounds.end,period);
+    delete bounds.ambiguous;
+  }
+  if(field==='view')return {field,window:bounds};
+  if(field==='return')return {field,selectAll:true,window:bounds};
 }
 
 async function constrain(req,db,filter,window,remember,field='return') {
@@ -72,8 +95,17 @@ async function constrain(req,db,filter,window,remember,field='return') {
   const outlet=String(filter.branch_id);
   if(window.outlet && (window.outlet!==outlet || window.zone!==zone))
     return {answer:'The outlet or time zone changed. Please specify the receipt and time again.'};
+  const pending={field,start,end,locale,outlet,zone,...(window.findOne?{findOne:true}:{})};
+  if(window.ambiguous){
+    if(!remember)return {answer:'Include the day and use 24-hour times in the full request, for example 02:15 for morning or 14:15 for afternoon.'};
+    const known=day===0 || day===1;
+    return {answer:'Was '+start+'–'+end+' AM or PM in '+zone+'?'+(known?'':' Include today or yesterday.'),
+      suggestions:known?['AM','PM']:['Today AM','Today PM','Yesterday AM','Yesterday PM'],
+      pending_receipt_window:{...pending,ambiguous:true,day}};
+  }
   if(day!==0 && day!==1) {
     if(!remember){
+      if(window.findOne)return {answer:'Chat history is off. Include today or yesterday in the original receipt request.'};
       const instructions=field==='view'?{
         es:'El historial está desactivado. Ejemplo — Muestra el último recibo entre las '+start+' y '+end+' ayer.',
         pt:'O histórico está desativado. Inclua hoje ou ontem no fim do pedido completo.',
@@ -96,7 +128,7 @@ async function constrain(req,db,filter,window,remember,field='return') {
     };
     const choices={fr:['Aujourd’hui','Hier'],de:['Heute','Gestern'],es:['Hoy','Ayer'],pt:['Hoje','Ontem'],en:['Today','Yesterday']};
     return {answer:prompt[locale]||prompt.en,suggestions:choices[locale]||choices.en,
-      pending_receipt_window:{field,start,end,locale,outlet,zone}};
+      pending_receipt_window:pending};
   }
   const date=moment.tz(zone).subtract(day,'days').startOf('day');
   const label=date.format('YYYY-MM-DD')+' · '+start+'–'+end+' ('+zone+')';
@@ -119,4 +151,4 @@ async function constrain(req,db,filter,window,remember,field='return') {
   return {label};
 }
 
-module.exports={parse,reply,constrain,isDay:question=>days.has(normalize(question))};
+module.exports={parse,reply,constrain,isReply:question=>days.has(normalize(question))||halfReply.test(normalize(question))};

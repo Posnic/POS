@@ -9014,6 +9014,81 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('timed receipt ambiguity requires clock and bill selection without issuing a refund',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
+  const at=(h,m)=>date.clone().hour(h).minute(m).toDate();
+  const bill=(id,h,m)=>({...rows[1],_id:new ObjectId(),date:at(h,m),sales_id:id});
+  const morning=bill('AM-001',2,15),early=bill('PM-002',14,16),late=bill('PM-003',14,29);
+  await sales.insertMany([morning,early,late,bill('END-004',14,30)]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const question='Just a quick one—could you pull up the details of the sale that came through between 2:15 and 2:30?';
+  const picker=await ask(question);
+  assert.deepEqual(picker.suggestions,['Today AM','Today PM','Yesterday AM','Yesterday PM']);
+  const reply=(p,answer)=>post('ask',{conversation_id:p.conversation_id,question:answer});
+  const multiple=await reply(picker,'Yesterday PM');
+  assert.deepEqual(multiple.recent_sales?.entries.map(x=>x.receipt),['PM-003','PM-002'],JSON.stringify(multiple));
+  assert.equal(multiple.recent_sales.single,undefined);
+  assert.equal(multiple.receipt_context,undefined);
+  assert.equal(multiple.recent_sales.entries[0].lines,undefined);
+  const changedPicker=await ask(question);
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Tokyo'}});
+  const changed=await reply(changedPicker,'Yesterday PM');
+  assert.match(changed.answer,/time zone changed/);
+  assert.equal(changed.receipt_context,undefined);
+  assert.equal(changed.recent_sales,undefined);
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const byDay=await reply(await ask(question),'Yesterday');
+  assert.deepEqual(byDay.suggestions,['AM','PM']);
+  const single=await reply(byDay,'morning');
+  assert.equal(single.receipt_context,String(morning._id),JSON.stringify(single));
+  const byClock=await reply(await ask(question),'afternoon');
+  assert.deepEqual(byClock.suggestions,['Today','Yesterday']);
+  const again=await reply(byClock,'Yesterday');
+  assert.deepEqual(again.recent_sales,multiple.recent_sales);
+  const latest=await ask('Show the last sale between 2:15 and 2:30 pm yesterday');
+  assert.equal(latest.receipt_context,String(late._id));
+  const refund=await ask('Full refund for the latest sale between 2:15 and 2:30 yesterday');
+  assert.equal(refund.refund_request,undefined);
+  const review=await reply(refund,'PM');
+  assert.equal(review.receipt_context,String(late._id));
+  assert.deepEqual(review.refund_request.selection.map(x=>x.quantity),[3,2]);
+  for(const r of [picker,multiple,byDay,single,byClock,again,latest])assert.equal(r.refund_request,undefined);
+  const parse=require('../../src/services/ai-assist-receipt-window').parse;
+  for(const q of ['show the sale for tea','refund a sale','print the receipt','show a sale by Admin','show the sale that was paid'])
+    assert.equal(parse(q+' between 14:15 and 14:30 yesterday'),undefined);
+  assert.equal(parse('show the sale between 12:00 am and 2:30 am yesterday').window.start,'00:00');
+  assert.equal(parse('show the sale between 12:00 pm and 2:30 pm yesterday').window.start,'12:00');
+  const after=await snapshot(),finalEffects=await effects();
+  assert.deepEqual(before,after);
+  assert.deepEqual(originalEffects,finalEffects);
+  if(process.env.ASSIST_AMPM_PROOF)fs.writeFileSync(process.env.ASSIST_AMPM_PROOF,JSON.stringify({
+    question,picker,multiple,changed,byDay,single,byClock,again,latest,refund,review,before,after,originalEffects,finalEffects
+  },null,2));
+});
+
+test('timed receipt choices cap visible matches and preserve explicit clock context with history off',async()=>{
+  const {sales,rows}=await seedReceiptReview();
+  const zone='Asia/Kolkata';
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
+  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day').hour(14);
+  await sales.insertMany(Array.from({length:12},(_,i)=>({...rows[1],_id:new ObjectId(),
+    date:date.clone().minute(i).toDate(),sales_id:'MATCH-'+i})));
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}});
+  const guide=await ask('Find the bill between 2:00 and 2:30 yesterday');
+  assert.match(guide.answer,/24-hour/);
+  assert.equal(guide.suggestions,undefined);
+  assert.equal(guide.pending_receipt_window,undefined);
+  const response=await ask('Find the bill between 14:00 and 14:30 yesterday');
+  assert.equal(response.receipt_context,undefined);
+  assert.match(response.recent_sales.heading,/Latest 10/);
+  assert.deepEqual(response.recent_sales.entries.map(x=>x.receipt),Array.from({length:10},(_,i)=>'MATCH-'+(11-i)));
+  assert.equal(response.sales_export,undefined);
+});
+
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
