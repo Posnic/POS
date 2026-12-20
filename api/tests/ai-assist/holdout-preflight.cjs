@@ -8,6 +8,13 @@ const openRange = /\b(?:aaj tak|until today|to date|so far this (?:week|month|ye
 const partDay = /\b(?:since (?:opening|(?:this )?morning)|depuis (?:ce matin|l['’]ouverture)|desde (?:esta|la) mañana|seit heute morgen|desde (?:a )?manhã|subah se)\b|सुबह से|காலை முதல்/iu;
 const ratio = /\b(?:margin|margen|margem|marge|marge bénéficiaire|percentage|percent|porcentaje|prozent)\b|gewinnmarge|प्रतिशत|சதவீத|%/iu;
 
+// A conditional return needs a stock fixture and a different expected
+// selection. Never grade it as a request to preselect the entire receipt.
+const availability=/\b(?:stock|stocks|in inventory|available on hand|dispo(?:nible)?s? en rayon|en existencia|estoque|auf lager|vorrätig|lagerbestand|noch da)\b|स्टॉक|भंडार|ஸ்டாக்|கையிருப்/iu;
+// "Before expenses" is compatible with gross profit. Only flag explicit
+// deductions or a net measure, not every mention of operating expenses.
+const afterOverhead=/\b(?:net profit|after (?:deducting |subtracting )?(?:operating |business )?(?:expenses|overheads?|costs)|beneficio neto|bénéfice net|lucro líquido|nettogewinn)\b|खर्च(?:ा|े|ों)? (?:काट|घटा)|செல(?:வு|வுகள்|வுகளை|வை) கழி|நிகர லாப/iu;
+
 function scopeConflict({goal,question}) {
   if (typeof question !== 'string' || !question.trim()) return 'Missing question';
   const text = question.normalize('NFC').replace(/\s+/gu,' ').trim();
@@ -22,6 +29,8 @@ function scopeConflict({goal,question}) {
   if (goal === 'last' && printAction.test(text)) return 'Printing changes a view-only task';
   if (dayReports.has(goal) && openRange.test(text)) return 'Starting date unclear';
   if (dayReports.has(goal) && partDay.test(text)) return 'Partial day instead of calendar day';
+  if (goal === 'refund' && availability.test(text)) return 'Inventory condition requires separate refund expectations';
+  if (goal === 'profit' && afterOverhead.test(text)) return 'Net amount instead of gross profit';
   if (goal === 'profit' && ratio.test(text)) return 'Check margin versus currency amount';
 }
 module.exports = {scopeConflict};

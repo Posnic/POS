@@ -54515,6 +54515,21 @@ test('report currency binds explicit output units to the signed-in outlet withou
   assert.deepEqual(await sales.find({}).toArray(),before);
 });
 
+test('report dimensions preserve unconditional return and gross profit objectives before sealing',()=>{
+  const {scopeConflict}=require('./holdout-preflight.cjs');
+  for(const question of ['Return everything still in stock', 'Refund only what is available on hand',
+    'Rembourse les articles disponibles en rayon','Confirma se está no estoque antes de devolver',
+    'Nur das, was noch da ist', 'கையிருப்பில் உள்ள பொருட்களை திருப்பித் தரவும்']){
+    assert.match(scopeConflict({goal:'refund',question}),/Inventory/,question);
+    assert.equal(scopeConflict({goal:'low',question}),undefined);
+  }
+  for(const question of ['Net profit today','Total after deducting operating expenses',
+    'செலவு கழிச்சி எவ்வளவு லாபம்?', 'Lucro líquido hoje','Nettogewinn heute'])
+    assert.match(scopeConflict({goal:'profit',question}),/Net amount/,question);
+  assert.equal(scopeConflict({goal:'profit',question:'Gross profit before operating expenses'}),undefined);
+  assert.equal(scopeConflict({goal:'refund',question:'Return every available line from my last receipt'}),undefined);
+});
+
 test('report dimensions preserve the fixture currency and average denominator before sealing',()=>{
   const {scopeConflict}=require('./holdout-preflight.cjs');
   for(const question of ['Average spend per buyer today','Promedio que gasta cada cliente hoy','Total moyen par client'])
