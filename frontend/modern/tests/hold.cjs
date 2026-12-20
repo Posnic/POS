@@ -366,11 +366,12 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await page.waitForSelector('#open-cart',{visible:true});
         await page.tap('#open-cart');
     }
+    const redeemExchange=process.env.POSNIC_TEST_EXCHANGE_POINTS==='redeem';
     if(process.env.POSNIC_TEST_LOYALTY_RETURN){
         const buyer=await db.collection('customers').findOne({name:'Test customer'});
         await db.collection('customers').updateOne({_id:buyer._id},{$set:{'loyalty.points':20}});
         await db.collection('loyalty_config').insertOne({license:buyer.license,branch_id:buyer.branch_id,
-            enabled:true,earn_points:1,earn_amount:10,min_spend:50});
+            enabled:true,earn_points:1,earn_amount:10,min_spend:50,redeem_points:1,redeem_value:1});
     }
     if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER || process.env.POSNIC_TEST_LOYALTY_RETURN){
         const pick=async selector=>{
@@ -389,6 +390,19 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             else await page.click('[aria-label="Increase Croissant"]');
             await page.waitForFunction(n=>document.querySelector('output').textContent.endsWith(n+'.00'),{},i*40);
         }
+    }
+    if(redeemExchange){
+        const choose=async selector=>{
+            await page.waitForSelector(selector,{visible:true,timeout:5000});
+            if(touch)await page.tap(selector);
+            else{await page.focus(selector);await key('Enter');}
+        };
+        await choose('#points');
+        await page.type('#sale-points input','10');
+        await choose('#sale-points [type=submit]');
+        await page.waitForFunction(()=>document.querySelector('#points-result').textContent.includes('110.00'));
+        await choose('#sale-points [type=submit]');
+        await page.waitForFunction(()=>document.querySelector('output').textContent.endsWith('110.00'));
     }
     if(touch && !change){
         await page.setViewport({width:390,height:768,hasTouch:true});
@@ -437,7 +451,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         assert.match(await page.$eval('#cash p',el=>el.textContent),/Bakery till/);
         await capture('tender');
         if(change){
-            assert.equal(await page.$eval('#cash-given',el=>el.value),'120.00');
+            assert.equal(await page.$eval('#cash-given',el=>el.value),redeemExchange?'110.00':'120.00');
             if(split){
                 if(touch)await page.tap('#split-toggle');
                 else await key('Enter');
@@ -454,7 +468,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 else assert.equal(await page.$eval('#cash-given',el=>el.value),'50.00');
                 await key('Tab');
             }else assert.ok(await page.$eval('#split-toggle',el=>el.hidden));
-            for(const [value,msg,invalid] of cardOnly?[]:split?[['40','10.00 still to pay',true],['100','50.00',false]]:
+            for(const [value,msg,invalid] of redeemExchange?[['200','90.00',false]]:cardOnly?[]:split?[['40','10.00 still to pay',true],['100','50.00',false]]:
                 [['200','80.00',false],['100','20.00 still to pay',true],
                 ['120','Exact amount',false],['200','80.00',false]]){
                 if(touch)await page.tap('#cash-given');
@@ -518,7 +532,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await page.waitForFunction(split=>document.querySelector('#receipt-status').textContent.includes(split?'Sale recorded':'Cash sale recorded'),{},split);
         if(change){
-            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to give back .*50[.]00 · Sale total .*120[.]00/:process.env.POSNIC_TEST_LOYALTY_RETURN?/Change to give back .*80[.]00 · 12 earned · 32 points left · Sale total .*120[.]00/:/Change to give back .*80[.]00 · Sale total .*120[.]00/);
+            assert.match(await page.$eval('#receipt-status',e=>e.textContent),cardOnly?/Card .*120[.]00/:split?/Card .*70[.]00 · Change to give back .*50[.]00 · Sale total .*120[.]00/:redeemExchange?/Change to give back .*90[.]00 · 10 points used · 11 earned · 21 points left/:process.env.POSNIC_TEST_LOYALTY_RETURN?/Change to give back .*80[.]00 · 12 earned · 32 points left · Sale total .*120[.]00/:/Change to give back .*80[.]00 · Sale total .*120[.]00/);
             assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
             console.log('Confirm to next scan ms',Math.round(performance.now()-submitted),'sale POSTs',posted.length);
         }
@@ -544,8 +558,10 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.deepEqual(receipt,Object.entries(expected).map(([method,amount])=>({method,amount})));
             console.log('Split recorded',result.docs[0].multi_payment);
         }
-        await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
+        await verifyFloat(db,paid,redeemExchange?135:cardOnly?25:split?75:change?145:65);
         await capture('paid');
+        if(process.env.POSNIC_TEST_EXCHANGE_POINTS)
+            return require('./exchange-points.cjs')({page,db,key,capture,verifyFloat,touch,sale:result.docs[0]});
         if(process.env.POSNIC_TEST_LOYALTY_RETURN)
             return require('./loyalty-return.cjs')({page,db,key,capture,verifyFloat,touch,sale:result.docs[0]});
         if(process.env.POSNIC_TEST_EXCHANGE_CUSTOMER)

@@ -4837,7 +4837,7 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId, exchange, walletTransfer } = {}) {
+  async returnSalesOrder(payload = {}, { SaleModel, deviceId, exchange, walletTransfer, exchangePoints } = {}) {
     let returnLockContext = null;
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
@@ -5721,6 +5721,12 @@ class SalesRepository {
         await releaseReturnLock();
         return { status: false, statusCode: 409, message: 'Check the customer wallet and review the return again.' };
       }
+      if (exchangePoints && (!exchange || !loyalty ||
+          !await require('../services/exchange-points').reserve(db, saleDocument, exchangePoints, loyalty))) {
+        if (claim) await claim.release();
+        await releaseReturnLock();
+        return { status: false, statusCode: 409, message: 'Check the original customer points before exchanging.' };
+      }
       const pushReturnResult = await salesCollection.updateOne(
         {
           _id: saleObjectId,
@@ -5760,6 +5766,8 @@ class SalesRepository {
       );
 
       if (!pushReturnResult.modifiedCount) {
+        if (exchangePoints) await require('../services/exchange-points').release(db,
+          { license: saleDocument.license, branch_id: saleDocument.branch_id }, exchangePoints);
         if (claim) await claim.release();
         await releaseReturnLock();
         return {
@@ -5771,7 +5779,7 @@ class SalesRepository {
       }
 
       const review = [];
-      if (loyalty?.points || loyalty?.restored) {
+      if (!exchangePoints && (loyalty?.points || loyalty?.restored)) {
         try {
           await require('../services/loyalty-return').post(db, saleDocument, loyalty, returnObjId, {
             userId: BaseModel.loggedUser, userName: BaseModel.loggedUserName,

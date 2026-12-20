@@ -4987,9 +4987,9 @@ module.exports = {
   },
   // Thin wrappers around additional legacy static helpers used by
   // the controller outside of the main reporting endpoints.
-  returnSalesOrder: async (data, { SaleModel, deviceId, exchange, walletTransfer } = {}) =>
+  returnSalesOrder: async (data, { SaleModel, deviceId, exchange, walletTransfer, exchangePoints } = {}) =>
     salesRepository.returnSalesOrder(data, {
-      ...(exchange ? { exchange, walletTransfer } : {}),
+      ...(exchange ? { exchange, walletTransfer, ...(exchangePoints ? { exchangePoints } : {}) } : {}),
       SaleModel: getModel(SaleModel),
       deviceId,
     }),

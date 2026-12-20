@@ -105,6 +105,47 @@ async function savedSale() {
   return doc;
 }
 
+test('exchange reserves the reviewed customer and posts both receipts only once across retries', async () => {
+  const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+  try {
+    const exchange = require('../../../src/services/exchange-points');
+    const returns = require('../../../src/services/loyalty-return');
+    const doc = await savedSale();
+    await checkout().settle(doc, context);
+    doc.items = [{ total_amount: 20 }];
+    const branch = { branch_id: doc.branch_id, license: doc.license };
+    const adjustment = await returns.quote(db, doc, 10, doc.items);
+    const account = async () => (await db.collection('customers').findOne({ _id: doc.customer_id })).loyalty;
+    const rules = { enabled: true, earn_amount: 5, earn_points: 1,
+      tiers: [{ name: 'Base', threshold: 0, multiplier: 1 }, { name: 'Plus', threshold: 2, multiplier: 3 }] };
+    const input = { wallet: await account(), rules, adjustment };
+    const quote = exchange.price(input, 15);
+    expect(quote.movements).toEqual({ restored: 20, removed: 2, earned: 3 });
+    expect(exchange.price({ ...input, rules: { ...rules, enabled: false } }, 15).award).toBeNull();
+    const id = new ObjectId();
+    const plan = exchange.prepare(quote, doc.customer_id, id, context);
+    const replacement = { ...branch, _id: id, customer_id: doc.customer_id, sales_total: 15,
+      loyalty_award: plan.award, items: [{ total_amount: 15 }] };
+    const row = { returnObjId: new ObjectId(), points_reversed: 2, points_restored: 20,
+      itemsTotalAmount: 10, exchange: { currencyCode: 'INR' } };
+    expect(await exchange.reserve(db, doc, plan, { ...adjustment, restored: 5 })).toBe(false);
+    expect(await exchange.reserve(db, doc, { ...plan, before: 100 }, adjustment)).toBe(false);
+    expect(await exchange.reserve(db, doc, plan, adjustment)).toBe(true);
+    expect(await exchange.reserve(db, doc, plan, adjustment)).toBe(false);
+    const post = (bill = replacement) => exchange.post(db, branch, plan, doc, bill, row);
+    expect(await post({ ...replacement, customer_id: new ObjectId() })).toBe(false);
+    expect((await account()).points).toBe(2);
+    await Promise.all(Array.from({ length: 6 }, () => post()));
+    expect(await account()).toMatchObject({ points: 23, pointsEarned: 3, pointsRedeemed: 0, tier: 'Plus' });
+    expect(await db.collection('loyalty_ledger').countDocuments({ customer_id: doc.customer_id })).toBe(5);
+    await exchange.release(db, branch, plan);
+    expect(await post()).toBe(false);
+    expect((await returns.quote(db, replacement, 15, replacement.items)).points).toBe(3);
+  } finally {
+    getDb.mockRestore();
+  }
+});
+
 test.each(['before', 'partial', 'complete'])('recover %s posting only on the original receipt', async stage => {
   const getDb = jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
   try {

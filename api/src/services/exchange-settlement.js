@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const returns = require('./modern-return');
+const points = require('./exchange-points');
 const { tenders } = require('./exchange-split');
 const service = require('./sale.service');
 
@@ -17,7 +18,7 @@ const uncertain = () => ({
 
 // Never copy the execution journal to a second installation. A repeat
 // request reads its original result, even if prices or the receipt changed.
-async function open(db, scope, input) {
+async function open(db, scope, input, resumePoints = false) {
   const { idempotencyKey, ...request } = input;
   delete request.refundApproval;
   delete request.discountApproval;
@@ -42,6 +43,11 @@ async function open(db, scope, input) {
       rejected.body.type = 'error';
       rejected.body.data.request_id = idempotencyKey;
       return rejected;
+    }
+    if (saved.state === 'points' || saved.state === 'points_applied') {
+      if (!scope.customerAccess || scope.registerUnavailable || !scope.register ||
+          String(saved.plan.customer) !== input.customer_id) return uncertain();
+      return resumePoints ? finishPoints(saved) : pending();
     }
     if (saved.state === 'started') {
       // The sale may be complete even if the last journal update failed.
@@ -102,7 +108,8 @@ async function open(db, scope, input) {
       return refuse('The original receipt changed.');
     if (!authorize()) return refuse('Manager approval required.', 403);
     const replacement = new ObjectId();
-    const link = { replacement_id: String(replacement), price: review.price,
+    const plan = reviewed.rewards && points.prepare(reviewed.rewards, payload.customer_id, replacement, scope);
+    const link = { ...(plan ? { points: plan.movements } : {}), replacement_id: String(replacement), price: review.price,
       difference: review.difference, direction: review.direction, currencyCode: review.currencyCode,
       currencyDigits: review.currencyDigits };
     try {
@@ -131,11 +138,12 @@ async function open(db, scope, input) {
       async bind(document) {
         // Stock was reserved by the normal sale writer. Only now attempt
         // the original return, under its existing revision and receipt lock.
-        const result = await service.returnSalesOrder(original.command, { deviceId: scope.deviceId, exchange: link, walletTransfer });
+        const result = await service.returnSalesOrder(original.command, { deviceId: scope.deviceId, exchange: link, walletTransfer, exchangePoints: plan });
         if (!result.status || result.data?.review_required?.length) throw new Error('Return not confirmed.');
         refund = result.data;
         await audit(refund, replacement);
         document._id = replacement;
+        if (plan?.award) document.loyalty_award = plan.award;
         document.exchange_origin = { sale_id: review.id, number: review.number,
           return_id: refund.return_id, return_object_id: refund.sale_id,
           credit: review.credit, price: review.price, direction: review.direction, difference: review.difference };
@@ -164,28 +172,71 @@ async function open(db, scope, input) {
     }
     if (!answer?.status || !refund || String(answer.data._id) !== String(replacement) ||
         refund.review_required?.length || answer.data.register_review_required) return uncertain();
+    const data = { _id: String(replacement), sale_number: answer.data.sale_number,
+      original_id: review.id, return_id: refund.return_id, credit: review.credit,
+      ...(review.points ? { points: review.points } : {}),
+      ...(split ? { split } : {}),
+      ...(card ? { manualCard: true } : {}),
+      price: review.price, difference: review.difference, direction: review.direction };
+    if (plan) {
+      // Only this checkpoint can resume points. A missing payment, stock
+      // projection or drawer write must stay in the manual review path.
+      const checkpoint = { state: 'points', plan, result: data, returnId: refund.sale_id, replacement };
+      const saved = await commands.updateOne({ ...identity, state: 'started' }, { $set: checkpoint });
+      if (!saved.matchedCount) return uncertain();
+      return finishPoints(checkpoint);
+    }
+    return completePair(replacement, refund.sale_id, data, 'started');
+  }
+
+  function pending() {
+    return { status: 409, body: { message: 'Finish the points update on the issuing till.',
+      data: { submission_outcome: 'points_pending' } } };
+  }
+
+  async function finishPoints({ plan, replacement, returnId, result: data, state }) {
+    const original = await sales.findOne({ ...branch, _id: new ObjectId(data.original_id), is_deleted: { $ne: true } });
+    const row = original?.items_return?.find(item => String(item.returnArray?.returnObjId) === returnId)?.returnArray;
+    const bill = await sales.findOne({ ...branch, _id: replacement, is_deleted: { $ne: true },
+      sales_total: data.price, payment_status: 'Paid', cashregister_id: scope.register.id,
+      'exchange_origin.return_object_id': returnId, 'exchange_origin.sale_id': data.original_id });
+    if (!bill || !row || row.exchange?.replacement_id !== String(replacement) ||
+        row.returnId !== data.return_id || row.review_required?.length || bill.register_review_required)
+      return uncertain();
+    try {
+      if (state === 'points') {
+        if (!await points.post(db, branch, plan, original, bill, row)) return pending();
+        const checkpoint = await commands.updateOne({ ...identity, state },
+          { $set: { state: 'points_applied' } });
+        if (!checkpoint.matchedCount) return uncertain();
+      }
+      // A lost reply during release must never strand the customer's
+      // reservation or require applying any ledger movement a second time.
+      await points.release(db, branch, plan);
+      return await completePair(replacement, returnId, data, 'points_applied');
+    } catch {
+      return pending();
+    }
+  }
+
+  async function completePair(replacement, returnId, data, state) {
     // Keep the pair visibly incomplete until both writers and drawer
     // projections have succeeded. A retry never re-executes either writer.
-    const linked = await sales.updateOne({ ...branch, _id: new ObjectId(review.id), is_deleted: { $ne: true },
+    const linked = await sales.updateOne({ ...branch, _id: new ObjectId(data.original_id), is_deleted: { $ne: true },
       items_return: { $elemMatch: {
         'returnArray.exchange.replacement_id': String(replacement),
-        'returnArray.returnObjId': new ObjectId(refund.sale_id),
+        'returnArray.returnObjId': new ObjectId(returnId),
         'returnArray.review_required': { $exists: false },
       } },
     }, { $set: { 'items_return.$.returnArray.exchange.completed': true, updated_date: new Date() } });
     if (!linked.matchedCount) return uncertain();
     const complete = await sales.updateOne({ ...branch, _id: replacement,
-      'exchange_origin.return_object_id': refund.sale_id, is_deleted: { $ne: true },
-      sales_total: review.price, payment_status: 'Paid', cashregister_id: scope.register.id,
+      'exchange_origin.return_object_id': returnId, is_deleted: { $ne: true },
+      sales_total: data.price, payment_status: 'Paid', cashregister_id: scope.register.id,
     }, { $set: { 'exchange_origin.completed': true, updated_date: new Date() } });
     if (!complete.matchedCount) return uncertain();
-    const data = { _id: String(replacement), sale_number: answer.data.sale_number,
-      original_id: review.id, return_id: refund.return_id, credit: review.credit,
-      ...(split ? { split } : {}),
-      ...(card ? { manualCard: true } : {}),
-      price: review.price, difference: review.difference, direction: review.direction };
-    await commands.updateOne({ ...identity, state: 'started' },
-      { $set: { state: 'done', result: data, finished_at: new Date() } });
+    await commands.updateOne({ ...identity, state },
+      { $set: { state: 'done', result: data, finished_at: new Date() }, $unset: { plan: '' } });
     return { status: 200, body: { type: 'success', data } };
   }
   return { async settle(options) {

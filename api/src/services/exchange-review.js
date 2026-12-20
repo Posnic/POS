@@ -50,14 +50,17 @@ async function review(db, scope, selection, replacement) {
   } catch {
     return stale;
   }
+  const rewards = result.rewards && require('./exchange-points').price(result.rewards, price);
   return {
     status: 200,
+    rewards,
     returnConfirmation: original.confirm,
     customerSnapshot: result.customerSnapshot,
     body: {
       id: original.id,
       number: original.number,
       selected: original.selected,
+      ...(rewards ? { points: rewards.movements } : {}),
       ...(original.exchangeBuyer ? { exchangeBuyer: original.exchangeBuyer } : {}),
       ...(original.wallet ? { walletAvailable: original.walletAvailable } : {}),
       ...(split ? { split } : {}),
@@ -70,7 +73,7 @@ async function review(db, scope, selection, replacement) {
       currencyDigits: policy.currencyDigits,
       revision: fingerprint({
         branch: String(scope.branchId), shop: String(scope.licenseId),
-        receipt: original.confirm, policy, replacement, buyer: result.customerSnapshot, ...(split ? { split } : {}),
+        rewards, receipt: original.confirm, policy, replacement, buyer: result.customerSnapshot, ...(split ? { split } : {}),
       }),
     },
   };

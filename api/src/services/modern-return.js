@@ -248,10 +248,12 @@ async function review(db, scope, input, record) {
     seen.add(line.key);
     selection.push({ ...original, item_quantity: line.quantity });
   }
+  let rewards;
   const quote = quoteReturn(sale, selection);
   if (sale.loyalty_award) {
     const plan = await require('./loyalty-return').quote(db, sale, quote.amount, quote.returned);
     if (!plan) return stale;
+    if (input.forExchange && customer?.rewards) rewards = { ...customer.rewards, adjustment: plan };
     body.points = plan.points;
     if (plan.debit) body.restored = plan.restored;
   }
@@ -281,6 +283,7 @@ async function review(db, scope, input, record) {
     actor: String(scope.userId),
     device: scope.deviceId,
     amount: quote.amount,
+    rewards,
     points: body.points,
     restored: body.restored,
     method,
@@ -292,6 +295,7 @@ async function review(db, scope, input, record) {
   if (!record)
     return {
       status: 200,
+      ...(rewards ? { rewards } : {}),
       ...(input.forExchange === true && customer?.id ? { customerSnapshot: customer.snapshot } : {}),
       body: {
         ...body,

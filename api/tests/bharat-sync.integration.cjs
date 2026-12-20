@@ -931,6 +931,57 @@ test(
         await publishPoints(28);
         console.log('PASS interrupted points marker travels, replica blocked, issuer repaired exactly once');
         console.log('PASS redemption 28 to 26 to 28, issuer only and no replay on replica');
+
+        // Exchange part of the original 120 bill. Dropping below its 50
+        // minimum removes the remaining 8, then the replacement earns 7.
+        const exchangePoints = require('../src/services/exchange-points');
+        const current = await source.collection('sales').findOne({ _id: pointsBill });
+        const adjustment = await loyalty.quote(source, current, 40);
+        const wallet = (await source.collection('customers').findOne({ _id: member })).loyalty;
+        const replacement = new ApiId(), exchangeReturn = new ApiId();
+        const exchangePlan = exchangePoints.prepare(exchangePoints.price({
+          wallet, rules: await issuer.getConfig(), adjustment,
+        }, 70), member, replacement, shift);
+        assert.deepEqual(exchangePlan.movements, { restored: 0, removed: 8, earned: 7 });
+        assert.equal(await exchangePoints.reserve(source, current, exchangePlan, adjustment), true);
+        const movement = { price: 70, direction: 'collect', difference: 30, currencyCode: 'INR', currencyDigits: 2 };
+        const exchangeRow = { returnObjId: exchangeReturn, returnId: 'RX-POINTS', itemsTotalAmount: 40,
+          points_reversed: 8, exchange: { ...movement, replacement_id: String(replacement), points: exchangePlan.movements } };
+        const replacementBill = { ...scopeFields, _id: replacement, customer_id: member, sales_id: 'RP-POINTS',
+          sales_total: 70, payment_status: 'Paid', loyalty_award: exchangePlan.award, updated_date: new Date(),
+          exchange_origin: { ...movement, sale_id: String(pointsBill), number: current.sales_id,
+            return_id: exchangeRow.returnId, return_object_id: String(exchangeReturn), credit: 40 } };
+        assert.equal(await exchangePoints.post(source, scopeFields, exchangePlan, current, replacementBill, exchangeRow), true);
+        assert.equal(await exchangePoints.post(source, scopeFields, exchangePlan, current, replacementBill, exchangeRow), true);
+        await exchangePoints.release(source, scopeFields, exchangePlan);
+        exchangeRow.exchange.completed = true;
+        replacementBill.exchange_origin.completed = true;
+        await source.collection('sales').insertOne(replacementBill);
+        await source.collection('sales').updateOne({ _id: pointsBill }, {
+          $push: { items_return: { returnArray: exchangeRow } },
+          $set: { items_return_total: 80, updated_date: new Date() },
+        });
+        for (const lane of ['customers', 'sales']) {
+          await pushCollection(a, sa, cfg('a'), lane);
+          await pullCollection(b, sb, cfg('b'), lane);
+          await sb.setPullSince(lane, null);
+          await pullCollection(b, sb, cfg('b'), lane);
+          await pullCollection(foreign, sf, cfg('foreign'), lane);
+        }
+        const replacementKey = new ObjectId(String(replacement));
+        for (const database of [a, cloud, b]) {
+          const first = await database.collection('sales').findOne({ _id: pointsKey });
+          const second = await database.collection('sales').findOne({ _id: replacementKey });
+          assert.equal(require('../src/services/exchange-receipts').verified(first, second), true);
+          assert.equal(first.items_return[1].returnArray.exchange.points.removed, 8);
+          assert.equal(second.loyalty_award.points, 7);
+          assert.equal((await database.collection('customers').findOne({ _id: memberKey })).loyalty.points, 27);
+          assert.equal(await database.collection('loyalty_ledger').countDocuments({ sale_id: replacementKey }),
+            database === a ? 1 : 0);
+          assert.equal(await database.collection('loyalty_checkouts').countDocuments({ _id: memberKey }), 0);
+        }
+        assert.equal(await foreign.collection('sales').countDocuments({ _id: replacementKey }), 0);
+        console.log('PASS exchange return -8 replacement +7 account 27 replicated, no ledger replay');
       }
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {

@@ -69,6 +69,14 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         add(line,'bdi',value);
         return line;
     }
+    function rewards(info){
+        if(!info?.points || get('.exchange-points'))return;
+        const {restored,removed,earned}=info.points;
+        const format=new Intl.NumberFormat(locale,{signDisplay:'exceptZero'});
+        if(restored)row(summary,t('lang_exchange_points_restore','Redeemed points returned'),format.format(restored)).className='exchange-points';
+        if(removed)row(summary,t('lang_exchange_points_remove','Points from returned items'),format.format(-removed)).className='exchange-points';
+        row(summary,t('lang_exchange_points_earn','Replacement points'),format.format(earned)).className='exchange-points';
+    }
     function verified(){
         return (!split()||split().refund.Card>0?get('#exchange-card-refund')?.checked:true) &&
             (!split()||split().payment.Card>0?get('#exchange-card-payment')?.checked:true);
@@ -321,6 +329,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             if(amount)row(summary,t('lang_discount_title','Discount'),money(-amount));
             if(priced.header.roundOffForDoc)row(summary,t('lang_round_off','Round off'),money(priced.header.roundOffForDoc));
             row(summary,t('lang_total','Total'),money(info.price)).className='subtotal';
+            rewards(info);
             if(info.split){
                 breakdown(info.split.payment);
                 differences();
@@ -349,6 +358,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
             result=await client.exchange(command,credentials,check);
             state='done';
+            rewards(result);
             heading.textContent=t('lang_exchange_done','Exchange recorded');
             get('.origin').textContent=reference(original.number)+' → '+reference(result.sale_number);
             showBuyer(original);
@@ -373,8 +383,12 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 if(card())get('.exchange-terminal')?.remove();
                 if(split()&&split().cash.direction!=='even')
                     get('.cash-change bdi').textContent=recordedLabel[split().cash.direction];
-                alert.textContent=caution();
-                next.textContent=retry;
+                const pending=error.response?.data?.submission_outcome==='points_pending';
+                if(pending)heading.textContent=t('lang_exchange_points_heading','Points update pending');
+                if(pending && !split() && !card())get('.difference bdi').textContent=recordedLabel[command.direction];
+                alert.textContent=pending?t('lang_exchange_points_pending','Both receipts saved. Finish the points update only. Do not repeat either payment.'):caution();
+                next.textContent=pending?t('lang_points_finish','Finish points update'):retry;
+                next.dataset.points=pending?'yes':'no';
             }else{
                 if(selection)edit();
                 else{
@@ -403,7 +417,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
             return review(cash);
         }
-        if(state==='unknown')return settle({},true);
+        if(state==='unknown')return settle({},next.dataset.points==='yes'?'points':true);
         if(state!=='review')return;
         if(card()&&!verified())return;
         const description=reference(original.number)+' · '+(split()?
@@ -431,6 +445,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
     return {dialog,get pending(){return busy;},recover(payload){
         state='unknown';
         command=payload;
+        delete next.dataset.points;
         original={number:payload.originalNumber,manualCard:payload.exchangeReturn.method==='Card'};
         heading.textContent=title;
         get('.origin').textContent=reference(original.number);

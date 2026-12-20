@@ -226,10 +226,10 @@ async function total(req, res, next, documentType = '', settleExchange = false) 
     if (settleExchange) {
       if (req.user?.access?.sales?.write !== true)
         return res.status(403).json({ message: 'Sale and return access required.' });
-      coordinator = await require('../services/exchange-settlement').open(await BaseModel.getDb(), scope, req.body || {});
+      coordinator = await require('../services/exchange-settlement').open(await BaseModel.getDb(), scope, req.body || {}, settleExchange === 'points');
       if (coordinator.response)
         return res.status(coordinator.response.status).json(coordinator.response.body);
-      if (settleExchange === 'status')
+      if (settleExchange === 'status' || settleExchange === 'points')
         return res.status(409).json({ message: 'Check the original till before continuing.' });
       // The return review checks the original customer before any write.
       if (req.body.create_customer_on_save || req.body.redeem_points !== undefined ||
@@ -1399,6 +1399,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
 }
 
 module.exports = {
+  exchangePoints: (req, res, next) => total(req, res, next, '', 'points'),
   exchangeStatus: (req, res, next) => total(req, res, next, '', 'status'),
   settleExchange: (req, res, next) => total(req, res, next, '', true),
   finishReturnPoints,

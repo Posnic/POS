@@ -1699,13 +1699,11 @@ customer fields. Contact details stay out of the exchange request and
 pending command. A change after pricing invalidates confirmation. A
 missing or inaccessible customer cannot become a walk-in by retrying.
 
-A customer receipt with active loyalty, referral or cashback rules, a
-linked points or cashback entry, or a coupon needs separate review. Do
-not run a whole-bill points reversal on selected lines or issue another
-reward on the replacement. The ordinary return path retains its existing
-eligibility. Partial reward adjustments and cross-installation reward
-authority remain open. Switching layouts does not change the recorded
-buyer. Keep compatible API and clients together. Existing branch sales
+For receipts with a verified original award, Modern reviews the points
+restored, deducted and earned on the replacement. Active referral or
+cashback rules, linked adjustments or cashback, missing original earning
+terms and coupons still need separate review. Switching layouts preserves
+the recorded buyer. Keep compatible API and clients together. Existing branch sales
 carry the customer ID and receipt snapshot. No contact or points command
 is sent to another installation.
 
@@ -1771,7 +1769,7 @@ POSNIC_TEST_WALLET_PAYMENT=cash for a cash replacement or less to spend
 less than the credit. Use POSNIC_TEST_RETURN=manager and
 POSNIC_TEST_EXCHANGE_LOST=1 to test a denied PIN and restart after commit.
 
-Provider-controlled card payments, credit, reward-linked, charge
+Provider-controlled card payments, credit, referral, cashback, charge
 and coupon exchanges require separate settlement decisions. An interrupted confirmation is
 checked through modern/exchange-status. The original register can reopen
 the pending review after a reload. Classic pending submissions also check
@@ -2928,8 +2926,8 @@ review on the issuer. After a saved refund, never resubmit the refund to repair
 points. A retry of the same reversal must use the original return ID and plan.
 Reconcile unresolved claims before rollback. Keep API and clients compatible
 across all tills. Concurrent disconnected writes to the same loyalty account
-remain unverified. Older unstamped receipts preserve prior behavior. Reward-linked exchanges
-remain outside this flow.
+remain unverified. Older unstamped receipts preserve prior behavior.
+See the separate exchange procedure below for linked bills.
 
 For a newly stamped redemption, the server freezes the original debit,
 award and tier when binding the checkout. A return restores the fraction of
@@ -2982,3 +2980,34 @@ In the isolated redemption tests above, also set
 `POSNIC_TEST_POINTS_RECOVERY=1` to interrupt the second reversal insert,
 retry while unavailable, restore writes and confirm twice. Check for one
 refund, the original stock movement count and a reconciled account.
+
+### Points on a linked exchange
+
+Open the original receipt on the issuing till. Select the items, choose
+Exchange items and review the replacement. The return uses the original
+terms and the same allocation as a standalone return. The new bill earns
+under current rules at the tier after removing the returned earnings. The
+replacement amount, customer, points and original receipt are rechecked
+on confirmation. The API never accepts a client-provided points plan.
+
+The issuer reserves the customer before saving the return. Only when both
+receipts, stock and register projections are confirmed does it post one
+account change and the individually identified ledger movements. The
+replacement has its own earning snapshot for later returns. If a ledger
+write stops, use Finish points update. Checking status is read-only.
+Retry only the saved points step. Never repeat the exchange, payment or
+terminal action. An interruption before both receipts are confirmed still
+needs manual reconciliation at the issuer.
+
+The existing local exchange command and checkout reservation retain the
+retry plan. The sales lane shares the linked receipt facts and points,
+and customers share the updated balance. A second till cannot execute the
+issuer's journal. Reconcile pending claims before rollback. Never remove
+a reservation manually to force another payment. Keep compatible API and
+client versions together during rollout.
+
+For isolated tests set POSNIC_TEST_RETURN=modern and
+POSNIC_TEST_LOYALTY_RETURN=1. Use POSNIC_TEST_EXCHANGE_POINTS=redeem with
+`node frontend/modern/tests/authenticated.cjs --hold-shift-change`, retry
+with `--electron --hold-shift-change-touch` and the value retry, or use
+the value earn with `--hold-shift-split-card` for a manual card example.
