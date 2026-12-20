@@ -22,8 +22,10 @@ module.exports=async function exercise({page,db,capture,key,errors}){
         await capture('initial');
         const sale=await db.collection('sales').findOne({});
         await key('Escape');
+        const start=performance.now();
         await click('#classic:enabled');
         await visible('#sales_new_item_name');
+        console.log('Classic item field visible after',Math.round(performance.now()-start),'ms');
         await click('#posnic-header-search');
         await page.type('#cmdk-input','receipt font size');
         await capture('search');

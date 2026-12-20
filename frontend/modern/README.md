@@ -1707,6 +1707,17 @@ match from a printed number. Retry after the other bill arrives. Closing
 the preview returns to the original filtered page. No link controls are
 added to the printed or shared document.
 
+Saved bills use the shared receipt designer in Modern and Classic. Keep
+the unit from each saved selling line, including returned items. On rolls
+without a separate unit column, distinguish different selling units below
+the product name in fixed columns, or beside the count in compact mode.
+Where the layout asks for a total quantity, group by the recorded unit.
+Do not convert using today's catalogue or add a box to a weight. Historical
+lines with no unit stay separate from named groups. The number of lines,
+prices, tax and payment totals are unchanged. The mixed-unit authenticated
+test checks 58, 80 and 112 mm plus A4 and the web fixture also switches to
+Classic for reprint using simulated output targets.
+
 The normal sale writer checks live prices and reserves replacement stock.
 Before inserting the sale it uses the refund writer to restore only the
 selected original units. The return and sale point to each other. A ₹36

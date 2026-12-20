@@ -242,6 +242,7 @@
             '.rd-document table{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit;color:inherit;}' +
             '.rd-document th{font-weight:bold;border-top:1px solid #333;border-bottom:1px solid #333;text-align:left;padding:7px 3px;}' +
             '.rd-document td{padding:6px 3px;vertical-align:top;border-bottom:1px solid #ddd;}.rd-document tr{break-inside:avoid;}.rd-document thead{display:table-header-group;}' +
+            '.rd-item-unit{display:block;white-space:normal;overflow-wrap:anywhere;font-size:.94em;}.rd-unit-sums{white-space:normal;overflow-wrap:anywhere;}.rd-unit-sums bdi{display:inline-block;max-width:100%;}' +
             '.rd-row-number{white-space:nowrap;vertical-align:top;text-align:left;}.rd-item-fixed{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.rd-total-quantity{font-weight:bold;}' +
             '.rd-document:not(.rd-sheet) .rd-amount{padding-right:0;}.rd-unit{padding-left:6px!important;}' +
             '.rd-number{text-align:right!important;white-space:normal;}.rd-line-detail{font-size:.88em;color:#444;}' +
@@ -297,6 +298,24 @@
         var receiptItems = Array.isArray(data.receipt_line_rows) ? data.receipt_line_rows.map(function (line) {
             return Object.assign({}, line, { item_name: line.name, item_quantity: Number(line.qty), item_price: Number(line.rate), total_amount: line.amount, hsncode: line.hsn, item_unit: line.unit || line.item_unit || '' });
         }) : items;
+        // Sum the exact selling quantities shown on the receipt, never base
+        // stock conversions or a count that mixes pieces and measurements.
+        var unitOf = function (item) { return String(item.item_unit || '').trim(); };
+        var quantities = new Map();
+        receiptItems.forEach(function (item) {
+            var unit = unitOf(item);
+            quantities.set(unit, (quantities.get(unit) || 0) + Number(item.item_quantity || 0));
+        });
+        var mixed = quantities.size > 1;
+        var grouped = Array.from(quantities, function (entry) {
+            var quantity = Number(entry[1].toFixed(6));
+            return mixed ? quantity + ' ' + (entry[0] || label('Qty')) : String(quantity);
+        });
+        var unitTotals = function () {
+            return '<span class="rd-unit-sums">' + grouped.map(function (value) {
+                return '<bdi>' + esc(value) + '</bdi>';
+            }).join(' · ') + '</span>';
+        };
         var present = function (v) { return v !== undefined && v !== null && v !== false && String(v).trim() !== ''; };
         var gstNumber = [data.customer_gstin, data.customer_gstin_number, data.customer_gst_number].find(present);
         var taxNumber = present(gstNumber) ? gstNumber : data.customer_tax_number;
@@ -310,7 +329,7 @@
             customer_name: data.customer_name, customer_phone: data.customer_phone, customer_email: data.customer_email,
             customer_tax_number: taxNumber,
             customer_address: data.customer_address, sale_note: data.sales_description, brand_url: data.website || PosnicPro.BRAND_URL,
-            total_quantity: receiptItems.reduce(function (n, i) { return n + Number(i.item_quantity || 0); }, 0),
+            total_quantity: grouped.join(' · ') || '0',
             table: data.table_number, order_type: PosnicPro.wording ? PosnicPro.wording.orderType(data.dine_type) : data.dine_type, covers: data.covers || data.person_count,
             steward: data.steward_name || data.steward || data.created_by || data.user_name, session: data.serving_session || data.session_name,
             fssai: (layout.blocks.find(function (block) { return block.type === 'store'; }) || {}).fssaiText || data.branch_fssai_number, source: data.order_source || data.source,
@@ -385,13 +404,20 @@
                         var limit = b.nameMaxChars || 24;
                         name = chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : chars.join('');
                     }
-                    content += '<tr>' + (b.showRowNumbers ? '<td class="rd-row-number">' + (index + 1) + '</td>' : '') + '<td' + (columns ? ' class="rd-item-fixed"' : '') + '>' + esc(name) + (compact ? ' × ' + esc(qty) : '') + (showHsn && !hsnColumn && hsn ? '<div class="rd-line-detail">HSN/SAC: ' + esc(hsn) + '</div>' : '');
-                    if (!sheet && !compact && !columns) content += '<div class="rd-line-detail">' + esc(qty + ' ' + (item.item_unit || '') + ' × ') + money(item.item_price) + '</div>';
+                    var unit = unitOf(item);
+                    var inlineUnit = !b.showUnit && unit && (mixed || !Number.isInteger(qty) || !/^(qty|ea|pc)$/i.test(unit));
+                    content += '<tr>' + (b.showRowNumbers ? '<td class="rd-row-number">' + (index + 1) + '</td>' : '') + '<td' + (columns ? ' class="rd-item-fixed"' : '') + '>' + esc(name) + (compact ? ' × ' + esc(qty) : '') +
+                        (inlineUnit && (columns || compact) ? (compact ? ' <bdi>' : '<bdi class="rd-item-unit">') + esc(unit) + '</bdi>' : '') + (showHsn && !hsnColumn && hsn ? '<div class="rd-line-detail">HSN/SAC: ' + esc(hsn) + '</div>' : '');
+                    if (!sheet && !compact && !columns) content += '<div class="rd-line-detail">' + esc(qty + (b.showUnit ? '' : ' ' + unit) + ' × ') + money(item.item_price) + '</div>';
                     if (Number(item.item_discount) || Number(item.item_discount_percentage)) content += '<div class="rd-line-detail">' + esc(label('Discount')) + ': ' + (Number(item.item_discount_percentage) ? esc(item.item_discount_percentage) + '%' : money(item.item_discount)) + '</div>';
                     var unitCell = b.showUnit ? '<td class="rd-unit">' + esc(item.item_unit || '') + '</td>' : '';
                     content += '</td>' + (hsnColumn ? '<td class="rd-number rd-hsn">' + esc(hsn) + '</td>' : '') + (sheet ? '<td class="rd-number rd-quantity">' + esc(qty + (b.showUnit ? '' : ' ' + (item.item_unit || ''))) + '</td>' + unitCell + '<td class="rd-number">' + money(item.item_price) + '</td>' : (columns ? '<td class="rd-number">' + columnAmount(item.item_price) + '</td><td class="rd-number rd-quantity">' + esc(qty) + '</td>' : '') + unitCell) + '<td class="rd-number rd-amount">' + (columns ? columnAmount(item.total_amount) : money(item.total_amount)) + '</td></tr>';
                 });
-                if ((columns || sheet) && hasField('total_quantity')) content += '<tr class="rd-total-quantity"><td colspan="' + ((sheet ? 1 : hsnColumn ? 3 : 2) + (b.showRowNumbers ? 1 : 0)) + '">' + esc(label('Total Items')) + ': ' + receiptItems.length + '</td><td class="rd-number rd-quantity">' + esc(values.total_quantity) + '</td>' + (b.showUnit ? '<td></td>' : '') + (sheet ? '<td></td>' : '') + '<td></td></tr>';
+                if ((columns || sheet) && hasField('total_quantity') && mixed) {
+                    var span = widths.length + 1 + (b.showRowNumbers ? 1 : 0);
+                    content += '<tr class="rd-total-quantity"><td colspan="' + span + '">' +
+                        esc(label('Total Items')) + ': ' + receiptItems.length + '<br>' + unitTotals() + '</td></tr>';
+                } else if ((columns || sheet) && hasField('total_quantity')) content += '<tr class="rd-total-quantity"><td colspan="' + ((sheet ? 1 : hsnColumn ? 3 : 2) + (b.showRowNumbers ? 1 : 0)) + '">' + esc(label('Total Items')) + ': ' + receiptItems.length + '</td><td class="rd-number rd-quantity">' + esc(values.total_quantity) + '</td>' + (b.showUnit ? '<td></td>' : '') + (sheet ? '<td></td>' : '') + '<td></td></tr>';
                 content += '</tbody></table>';
             } else if (b.type === 'totals') {
                 content = '<div class="rd-totals">' + (b.taxDisplay === 'hidden' ? '' : pair('Subtotal', money(data.items_subtotal)));
@@ -433,7 +459,7 @@
                     returns.refunds.forEach(function (entry) {
                         content += pair(entry.reference, money(entry.amount));
                         entry.lines.forEach(function (line) {
-                            content += '<div>' + esc(line.quantity + ' × ' + line.name) + '</div>';
+                            content += '<div>' + esc(line.quantity + (line.unit ? ' ' + line.unit : '') + ' × ' + line.name) + '</div>';
                         });
                         if (b.showPaymentMethod !== false) entry.methods.forEach(function (row) {
                             content += pair(row.method, money(row.amount));
@@ -447,7 +473,7 @@
             } else if (b.type === 'field') {
                 var value = values[b.field];
                 if (!present(value)) return '';
-                content = '<div class="rd-text">' + (b.field === 'brand_url' ? '' : '<strong class="rd-field-label">' + esc(fieldLabel(b.field)) + ':</strong> ') + esc(String(value).trim()) + '</div>';
+                content = '<div class="rd-text">' + (b.field === 'brand_url' ? '' : '<strong class="rd-field-label">' + esc(fieldLabel(b.field)) + ':</strong> ') + (mixed && b.field === 'total_quantity' ? unitTotals() : esc(String(value).trim())) + '</div>';
             } else if (b.type === 'text') {
                 if (!String(b.text || '').trim()) return '';
                 content = '<div class="rd-text">' + esc(displayText(b.text)) + '</div>';

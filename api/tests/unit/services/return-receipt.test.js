@@ -25,6 +25,12 @@ test('reprint uses original prices and reconciles each recorded credit without c
   expect(sale.items_total).toBe(6.125);
 });
 
+test('refund lines retain the recorded selling unit without reading the current catalog', () => {
+  const sale = fixture();
+  sale.items_return[0].returnArray.returnValue[0].item_unit = ' kg ';
+  expect(project(sale).receipt_returns.refunds[0].lines).toEqual([{ name: 'Coffee', quantity: 1, unit: 'kg' }]);
+});
+
 test.each([
   s => { delete s.return_receipt_origin; },
   s => { s.return_receipt_origin.id = 'other'; },

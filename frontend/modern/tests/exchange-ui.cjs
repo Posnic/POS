@@ -235,6 +235,26 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press,re
     await press(link('replacement'));
     await checkPair('original',replacement,original);
     await capture('exchange-counterpart');
+    if(mixed)for(const size of ['58','80','112','a4']){
+        await page.select('#saved-receipt label select',size);
+        const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
+        await frame.waitForSelector('[data-receipt-design="'+size+'"]',{timeout:5000});
+        await frame.evaluate(()=>document.fonts.ready.then(()=>true));
+        await capture('exchange-paper-'+size);
+        const result=await frame.evaluate(()=>{
+            const table=document.querySelector('.rd-block-items table');
+            const rows=[...table.querySelectorAll('tbody tr:not(.rd-total-quantity)')];
+            return {lines:rows.map(row=>row.innerText),groups:[...table.querySelectorAll('.rd-unit-sums bdi')].map(n=>n.textContent),
+                clipped:[...table.querySelectorAll('.rd-item-unit,.rd-unit-sums bdi')].some(el=>el.scrollWidth>el.clientWidth+1),
+                total:document.querySelector('.rd-grand-total').innerText};
+        });
+        assert.equal(result.lines.length,3);
+        for(const [i,unit] of ['Box','Pc','kg'].entries())assert.ok(result.lines[i].includes(unit),JSON.stringify(result));
+        if(size==='58'||size==='80'||result.groups.length)assert.deepEqual(result.groups,['1 Box','1 Pc','0.5 kg']);
+        assert.equal(result.clipped,false);
+        assert.match(result.total,/402[.]50/);
+        console.log('PASS mixed receipt',size,result.groups);
+    }
     await press(link('original'));
     await checkPair('replacement',original,replacement);
     assert.deepEqual(await snapshot(),beforeLinks);
@@ -242,5 +262,44 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode,press,re
     await key('Escape');
     await page.waitForFunction(()=>document.activeElement.matches('#receipt-picker li button'),{timeout:7000});
     await capture('exchange-receipts');
+    if(mixed&&!compact){
+        await key('Escape');
+        await page.waitForSelector('#receipt-picker:not([open])');
+        if(await page.$('#receipt-lookup[open]'))await key('Escape');
+        await page.waitForSelector('#classic:enabled');
+        await page.click('#classic');
+        await page.waitForSelector('#sales_new_item_name',{visible:true});
+        await page.waitForFunction(()=>!window.jQuery.active);
+        const jobs=await page.evaluate(async id=>{
+            const app=window.PosnicPro,jobs=[];
+            const sale=await new Promise((resolve,reject)=>app.get('sales/'+id,response=>
+                response.type==='success'?resolve(response.data):reject(Error('Receipt unavailable')),reject));
+            const oldHost=window.electronAPI,oldSettings=app.printSettings;
+            try{
+                window.electronAPI={printer:{print:async (doc,opts)=>{
+                    const body=new DOMParser().parseFromString(doc,'text/html').body;
+                    jobs.push({size:opts.pageSize,total:opts.receiptLog.total,
+                        lines:[...body.querySelectorAll('tbody tr:not(.rd-total-quantity)')].map(row=>row.textContent),
+                        groups:[...body.querySelectorAll('.rd-unit-sums bdi')].map(n=>n.textContent)});
+                    return {success:true};
+                }}};
+                app.printSettings={ready:async()=>{},get:()=>['58','80','a4'].map(pageSize=>({name:'Fixture',pageSize,copies:1}))};
+                await app.receiptDesigner.printSale(sale,'standard',false,{preserveWorkspace:true});
+            }finally{
+                app.printSettings=oldSettings;
+                if(oldHost)window.electronAPI=oldHost;
+                else delete window.electronAPI;
+            }
+            return jobs;
+        },String(replacement._id));
+        assert.deepEqual(jobs.map(job=>job.size),['58mm','80mm','a4']);
+        for(const job of jobs){
+            assert.equal(Number(job.total),402.5);
+            for(const [i,unit] of ['Box','Pc','kg'].entries())assert.ok(job.lines[i].includes(unit));
+            if(job.size!=='a4')assert.deepEqual(job.groups,['1 Box','1 Pc','0.5 kg']);
+        }
+        assert.deepEqual(await snapshot(),beforeLinks);
+        console.log('PASS Classic saved sale reprint to simulated printers on 58mm, 80mm and A4');
+    }
     console.log('PASS UI exchange',kind,label,difference,mixed?'stock +1/-7/-0.5, register':'stock +1/-1, register',36,price,'one command, focus returned');
 };

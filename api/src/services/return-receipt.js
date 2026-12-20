@@ -50,6 +50,7 @@ function projectSaved(sale) {
       methods.push({ method: 'Cash', amount: row.itemsTotalAmount });
     }
     const lines = row.returnValue.map(line => ({
+      ...(typeof line.item_unit === 'string' && line.item_unit.trim() ? { unit: line.item_unit.trim() } : {}),
       name: String(line.item_name || line.name || ''), quantity: Number(line.item_quantity ?? line.quantity),
     }));
     if (lines.some(line => !line.name || !Number.isFinite(line.quantity) || line.quantity <= 0)) return null;

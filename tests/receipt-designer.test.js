@@ -263,6 +263,59 @@ test('paid receipts use settlement time on every paper format and keep it on rep
     dom.window.close();
 });
 
+test('mixed selling units stay distinct on narrow, sheet and custom receipts', () => {
+    const {dom,engine,sale,$,design}=setup();
+    sale.receipt_line_rows=[['Box',1],['Pc',1],['kg',0.1],['kg',0.2],['كيس <em>',2]].map(([unit,qty])=>
+        ({name:'Long product description for a short paper roll',unit,qty,rate:10,amount:qty*10}));
+    const original=JSON.stringify(sale.receipt_line_rows);
+    for(const format of Object.keys(contract.formats)) for(const showUnit of [true,false]){
+        for(const itemLayout of ['columns','compact',undefined]){
+            design.layouts[format].blocks=[{type:'items',itemLayout,showUnit,showRowNumbers:true,hsn:true},
+                {type:'field',field:'total_quantity'}];
+            const out=$('<div>').html(engine.render(sale,format,false));
+            const rows=out.find('tbody tr:not(.rd-total-quantity)');
+            assert.equal(rows.length,5);
+            sale.receipt_line_rows.forEach(({unit},i)=>{
+                const row=rows.eq(i).text();
+                assert.equal(row.split(unit).length,2,format+' '+itemLayout+' '+row);
+            });
+            assert.deepEqual(out.find('.rd-unit-sums bdi').toArray().map(el=>el.textContent),
+                ['1 Box','1 Pc','0.3 kg','2 كيس <em>']);
+            assert.equal(out.find('em').length,0);
+            const total=out.find('.rd-total-quantity td');
+            if(total.length)assert.equal(Number(total.attr('colspan')),out.find('thead th').length);
+        }
+    }
+    assert.equal(JSON.stringify(sale.receipt_line_rows),original);
+    dom.window.close();
+});
+
+test('Fast receipt keeps the separate quantities on all thermal widths',()=>{
+    const {dom,engine,sale}=setup();
+    try{
+        sale.receipt_line_rows=[{name:'Roll',qty:1,unit:'Box',rate:300,amount:300},
+            {name:'Roll',qty:1,unit:'Pc',rate:60,amount:60},{name:'Bread',qty:0.5,unit:'kg',rate:85,amount:42.5}];
+        for(const size of ['58','80','112']){
+            sale.receipt_designs.layouts[size].blocks=[{type:'items',itemLayout:'columns'},{type:'field',field:'total_quantity'}];
+            const lines=engine.fastLines(engine.render(sale,size,false));
+            const bytes=require('../src/receipt-fast').renderFastReceipt(lines,size).toString('ascii');
+            assert.match(bytes,/1 Box - 1 Pc - 0[.]5 kg/);
+            assert.match(bytes,/Roll Box/);
+            assert.match(bytes,/Bread kg/);
+        }
+    }finally{dom.window.close();}
+});
+
+test('unknown unit on an old sale is never added to measured quantities',()=>{
+    const {dom,engine,sale,$}=setup();
+    sale.receipt_line_rows=[{name:'Old',qty:2},{name:'Coffee',qty:0.5,unit:'kg'}];
+    sale.receipt_designs.layouts['58'].blocks=[{type:'items',itemLayout:'columns'},{type:'field',field:'total_quantity'}];
+    const out=$('<div>').html(engine.render(sale,'58',false));
+    assert.equal(out.find('.rd-unit-sums').text(),'2 Qty · 0.5 kg');
+    assert.equal(out.find('.rd-item-unit').text(),'kg');
+    dom.window.close();
+});
+
 test('canonical receipt lines supply both displayed quantities and total quantity', () => {
     const { dom, engine, sale, $ } = setup();
     sale.receipt_designs.layouts['80'].blocks = [{ type: 'items', itemLayout: 'columns' }, { type: 'field', field: 'total_quantity' }];
@@ -1470,7 +1523,7 @@ test('four-inch fixed columns give HSN its own column and keep quantity totals a
         design.layouts[format].blocks = [{ type: 'items', itemLayout: 'columns', hsn: true }, { type: 'field', field: 'total_quantity' }];
     }
     sale.items[0].hsncode = '12345678';
-    sale.items.push({ item_name: 'Without HSN', item_price: 2, item_quantity: 1, total_amount: 2 });
+    sale.items.push({ item_name: 'Without HSN', item_unit: 'ea', item_price: 2, item_quantity: 1, total_amount: 2 });
     const output = $('<div>').html(engine.render(sale, '112', false));
     assert.deepEqual(output.find('thead th').map((_i, el) => $(el).text()).get(), ['Item name', 'HSN', 'Rate', 'Qty', 'Amount']);
     assert.equal(output.find('tbody tr').first().children().length, 5);
@@ -1904,7 +1957,7 @@ test('saved bill-level discount prints as Discount in thermal and sheet layouts'
 test('refund history preserves original totals, precision and escaped references across paper sizes', () => {
     const { dom, $, sale, engine } = setup();
     const receipt_returns = { digits: 3, net: 12.875, refunded: 13.125, refunds: [
-        { reference: '<b>R1</b>', amount: 13.125, lines: [{ quantity: 1, name: '<img src=x>' }],
+        { reference: '<b>R1</b>', amount: 13.125, lines: [{ quantity: 1, unit: 'Box <b>', name: '<img src=x>' }],
             methods: [{ method: 'Wallet', amount: 13.125 }], review: true }
     ] };
     for (const format of ['58','80','a4']) {
@@ -1912,6 +1965,7 @@ test('refund history preserves original totals, precision and escaped references
         const returns = doc.find('.rd-returns');
         assert.equal(returns.length,1);
         assert.equal(returns.find('img,b').length,0);
+        assert.match(returns.text(),/1 Box <b> × <img src=x>/);
         assert.match(returns.text(),/Wallet.*13[.]125/);
         assert.match(returns.text(),/Check refund status/);
         assert.match(returns.find('.rd-grand-total').text(),/12[.]875/);
