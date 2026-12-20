@@ -1757,7 +1757,35 @@ and wallet_checkouts locally. No Gateway or agent change is required.
 Use authenticated.cjs --wallet-full with POSNIC_TEST_RETURN=changed,
 --wallet-part with replica, or --electron --wallet-touch with lost.
 
-### Paid retail corrections during transition
+### Review payment and paid-bill corrections
+
+Classic Sale Details shows the payment correction history and paid-bill
+edits. In Modern open a saved receipt and expand Payment correction history
+(or Audit history when it includes paid-bill changes). The newest entry is
+first. The operator, branch time with zone, reason and recorded amounts
+are for staff. The printable receipt keeps the final split. Sales History
+is searchable by payment correction history with sales read, sales write
+and receipt permissions. Search alone never changes the record.
+
+The receipt endpoint uses its authorized snapshot and projects completed
+entries only. Reading this panel never calls the recovery service, changes
+the drawer, creates a correction or sends a print job. Missing currency is
+marked with an asterisk. Missing or invalid time zones use UTC. Older
+records without correction entries have no panel. Quantity corrections
+and retained activity logs are separate workflows. Use Classic for editing
+the recorded tender split. The branch opt-in for creating corrections
+is unchanged.
+
+Run authenticated.cjs with CHECK_RECEIPT_AUDIT=1 and --hold-paid-edit
+or --electron --hold-paid-edit-touch for a cash bill corrected and
+replayed using the Classic API. Check payment allocation, one drawer row,
+unchanged stock, private note exclusion, Escape, narrow RTL and themes.
+The existing branch sales lane carries the stored history. The two-till
+fixture checks a historical correction after an enabled method is removed.
+This does not verify replication of work in progress or authorize recovery
+on a replica.
+
+### Correct retail quantities
 
 In Modern, open a saved receipt from the sale confirmation or **Cart >
 Receipts > Browse receipts**. Choose **Correct quantities** for an eligible

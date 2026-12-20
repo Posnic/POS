@@ -1,3 +1,12 @@
+export function receiptAmount(locale,policy,value,digits=2){
+    const places=policy.currencyDigits??digits;
+    if(!policy.currencyCode)return (policy.currencySymbol?policy.currencySymbol+' ':'')+
+        new Intl.NumberFormat(locale,{minimumFractionDigits:places,maximumFractionDigits:places}).format(value)+
+        (policy.currencySymbol?'':'*');
+    return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
+        minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
+}
+
 // Read-only picker. Keep the dialog underneath the receipt so Escape restores
 // the selected row, scroll position and filters without another list request.
 export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open}){
@@ -37,14 +46,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     prev.textContent=t('lang_previous_page','Previous page');
     next.textContent=t('lang_next_page','Next page');
     const count=new Intl.NumberFormat(locale);
-    function amount(policy,value){
-        const places=policy.currencyDigits??digits;
-        if(!policy.currencyCode)return (policy.currencySymbol?policy.currencySymbol+' ':'')+
-            new Intl.NumberFormat(locale,{minimumFractionDigits:places,maximumFractionDigits:places}).format(value)+
-            (policy.currencySymbol?'':'*');
-        return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
-            minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
-    }
+    const amount=(policy,value)=>receiptAmount(locale,policy,value,digits);
     let version=0,page=1,retryPage;
     function resetResults(){
         ++version;

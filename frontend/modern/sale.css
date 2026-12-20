@@ -1176,6 +1176,23 @@
     .modern-sale #receipt-editor .re-scale select { flex-grow:1; }
 }
 
+.modern-sale #receipt-audit {
+    grid-column:1/-1; min-width:0; border:var(--edge); border-radius:12px;
+    overflow-wrap:anywhere; padding-inline:12px;
+}
+.modern-sale #receipt-audit summary { cursor:pointer; padding-block:12px; min-height:46px; font-weight:600; }
+.modern-sale #receipt-audit summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.modern-sale #receipt-audit ol { list-style:none; margin:0; padding:0; }
+.modern-sale #receipt-audit li { padding-block:12px; border-block-start:var(--edge); }
+.modern-sale #receipt-audit li>div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-weight:600; }
+.modern-sale #receipt-audit :is(dt,dd) { border:0; padding:0; font-size:inherit; }
+.modern-sale #receipt-audit dt { font-weight:400; }
+.modern-sale #receipt-audit dl { max-height:none; overflow:visible; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; margin:10px 0 0; }
+.modern-sale #receipt-audit dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; text-align:end; }
+@media(max-width:520px) {
+    .modern-sale #receipt-audit dl { grid-template-columns:minmax(0,1fr); }
+    .modern-sale #receipt-audit dd { text-align:start; margin-bottom:6px; }
+}
 .modern-sale #correct-bill { grid-column:1/-1; }
 .modern-sale #saved-receipt :is(#receipt-heading,.receipt-exchanges) bdi {
     display:inline-block; max-width:100%; overflow-wrap:anywhere;

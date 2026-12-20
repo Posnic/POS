@@ -1,3 +1,4 @@
+import { mountReceiptAudit } from './receipt-audit.mjs';
 import { mountCorrection } from './retail-correction.mjs';
 import { mountReceiptPicker } from './receipt-picker.mjs';
 import { zoomOptions } from './receipt-view.mjs';
@@ -121,6 +122,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
                 result.saved?t('lang_retail_updated','Bill updated'):t('lang_retail_check','Check this bill');
             get('button').focus();
         }});
+    const audit=mountReceiptAudit(preview,{locale,t});
     let returnButton,returns,paymentButton,balance;
     function connectActions(refund,collection){
         returns=refund;
@@ -166,6 +168,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             back.onclick=()=>openRelated(first,null);
             links.append(back);
         }
+        audit();
         correction?.offer(null,null);
         share?.clear();
         output.clear();
@@ -230,6 +233,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,correctBill,reque
             if(first && result.exchanges?.links.some(link=>link.id===first._id))links.replaceChildren();
             related(result.exchanges);
             show(changed===true);
+            if(data)audit(result.audit);
             if(data)correction?.offer({_id:selected._id,sale_number:selected.sale_number},result.correction);
             if(data && paymentButton)paymentButton.hidden=!result.canReviewBalance || balance.button.disabled ||
                 balance.dialog.open || !!returns?.dialog.open;

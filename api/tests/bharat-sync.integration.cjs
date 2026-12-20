@@ -415,6 +415,12 @@ test(
       await a.collection('sales').insertOne({
         _id: splitSale, balance_collection_id: 'synthetic-collection', license, branch_id: branch, sales_total: 120, payment_status: 'Paid', dine_type: '',
         payment_mode: 'Cash, Card', multi_payment: { Cash: 50, Card: 70 }, updated_date: new Date(),
+        currencyCode: 'INR', currencyDigits: 2,
+        payment_corrections: [{
+          id: 'historical-correction', actor: 'Cashier', reason: 'Mixed payment missed', at: new Date(),
+          before: [{ method: 'Cash', amount: 120 }],
+          after: [{ method: 'Cash', amount: 50 }, { method: 'Card', amount: 70 }],
+        }],
       });
       await pushCollection(a, sa, cfg('a'), 'sales');
       await pullCollection(b, sb, cfg('b'), 'sales');
@@ -470,7 +476,14 @@ test(
         }), 1);
         const receipt = await database.collection('sales').findOne({ _id: splitSale });
         assert.deepEqual(receipt.multi_payment, { Cash: 50, Card: 70 });
+        const audit = require('../src/services/receipt-audit')(receipt, {}, { access: { sales: { write: true } } });
+        assert.equal(audit.entries.length, 1);
+        assert.equal(audit.currencyCode, 'INR');
+        assert.equal(audit.entries[0].before[0].amount, 120);
+        assert.deepEqual(audit.entries[0].after, [{ method: 'Cash', amount: 50 }, { method: 'Card', amount: 70 }]);
+        assert.equal(receipt.payment_correction_pending, undefined);
       }
+      console.log('PASS one historical correction on issuer, cloud and peer after replay and payment method removal');
       console.log('PASS payment method removal, replay, branch isolation and historical split');
 
       const credit = new (require('../src/services/credit.service'))();

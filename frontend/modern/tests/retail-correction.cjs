@@ -17,6 +17,8 @@ module.exports=async function correct({page,db,touch,lost,key,capture,errors,sta
         if(touch)await page.tap(s);
         else{await page.focus(s);await key('Enter');}
     };
+    if(process.env.CHECK_RECEIPT_AUDIT)
+        return require('./receipt-audit.cjs')({page,db,sale,touch,key,capture,press,state});
     const dialog='#bill-correction',field=dialog+' input';
     if(touch)await press('#receipt-status button');
     else{

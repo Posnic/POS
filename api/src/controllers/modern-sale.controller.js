@@ -1400,6 +1400,11 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
     const result = await require('../repositories/sale.repository').getLegacyDetails(String(snapshot._id), { snapshot: projected });
     if (!result.status || !result.data) return missing();
     if (projected.receipt_returns) result.data.receipt_returns = projected.receipt_returns;
+    const audit = canCorrect(req.user)
+      ? require('../services/receipt-audit')(snapshot, scope.branchSettings, req.user) : undefined;
+    // Internal correction jobs must never reach the print or sharing payload.
+    for (const key of ['payment_corrections', 'paid_bill_corrections', 'payment_correction_pending'])
+      delete result.data[key];
     const branch = scope.branchSettings;
     const presentation = {};
     for (const key of [
@@ -1412,7 +1417,7 @@ async function receipt(req, res, next, sharing = false, byNumber = false) {
     res.set('Cache-Control', 'no-store');
     const exchanges = await require('../services/exchange-receipts').related(sales, filter, snapshot)
       .catch(() => ({ links: [], incomplete: true }));
-    return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}),
+    return res.json({ data: result.data, presentation, ...(audit ? { audit } : {}), ...(offer ? { share: offer } : {}),
       ...(exchanges ? { exchanges } : {}),
       ...(!projected.receipt_returns && require('../services/balance-sale').canReview(snapshot, scope)
         ? { canReviewBalance: true } : {}),

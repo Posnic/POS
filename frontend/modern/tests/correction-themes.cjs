@@ -17,7 +17,10 @@ module.exports=async function correctionThemes(page,capture,dialog,selectors,pre
         }
         assert.ok(await page.$eval(dialog,d=>d.scrollWidth<=d.clientWidth+1 &&
             [...d.querySelectorAll('button:not([hidden]),input,select')].every(el=>el.offsetHeight>=44)));
-        if(preset==='custom' && dialog!=='#sale-time-editor'){
+        if(dialog==='#receipt-audit'){
+            assert.ok(await page.$eval(dialog+' summary',el=>el.offsetHeight>=44));
+            await page.$eval(dialog,el=>el.scrollIntoView({block:'center'}));
+        }else if(preset==='custom' && dialog!=='#sale-time-editor'){
             // The fixture uses English fallback inside an RTL shell. Prefixes
             // and sentence punctuation must follow the actual text direction.
             assert.equal(await page.$eval(dialog+' p',p=>getComputedStyle(p).direction),'ltr');
