@@ -37174,6 +37174,54 @@ test('outstanding purchases reconcile unreceived lines, exclude closed orders an
   if(process.env.OPEN_ORDER_PROOF)fs.writeFileSync(process.env.OPEN_ORDER_PROOF,JSON.stringify({question,expected,report,exported,empty},null,2));
 });
 
+async function legacyOrderSnapshot(chat,changes){
+  const chats=db.collection('ask_posnic_conversations');
+  const filter={_id:new ObjectId(chat),'messages.payload.intent':'outstanding_orders'};
+  const fields=Object.fromEntries(Object.entries(changes).map(([key,value])=>['messages.$.payload.'+key,value]));
+  assert.equal((await chats.updateOne(filter,{$set:fields})).matchedCount,1);
+  return ()=>chats.findOne({_id:filter._id},{projection:{messages:1}});
+}
+
+test('legacy purchase reports keep delivery dates and reject incomplete filters',async()=>{
+  const orders=db.collection('purchase_orders');
+  await orders.deleteMany(scope);
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const item={...scope,supplier_name:'River Foods',status:'ordered',items:[{qty_ordered:5,qty_received:1}]};
+  await orders.insertMany([{...item,po_id:'TODAY',expected_date:new Date(today+'T00:00:00Z')},{...item,po_id:'LATER'}]);
+  const results=[];
+  for(const mode of ['all','today','missing','invalid','reverse','other outlet']){
+    const question='Show outstanding purchase orders'+(mode==='all'?'':' due today');
+    const report=await ask(question);
+    assert.equal(report.intent,'outstanding_orders');
+    const changes={'presentation.note':null};
+    if(mode==='missing'||mode==='all')changes['scope.delivery_window']=null;
+    if(mode==='invalid')changes['scope.delivery_window']={from:'2026-02-31',until:'2026-03-02'};
+    if(mode==='reverse')changes['scope.delivery_window']={from:'2026-04-02',until:'2026-04-01'};
+    if(mode==='other outlet')changes['scope.branch_id']=String(otherBranch);
+    const snapshot=await legacyOrderSnapshot(report.conversation_id,changes);
+    const before=await snapshot();
+    const saved=(await call(assistant+'history/'+report.conversation_id)).messages.find(m=>m.role==='assistant').payload;
+    assert.deepEqual(await snapshot(),before);
+    const result={mode,question,intent:saved.intent,unchanged:true};
+    if(mode==='today'||mode==='all'){
+      assert.equal(saved.intent,'outstanding_orders');
+      assert.equal(saved.presentation.note,undefined);
+      assert.deepEqual(saved.scope.delivery_window,report.scope.delivery_window);
+      const exported=await post('reports/purchase-orders',{report_branch:String(branch),delivery_window:saved.scope.delivery_window});
+      assert.deepEqual(exported.rows,saved.presentation.rows);
+      result.orders=exported.rows.map(row=>row[0]).sort();
+      assert.deepEqual(result.orders,mode==='all'?['LATER','TODAY']:['TODAY']);
+    }else{
+      assert.equal(saved.intent,'restricted');
+      assert.equal(saved.presentation,undefined);
+      assert.equal(saved.link,undefined);
+      assert.equal(saved.scope,undefined);
+    }
+    results.push(result);
+  }
+  if(process.env.ORDER_HISTORY_PROOF)fs.writeFileSync(process.env.ORDER_HISTORY_PROOF,JSON.stringify(results,null,2));
+});
+
 test('purchase delivery follow-ups filter expected calendar dates and preserve them in exports', async () => {
   const orders = db.collection('purchase_orders');
   await orders.deleteMany({...scope, status: {$in: ['ordered', 'partial']}});
@@ -60919,11 +60967,11 @@ if(process.env.ASSIST_IDLE_PROOF)for(const mode of ['resume','reopen','offline',
   });
 }
 
-if(process.env.RECEIVING_REPORT_UI)for(const width of [320,390,768,1440])for(const mode of ['orders','prices','preview','balances'])
+if(process.env.RECEIVING_REPORT_UI)for(const width of [320,390,768,1440])for(const mode of ['orders','legacy','prices','preview','balances'])
 test('receiving report clears on denied '+mode+' at '+width,async t=>{
   const dir=process.env.RECEIVING_REPORT_UI,base=path.join(dir,mode+'-'+width);
   const grant=read=>db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':read}});
-  const orders=mode==='orders',balances=mode==='balances',preview=mode==='preview';
+  const orders=mode==='orders'||mode==='legacy',balances=mode==='balances',preview=mode==='preview';
   const collection=db.collection(orders?'purchase_orders':'receivings');
   const question=orders?'Show outstanding purchase orders':balances?'Show pending supplier payments':'Compare supplier prices over the last six months';
   const endpoint='ask-posnic/reports/'+(orders?'purchase-orders':balances?'supplier-balances':'supplier-prices');
@@ -60957,6 +61005,10 @@ test('receiving report clears on denied '+mode+' at '+width,async t=>{
   }));
   const initial=await read();
   assert.ok(initial.cards && initial.stale);
+  if(mode==='legacy'){
+    const chat=await page.evaluate(()=>window.events.find(e=>e.route==='ask-posnic/ask').response.conversation_id);
+    await legacyOrderSnapshot(chat,{'presentation.note':null,'scope.delivery_window':null});
+  }
   await panel.screenshot({path:base+'-open.png'});
   const draft='Check incoming deliveries tomorrow';
   await page.type('#ai-assist-chat textarea',draft);

@@ -3389,7 +3389,9 @@ class AskPosnicController {
                           message.payload.scope?.branch_id === platform.scope(req).branch_id
                         : Boolean(outletReport) || intent === 'item_availability' || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || itemOnlyReport ||
                           nonfinancialCustomerIntents.includes(intent) || financials));
-        if (!allowed)
+        const savedOrders = allowed && intent === 'outstanding_orders'
+          ? outstandingOrders.savedReport(message.payload) : null;
+        if (!allowed || (intent === 'outstanding_orders' && !savedOrders))
           return {
             role: message.role,
             at: message.at,
@@ -3400,6 +3402,7 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (savedOrders) return {...message,payload:savedOrders};
         if (intent==='supplier_balances') {
           const {balance_refs, ...payload}=message.payload;
           return {...message,payload};

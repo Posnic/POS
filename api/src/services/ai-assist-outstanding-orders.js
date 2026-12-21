@@ -35,12 +35,28 @@ async function deliveryWindow(req, period) {
   return {from:start.format('YYYY-MM-DD'),until:start.clone().add(1,unit).format('YYYY-MM-DD')};
 }
 
+function validWindow(window) {
+  const valid = date => typeof date==='string' && moment.utc(date,'YYYY-MM-DD',true).isValid();
+  return window && valid(window.from) && valid(window.until) && window.from<window.until;
+}
+
 function checkedWindow(window) {
   if (window === undefined) return undefined;
-  const valid = date => typeof date==='string' && moment.utc(date,'YYYY-MM-DD',true).isValid();
-  if (!window || !valid(window.from) || !valid(window.until) || window.from>=window.until)
+  if (!validWindow(window))
     throw Object.assign(new Error('Invalid expected delivery dates.'),{statusCode:400});
   return window;
+}
+
+// Older conversations stored absent options as BSON null. Never discard a
+// date filter on a dated report or recalculate it relative to the reopen date.
+function savedReport(payload) {
+  const window=payload.scope?.delivery_window;
+  if (payload.period == null ? window != null : !validWindow(window)) return null;
+  const scope={...payload.scope};
+  if (window === null) delete scope.delivery_window;
+  if (payload.presentation?.note !== null) return {...payload,scope};
+  const {note,...presentation}=payload.presentation;
+  return {...payload,scope,presentation};
 }
 
 const columns = ['Purchase order', 'Remaining', 'Expected on', 'Supplier', 'Status', 'Ordered', 'Received'];
@@ -102,4 +118,4 @@ async function exportRows(req,res) {
   return res.json({type:'success',data});
 }
 
-module.exports={deliveryQuery,fromChat,exportRows};
+module.exports={deliveryQuery,fromChat,exportRows,savedReport};
