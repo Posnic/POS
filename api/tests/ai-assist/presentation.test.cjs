@@ -1254,6 +1254,18 @@ test('inventory ageing checks cost bands before displaying figures or exporting'
    products:v=>v.stats[1][1]=99,unknown:v=>v.stats[3][1]='INR 0.00',fraction:v=>v.rows[4][2]=0.5,
    currency:v=>v.currency='USD',empty:v=>v.rows[2][2]=0,precision:v=>v.currencyDigits=5
   };
+  const threshold=(v,first,second,summary=second)=>{
+   v.rows=[[first,42.33,2],[second,41.17,2],['Unknown age',10,1]];
+   v.stats=[['Included value','INR 93.50'],['Products',3],[summary,'INR 41.17'],['Unknown age','INR 10.00']];
+  };
+  Object.assign(failures,{
+   overlap:v=>threshold(v,'Up to 90 days','At least 90 days'),
+   gap:v=>threshold(v,'Under 90 days','Over 90 days'),
+   mismatch:v=>threshold(v,'Up to 90 days','Over 91 days'),
+   summary:v=>threshold(v,'Under 90 days','At least 90 days','Over 90 days'),
+   zeroDays:v=>threshold(v,'Up to 0 days','Over 0 days'),
+   cutoffTotal:v=>{threshold(v,'Up to 90 days','Over 90 days');v.rows[0][1]=42.34;},
+  });
   for(const [name,mutate] of Object.entries(failures)){
    const reply=structuredClone(source);
    mutate(reply.presentation);

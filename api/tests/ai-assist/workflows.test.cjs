@@ -45204,6 +45204,63 @@ test('inventory age thresholds value remaining receipt layers on the outlet cale
     else assert.deepEqual(result.presentation.rows.map(r=>r[0]),['0-30 days','31-60 days','61-90 days','91-180 days','181+ days','Unknown age']);
     results.push({question,answer:result.answer,view:result.presentation,followup:true});
   }
+  if(process.env.ASSIST_AGE_WEB){
+    const dir=process.env.ASSIST_AGE_WEB;
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+      const page=await browser.newPage(),touch=width<1024;
+      page.setDefaultTimeout(12000);
+      const errors=await require('./responsive-checkout.cjs').openTill(page,url,
+        {width,height,isMobile:touch,hasTouch:touch},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+      const panel=await page.$('#ai-assist-chat'),steps=[];
+      await page.evaluate(()=>{
+        window.exports=[];
+        URL.createObjectURL=blob=>{window.exports.push(blob);return 'blob:fixture';};
+        HTMLAnchorElement.prototype.click=()=>{};
+      });
+      for(const [question,index] of [[results[0].question,0],['And at least 90 days old?',1],['Show all age bands',results.length-1]]){
+        const input='#ai-assist-chat form textarea';
+        await page.type(input,question);
+        const response=page.waitForResponse(r=>r.url().endsWith('/api/ask-posnic/ask')&&r.request().method()==='POST');
+        await page.keyboard.press('Enter');
+        const {data}=await (await response).json();
+        assert.deepEqual(data.presentation,results[index].view);
+        await page.waitForFunction(n=>document.querySelectorAll('#ai-assist-chat .assist-business-report').length>n,{},steps.length);
+        const card=(await panel.$$('.assist-business-report')).at(-1);
+        const bars=await card.$$('.assist-stack-list button');
+        assert.equal(bars.length,data.presentation.rows.length);
+        await bars[0].focus();
+        await page.keyboard.press('End');
+        const chart='chart-'+width+'-'+steps.length+'.png';
+        await panel.screenshot({path:path.join(dir,chart)});
+        await (await card.$('[data-display=table]')).focus();
+        await page.keyboard.press('Enter');
+        const table=await card.waitForSelector('tbody',{visible:true});
+        await table.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+        const rows=await table.evaluate(n=>Array.from(n.rows,r=>r.innerText));
+        const file='age-'+width+'-'+steps.length+'.png';
+        await panel.screenshot({path:path.join(dir,file)});
+        assert.equal(rows.length,data.presentation.rows.length);
+        for(const [i,[band,value]] of data.presentation.rows.entries()){
+          assert.ok(rows[i].includes(band),rows[i]);
+          assert.ok(rows[i].includes(value.toFixed(2)),rows[i]);
+        }
+        assert.ok(await panel.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+        await panel.evaluate(n=>[...n.querySelectorAll('button')].filter(b=>b.textContent==='Download full CSV').at(-1).focus());
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>window.exports.length>n,{},steps.length);
+        const csv=await page.evaluate(()=>window.exports.at(-1).text());
+        assert.deepEqual(csv.trim().replaceAll('"','').split(/\r?\n/),[data.presentation.columns.join(','),
+          ...data.presentation.rows.map(([a,v,n])=>[a,v.toFixed(2),n].join(','))]);
+        steps.push({question,rows,file,chart,csv});
+      }
+      assert.deepEqual(errors,[]);
+      fs.writeFileSync(path.join(dir,'age-'+width+'.json'),JSON.stringify({width,height,steps},null,2));
+      await page.close();
+    }
+  }
   if(process.env.ASSIST_AGE_THRESHOLD)fs.writeFileSync(process.env.ASSIST_AGE_THRESHOLD,JSON.stringify(results,null,2));
 });
 

@@ -3260,7 +3260,15 @@ $(function () {
         return verifiedAgeBands(reply.presentation);
     }
     function verifiedAgeBands(v) {
-        const bands=['0-30 days','31-60 days','61-90 days','91-180 days','181+ days','Unknown age'];
+        let bands=['0-30 days','31-60 days','61-90 days','91-180 days','181+ days','Unknown age'];
+        let olderLabel='Over 180 days';
+        if(Array.isArray(v.rows) && v.rows.length===3){
+            const match=/^(Up to|Under) ([1-9]\d{0,3}) days?$/.exec(v.rows[0]?.[0]);
+            if(!match)return false;
+            const duration=match[2]+(match[2]==='1'?' day':' days');
+            olderLabel=(match[1]==='Under'?'At least ':'Over ')+duration;
+            bands=[match[1]+' '+duration,olderLabel,'Unknown age'];
+        }
         const digits=v.currencyDigits, currency=v.currency;
         if(v.version!==1 || v.distribution!==true || v.currencyColumn!==1 ||
             typeof currency!=='string' || !/^[A-Z]{3}$/.test(currency) ||
@@ -3288,8 +3296,8 @@ $(function () {
         const money=currency+' '+(digits?amount.slice(0,-digits)+'.'+amount.slice(-digits):amount);
         return JSON.stringify(v.stats)===JSON.stringify([
             ['Included value',money],['Products',products],
-            ['Over 180 days',currency+' '+v.rows[4][1].toFixed(digits)],
-            ['Unknown age',currency+' '+v.rows[5][1].toFixed(digits)]
+            [olderLabel,currency+' '+v.rows[bands.length-2][1].toFixed(digits)],
+            ['Unknown age',currency+' '+v.rows[bands.length-1][1].toFixed(digits)]
         ]);
     }
     // Derive the expected local calendar independently of the returned series.
