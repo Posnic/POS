@@ -17400,6 +17400,55 @@ if(process.env.ASSIST_MOBILE_CASH_LANGUAGE)for(const [width,language,word] of [
   fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,language,reviews,states,requests,sales,after},null,2));
 });
 
+if(process.env.ASSIST_MOBILE_CASH_LANGUAGE)for(const [width,language] of [[320,'ta'],[390,'hi'],[667,'ar'],[768,'es']])
+test('mobile deferral and cancellation retire localized cash controls at '+width,async t=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Ravi'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:language}},{upsert:true});
+  const id=await item('TEA',{name:'Tea',selling_price:45});
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const requests=[];
+  let draft;
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,headers});
+    const json=await res.json();
+    if(pathname.endsWith('/ask'))draft=json.data;
+    if(pathname.endsWith('/confirm')||pathname.endsWith('/cancel'))
+      requests.push({action:pathname.split('/').at(-1),body,status:res.status});
+    await route.fulfill({status:res.status,json});
+  },String(branch));
+  const prefix=path.join(dir,'Decision-'+width);
+  await login();
+  const question='Sell two Tea for cash';
+  await page.getByTestId('assist-question').fill(question);await btn('Send').click();
+  const field=page.getByTestId('assist-tender');
+  await field.fill('100');
+  const labels=draft.receipt_summary.cash_labels;
+  await btn(labels.no).click();
+  await page.getByText('Waiting for payment. Confirm when you receive the cash.',{exact:true}).waitFor();
+  assert.deepEqual(requests,[]);
+  assert.equal(await field.inputValue(),'100');
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await page.screenshot({path:prefix+'-wait.png'});
+  await btn(labels.cancel).click();
+  await page.getByText('Checkout cancelled.',{exact:true}).waitFor();
+  assert.deepEqual(requests,[{action:'cancel',body:{revision:0},status:200}]);
+  assert.equal(await page.getByTestId('assist-checkout-confirm').count(),0);
+  assert.equal(await field.count(),0);
+  await page.screenshot({path:prefix+'-cancel.png'});
+  const history=await call(assistant+'history/'+draft.conversation_id);
+  const answer=history.messages.at(-1).payload;
+  assert.equal(answer.checkout_status,'cancelled');
+  assert.equal(answer.receipt_summary.payment_question,undefined);
+  assert.equal(answer.receipt_summary.cash_labels,undefined);
+  const retry=await post('cash-sales/'+draft.cash_review+'/confirm',{revision:0,cash_received:'100'},{status:403,envelope:true});
+  const stock=(await db.collection('items').findOne({_id:id})).available_quantity;
+  const sales=await db.collection('sales').countDocuments(scope);
+  const moves=await db.collection('stocklogs').countDocuments({view_item_id:id});
+  assert.deepEqual([stock,sales,moves],[10,0,0]);
+  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,language,labels,requests,answer,retry,stock,sales,moves},null,2));
+});
+
 if(process.env.ASSIST_TENDER_GUARD)for(const mobile of [false,true])for(const width of (mobile?[320,390,667,768]:[320,390,768,1440]))
 test('cleared cash must be replaced before approval '+(mobile?'mobile ':'web ')+width,async t=>{
   const customer=new ObjectId(),sales=db.collection('sales');
@@ -20629,7 +20678,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });

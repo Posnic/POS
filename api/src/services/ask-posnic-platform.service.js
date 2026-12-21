@@ -758,6 +758,11 @@ async function checkoutHistory(req, rows, detail) {
       const key = payload?.checkoutKey;
       if (key === undefined) continue;
       delete payload.checkoutKey;
+      // History can describe the receipt but cannot present a live payment decision.
+      if (payload.intent === 'cash_sale_action' && payload.receipt_summary) {
+        delete payload.receipt_summary.payment_question;
+        delete payload.receipt_summary.cash_labels;
+      }
       if (!detail) continue;
       if (payload.intent === 'cash_sale_action' && /^assist-cash-[a-f\d]{24}$/.test(key)) {
         // Reconstruct completion from the scoped sales record on every read.
