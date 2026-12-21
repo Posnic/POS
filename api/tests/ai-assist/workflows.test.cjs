@@ -62754,6 +62754,63 @@ test('gross margin percentage ties round from decimals for both signs across cur
   }
   assert.equal(reply.answer.match(/1\.01%/g)?.length,3);
   assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  if(process.env.MARGIN_MOBILE){
+    const views=[];
+    for(const width of [320,390,667,768]){
+      const calls=[],errors=[];
+      const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname)=>{
+        const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+          headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+        const json=await res.json();
+        calls.push([pathname,res.status]);
+        return route.fulfill({status:res.status,json});
+      },String(branch));
+      page.setDefaultTimeout(9000);
+      page.on('pageerror',e=>errors.push(e.message));
+      await login();
+      const input=page.getByTestId('assist-question');
+      await input.fill(question);
+      await btn('Send').click();
+      const card=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
+      await card.waitFor();
+      await input.fill('Next question');
+      for(const [i,{code,digits,expected}] of results.entries()){
+        const tab=card.getByTestId('report-view-'+i);
+        assert.ok((await tab.innerText()).includes(code));
+        await tab.tap();
+        const bars=card.getByTestId('report-bar-button');
+        await bars.first().waitFor();
+        assert.equal(await bars.count(),2);
+        await bars.last().evaluate(el=>el.scrollIntoView({block:'center'}));
+        const base=path.join(dir,code+'-'+width);
+        await page.screenshot({path:base+'-chart.png'});
+        assert.match(await bars.first().innerText(),/1\.01%/);
+        assert.match(await bars.last().innerText(),/-1\.01%/);
+        await bars.last().tap();
+        const selected=card.getByTestId('report-selected-row');
+        await selected.waitFor();
+        const text=await selected.innerText();
+        const target=expected[1];
+        const values=[target[0],String(target[1]),target[2].toFixed(digits),target[3].toFixed(digits),target[4]+'%'];
+        const geometry=await selected.evaluate(el=>({focused:el===document.activeElement,overflow:el.scrollWidth-el.clientWidth}));
+        views.push({width,code,text,values,geometry});
+        fs.writeFileSync(path.join(dir,'views.json'),JSON.stringify(views,null,2));
+        await page.screenshot({path:base+'-table.png'});
+        assert.ok(geometry.focused && geometry.overflow<=1);
+        for(const value of values)assert.ok(text.split('\n').includes(value),JSON.stringify({value,text}));
+      }
+      const file=page.waitForEvent('download');
+      await card.getByTestId('report-export').tap();
+      const csv=fs.readFileSync(await (await file).path(),'utf8').replace(/^\uFEFF/,'');
+      fs.writeFileSync(path.join(dir,width+'.csv'),csv);
+      const rows=csv.trim().split(/\r?\n/).map(line=>line.split(',').map(cell=>JSON.parse(cell)));
+      assert.deepEqual(rows,[download.columns,...download.rows.map(row=>row.map(String))]);
+      assert.deepEqual(calls.filter(([route])=>route.endsWith('/reports/product-ranking')),[['/api/ask-posnic/reports/product-ranking',200]]);
+      assert.equal(await input.inputValue(),'Next question');
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  }
   if(process.env.MARGIN_CHART_WEB)await require('./margin-chart-web.cjs')(t,{url,token,branch,question,results,download,resolveContrast});
   // Fractional quantities on legacy receipts can have unit costs only.
   const weighted=(name,qty,unitCost,amount)=>({item_id:name,item_name:name,item_quantity:qty,
@@ -62808,6 +62865,7 @@ test('financial product rankings isolate conflicting receipt units and precision
       assert.match(reply.answer,/3 product groups were excluded/);
       continue;
     }
+    assert.deepEqual(view.currencyColumns,intent==='product_revenue'?[2]:intent==='product_margin'?[2,3]:[2,3,4]);
     assert.match(view.note,/3 products have incomplete/);
     assert.match(view.note,/unit.*precision/i);
     const body={intent,report_branch:String(branch),from:reply.scope.from,to:reply.scope.to,check:reply.ranking_export.check};

@@ -154,6 +154,7 @@ async function productProfit(model, range, period, intent='product_profit', expo
     presentations.push({version:1,title:title+' · '+(currency || 'Outlet currency'),
       columns:['Product','Units','Revenue before tax',...(revenueOnly ? [] : ['Recorded cost',margin ? 'Gross margin (%)' : 'Gross profit'])],rows,currencyDigits:group.digits,
       ...(rows.length>10 ? {paginate:true,layout:'visitHistory'} : {chartColumn:revenueOnly ? 2 : 4}),
+      currencyColumns:revenueOnly ? [2] : margin ? [2,3] : [2,3,4],
       ...(margin ? {percentageColumn:4} : {}),
       note:[coverageLabel+' for '+period.replace(/_/g,' ')+'.',coverage,
         group.zeroRevenue ? group.zeroRevenue+' excluded for zero revenue.' : '',

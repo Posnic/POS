@@ -1862,6 +1862,13 @@ $(function () {
       for (const column of [view.chartColumn, view.currencyColumn, view.percentageColumn]) {
         if (column!=null && (!Number.isInteger(column) || column<1 || !(column<view.columns?.length))) return false;
       }
+      if (view.currencyColumns!==undefined) {
+        const columns=view.currencyColumns;
+        if (!Array.isArray(columns) || !columns.length || columns.length>10 || view.currencyColumn!=null ||
+            !Number.isInteger(view.currencyDigits) || view.currencyDigits<0 || view.currencyDigits>4 ||
+            new Set(columns).size!==columns.length ||
+            columns.some(i=>!Number.isInteger(i) || i<1 || !(i<view.columns?.length) || i===view.percentageColumn)) return false;
+      }
       if (view.currencyColumn!=null && (view.currencyColumn===view.percentageColumn ||
           !Number.isInteger(view.currencyDigits) || view.currencyDigits<0 || view.currencyDigits>4)) return false;
       return view.stats===undefined || (Array.isArray(view.stats) && view.stats.length<=8 &&
@@ -2076,7 +2083,7 @@ $(function () {
         const productEarnings = ['product_revenue','product_profit','product_margin','product_loss'].includes(intent);
         const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
             (view.layout==='profitReconciliation' && column>0)||
-            (productEarnings && column>=2 && column!==view.percentageColumn))&&
+            (view.currencyColumns?.includes(column) ?? (productEarnings && column>=2 && column!==view.percentageColumn)))&&
             Number.isInteger(view.currencyDigits)&&view.currencyDigits>=0&&view.currencyDigits<=4
             ?value.toLocaleString(reportLocale(),{minimumFractionDigits:view.currencyDigits,maximumFractionDigits:view.currencyDigits}):null;
         const scalar = v => typeof v === 'string' || Number.isFinite(v);
