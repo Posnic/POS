@@ -42883,6 +42883,69 @@ for(const batch of [0,1])test('action history follows each current shop switch a
     JSON.stringify({events,before,after},null,2));
 });
 
+test('Cash Book decisions recheck active policy before changing a pending review',async t=>{
+  const prefs=db.collection('ask_posnic_preferences'),ledger=db.collection('expenses');
+  const reviews=db.collection('assist_expense_reviews'),users=db.collection('users');
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const original=platform.getPreferences;
+  const permit=on=>prefs.updateOne({license:String(license)},
+    {$set:{allowed_actions:on?['expense_create']:[]}},{upsert:true});
+  await users.updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
+  await setMode('ask');
+  await permit(true);
+  const question='Record 25 for courier expense';
+  const draft=await ask(question);
+  assert.ok(draft.expense_review,draft.answer);
+  const key={_id:new ObjectId(draft.expense_review)};
+  const before=await reviews.findOne(key);
+  const snapshot=()=>ledger.find(scope).sort({_id:1}).toArray();
+  const initial=await snapshot();
+  let change;
+  const states=[];
+  t.mock.method(platform,'getPreferences',async function(req,...rest){
+    const active=await original.call(this,req,...rest);
+    if(change && req.body?.review===draft.expense_review){
+      const revoke=change;
+      change=null;
+      await revoke();
+    }
+    return active;
+  });
+  const act=(decision,options={})=>post('expenses/decision',{
+    review:draft.expense_review,decision,preview:draft.presentation,
+    ...(decision==='revise'?{category:'Delivery',amount:'12.50'}:{})
+  },options);
+  for(const decision of ['approve','revise','cancel']){
+    for(const [policy,revoke,restore] of [
+      ['shop',()=>permit(false),()=>permit(true)],
+      ['operator',()=>users.updateOne({_id:owner},{$set:{'access.expense.write':false}}),
+        ()=>users.updateOne({_id:owner},{$set:{'access.expense.write':true}})],
+      ['mode',()=>setMode('read'),()=>setMode('ask')]
+    ]){
+      change=revoke;
+      try{
+        await act(decision,{status:403});
+        assert.equal(change,null);
+        assert.deepEqual(await reviews.findOne(key),before);
+        assert.deepEqual(await snapshot(),initial);
+        states.push({decision,policy,status:403,state:before.state});
+      }finally{
+        change=null;
+        await restore();
+      }
+    }
+  }
+  assert.equal((await act('cancel')).cancelled,true);
+  await act('approve',{status:409});
+  await act('cancel',{status:409});
+  const after=await reviews.findOne(key);
+  assert.equal(after.state,'cancelled');
+  assert.deepEqual(await snapshot(),initial);
+  if(process.env.ASSIST_EXPENSE_RECHECK)fs.writeFileSync(process.env.ASSIST_EXPENSE_RECHECK,JSON.stringify({
+    question,answer:draft.answer,stats:draft.presentation.stats,states,final:after.state,expenseCount:initial.length
+  },null,2));
+});
+
 test('Cash Book expense review enforces approval, cancellation and exactly one debit on retry',async()=>{
   const question='Record \u20b95,000 as an electricity expense.';
   const prefs=db.collection('ask_posnic_preferences'),ledger=db.collection('expenses');

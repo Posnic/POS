@@ -104,7 +104,8 @@ async function decide(req,res) {
   const filter={_id:new ObjectId(review),...scope,expires:{$gt:new Date()}};
   const reviews=req.db.collection('assist_expense_reviews');
   if (decision==='cancel') {
-    const result=await reviews.updateOne({...filter,state:'pending'},{$set:{state:'cancelled'}});
+    await verifyAccess();
+    const result=await reviews.updateOne({...filter,state:'pending',expires:{$gt:new Date()}},{$set:{state:'cancelled'}});
     if (!result.modifiedCount) fail(409,'This review is no longer pending.');
     await platform.audit(req,'expense_cancelled',{review});
     return res.json({type:'success',data:{review,cancelled:true}});
