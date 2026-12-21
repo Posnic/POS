@@ -43419,8 +43419,18 @@ test('earnings planner exposes a read-only contract to native and text providers
   const routing=require('../../src/services/ask-posnic-routing');
   const ranking=require('../../src/services/ai-assist-report-ranking');
   const question='पिछले महीने दुकान के खर्च घटाने से पहले की कमाई दिखाएं।';
+  const context={reportAllowed:true,mode:'ask',expiryAllowed:true,expiryPricingAllowed:true};
+  let calls=0;
+  const unavailable=await routing.clarify(question,'interpret',context,async()=>{
+    calls++;
+    return {status:false};
+  });
+  assert.equal(calls,0);
+  assert.equal(unavailable.mode,'clarification');
+  assert.match(unavailable.answer,/earnings.*access/i);
+  assert.ok(!unavailable.tool && !unavailable.command);
   const choose=output=>routing.clarify(question,'interpret',
-    {reportAllowed:true,mode:'ask',expiryAllowed:true,expiryPricingAllowed:true},async request=>{
+    {...context,rankingSalesAllowed:true},async request=>{
       const native=ranking.focusReports(request);
       const text=JSON.parse(ranking.textPlannerRequest(request,8000).prompt);
       assert.deepEqual(native.tools.map(t=>t.toolSpec.name).sort(),['clarify','outside_scope','report']);

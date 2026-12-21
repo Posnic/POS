@@ -1201,9 +1201,13 @@ async function clarify(question, kind, context, ask = ai.ask) {
   }
   // Once discovery has isolated an earnings question, keep both native
   // and JSON planners inside the same read-only report contract.
-  const earningsOnly = earningsTopic && !earningsMovement && !receiptOnly && !availability &&
-    !lastReport && !requestedOperation && !composite && !expiryAdvice && !promotionTopic &&
-    context.reportAllowed === true && Object.keys(reports).length > 0 &&
+  const earningsRequest = kind !== 'action' && earningsTopic && !earningsMovement && !receiptOnly && !availability &&
+    !lastReport && !requestedOperation && !composite && !expiryAdvice && !promotionTopic;
+  if (earningsRequest && !Object.keys(reports).length) {
+    return {mode:'clarification',suggestions:[],
+      answer:'I can’t run this earnings report with your current access. Ask a shop administrator to check your report and sales permissions.'};
+  }
+  const earningsOnly = earningsRequest && context.reportAllowed === true &&
     Object.keys(reports).every(key => key === 'profitDrivers' ||
       require('./ai-assist-earnings').intents.includes(reportCapabilities[key].intent));
   const tools = simpleLookup ? [
