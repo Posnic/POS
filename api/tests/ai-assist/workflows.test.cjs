@@ -670,11 +670,26 @@ test('earnings discovery and execution follow sales, expense and outlet settings
   if(process.env.ASSIST_EARNINGS_GRANTS)fs.writeFileSync(process.env.ASSIST_EARNINGS_GRANTS,JSON.stringify(results,null,2));
 });
 
-test('registered report visibility and saved answers follow current operator grants together',async t=>{
+const reportModules=['sales','receiving','customer','item','report','expense','register','user','supplier','setting','branch','category'];
+const reportChanges=[...reportModules,'branchWrite','financials','session','insights'];
+test('registered report visibility and saved answers follow current operator grants together',
+  t=>checkReportGrants(t,'cashier'));
+
+// Each case starts from a fresh signed-in fixture and follows that same login
+// through one permission change and restoration, across all catalog versions.
+for(const role of ['cashier','admin']){
+  for(const change of [...reportChanges,...(role==='admin'?['demoted']:[])]){
+    test('report catalog projections and saved answers · '+role+' · '+change,
+      t=>checkReportGrants(t,role,change));
+  }
+}
+
+async function checkReportGrants(t,role,target){
   const {reportCapabilities,employeeReportIntents,customerReportIntents,receivableIntents}=require('../../src/services/ai-assist-report-capabilities');
   const names=Object.keys(reportCapabilities).sort();
   const chats=db.collection('ask_posnic_conversations'),users=db.collection('users');
-  const auth={bearer:staffToken};
+  const admin=role==='admin',operator=admin?owner:cashier;
+  const auth={bearer:admin?token:staffToken};
   const other=new ObjectId(),branches=db.collection('branches');
   const customer=new ObjectId(),sale=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Report buyer'});
@@ -700,16 +715,16 @@ test('registered report visibility and saved answers follow current operator gra
   const groups=[];
   for(let i=0;i<messages.length;i+=80){
     const id=new ObjectId();
-    await chats.insertOne({_id:id,license:String(license),branch_id:String(branch),user_id:String(cashier),messages:messages.slice(i,i+80)});
+    await chats.insertOne({_id:id,license:String(license),branch_id:String(branch),user_id:String(operator),messages:messages.slice(i,i+80)});
     groups.push(id);
     t.after(()=>chats.deleteOne({_id:id}));
   }
-  const modules=['sales','receiving','customer','item','report','expense','register','user','supplier','setting','branch','category'];
+  const modules=reportModules;
   // Independent examples from module access rules. Directory consistency alone
   // would miss a grant that was accidentally omitted from both paths.
   const required={
     sales:['bill','cancelledInvoices','cashierComparison','teamSales','customer','grossProfit','grossMargin','netProfit','netMargin','financialSummary'],
-    receiving:['inboundDeliveries','outstandingOrders','orderMatch','supplierPrices'],
+    receiving:['inboundDeliveries','outstandingOrders','orderMatch','supplierPrices','alternativeSuppliers','cheapestSupplier','purchaseIncreases','supplierBalances','supplierTerms'],
     customer:['customer','customerPurchases','customerRanking','loyaltyPoints'],
     item:['lowStock','stockCover','stockHealth','stockAgeing'],
     report:['cashFlow','settlementReview','tax','tillBalance'],
@@ -722,7 +737,7 @@ test('registered report visibility and saved answers follow current operator gra
   };
   await branches.insertOne({_id:other,license,branch_name:'Second outlet',currency:'INR'});
   t.after(()=>branches.deleteOne({_id:other}));
-  await users.updateOne({_id:cashier},{$push:{branch_access:{branch_id:other}}});
+  await users.updateOne({_id:operator},{$push:{branch_access:{branch_id:other}}});
   const company=new ObjectId(),outlet=new ObjectId(),actor=new ObjectId();
   const template=await users.findOne({_id:owner});
   await branches.insertOne({_id:outlet,license:company,branch_name:'Separate company',currency:'INR'});
@@ -731,7 +746,7 @@ test('registered report visibility and saved answers follow current operator gra
   t.after(()=>users.deleteOne({_id:actor}));
   const foreign={outlet,bearer:jwt.sign({id:String(actor)},secret,{expiresIn:'1h'})};
   // Prove each comparison session can actually reach history in its own scope.
-  const comparisons=[['other operator',{}],['other outlet',{...auth,outlet:other}],['other company',foreign]];
+  const comparisons=[['other operator',{bearer:admin?staffToken:token}],['other outlet',{...auth,outlet:other}],['other company',foreign]];
   for(const [,options] of comparisons){
     const answer=await post('ask',{question:'What reports are available to me?'},options);
     const own=await call(assistant+'history/'+answer.conversation_id,options);
@@ -750,17 +765,41 @@ test('registered report visibility and saved answers follow current operator gra
   const access=Object.fromEntries(modules.map(key=>[key,{read:true,write:true}]));
   access.dashboard={financials:true};
   const preferences=db.collection('ask_posnic_preferences');
-  for(const change of ['initial',...modules,'branchWrite','financials','session','insights','restored']){
+  // Exercise the same authenticated operator across a role change, including
+  // older user records whose legacy role still says admin after demotion.
+  const changes=['initial',...(target?[target]:reportChanges),'restored'];
+  for(const change of changes){
     const current=structuredClone(access);
     if(modules.includes(change))current[change].read=false;
     if(change==='branchWrite')current.branch.write=false;
-    if(change==='financials')current.dashboard.financials=false;
+    if(change==='financials'||change==='demoted')current.dashboard.financials=false;
     if(change==='session')current.sales.session_filter=true;
-    await users.updateOne({_id:cashier},{$set:{access:current}});
+    await users.updateOne({_id:operator},{$set:{access:current,usertype:change==='demoted'?'cashier':role}});
     await preferences.updateOne({license:String(license)},{$set:{insights_enabled:change!=='insights'}},{upsert:true});
     const directory=await call(assistant+'capabilities?version=3',auth);
     const visible=directory.reports.map(r=>r.name).sort();
-    if(change==='initial'||change==='restored')await checkScope();
+    const projection={};
+    if(target===change){
+      const legacy=[];
+      for(const version of [1,2]){
+        const list=await call(assistant+'capabilities?version='+version,auth);
+        assert.deepEqual(list.reports.map(r=>r.name).sort(),visible,role+' '+change+' v'+version);
+        legacy.push(version);
+      }
+      const selected=[];
+      for(let start=0;start<names.length;start+=12){
+        const batch=names.slice(start,start+12);
+        const ids=batch.map(name=>'report.'+name).join(',');
+        const subset=await call(assistant+'capabilities?version=3&ids='+ids,auth);
+        assert.deepEqual(subset.actions,[]);
+        assert.deepEqual(subset.enquiries,[]);
+        assert.deepEqual(subset.reports,directory.reports.filter(r=>batch.includes(r.name)),role+' '+change+' batch '+start);
+        selected.push(...subset.reports.map(r=>r.name));
+      }
+      assert.deepEqual(selected.sort(),visible,role+' '+change);
+      Object.assign(projection,{selected,legacy,batches:Math.ceil(names.length/12)});
+    }
+    if(['initial','demoted','restored'].includes(change))await checkScope();
     const history={messages:[]};
     for(const id of groups)history.messages.push(...(await call(assistant+'history/'+id,auth)).messages);
     assert.equal(history.messages.length,names.length);
@@ -775,16 +814,27 @@ test('registered report visibility and saved answers follow current operator gra
         readable.push(name);
       }
     }
-    scenarios.push({change,visible,readable});
+    scenarios.push({change,visible,readable,...projection});
   }
-  if(process.env.ASSIST_REPORT_GRANTS)fs.writeFileSync(process.env.ASSIST_REPORT_GRANTS,JSON.stringify({names,required,scenarios,boundaries},null,2));
+  const proof=process.env.ASSIST_REPORT_GRANTS;
+  if(proof){
+    const file=target?proof+'.'+role+'.'+target+'.json':proof;
+    fs.writeFileSync(file,JSON.stringify({role,names,required,scenarios,boundaries},null,2));
+  }
   const [initial]=scenarios;
   assert.deepEqual(initial.visible,names);
   assert.deepEqual(initial.readable,names);
   assert.deepEqual((await chats.find({_id:{$in:groups}}).sort({_id:1}).toArray()).flatMap(row=>row.messages),messages);
   const covered=new Set();
   for(const {change,visible,readable} of scenarios){
-    for(const key of required[change]||[]){
+    // Administrators inherently see financials, but explicit module denials
+    // still apply. A demoted operator must lose that inherited grant.
+    if(admin && change==='financials'){
+      assert.deepEqual(visible,initial.visible);
+      assert.deepEqual(readable,initial.readable);
+      continue;
+    }
+    for(const key of required[change==='demoted'?'financials':change]||[]){
       assert.ok(names.includes(key),key);
       assert.ok(!visible.includes(key),change+' must hide '+key);
     }
@@ -795,10 +845,10 @@ test('registered report visibility and saved answers follow current operator gra
     if(change==='insights')assert.deepEqual(visible,[]);
   }
   // Require a specific module or session restriction for every new report.
-  assert.deepEqual(names.filter(key=>!covered.has(key)),[]);
+  if(!target)assert.deepEqual(names.filter(key=>!covered.has(key)),[]);
   assert.deepEqual(scenarios.at(-1).visible,initial.visible);
   assert.deepEqual(scenarios.at(-1).readable,initial.readable);
-});
+}
 
 test('saved outlet comparisons and receipts require the original records to remain in scope',async t=>{
   const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
@@ -4813,15 +4863,32 @@ test('customer revenue resolves a name, aggregates scoped receipts, and keeps th
   const prior=await post('ask',{question:'What about yesterday?',conversation_id:report.conversation_id});
   assert.match(prior.answer,/Maya.*0.00 across 0 bills/);
   const question='How much revenue did Maya bring in this week?';
-  for(const [sales,customer] of [[true,true],[false,true],[true,false],[true,true]]){
-    await db.collection('users').updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,
-      'access.sales.read':sales,'access.customer.read':customer,'access.item.read':false}});
-    const auth={bearer:staffToken};
-    const directory=await call(assistant+'capabilities?version=3',auth);
-    assert.equal(directory.reports.some(r=>r.name==='customer'),sales&&customer);
-    if(sales&&customer)assert.match((await post('ask',{question},auth)).answer,/Maya.*50.00 across 2 bills/);
-    else await post('ask',{question},{...auth,status:403});
+  const checks=[];
+  for(const [operator,bearer] of [[cashier,staffToken],[owner,token]]){
+    let conversation;
+    for(const [sales,customer] of [[true,true],[false,true],[true,false],[true,true]]){
+      await db.collection('users').updateOne({_id:operator},{$set:{'access.dashboard.financials':true,
+        'access.sales.read':sales,'access.customer.read':customer,'access.item.read':false}});
+      const auth={bearer};
+      const directory=await call(assistant+'capabilities?version=3',auth);
+      const visible=directory.reports.some(r=>r.name==='customer');
+      assert.equal(visible,sales&&customer);
+      const check={role:operator===owner?'admin':'cashier',sales,customer,visible};
+      const reply=await post('ask',{question},{...auth,status:visible?200:403,onStatus:status=>{check.status=status;}});
+      if(visible){
+        assert.match(reply.answer,/Maya.*50.00 across 2 bills/);
+        conversation??=reply.conversation_id;
+      }
+      const history=await call(assistant+'history/'+conversation,auth);
+      const saved=history.messages.find(m=>m.role==='assistant').payload;
+      check.history=saved.intent;
+      assert.equal(saved.intent,visible?'customer_revenue':'restricted');
+      if(visible)assert.match(saved.answer,/Maya.*50.00 across 2 bills/);
+      else assert.doesNotMatch(JSON.stringify(saved),/Maya|50[.]00/);
+      checks.push(check);
+    }
   }
+  saveReportChecks('customer',question,checks);
 });
 test('unmatched operational questions do not become a shop total or a manual excerpt',async()=>{
   for(const question of ['Which sales include a red gift card and a refunded item?', 'remove 15 percent from the supplier balance']){
@@ -37051,6 +37118,38 @@ test('named supplier orders retain the supplier through quantity and price follo
   if(process.env.SUPPLIER_ORDER_PROOF)fs.writeFileSync(process.env.SUPPLIER_ORDER_PROOF,JSON.stringify({question,first:first.answer,wrong:wrong.answer,cost:cost.answer,review:review.answer,unknown:unknown.answer,stored:{supplier:po.supplier_name,total:po.grand_total,status:po.status}},null,2));
 });
 
+function saveReportChecks(name,question,checks){
+  if(process.env.ASSIST_REPORT_CHECKS)fs.writeFileSync(
+    path.join(process.env.ASSIST_REPORT_CHECKS,name+'.json'),JSON.stringify({question,checks},null,2));
+}
+
+async function verifyReceivingReport(question,report,route,body,rows){
+  const checks=[];
+  const saved=async()=> (await call(assistant+'history/'+report.conversation_id)).messages.find(m=>m.role==='assistant').payload;
+  assert.equal((await saved()).intent,report.intent);
+  for(const [operator,bearer] of [[owner,token],[cashier,staffToken]]){
+    await db.collection('users').updateOne({_id:operator},{$set:{'access.receiving.read':false}});
+    const check={role:operator===owner?'admin':'cashier',receiving:false};
+    for(const [key,endpoint,data] of [['ask','ask',{question}],['export','reports/'+route,body]]){
+      const denied=await post(endpoint,data,{bearer,status:403,envelope:true,onStatus:status=>{check[key]=status;}});
+      assert.ok(denied.data == null && denied.presentation == null);
+      assert.equal(denied.rows,undefined);
+    }
+    checks.push(check);
+  }
+  const restricted=await saved();
+  assert.equal(restricted.intent,'restricted');
+  assert.equal(restricted.presentation,undefined);
+  checks[0].history=restricted.intent;
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const restored={role:'admin',receiving:true,history:(await saved()).intent};
+  assert.equal(restored.history,report.intent);
+  const exported=await post('reports/'+route,body,{onStatus:status=>{restored.export=status;}});
+  assert.deepEqual(exported.rows,rows);
+  checks.push({...restored,rows:rows.length});
+  saveReportChecks(route,question,checks);
+}
+
 test('outstanding purchases reconcile unreceived lines, exclude closed orders and enforce report access',async()=>{
   const orders=db.collection('purchase_orders');
   await orders.deleteMany({...scope,status:{$in:['ordered','partial']}});
@@ -37066,9 +37165,7 @@ test('outstanding purchases reconcile unreceived lines, exclude closed orders an
   assert.deepEqual(sorted(report.presentation.rows),expected);
   const exported=await post('reports/purchase-orders',{report_branch:String(branch),page:1});
   assert.deepEqual(sorted(exported.rows),expected);
-  await db.collection('users').updateOne({_id:cashier},{$set:{'access.receiving.read':false}});
-  await post('ask',{question},{bearer:staffToken,status:403});
-  await post('reports/purchase-orders',{report_branch:String(branch)},{bearer:staffToken,status:403});
+  await verifyReceivingReport(question,report,'purchase-orders',{report_branch:String(branch),page:1},exported.rows);
   await post('reports/purchase-orders',{report_branch:String(otherBranch)},{status:403});
   await orders.updateMany({...scope,status:{$in:['ordered','partial']}},{$set:{status:'closed'}});
   const empty=await ask(question);
@@ -41514,9 +41611,7 @@ test('supplier price comparisons reconcile received costs, ties, historical chan
   assert.deepEqual(exported.rows,rows);
   await post('reports/supplier-prices',{...body,report_branch:String(otherBranch)},{status:403});
   await post('reports/supplier-prices',{...body,period:'invented'},{status:400});
-  await db.collection('users').updateOne({_id:cashier},{$set:{'access.receiving.read':false}});
-  await post('ask',{question},{bearer:staffToken,status:403});
-  await post('reports/supplier-prices',body,{bearer:staffToken,status:403});
+  await verifyReceivingReport(question,report,'supplier-prices',body,exported.rows);
   const access=async(read,financials)=>db.collection('users').updateOne({_id:cashier},
     {$set:{'access.receiving.read':read,'access.dashboard.financials':financials}});
   await access(true,true);

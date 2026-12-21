@@ -2,6 +2,7 @@
 
 const BaseModel = require('../models/base.model');
 const receivings = require('../controllers/receivings.controller');
+const { moduleAccessAllowed } = require('../utils/access-resolver');
 const platform = require('./ask-posnic-platform.service');
 const { periodFrom } = require('./ask-posnic.service');
 const { reportWindow } = require('./ai-assist-largest-bill');
@@ -56,7 +57,9 @@ function matches(question) {
 }
 
 function canRead(req) {
-  return receivings.checkPermission('receiving', 'read', req.user);
+  // Respect explicit module denials even when the controller grants an admin default.
+  return moduleAccessAllowed(req.user, 'receiving', 'read') &&
+    receivings.checkPermission('receiving', 'read', req.user);
 }
 
 async function answer(req, question, preferences) {

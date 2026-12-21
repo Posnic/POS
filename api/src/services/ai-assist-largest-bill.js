@@ -457,13 +457,11 @@ function employeeFilter({licenseId, branchId}) {
 }
 
 async function visibleSavedPeople(req, conversations) {
-  const allowed = require('../utils/mobile-pos-access').allowed;
   const customers = new Set(), employees = new Set();
   const {employeeReportIntents,receivableIntents,customerReportIntents} = require('./ai-assist-report-capabilities');
   const customerReports = new Set(['business_health',...receivableIntents,...customerReportIntents]);
   const quoteCustomers = new Set(), quoteNames = new Map();
-  const customerAccess = req.user?.access?.customer?.read !== false && req.user?.access?.sales?.read !== false &&
-    allowed(req.user,'customer','read') && allowed(req.user,'sales','read');
+  const customerAccess = canReadCustomerRevenue(req);
   const employeeAccess = require('./ai-assist-employees').canRead(req) && req.user.access?.report?.read === true;
   for (const row of conversations) {
     for (const message of row.messages || []) {
@@ -508,7 +506,7 @@ async function visibleSavedPeople(req, conversations) {
 
 // Aggregate financial rights alone do not grant access to individual receipts.
 function canReadCustomerRevenue(req) {
-  const {allowed}=require('../utils/mobile-pos-access');
+  const {moduleAccessAllowed:allowed}=require('../utils/access-resolver');
   return allowed(req.user,'customer','read') && allowed(req.user,'sales','read');
 }
 
