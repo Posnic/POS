@@ -231,7 +231,9 @@ function snapshot(c,mode,line){
 
 async function decide(req,res){
   try{
-    const c=await authorize(req,await platform.getPreferences(req),true);
+    const prefs=await platform.getPreferences(req);
+    const c=await authorize(req,prefs,true);
+    const verifyAccess=require('./ai-assist-verified-read').beforeWrite(req,prefs);
     const {id,action}=req.params;
     if(!['cancel','confirm'].includes(action))fail('Invalid action.',400);
     const doc=await req.db.collection('inventory_operations').findOne({_id:id,license:c.license,branch_id:c.branchId,
@@ -240,7 +242,9 @@ async function decide(req,res){
     const reviewed=snapshot(c,doc.mode,doc.lines[0]);
     if(action==='confirm' && (doc.lines.length!==1 || !isDeepStrictEqual(req.body?.stock_snapshot,reviewed)))
       fail('The inventory preview changed. Request a fresh review.',409);
-    const result=action==='cancel'?await inventory.cancel({...req,body:{reason:'Cancelled in AI Assist'}}):await inventory.confirm(req);
+    const result=action==='cancel'
+      ?await inventory.cancel({...req,body:{reason:'Cancelled in AI Assist'}},{verifyAccess})
+      :await inventory.confirm(req,{verifyAccess});
     if(result.state==='cancelled')return res.json({type:'success',data:{reference:id,answer:'Inventory review cancelled.',state:result.state}});
     const l=result.lines[0];
     if(action!=='confirm'||result.state!=='complete'||result.operationId!==id||result.mode!==doc.mode||

@@ -406,7 +406,7 @@ async function list(req) {
     .toArray();
   return { rows: rows.slice(0, 50).map(result), next: rows.length > 50 ? rows[49]._id : null };
 }
-async function cancel(req) {
+async function cancel(req, deps = {}) {
   const { c, doc } = await operation(req, true);
   if (doc.spoilageReference) mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const manager = ['owner', 'admin', 'super_admin'].includes(
@@ -420,6 +420,7 @@ async function cancel(req) {
   const reason = String(req.body?.reason || '').trim();
   if (doc.state === 'conflict' && (!reason || reason.length > 500))
     mobile.fail('Enter a cancellation reason (up to 500 characters).', 400);
+  await deps.verifyAccess?.();
   const cancelled = await req.db.collection('inventory_operations').updateOne(
     { _id: doc._id, ...wall(c), state: doc.state },
     {
@@ -450,6 +451,7 @@ async function confirm(req, deps = {}) {
     mobile.fail('Only the operator or an administrator can confirm this review.',403);
   if (doc.assistReview && doc.state==='conflict')
     mobile.fail('Inventory changed. Prepare a new review.',409);
+  await deps.verifyAccess?.();
   if (doc.assistReview && doc.state==='prepared' && doc.assistReview.expires <= new Date())
     mobile.fail('This inventory review expired. Request a fresh balance.',409);
   const requiresApproval =

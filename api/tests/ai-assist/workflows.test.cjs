@@ -44617,6 +44617,70 @@ test('count selection commits only the chosen numeric SKU once across retries',a
   if(process.env.ASSIST_CATALOG_PROOF)require('node:fs').writeFileSync(process.env.ASSIST_CATALOG_PROOF+'.count',
     JSON.stringify({before,choices,denied,request,draft,receipt,after,retry,replayed:await read()},null,2));
 });
+test('stock decisions recheck current policy before changing inventory or cancelling a review',async t=>{
+  const prefs=db.collection('ask_posnic_preferences'),users=db.collection('users');
+  const inventory=require('../../src/services/mobile-inventory');
+  const reviews=db.collection('inventory_operations'),items=db.collection('items'),logs=db.collection('stocklogs');
+  const permit=on=>prefs.updateOne({license:String(license)},
+    {$set:{allowed_actions:on?['stock_count']:[]}},{upsert:true});
+  await users.updateOne({_id:owner},{$set:{'access.item.read':true,'access.item.write':true}});
+  await setMode('ask');
+  await permit(true);
+  const id=await item('TEA',{name:'Green tea',unit:'packs',available_quantity:10});
+  const question='Record damage 2 SKU TEA';
+  const states=[],results=[];
+  for(const decision of ['cancel','confirm']){
+    const draft=await ask(question);
+    assert.ok(draft.stock_review,draft.answer);
+    const key={_id:draft.stock_review};
+    const path='physical-stock/'+draft.stock_review+'/';
+    const act=(action,options={})=>post(path+action,action==='confirm'?{stock_snapshot:draft.stock_snapshot}:{},options);
+    const records=async()=>({
+      review:await reviews.findOne(key),item:await items.findOne({_id:id}),
+      logs:await logs.find({...scope,view_item_id:id}).toArray()
+    });
+    const before=await records();
+    assert.equal(before.review.state,'prepared');
+    let change;
+    const original=inventory[decision];
+    t.mock.method(inventory,decision,async function(...args){
+      if(change){
+        const revoke=change;
+        change=null;
+        await revoke();
+      }
+      return original.apply(this,args);
+    });
+    for(const [policy,revoke,restore] of [
+      ['shop',()=>permit(false),()=>permit(true)],
+      ['operator',()=>users.updateOne({_id:owner},{$set:{'access.item.write':false}}),
+        ()=>users.updateOne({_id:owner},{$set:{'access.item.write':true}})],
+      ['mode',()=>setMode('read'),()=>setMode('ask')]
+    ]){
+      change=revoke;
+      try{
+        await act(decision,{status:403});
+        assert.equal(change,null);
+        assert.deepEqual(await records(),before);
+        states.push({decision,policy,status:403,state:before.review.state,balance:before.item.available_quantity,logs:before.logs.length});
+      }finally{
+        change=null;
+        await restore();
+      }
+    }
+    const state=decision==='cancel'?'cancelled':'complete';
+    assert.equal((await act(decision)).state,state);
+    assert.equal((await act('confirm')).state,state);
+    const after=await records();
+    assert.equal(after.review.state,state);
+    assert.equal(after.item.available_quantity,decision==='cancel'?10:8);
+    assert.equal(after.logs.length,decision==='cancel'?0:1);
+    results.push({decision,state,balance:after.item.available_quantity,logs:after.logs.length});
+  }
+  if(process.env.ASSIST_INVENTORY_RECHECK)fs.writeFileSync(process.env.ASSIST_INVENTORY_RECHECK,
+    JSON.stringify({question,states,results},null,2));
+});
+
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
   const items=db.collection('items'),logs=db.collection('stocklogs');
   const a=await item('TEA',{name:'Green tea',unit:'packs'});
