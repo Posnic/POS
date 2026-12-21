@@ -786,9 +786,10 @@ class AskPosnicController {
       const quantityReply = require('../services/ai-assist-order-lines').startsWithQuantity(question);
       const replyName = !namedOrder && !budgetRequest && req.assistAccess.cloud && req.body?.conversation_id &&
         !purchase && !quantityReply && cost===null && inventoryChat.supplierReply(question);
-      const previousPurchase = !namedOrder && req.body?.conversation_id && (cost !== null || purchase || quantityReply || replyName)
+      const previousTurn = !namedOrder && req.body?.conversation_id && (cost !== null || purchase || quantityReply || replyName)
         ? await platform.previousAnswer(req, req.body.conversation_id, {requireLastMessage:true}) : null;
-      if (previousPurchase?.intent==='purchase_line' && previousPurchase.awaiting_supplier && !purchase) {
+      const previousPurchase = previousTurn?.intent==='purchase_line' ? previousTurn : null;
+      if (previousPurchase?.awaiting_supplier && !purchase) {
         if (replyName) namedOrder={name:replyName,lines:null};
         else if (quantityReply || cost!==null) namedOrder={chooseSupplier:true,lines:null};
       }
@@ -1473,7 +1474,8 @@ class AskPosnicController {
           ? await platform.previousAnswer(req, req.body?.conversation_id)
           : priorAnswer;
       let cancelledInvoices = require('../services/ai-assist-invoice-list').parse(question) || followup.cancelledList;
-      let profile=require('../services/ai-assist-customer-statement').parse(question,previous) || customerPurchases.parse(question,previous || walletPrior);
+      let profile=require('../services/ai-assist-customer-statement').parse(question,previous) || customerPurchases.parse(question,
+        previousTurn?.awaiting_product_customer ? previousTurn : previous || walletPrior);
       if (!profile && previous?.customer_profile && followup.intent==='customer_revenue' && followup.period)
         profile={mode:previous.customer_profile,name:{name:previous.customer_name,id:previous.customer_id},branch:previous.scope.branch_id,window:followup.period};
       const lookup = !profile && routing.invoiceSearch(question);
@@ -2329,9 +2331,14 @@ class AskPosnicController {
           if(!customerPurchases.allowed(req.user))
             return res.status(403).json({type:'error',message:'Customer, sales and item read access are required.'});
           if(!profile.name) {
-            const data={intent,conversation_id:conversationId,awaiting_product_customer:profile.mode,
+            const data={intent,conversation_id:conversationId,
+              ...(preferences.store_conversations ? {awaiting_product_customer:profile.mode} : {}),
               scope:{branch_id:String(model.branchId)},customer_window:profile.window,
-              answer:'Which customer? Enter the name on their customer record.',metrics:[]};
+              answer:preferences.store_conversations ? 'Which customer? Enter the name on their customer record.' :
+                'Chat history is off. Include the customer name and request in one message, for example “'+
+                ({recommend:'Recommend products for customer Maya',history:'Show purchase history for customer Maya',
+                  statement:'Show the account statement for customer Maya'}[profile.mode] || 'Show purchase history for customer Maya')+'”.',
+              metrics:[]};
             await platform.saveMessage(req,conversationId,'assistant',data);
             return res.json({type:'success',data});
           }

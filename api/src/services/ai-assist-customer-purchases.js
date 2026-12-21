@@ -27,6 +27,9 @@ function allowed(user) {
   const { allowed } = require('./ai-assist-operator');
   return ['sales', 'customer', 'item'].every((module) => allowed(user, module, 'read'));
 }
+// Use the same name rules for a complete request and a clarification.
+// Combining marks are part of names in scripts such as Tamil and Devanagari.
+const accountName = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .’'&-]{0,99}$/u;
 function parse(input, previous) {
   const text = input
     .trim()
@@ -35,7 +38,7 @@ function parse(input, previous) {
   if (/^(?:create|edit|remove|send|add|make|sell|delete|email)\b/i.test(text)) return;
   if (
     previous?.awaiting_product_customer &&
-    /^[\p{L}][\p{L} .’'-]{0,79}$/u.test(text) &&
+    accountName.test(text) && /\p{L}/u.test(text) &&
     !/\b(?:show|cancel|today|sales|last|yesterday|report|list|help|what|where|how|when|why|stop|no|yes|open|history|suggest|recommend)\b/i.test(
       text
     )
@@ -73,7 +76,9 @@ function parse(input, previous) {
   if (!name && suggest && !/\b(?:customer|client|their|him|her|them)\b/i.test(stem)) return;
   const mode = suggest ? 'recommend' : 'history';
   if (!name || /^(?:(?:a|this|the) )?(?:customer|client|them|him|her|they|he|she)$/i.test(name)) {
-    if (prior)
+    // An indefinite customer starts a new selection. Pronouns such as
+    // "them" still refer to the buyer on the previous report.
+    if (prior && !/^a (?:customer|client)$/i.test(name || ''))
       return {
         mode,
         window,
@@ -82,7 +87,7 @@ function parse(input, previous) {
       };
     return { mode, window };
   }
-  if (!/^[\p{L}\p{N}][\p{L}\p{N} .’'&-]{0,99}$/u.test(name)) return;
+  if (!accountName.test(name)) return;
   return { mode, name, window };
 }
 
@@ -152,7 +157,9 @@ async function read({ model, match, mode, customerName, id, range, start, end, t
                   localField: '_id.product',
                   foreignField: '_id',
                   pipeline: [
-                    { $match: catalog },
+                    // MongoDB can convert booleans and dates to positive
+                    // doubles. Only accept actual quantities and legacy numeric text.
+                    { $match: { ...catalog, available_quantity: { $type: ['double','decimal','int','long','string'] } } },
                     {
                       $project: {
                         name: 1,

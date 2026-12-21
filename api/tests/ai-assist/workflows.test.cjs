@@ -46632,6 +46632,81 @@ test('model date follow-ups keep customer purchase history and identity on the s
     JSON.stringify({question:requests[0].question,context:requests[0].lastReport,original,next}),{flag:'wx'});
 });
 
+async function repeatBuyer(t,name,stock=5){
+  const who=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:who,name,phone:'9800000027'});
+  t.after(()=>db.collection('customers').deleteOne({_id:who}));
+  const tea=await item('LEAF',{name:'Tea leaves',available_quantity:stock});
+  const line={item_id:tea,item_name:'Tea leaves',item_quantity:2};
+  const receipts=[7200000,3600000].map(ms=>({...scope,date:new Date(Date.now()-ms),items:[line],customer_id:who,
+    sale_process:'Add',payment_status:'Paid',sales_total:40}));
+  await db.collection('sales').insertMany(receipts);
+  return {who,tea,receipts};
+}
+
+for(const [kind,name] of [['company','A & B Foods 24'],['Tamil','மீனா'],['Hindi','मीना']])
+test('customer recommendation keeps '+kind+' account names through the original prompt',async t=>{
+  const {who}=await repeatBuyer(t,name);
+  const question='Recommend relevant products for a customer.';
+  const prompt=await ask(question);
+  assert.equal(prompt.awaiting_product_customer,'recommend',prompt.answer);
+  const report=await post('ask',{question:name,conversation_id:prompt.conversation_id});
+  assert.equal(report.customer_profile,'recommend',report.answer);
+  assert.equal(report.customer_id,String(who));
+  assert.deepEqual(report.presentation.rows.map(([product,bills,units,,stock])=>[product,bills,units,stock]),
+    [['Tea leaves · LEAF',2,4,5]]);
+  assert.deepEqual((await recheckProfile(report)).rows,report.presentation.rows);
+  const direct=await ask('Recommend relevant products for customer '+name);
+  assert.equal(direct.customer_id,String(who),direct.answer);
+  assert.deepEqual(direct.presentation.rows,report.presentation.rows);
+  if(process.env.ASSIST_REPEAT_BUYER)fs.writeFileSync(path.join(process.env.ASSIST_REPEAT_BUYER,kind+'.json'),
+    JSON.stringify({question,prompt:prompt.answer,name,answer:report.answer,rows:report.presentation.rows},null,2));
+});
+
+test('customer recommendation asks for a new buyer without reusing the last customer',async t=>{
+  await repeatBuyer(t,'Rita');
+  const previous=await ask('Show purchase history for customer Rita');
+  assert.equal(previous.customer_profile,'history',previous.answer);
+  const prompt=await post('ask',{question:'Recommend relevant products for a customer.',conversation_id:previous.conversation_id});
+  assert.equal(prompt.awaiting_product_customer,'recommend',prompt.answer);
+  assert.equal(prompt.customer_id,undefined);
+  assert.equal(prompt.presentation,undefined);
+  assert.ok(!prompt.answer.includes('Rita'));
+});
+
+test('customer recommendation excludes malformed current balances and rejects stale exports',async t=>{
+  const {tea}=await repeatBuyer(t,'Rita');
+  const question='Recommend products for customer Rita';
+  const items=db.collection('items');
+  const initial=await ask(question);
+  assert.ok(initial.presentation,initial.answer);
+  assert.equal(initial.presentation.rows[0][4],5);
+  const checks=[];
+  for(const value of [true,new Date(),false,'unknown',null,-1,0,'0.25']){
+    await items.updateOne({_id:tea},{$set:{available_quantity:value}});
+    const report=await ask(question);
+    if(value==='0.25')assert.equal(report.presentation.rows[0][4],0.25);
+    else assert.equal(report.presentation,undefined,String(value)+' '+report.answer);
+    await recheckProfile(initial,{status:409});
+    checks.push({value,answer:report.answer,rows:report.presentation?.rows||[],stale:409});
+  }
+  if(process.env.ASSIST_REPEAT_BUYER)fs.writeFileSync(path.join(process.env.ASSIST_REPEAT_BUYER,'balances.json'),
+    JSON.stringify({question,initial:initial.presentation.rows,checks},null,2));
+});
+
+test('customer recommendation explains how to supply a name with chat history off',async t=>{
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const old=await prefs.findOneAndUpdate(key,{$set:{store_conversations:false}},{upsert:true});
+  t.after(()=>old?prefs.replaceOne(key,old):prefs.deleteOne(key));
+  await repeatBuyer(t,'Rita');
+  const prompt=await ask('Recommend relevant products for a customer.');
+  assert.match(prompt.answer,/history is off/i);
+  assert.equal(prompt.awaiting_product_customer,undefined);
+  const report=await ask('Recommend products for customer Rita');
+  assert.equal(report.customer_profile,'recommend',report.answer);
+  assert.equal(report.presentation.rows[0][4],5);
+});
+
 test('customer product history and recommendations share scoped receipts and require current stock',async t=>{
   const moment=require('moment-timezone');
   const who=new ObjectId(),other=new ObjectId();
