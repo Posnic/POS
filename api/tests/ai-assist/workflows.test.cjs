@@ -57886,6 +57886,75 @@ test('checkout preview uses outlet calendar, precision and sales permissions',as
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+if(process.env.ASSIST_MOBILE_MOVEMENT)for(const width of [320,390,667,768])
+test('mobile stock movement selection keeps the product and date at '+width,async t=>{
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const id=await item('MAY-2',{name:'Spring Tea'});
+  await item('MAY-1',{name:'Spring Tea'});
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(1,'day').hour(11);
+  const journal=db.collection('stocklogs');
+  const log={...scope,process:'Transfer In',date:day.toDate(),opening_balance:0};
+  await journal.insertOne({...log,view_item_id:id,item_name:'Spring Tea',closing_balance:7});
+  await journal.insertOne({...log,view_item_id:id,item_name:'Spring Tea',process:'Transfer Out',
+    date:day.clone().add(1,'hour').toDate(),opening_balance:7,closing_balance:5});
+  const trace=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    if(pathname.endsWith('/ask')){
+      trace.push({question:body.question,bound:body.movement_item_id===String(id),status:res.status,
+        answer:data?.answer,choices:data?.stock_choices?.map(c=>c.label),rows:data?.presentation?.rows});
+      fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify(trace,null,2));
+    }
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const capture=async(name,el)=>{
+    await el.evaluate(node=>node.scrollIntoView({block:'center'}));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.screenshot({path:path.join(dir,width+'-'+name+'.png')});
+  };
+  await login();
+  const choose=btn('Spring Tea · MAY-2');
+  const askForTea=async()=>{
+    await page.getByTestId('assist-question').fill('Show incoming stock transfers for Spring Tea on '+day.format('MMMM D, YYYY'));
+    await btn('Send').click();
+    await choose.waitFor();
+    assert.ok((await choose.boundingBox()).height>=44);
+  };
+  await askForTea();
+  await capture('choices',choose);
+  await choose.tap();
+  const report=page.getByText(/Incoming stock transfers for MAY-2/i).last();
+  await report.waitFor();
+  const line=page.getByTestId('report-table-row').filter({hasText:'Transfer In'}).last();
+  await line.waitFor();
+  assert.match(await line.innerText(),/Spring Tea/);
+  await capture('selected',line);
+  assert.ok(trace[1].bound);
+  assert.deepEqual(trace[1].rows.map(r=>r[5]),[7]);
+  assert.equal(await choose.count(),0);
+  await page.getByTestId('assist-question').fill('Both directions');
+  await btn('Send').click();
+  const outgoing=page.getByTestId('report-table-row').filter({hasText:'Transfer Out'}).last();
+  await outgoing.waitFor();
+  await capture('follow',outgoing);
+  assert.deepEqual(trace[2].rows.map(r=>r[5]),[-2,7]);
+  assert.equal(trace[2].bound,false);
+  await askForTea();
+  await db.collection('items').updateOne({_id:id},{$set:{itemid:'MAY-OLD'}});
+  const replacement=await item('MAY-2',{name:'Autumn Tea'});
+  await journal.insertOne({...log,view_item_id:replacement,item_name:'Autumn Tea',closing_balance:91});
+  await choose.tap();
+  const changed=page.getByText(/changed or is unavailable/i).last();
+  await changed.waitFor();
+  await capture('changed',changed);
+  assert.ok(trace[4].bound);
+  assert.equal(trace[4].rows,undefined);
+  assert.equal(trace.length,5);
+  assert.equal(await choose.count(),0);
+});
+
 if(process.env.ASSIST_MOBILE_STOCK_LANG)for(const [index,width] of [320,390,667,768].entries())
 test('mobile multilingual stock picker keeps the selected size and refreshes its balance at '+width,async t=>{
   const [lang,question,choose,empty]=stockChoiceCases[index];
