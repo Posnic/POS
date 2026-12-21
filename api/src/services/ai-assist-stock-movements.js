@@ -5,20 +5,57 @@ const Base = require('../models/base.model');
 const {allowed} = require('./ai-assist-operator');
 const platform = require('./ask-posnic-platform.service');
 const {periodFrom} = require('./ask-posnic.service');
-const {reportWindow} = require('./ai-assist-largest-bill');
+const {reportWindow,calendarOnly,rollingWindows} = require('./ai-assist-largest-bill');
 const {branchTimezone} = require('../utils/date-preference');
 
+function splitWindow(question) {
+  const cleaned=question.trim().replace(/[?.!]+$/, '').replace(/\s+/g,' ');
+  const suffix=/(?:^| )(today|yesterday|(?:this|last|previous) (?:week|month|year)|all time|(?:past|last|previous) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?)$/i.exec(cleaned);
+  return {text:suffix ? cleaned.slice(0,suffix.index) : cleaned,when:suffix?.[1]};
+}
+
+// Parse a correction separately from a fresh report. Only a recent stock
+// answer in the same outlet may supply the filters that were left out.
+function refinement(question) {
+  const {text,when}=splitWindow(question);
+  const phrase=text.replace(/^(?:(?:what about|how about|and|show me|show|now|please|only|just)\b\s*)+/i,'')
+    .replace(/(?:\s+only)?(?:\s+please)?$/i,'').trim();
+  if(when && /^(?:the|for|for the)?$/i.test(phrase))return {when};
+  if(!when){
+    if(calendarOnly.test(phrase))return {when:phrase};
+    const period=phrase.replace(/^(?:for )?(?:the )?/i,'');
+    if(rollingWindows(period)[0]?.[0]===period)return {when:period};
+  }
+  const sku=/(?:^| )(?:for )?sku ([\w.-]+)$/i.exec(phrase);
+  const filter=(sku?phrase.slice(0,sku.index):phrase).toLowerCase();
+  if(!filter && sku)return {item:sku[1],when};
+  const direction=/^(incoming|outgoing|both)(?: (?:stock )?transfers)?$/.exec(filter);
+  if(direction)return {filter:direction[1],item:sku?.[1],when};
+  if(['both directions','transfers','all movements'].includes(filter))
+    return {filter,item:sku?.[1],when};
+}
+
+function refine(change,previous,branch) {
+  if(!change || previous?.intent!=='stock_movements' || previous.scope?.branch_id!==branch)return;
+  const {filter,item,when}=change;
+  const calendar=when || previous.stock_window;
+  if(!calendar)return;
+  let direction=previous.stock_direction;
+  if(filter==='both' && !['incoming','outgoing','both'].includes(direction))return;
+  if(filter==='all movements')direction=undefined;
+  else if(filter)direction=['both directions','transfers'].includes(filter)?'both':filter;
+  return {direction,item:item || previous.stock_item,itemId:item?undefined:previous.stock_item_id,when:calendar};
+}
+
 function query(question) {
-  const cleaned = question.trim().replace(/[?.!]+$/, '');
-  const suffix = /\s+(today|yesterday|(?:this|last|previous) (?:week|month|year)|all time|(?:past|last) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?)$/i.exec(cleaned);
-  const text = suffix ? cleaned.slice(0,suffix.index) : cleaned;
+  const {text,when}=splitWindow(question);
   const review = require('./ai-assist-stock-outliers').parse(text);
-  if(review) return {...review,when:suffix?.[1] || 'today'};
+  if(review) return {...review,when:when || 'today'};
   const transfer = /^(?:(?:please )?(?:show|list)(?: me)? )?(?:the )?(?:(incoming|outgoing) )?(?:stock|inventory) transfers?(?: (?:for|of) (.+))?$/i.exec(text);
-  if(transfer)return {item:transfer[2]?.trim() || '',when:suffix?.[1] || 'today',direction:transfer[1]?.toLowerCase() || 'both'};
+  if(transfer)return {item:transfer[2]?.trim() || '',when:when || 'today',direction:transfer[1]?.toLowerCase() || 'both'};
   const match = /^(?:(?:please )?(?:show|list|explain)(?: me)? )?(?:the )?(?:stock|inventory) (?:movements?|history|ledger)(?: (?:for|of) (.+))?$/i.exec(text)
     || /^why did (?:the )?(?:stock|inventory) (?:for|of) (.+?) (?:change|drop|rise|fall)$/i.exec(text);
-  return match ? {item:match[1]?.trim() || '',when:suffix?.[1] || 'today'} : null;
+  return match ? {item:match[1]?.trim() || '',when:when || 'today'} : null;
 }
 // Convert stored strings and BSON numbers through their decimal text.
 // Subtract before converting to display numbers so two large, close balances
@@ -87,7 +124,7 @@ function balanceLabel(value) {
   return typeof value==='number' && Math.abs(value)<0.000001 && value!==0
     ? value.toFixed(9).replace(/0+$/,'') : value;
 }
-async function answer(req,question,preferences,item,itemId,direction) {
+async function answer(req,question,preferences,item,itemId,direction,windowOverride) {
   if (!canRead(req) || !platform.capabilityAllowed(preferences,'insights',req.user))
     throw Object.assign(new Error('Stock log access and AI Assist insights are required.'),{statusCode:403});
   const db=await Base.getDb();
@@ -95,9 +132,15 @@ async function answer(req,question,preferences,item,itemId,direction) {
   const scope={branch_id:branchId,license:licenseId};
   const branch=await db.collection('branches').findOne({_id:branchId,license:licenseId});
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
-  const when=query(question)?.when || question;
+  const when=windowOverride || query(question)?.when || question;
   const range=reportWindow(when,periodFrom(when),branchTimezone(branch),branch);
   const result={intent:'stock_movements',mode:'direct',period:range.period,stock_item:item,scope:{branch_id:String(branchId)},link:'#/stocklogs'};
+  // Keep a calendar expression, never the unparsed follow-up or its results.
+  if(range.period==='custom'){
+    const date=value=>require('moment-timezone').tz(value,branchTimezone(branch)).format('YYYY-MM-DD');
+    const from=date(range.start_date),to=date(range.end_date);
+    result.stock_window=from===to?from:from+' to '+to;
+  }else result.stock_window=range.period.replace(/_/g,' ');
   const demo=require('./demo-data');
   const visibility=await demo.filterFor('stocklogs',{branchId,licenseId});
   const filter={...scope,...visibility,is_deleted:{$ne:true},deleted:{$ne:true},
@@ -177,4 +220,4 @@ async function answer(req,question,preferences,item,itemId,direction) {
   return {...result,answer:title+' for '+(item?item+' · ':'')+range.label+'. '+(logs.length>50?'Showing the latest 50'+(balances?' of '+balances.count:'')+'. ':'')+summary+coverage,
     presentation:{version:1,title,columns,rows,...(stats?{stats}:{})}};
 }
-module.exports={query,answer,canRead};
+module.exports={query,refinement,refine,answer,canRead};

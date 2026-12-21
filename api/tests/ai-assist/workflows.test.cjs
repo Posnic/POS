@@ -138,7 +138,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -19939,6 +19939,63 @@ test('stock transfer reports keep direction, dates and the current outlet',async
   assert.match(again.answer,/No recorded outgoing stock transfers/i);
   assert.equal(again.presentation,undefined);
   if(process.env.STOCK_TRANSFER_REPORT)fs.writeFileSync(process.env.STOCK_TRANSFER_REPORT,JSON.stringify({source:'seeded movement records',sent:sent.presentation.rows,received:received.presentation.rows,all:all.presentation.rows,followup:again.answer},null,2));
+});
+
+test('stock ledger refinements keep the outlet, selected SKU and calendar unless changed',async t=>{
+  const tea=await item('MOVE-TEA'),rice=await item('MOVE-RICE');
+  const moment=require('moment-timezone'),day=moment.tz('Asia/Kolkata').startOf('day');
+  const logs=db.collection('stocklogs');
+  const cases=[
+    [tea,'Tea',1,'Transfer In',4,9],[tea,'Tea',1,'Transfer Out',9,7],
+    [tea,'Tea',1,'Loss',7,6],[tea,'Tea',2,'Transfer In',1,4],
+    [rice,'Rice',1,'Transfer In',10,19],[rice,'Rice',2,'Transfer In',5,10],
+    [rice,'Rice',1,'Transfer Out',19,12],[tea,'Tea',1,'Transfer In',1,100,otherBranch],
+  ];
+  const records=cases.map(([view_item_id,item_name,ago,process,opening_balance,closing_balance,branch_id=branch])=>({
+    license,branch_id,view_item_id,item_name,process,opening_balance,closing_balance,
+    date:day.clone().subtract(ago,'days').hour(12).toDate()
+  }));
+  await logs.insertMany(records);
+  const steps=[];
+  let conversation_id;
+  const check=async(question,id,direction,expected)=>{
+    const answer=await post('ask',{question,conversation_id});
+    assert.equal(answer.intent,'stock_movements',question+' / '+answer.intent);
+    conversation_id??=answer.conversation_id;
+    assert.equal(answer.conversation_id,conversation_id);
+    assert.equal(answer.scope.branch_id,String(branch));
+    assert.equal(answer.stock_item_id,String(id),question);
+    assert.equal(answer.stock_direction,direction,question);
+    const rows=(answer.presentation?.rows||[]).map(row=>row.slice(1,6));
+    const wanted=expected.map(n=>{const [,name,,process,before,after]=cases[n];return [name,process,before,after,after-before];});
+    assert.deepEqual(rows.sort(),wanted.sort(),question);
+    steps.push({question,answer:answer.answer,tool:answer.intent,direction,rows,wanted});
+  };
+  await check('Show stock transfers for MOVE-TEA yesterday',tea,'both',[0,1]);
+  await check('What about incoming?',tea,'incoming',[0]);
+  await check('And for SKU MOVE-RICE?',rice,'incoming',[4]);
+  await check('Outgoing only please',rice,'outgoing',[6]);
+  await check('Both directions',rice,'both',[4,6]);
+  await check('How about the past 3 days?',rice,'both',[4,5,6]);
+  await check('Just incoming for SKU MOVE-TEA',tea,'incoming',[0,3]);
+  await check('What about '+day.clone().subtract(1,'day').format('MMMM D, YYYY')+'?',tea,'incoming',[0]);
+  await check('The past three days',tea,'incoming',[0,3]);
+  const earlier=day.clone().subtract(2,'days').format('YYYY-MM-DD');
+  await check('What about '+earlier+'?',tea,'incoming',[3]);
+  await check('And outgoing?',tea,'outgoing',[]);
+  await check('All movements yesterday',tea,undefined,[0,1,2]);
+  await check('Only transfers',tea,'both',[0,1]);
+  if(process.env.ASSIST_TRANSFER_LAYOUTS){
+    const run=require('./stock-context-ui.cjs');
+    await run(t,{url,token,branch,steps,handsetFixture,nativeFetch});
+  }
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':false}});
+  await post('ask',{question:'Incoming only',conversation_id},{status:403});
+  assert.deepEqual(await logs.find({_id:{$in:records.map(r=>r._id)}}).sort({_id:1}).toArray(),records);
+  if(process.env.ASSIST_TRANSFER_CONTEXT)fs.writeFileSync(process.env.ASSIST_TRANSFER_CONTEXT,JSON.stringify({
+    records:cases.map(([id,name,daysAgo,process,before,after,outlet])=>({name,daysAgo,process,before,after,otherOutlet:!!outlet})),
+    steps,revoked:403,unchanged:true
+  },null,2));
 });
 
 test('outlet adjustment entries reconcile both transfer legs and require an item write grant',async()=>{

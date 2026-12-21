@@ -963,14 +963,17 @@ class AskPosnicController {
         return res.json({type:'success',data:await outstandingOrders.fromChat(req,question,preferences,delivery.period)});
       }
       const customerPurchases = require('../services/ai-assist-customer-purchases');
-      const contextNeeded = /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(question) || conversation.needsContext(question) || loyaltyReport.needsContext(question);
+      const stockChange=req.body?.conversation_id && stockMovements.refinement(question);
+      const contextNeeded = !!stockChange || /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(question) || conversation.needsContext(question) || loyaltyReport.needsContext(question);
       const priorAnswer = contextNeeded
         ? priorReport || await platform.previousAnswer(req, req.body?.conversation_id)
         : null;
       const followup = req.assistAccess.cloud && require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
         ? {intent:'no_sale_items',period:'all_time'}
         : contextNeeded ? conversation.resolve(question, priorAnswer) : {};
-      const movement = stockMovements.query(question) || (followup.intent === 'stock_movements' && {item:priorAnswer.stock_item,itemId:priorAnswer.stock_item_id,direction:priorAnswer.stock_direction});
+      const movement = stockMovements.query(question) ||
+        (stockChange && stockMovements.refine(stockChange,priorAnswer,platform.scope(req).branch_id)) ||
+        (followup.intent === 'stock_movements' && {item:priorAnswer.stock_item,itemId:priorAnswer.stock_item_id,direction:priorAnswer.stock_direction});
       const funnel=quoteFunnel.matches(question) || followup.intent===quoteFunnel.intent;
       const snapshot=outletReports.match(question);
       if(snapshot && req.assistAccess.cloud) {
@@ -980,7 +983,7 @@ class AskPosnicController {
       if (funnel || snapshot || movement || stockReceived.matches(question) || followup.intent === 'stock_received') {
         const data = req.assistAccess.cloud
           ? funnel ? await quoteFunnel.answer(req,question,preferences,followup.intent===quoteFunnel.intent ? priorAnswer : null)
-            : movement ? await stockMovements.answer(req,question,preferences,movement.item,movement.itemId,movement.direction)
+            : movement ? await stockMovements.answer(req,question,preferences,movement.item,movement.itemId,movement.direction,movement.when)
             : await stockReceived.answer(req, question, preferences)
           : {
               intent: 'help',
