@@ -55,6 +55,7 @@ const FEATURES = [
   'module_themes_enable',
   'module_cashbook_enable',
   'module_demo_data_enable',
+  'quick_stock_enable',
   'quick_sale_enable',
   /* Not a feature: a record that the welcome screen has been shown. Lives
      with the switches because it is written at the same moment. */

@@ -2174,6 +2174,8 @@
   "lang_quick_sale": "Vente rapide",
   "lang_quick_sale_instant_items": "Vente rapide / articles instantanés",
   "lang_quick_sale_just_an_amount": "Vente rapide - simplement un montant",
+  "lang_quick_stock": "Stock rapide",
+  "lang_quick_stock_help": "Scannez un code-barres pour rechercher ou créer un article, mettre à jour le stock, gérer les prix et imprimer des étiquettes sur le même écran.",
   "lang_quicksale_enable": "Vente rapide",
   "lang_quotation": "DEVIS",
   "lang_quotation_2": "Devis",

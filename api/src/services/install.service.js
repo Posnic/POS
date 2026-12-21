@@ -891,6 +891,7 @@ class InstallService {
          Owner's list: Themes, Demo Data, Tax, Quick Sale. */
       module_themes_enable: true,
       module_tax_enable: true,
+      quick_stock_enable: false,
       quick_sale_enable: true,
       /*
        * Only if they actually asked for sample data during setup. Switching it

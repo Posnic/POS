@@ -15,7 +15,7 @@ const text = (value, max = 160) => {
   return value.trim();
 };
 async function access(req) {
-  const c = await mobile.context(req);
+  const c = await mobile.context(req, !req.quickStockDesktop);
   if (!mobile.allowed(req.user, 'item', 'read') || !mobile.allowed(req.user, 'item', 'write'))
     mobile.fail('Item management permission is required.', 403);
   return c;
@@ -132,7 +132,8 @@ async function create(req, deps = {}) {
     mobile.fail('Review the product price, unit and opening stock.', 400);
   if (typeof product.image !== 'string' || product.image.length > 1400000)
     mobile.fail('Use a product photo under 1 MB.', 400);
-  const fingerprint = mobile.hash(mobile.canonical(product));
+  const factor = deps.quickStockFactor || 100;
+  const fingerprint = mobile.hash(mobile.canonical(factor === 100 ? product : { product, factor }));
   const itemId = new ObjectId(
     mobile.hash([c.shopId, c.branchId, c.userId, b.id].join(':')).slice(0, 24)
   );
@@ -210,9 +211,9 @@ async function create(req, deps = {}) {
         tax: rate,
         tax_fields: tax?.tax_fields || [],
         tax_type: product.taxInclusive ? 'inclusive' : 'exclusive',
-        selling_price: product.price / 100,
-        company_price: product.cost / 100,
-        mrp_price: product.mrp / 100,
+        selling_price: product.price / factor,
+        company_price: product.cost / factor,
+        mrp_price: product.mrp / factor,
         track_inventory: product.tracked,
         available_quantity: (product.opening ?? 0) / 1000,
         item_weight_machine_based: product.weighed,
