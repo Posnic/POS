@@ -1014,7 +1014,8 @@ async function reviseFromChat(req, question) {
   const split = plan ? null : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(question)
     || /^(?:please\s+)?pay(?:ing)?\s+((?=.*\b(?:rest|remainder|balance|remaining)\b).+)$/iu.exec(question);
   const switchMethod=plan ? null : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(question);
-  const customerPrice=/^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(question.trim());
+  const namedPrice=/^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+(?:the\s+)?(?:saved|existing)\s+(?:pricing|prices|discount|price list)\s+for\s+(?:customer|client|member)\s+([\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})[!?]?$/iu.exec(question.trim().replace(/\.$/,''));
+  const customerPrice=!!namedPrice || /^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(question.trim());
   if (!customerPrice && !plan && !discount && !itemDeal && !change && !split && !switchMethod) return null;
   const previous = await platform.previousAnswer(req, req.body.conversation_id);
   const displayed = /^([a-f\d]{24}):(\d+)$/i.exec(req.body.cart_review || '');
@@ -1034,7 +1035,17 @@ async function reviseFromChat(req, question) {
     requireCustomerPricing(req);
     if (review.bill.credit || review.offer)
       fail('Review this customer or offer in New Sale before changing pricing.');
-    selectedCustomer=req.body.customer_context || review.bill.priceCustomer;
+    if (namedPrice) {
+      const {branchId,licenseId}=req.tenantContext;
+      const matches=await require('./ai-assist-group-pricing').matchCustomers(req.db,
+        {branch_id:branchId,license:licenseId},namedPrice[1].trim());
+      if (matches.length!==1) fail(matches.length
+        ? 'Several customers match. Choose the customer record or use their unique phone number.'
+        : 'No active customer matches in this outlet. Check the name or phone number.');
+      selectedCustomer=String(matches[0]._id);
+      if (req.body.customer_context && req.body.customer_context!==selectedCustomer)
+        fail('The selected customer is different. Open the matching customer record first.');
+    } else selectedCustomer=req.body.customer_context || review.bill.priceCustomer;
     if (typeof selectedCustomer!=='string' || !/^[a-f0-9]{24}$/i.test(selectedCustomer))
       fail('Open the customer record, then ask to use their saved pricing on this bill.');
   }

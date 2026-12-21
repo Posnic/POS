@@ -28519,6 +28519,88 @@ test('missing bill edits guide checkout and preserve a requested discount on a f
   await post('ask',{question:'Apply a 120% discount and complete the sale.'},{status:400});
 });
 
+if(process.env.PERSONAL_PRICE_MOBILE)for(const width of [320,390,667,768])
+test('named customer pricing on mobile awaits confirmation at '+width,async t=>{
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const walk=new ObjectId(),buyer=new ObjectId(),rule=new ObjectId();
+  const lists=db.collection('price_lists'),sales=db.collection('sales'),trace=[];
+  const sku=await item('RICE',{name:'Green rice',selling_price:80,available_quantity:20});
+  await db.collection('customers').insertMany([{...scope,_id:walk,name:'Walk-in'},{...scope,_id:buyer,name:'Kavi'},
+    {...scope,branch_id:otherBranch,name:'Kavi'},{...scope,license:new ObjectId(),name:'Kavi'}]);
+  await lists.insertOne({...scope,_id:rule,customer_id:String(buyer),percent_off:10});
+  t.after(async()=>{await lists.deleteOne({_id:rule});await db.collection('customers').deleteOne({_id:buyer});});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:walk,roundOff:false,currency:'INR',cash_register_enable:false,register:[],stock_movement_log:true}});
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    trace.push({pathname,status:res.status,body,answer:data?.answer||json.message,intent:data?.intent,
+      rows:data?.presentation?.rows,options:data?.replacements?.options,review:data?.cash_review,revision:data?.revision,total:data?.receipt_summary?.total,allocation:data?.receipt_summary?.allocation});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const id=name=>page.getByTestId('assist-'+name);
+  const send=async q=>{await id('question').fill(q);await btn('Send').click();};
+  const base=path.join(dir,'MobileBuyer-'+width);
+  const capture=async(stage,target)=>{
+    await target.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:base+'-'+stage+'.png'});
+  };
+  await login();
+  await send('Sell three Green rice for cash');
+  await id('tender').waitFor();
+  await capture('walkin',id('tender'));
+  await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/ask') && r.request().method()==='POST'),
+    send('Use saved pricing for customer Kavi'),
+  ]);
+  await page.getByTestId('assist-latest-turn').getByText(/216[.]00/).first().waitFor();
+  await id('tender').waitFor();
+  const turns=trace.filter(e=>e.pathname.endsWith('/ask'));
+  assert.deepEqual(turns.map(e=>e.total),[240,216]);
+  assert.equal(turns[1].review,turns[0].review);
+  assert.equal(turns[1].revision,1);
+  await id('tender').fill('250');
+  await page.getByText(/34[.]00/).first().waitFor();
+  await capture('payment',id('checkout-confirm'));
+  const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
+  const before=await stock();
+  assert.equal(before,20);
+  assert.equal(await sales.countDocuments(scope),0);
+  await id('checkout-confirm').click();
+  await id('checkout-confirm').waitFor({state:'detached'});
+  const saved=await sales.findOne(scope);
+  assert.equal(await sales.countDocuments(scope),1);
+  assert.equal(String(saved.customer_id),String(buyer));
+  const after=await stock();
+  assert.equal(after,17);
+  const {sales_total,cash_received,change_due,payment_status,payment_mode}=saved;
+  assert.deepEqual([sales_total,cash_received,change_due,payment_status,payment_mode],[216,250,34,'Paid','Cash']);
+  await capture('receipt',page.getByText(saved.sales_id,{exact:false}).first());
+  fs.writeFileSync(base+'.json',JSON.stringify({width,turns:turns.map(({body,status,answer,total})=>({question:body.question,status,answer,total})),
+    before,after,sales_total,cash_received,change_due,payment_status,payment_mode},null,2));
+});
+
+test('named customer pricing rejects ambiguous matches without revising a sale',async t=>{
+  const walk=new ObjectId(),buyer=new ObjectId(),duplicate=new ObjectId(),rule=new ObjectId();
+  const lists=db.collection('price_lists'),people=db.collection('customers');
+  await item('RICE',{name:'Green rice',selling_price:80,available_quantity:20});
+  await people.insertMany([{...scope,_id:walk,name:'Walk-in'},{...scope,_id:buyer,name:'Kavi'},{...scope,_id:duplicate,name:'KAVI'}]);
+  await lists.insertOne({...scope,_id:rule,customer_id:String(buyer),percent_off:10});
+  t.after(async()=>{await lists.deleteOne({_id:rule});await db.collection('customers').deleteOne({_id:buyer});});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:walk,roundOff:false,currency:'INR',cash_register_enable:false,register:[]}});
+  const {cash_review,conversation_id}=await ask('Sell three Green rice for cash');
+  const edit={question:'Use saved pricing for customer Kavi',conversation_id,cart_review:cash_review+':0'};
+  const reviews=db.collection('assist_cash_reviews'),where={_id:new ObjectId(cash_review)};
+  const before=await reviews.findOne(where);
+  await post('ask',edit,{status:400});
+  assert.deepEqual(await reviews.findOne(where),before);
+  await people.updateOne({_id:duplicate},{$set:{is_active:false}});
+  const answer=await post('ask',edit);
+  assert.equal(answer.receipt_summary.total,216);
+  assert.equal(answer.receipt_summary.customer_id,String(buyer));
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 if(process.env.PERSONAL_PRICE_WEB)for(const width of [320,390,768,1440])
 test('selected customer pricing changes only the open paid sale at '+width,async t=>{
   const walk=new ObjectId(),buyer=new ObjectId(),rule=new ObjectId();

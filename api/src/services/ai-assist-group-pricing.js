@@ -25,17 +25,21 @@ function parse(text) {
   return {kind:'group_pricing',target:target.trim(),percent:Number(rate)};
 }
 
+async function matchCustomers(db,scope,target) {
+    const lookup=/^\+?\d{7,15}$/.test(target)?{phone:target}:{name:target};
+    return db.collection('customers').find({...scope,...lookup,...await require('./demo-data').filter({
+      branchId:scope.branch_id,licenseId:scope.license}),is_deleted:{$ne:true},del_status:{$nin:[true,1,'1']},
+      status:{$nin:['inactive','disabled','deleted']},is_active:{$ne:false}},
+      {projection:{name:1,category_id:1}}).collation({locale:'en',strength:2}).limit(2).toArray();
+}
+
 async function review(req,db,op) {
   const {outlet,fail} = require('./ai-assist-catalog');
   const scope = outlet(req);
   if(op.setup)return {changes:[],reason:'Which customer should receive an ongoing discount? Enter their exact name or phone number and a percentage. You can review the price list before saving.'};
   if (!(op.percent > 0 && op.percent < 100)) fail('Choose a discount above 0% and below 100%.',400);
   if(op.individual){
-    const lookup=/^\+?\d{7,15}$/.test(op.target)?{phone:op.target}:{name:op.target};
-    const matches=await db.collection('customers').find({...scope,...lookup,...await require('./demo-data').filter({
-      branchId:scope.branch_id,licenseId:scope.license}),is_deleted:{$ne:true},del_status:{$nin:[true,1,'1']},
-      status:{$nin:['inactive','disabled','deleted']},is_active:{$ne:false}},
-      {projection:{name:1,category_id:1}}).collation({locale:'en',strength:2}).limit(2).toArray();
+    const matches=await matchCustomers(db,scope,op.target);
     if(matches.length!==1)return {changes:[],reason:matches.length?
       'Several customers match. Use a unique phone number to identify the customer.':
       'No active customer matches in this outlet. Check the full name or phone number.'};
@@ -109,4 +113,4 @@ async function confirm(req,db,filter,row) {
   await platform.saveMessage(req,row.conversation_id,'assistant',data);
   return data;
 }
-module.exports = {parse,review,preview,confirm};
+module.exports = {parse,review,preview,confirm,matchCustomers};
