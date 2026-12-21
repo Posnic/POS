@@ -45146,6 +45146,67 @@ test('stock ageing reconciles a posted delivery, stock loss and receipt void aga
   if(process.env.ASSIST_AGE)require('node:fs').writeFileSync(process.env.ASSIST_AGE.replace('.json','-native.json'),JSON.stringify({question,stages}));
 });
 
+test('inventory age thresholds value remaining receipt layers on the outlet calendar',async t=>{
+  await setMode('read');
+  const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  await branches.updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true,time_zone:'Asia/Kolkata'}});
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const logs=[];
+  async function add(sku,qty,cost,changes,extra={}){
+    const id=await item(sku,{available_quantity:qty,company_price:cost,...extra});
+    for(const [days,opening_balance,closing_balance,process='Add Receiving'] of changes)
+      logs.push({...scope,view_item_id:id,opening_balance,closing_balance,process,
+        date:today.clone().subtract(days,'days').endOf('day').toDate()});
+  }
+  await add('TEA',8,10,[[91,0,6],[90,6,10],[1,10,8,'Sale']]);
+  await add('OIL','1.500','2.335',[[91,0,'0.500'],[45,'0.500','1.500']]);
+  await add('TRANSFER',2,5,[[92,0,2,'Transfer In']]);
+  await add('NO-COST',3,null,[]);
+  await add('OTHER',100,100,[],{branch_id:otherBranch});
+  await db.collection('stocklogs').insertMany(logs);
+  const results=[];
+  for(const [question,label,recent,old,products] of [
+    ['How much money is tied up in stock older than 90 days?','Over 90 days',42.33,41.17,2],
+    ['What is the value of inventory at least 90 days old?','At least 90 days',2.33,81.17,2],
+    ['Show stock ageing over 45 days','Over 45 days',2.33,81.17,2],
+    ['How much inventory is more than 91 days old?','Over 91 days',83.50,0,0]
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'stock_ageing',JSON.stringify(result));
+    const view=result.presentation;
+    assert.deepEqual(view.rows.map(r=>r[1]),[recent,old,10]);
+    assert.deepEqual(view.rows[1],[label,old,products]);
+    assert.deepEqual(view.stats,[['Included value','INR 93.50'],['Products',3],[label,'INR '+old.toFixed(2)],['Unknown age','INR 10.00']]);
+    assert.match(view.warning,/1 product excluded/);
+    assert.ok(result.answer.includes('INR '+old.toFixed(2)),result.answer);
+    const history=await call(assistant+'history/'+result.conversation_id);
+    assert.deepEqual(history.messages.at(-1).payload.presentation,view);
+    results.push({question,answer:result.answer,view});
+  }
+  for(const question of ['Show stock ageing over 90 days for supplier Mira','Show inventory ageing over 30 days and under 60 days',
+    'Show stock ageing over 1.5 days','Show stock ageing over 3 months',
+    'Show stock value over 90 days','Show stock older than 60 days at retail value',
+    'Show stock older than 60 days excluding tea','Show stock ageing over 90 days last year']){
+    const result=await ask(question);
+    assert.equal(result.intent,'clarification',JSON.stringify(result));
+    assert.equal(result.presentation,undefined);
+    results.push({question,answer:result.answer});
+  }
+  await post('ask',{question:results[0].question},{bearer:staffToken,status:403});
+  const first=await ask(results[0].question);
+  const conversation_id=first.conversation_id;
+  for(const [question,index] of [['What about over 45 days?',2],['And at least 90 days old?',1],['Show all age bands',null]]){
+    const result=await post('ask',{question,conversation_id});
+    assert.equal(result.intent,'stock_ageing',JSON.stringify(result));
+    assert.equal(result.conversation_id,conversation_id);
+    if(index!==null)assert.deepEqual(result.presentation,results[index].view);
+    else assert.deepEqual(result.presentation.rows.map(r=>r[0]),['0-30 days','31-60 days','61-90 days','91-180 days','181+ days','Unknown age']);
+    results.push({question,answer:result.answer,view:result.presentation,followup:true});
+  }
+  if(process.env.ASSIST_AGE_THRESHOLD)fs.writeFileSync(process.env.ASSIST_AGE_THRESHOLD,JSON.stringify(results,null,2));
+});
+
 test('stock ageing reconciles FIFO receipt layers, fractional costs and unknown stock',async t=>{
   await setMode('read');
   const branches=db.collection('branches'),original=await branches.findOne({_id:branch});

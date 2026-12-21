@@ -9,19 +9,52 @@ const { allowed } = require('./ai-assist-operator');
 const demoData = require('./demo-data');
 
 const intent = 'stock_ageing';
-const bands = ['0-30 days', '31-60 days', '61-90 days', '91-180 days', '181+ days', 'Unknown age'];
+const defaultBands = ['0-30 days', '31-60 days', '61-90 days', '91-180 days', '181+ days', 'Unknown age'];
+// Whole days are measured on the outlet calendar. Keep equality explicit.
+const threshold = /\b(older than|more than|over|at least)\s+([1-9]\d{0,3})\s+days?\b(?:\s+old\b)?/i;
+function cutoff(question) {
+  const match = threshold.exec(question);
+  if (!match) return null;
+  const days = Number(match[2]);
+  const inclusive = /^at least$/i.test(match[1]);
+  const label = days + (days === 1 ? ' day' : ' days');
+  return {
+    through: inclusive ? days - 1 : days,
+    bands: [(inclusive ? 'Under ' : 'Up to ') + label, (inclusive ? 'At least ' : 'Over ') + label, 'Unknown age'],
+  };
+}
+function change(question) {
+  const text = question.trim().replace(/[?.!]+$/, '').trim()
+    .replace(/^(?:what about|how about|and|show(?: me)?|instead)\s+/i, '');
+  if (/^all age (?:bands|buckets)$/i.test(text)) return { all: true };
+  if (threshold.exec(text)?.[0] !== text) return null;
+  return cutoff(text);
+}
 function matches(question) {
   return (
     /\b(?:stock|inventory)\b/i.test(question) &&
-    /\b(?:ageing|aging|age (?:bands?|buckets?|breakdown|profile|distribution)|by age|how old)\b/i.test(
-      question
-    ) &&
+    (/\b(?:ageing|aging|age (?:bands?|buckets?|breakdown|profile|distribution)|by age|how old|older than|days? old)\b/i.test(question) ||
+      (threshold.test(question) && /\b(?:worth|tied up|value|cost)\b/i.test(question))) &&
     !/\b(?:adjust|create|delete|change|discount|move|send|schedule|enable|configure|what is (?:stock|inventory) ag[e]?ing|how to)\b/i.test(
       question
     )
   );
 }
+const scopeWords = new Set([
+  'please', 'show', 'me', 'our', 'my', 'the', 'current', 'what', 'is', 'how', 'much',
+  'money', 'cash', 'capital', 'tied', 'up', 'in', 'at', 'cost', 'of', 'stock', 'inventory',
+  'value', 'worth', 'ageing', 'aging', 'that', 'which', 'has', 'been', 'sitting', 'for',
+  'on', 'hand', 'today', 'this', 'outlet', 'right', 'now', 'fifo', 'estimate',
+]);
 function supported(q) {
+  if (threshold.test(q)) {
+    // A time span alone could be a request for historical values.
+    if (!/\b(?:older than|days? old|ageing|aging|sitting)\b/i.test(q)) return false;
+    const rest = q.replace(threshold, ' ').trim().replace(/[?.!]+$/, '').trim();
+    return /\b(?:stock|inventory)\b/i.test(rest) &&
+      rest.toLowerCase().split(/\s+/).every(word => scopeWords.has(word));
+  }
+  if (/\b(?:days? old|older than)\b/i.test(q)) return false;
   return !/\d|\b(?:as of|yesterday|last|previous|month|year|week|since|before|after|between|only|over|under|above|below|older|younger|supplier|brand|category|categories|warehouse|branches|outlets|stores|retail|selling|sku|except|excluding|lifo|compare|expiry|expiring|expired|for (?!this outlet|today|my shop))\b/i.test(
     q
   );
@@ -41,7 +74,7 @@ function quantity(raw) {
 }
 // Under FIFO the remaining balance consists of the newest increases. A return,
 // transfer or opening balance cannot establish the original acquisition date.
-function layers(onHand, logs, now) {
+function layers(onHand, logs, now, bands, limit) {
   const units = bands.map(() => 0n);
   let remaining = onHand,
     expected = onHand;
@@ -73,12 +106,15 @@ function layers(onHand, logs, now) {
         .clone()
         .startOf('day')
         .diff(moment.tz(log.date, now.tz()).startOf('day'), 'days');
-      units[age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : age <= 180 ? 3 : 4] += taken;
-    } else units[5] += taken;
+      const index = limit
+        ? Number(age > limit.through)
+        : age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : age <= 180 ? 3 : 4;
+      units[index] += taken;
+    } else units[bands.length - 1] += taken;
     remaining -= taken;
     if (!remaining) break;
   }
-  units[5] += remaining;
+  units[bands.length - 1] += remaining;
   return units;
 }
 // Round the SKU extension once, then distribute residual minor units by largest remainder.
@@ -94,13 +130,13 @@ function allocate(units, cost, digits) {
   for (let i = 0; i < Number(extra); i++) totals[order[i].i]++;
   return totals;
 }
-async function answer(req, question, preferences) {
+async function answer(req, question, preferences, refinement) {
   if (!canRead(req, preferences))
     throw Object.assign(
       new Error('Stock logs, item read, financial access and insights are required.'),
       { statusCode: 403 }
     );
-  if (!supported(question))
+  if (!refinement && !supported(question))
     return {
       intent: 'clarification',
       answer:
@@ -162,6 +198,10 @@ async function answer(req, question, preferences) {
       'This outlet exceeds the ageing review limit of 5,000 products or 50,000 movements. No partial total was calculated.',
   });
   if (items.length > 5000) return limit();
+  const ageLimit = refinement?.all ? null : refinement || cutoff(question);
+  const bands = ageLimit ? ageLimit.bands : defaultBands;
+  const older = ageLimit ? 1 : 4;
+  const olderLabel = ageLimit ? bands[older] : 'Over 180 days';
   const values = bands.map(() => 0n),
     counts = bands.map(() => 0);
   let excluded = 0,
@@ -219,10 +259,11 @@ async function answer(req, question, preferences) {
         excluded++;
         continue;
       }
-      let units = layers(q, byId.get(String(item._id)) || [], now);
+      let units = layers(q, byId.get(String(item._id)) || [], now, bands, ageLimit);
       if (!units) {
         broken++;
-        units = [0n, 0n, 0n, 0n, 0n, q];
+        units = bands.map(() => 0n);
+        units[bands.length - 1] = q;
       }
       const shares = allocate(units, cost, digits);
       units.forEach((n, j) => {
@@ -272,9 +313,9 @@ async function answer(req, question, preferences) {
       'Estimated stock age on ' +
       now.format('D MMM YYYY') +
       ' at current cost. ' +
-      money(values[4]) +
-      ' is over 180 days old. ' +
-      money(values[5]) +
+      money(values[older]) +
+      ' is ' + olderLabel.toLowerCase() + ' old. ' +
+      money(values.at(-1)) +
       ' has no reliable age.',
     presentation: {
       version: 1,
@@ -290,11 +331,11 @@ async function answer(req, question, preferences) {
       stats: [
         ['Included value', money(total)],
         ['Products', included],
-        ['Over 180 days', money(values[4])],
-        ['Unknown age', money(values[5])],
+        [olderLabel, money(values[older])],
+        ['Unknown age', money(values.at(-1))],
       ],
       note: 'Oldest units leave first. Unverified dates stay unknown. Products may span bands.',
     },
   };
 }
-module.exports = { intent, matches, supported, canRead, answer };
+module.exports = { intent, matches, supported, canRead, answer, change };

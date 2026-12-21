@@ -26,8 +26,10 @@ const definitions = [
   require('./ai-assist-missing-barcodes'),
   {
     name:'stockAgeing', intent:'stock_ageing', category:'Inventory', permission:'stockAgeAllowed',
-    description:'Estimate age distribution of current inventory value at catalog cost using FIFO and stock logs. All products in the current outlet only, no filters or past dates.',
+    description:'Estimate age distribution of current inventory value at catalog cost using FIFO and stock logs. Supports a whole-day age threshold across all products at this outlet. No past dates or product filters.',
     components:['Answer','Metrics','Chart','Table'],
+    change:q=>require('./ai-assist-stock-ageing').change(q),
+    refine:(_,change)=>change,
     matches:q=>require('./ai-assist-stock-ageing').matches(q),
     supports:q=>require('./ai-assist-stock-ageing').supported(q),
     read:(...args)=>require('./ai-assist-stock-ageing').answer(...args),
