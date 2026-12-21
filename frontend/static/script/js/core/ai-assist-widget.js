@@ -7712,8 +7712,8 @@ $(function () {
         const status=$('<div role="status" tabindex="-1">').text(i18n.t('lang_stock_stays_unchanged_until_you_confirm_re', 'Stock stays unchanged until you confirm. Review expires after 10 minutes.')).appendTo(card);
         const controls=$('<div class="assist-record-actions">').appendTo(card);
         const finish=(title,message,recorded=false)=>{
-            if(!recorded)rows.find('span').remove();
             controls.remove();
+            if(!recorded)card.children().not(heading).not(status).remove();
             heading.text(title);
             status.text(message).trigger('focus');
         };
@@ -7737,8 +7737,15 @@ $(function () {
                         .every(k=>saved[side]?.[k]===plan[side][k])))throw Error();
                 finish(result.replay?'Transfer already recorded':'Transfer recorded',
                     (result.replay?'No additional stock moved. ':'')+'Reference '+id,true);
-            }catch{
-                if(revision===turn)finish('Transfer status unverified','Check the stock log before retrying. Reference '+id);
+            }catch(error){
+                if(revision!==turn)return;
+                if(!active())return finish('Outlet changed','Request a new preview from the sending outlet.');
+                if(error.status===403||error.status===409){
+                    status.attr('data-error','true');
+                    const title=error.status===403?'Transfer access changed':'Transfer needs review';
+                    return finish(title,error.message+' Check the stock log before retrying. Reference '+id);
+                }
+                finish('Transfer status unverified','Check the stock log before retrying. Reference '+id);
             }
         }
         approvalButton(controls,'Confirm transfer',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');

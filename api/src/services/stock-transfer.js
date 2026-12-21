@@ -23,10 +23,7 @@ async function scope(db,ctx,options) {
   return branches;
 }
 
-async function resolve(db,ctx,branches,order,options) {
-  const {quantity,field,product}=order;
-  if (!Number.isSafeInteger(quantity)||quantity<=0||!['itemid','name'].includes(field)||typeof product!=='string')
-    fail('Specify a positive whole quantity and a product.');
+function resolveBranches(ctx,branches,order) {
   function branch(name) {
     const hits=branches.filter(b=>[b.branch_name,b.price_code].some(v=>v && v.toLowerCase()===name.toLowerCase()));
     if (hits.length!==1) fail('Use the exact names of two assigned branches.');
@@ -35,6 +32,14 @@ async function resolve(db,ctx,branches,order,options) {
   }
   const from=branch(order.from), to=branch(order.to);
   if (!from._id.equals(ctx.branch)||from._id.equals(to._id)) fail('Start in the sending branch and select a different destination.');
+  return {from,to};
+}
+
+async function resolve(db,ctx,branches,order,options) {
+  const {quantity,field,product}=order;
+  if (!Number.isSafeInteger(quantity)||quantity<=0||!['itemid','name'].includes(field)||typeof product!=='string')
+    fail('Specify a positive whole quantity and a product.');
+  const {from,to}=resolveBranches(ctx,branches,order);
   // Match explicit codes and both legs of the transfer by exact SKU.
   // Only product names support case-insensitive lookup.
   async function match(b,key,value) {
@@ -69,10 +74,19 @@ async function resolve(db,ctx,branches,order,options) {
 
 // Read live grants outside the transaction snapshot. A destination can also
 // be suspended while both stock movements are being journalled.
-async function verifyDestination(db,ctx,plan,verify) {
+async function verifyDestination(db,ctx,plan,verify,order) {
   const branches=await scope(db,ctx,{});
   if (!branches.some(b=>String(b._id)===plan.destination.branch)) fail('Destination access changed.',403);
   await verify();
+  // Re-resolve the original name or code against live outlet settings.
+  // Completed receipts need current access but never move stock again.
+  if (order) {
+    const {from,to}=resolveBranches(ctx,branches,order);
+    for (const [branch,leg] of [[from,plan.source],[to,plan.destination]]) {
+      if (String(branch._id)!==leg.branch || branch.branch_name!==leg.outlet)
+        fail('The transfer outlets changed. Check both branches and request a new preview.');
+    }
+  }
 }
 
 async function preview(ctx,order,verify) {
@@ -80,7 +94,7 @@ async function preview(ctx,order,verify) {
   const plan=await resolve(db,ctx,await scope(db,ctx,{}),order,{});
   const drafts=db.collection('stock_transfer_reviews');
   await drafts.createIndex({expires:1},{expireAfterSeconds:0});
-  await verifyDestination(db,ctx,plan,verify);
+  await verifyDestination(db,ctx,plan,verify,order);
   const {insertedId}=await drafts.insertOne({...ctx,order,plan,expires:new Date(Date.now()+600000)});
   return {id:String(insertedId),plan};
 }
@@ -109,13 +123,13 @@ async function decide(ctx,id,cancel,snapshot,verify) {
     }
     const plan=await resolve(db,ctx,branches,draft.order,options);
     if (!isDeepStrictEqual(plan,draft.plan)) fail('The balances or products changed. Review the transfer again.');
-    await verifyDestination(db,ctx,plan,verify);
+    await verifyDestination(db,ctx,plan,verify,draft.order);
     const completed=new Date();
     const claim=await drafts.updateOne({...filter,completed:{$exists:false},expires:{$gt:completed}},{$set:{completed}},options);
     if (!claim.modifiedCount) fail('Transfer unavailable.');
     await new ItemRepository().transferStock(db,plan,id,ctx,options);
     await db.collection('stock_transfers').insertOne({_id:filter._id,license:ctx.license,userId:ctx.userId,completed,plan},options);
-    await verifyDestination(db,ctx,plan,verify);
+    await verifyDestination(db,ctx,plan,verify,draft.order);
     return {plan,replay:false};
   });
 }

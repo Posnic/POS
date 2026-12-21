@@ -25589,7 +25589,8 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        const transferDecision=o.method==='POST' && /^ask-posnic\/transfers\/[a-f0-9]{24}\/(?:confirm|cancel)$/.test(o.url);
+        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -67319,6 +67320,150 @@ if(process.env.ASSIST_CREATION_ACCESS_PROOF)for(const width of [320,768,1440])te
   await audit('Restricted-create');
   await panel.screenshot({path:path.join(dir,'Restricted-create-'+width+'.png')});
 });
+
+async function transferOutletFixture(t){
+  const branches=db.collection('branches'),users=db.collection('users');
+  const original=await branches.findOne({_id:branch}),destination=new ObjectId(),other=new ObjectId();
+  await branches.insertMany([{_id:destination,license,branch_name:'Harbour',price_code:'HBR'},
+    {_id:other,license,branch_name:'Station',price_code:'STN'}]);
+  const ids=[destination,other];
+  const reviews={license,userId:owner,'plan.destination.branch':String(destination)};
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},original);
+    await branches.deleteMany({_id:{$in:ids}});
+    await users.updateOne({_id:owner},{$pull:{branch_access:{branch_id:{$in:ids}}}});
+    for(const name of ['stock_transfer_reviews','stock_transfers'])await db.collection(name).deleteMany(reviews);
+  });
+  await users.updateOne({_id:owner},{$push:{branch_access:{$each:ids.map(branch_id=>({branch_id}))}}});
+  const product={unit:'packs',name:'Coffee',available_quantity:11};
+  const a=await item('C12',product),b=await item('C12',{...product,branch_id:destination,available_quantity:4});
+  const question='Transfer 3 packs of SKU C12 from Test outlet to HBR.';
+  const changes={
+    sourceLogging:[branch,'stock_management_log',false],
+    destinationLogging:[destination,'stock_management_log',false],
+    sourceName:[branch,'branch_name','New counter'],
+    destinationName:[destination,'branch_name','New harbour'],
+    destinationCode:[destination,'price_code','OTHER'],
+    ambiguous:[other,'price_code','HBR'],
+    suspended:[destination,'status','suspended']
+  };
+  const change=async key=>{
+    const [id,field,value]=changes[key];
+    const previous=await branches.findOne({_id:id});
+    assert.equal((await branches.updateOne({_id:id},{$set:{[field]:value}})).modifiedCount,1);
+    return ()=>branches.replaceOne({_id:id},previous);
+  };
+  const read=async()=>({
+    items:await Promise.all([a,b].map(_id=>db.collection('items').findOne({_id}))),
+    reviews:await db.collection('stock_transfer_reviews').find(reviews).toArray(),
+    records:await db.collection('stock_transfers').find(reviews).toArray(),
+    logs:await db.collection('stocklogs').find({view_item_id:{$in:[a,b]}}).sort({process:1}).toArray()
+  });
+  const summary=s=>({balances:s.items.map(i=>i.available_quantity),reviews:s.reviews.length,
+    transfers:s.records.length,logs:s.logs.map(l=>[l.process,l.opening_balance,l.count,l.closing_balance])});
+  return {question,change,read,summary};
+}
+
+if(process.env.ASSIST_REFUND_REPLICA==='1'){
+  for(const phase of ['preview','commit'])for(const reason of ['sourceLogging','destinationLogging','sourceName',
+    'destinationName','destinationCode','ambiguous','suspended']){
+    test('transfer rechecks outlet settings at '+phase+' after '+reason,async t=>{
+      const {question,change,read,summary}=await transferOutletFixture(t);
+      const commit=phase==='commit';
+      let review=commit?await ask(question):null;
+      const send=options=>post('transfers/'+review.transfer_review+'/confirm',{transfer_snapshot:review.transfer_snapshot},options);
+      const before=await read();
+      const proto=Object.getPrototypeOf(db.collection('stock_transfers'));
+      const method=commit?'insertOne':'createIndex',original=proto[method];
+      let restore;
+      const hook=t.mock.method(proto,method,async function(...args){
+        const result=await original.apply(this,args);
+        if(!restore&&this.collectionName===(commit?'stock_transfers':'stock_transfer_reviews'))restore=await change(reason);
+        return result;
+      });
+      const route=commit?'transfers/'+review.transfer_review+'/confirm':'ask';
+      const body=commit?{transfer_snapshot:review.transfer_snapshot}:{question};
+      const response=await nativeFetch(url+assistant+route,{method:'POST',redirect:'error',
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+        body:JSON.stringify(body)});
+      hook.mock.restore();
+      assert.ok(restore);
+      const reply=await response.json();
+      const after=await read();
+      await restore();
+      const result={phase,reason,question,status:response.status,reviewOffered:!!reply.data?.transfer_review,
+        before:summary(before),after:summary(after)};
+      const save=()=>{
+        if(process.env.TRANSFER_BOUNDARY_DIR)fs.writeFileSync(path.join(process.env.TRANSFER_BOUNDARY_DIR,
+          phase+'-'+reason+'.json'),JSON.stringify(result,null,2));
+      };
+      save();
+      assert.deepEqual(after,before);
+      assert.equal(response.status,reason==='suspended'?403:commit?409:200);
+      if(commit||reason==='suspended')assert.ok(reply.data==null);
+      else{
+        assert.equal(reply.data.transfer_review,undefined);
+        assert.equal(reply.data.transfer_snapshot,undefined);
+        assert.match(reply.data.answer,/No stock moved/);
+      }
+      if(!commit)review=await ask(question);
+      assert.equal((await send()).replay,false);
+      const posted=await read();
+      assert.deepEqual(summary(posted),{balances:[8,7],reviews:1,transfers:1,
+        logs:[['Transfer In','4','3','7'],['Transfer Out','11','-3','8']]});
+      // A committed receipt stays recoverable after logging is turned off.
+      const reset=await change('destinationLogging');
+      assert.equal((await send()).replay,true);
+      await reset();
+      assert.deepEqual(await read(),posted);
+      result.posted=summary(posted);
+      result.replayUnchanged=true;
+      save();
+    });
+  }
+}
+
+if(process.env.ASSIST_REFUND_REPLICA==='1'&&process.env.TRANSFER_UI_DIR)
+for(const width of [320,390,768,1440])for(const state of ['logging','restricted','confirmed']){
+  test('transfer review updates for '+state+' at '+width,async t=>{
+    const {question,change,read,summary}=await transferOutletFixture(t);
+    const dir=process.env.TRANSFER_UI_DIR,base=path.join(dir,state+'-'+width);
+    const {page,panel}=await openReviewWidget(t,width,dir,question,false,width<500?720:920);
+    page.setDefaultTimeout(7000);
+    const card='.assist-transfer',button=card+' .assist-transfer-confirm';
+    await page.waitForSelector(button,{visible:true});
+    const before=await read();
+    assert.equal(before.reviews.length,1);
+    await panel.screenshot({path:base+'-open.png'});
+    if(state==='logging')await change('destinationLogging');
+    if(state==='restricted')await db.collection('users').updateOne({_id:owner},{$set:{'access.item.write':false}});
+    await page.focus(button);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(sel=>!document.querySelector(sel),{},button);
+    const result=await page.$eval(card,el=>({
+      text:el.innerText,buttons:el.querySelectorAll('button').length,focused:el.contains(document.activeElement),
+      overflow:el.scrollWidth-el.clientWidth,status:window.events.find(e=>e.route.includes('/transfers/'))?.status
+    }));
+    await panel.screenshot({path:base+'-result.png'});
+    const after=await read();
+    fs.writeFileSync(base+'.json',JSON.stringify({state,width,question,result,before:summary(before),after:summary(after)},null,2));
+    assert.equal(result.buttons,0);
+    assert.ok(result.focused);
+    assert.ok(result.overflow<=1);
+    if(state==='confirmed'){
+      assert.equal(result.status,200);
+      assert.match(result.text,/Transfer recorded/);
+      assert.deepEqual(summary(after).balances,[8,7]);
+      assert.equal(after.logs.length,2);
+      assert.equal(after.records.length,1);
+    }else{
+      assert.deepEqual(after,before);
+      assert.equal(result.status,state==='logging'?409:403);
+      assert.doesNotMatch(result.text,/Coffee|Harbour|C12|11 → 8|4 → 7|Transfer recorded/);
+      assert.match(result.text,state==='logging'?/stock logging enabled/i:/access|permission|role/i);
+    }
+  });
+}
 
 if(process.env.ASSIST_REFUND_REPLICA==='1')test('transfer authorization survives destination revocation during approval and replay',async t=>{
   const destination=new ObjectId();
