@@ -248,7 +248,8 @@ async function followUp(req,text,subject,local) {
   let selected=prior.basket_context;
   if (!Array.isArray(selected) || !selected.length || selected.length>30 ||
       selected.some(row=>!row || !/^[a-f0-9]{24}$/.test(row.id))) return null;
-  const kind=subject || (sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price');
+  const kind=local?.quantity!==undefined ? 'availability' : subject ||
+    (sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price');
   if (local?.position!==undefined) {
     const position=local.position==='last' ? selected.length : local.position;
     if(prior.presentation?.rows?.length!==selected.length || !selected[position-1])return null;
@@ -264,7 +265,7 @@ async function followUp(req,text,subject,local) {
     return {kind,clarify:'Which item do you mean? Give the item name or code and the quantity you want.'};
   if (sale && !counted && selected.some(row=>!row.qty))
     return {clarify:'How many should I sell? Include the quantity and payment method, for example “Sell two of them for cash”.'};
-  const lines=selected.map(row=>[row.id,counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
+  const lines=selected.map(row=>[row.id,local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
   if (lines.some(([,qty])=>!Number.isFinite(qty) || qty<=0 || qty>100000 || !/^\d+(?:\.\d{1,3})?$/.test(String(qty))))
     return {clarify:'Enter a positive quantity with up to three decimal places.'};
   return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),kind,
@@ -318,11 +319,13 @@ async function fromChat(req,question,prefs,selected) {
   const alternatives=/^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(text);
   if (!req.assistAccess.cloud) return null;
   const subject=!selected && !req.body.cart_review && basketSubject(text);
-  const local=!selected && !req.body.cart_review && inventoryLanguage.parse(text);
+  const local=!selected && !req.body.cart_review && (
+    (availability && inventoryLanguage.requestedLine(countedItem(availability[1].toLowerCase()))) ||
+    inventoryLanguage.parse(text));
   const follow=selected ? null : await followUp(req,text,subject,local);
   if (local?.position!==undefined && (!follow || follow.clarify)) {
     requireItems(req,prefs);
-    const answer=inventoryLanguage.labels(req,prefs,local.language)?.identify ||
+    const answer=inventoryLanguage.labels(req,prefs,local.language)?.identify || follow?.clarify ||
       'Which product should I check? Give the item name or code.';
     return {intent:'price_estimate_help',answer,conversation_id:req.body.conversation_id};
   }

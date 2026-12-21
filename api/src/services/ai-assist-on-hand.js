@@ -68,21 +68,33 @@ const lineQueries=[
     ['premier','deuxième','troisième','quatrième','cinquième'],'dernier']
 ];
 
+function linePosition(language,ref,positions,last){
+  if(language==='en'){
+    const number=/^line (\d{1,3})$/.exec(ref) ||
+      /^(\d{1,3})(?:st|nd|rd|th) (?:one|item|line|product)$/.exec(ref);
+    if(number)return Number(number[1]);
+    ref=/^(.+?) (?:one|item|line|product)$/.exec(ref)?.[1];
+  }
+  if(ref===last)return 'last';
+  const index=positions.indexOf(ref);
+  if(index>=0)return index+1;
+}
+
 function stockLine(input){
   for(const [language,pattern,positions,last] of lineQueries){
     const match=pattern.exec(input);
     if(!match)continue;
-    const ref=(match[1] || match[2]).toLowerCase();
-    if(language==='en'){
-      const number=/^line (\d{1,3})$/.exec(ref) ||
-        /^(\d{1,3})(?:st|nd|rd|th) (?:one|item|line|product)$/.exec(ref);
-      if(number)return {language,position:Number(number[1])};
-    }
-    const label=language==='en' ? /^(.+?) (?:one|item|line|product)$/.exec(ref)?.[1] : ref;
-    if(label===last)return {language,position:'last'};
-    const index=positions.indexOf(label);
-    if(index>=0)return {language,position:index+1};
+    const position=linePosition(language,(match[1] || match[2]).toLowerCase(),positions,last);
+    if(position!==undefined)return {language,position};
   }
+}
+
+function requestedLine(counted){
+  if(!counted || !/^of /i.test(counted.name))return;
+  const ref=counted.name.toLowerCase().replace(/^of (?:the )?/,'');
+  const [language,,positions,last]=lineQueries.find(([lang])=>lang==='en');
+  const position=linePosition(language,ref,positions,last);
+  if(position!==undefined)return {language,position,quantity:counted.quantity};
 }
 
 function parse(text){
@@ -115,4 +127,4 @@ function localize(snapshot,req,prefs,detected){
   return {...snapshot,answer,summary:answer,presentation:{...snapshot.presentation,title,columns,rows}};
 }
 
-module.exports={parse,localize,labels};
+module.exports={parse,requestedLine,localize,labels};

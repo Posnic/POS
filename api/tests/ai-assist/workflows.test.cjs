@@ -29580,6 +29580,46 @@ test('stock line references refresh a renamed product in the widget at '+width,a
   fs.writeFileSync(path.join(dir,width+'-lines.json'),JSON.stringify({lang,width,calls},null,2));
 });
 
+test('basket quantity checks compare current stock to a new requested count by position',async()=>{
+  await setMode('read');
+  const {prompt,update}=await stockLineShop();
+  const records=[];
+  for(const [question,qty,balance,status] of [
+    ['Do we have enough for 4 of the second item?',4,3.75,'Short by 0.25'],
+    ['Do we have enough stock for 2.125 of line 2?',2.125,2.125,'Available'],
+    ['Check availability for five of the second product',5,0,'Out of stock'],
+    ['Are 3 of the second item available?',3,8,'Available']
+  ]){
+    await update({name:'Loose Rice',available_quantity:7});
+    const list=await ask(prompt);
+    assert.equal(list.presentation.rows[1][0],'Loose Rice');
+    await update({name:'Rice refill',available_quantity:balance});
+    const result=await post('ask',{question,conversation_id:list.conversation_id});
+    assert.equal(result.intent,'item_availability',question+' '+result.answer);
+    assert.deepEqual(result.presentation.rows,[['Rice refill',qty,balance,status]]);
+    assert.equal(result.conversation_id,list.conversation_id);
+    assert.ok(!result.proposal && !result.cash_review);
+    records.push({question,list,result,qty,balance,status});
+  }
+  const missing=await ask(records[0].question);
+  assert.equal(missing.intent,'price_estimate_help');
+  assert.ok(!missing.presentation && !missing.cash_review);
+  await update({name:'Loose Rice',available_quantity:7});
+  const list=await ask(prompt);
+  const invalid=await post('ask',{question:'Do we have enough for 4 of line 7?',conversation_id:list.conversation_id});
+  assert.equal(invalid.intent,'price_estimate_help');
+  assert.ok(!invalid.presentation);
+  const zero=await post('ask',{question:'Do we have enough for 0 of line 2?',conversation_id:list.conversation_id});
+  assert.equal(zero.intent,'price_estimate_help');
+  assert.match(zero.answer,/positive quantity/);
+  assert.ok(!zero.presentation);
+  const named=await ask('Do we have enough for 4 Black Tea?');
+  assert.deepEqual(named.presentation.rows,[['Black Tea',4,12,'Available']]);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  if(process.env.ASSIST_QUANTITY_LINES)fs.writeFileSync(process.env.ASSIST_QUANTITY_LINES,
+    JSON.stringify({prompt,records,missing,invalid,zero,named},null,2));
+});
+
 test('basket references select exact previous lines by position and reprice before checkout',async()=>{
   await setMode('ask');
   const customer=new ObjectId();
