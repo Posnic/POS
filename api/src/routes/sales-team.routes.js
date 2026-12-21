@@ -60,8 +60,12 @@ function handle(permission, fn) {
     }
   };
 }
+function managedInCloud() {
+  return process.env.POSNIC_DESKTOP === '1' && process.env.POSNIC_SYNC_PAIRED === '1';
+}
 function adminView(doc) {
   return {
+    managedInCloud: managedInCloud(),
     revision: doc.revision,
     mode: doc.mode,
     people: doc.people.map(({ id, code, name, active, user }) => ({
@@ -98,7 +102,7 @@ const readTeam = handle('admin', async ({ db, s, branch }) => {
   };
 });
 const changeTeam = handle('admin', async ({ db, s, user, body }) => {
-  if (process.env.POSNIC_DESKTOP === '1' && process.env.POSNIC_SYNC_PAIRED === '1')
+  if (managedInCloud())
     team.fail('Manage Sales Team on the cloud server. This till uses the synced settings.', 409);
   return adminView(await team.change(db, s, body, user._id));
 });

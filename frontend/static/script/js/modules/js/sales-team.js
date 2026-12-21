@@ -96,12 +96,12 @@ PosnicPro.salesTeam = (function () {
       );
     });
   const notify = (e) => PosnicPro.alert("error", e.message);
-  function people(person = {}) {
+  function personForm(person) {
     const account = state.accounts
       .map((a) => option(a.id, a.name, person.user))
       .join("");
     return (
-      '<div class="row team-directory"><div class="col-lg-4"><h5>' +
+      '<div class="col-lg-4"><h5>' +
       (person.id ? "Edit salesperson" : "Add salesperson") +
       "</h5>" +
       '<form data-save="person"><input type="hidden" name="id" value="' +
@@ -122,8 +122,26 @@ PosnicPro.salesTeam = (function () {
       ) +
       '<p class="text-muted"><lang class="lang_linking_keeps_existing_billing_permissions">Linking keeps existing billing permissions.</lang></p>' +
       save(person.id ? "Save changes" : "Add salesperson") +
-      "</form></div>" +
-      '<div class="col-lg-8"><h5><lang class="lang_salespeople">Salespeople</lang></h5><input class="form-control mb-2" type="search" id="team-filter" aria-label="Find salesperson" data-t-aria-label="lang_find_salesperson" placeholder="Name or code" data-t-placeholder="lang_name_or_code">' +
+      "</form></div>"
+    );
+  }
+  function personActions(p) {
+    const download = p.active ? button("download", "Download QR", p.id) : "";
+    const print = p.active ? button("print", "Print badge", p.id) : "";
+    if (state.managedInCloud) return download + print;
+    const edit = button("edit", "Edit", p.id);
+    if (!p.active) return edit + button("toggle", "Activate", p.id);
+    return download + edit +
+      '<button type="button" class="btn btn-sm btn-outline-secondary" data-do="more" popovertarget="actions-' + esc(p.id) + '" aria-expanded="false">More ▾</button>' +
+      '<div class="team-menu" id="actions-' + esc(p.id) + '" popover="auto">' +
+      print + button("badge", "Replace QR", p.id) +
+      button("toggle", "Deactivate", p.id, "btn-outline-danger") + "</div>";
+  }
+  function people(person = {}) {
+    return (
+      '<div class="row team-directory">' +
+      (state.managedInCloud ? '<div class="col-12">' : personForm(person) + '<div class="col-lg-8">') +
+      '<h5><lang class="lang_salespeople">Salespeople</lang></h5><input class="form-control mb-2" type="search" id="team-filter" aria-label="Find salesperson" data-t-aria-label="lang_find_salesperson" placeholder="Name or code" data-t-placeholder="lang_name_or_code">' +
       (state.people
         .map(
           (p) =>
@@ -134,19 +152,10 @@ PosnicPro.salesTeam = (function () {
             '</strong><small>' + esc(p.code) + ' · ' +
             (p.active ? (p.user ? "Linked account" : "No login") : "Inactive") +
             '</small></div><div class="team-actions">' +
-            (p.active ? button("download", "Download QR", p.id) : "") +
-            button("edit", "Edit", p.id) +
-            (p.active
-              ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-do="more" popovertarget="actions-' + esc(p.id) + '" aria-expanded="false">More ▾</button>' +
-                '<div class="team-menu" id="actions-' + esc(p.id) + '" popover="auto">' +
-                button("print", "Print badge", p.id) +
-                button("badge", "Replace QR", p.id) +
-                button("toggle", "Deactivate", p.id, "btn-outline-danger") +
-                "</div>"
-              : button("toggle", "Activate", p.id)) +
+            personActions(p) +
             "</div></div>",
         )
-        .join("") || '<p class="team-empty"><lang class="lang_add_a_salesperson_to_issue_your_first_badg">Add a salesperson to issue your first badge.</lang></p>') +
+        .join("") || (state.managedInCloud ? '<p class="team-empty">No salespeople synced yet.</p>' : '<p class="team-empty"><lang class="lang_add_a_salesperson_to_issue_your_first_badg">Add a salesperson to issue your first badge.</lang></p>')) +
       "</div></div>"
     );
   }
@@ -240,7 +249,35 @@ PosnicPro.salesTeam = (function () {
     { name: "Commission + bonus", method: "combined", rate: 2, target: 100000, bonus: 1000,
       hint: () => "2% + " + amount(100000) + " at target" },
   ];
+  function planHistory() {
+    return (
+      '<h5><lang class="lang_plan_history">Plan history</lang></h5>' +
+      (state.plans
+        .slice()
+        .reverse()
+        .map(
+          (x) =>
+            '<div class="border-bottom py-2"><b>' +
+            esc(x.name) +
+            "</b> · " +
+            x.month +
+            "<br>" +
+            methods[x.method] +
+            "<br>" +
+            esc(
+              x.ids
+                .map((id) => state.people.find((p) => p.id === id)?.code)
+                .join(", "),
+            ) +
+            " " +
+            (state.managedInCloud ? "" : button("copy", "Use as template", x.id)) +
+            "</div>",
+        )
+        .join("") || "Tracking only")
+    );
+  }
   function plans(p = {}) {
+    if (state.managedInCloud) return planHistory();
     const active = state.people.filter((x) => x.active);
     const templates = '<h5><lang class="lang_starter_plans">Starter plans</lang></h5><p><lang class="lang_choose_an_example_to_edit_staff_earn_incen">Choose an example to edit. Staff earn incentives only after you assign and save a plan.</lang></p>' +
       '<div class="team-starters">' + starters.map((s, index) =>
@@ -286,43 +323,27 @@ PosnicPro.salesTeam = (function () {
       save("Save plan") +
       "</form></div>" +
       '<div class="col-md-6"><h5><lang class="lang_calculation_preview">Calculation preview</lang></h5><div id="team-preview" class="border rounded p-3 mb-3">Choose staff and preview recorded sales for the effective month. Net sales exclude taxes and account for discounts and returns.</div>' +
-      '<p>Saving replaces the selected staff’s plan from that month until the next dated plan. Manual incentives replace that month only. Earlier dates can change historical estimates.</p><h5><lang class="lang_plan_history">Plan history</lang></h5>' +
-      (state.plans
-        .slice()
-        .reverse()
-        .map(
-          (x) =>
-            '<div class="border-bottom py-2"><b>' +
-            esc(x.name) +
-            "</b> · " +
-            x.month +
-            "<br>" +
-            methods[x.method] +
-            "<br>" +
-            esc(
-              x.ids
-                .map((id) => state.people.find((p) => p.id === id)?.code)
-                .join(", "),
-            ) +
-            " " +
-            button("copy", "Use as template", x.id) +
-            "</div>",
-        )
-        .join("") || "Tracking only") +
+      '<p>Saving replaces the selected staff’s plan from that month until the next dated plan. Manual incentives replace that month only. Earlier dates can change historical estimates.</p>' +
+      planHistory() +
       "</div></div>"
     );
   }
   function rules() {
+    const modes = [
+      ["optional", "No default · optional"],
+      ["self", "Logged-in employee when eligible"],
+      ["required", "Always ask · required"],
+    ];
+    if (state.managedInCloud) {
+      const label = modes.find(([key]) => key === state.mode)?.[1];
+      return "<h5>Default salesperson</h5><p>" + esc(label || "No rule synced yet.") + "</p>";
+    }
     return (
       '<form data-save="rules">' +
       select(
         "mode",
         "Default salesperson",
-        [
-          ["optional", "No default · optional"],
-          ["self", "Logged-in employee when eligible"],
-          ["required", "Always ask · required"],
-        ]
+        modes
           .map(([k, v]) => option(k, v, state.mode))
           .join(""),
       ) +
@@ -561,7 +582,10 @@ PosnicPro.salesTeam = (function () {
   function render(value) {
     const el = panel();
     sequence++;
-    el.innerHTML = { people, plans, rules, report: reports }[tab](value);
+    const notice = state.managedInCloud && tab !== "report"
+      ? '<p class="alert alert-info" role="note">This till syncs Sales Team settings. To make changes, open your shop in a browser and go to <strong>Manage &rarr; Sales Team</strong>.</p>'
+      : "";
+    el.innerHTML = notice + { people, plans, rules, report: reports }[tab](value);
     document
       .querySelectorAll("#team-nav button")
       .forEach((b) => {
