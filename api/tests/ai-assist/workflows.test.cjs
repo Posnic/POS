@@ -6186,6 +6186,61 @@ if(process.env.ASSIST_PRINT_WEB)test('receipt dispatch checks access at device h
   fs.writeFileSync(require('path').join(dir,'dispatch.json'),JSON.stringify(rows,null,2));
 });
 
+for(const operation of ['confirm','print','hold','repair-stock','midflight'])
+test('checkout switch blocks '+operation+' after review without changing business records',async t=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+  await item('TEA-25',{name:'Tea',selling_price:25});
+  const id=(await ask('Sell two Tea for cash')).cash_review;
+  assert.ok(id);
+  const saved=await db.collection('sales').insertOne({...scope,sales_id:'PR-SHOP',date:new Date(),sale_process:'Add'});
+  const route='receipts/'+saved.insertedId+'/print';
+  assert.equal((await post(route)).confirmationRequired,true);
+  const revoke=()=>call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft']}});
+  let revoked=false;
+  if(operation==='midflight'){
+    const collection=Object.getPrototypeOf(db.collection('assist_cash_reviews')),find=collection.findOne;
+    t.mock.method(collection,'findOne',async function(...args){
+      const row=await find.apply(this,args);
+      if(!revoked && this.collectionName==='assist_cash_reviews' && String(row?._id)===id){
+        revoked=true;
+        await revoke();
+      }
+      return row;
+    });
+  }else await revoke();
+  const snapshot=()=>Promise.all(['sales','items','stocklogs','transaction','invoices','printjobs','assist_cash_reviews']
+    .map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const trace=[];
+  const request=(path,body,opts)=>post(path,body,{...opts,onStatus:status=>trace.push({
+    route:path.replace(/[a-f0-9]{24}/g,':id'),body,status
+  })});
+  const before=await snapshot();
+  if(operation==='confirm'){
+    assert.equal((await request('cash-sales/'+id+'/status')).state,'ready');
+    await request('cash-sales/'+id+'/confirm',{cash_received:'100'},{status:403});
+  }else if(operation==='midflight'){
+    await request('cash-sales/'+id+'/confirm',{cash_received:'100'},{status:403});
+    assert.ok(revoked);
+  }else if(operation==='print'){
+    await request(route,{confirmed:true},{status:403});
+    await request('ask',{question:'Print latest bill'},{status:403});
+  }else await request('cash-sales/'+id+'/'+operation,{revision:0},{status:403});
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft','sale_checkout']}});
+  assert.equal((await request(route,{confirmed:true})).id,String(saved.insertedId));
+  const paid=await request('cash-sales/'+id+'/confirm',{cash_received:'100'});
+  assert.equal((await db.collection('sales').findOne({_id:new ObjectId(paid.sales_id)})).sales_total,50);
+  if(process.env.ASSIST_CHECKOUT_POLICY){
+    const counts=rows=>rows.map(list=>list.length);
+    require('fs').writeFileSync(require('path').join(process.env.ASSIST_CHECKOUT_POLICY,operation+'.json'),
+      JSON.stringify({operation,trace,before:counts(before),after:counts(after),unchanged:true,
+        totalAfterRestore:paid.sales_id && (await db.collection('sales').findOne({_id:new ObjectId(paid.sales_id)})).sales_total}));
+  }
+});
+
 test('reprint the last invoice resolves the latest recorded sale in the permitted outlet',async()=>{
   const sales=db.collection('sales'), now=Date.now();
   const receipt=(number,offset,extra={})=>({...scope,sales_id:number,date:new Date(now+offset),sale_process:'Add',...extra});
@@ -6359,7 +6414,7 @@ test('pending receipt '+route+' rechecks '+change+' before delivery',async t=>{
   assert.doesNotMatch(body.toString(),/PRIVATE-RECEIPT|%PDF/);
 });
 
-for(const change of ['read mode','approval mode','role','session','closed shift'])
+for(const change of ['shop checkout','read mode','approval mode','role','session','closed shift'])
 test('pending receipt print rechecks '+change+' before queueing',async t=>{
   const sale=new ObjectId(),shops=db.collection('branches'),jobs=db.collection('printjobs');
   const previous=await shops.findOne({_id:branch});
@@ -6380,7 +6435,8 @@ test('pending receipt print rechecks '+change+' before queueing',async t=>{
   t.mock.method(mobile,'context',async function(...args){
     const value=await context.apply(this,args);
     pending=true;
-    if(change==='read mode')await setMode('read');
+    if(change==='shop checkout')await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft']}});
+    else if(change==='read mode')await setMode('read');
     else if(change==='approval mode')await setMode('ask');
     else if(change==='closed shift')await db.collection('user_sessions').updateOne({_id:session._id},{$set:{is_active:false}});
     else await db.collection('users').updateOne({_id:owner},{$set:change==='role'?{'access.pos.reprint_receipt':false}:{authVersion:1}});
@@ -6479,7 +6535,8 @@ test('retail cash receipt is paid once and a cash review cannot override the acc
   assert.equal((await savedAnswer()).receipt_context,String(sales[0]._id));
   await sessions.updateOne({_id:opened.insertedId},{$set:{login_time:new Date(+sales[0].date+1)}});
   const history=await call(assistant+'history/'+second.conversation_id,{bearer});
-  assert.equal(history.messages.find(m=>m.payload.intent==='cash_sale_action').payload.receipt_context,undefined);
+  assert.ok(history.messages.some(m=>m.payload.intent==='restricted'));
+  assert.ok(history.messages.every(m=>!m.payload.receipt_context && m.payload.intent!=='cash_sale_action'));
   assert.equal(history.messages.at(-1).payload.intent,'restricted');
   await submit('receipts/'+sales[0]._id+'/print',{confirmed:true},{status:404});
   assert.equal(sales[0].sales_total,132);assert.equal(sales[0].payment_status,'Paid');assert.equal(sales[0].payment_mode,'Cash');
@@ -7797,7 +7854,7 @@ if(process.env.ASSIST_HANDSET_DIST) test('mobile cashier revises, cancels and se
   if(process.env.ASSIST_HANDSET_REFUND==='1'){
     const tablet=process.env.ASSIST_HANDSET_BUTTONS==='1';
     await tills.updateOne({_id:till},{$set:{register_opendate:new Date(Date.now()-60000)}});
-    await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_refund']}}},{upsert:true});
+    await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
     const ids=[await item('PEP',{name:'Pepsi',selling_price:40,available_quantity:100}),await item('COK',{name:'Coke',selling_price:45,available_quantity:80})];
     const prompt='Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive ₹500 cash.';
     const draft=await ask(prompt);
@@ -9702,7 +9759,7 @@ async function seedReceiptReview() {
   Object.assign(rows[0],{sale_process:'PartialReturn',items:[line(tea,'Tea',10,1),line(milk,'Milk',20,2)],
     items_return:[{returnArray:{returnValue:[line(tea,'Tea',10,2)]}}]});
   await sales.insertMany(rows);
-  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_refund','sale_checkout']}}},{upsert:true});
   const effects=async()=>({
     payments:await db.collection('transaction').find({}).sort({_id:1}).toArray(),
     movements:await db.collection('stocklogs').find({}).sort({_id:1}).toArray(),
@@ -17472,7 +17529,7 @@ test('discount trend reads checkout snapshots after partial return and full retu
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,register:[],currency:'INR'}});
   const prefs=db.collection('ask_posnic_preferences');
-  await prefs.updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_refund']}}},{upsert:true});
+  await prefs.updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
   t.after(()=>prefs.updateOne({license:String(license)},{$pull:{allowed_actions:'sale_refund'}}));
   const sku=await item('PEP',{name:'Pepsi',selling_price:40,available_quantity:100});
   const prompt='Create a sale for 5 Pepsi. Apply a 10% discount and receive ₹200 cash.';
@@ -17970,7 +18027,7 @@ test('discounted mixed payment returns reconcile the drawer without modifying or
     await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[]}});
   });
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,currency:'INR',roundOff:false,cash_register_enable:true,register:[{register_id:register}]}});
-  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_refund']}}},{upsert:true});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
   const bottle=await item('SODA',{selling_price:40});
   await item('CHIPS',{selling_price:20});
   const question='Sell 2 SODA and 1 CHIPS with 10% off split 40 cash and 50 card';
@@ -25412,7 +25469,7 @@ test('three-decimal cash checkout reconciles the preview, tender, receipt and st
   const customer=await customers.insertOne({...scope,name:'Walk-in'});
   await branches.updateOne({_id:branch},{$set:{currency:'KWD',roundOff:false,default_customer:customer.insertedId,register:[]}});
   t.after(()=>branches.updateOne({_id:branch},{$set:{currency:'INR'}}));
-  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_draft'}},{upsert:true});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout']}}},{upsert:true});
   const sku=await item('FILS',{selling_price:1.234,tax:0});
   const review=await ask('Sell two FILS for cash');
   assert.equal(review.receipt_summary.total,2.468);
@@ -25444,7 +25501,7 @@ test('partial and final refunds preserve the original three-decimal cash receipt
   await branches.updateOne({_id:branch},{$set:{currency:'KWD',roundOff:false,default_customer:customer.insertedId,register:[]}});
   t.after(()=>branches.updateOne({_id:branch},{$set:{currency:'INR'}}));
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
-    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_refund']}}},{upsert:true});
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
   const sku = await item('DINAR',{selling_price:1.234,tax:0});
   const review = await ask('Sell two DINAR for cash');
   const completed = await post('cash-sales/'+review.cash_review+'/confirm',{cash_received:'3.000'});
@@ -25484,7 +25541,7 @@ test('receipt tax follows the original currency after the outlet changes currenc
   t.after(()=>branches.updateOne({_id:branch},{$set:{currency:'INR'}}));
   await branches.updateOne({_id:branch},{$set:{currency:'KWD',default_customer:customer.insertedId,roundOff:false,register:[]}});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
-    {$addToSet:{allowed_actions:'sale_draft'}},{upsert:true});
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout']}}},{upsert:true});
   await item('TAXD',{selling_price:1.23,tax:10,tax_type:'exclusive'});
   const review = await ask('Sell one TAXD for cash');
   assert.equal(review.receipt_summary.total,1.353);
@@ -25652,7 +25709,7 @@ test('catalog currencies reconcile line tax, rounded cash payments and replayed 
   await branches.updateOne({_id:branch},{$set:{register:[],default_customer:customer.insertedId}});
   t.after(()=>branches.updateOne({_id:branch},{$set:{currency:'INR',roundOff:false}}));
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
-    {$addToSet:{allowed_actions:'sale_draft'}},{upsert:true});
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout']}}},{upsert:true});
   const catalog=require('../../src/json/currency.json').currency;
   const labels=new Map(catalog.map(row=>[row.value,row.text.trim()]));
   labels.set('CLF','CLF');
@@ -25700,7 +25757,7 @@ test('one SKU reconciles delivered, transferred, lost, sold and returned units i
   const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR',register:[],default_customer:customer.insertedId}});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
-    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_refund']}}},{upsert:true});
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
   const source=await item(sku,{branch_access:[{branch_id:branch}]}),
     dest=await item(sku,{branch_id:destination,branch_access:[{branch_id:destination}],available_quantity:3});
   const checkpoints=[];

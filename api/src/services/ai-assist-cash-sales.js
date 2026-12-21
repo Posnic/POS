@@ -226,7 +226,7 @@ async function requireCreditAccess(req) {
       !['true','1','enable','enabled','yes','on'].includes(String(req.assistFeatureValues?.module_credit_enable ?? true).toLowerCase()))
     fail('Customer credit must be enabled and your role needs customer read access.',403);
 }
-async function authorize(req) {
+async function authorize(req, checkout = false) {
   await access.requireMode(req, 'write');
   if (req.assistAccess.restaurant) fail('Use KOT and settle the existing ticket.', 403);
   const prefs = await platform.getPreferences(req);
@@ -236,6 +236,8 @@ async function authorize(req) {
     !prefs.allowed_actions.includes('sale_draft')
   )
     fail('Your role cannot record sales through AI Assist.', 403);
+  if (checkout && !prefs.allowed_actions.includes('sale_checkout'))
+    fail('Checkout is disabled in AI Assist settings. Ask a shop administrator to enable it.', 403);
 }
 function priceBasket(branch, lines, discountPercent = 0) {
   const currency = money.policy(branch);
@@ -1095,8 +1097,8 @@ function canHold(bill) {
   return !bill.split_draft && !bill.allocation && !bill.credit && !bill.payment_method && !bill.discountPercent &&
     !bill.lines.some(line => line.discount_amount || line.discount_percentage);
 }
-async function lookupCheckout(req,hold) {
-  await authorize(req);
+async function lookupCheckout(req,hold,{statusOnly=false}={}) {
+  await authorize(req,!statusOnly);
   if (!ObjectId.isValid(req.params.id)) fail('Invalid cash-sale review.');
   const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');
@@ -1178,6 +1180,7 @@ async function repairStock(req,res) {
     fail('The saved bill changed. Check Sales History before continuing.',409);
   const StockLogs = require('../repositories/stock-log.repository');
   const logs = new StockLogs();
+  await authorize(req, true);
   for (const movement of plan.movements) {
     if (!movement.checkoutMovementId || movement.reference!==sale.sales_id ||
         String(movement.branch_id)!==String(scope.branch_id) || String(movement.changed_by_userid)!==String(actor) ||
@@ -1198,7 +1201,7 @@ async function repairStock(req,res) {
 // This endpoint never claims a review or invokes checkout. A missing receipt
 // after the claim may still be in flight and is never a reason to start over.
 async function checkoutStatus(req,res){
-  const {receipt,review}=await lookupCheckout(req,false);
+  const {receipt,review}=await lookupCheckout(req,false,{statusOnly:true});
   const state=receipt?'recorded':review.verifyStock?'verify_stock':review.started?'processing':review.bill.split_draft?'payment_required':'ready';
   return res.json({type:'success',data:{state,...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
 }
@@ -1241,6 +1244,8 @@ async function confirm(req, res, next, hold = false) {
     req.cashReceivedMinor = minor;
     req.cashReceivedDigits = bill.currencyDigits ?? 2;
   }
+  // The shop may revoke checkout during basket repricing. Recheck before claiming it.
+  await authorize(req, true);
   const started = new Date();
   const claimed = await reviews.updateOne(
     { ...key, started: { $exists: false } },

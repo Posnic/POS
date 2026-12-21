@@ -129,10 +129,13 @@ function canPrintReceipt(req, prefs) {
   return (
     platform.capabilityAllowed(prefs, 'actions', req.user) &&
     allowed(req.user, 'sales', 'read') &&
+    prefs.allowed_actions.includes('sale_checkout') &&
     allowed(req.user, 'pos', 'reprint_receipt')
   );
 }
 function checkReceiptPermission(req, prefs) {
+  if (!prefs.allowed_actions.includes('sale_checkout'))
+    throw Object.assign(new Error('Receipt printing is disabled in AI Assist settings.'), { statusCode: 403 });
   if (!canPrintReceipt(req, prefs))
     throw Object.assign(new Error('Your role needs sales and receipt reprint permission.'), {
       statusCode: 403,
