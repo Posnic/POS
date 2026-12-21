@@ -75,15 +75,15 @@ const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 const verifiedRead = require('../services/ai-assist-verified-read');
-const readEndpoint = fn => endpoint(verifiedRead(fn));
+const readEndpoint = (fn, options) => endpoint(verifiedRead(fn, options));
 // All item pickers are read-only, even when the next step edits a transaction.
 // Older clients omit report_branch. Never use a supplied ID to select a tenant.
-const itemSearch = fn => readEndpoint((req, res) => {
+const itemSearch = (fn, { requireWriteMode = true } = {}) => readEndpoint((req, res) => {
   const outlet = req.body?.report_branch;
   if (outlet !== undefined && outlet !== String(req.tenantContext.branchId))
     return res.status(403).json({ type: 'error', message: 'The outlet changed. Search again in the current outlet.' });
   return fn(req, res);
-});
+}, { requireWriteMode });
 const shopModels = require('../services/ai-assist-shop-models');
 router.post('/shop-models/catalog', endpoint(shopModels.catalog));
 router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
@@ -234,7 +234,7 @@ router.post('/reports/purchase-orders', readEndpoint(require('../services/ai-ass
 router.post('/reports/settlements', readEndpoint(require('../services/ai-assist-settlements').compare));
 router.post('/reports/product-ranking', readEndpoint(require('../services/ai-assist-product-ranking').exportRows));
 router.post('/reports/catalog', readEndpoint(require('../services/ai-assist-catalog-review').exportRows));
-router.post('/reports/item-options', itemSearch(require('../services/ai-assist-price-estimate').search));
+router.post('/reports/item-options', itemSearch(require('../services/ai-assist-price-estimate').search, { requireWriteMode: false }));
 router.post(
   '/reports/sales',
   readEndpoint(async (req, res) => {

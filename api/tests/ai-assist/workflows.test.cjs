@@ -3946,6 +3946,121 @@ if(process.env.ASSIST_SCOPE_DIR)test('cash checkout scope survives valid alterna
     draft:summarize(draft),paid:summarize(paid)},null,2));
 });
 
+// Pause after the real lookup or pricing read. Narrow access through the
+// same signed-in session before allowing the pending request to finish.
+for(const route of ['cash-sales/search','purchases/search','physical-stock/search','reports/item-options',
+  'cash-sales/calculate','cash-sales/preview']){
+  const search=route.endsWith('/search')||route==='reports/item-options';
+  for(const change of (search?['mode']:['mode','sales'])){
+    test('pending transaction access change '+route+' '+change,async t=>{
+      const {isDeepStrictEqual}=require('node:util');
+      const customer=new ObjectId(),register=new ObjectId();
+      const branches=db.collection('branches'),originalBranch=await branches.findOne({_id:branch});
+      t.after(async()=>{
+        await branches.replaceOne({_id:branch},originalBranch);
+        await db.collection('customers').deleteOne({_id:customer});
+        await db.collection('cashregister').deleteOne({...scope,register_id:register});
+      });
+      const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+      await db.collection('cashregister').insertOne({...scope,register_id:register,register_status:'Opened',
+        current_user_id:owner,lock_device_id:device,register_sales:[],opening_float:100});
+      await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+      await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:true,register:[{register_id:register}],roundOff:false,stock_management:true}});
+      const itemId=await item('TEA-25',{name:'Tea',selling_price:25,track_inventory:true});
+      const draft=search?null:await ask('Sell two Tea for cash');
+      if(draft)assert.equal(draft.receipt_summary.total,50);
+      const body=search?{query:'Tea',report_branch:String(branch)}:
+        {review_id:draft.cash_review,revision:0,lines_text:'3 x '+itemId,line_pricing_version:1};
+      const snapshot=async()=>({
+        review:draft?await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(draft.cash_review)}):null,
+        stock:(await db.collection('items').findOne({_id:itemId})).available_quantity,
+        sales:await db.collection('sales').find(scope).toArray(),
+        transactions:await db.collection('transaction').find(scope).toArray(),
+        payments:(await db.collection('cashregister').findOne({...scope,register_id:register})).register_sales,
+        movements:await db.collection('stocklogs').find(scope).toArray()
+      });
+      const before=await snapshot();
+      if(draft)assert.equal(before.review.bill.total,50);
+      const service=search?require('../../src/services/ai-assist-item-picker'):require('../../src/services/payment-methods');
+      const key=search?'searchPage':'read',original=service[key];
+      let changed=false;
+      const update=async restricted=>{
+        if(change==='mode')return setMode(restricted?'read':'ask');
+        return db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':!restricted}});
+      };
+      t.mock.method(service,key,async function(...args){
+        const result=await original.apply(this,args);
+        if(!changed){
+          changed=true;
+          await update(true);
+        }
+        return result;
+      });
+      const response=await nativeFetch(url+assistant+route,{method:'POST',redirect:'error',
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+        body:JSON.stringify(body)});
+      const reply=await response.json();
+      assert.equal(changed,true);
+      const after=await snapshot();
+      await update(false);
+      const result={route,change,status:response.status,returned:reply.data!=null,
+        reviewBefore:before.review?.bill.total,reviewAfter:after.review?.bill.total,
+        stockBefore:before.stock,stockAfter:after.stock,unchanged:isDeepStrictEqual(before,after)};
+      const save=()=>{
+        if(process.env.PENDING_ACCESS_DIR)fs.writeFileSync(path.join(process.env.PENDING_ACCESS_DIR,
+          route.replace('/','-')+'-'+change+'.json'),JSON.stringify(result,null,2));
+      };
+      save();
+      if(route==='reports/item-options'){
+        assert.equal(response.status,200);
+        assert.deepEqual(reply.data.choices.map(x=>x.code),['TEA-25']);
+      }else{
+        assert.equal(response.status,403);
+        assert.equal(reply.data,undefined);
+        assert.doesNotMatch(JSON.stringify(reply),/TEA-25|receipt_summary|line_pricing/);
+      }
+      assert.deepEqual(after,before);
+      const restored=await post(route,body);
+      if(search)assert.deepEqual(restored.choices.map(x=>x.code),['TEA-25']);
+      else assert.equal(restored.receipt_summary?.total??restored.total,75);
+      const final=await snapshot();
+      if(route==='cash-sales/preview'){
+        assert.equal(final.review.revision,1);
+        assert.equal(final.review.bill.total,75);
+        assert.deepEqual({...final,review:before.review},before);
+      }else assert.deepEqual(final,before);
+      result.restored=search?restored.choices[0].code:restored.receipt_summary?.total??restored.total;
+      result.revision=final.review?.revision??0;
+      if(draft){
+        // A calculation never revises a bill. Only a successful preview edits its quantity.
+        const quantity=route==='cash-sales/preview'?3:2;
+        const total=quantity*25;
+        const confirm='cash-sales/'+draft.cash_review+'/confirm';
+        const payment={revision:result.revision,cash_received:'100'};
+        if(result.revision){
+          await post(confirm,{...payment,revision:0},{status:403});
+          assert.deepEqual(await snapshot(),final);
+        }
+        const paid=await post(confirm,payment);
+        const posted=await snapshot();
+        const replay=await post(confirm,payment);
+        assert.equal(replay.sales_id,paid.sales_id);
+        assert.deepEqual(await snapshot(),posted);
+        assert.deepEqual([posted.sales.length,posted.payments.length,posted.movements.length],[1,1,1]);
+        const sale=posted.sales[0],tender=posted.payments[0],movement=posted.movements[0];
+        assert.equal(String(tender.sales_id),String(sale._id));
+        assert.deepEqual([sale.sales_total,sale.cash_received,sale.change_due,tender.register_amount],[total,100,100-total,total]);
+        assert.equal(String(movement.view_item_id),String(itemId));
+        assert.deepEqual([movement.opening_balance,movement.closing_balance,posted.stock],[10,10-quantity,10-quantity]);
+        result.checkout={quantity,unitPrice:25,total:sale.sales_total,cash:sale.cash_received,change:sale.change_due,
+          payment:tender.register_amount,stock:posted.stock,sales:posted.sales.length,payments:posted.payments.length,
+          movements:posted.movements.length,replayUnchanged:true};
+      }
+      save();
+    });
+  }
+}
+
 test('draft calculation limit leaves approved checkout and retry available',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

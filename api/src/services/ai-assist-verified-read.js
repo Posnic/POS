@@ -35,7 +35,7 @@ function begin(req, preferences, featureAllowed) {
 // Only for read-only JSON handlers. Keep the original checks on each operation.
 // Results assembled under different permissions cannot be safely redacted here.
 // Never retry a mutation or intercept a streaming response through this adapter.
-module.exports = function verifiedRead(handler) {
+module.exports = function verifiedRead(handler, { requireWriteMode = false } = {}) {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const verify = begin(req, await platform.getPreferences(req));
@@ -49,6 +49,9 @@ module.exports = function verifiedRead(handler) {
     if (body === undefined) throw new Error('Missing AI Assist read response.');
     if (status >= 400) return res.status(status).json(body);
     await verify();
+    // Some read-only results (e.g. checkout choices) are only available
+    // while editing is enabled. Mode is stored separately from role grants.
+    if (requireWriteMode) await require('./ai-assist-access').requireMode(req, 'write');
     return res.status(status).json(body);
   };
 };

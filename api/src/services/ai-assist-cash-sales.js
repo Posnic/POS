@@ -622,11 +622,13 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
   // Bind the customer to the review, independent of payment method edits.
   // Only the explicit chat action can select one, never a preview payload.
   const priceCustomer = selectedCustomer ?? original?.bill.priceCustomer;
-  const verifyPricing = priceCustomer && require('./ai-assist-verified-read').beforeWrite(req,preferences);
+  // Walk-in receipts and customer-specific prices both require the original
+  // operator grants and an editable session, including calculation-only requests.
+  const verifyPricing = require('./ai-assist-verified-read').beforeWrite(req,preferences);
   const bill = await snapshot(req, linesText, discountPercent, tender, discounts, {
     choices, splitChoices, previousSplit:inheritedSplit, pricing, priceCustomer, discountOnly
   });
-  if (verifyPricing) await verifyPricing();
+  if (calculateOnly || quotedRupees !== undefined) await verifyPricing();
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
   if(tender?.even || tender?.split?.some(part=>part.remainder)){
@@ -689,6 +691,7 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
   const localized = localizedReview(language, bill, summary);
   const draft = { ...(detected ? {commandLanguage:detected} : {}), bill, linesText, ...(offer ? {offer} : {}), ...(tender ? { tender } : {}), expires: new Date(Date.now() + 15 * 60000) };
   const session = access.session(req);
+  await verifyPricing();
   let revision = 0;
   if (reviewId) {
     const filter = {
