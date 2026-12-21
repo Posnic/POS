@@ -62719,6 +62719,106 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   assert.equal(next.intent,'no_sale_items',next.answer);
   assert.equal(next.period,'today');
 });
+test('financial product rankings isolate conflicting receipt units and precision across exports and loss alerts',async()=>{
+  const sales=db.collection('sales');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.session_filter':false}});
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};
+  const line=(name,item_unit,amount,cost)=>({item_id:name,item_name:name,item_quantity:1,item_unit,
+    total_amount:amount,company_price_total:cost,tax_amount:0});
+  const records=[
+    {...bill,items:[line('Rice','kg',200,420),line('Oil','L',100,350),line('Tea','box',16,18)]},
+    {...bill,items:[line('Rice','bag',200,420),line('Tea','box',14,22)]},
+    {...bill,currencyDigits:3,items:[line('Oil','L',100,350)]},
+    {...bill,currencyDigits:9,items:[line('Soap','bar',500,1250)]},
+    {...bill,branch_id:otherBranch,items:[line('Tea','case',150,350)]},
+    {...bill,license:new ObjectId(),items:[line('Tea','kg',50,70)]}
+  ];
+  await sales.insertMany(records);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const results=[],exportsToCheck=[];
+  for(const [intent,question,expected] of [
+    ['product_revenue','Which item generated the highest sales revenue today?',['Tea',2,30]],
+    ['product_profit','Calculate product profitability.',['Tea',2,30,40,-10]],
+    ['product_loss','Identify products I am selling at a loss.',['Tea',2,30,40,-10]],
+    ['product_margin','Which products have the highest profit margins?',['Tea',2,30,40,-33.33]],
+    ['profit_opportunities','Find opportunities to increase my profit without increasing expenses.',['Tea',2,2,-10,10]]
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,intent,reply.answer);
+    const view=reply.presentations[0];
+    const result={intent,question,expected,answer:reply.answer,rows:view?.rows,digits:view?.currencyDigits};
+    results.push(result);
+    const write=()=>{if(process.env.RANK_SCOPE_PROOF)fs.writeFileSync(process.env.RANK_SCOPE_PROOF,JSON.stringify(results,null,2));};
+    write();
+    assert.deepEqual(view.rows.map(row=>row.slice(0,expected.length)),[expected],intent);
+    assert.equal(view.currencyDigits,2);
+    assert.doesNotMatch(reply.answer,/Rice|Oil|Soap/);
+    if(intent==='profit_opportunities'){
+      assert.match(reply.answer,/3 product groups were excluded/);
+      continue;
+    }
+    assert.match(view.note,/3 products have incomplete/);
+    assert.match(view.note,/unit.*precision/i);
+    const body={intent,report_branch:String(branch),from:reply.scope.from,to:reply.scope.to,check:reply.ranking_export.check};
+    const download=await post('reports/product-ranking',body);
+    assert.deepEqual(download.rows,[['INR',...expected]]);
+    exportsToCheck.push(body);
+    result.exported=download.rows;
+    result.note=view.note;
+    write();
+  }
+  assert.deepEqual(await snapshot(),before);
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const jobs=db.collection('ask_posnic_schedules');
+  const monitor='Monitor products being sold at a loss.';
+  const draft=await ask(monitor);
+  assert.equal(draft.schedule_setup.report,'product_loss');
+  const input={...draft.schedule_setup,request_id:crypto.randomUUID(),channel:'email',
+    destination:'review@example.invalid',timezone:'Asia/Kolkata'};
+  const saved=await post('schedules',input,{status:201});
+  const at=require('moment-timezone').tz(bill.date,input.timezone).add(1,'day').startOf('day').add(8,'hours').toDate();
+  const filter={_id:new ObjectId(saved._id)};
+  await jobs.updateOne(filter,{$set:{next_run_at:at}});
+  const captures=[];
+  const context={licenseId:String(license),branchId:String(branch)};
+  const send=async(job,prepared)=>{
+    captures.push(prepared.tables[0].rows);
+    return {status:'sent',provider:'smtp',reference:'isolated-loss-check'};
+  };
+  const build=async(...args)=>{
+    const prepared=await runner.buildReport(...args);
+    assert.deepEqual(prepared.tables[0].rows,[['Tea',2,30,40,-10]]);
+    // An isolated fixture correction makes the rice lines comparable before delivery.
+    await sales.updateOne({_id:records[1]._id},{$set:{'items.0.item_unit':'kg'}});
+    return prepared;
+  };
+  const first=await runner.sweep({db,context,at,build,send});
+  assert.deepEqual(first,[{id:saved._id,status:'failed'}]);
+  assert.deepEqual(captures,[]);
+  for(const body of exportsToCheck)await post('reports/product-ranking',body,{status:409});
+  const pending=await jobs.findOne(filter);
+  assert.match(pending.last_error,/Product figures changed/);
+  const retry=await runner.sweep({db,context,at:pending.next_run_at,send});
+  assert.deepEqual(retry,[{id:saved._id,status:'sent'}]);
+  assert.deepEqual(captures,[[['Rice',2,400,840,-440],['Tea',2,30,40,-10]]]);
+  const corrected=structuredClone(before.find(row=>String(row._id)===String(records[1]._id)).items);
+  corrected[0].item_unit='kg';
+  assert.deepEqual(await snapshot(),before.map(row=>String(row._id)===String(records[1]._id)?{...row,items:corrected}:row));
+  // An excluded-only currency must keep its normal display precision, without
+  // inheriting the invalid value or falling back to a zero-decimal ranking.
+  await sales.insertOne({...bill,currencyCode:'KWD',currencyDigits:-1,items:[line('Invalid','box',1,2)]});
+  const incomplete=await ask('Which items sold at a loss today?');
+  const kwd=incomplete.presentations.find(view=>view.title.includes('KWD'));
+  assert.deepEqual(kwd.rows,[]);
+  assert.equal(kwd.currencyDigits,3);
+  assert.match(kwd.note,/1 product has incomplete/);
+  if(process.env.RANK_SCOPE_PROOF)fs.writeFileSync(process.env.RANK_SCOPE_PROOF,JSON.stringify({
+    results,monitor,kwd,staleExports:exportsToCheck.map(row=>row.intent),first:first[0].status,
+    retry:retry[0].status,captures},null,2));
+});
+
 test('product revenue separates units, profit, tax and currency with scoped exports',async()=>{
   const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
   const line=(sku,qty,total,cost,tax=0)=>({item_id:sku,item_name:sku,item_quantity:qty,total_amount:total,company_price_total:cost,tax_amount:tax});

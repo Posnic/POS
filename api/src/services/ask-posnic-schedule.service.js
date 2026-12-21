@@ -900,7 +900,8 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       const status=delivering?'needs_review':stop?'suspended':'failed';
       // Persist only fixed messages. Report contents and internal error details
       // must stay out of the schedule list.
-      const changed=!delivering && error?.code==='REGISTER_REPORT_CHANGED';
+      const changed=error?.code==='REGISTER_REPORT_CHANGED'?'Register':
+        error?.code==='PRODUCT_REPORT_CHANGED'?'Product':null;
       const updated=await col.updateOne(claimed, {
         ...activity(status,at,meter),
         $set: {
@@ -908,9 +909,9 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
           last_status: status,
           last_error: delivering
             ? 'Delivery was not confirmed. Check the provider before re-enabling.'
-            : changed ? (stop
-              ? 'Register figures changed. Nothing was sent. Review the register before resuming.'
-              : 'Register figures changed. Nothing was sent. Retry scheduled.')
+            : changed ? changed+' figures changed. Nothing was sent. '+(stop
+              ? 'Review the '+(changed==='Product'?'receipts':'register')+' before resuming.'
+              : 'Retry scheduled.')
             : stop ? 'Preparation stopped. Check owner access and report settings before resuming.'
               : 'Preparation failed. Check owner access and report settings.',
           ...(!delivering && !stop && manual ? {manual_retry:true} : {}),

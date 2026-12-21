@@ -34,15 +34,16 @@ async function rank(groups,outlet,period){
   for await(const row of groups){
     const code=row._id.code||outlet.currencyCode;
     const digits=policy({currencyCode:code,currencyDigits:row.digits??(code===outlet.currencyCode?outlet.currencyDigits:undefined)}).currencyDigits;
-    if(!currencies.has(code))currencies.set(code,{rows:[],excluded:0,count:0,positive:null,digits});
+    if(!currencies.has(code))currencies.set(code,{rows:[],excluded:0,count:0,positive:null,digits:null});
     const group=currencies.get(code);
     const name=String(row.label||row._id.id);
     const gross=money(row.gross,digits),gap=money(row.gap,digits);
-    if(!row.complete || digits!==group.digits || row.minDigits!==row.digits || row.firstUnit!==row.lastUnit ||
+    if(!row.complete || (group.digits!==null && digits!==group.digits) ||
        gross===null || gap===null || !Number.isFinite(Number(row.exposed))){
       group.excluded++;
       continue;
     }
+    group.digits=digits;
     if(gross>0 && (!group.positive || gross>group.positive.gross))group.positive={name,gross};
     if(gap<=0)continue;
     group.count++;

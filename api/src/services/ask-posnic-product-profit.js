@@ -76,6 +76,8 @@ async function productProfit(model, range, period, intent='product_profit', expo
     ...(revenueOnly ? [] : [{$set:{cost:{$cond:[{$eq:[{$type:'$items.company_price_total'},'missing']},
       {$multiply:['$units','$unitCost']},'$cost']}}}]),
     {$set:{complete:{$and:[
+      // Legacy receipts can omit precision. Explicit values must be supported.
+      {$in:[{$ifNull:['$currencyDigits',null]},[null,0,1,2,3,4]]},
       {$ne:[{$ifNull:['$product','']},'']},{$gt:['$units',0]},{$gte:['$amount','$tax']},
       ...['$units','$amount'].map(field=>({$lte:[field,Number.MAX_VALUE]})),
       {$gte:['$tax',0]},...(revenueOnly ? [] : [{$gt:['$cost',0]},{$lte:['$cost',Number.MAX_VALUE]}]),'$allocated',
@@ -85,11 +87,15 @@ async function productProfit(model, range, period, intent='product_profit', expo
     {$group:{_id:{code:'$code',id:{$toString:'$product'}},label:{$max:'$label'},sku:{$max:'$items.item_sku'},firstSku:{$min:'$items.item_sku'},
       ...(opportunities?{
         gap:{$sum:{$cond:[below,gap,0]}},exposed:{$sum:{$cond:[below,'$units',0]}},
-        lines:{$sum:{$cond:[below,1,0]}},minDigits:{$min:'$currencyDigits'},
-        firstUnit:{$min:{$ifNull:['$items.item_unit','']}},lastUnit:{$max:{$ifNull:['$items.item_unit','']}},
+        lines:{$sum:{$cond:[below,1,0]}},
       }:{}),
+      minDigits:{$min:'$currencyDigits'},
+      firstUnit:{$min:{$ifNull:['$items.item_unit','']}},lastUnit:{$max:{$ifNull:['$items.item_unit','']}},
       digits:{$max:'$currencyDigits'},complete:{$min:'$complete'},units:{$sum:'$units'},
       revenue:{$sum:{$subtract:['$amount','$tax']}},...(revenueOnly ? {} : {cost:{$sum:'$cost'}})}},
+    // Incompatible quantities or precision invalidate the whole product,
+    // including exports, recommendations and scheduled loss reports.
+    {$set:{complete:{$and:['$complete',{$eq:['$firstUnit','$lastUnit']},{$eq:['$minDigits','$digits']}]}}},
     ...(revenueOnly ? [] : [{$set:{gross:{$subtract:['$revenue','$cost']}}}]),
     {$set:{metric:revenueOnly ? '$revenue' : margin ? {$cond:[
       {$gt:['$revenue',0]},{$multiply:[100,{$divide:['$gross','$revenue']}]},null,
@@ -100,11 +106,11 @@ async function productProfit(model, range, period, intent='product_profit', expo
   const currencies = new Map();
   for await (const row of groups) {
     const code = row._id.code;
-    const group = currencies.get(code) || {rows:[],incomplete:0,zeroRevenue:0,count:0,digits:0};
+    const group = currencies.get(code) || {rows:[],incomplete:0,zeroRevenue:0,count:0,digits:null};
     currencies.set(code,group);
     const digits = policy({currencyCode:code,currencyDigits:row.digits ?? (code===outlet.currencyCode ? outlet.currencyDigits : undefined)}).currencyDigits;
-    group.digits=Math.max(group.digits,digits);
     if (!row.complete || ![row.units,row.revenue,row.metric,...(revenueOnly ? [] : [row.cost])].every(value=>Number.isFinite(Number(value)))) {group.incomplete++;continue;}
+    group.digits=Math.max(group.digits ?? 0,digits);
     if (margin && row.metric===null) {group.zeroRevenue++;continue;}
     if (losses && Number(row.gross)>=0) continue;
     group.count++;
@@ -116,6 +122,7 @@ async function productProfit(model, range, period, intent='product_profit', expo
   }
   const presentations=[], summaries=[];
   for (const [currency,group] of currencies) {
+    group.digits ??= currency===outlet.currencyCode ? outlet.currencyDigits : policy({currencyCode:currency}).currencyDigits;
     const names=new Map();
     for(const [name] of group.rows) names.set(name,(names.get(name)||0)+1);
     const ranked=group.rows.map(([name,units,revenue,cost,metric,sku])=>[
@@ -134,7 +141,7 @@ async function productProfit(model, range, period, intent='product_profit', expo
       note:[coverageLabel+' for '+period.replace(/_/g,' ')+'.',coverage,
         group.zeroRevenue ? group.zeroRevenue+' excluded for zero revenue.' : '',
         'Revenue excludes tax and includes line discounts.',
-        group.incomplete ? 'Check missing '+(revenueOnly?'line amounts':'costs')+' or tax, unreconciled refunds and bill-level discounts.' : ''].filter(Boolean).join(' ')});
+        group.incomplete ? 'Check missing '+(revenueOnly?'line amounts':'costs')+' or tax, unreconciled refunds, bill-level discounts, inconsistent units or currency precision.' : ''].filter(Boolean).join(' ')});
     const label=currency || 'Outlet currency';
     if (losses) {
       summaries.push(group.count ? label+' - '+group.count+(group.count===1?' product had':' products had')+' a verified gross loss.'
