@@ -49,18 +49,20 @@ function issueSetting(req, review, conversation, prefs) {
     settingValue(review.route,review.payload));
 }
 
-async function consumeSetting(req,route) {
+async function consumeSetting(req,route,preferences) {
   const proof = approval(req,route);
-  const [prefs,user] = await Promise.all([
+  const remember = preferences.store_conversations!==false;
+  const last = remember
+    ? await platform.previousAnswer(req,proof.conversation_id,{requireLastMessage:true})
+    : null;
+  // History resolution can take time. Refresh grants before consuming the approval.
+  const [prefs,user,enabled] = await Promise.all([
     platform.getPreferences(req), require('../middleware/auth').revalidateOperator(req),
+    require('./ai-assist-beta').enabled(proof.key.branch_id,proof.key.license),
   ]);
-  if (!activeOperator(user)) deny(403);
+  if (!enabled || !activeOperator(user)) deny(403);
   await require('./ai-assist-settings').authorize(req,route,prefs,user);
-  const remember = prefs.store_conversations!==false;
-  if (remember) {
-    const last = await platform.previousAnswer(req,proof.conversation_id,{requireLastMessage:true});
-    if (last?.setting_route!==route) deny();
-  }
+  if (remember !== (prefs.store_conversations!==false) || (remember && last?.setting_route!==route)) deny();
   await claim(proof,remember,settingValue(route,req.body));
 }
 

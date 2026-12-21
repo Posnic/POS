@@ -293,9 +293,10 @@ const assistSettings = require('../services/ai-assist-settings');
 function changeSetting(route) {
   return endpoint(async (req, res) => {
     const platform = require('../services/ask-posnic-platform.service');
-    await assistSettings.authorize(req, route, await platform.getPreferences(req));
+    const preferences = await platform.getPreferences(req);
+    await assistSettings.authorize(req, route, preferences);
     assistSettings.validate(route, req.body);
-    await require('../services/ai-assist-feature-review').consumeSetting(req,route);
+    await require('../services/ai-assist-feature-review').consumeSetting(req, route, preferences);
     const data = await assistSettings.applyReviewed(req, route);
     res.json({ type: 'success', data });
   });

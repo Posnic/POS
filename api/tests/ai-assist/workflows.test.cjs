@@ -5338,6 +5338,78 @@ if(process.env.ASSIST_SETTING_WEB)test('setting readback withholds success when 
   fs.writeFileSync(path.join(dir,'responses.json'),JSON.stringify(runs,null,2));
 });
 
+test('settings approvals recheck policy after loading the last conversation',async t=>{
+  const prefs=db.collection('ask_posnic_preferences'),users=db.collection('users');
+  const branches=db.collection('branches'),reviews=db.collection('assist_feature_reviews');
+  const key={license:String(license)};
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const original=platform.previousAnswer;
+  const actions=on=>prefs.updateOne(key,{$set:{actions_enabled:on}},{upsert:true});
+  const write=on=>users.updateOne({_id:owner},{$set:{'access.setting.write':on}});
+  const flags=db.collection('branch_features'),prior=await flags.findOne(scope);
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const feature=on=>flags.updateOne(scope,{$set:{module_ai_assist_enable:on}},{upsert:true});
+  const history=on=>prefs.updateOne(key,{$set:{store_conversations:on}});
+  await actions(true);
+  await write(true);
+  await setMode('ask');
+  await branches.updateOne({_id:branch},{$set:{footer_print:'Original',printall:false}});
+  let change;
+  t.mock.method(platform,'previousAnswer',async function(req,...args){
+    const last=await original.call(this,req,...args);
+    if(change && req.body?.review_token){
+      const revoke=change;
+      change=null;
+      await revoke();
+    }
+    return last;
+  });
+  const results=[];
+  for(const [question,route,field,expected] of [
+    ['Set receipt footer to See you soon','receipt-footer','footer_print','See you soon'],
+    ['add auto print for sales','receipt-auto-print','printall',true],
+    ['Change response language to Tamil','response-language','response_language','ta']
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.setting_review.route,route);
+    const body={...reply.setting_review.payload,...reply.setting_approval};
+    const apply=status=>call(assistant+route,{method:'PATCH',body,status});
+    const filter={...key,branch_id:String(branch),user_id:String(owner),feature:route};
+    const read=async()=>field==='response_language'?(await prefs.findOne(key))[field]:
+      (await branches.findOne({_id:branch}))[field];
+    const before=await read(),proposal=await reviews.findOne(filter);
+    assert.ok(proposal);
+    assert.notEqual(before,expected);
+    const denied=[];
+    for(const [policy,revoke,restore,status=403] of [
+      ['outlet',()=>feature(false),()=>feature(true)],
+      ['history',()=>history(false),()=>history(true),409],
+      ['shop',()=>actions(false),()=>actions(true)],
+      ['operator',()=>write(false),()=>write(true)],
+      ['mode',()=>setMode('read'),()=>setMode('ask')]
+    ]){
+      change=revoke;
+      try{
+        await apply(status);
+        assert.equal(change,null);
+        assert.deepEqual(await reviews.findOne(filter),proposal);
+        assert.equal(await read(),before);
+        denied.push({policy,status});
+      }finally{
+        change=null;
+        await restore();
+      }
+    }
+    await apply(200);
+    assert.equal(await read(),expected);
+    assert.equal(await reviews.findOne(filter),null);
+    await apply(409);
+    assert.equal(await read(),expected);
+    results.push({question,route,denied,before:before??null,after:await read(),replay:409});
+  }
+  if(process.env.ASSIST_SETTINGS_RECHECK)fs.writeFileSync(process.env.ASSIST_SETTINGS_RECHECK,JSON.stringify(results,null,2));
+});
+
 test('settings review checks access at execution and saves the reply language',async()=>{
   await post('ask',{question:'Change response language to Tamil'},{bearer:staffToken,status:403});
   const proposal=await ask('Change response language to Tamil');assert.equal(proposal.setting_review.route,'response-language');
