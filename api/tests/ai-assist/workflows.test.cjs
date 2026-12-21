@@ -44236,6 +44236,95 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   if(process.env.GST_PROOF)fs.writeFileSync(process.env.GST_PROOF,JSON.stringify({scope,sales,purchases,question,reply,plain,empty,rounded,persisted,denied,deniedExport,restrictedHistory},null,2));
 });
 
+test('register report permissions follow the current employee across questions, history and exports',async t=>{
+  const store=db.collection('cashregister'),users=db.collection('users');
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const register_id=new ObjectId();
+  const base={...scope,register_id,register_name:'Local Counter',opening_float:100,register_sales:[],
+    cashInOutDetail:[],register_opendate:day.clone().subtract(12,'days').toDate()};
+  const closed=offset=>({...base,register_status:'Closed',register_closedate:day.clone().subtract(offset,'days').toDate(),
+    countedAmount:[{paymenttype:'Cash',value:offset<2?112:100}],
+    closing_expected:100,closing_counted:offset<2?112:100,over_short:offset<2?12:0});
+  const records=[{...base,register_status:'Opened'},...Array.from({length:10},(_,i)=>closed(i))];
+  await store.insertMany(records.flatMap(row=>[row,{...row,branch_id:otherBranch,register_name:'Elsewhere Counter'},
+    {...row,license:new ObjectId(),register_name:'Foreign Counter'}]));
+  const snapshot=()=>store.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const grants={'access.report.read':true,'access.register.read':true,'access.dashboard.financials':true,
+    'access.sales.session_filter':false};
+  const employee=await users.findOne({_id:cashier});
+  const questions={
+    cash_balance:"Show today's cash balance.",
+    register_variance:'Find discrepancies in the cash register today',
+    tender_reconciliation:"Reconcile today's cash, card and UPI payments.",
+    stale_registers:'Which tills were left open?',
+    register_outliers:'Identify unusual cash register discrepancies yesterday'
+  };
+  assert.deepEqual(Object.keys(questions).sort(),[...require('../../src/services/ai-assist-registers').intents].sort());
+  const expected={
+    cash_balance:['100.00'],
+    register_variance:['100.00','112.00','Over 12.00'],
+    tender_reconciliation:['100.00','112.00','Over 12.00'],
+    stale_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open 24h+'],
+    register_outliers:['Over 12.00','0.00',8,'Unusual']
+  };
+  const results=[];
+  for(const [intent,question] of Object.entries(questions)){
+    // Each report gets an independent operator. Keep that operator's JWT
+    // unchanged through all four revocations and restorations.
+    const _id=new ObjectId();
+    await users.insertOne({...employee,_id,username:'report-'+intent});
+    const sessions=db.collection('user_sessions');
+    const login=await sessions.insertOne({...scope,user_id:_id,is_active:true,logout_time:null,login_time:new Date(Date.now()-60000)});
+    t.after(()=>sessions.deleteOne({_id:login.insertedId}));
+    const auth={bearer:jwt.sign({id:String(_id)},secret,{expiresIn:'1h'})};
+    const set=patch=>users.updateOne({_id},{$set:{...grants,...patch}});
+    await set({});
+    const reply=await post('ask',{question},auth);
+    assert.equal(reply.intent,intent);
+    assert.deepEqual(reply.presentation.rows.map(row=>row.slice(1)),[expected[intent]]);
+    const otherHistory=await call(assistant+'history/'+reply.conversation_id,{bearer:staffToken,status:404,envelope:true});
+    assert.doesNotMatch(JSON.stringify(otherHistory),/Local Counter|register_export/);
+    const history=()=>call(assistant+'history/'+reply.conversation_id,auth);
+    const check=async()=>{
+      const saved=await history();
+      assert.match(JSON.stringify(saved),/Local Counter/,intent);
+      assert.doesNotMatch(JSON.stringify(saved),/Elsewhere Counter|Foreign Counter/);
+    };
+    await check();
+    const {scope:{branch_id:report_branch,from,to},period,register_export}=reply;
+    assert.ok(register_export,intent);
+    const request={report_branch,from,to,intent,period,check:register_export,hours:reply.scope.hours};
+    const download=opts=>post('reports/registers',request,{...auth,...opts});
+    assert.deepEqual((await download()).view,reply.presentation);
+    assert.doesNotMatch(JSON.stringify(reply),/Elsewhere Counter|Foreign Counter/);
+    const otherExport=await post('reports/registers',{...request,report_branch:String(otherBranch)},
+      {...auth,status:403,envelope:true});
+    assert.equal(otherExport.data,undefined);
+    const changes=[];
+    for(const [key,granted] of Object.entries(grants)){
+      await set({[key]:!granted});
+      const denied={...auth,status:403,envelope:true};
+      const blocked=await post('ask',{question},denied);
+      const file=await download(denied);
+      const saved=await history();
+      assert.doesNotMatch(JSON.stringify([blocked,file,saved]),/Local Counter|Elsewhere Counter|Foreign Counter|register_export/,intent+' '+key);
+      assert.ok(!JSON.stringify(saved).includes(reply.answer));
+      assert.ok(blocked.data == null);
+      assert.equal(file.data,undefined);
+      await set({});
+      await check();
+      assert.deepEqual((await download()).view,reply.presentation);
+      changes.push({key,ask:blocked.message,export:file.message,historyRedacted:true,restored:true});
+    }
+    results.push({intent,question,answer:reply.answer,rows:reply.presentation.rows,expected:expected[intent],
+      otherEmployeeHistory:404,otherOutletExport:403,changes});
+  }
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.REGISTER_SCOPE_PROOF)fs.writeFileSync(process.env.REGISTER_SCOPE_PROOF,
+    JSON.stringify({results,unchangedRecords:before.length},null,2));
+});
+
 test('register count edits preserve one cash amount through refresh, close and Assist',async t=>{
   const registers=db.collection('cashregister'),branches=db.collection('branches');
   const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1}});
