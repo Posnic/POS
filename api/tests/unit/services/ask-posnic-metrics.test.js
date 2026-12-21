@@ -189,3 +189,19 @@ test('latency bounds distinguish stages, legacy rows, empty periods and timeouts
   expect(metrics.latencySummary(rows,'provider')).toEqual({total:1,sampled:1,upperMs:[10,10,10]});
   expect(metrics.latencySummary([],'provider')).toEqual({total:0,sampled:0,upperMs:[null,null,null]});
 });
+
+test('domain latency keeps partial coverage visible and excludes unrelated observations',()=>{
+  const rows=[
+    {kind:'request',requests:100,latency_ms:{500:100},by_domain:{Sales:{requests:90},Inventory:{requests:10}}},
+    {kind:'request',requests:3,latency_ms:{50:2,100:1},by_domain:{
+      Sales:{requests:2,latency_ms:{50:2}},Inventory:{requests:1,latency_ms:{100:1}}}},
+    {kind:'provider',calls:2,by_domain:{Sales:{calls:2,latency_ms:{25:1,overflow:1}}}},
+    {kind:'provider',calls:1,by_domain:{Sales:{calls:1,latency_ms:{10:2}}}},
+    {kind:'provider',calls:9}
+  ];
+  expect(metrics.latencySummary(rows,'request','Sales')).toEqual({total:92,sampled:2,upperMs:[50,50,50]});
+  expect(metrics.latencySummary(rows,'request','Inventory')).toEqual({total:11,sampled:1,upperMs:[100,100,100]});
+  expect(metrics.latencySummary(rows,'provider','Sales')).toEqual({total:3,sampled:2,upperMs:[25,'overflow','overflow']});
+  expect(metrics.latencySummary(rows,'provider','Inventory')).toEqual({total:0,sampled:0,upperMs:[null,null,null]});
+  expect(()=>metrics.latencySummary(rows,'request','Unregistered')).toThrow(/domain/);
+});

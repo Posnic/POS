@@ -9923,7 +9923,69 @@ test('concurrent managed receipt lookups bill only the signed-in outlet and retu
     JSON.stringify({question,provider:'simulated',peak,replies,ledger,shops:shops.map(({bearer,...shop})=>shop)},null,2),{flag:'wx'});
 });
 
+// Only used with this suite's disposable MongoMemoryServer. These tests
+// compare complete daily counters with one isolated provider workload.
+async function resetWorkloadMeters(){
+  await db.collection('ask_posnic_metrics').deleteMany({license:String(license)});
+  await db.collection('ai_usage').deleteMany({license:String(license),feature:'assist_report_routing'});
+}
+
+if(process.env.ASSIST_DOMAIN_TIMING)test('concurrent direct reports keep separate latency samples without model charges',async()=>{
+  const metrics=require('../../src/services/ask-posnic-metrics.service');
+  await resetWorkloadMeters();
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(12,'hours').toDate();
+  const id=await item('Coffee',{name:'Coffee',available_quantity:3,unit:'bags',track_inventory:true});
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',date,
+    items_total:150,sales_total:150,total_companyprice:90,tax:6,
+    items:[{item_id:id,item_name:'Coffee',item_quantity:30,total_amount:150}]});
+  const before=await sales.find(scope).toArray();
+  const cases=[
+    ['Which items will run out within 6 days?','stock_cover','Inventory'],
+    ['Show gross profit yesterday','gross_profit','Finance'],
+    ['Add up all our sales yesterday','recorded_total','Sales']
+  ];
+  const answers=[];
+  for(let wave=0;wave<5;wave++){
+    await Promise.all(cases.map(async ([question,intent,domain])=>{
+      const start=performance.now();
+      const result=await ask(question);
+      assert.equal(result.intent,intent);
+      assert.equal(result.action,undefined);
+      if(domain==='Inventory')assert.deepEqual(result.presentation.rows,[['Coffee','bags',3,30,1,3,0]]);
+      else assert.ok(result.answer.includes(domain==='Sales'?'150.00':'54.00'),result.answer);
+      answers.push({wave,question,intent,domain,answer:result.answer,duration:Math.round(performance.now()-start)});
+    }));
+  }
+  const query={license:String(license)};
+  let rows;
+  for(let attempt=0;attempt<100;attempt++){
+    rows=await db.collection(metrics.COLLECTION).find(query,{projection:{_id:0,license:0}}).toArray();
+    if(metrics.latencySummary(rows,'request').total===answers.length)break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.equal(rows.some(row=>row.kind==='provider'||row.kind==='cost'),false);
+  assert.equal(await db.collection('ai_usage').countDocuments({...query,feature:'assist_report_routing'}),0);
+  const groups={};
+  for(const [,,domain] of cases){
+    const summary=metrics.latencySummary(rows,'request',domain);
+    assert.equal(summary.total,5,domain);
+    assert.equal(summary.sampled,5,domain);
+    groups[domain]=summary;
+  }
+  for(const row of rows.filter(row=>row.kind==='request')){
+    for(const [key,count] of Object.entries(row.latency_ms))
+      assert.equal(Object.values(row.by_domain).reduce((n,x)=>n+(x.latency_ms[key]||0),0),count);
+  }
+  assert.doesNotMatch(JSON.stringify(rows),/profit today|yesterday|Coffee|Rice/);
+  assert.deepEqual(await sales.find(scope).toArray(),before);
+  const {items_total,total_companyprice,tax,items}=before[0];
+  const receipt={items_total,total_companyprice,tax,quantity:items[0].item_quantity};
+  fs.writeFileSync(process.env.ASSIST_DOMAIN_TIMING,JSON.stringify({receipt,answers,groups,rows},null,2),{flag:'wx'});
+});
+
 if(process.env.ASSIST_DISCONNECT_PROOF)test('disconnected receipt lookup counts a failed request and retains late model cost', {timeout:30000},async t=>{
+  await resetWorkloadMeters();
   const ai=require('../../src/services/ai.service');
   const metrics=require('../../src/services/ask-posnic-metrics.service');
   const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];
@@ -9979,6 +10041,13 @@ if(process.env.ASSIST_DISCONNECT_PROOF)test('disconnected receipt lookup counts 
   assert.deepEqual([request.requests,request.failed,request.answered],[2,1,1]);
   assert.deepEqual([request.by_domain.Unclassified.failed,request.by_domain.Sales.answered],[1,1]);
   assert.equal(metrics.latencySummary(rows,'request').sampled,2);
+  for(const kind of ['request','provider']){
+    for(const domain of ['Unclassified','Sales']){
+      const summary=metrics.latencySummary(rows,kind,domain);
+      assert.equal(summary.total,1,kind+' '+domain);
+      assert.equal(summary.sampled,1);
+    }
+  }
   assert.deepEqual([provider.calls,provider.succeeded,cost.calls,cost.tokens_in,cost.tokens_out],[2,2,2,200,40]);
   assert.deepEqual([cost.by_domain.Unclassified.calls,cost.by_domain.Sales.calls],[1,1]);
   assert.ok(cost.cost_microminor>0);
@@ -9987,6 +10056,7 @@ if(process.env.ASSIST_DISCONNECT_PROOF)test('disconnected receipt lookup counts 
 });
 
 if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile provider attempts, usage and empty replies',async t=>{
+  await resetWorkloadMeters();
   const ai=require('../../src/services/ai.service');
   const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];
   const saved=env.map(k=>process.env[k]);
@@ -10067,7 +10137,16 @@ if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile prov
   for(const [kind,row] of Object.entries({provider,request})){
     const summary=service.latencySummary([row],kind);
     assert.equal(summary.sampled,calls);
-    stages[kind]={...summary,buckets:row.latency_ms};
+    const groups={};
+    for(const [name,count] of [['Sales',completed],['Unclassified',calls-completed]]){
+      const group=service.latencySummary([row],kind,name);
+      assert.equal(group.total,count,kind+' '+name);
+      assert.equal(group.sampled,count);
+      groups[name]={...group,buckets:row.by_domain?.[name]?.latency_ms||{}};
+    }
+    for(const [key,n] of Object.entries(row.latency_ms))
+      assert.equal((groups.Sales.buckets[key]||0)+(groups.Unclassified.buckets[key]||0),n);
+    stages[kind]={...summary,buckets:row.latency_ms,groups};
   }
   const distribution=rows=>{
     const times=rows.map(row=>row.duration).sort((a,b)=>a-b);

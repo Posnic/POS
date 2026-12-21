@@ -50,15 +50,19 @@ const LIMITS_MS = [10,25,50,75,100,150,200,250,300,400,500,750,1000,1500,2000,
   2500,3000,4000,5000,7500,10000,15000,20000,30000,45000,60000,90000,120000];
 const buckets = [...LIMITS_MS, 'overflow'];
 
-function latencySummary(rows, kind) {
+function latencySummary(rows, kind, domain) {
+  if (domain !== undefined && !domains.has(domain)) throw new Error('Invalid latency domain');
   if (!['provider','request'].includes(kind)) throw new Error('Invalid latency dimension');
   const counts = buckets.map(() => 0);
   let total = 0;
   for (const row of rows) {
     if (row.kind !== kind) continue;
-    const observations = row[kind === 'provider' ? 'calls' : 'requests'];
+    // Never substitute a parent distribution for an unsampled domain.
+    const source = domain === undefined ? row : row.by_domain?.[domain];
+    if (!source) continue;
+    const observations = source[kind === 'provider' ? 'calls' : 'requests'];
     if (!Number.isSafeInteger(observations) || observations < 0) continue;
-    const samples = buckets.map(limit => row.latency_ms?.[limit] ?? 0);
+    const samples = buckets.map(limit => source.latency_ms?.[limit] ?? 0);
     total += observations;
     if (!samples.every(n => Number.isSafeInteger(n) && n >= 0) ||
         samples.reduce((sum,n) => sum+n,0) > observations) continue;
@@ -92,10 +96,10 @@ async function write(db, context, kind, values, dimensions = {}, at = new Date()
   if (kind === 'cost' && !currency) return;
   // Mirror the parent counters in the same atomic update. Legacy daily rows
   // can have totals larger than their classified subset.
-  if ((kind === 'cost' || kind === 'request') && domains.has(dimensions.domain)) {
-    for (const key of FIELDS[kind]) {
-      if (counters[key] !== undefined) counters['by_domain.' + dimensions.domain + '.' + key] = counters[key];
-    }
+  if (['cost', 'request', 'provider'].includes(kind) && domains.has(dimensions.domain)) {
+    // Snapshot the validated increments, including the one duration bucket.
+    for (const [key, value] of Object.entries(counters))
+      counters['by_domain.' + dimensions.domain + '.' + key] = value;
   }
   const payer = kind === 'cost' ? (dimensions.payer === 'posnic' ? 'posnic' : 'shop') : '';
   if (!indexed.has(db))
@@ -156,6 +160,8 @@ async function record(context, kind, values, dimensions) {
           job.settled += values.calls;
         }
       }
+    }
+    if (kind === 'cost' || kind === 'provider') {
       // Budget settlement runs independently. Only its best-effort telemetry
       // waits for the final POS response, including calls that finish late.
       const current = exchange.getStore();

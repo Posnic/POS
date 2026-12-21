@@ -1297,6 +1297,22 @@ rate limiting, process crashes and failed best-effort writes may be absent.
 Model-call health currently covers text generation and managed embeddings; own-key
 embedding costs are included when recorded, but their health is not instrumented.
 
+For a local performance review, pass daily rows from one shop and period to
+`latencySummary(rows, kind, domain)` in `ask-posnic-metrics.service.js`.
+Use `request` for response time and `provider` for individual model attempts.
+Omit the domain for the overall distribution. Domain names come from the
+report registry. The final delivered report determines the domain, so an
+interrupted request and its model calls count under `Unclassified`. Model
+calls outside an observed chat count under `OutsideChat`. Provider duration
+excludes the wait for the final response classification.
+
+`upperMs` gives the upper bounds for p50, p95 and p99 in that order.
+`overflow` means more than 120 seconds and null means no usable samples.
+Report `sampled` alongside `total`. Older domain counts can lack timing
+samples and older provider calls can lack domain counts altogether.
+Compare distributions using their sample counts. Subtracting percentiles
+cannot give the overhead of a request that may use zero or many model calls.
+
 The date range is limited to 31 days within the last 90 days. Intranet uses four
 concurrent host reads, one active batch and a bounded 60-second cache. Gateway
 requires an exact `INSTANCE_NAME` match in its tenant registry and runs a bounded
