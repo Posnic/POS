@@ -59,6 +59,7 @@ async function confirm(req,review){
     const sale=await db.collection('sales').findOne({...filter,_id:new ObjectId(review.order)},options);
     if(!sale)fail('Review the order again.');
     const prior=await existing(db,wall,sale,options);
+    await req.verifyAssistConversion();
     if(prior)return prior;
     if(version(sale)!==review.version)fail('The order changed. Review it again.');
     const invoice=await new Invoice().invoiceBookedOrder(sale,{...req.tenantContext,userName:req.user.username},options);

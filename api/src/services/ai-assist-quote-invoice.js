@@ -25,6 +25,7 @@ async function authorize(req) {
     reject('Your account needs sales access and permission to prepare sales drafts.',403);
   if (!['true','1','enable','enabled','yes','on'].includes(String(req.assistFeatureValues?.invoices_enable ?? true).toLowerCase()))
     reject('Enable Invoices for this outlet before creating an invoice.',403);
+  return prefs;
 }
 
 const orders=require('./ai-assist-order-invoice');
@@ -62,7 +63,8 @@ async function prepare(req, match) {
 }
 
 async function confirm(req,res) {
-  await authorize(req);
+  const prefs=await authorize(req);
+  req.verifyAssistConversion=require('./ai-assist-verified-read').beforeWrite(req,prefs);
   let review;
   try {
     review=jwt.verify(req.body.token,secret(),{algorithms:['HS256'],audience});

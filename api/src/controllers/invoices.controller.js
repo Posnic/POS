@@ -80,6 +80,7 @@ module.exports = {
       const q = await quotes.getQuote(req.params.quoteId, ctx);
       if (!q.status) return fail(res, q.message, 404);
       const quote = q.data;
+      await req.verifyAssistConversion?.();
       if (quote.status === 'invoiced' && quote.invoice_id) {
         return ok(
           res,
@@ -113,7 +114,7 @@ module.exports = {
         'Invoice ' + created.data.invoice_id + ' created from the quote'
       );
     } catch (error) {
-      if (error.statusCode === 409) return fail(res, error.message, 409);
+      if ([403, 409].includes(error.statusCode)) return fail(res, error.message, error.statusCode);
       console.error('Error in invoices fromQuote:', error);
       return fail(res, error.message, 500);
     }

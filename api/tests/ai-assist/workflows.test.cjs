@@ -30999,6 +30999,74 @@ test('quote conflict preserves linked invoice against delayed '+action,async()=>
   for(const k of ['sales','payments','quantity'])assert.equal(after[k],before[k]);
 });
 
+test('invoice conversion checks current access before linking quotes and booked orders',async t=>{
+  const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const original=platform.getPreferences;
+  const permit=on=>prefs.updateOne({license:String(license)},
+    {$set:{allowed_actions:on?['sale_draft','sale_checkout']:[]}},{upsert:true});
+  await users.updateOne({_id:owner},{$set:{'access.sales.read':true,'access.sales.write':true}});
+  await setMode('ask');
+  await permit(true);
+  const id=await item('QUOTE-ACCESS');
+  const proposal=await ask('Create sale for 2 x Drink QUOTE-ACCESS');
+  const saved=await post('actions/confirm',{token:proposal.sale_review});
+  const sources=[['quote','Convert quote '+saved.output.quotation.quote_id+' to an invoice',100]];
+  if(process.env.ASSIST_REFUND_REPLICA==='1'){
+    await db.collection('sales').insertOne({...scope,sales_id:'ORD-250',sale_process:'Add',payment_status:'Paid',
+      payment_mode:'Cash',sales_total:105,tax:5,date:new Date(),items:[{item_id:String(id),item_name:'Drink QUOTE-ACCESS',
+        item_quantity:2,item_price:50,tax:5,tax_type:'exclusive'}]});
+    sources.push(['order','Convert sales order ORD-250 to invoice',105]);
+  }
+  let change;
+  t.mock.method(platform,'getPreferences',async function(req,...rest){
+    const active=await original.call(this,req,...rest);
+    if(change && req.body?.token){
+      const revoke=change;
+      change=null;
+      await revoke();
+    }
+    return active;
+  });
+  const records=()=>Promise.all(['quotes','sales','invoices','items','transaction','stocklogs'].map(
+    name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
+  const results=[];
+  for(const [source,question,total] of sources){
+    const review=await ask(question);
+    assert.ok(review.invoice_review,review.answer);
+    const act=(status=200)=>post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion},{status});
+    const before=await records();
+    const denied=[];
+    for(const [policy,revoke,restore] of [
+      ['shop',()=>permit(false),()=>permit(true)],
+      ['operator',()=>users.updateOne({_id:owner},{$set:{'access.sales.write':false}}),
+        ()=>users.updateOne({_id:owner},{$set:{'access.sales.write':true}})],
+      ['mode',()=>setMode('read'),()=>setMode('ask')]
+    ]){
+      change=revoke;
+      try{
+        await act(403);
+        assert.equal(change,null);
+        assert.deepEqual(await records(),before);
+        denied.push({policy,status:403});
+      }finally{
+        change=null;
+        await restore();
+      }
+    }
+    const invoice=await act();
+    assert.equal((await act()).id,invoice.id);
+    const after=await records();
+    assert.deepEqual(after.slice(3),before.slice(3));
+    assert.equal(after[2].length,before[2].length+1);
+    const doc=after[2].find(row=>String(row._id)===invoice.id);
+    assert.equal(doc.total,total);
+    assert.equal(doc.balance,source==='quote'?100:0);
+    results.push({source,question,denied,total:doc.total,balance:doc.balance,invoicesAdded:after[2].length-before[2].length});
+  }
+  if(process.env.ASSIST_CONVERSION_RECHECK)fs.writeFileSync(process.env.ASSIST_CONVERSION_RECHECK,JSON.stringify(results,null,2));
+});
+
 test('simultaneous quote conversions keep a single draft invoice with its quoted amount',async()=>{
   const id=await item('QUOTE-RACE');
   const before=(await db.collection('items').findOne({_id:id})).available_quantity;
