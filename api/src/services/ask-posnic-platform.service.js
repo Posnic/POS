@@ -2,6 +2,7 @@
 const { effectiveType } = require('../utils/access-resolver');
 
 const { ensureIndexOnce } = require('../db/ensure-index');
+const { reviewCopy, recordedAnswer } = require('./ai-assist-review-language');
 const { receiptSessionDates } = require('./ai-assist-recorded-sales');
 const crypto = require('crypto');
 const { ObjectId } = require('mongodb');
@@ -750,6 +751,7 @@ async function history(req, conversationId, page) {
 }
 
 async function checkoutHistory(req, rows, detail) {
+  const prompts = new Map();
   const cash = [],
     kitchen = [],
     answers = new Map();
@@ -760,6 +762,10 @@ async function checkoutHistory(req, rows, detail) {
       delete payload.checkoutKey;
       // History can describe the receipt but cannot present a live payment decision.
       if (payload.intent === 'cash_sale_action' && payload.receipt_summary) {
+        if (payload.checkout_status === 'cancelled')
+          payload.answer = reviewCopy(payload.receipt_summary)?.cancelled || 'Checkout cancelled.';
+        if (detail && payload.receipt_summary.payment_question)
+          prompts.set(payload, payload.receipt_summary.payment_question);
         delete payload.receipt_summary.payment_question;
         delete payload.receipt_summary.cash_labels;
       }
@@ -818,7 +824,7 @@ async function checkoutHistory(req, rows, detail) {
       sale, cashAnswer.receipt_summary, scope(req).user_id
     )) {
       cashAnswer.checkout_status='recorded';
-      cashAnswer.answer += '\nSale recorded · ' + sale.sales_id;
+      cashAnswer.answer = recordedAnswer(cashAnswer, prompts.get(cashAnswer), sale.sales_id);
       cashAnswer.receipt_context = String(sale._id);
       cashAnswer.sale_number = sale.sales_id;
       if (sale.cash_received !== undefined) {

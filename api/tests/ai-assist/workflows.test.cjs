@@ -6619,7 +6619,7 @@ test('retail cash receipt is paid once and a cash review cannot override the acc
   assert.equal((await savedAnswer()).answer,second.answer);
   await confirm(second.cash_review);await confirm(second.cash_review);
   const sales=await db.collection('sales').find(scope).toArray();assert.equal(sales.length,1);
-  assert.equal((await savedAnswer()).answer,second.answer+'\nSale recorded · '+sales[0].sales_id);
+  assert.equal((await savedAnswer()).answer,'Customer: Walk-in\n2 × Coke 300 ml @ 60.00\nTotal INR 132.00 including tax 12.00.\nSale recorded · '+sales[0].sales_id);
   assert.equal((await savedAnswer()).receipt_context,String(sales[0]._id));
   assert.equal((await savedAnswer()).checkoutKey,undefined);
   await db.collection('users').updateOne({_id:actor},{$set:{'access.sales.session_filter':true}});
@@ -16444,6 +16444,49 @@ test('cash checkout resolves translated aliases and conflicting barcodes against
   assert.deepEqual(balances,[10,8]);
   if(process.env.ASSIST_ALIAS_EVIDENCE) fs.writeFileSync(process.env.ASSIST_ALIAS_EVIDENCE,
     JSON.stringify({checks,selected:String(b),receipt:done.sales_id,total:bill.sales_total,balances},null,2));
+});
+
+test('checkout history distinguishes pending, recorded and cancelled payments in the review language',async()=>{
+  const {prompt,balances}=await compoundBasket();
+  const records=[];
+  for(const [language,recorded,cancelled] of [
+    ['ta','விற்பனை பதிவு செய்யப்பட்டது','விற்பனை ரத்து செய்யப்பட்டது.'],
+    ['hi','बिक्री दर्ज की गई','बिक्री रद्द कर दी गई।'],
+    ['ar','تم تسجيل البيع','أُلغيت عملية البيع.'],
+    ['es','Venta registrada','Venta cancelada.'],
+  ]){
+    await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:language}},{upsert:true});
+    const lookup=async draft=>(await call(assistant+'history/'+draft.conversation_id)).messages.at(-1).payload;
+    const before=await balances(),draft=await ask(prompt);
+    const pending=await lookup(draft);
+    assert.equal(pending.checkout_status,'unverified');
+    assert.ok(!pending.answer.includes(recorded));
+    const endpoint='cash-sales/'+draft.cash_review+'/confirm';
+    const sale=await post(endpoint,{cash_received:'60'});
+    assert.equal((await post(endpoint,{cash_received:'60'})).sales_id,sale.sales_id);
+    const paid=await lookup(draft);
+    assert.equal(paid.checkout_status,'recorded');
+    assert.equal(paid.receipt_context,sale.sales_id);
+    assert.ok(!paid.answer.includes(draft.receipt_summary.payment_question),paid.answer);
+    assert.ok(paid.answer.includes(recorded+' · '+paid.sale_number),paid.answer);
+    assert.ok(paid.answer.includes('Walk-in') && paid.answer.includes('2 × Tea') && paid.answer.includes('INR 50.00'));
+    assert.deepEqual([paid.cash_received,paid.change_due],[60,10]);
+    const other=await ask(prompt);
+    await post('cash-sales/'+other.cash_review+'/cancel',{revision:0});
+    const closed=await lookup(other);
+    assert.equal(closed.checkout_status,'cancelled');
+    assert.equal(closed.answer,cancelled);
+    for(const row of [pending,paid,closed]){
+      assert.equal(row.receipt_summary.payment_question,undefined);
+      assert.equal(row.receipt_summary.cash_labels,undefined);
+      assert.equal(row.cash_review,undefined);
+    }
+    const after=await balances();
+    assert.deepEqual(after,[before[0]-2,before[1]-1,before[2]]);
+    assert.equal(await db.collection('sales').countDocuments(scope),records.length+1);
+    records.push({language,before,after,prompt,question:draft.receipt_summary.payment_question,pending,paid,closed});
+  }
+  if(process.env.ASSIST_RECEIPT_STATES)fs.writeFileSync(process.env.ASSIST_RECEIPT_STATES,JSON.stringify(records,null,2));
 });
 
 test('cancelled cash cart stays cancelled after retries and conversation reload',async()=>{
