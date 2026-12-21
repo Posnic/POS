@@ -44,6 +44,7 @@ async function website(path, body, token) {
             : 6500
     ),
   });
+  if (path === 'support') return require('./help-feedback.service').ticketResult(response);
   if (response.status === 204) return {};
   const data = await response.json();
   if (!response.ok)
@@ -215,7 +216,7 @@ async function support(req, res) {
     /^[a-f0-9-]{36}$/i.test(exchangeId) &&
     (await db
       .collection('ai_assist_feedback_receipts')
-      .findOne({ ...s, _id: exchangeId }, { projection: { _id: 1 } }));
+      .findOne({ ...s, _id: exchangeId, expires: { $gt: new Date() } }, { projection: { _id: 1 } }));
   const edition = req.assistAccess.cloud
     ? 'Cloud'
     : { expired: 'Expired Cloud', community: 'Community' }[req.assistAccess.state] || 'Unknown';
@@ -239,7 +240,12 @@ async function support(req, res) {
     ...(receipt ? { assistExchange: receipt._id } : {}),
     logTail,
     attachments: [{ name: 'conversation.txt', data: transcript }],
-  });
+  }).catch(() => ({
+    status: 503,
+    message: 'Could not confirm your support request. Check your connection before retrying.',
+  }));
+  if (result.status !== 200)
+    return res.status(result.status).json({ type: 'error', message: result.message });
   return res.json({ type: 'success', data: { reference: result.reference } });
 }
 async function dictate(req, res) {

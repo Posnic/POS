@@ -187,6 +187,87 @@ async function call(route,{method='GET',body,bearer=token,status=200,outlet=bran
 }
 const post=(route,body={},opts={})=>call(assistant+route,{method:'POST',body,...opts});
 const ask=question=>post('ask',{question});
+test('support requires a confirmed ticket, rejects demo sends and scopes diagnostic links',async t=>{
+  const requests=[],results=[],original=global.fetch;
+  const oldDemo=process.env.DEMO_MODE;
+  const restoreDemo=()=>{if(oldDemo===undefined)delete process.env.DEMO_MODE;else process.env.DEMO_MODE=oldDemo;};
+  t.after(restoreDemo);
+  const local={user_id:String(owner),license:String(license),branch_id:String(branch)};
+  const feedback=db.collection('ai_assist_feedback_receipts'),audit=db.collection('ask_posnic_audit');
+  const exchange=require('node:crypto').randomUUID();
+  const logId=new ObjectId(),foreignId=new ObjectId();
+  const current=await ask('Show sales today');
+  assert.ok(current.conversation_id);
+  await feedback.insertOne({...local,_id:exchange,expires:new Date(Date.now()+60000)});
+  await audit.insertMany([{...local,_id:logId,at:new Date(),event:'example_local'},
+    {...local,_id:foreignId,at:new Date(),branch_id:String(otherBranch),event:'example_other'}]);
+  t.after(async()=>{
+    await feedback.deleteOne({_id:exchange});
+    await audit.deleteMany({_id:{$in:[logId,foreignId]}});
+  });
+  const body={email:'staff@example.invalid',detail:'The report did not open.',transcript:'Operator: Show sales today',
+    conversation_id:current.conversation_id,exchange_id:exchange};
+  let reply;
+  t.mock.method(global,'fetch',async(target,options)=>{
+    const endpoint=new URL(target);
+    assert.equal(endpoint.origin,'https://assist.invalid');
+    if(endpoint.pathname!=='/api/support')return original(target,options);
+    assert.equal(options.redirect,'error');
+    requests.push(JSON.parse(options.body));
+    return reply();
+  });
+  async function submit(name,respond,status,send=true,payload=body){
+    reply=respond;
+    const start=requests.length;
+    let http;
+    try{
+      const response=await post('support',payload,{status,envelope:true,onStatus:value=>{http=value;}});
+      if(status===200)assert.deepEqual(response,{type:'success',data:{reference:'SUP-230'}});
+      else{
+        assert.equal(response.type,'error');
+        assert.equal(response.data?.reference,undefined);
+        assert.doesNotMatch(JSON.stringify(response),/private upstream|SUP-230/);
+      }
+      assert.equal(requests.length-start,Number(send),name);
+    }finally{
+      const outgoing=requests.length>start?requests.at(-1):undefined;
+      results.push({name,http,submissions:requests.length-start,exchange:!!outgoing?.assistExchange,
+        linkedChat:!!outgoing?.logTail.includes('Conversation: '+body.conversation_id)});
+      if(process.env.SUPPORT_TEST_REPORT)fs.writeFileSync(process.env.SUPPORT_TEST_REPORT,JSON.stringify(results,null,2));
+    }
+  }
+  const success=()=>Response.json({ok:true,reference:'SUP-230'});
+  process.env.DEMO_MODE='1';
+  try{await submit('demo',success,403,false);}finally{restoreDemo();}
+  await submit('empty transcript',success,400,false,{...body,transcript:'  '});
+  await submit('empty acknowledgement',()=>new Response(null,{status:204}),502);
+  await submit('unconfirmed reference',()=>Response.json({reference:'SUP-230'}),502);
+  await submit('explicit refusal',()=>Response.json({ok:false,reference:'SUP-230'}),502);
+  await submit('invalid characters',()=>Response.json({ok:true,reference:'ticket / not valid'}),502);
+  await submit('wrong type',()=>Response.json({ok:true,reference:['SUP-230']}),502);
+  await submit('oversized reference',()=>Response.json({ok:true,reference:'a'.repeat(33)}),502);
+  await submit('malformed reply',()=>new Response('private upstream'),502);
+  await submit('failed response with reference',()=>Response.json({ok:true,reference:'SUP-230'},{status:500}),502);
+  await submit('rate limit',()=>Response.json({error:'private upstream'},{status:429}),429);
+  await submit('offline',()=>{throw Error('private upstream');},503);
+  await submit('confirmed',success,200);
+  const ticket=requests.at(-1);
+  assert.equal(ticket.assistExchange,exchange);
+  assert.ok(ticket.logTail.includes('Conversation: '+current.conversation_id));
+  assert.ok(ticket.logTail.some(line=>line.endsWith(' example_local')));
+  assert.ok(!ticket.logTail.some(line=>line.includes('example_other')));
+  assert.deepEqual(ticket.attachments,[{name:'conversation.txt',data:body.transcript}]);
+  await feedback.updateOne({_id:exchange},{$set:{expires:new Date(0)}});
+  await submit('expired exchange',success,200);
+  assert.equal(requests.at(-1).assistExchange,undefined);
+  await feedback.updateOne({_id:exchange},{$set:{expires:new Date(Date.now()+60000),user_id:String(cashier)}});
+  await submit('another operator exchange',success,200);
+  assert.equal(requests.at(-1).assistExchange,undefined);
+  cloud=false;
+  await submit('community support',success,200);
+  assert.ok(requests.at(-1).logTail.includes('Edition: Community'));
+});
+
 test('public Assist operation directory resolves canonical and legacy routes with the same JWT checks',async t=>{
   const spec=require('../../../docs/openapi.json');
   const inventory=require('../../src/services/assist-directory/inventory.json');

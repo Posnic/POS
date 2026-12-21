@@ -387,7 +387,7 @@ router.get(
     });
   })
 );
-router.post('/support', beta.support);
+router.post('/support', require('../config/demo-mode').demoGuard, endpoint(beta.support));
 router.post('/dictate', beta.dictate);
 router.get('/capabilities', endpoint(controller.capabilities.bind(controller)));
 router.get('/status', controller.status.bind(controller));
