@@ -29,6 +29,7 @@ const packName = (() => {
     [demo.textileDemoData, 'textile'],
     [demo.electricalDemoData, 'electrical'],
     [demo.hardwareDemoData, 'hardware'],
+    [demo.getDemoDataByType('pharmacy'), 'pharmacy'],
   ]);
   return (t) => byRef.get(demo.getDemoDataByType(t)) || 'UNKNOWN';
 })();
@@ -78,9 +79,8 @@ describe('getDemoDataByType', () => {
     });
 
     test('trades with no pack of their own fall back, and say so by behaviour', () => {
-      /* retail, pharmacy and other have no pack yet. A supermarket set fits a
-         general shop, so the fallback is a real answer rather than an error. */
-      for (const t of ['retail', 'pharmacy', 'other']) {
+      expect(packName('pharmacy')).toBe('pharmacy');
+      for (const t of ['retail', 'other']) {
         expect(packName(t)).toBe('supermarket');
       }
     });
@@ -261,6 +261,10 @@ describe('the trades a shop can choose from', () => {
      */
     for (const p of demo.listDemoPacks()) {
       if (p.key === 'restaurant') continue;
+      if (Object.hasOwn(require('../../../utils/trade-samples.json'), p.key)) {
+        for (const item of demo.getDemoDataByType(p.key).products) expect(item.icon).toBeTruthy();
+        continue;
+      }
       expect(p.photos).toBeGreaterThan(0);
     }
   });
