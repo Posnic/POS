@@ -272,9 +272,9 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         search.focus();
     });
     on(compact,'change',() => {
-        // The coupon dialog is mounted outside the cart. Keep its opener
+        // These dialogs are mounted outside the cart. Keep their openers
         // visible so the browser can restore focus on dismissal.
-        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon')?.open));
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-charges[open]')));
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
@@ -844,7 +844,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 coupon.render(couponCode,false,pricing.coupon);
             }
             if (draft.charges) {
-                if (pricing.charges?.length!==draft.charges.length) throw Error('Review the additional charges.');
+                if (pricing.charges?.length!==draft.charges.length) throw Error(t('lang_additional_charges','Additional charges')+' · '+t('lang_desktop_retry','Try again'));
                 draft.charges=pricing.charges;
                 charges=pricing.charges;
                 renderCharges(charges,false);

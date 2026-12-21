@@ -14,20 +14,11 @@ export function quotedDue(pricing,draft) {
     return tip.due;
 }
 
-// Normalize only the active numbering system. Group separators, mixed
-// decimal marks, exponents and excess currency precision remain invalid.
+// Use the same local digits and precision as additional charges.
 export function tipInput(locale,digits=2) {
     const format=new Intl.NumberFormat(locale,{useGrouping:false});
-    const decimal=format.formatToParts(1.1).find(p=>p.type==='decimal').value;
-    const numerals=Array.from({length:10},(_,i)=>format.format(i));
     return {
-        parse(value) {
-            const normalized=Array.from(value,char=>{
-                const n=numerals.indexOf(char);
-                return n<0?char:String(n);
-            }).join('');
-            return chargeAmount(normalized,decimal,digits);
-        },
+        parse(value) { return chargeAmount(value,locale,digits); },
         display(value) { return format.format(value); }
     };
 }

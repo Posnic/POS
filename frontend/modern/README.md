@@ -593,6 +593,10 @@ Modern cart’s Add charge dialog. The existing custom_charges_enable branch
 preference must be explicitly true. There is no automatic fee. The cashier
 can add, edit or remove named amounts, preview the order total, apply the
 list or cancel it. Enter adds the current charge. Escape cancels the dialog.
+Choose Save changes to keep the list on the cart. Charge and tip amounts
+accept the checkout locale’s digits and decimal separator, including Arabic
+keyboard digits in Arabic. Enter amounts without grouping separators. The
+shop precision and the two-decimal API limit both apply.
 The list is cleared when the cart is emptied. Charge names and taxes are
 itemized at cash review. The [Square service charge guide](https://squareup.com/help/us/en/article/7625-get-started-with-service-charges)
 informed the separation between an optional charge and its tax.
@@ -613,6 +617,12 @@ tax regimes, outlet rules and historical edits need their own checks.
 
     node frontend/modern/tests/authenticated.cjs --charge-classic
     node frontend/modern/tests/authenticated.cjs --charge-fixed
+
+For the narrow translated editor, run the fixed or touch case with
+`POSNIC_TEST_CHARGE_LANG` set to `ar` or `ta` in that test process.
+The fixed case also checks an interrupted preview and retry.
+
+    node frontend/modern/tests/authenticated.cjs --charge-fixed --electron
     node frontend/modern/tests/authenticated.cjs --charge-touch
     node frontend/modern/tests/authenticated.cjs --charge-net
     node frontend/modern/tests/authenticated.cjs --charge-off

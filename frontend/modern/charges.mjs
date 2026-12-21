@@ -1,12 +1,12 @@
-// Only commit the staged list when the cashier accepts the service quote.
-export function chargeAmount(text, decimal, digits=2) {
-    const raw=text.trim().replace(decimal,'.');
-    const amount=Number(raw);
-    if (!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(amount) || amount<=0 ||
-        (raw.split('.')[1]?.length||0)>Math.min(2,digits)) return null;
-    return amount;
+import {decimalValue} from './weight.mjs';
+
+// The shop may use fewer decimal places than the two supported by the API.
+export function chargeAmount(text, locale, digits=2) {
+    const amount=decimalValue(text,locale,Math.min(2,digits));
+    return Number.isFinite(amount) && amount>0 ? amount : null;
 }
 
+// Only commit the staged list when the cashier accepts the service quote.
 export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,currency,digits,price,apply}) {
     const launch=document.createElement('button');
     launch.id='charges';
@@ -16,31 +16,44 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
     dialog.id='sale-charges';
     dialog.setAttribute('aria-labelledby','charges-title');
     dialog.innerHTML=`
-        <h2 id="charges-title">Additional charges</h2>
-        <form>
-          <label>Charge name<input id="charge-name" required maxlength="60" autocomplete="off" autofocus></label>
-          <label><span id="charge-currency"></span><input id="charge-amount" required inputmode="decimal" autocomplete="off" aria-describedby="charge-result"></label>
+        <h2 id="charges-title"></h2>
+        <form novalidate>
+          <label><span id="charge-label"></span><input id="charge-name" dir="auto" aria-describedby="charge-result" required maxlength="60" autocomplete="off" autofocus></label>
+          <label><span id="charge-currency"></span><input id="charge-amount" dir="ltr" required inputmode="decimal" autocomplete="off" aria-describedby="charge-result"></label>
           <label class="charge-tax"><input type="checkbox"><span></span></label>
-          <button id="charge-add">Add charge</button>
+          <button id="charge-add"></button>
         </form>
         <ul></ul>
-        <div id="charge-result" aria-live="polite"></div>
-        <button id="charge-retry" hidden>Retry</button>
-        <footer><button id="cancel-charges">Cancel</button><button class="primary">Apply charges</button></footer>`;
+        <div id="charge-result" aria-live="polite" aria-atomic="true" dir="auto"></div>
+        <button id="charge-retry" hidden></button>
+        <footer><button id="cancel-charges"></button><button class="primary"></button></footer>`;
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
     const name=get('#charge-name'), amount=get('#charge-amount'), tax=get('input[type=checkbox]');
     const list=get('ul'), form=get('form'), result=get('#charge-result'), retry=get('#charge-retry');
     const save=get('.primary'), add=get('#charge-add');
-    get('#charge-currency').textContent='Amount ('+currency+')';
-    const decimal=new Intl.NumberFormat(locale).formatToParts(1.1).find(p=>p.type==='decimal').value;
+    const title=t('lang_additional_charges','Additional charges');
+    const taxLabel=t('lang_module_tax','Tax');
+    const editAmount=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:2}).format;
+    const percent=new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format;
+    get('#charges-title').textContent=title;
+    get('#charge-label').textContent=t('lang_charge_name_e_g_parcel','Charge name (e.g. Parcel)');
+    get('#charge-currency').textContent=t('lang_amount','Amount')+' ('+currency+')';
+    retry.textContent=t('lang_retry','Retry');
+    get('#cancel-charges').textContent=t('lang_cancel','Cancel');
+    save.textContent=t('lang_save_changes','Save changes');
+    function isolated(value) {
+        const part=document.createElement('bdi');
+        part.textContent=value;
+        return part;
+    }
     let canTax=false;
     function showTax(options) {
         canTax=!!options?.rate;
         tax.parentElement.hidden=!options?.rate && !tax.checked;
-        if (!options?.rate) get('.charge-tax span').textContent='Tax unavailable · clear tax to continue';
-        if (options?.rate) get('.charge-tax span').textContent=options.taxName+' · '+
-            new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(options.rate)+'%';
+        const label=get('.charge-tax span');
+        if (!canTax) label.textContent=taxLabel+' · '+t('lang_about_unavailable','Unavailable');
+        else label.replaceChildren(isolated(options.taxName),' · ',isolated(percent(options.rate/100)));
     }
     let entries=[], accepted=[], revision=0, editing=-1, ready=false;
     function controls() {
@@ -60,24 +73,28 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
         entries.forEach((entry,i)=>{
             const row=document.createElement('li');
             const edit=document.createElement('button');
-            edit.textContent=entry.name+' · '+money(entry.amount)+
-                (entry.taxed ? entry.tax_amount===undefined?' + tax':' + '+money(entry.tax_amount)+' '+entry.tax_name : '');
-            edit.setAttribute('aria-label','Edit '+edit.textContent);
+            edit.append(isolated(entry.name),' · ',isolated(money(entry.amount)));
+            if (entry.taxed) {
+                edit.append(document.createElement('br'));
+                if (entry.tax_amount===undefined) edit.append(taxLabel);
+                else edit.append(isolated(entry.tax_name),' ',isolated(money(entry.tax_amount)));
+            }
+            edit.setAttribute('aria-label',t('lang_action_edit','Edit')+' '+edit.textContent);
             const remove=document.createElement('button');
-            remove.textContent='Remove';
-            remove.setAttribute('aria-label','Remove '+entry.name);
+            remove.textContent=t('lang_remove','Remove');
+            remove.setAttribute('aria-label',remove.textContent+' '+entry.name);
             edit.onclick=()=>{
                 if (editing>=0 || name.value || amount.value || tax.checked) {
-                    result.textContent='Finish the current charge first.';
+                    result.textContent=t('lang_finish','Finish')+' · '+get('#charge-label').textContent;
                     name.focus();
                     return;
                 }
                 editing=i;
                 name.value=entry.name;
-                amount.value=String(entry.amount).replace('.',decimal);
+                amount.value=editAmount(entry.amount);
                 tax.checked=entry.taxed;
                 if (entry.taxed) tax.parentElement.hidden=false;
-                add.textContent='Update charge';
+                add.textContent=t('lang_updatebtn_title','Update');
                 controls();
                 name.focus();
             };
@@ -98,32 +115,33 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
         retry.hidden=true;
         controls();
         render();
-        result.textContent='Checking order total…';
+        result.textContent=t('lang_loading_3','Loading…');
         try {
             const pricing=await price(entries);
             if (id!==revision) return;
-            if (entries.length && pricing.charges?.length!==entries.length) throw Error('Charges unavailable.');
+            if (entries.length && pricing.charges?.length!==entries.length) throw Error(title+' · '+t('lang_about_unavailable','Unavailable'));
             showTax(pricing.chargeOptions);
             entries=pricing.charges || [];
             ready=true;
             render();
-            result.textContent='Order total '+money(pricing.tip?.due ?? pricing.header.salesTotalForDoc)+
-                (entries.length===20?' · Limit of 20 charges reached':'');
+            result.replaceChildren(t('lang_sale_total','Sale total')+' ',isolated(money(pricing.tip?.due ?? pricing.header.salesTotalForDoc)));
+            if (entries.length===20) result.append(' · '+title+' '+editAmount(20)+'/'+editAmount(20));
             controls();
         } catch(error) {
             if (id!==revision) return;
             retry.hidden=false;
-            result.textContent=error.message;
+            result.textContent=error.status===503?t('lang_request_failed','Request failed'):error.message;
         }
     }
     on(form,'input',e=>{e.target.removeAttribute('aria-invalid');controls();});
     on(form,'submit',e=>{
         e.preventDefault();
         if (add.disabled) return;
-        const value=chargeAmount(amount.value,decimal,digits);
+        const value=chargeAmount(amount.value,locale,digits);
         if (!name.value.trim() || !value) {
             const field=!name.value.trim()?name:amount;
-            result.textContent=field===name?'Enter a charge name.':'Enter a positive amount in the shop currency.';
+            result.textContent=field===name?get('#charge-label').textContent+' · '+t('lang_rd_required','Required')
+                :t('lang_enter_a_valid_amount','Enter a valid amount.');
             field.setAttribute('aria-invalid','true');
             field.focus();
             return;
@@ -139,6 +157,7 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
         clear();
     }
     on(launch,'click',()=>{
+        clear();
         showTax(null);
         entries=accepted.slice();
         dialog.showModal();
@@ -156,6 +175,6 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
     return (charges,empty)=>{
         accepted=charges;
         launch.hidden=empty;
-        launch.textContent=charges.length?'Charges ('+charges.length+')':t('lang_add_charge','Add charge');
+        launch.textContent=charges.length?title+' ('+editAmount(charges.length)+')':t('lang_add_charge','Add charge');
     };
 }

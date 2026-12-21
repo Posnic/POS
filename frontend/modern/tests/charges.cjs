@@ -17,7 +17,10 @@ exports.seed = async (db,mode)=>{
 
 exports.exercise = async ({page,db,chargeCase,classicScan:classic,mobileScan:touch,key,capture,errors,writes})=>{
     const search=classic?'#sales_new_item_name':'#product-query';
-    const total=value=>page.waitForFunction(v=>document.querySelector('output').textContent.endsWith(v),{},value);
+    const locale=process.env.POSNIC_TEST_CHARGE_LANG;
+    const pack=locale && require('../../../languages/'+locale+'.json');
+    const money=value=>new Intl.NumberFormat(locale || 'en',{style:'currency',currency:'INR'}).format(Number(value));
+    const total=value=>page.waitForFunction(v=>document.querySelector('output').textContent===v,{},money(value));
     const net=chargeCase==='--charge-net' || chargeCase==='--charge-foreign';
     const stale=chargeCase==='--charge-stale';
     const lost=chargeCase==='--charge-lost';
@@ -47,7 +50,7 @@ exports.exercise = async ({page,db,chargeCase,classicScan:classic,mobileScan:tou
             return;
         }
         if (touch) {
-            await page.setViewport({width:390,height:768,hasTouch:true});
+            await page.setViewport({...page.viewport(),width:pack?320:390,height:pack?700:768});
             await page.tap('#open-cart');
         }
         const activate=async selector=>{
@@ -71,27 +74,45 @@ exports.exercise = async ({page,db,chargeCase,classicScan:classic,mobileScan:tou
             await activate('#charge-add');
         };
         const priced=value=>page.waitForFunction(v=>document.querySelector('#charge-result').textContent.includes(v)
-            && !document.querySelector('#sale-charges .primary').disabled,{},value);
+            && !document.querySelector('#sale-charges .primary').disabled,{},money(value));
         await open();
         assert.equal(await page.$eval('.charge-tax',el=>el.hidden),net);
+        if (pack) {
+            if (!touch) await page.setViewport({...page.viewport(),width:320,height:700});
+            await capture('entry-local');
+            assert.equal(await page.$eval('#charges-title',el=>el.textContent),pack.lang_additional_charges);
+            assert.equal(await page.$eval('#cancel-charges',el=>el.textContent),pack.lang_cancel);
+        }
+        if (pack) {
+            await activate('#charge-add');
+            await page.waitForSelector('#charge-name[aria-invalid=true]');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'charge-name');
+        }
         await add('Parcel','0');
         await page.waitForSelector('#charge-amount[aria-invalid=true]');
+        if (pack) assert.equal(await page.$eval('#charge-result',el=>el.textContent),pack.lang_enter_a_valid_amount);
         await capture('invalid');
         await key('Escape');
+        await page.waitForSelector('#sale-charges:not([open])');
+        if (pack && !touch) assert.equal(await page.evaluate(()=>document.activeElement.id),'charges');
         await total('40.00');
         await open();
         await add('Packing','5');
         if (chargeCase==='--charge-fixed') {
             await page.waitForSelector('#charge-retry',{visible:true});
             assert.equal(await page.$eval('#sale-charges .primary',b=>b.disabled),true);
+            if (pack) {
+                assert.equal(await page.$eval('#charge-result',el=>el.textContent),pack.lang_request_failed);
+                await page.$eval('#charge-retry',el=>el.scrollIntoView({block:'center'}));
+            }
             await capture('retry');
             await activate('#charge-retry');
         }
         await priced('45.00');
         await activate('#sale-charges li button:last-child');
         await priced('40.00');
-        await add('Parcel','4');
-        await priced('44.00');
+        await add('Parcel',locale==='ar'?'٤٫٥٠':'4.50');
+        await priced('44.50');
         await activate('#sale-charges li button:first-child');
         await page.click('#charge-amount',{count:3});
         await page.keyboard.type('5');
@@ -99,6 +120,17 @@ exports.exercise = async ({page,db,chargeCase,classicScan:classic,mobileScan:tou
         await priced('45.00');
         await add('Delivery','10',!net);
         await priced(net?'55.00':'56.00');
+        if (pack) {
+            assert.ok(await page.$eval('#sale-charges',el=>el.scrollWidth<=el.clientWidth));
+            assert.equal(await page.$eval('#sale-charges .primary',el=>el.textContent),pack.lang_save_changes);
+            assert.deepEqual(await page.$$eval('#sale-charges li button:first-child bdi:first-child',els=>els.map(el=>el.textContent)),['Parcel','Delivery']);
+            await page.$eval('#sale-charges .primary',el=>el.scrollIntoView({block:'end'}));
+            assert.ok(await page.$eval('#sale-charges .primary',el=>{
+                const r=el.getBoundingClientRect();
+                return r.height>=44 && r.height<=90 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+            }));
+            console.log('PASS translated charge editor, amount validation, decimal edit and tax',locale);
+        }
         await capture('edit');
         await activate('#sale-charges .primary');
         await total(net?'55.00':'56.00');
@@ -138,6 +170,10 @@ exports.exercise = async ({page,db,chargeCase,classicScan:classic,mobileScan:tou
         await page.waitForSelector('#cash[open]');
     }
     if (!classic) assert.match(await page.$eval('#cash dl',el=>el.textContent),/Parcel.*Delivery/);
+    if (pack) {
+        const size=await page.$eval('#confirm',el=>[el.offsetHeight,el.scrollWidth-el.clientWidth]);
+        assert.ok(size[0]>=44 && size[0]<=90 && size[1]<=1,'Confirm cash size '+size);
+    }
     await capture('payment');
     if (touch) await page.tap(save);
     else await page.click(save);
