@@ -7976,6 +7976,137 @@ test('cash checkout carries catalog discounts through confirmation and rechecks 
   await items.updateOne({_id:snack},{$set:{selling_price:0}});
   await post('cash-sales/preview',{lines_text:'1 x SNACK'},{status:400});
 });
+// Change the real outlet setting after menu resolution but before releasing
+// the result. Each case starts with the normal authenticated POS session.
+for(const flow of ['cash-search','cash-preview','cash-confirm','cash-hold','review-lines','cart-line','ticket-preview','ticket-confirm','ticket-chat','ticket-read','tables','ticket-replay']){
+  const retail=flow.startsWith('cash-');
+  for(const change of (['ticket-confirm','ticket-preview','cart-line'].includes(flow)?['outlet','mode','role']:['outlet'])){
+    test('pending checkout boundary '+flow+' '+change,async t=>{
+      const {isDeepStrictEqual}=require('node:util');
+      const features=db.collection('branch_features'),branches=db.collection('branches');
+      const original=await branches.findOne({_id:branch}),settings=await features.findOne(scope);
+      const customer=new ObjectId(),table=new ObjectId();
+      t.after(async()=>{
+        await branches.replaceOne({_id:branch},original);
+        if(settings)await features.replaceOne({_id:settings._id},settings);
+        else await features.deleteOne(scope);
+        await db.collection('customers').deleteOne({_id:customer});
+        await db.collection('tableorder').deleteOne({_id:table});
+      });
+      const restaurant=enabled=>features.updateOne(scope,{$set:{table_options:enabled?'enable':false}},{upsert:true});
+      await restaurant(!retail);
+      await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+      await db.collection('tableorder').insertOne({...scope,_id:table,tableorder_value:'B3'});
+      await branches.updateOne({_id:branch},{$set:{online_ordering:{store_id:'TEST',mode:'order'},
+        default_customer:customer,register:[],cash_register_enable:false,roundOff:false,stock_management:true}});
+      const id=await item('TEA',{name:'Tea',selling_price:25,track_inventory:true});
+      const preview='restaurant/tickets/preview',order={destination:String(table),lines_text:'2 x TEA'};
+      const cash=retail&&flow!=='cash-search'?await ask('Sell two Tea for cash'):null;
+      const kitchen=['ticket-confirm','ticket-replay'].includes(flow)?await post(preview,order):null;
+      if(flow==='ticket-read')await setMode('read');
+      const chat={question:'Send two Tea to table B3'};
+      const [route,body]=({
+        'cash-search':['cash-sales/search',{query:'Tea',report_branch:String(branch)}],
+        'cash-preview':['cash-sales/preview',{review_id:cash?.cash_review,revision:0,lines_text:'3 x '+id}],
+        'cash-confirm':['cash-sales/'+cash?.cash_review+'/confirm',{revision:0,cash_received:'60'}],
+        'cash-hold':['cash-sales/'+cash?.cash_review+'/hold',{revision:0}],
+        'review-lines':['restaurant/review-lines',{lines_text:order.lines_text}],
+        'cart-line':['restaurant/cart-line',{item_id:String(id),qty:2}],
+        'ticket-preview':[preview,order],
+        'tables':['restaurant/tables',undefined],
+        'ticket-replay':['restaurant/tickets/'+kitchen?.review+'/confirm',{}],
+        'ticket-confirm':['restaurant/tickets/'+kitchen?.review+'/confirm',{}],
+        'ticket-chat':['ask',chat],'ticket-read':['ask',chat]
+      })[flow];
+      const snapshot=async()=>({
+        stock:(await db.collection('items').findOne({_id:id})).available_quantity,
+        sales:await db.collection('sales').find(scope).toArray(),
+        movements:await db.collection('stocklogs').find(scope).toArray(),
+        payments:await db.collection('transaction').find(scope).toArray(),
+        cash:cash?await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(cash.cash_review)}):null,
+        tickets:await db.collection('assist_kitchen_reviews').find().sort({_id:1}).toArray()
+      });
+      const sent=flow==='ticket-replay'?await post(route,body):null;
+      const before=await snapshot();
+      const service=flow==='tables'?Object.getPrototypeOf(db.collection('tableorder').find({})):
+        flow==='ticket-replay'?require('../../src/services/ai-assist-recorded-sales'):
+        flow==='cash-search'?require('../../src/services/ai-assist-item-picker'):
+        require('../../src/services/ask-posnic-sale-draft.service');
+      const method=flow==='tables'?'toArray':flow==='ticket-replay'?'recoveryWindow':flow==='cash-search'?'searchPage':'prepare',prepare=service[method];
+      let changed=false;
+      t.mock.method(service,method,async function(...args){
+        const result=await prepare.apply(this,args);
+        if(!changed&&(flow!=='tables'||this.namespace?.collection==='tableorder')){
+          changed=true;
+          if(change==='mode')await setMode('read');
+          else if(change==='role')await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':false}});
+          else await restaurant(retail);
+        }
+        return result;
+      });
+      const response=await nativeFetch(url+assistant+route,{method:flow==='tables'?'GET':'POST',redirect:'error',
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+        body:JSON.stringify(body)});
+      const reply=await response.json();
+      assert.equal(changed,true,flow);
+      const after=await snapshot();
+      const result={flow,change,status:response.status,returned:reply.data!=null,unchanged:isDeepStrictEqual(before,after),
+        sales:after.sales.length,stock:after.stock,movements:after.movements.length,
+        tickets:after.tickets.length-before.tickets.length,amount:after.cash?.bill.total};
+      const save=()=>{
+        if(process.env.OUTLET_CHANGE_DIR)fs.writeFileSync(path.join(process.env.OUTLET_CHANGE_DIR,flow+'-'+change+'.json'),JSON.stringify(result,null,2));
+      };
+      save();
+      assert.equal(response.status,403,JSON.stringify(result));
+      assert.equal(reply.data,route==='ask'?null:undefined);
+      assert.doesNotMatch(JSON.stringify(reply),/kitchen_review|receipt_summary|TEA|table B3|item_name/i);
+      assert.deepEqual(after,before);
+      if(change==='mode')await setMode('ask');
+      else if(change==='role')await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':true}});
+      else await restaurant(!retail);
+      const restored=flow==='tables'?await call(assistant+route):await post(route,body);
+      const final=await snapshot();
+      if(flow==='ticket-replay'){
+        assert.equal(restored.sale_id,sent.sale_id);
+        assert.equal(final.sales.length,1);
+        assert.deepEqual(final,before);
+      }else if(['ticket-confirm','cash-confirm','cash-hold'].includes(flow)){
+        const again=await post(route,body);
+        assert.deepEqual(await snapshot(),final);
+        assert.equal(final.sales.length,1);
+        const sale=final.sales[0];
+        assert.equal(sale.items[0].item_quantity,2);
+        if(flow==='ticket-confirm'){
+          assert.equal(again.sale_id,restored.sale_id);
+          assert.deepEqual([sale.sale_process,sale.payment_status,sale.table_number],['KOT','Unpaid','B3']);
+          assert.deepEqual([final.stock,final.movements.length],[10,0]);
+        }else{
+          assert.equal(again.sales_id,restored.sales_id);
+          assert.equal(sale.sales_total,50);
+          assert.deepEqual([final.stock,final.movements.length],[8,1]);
+          if(flow==='cash-confirm')assert.deepEqual([sale.change_due,sale.payment_status],[10,'Paid']);
+          else assert.deepEqual([sale.sale_process,sale.payment_status],['Hold','Unpaid']);
+        }
+        result.replay={sales:1,quantity:sale.items[0].item_quantity,stock:final.stock,movements:final.movements.length,
+          payment:sale.payment_status,process:sale.sale_process};
+      }else{
+        assert.equal(final.sales.length,0);
+        if(flow==='tables')assert.ok(restored.tables.some(row=>row.id===String(table)));
+        if(flow==='cash-search')assert.equal(restored.choices[0].code,'TEA');
+        if(flow==='cash-preview')assert.equal(restored.receipt_summary.total,75);
+        if(flow==='ticket-chat'||flow==='ticket-preview')assert.equal(final.tickets.length,before.tickets.length+1);
+        if(flow==='ticket-read'){
+          assert.match(restored.answer,/Read only is on/);
+          assert.equal(final.tickets.length,before.tickets.length);
+        }
+        if(flow.endsWith('line')||flow==='review-lines')assert.equal(restored.lines[0].qty,2);
+      }
+      result.restored=true;
+      save();
+    });
+  }
+}
+
 test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>{
   await db.collection('branch_features').updateOne(scope,{$set:{table_options:true}},{upsert:true});
   t.after(()=>db.collection('branch_features').updateOne(scope,{$set:{table_options:false}}));

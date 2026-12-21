@@ -17,6 +17,9 @@ function grants(user) {
 
 function begin(req, preferences, featureAllowed) {
   const original = grants(req.user);
+  // Switching between counter sales and kitchen tickets changes which
+  // operations the outlet accepts, independently of user permissions.
+  const restaurant = req.assistAccess?.restaurant;
   const { branch_id: branchId, license: licenseId } = platform.scope(req);
   return async function verify(currentPreferences) {
     const [current, features, user] = await Promise.all([
@@ -24,7 +27,8 @@ function begin(req, preferences, featureAllowed) {
       require('./ai-assist-beta').featureState(branchId, licenseId),
       require('../middleware/auth').revalidateOperator(req),
     ]);
-    if (!features.enabled || (featureAllowed && !featureAllowed(features.values)) ||
+    if (!features.enabled || (typeof restaurant === 'boolean' && features.restaurant !== restaurant) ||
+        (featureAllowed && !featureAllowed(features.values)) ||
         !activeOperator(user) || !isDeepStrictEqual(original, grants(user)) ||
         !isDeepStrictEqual(preferences, current)) {
       throw Object.assign(new Error('Access changed. Refresh and try again.'), { statusCode: 403 });

@@ -84,6 +84,7 @@ const itemSearch = (fn, { requireWriteMode = true } = {}) => readEndpoint((req, 
     return res.status(403).json({ type: 'error', message: 'The outlet changed. Search again in the current outlet.' });
   return fn(req, res);
 }, { requireWriteMode });
+const reportItemSearch = fn => itemSearch(fn, { requireWriteMode: false });
 const shopModels = require('../services/ai-assist-shop-models');
 router.post('/shop-models/catalog', endpoint(shopModels.catalog));
 router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
@@ -134,7 +135,7 @@ router.post(
     return res.json({ type: 'success', data });
   })
 );
-router.get('/restaurant/tables', endpoint(kitchen.destinations));
+router.get('/restaurant/tables', readEndpoint(kitchen.destinations));
 router.post('/restaurant/tickets/preview', endpoint(kitchen.preview));
 router.post('/restaurant/tickets/:id/confirm', endpoint(kitchen.confirm));
 router.post(
@@ -158,8 +159,7 @@ router.get(
   '/receipts/:id/print/:requestId',
   readEndpoint(require('../services/ai-assist-receipts').printStatus)
 );
-const reviewRestaurantLines = endpoint(async (req, res) => {
-  const forCart = req.path === '/restaurant/cart-line';
+const reviewRestaurantLines = forCart => readEndpoint(async (req, res) => {
   await kitchen.authorize(req, forCart);
   if (forCart) {
     if (
@@ -182,13 +182,13 @@ const reviewRestaurantLines = endpoint(async (req, res) => {
   }
   if (forCart && lines[0]?.item_id !== req.body.item_id)
     catalog.fail('This item changed. Review the document again.');
-  res.json({
+  return res.json({
     type: 'success',
     data: { lines: lines.map(({ item_id, item_name, qty }) => ({ item_id, item_name, qty })) },
   });
-});
-router.post('/restaurant/review-lines', reviewRestaurantLines);
-router.post('/restaurant/cart-line', reviewRestaurantLines);
+}, { requireWriteMode: forCart });
+router.post('/restaurant/review-lines', reviewRestaurantLines(false));
+router.post('/restaurant/cart-line', reviewRestaurantLines(true));
 router.post('/purchases/search', itemSearch(controller.purchaseSearch));
 router.post('/cash-sales/search', itemSearch(require('../services/ai-assist-cash-sales').search));
 router.post('/cash-sales/:id/repair-stock', endpoint(require('../services/ai-assist-cash-sales').repairStock));
@@ -234,7 +234,7 @@ router.post('/reports/purchase-orders', readEndpoint(require('../services/ai-ass
 router.post('/reports/settlements', readEndpoint(require('../services/ai-assist-settlements').compare));
 router.post('/reports/product-ranking', readEndpoint(require('../services/ai-assist-product-ranking').exportRows));
 router.post('/reports/catalog', readEndpoint(require('../services/ai-assist-catalog-review').exportRows));
-router.post('/reports/item-options', itemSearch(require('../services/ai-assist-price-estimate').search, { requireWriteMode: false }));
+router.post('/reports/item-options', reportItemSearch(require('../services/ai-assist-price-estimate').search));
 router.post(
   '/reports/sales',
   readEndpoint(async (req, res) => {
