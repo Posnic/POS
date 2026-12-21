@@ -1425,7 +1425,24 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.ok(mounted.length>=11 && mounted.every(Boolean),JSON.stringify(mounted));
             const supplierInput='#receiving_add_supplier_name';
             await page.click(supplierInput,{count:3});
-            await page.keyboard.type('Practice',{delay:100});
+            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-selected')]
+                .some(el=>el.offsetWidth && el.textContent.includes('General Supplier')),{timeout:6000});
+            await page.evaluate(()=>{
+                const get=PosnicPro.get;
+                PosnicPro.get=function(params,done,fail) {
+                    if(params.url!=='suppliers/getSuppliersAjaxList' || !params.data.startsWith('query=Practice&'))
+                        return get.apply(this,arguments);
+                    PosnicPro.get=get;
+                    return get.call(this,params,data=>{window.releaseSupplier=()=>done(data);},fail);
+                };
+            });
+            await page.keyboard.type('Practice');
+            await page.keyboard.press('Enter');
+            assert.deepEqual(await page.evaluate(()=>[$('#receiving_add_supplier_name').val(),
+                $('#receiving_add_supplier_id').val(),location.hash]),['Practice','','#/receivings/new']);
+            await page.waitForFunction(()=>typeof window.releaseSupplier==='function');
+            await capture('supplier-pending');
+            await page.evaluate(()=>window.releaseSupplier());
             await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
                 .some(el=>el.offsetWidth && el.classList.contains('autocomplete-selected') &&
                     el.textContent.includes('Practice Mill')),{timeout:6000});

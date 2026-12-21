@@ -1484,8 +1484,55 @@ $(function () {
      * narrows from there. Never an empty box waiting for typing.
      */
     PosnicPro.receivings.supplierLookup = function (inputSel) {
+        var field = $(inputSel);
+        var revision = 0;
+        var pending = false;
+        function invalidate() {
+            revision++;
+            pending = false;
+            field.removeAttr('aria-busy');
+        }
+        // Register before Devbridge's input handler. Its deferred search
+        // otherwise leaves the previous highlighted supplier selectable.
+        field.on('input', function () {
+            invalidate();
+            field.removeData('restore-default');
+            if (inputSel === '#po_supplier_name') {
+                $('#po_supplier_id').val('');
+            } else {
+                $('#receiving_add_supplier_id,#receiving_add_supplier_address,#receiving_add_supplier_phone,' +
+                    '#receiving_add_supplier_email,#receiving_add_supplier_state,#receiving_add_supplier_gst_type,' +
+                    '#receiving_add_supplier_gst_number').val('');
+            }
+            var ac = field.data('autocomplete');
+            if (!ac) return;
+            ac.hide();
+            ac.suggestions = [];
+            pending = true;
+            field.attr('aria-busy', 'true');
+            // Deleting back to the last query during debounce still needs a lookup.
+            if (ac.currentValue === this.value) ac.onValueChange();
+        }).on('blur', invalidate).on('keydown', function (event) {
+            if (!pending) return;
+            if (event.which === 27) {
+                invalidate();
+                var ac = field.data('autocomplete');
+                ac.hide();
+                ac.currentValue = this.value;
+            } else if (event.which !== 13) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        });
         return function (query, done) {
+            var ticket = ++revision;
             var q = String(query || '').trim();
+            pending = true;
+            field.attr('aria-busy', 'true');
+            function deliver(rows) {
+                if (ticket !== revision) return;
+                invalidate();
+                if (field.is(':focus') && field.val().trim() === q) done({ suggestions: rows });
+            }
             if (q) {
                 var suggestions = [];
                 PosnicPro.get({
@@ -1497,10 +1544,10 @@ $(function () {
                             suggestions.push({ value: dataItem.name, data: dataItem });
                         });
                     } else {
-                        suggestions.push({ value: $(inputSel).val() + ' ', data: -1 });
+                        suggestions.push({ value: q + ' ', data: -1 });
                     }
-                    done({ suggestions: suggestions });
-                });
+                    deliver(suggestions);
+                }, function () { deliver([]); });
                 return;
             }
             /*
@@ -1530,19 +1577,13 @@ $(function () {
                 url: 'suppliers/getSuppliersAjaxList',
                 data: 'query=&branch=' + PosnicPro.local.get("branch_id_set")
             }, function (response) {
-                /* The on-focus list may resolve AFTER focus has moved on -
-                   page entry focuses the field for a beat before the item
-                   box takes over, and rendering then leaves an orphaned
-                   dropdown floating over the form. Only speak while the
-                   field is still listening. */
-                if (!$(inputSel).is(':focus')) { done({ suggestions: [] }); return; }
                 (response.suggestions || []).forEach(function (d) {
                     push({ id: d.id, name: d.name, phone: d.phone, address: d.address, email: d.email,
                         state: d.state, gst_type: d.gst_type, gst_number: d.gst_number });
                 });
-                done({ suggestions: out });
+                deliver(out);
             }, function () {
-                done({ suggestions: $(inputSel).is(':focus') ? out : [] });
+                deliver(out);
             });
         };
     };
