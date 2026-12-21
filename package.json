@@ -712,7 +712,13 @@
   },
   "overrides": {
     "sharp": "$sharp",
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.2",
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    }
   },
   "repository": {
     "type": "git",
