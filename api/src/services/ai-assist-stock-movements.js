@@ -1,6 +1,7 @@
 'use strict';
 
 const {ObjectId} = require('mongodb');
+const {branchScope} = require('../utils/item-barcodes');
 const Base = require('../models/base.model');
 const {allowed} = require('./ai-assist-operator');
 const platform = require('./ask-posnic-platform.service');
@@ -173,10 +174,12 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
   if (range.start_date) filter.date.$gte=range.start_date;
   let fallbackName;
   if (item) {
+    // Recheck the current catalog assignment even for a remembered SKU.
+    // Outlet-wide history still follows the outlet recorded on each log.
     const outletIds=[branchId,String(branchId)];
     const catalogue=db.collection('items');
     const visibleItems={license:licenseId,...await demo.filterFor('items',{branchId,licenseId}),is_deleted:{$ne:true},deleted:{$ne:true},
-      $or:[{branch_id:{$in:outletIds}},{'branch_access.branch_id':{$in:outletIds}}]};
+      ...branchScope({$in:outletIds})};
     const findItems=filter=>catalogue.find({...visibleItems,...filter},{projection:{itemid:1,name:1}})
       .collation({locale:'en',strength:2}).sort({name:1,itemid:1,_id:1}).limit(6).toArray();
     let matches;

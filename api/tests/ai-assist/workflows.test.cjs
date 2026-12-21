@@ -20140,6 +20140,48 @@ test('receiving and voiding enforce the active outlet and company before stock m
   if(process.env.PURCHASE_SCOPE_PROOF)fs.writeFileSync(process.env.PURCHASE_SCOPE_PROOF,JSON.stringify(results,null,2));
 });
 
+test('stock movement choices and date follow-ups track current product assignments without rewriting history',async()=>{
+  const catalog=db.collection('items'),ledger=db.collection('stocklogs');
+  const original=await item('TEA-100',{name:'Tea Blend',branch_access:[]});
+  const shared=await item('TEA-200',{name:'Tea Blend',branch_id:otherBranch,
+    branch_access:[{branch_id:otherBranch},{branch_id:String(branch)}]});
+  const incoming=await item('TEA-300',{name:'Tea Blend',branch_access:[{branch_id:otherBranch}]});
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day').add(4,'hours').toDate();
+  await ledger.insertMany([original,shared,incoming].map((id,i)=>({
+    ...scope,date,view_item_id:id,item_name:'Tea Blend',process:'Receive Purchase',
+    opening_balance:10*i,closing_balance:10*i+2,
+  })));
+  const snapshot=()=>ledger.find({...scope,view_item_id:{$in:[original,shared,incoming]}}).sort({_id:1}).toArray();
+  const before=await snapshot(),events=[];
+  async function request(question,conversation_id){
+    const reply=conversation_id?await post('ask',{question,conversation_id}):await ask(question);
+    assert.equal(reply.intent,'stock_movements');
+    events.push({question,period:reply.period,answer:reply.answer,choices:reply.stock_choices?.map(c=>c.label),
+      rows:reply.presentation?.rows});
+    return reply;
+  }
+  const first=await request('Show stock movements for TEA-100 yesterday');
+  await request('Show stock movements for Tea Blend yesterday');
+  await catalog.updateOne({_id:original},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  await catalog.updateOne({_id:incoming},{$set:{branch_access:[{branch_id:branch}]}});
+  const follow=await request('today',first.conversation_id);
+  const exact=await request('Show stock movements for TEA-100 yesterday');
+  const choices=await request('Show stock movements for Tea Bl yesterday');
+  const selected=await request(choices.stock_choices.find(c=>c.label.endsWith('TEA-300')).prompt,choices.conversation_id);
+  const history=await request('List stock movements yesterday');
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_MOVEMENT_ASSIGNMENT)fs.writeFileSync(process.env.ASSIST_MOVEMENT_ASSIGNMENT,JSON.stringify(events,null,2));
+  assert.deepEqual(first.presentation.rows.map(r=>r.slice(3)),[[0,2,2]]);
+  assert.deepEqual(events[1].choices,['Tea Blend · TEA-100','Tea Blend · TEA-200']);
+  assert.match(follow.answer,/previously selected item is unavailable/i);
+  assert.match(exact.answer,/No matching SKU/);
+  for(const response of [follow,exact])assert.equal(response.presentation,undefined);
+  assert.deepEqual(events[4].choices,['Tea Blend · TEA-200','Tea Blend · TEA-300']);
+  assert.equal(selected.period,'yesterday');
+  assert.deepEqual(selected.presentation.rows.map(r=>r.slice(3)),[[20,22,2]]);
+  assert.equal(history.presentation.rows.length,3);
+});
+
 test('stock history resolves ambiguous items with outlet choices and preserves the requested dates',async()=>{
   const a=await item('TEA-100',{name:'Tea Blend'}),b=await item('TEA-200',{name:'Tea Blend'});
   await item('HIDDEN',{name:'Tea Blend',branch_id:otherBranch});
