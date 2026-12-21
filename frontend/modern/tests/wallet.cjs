@@ -11,6 +11,7 @@ exports.seed=async(db,mode)=>{
     if (process.env.CHECK_HANDOFF_ITEMS) {
         await db.collection('users').updateOne({username:'bakery'},{$set:{
             'access.item':{read:true,write:process.env.CHECK_HANDOFF_ITEMS==='1'},
+            ...(process.env.CHECK_HANDOFF_PRINT==='1'?{'access.branch':{read:true,write:true}}:{}),
             ...(process.env.CHECK_HANDOFF_RECEIVING==='1'?{'access.receiving':{read:true,write:true}}:{})
         }});
     }
@@ -880,6 +881,9 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             if (new URL(request.url()).pathname==='/setting/getTableOrderAll') tableReads.push(request.method());
         };
         if (checkWidgets) page.on('request',trackTables);
+        const checkPrint=process.env.CHECK_HANDOFF_PRINT==='1';
+        const reads=()=>page.evaluate(()=>window.electronAPI?.preferences.get('test-queue-reads'));
+        const initialReads=checkPrint?await reads():undefined;
         const clickStart=Date.now();
         await page.click('#classic');
         const handoff=Date.now();
@@ -980,6 +984,20 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             if(checkWidgets){
                 await page.waitForFunction(()=>jQuery.active===0);
                 page.off('request',trackTables);
+                const printControls=await page.evaluate(()=>({
+                    editor:document.querySelectorAll('#receipt-designer *').length,
+                    settings:document.querySelectorAll('#document-print-settings *').length,
+                    routes:PosnicPro.printSettings.get('sales').length
+                }));
+                console.log('Checkout print controls',printControls);
+                assert.equal(printControls.editor,0);
+                assert.equal(printControls.settings,0);
+                assert.ok(printControls.routes>0);
+                if(checkPrint && initialReads!==undefined){
+                    assert.equal(printControls.routes,2);
+                    console.log('Queue scans before and after switch',initialReads,await reads());
+                    assert.equal(await reads(),initialReads);
+                }
                 assert.deepEqual(tableReads,[],'No restaurant settings read during retail checkout');
                 console.log('PASS no restaurant table lookup during retail startup');
                 const hints=await page.evaluate(()=>{
@@ -1302,19 +1320,34 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await page.waitForSelector('#collection-paid:not([hidden])',{visible:true,timeout:30000});
         await page.waitForFunction(()=>!window.jQuery.active && !window.jQuery(':animated').length && document.querySelector('#save_btn:enabled'));
         if(mode==='--wallet-debt-collect'){
-            await page.waitForFunction(()=>document.querySelector('#tender_receipt_preview iframe')?.contentDocument?.body?.innerText.trim()
-                || document.querySelector('#tender_receipt_preview button'));
-            const receipt=await page.evaluate(()=>{
-                const box=document.querySelector('#tender_receipt_preview');
-                const doc=box.querySelector('iframe')?.contentDocument;
-                return {text:doc?.body.innerText || box.innerText,total:doc?.querySelector('.print-total')?.innerText};
-            });
-            console.log('Receipt preview',JSON.stringify(receipt));
-            await capture('receipt');
-            assert.match(receipt.text,/Croissant/);
-            assert.match(receipt.total,/40[.]00/);
-            assert.equal(sale.dine_type,'');
-            assert.doesNotMatch(receipt.text,/Dine-in/i);
+            const raw=checkPrint && initialReads!==undefined;
+            async function thermal(width){
+                await page.waitForFunction(async expected=>{
+                    const img=document.querySelector('#tender_receipt_preview img.tender-receipt-thermal');
+                    const doc=await electronAPI.preferences.get('test-tender-preview');
+                    return img?.naturalWidth && doc?.paperWidth===expected;
+                },{timeout:9000},width);
+                const doc=await page.evaluate(()=>electronAPI.preferences.get('test-tender-preview'));
+                assert.match(doc.lines,/Croissant/i);
+                assert.match(doc.lines,/40[.]00/);
+                await capture('thermal-'+width);
+            }
+            if(raw)await thermal('80');
+            else {
+                await page.waitForFunction(()=>document.querySelector('#tender_receipt_preview iframe')?.contentDocument?.body?.innerText.trim()
+                    || document.querySelector('#tender_receipt_preview button'));
+                const receipt=await page.evaluate(()=>{
+                    const box=document.querySelector('#tender_receipt_preview');
+                    const doc=box.querySelector('iframe')?.contentDocument;
+                    return {text:doc?.body.innerText || box.innerText,total:doc?.querySelector('.print-total')?.innerText};
+                });
+                console.log('Receipt preview',JSON.stringify(receipt));
+                await capture('receipt');
+                assert.match(receipt.text,/Croissant/);
+                assert.match(receipt.total,/40[.]00/);
+                assert.equal(sale.dine_type,'');
+                assert.doesNotMatch(receipt.text,/Dine-in/i);
+            }
             // Change only the synthetic branch's paper settings. Refresh the real
             // preview without submitting, closing or rebuilding the bill.
             const regular=require('node:fs').readFileSync(require.resolve('../../../api/src/json/print_a4html.txt'),'utf8');
@@ -1323,6 +1356,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     regular_body_print:regular,print_width:layout==='58'?'58':'80',print_type:layout==='a4'?'a4':'standard'
                 }});
                 await page.evaluate(()=>window.PosnicPro.tenderReceipt.show());
+                if(raw && layout!=='a4'){await thermal(layout);continue;}
                 await page.waitForFunction(expected=>{
                     const frame=document.querySelector('#tender_receipt_preview iframe');
                     return frame?.offsetWidth===expected && frame.contentDocument?.body?.innerText.includes('Croissant');
@@ -1474,6 +1508,25 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.press('Escape');
             assert.deepEqual(await counts(),before);
             console.log('PASS fresh receiving route, legacy controls and product lookup without saving');
+        }
+        if(checkPrint){
+            const prior=await reads();
+            const branchBefore=await db.collection('branches').findOne({_id:sale.branch_id});
+            await page.evaluate(()=>{location.hash='#/settings/print';});
+            await page.waitForSelector('#rd-custom-heading',{visible:true,timeout:9000});
+            await capture('print-editor');
+            await page.evaluate(()=>{location.hash='#/settings/printers';});
+            await page.waitForSelector('#document-print-settings [data-print-save]',{visible:true,timeout:9000});
+            if(prior!==undefined){
+                assert.ok(await reads()>prior);
+                const choices=await page.$$eval('#document-print-settings [data-setting="printer"]',fields=>
+                    fields.map(field=>field.selectedOptions[0]?.textContent));
+                console.log('Sales printer choices',choices.slice(0,2));
+                assert.deepEqual(choices.slice(0,2),['Counter','Office']);
+            }
+            await capture('printers');
+            assert.deepEqual(await db.collection('branches').findOne({_id:sale.branch_id}),branchBefore);
+            console.log('PASS print editor and printer deep links without a branch write');
         }
         if(process.env.CHECK_DAY_END==='1')
             await require('./first-report.cjs')({page,capture,sale,db});

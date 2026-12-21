@@ -23,8 +23,27 @@ app.whenReady().then(() => {
             {name:'Counter',copies:1,printMode:'exact',pageSize:'80mm'},
             {name:'Office',copies:2,printMode:'driver',pageSize:'a4'}
         ]};
-        ipcMain.handle('printer:get-document-settings',()=>profile);
         const scenario=process.argv.find(arg=>arg.startsWith('--drawer-case='))?.split('=')[1];
+        ipcMain.handle('printer:get-document-settings',()=>scenario==='wallet-debt-collect'
+            ? require('../../../src/device-preferences').documentPrintSettings({receipt_printers:profile.sales})
+            : profile);
+        let queueReads=0;
+        if(scenario==='wallet-debt-collect'){
+            ipcMain.handle('printer:preview-receipt',async(_,sale,{paperWidth,symbolGlyphs})=>{
+                const {COLUMNS}=require('../../../src/escpos-receipt');
+                const {renderReceipt}=require('../../../src/escpos-unicode');
+                const {parse}=require('../../../src/escpos-preview');
+                const doc=parse(await renderReceipt(sale,{paperWidth,symbolGlyphs}),COLUMNS[paperWidth]);
+                preferences.set('test-tender-preview',{paperWidth,
+                    lines:doc.rows.map(row=>row.text||'').join(' ')});
+                return doc;
+            });
+            ipcMain.handle('printer:list',()=>{
+                queueReads++;
+                return [{name:'Counter',isDefault:true},{name:'Office'}];
+            });
+            ipcMain.handle('printer:get-default',()=>({name:'Counter'}));
+        }
         const drawerConfig={method:'printer',printerName:'Test drawer',autoOpenOnSale:scenario!=='compact',
             manualOpen:scenario!=='retry'};
         const drawerEvents=[];
@@ -131,7 +150,7 @@ app.whenReady().then(() => {
                 else preferences.set(key,value);
             });
         } else ipcMain.handle('preferences:set',(_,key,value) => { preferences.set(key,value); });
-        ipcMain.handle('preferences:get',(_,key) => key==='test-drawer-events'?drawerEvents:key==='test-print-jobs'?jobs:preferences.get(key));
+        ipcMain.handle('preferences:get',(_,key) => key==='test-queue-reads'?queueReads:key==='test-drawer-events'?drawerEvents:key==='test-print-jobs'?jobs:preferences.get(key));
         ipcMain.handle('theme:chrome',(_,theme) => { preferences.set('chrome',theme); });
         ipcMain.handle('window:is-maximized',() => maximized);
         ipcMain.handle('window:maximize',() => {

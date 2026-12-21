@@ -335,6 +335,11 @@ verify the desktop rail and both cart actions after resizing. The drawer
 state is local to the page. No branch preference or sale record is
 written by the category check.
 
+Classic New Sale reads device print destinations at startup. Opening
+Settings still fetches the branch and mounts the receipt designer and
+printer controls. This keeps hidden forms and queue enumeration out of
+the switch back to Classic. Direct Settings links remain unchanged.
+
 Use CHECK_HANDOFF_SEARCH=1 with --wallet-debt-collect to check initial
 focus, look up Croissant and clear the lookup before collecting payment.
 Click-to-result includes six simulated keystrokes at 100 ms intervals.
@@ -347,6 +352,11 @@ controls and initializes them with the existing lookup loaders on leaving
 checkout. CHECK_HANDOFF_ITEMS=restricted checks F6 denial. Add
 CHECK_HANDOFF_RECEIVING=1 to the writer case to reload Receive stock
 after collection, check the controls and look up a product without saving.
+Use CHECK_HANDOFF_PRINT=1 with the writer case to open settings/print and
+settings/printers after collection. In Electron the test uses the preload,
+synthetic print profiles and thermal preview bytes. It checks the queue
+read count across the switch and verifies both saved printers in Settings.
+Use --receipt-design to check navigation from search and reprinting.
 
 With CHECK_SHELF_RACE=1 the same fixture scans an item and holds the
 Categories response until Parked renders. It then releases the response,

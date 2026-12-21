@@ -1567,11 +1567,20 @@ if ($wrapper.length) {
                     footer_qr_url: data.footer_qr_url,
                     footer_image_caption: data.footer_image_caption
                 });
-                if (PosnicPro.receiptDesignerEditor) PosnicPro.receiptDesignerEditor.load(data);
-                if (PosnicPro.printSettings) PosnicPro.printSettings.mount(Object.assign({},data,{
-                    invoices_enable: data.invoices_enable === undefined ? true : data.invoices_enable,
-                    quotes_enable: data.quotes_enable === undefined ? true : data.quotes_enable
-                }));
+                // New Sale needs the active print profile, not editor controls
+                // or a device scan. Settings entry fetches fresh branch data
+                // through showDataTablePage, including both print deep links.
+                if (reason === 'startup' && location.hash === '#/sales/new') {
+                    if (PosnicPro.printSettings) PosnicPro.printSettings.ready().catch(function () {
+                        // get() retains the mirrored profile. Dispatch retries ready().
+                    });
+                } else {
+                    if (PosnicPro.receiptDesignerEditor) PosnicPro.receiptDesignerEditor.load(data);
+                    if (PosnicPro.printSettings) PosnicPro.printSettings.mount(Object.assign({},data,{
+                        invoices_enable: data.invoices_enable === undefined ? true : data.invoices_enable,
+                        quotes_enable: data.quotes_enable === undefined ? true : data.quotes_enable
+                    }));
+                }
                 if (PosnicPro.kotPrint) PosnicPro.kotPrint.loadSettings();
 
                 $('.print_store_name').text(data.branch_name);
