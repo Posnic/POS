@@ -768,6 +768,7 @@ async function checkoutHistory(req, rows, detail) {
           prompts.set(payload, payload.receipt_summary.payment_question);
         delete payload.receipt_summary.payment_question;
         delete payload.receipt_summary.cash_labels;
+        delete payload.receipt_summary.review_messages;
       }
       if (!detail) continue;
       if (payload.intent === 'cash_sale_action' && /^assist-cash-[a-f\d]{24}$/.test(key)) {

@@ -4,7 +4,7 @@ const { isDeepStrictEqual } = require('node:util');
 const Base = require('../models/base.model');
 const access = require('./ai-assist-access');
 const { checkoutLanguage } = require('./ai-assist-languages');
-const { commandLanguage, localizedReview } = require('./ai-assist-review-language');
+const { commandLanguage, localizedReview, reviewCopy } = require('./ai-assist-review-language');
 const platform = require('./ask-posnic-platform.service');
 const money = require('../utils/currency');
 const drafts = require('./ask-posnic-sale-draft.service');
@@ -709,6 +709,7 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
       ...(tender?.amount !== undefined ? { proposed_cash: tender.amount } : {}),
       ...summary,
       ...(localized && { payment_question:localized.payment_question, review_language:language,
+        review_messages:{waiting:reviewCopy(localized).waiting, cancelled:reviewCopy(localized).cancelled},
         ...(localized.cash_labels && {cash_labels:localized.cash_labels}) }),
     },
     answer: localized?.answer ?? (

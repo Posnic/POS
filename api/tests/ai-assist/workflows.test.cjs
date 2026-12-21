@@ -30483,6 +30483,13 @@ if(process.env.ASSIST_TASK_DIR)for(const width of [320,390,768,1440])
 test('cash task cancels by keyboard and restores the composer without posting a sale at '+width,async t=>{
   const dir=process.env.ASSIST_TASK_DIR;
   const {prompt,balances}=await compoundBasket();
+  const locale=process.env.ASSIST_CANCEL_LOCALE && ({
+    320:['ta','காத்திருக்கிறது','விற்பனை ரத்து செய்யப்பட்டது.'],
+    390:['hi','प्रतीक्षा जारी है','बिक्री रद्द कर दी गई।'],
+    768:['ar','قيد الانتظار','أُلغيت عملية البيع.'],
+    1440:['es','En espera','Venta cancelada.'],
+  })[width];
+  if(locale)await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:locale[0]}},{upsert:true});
   const snapshot=async()=>({stock:await balances(),sales:await db.collection('sales').countDocuments(scope),
     payments:await db.collection('transaction').countDocuments(scope),movements:await db.collection('stocklogs').countDocuments(scope)});
   const before=await snapshot();
@@ -30499,6 +30506,17 @@ test('cash task cancels by keyboard and restores the composer without posting a 
   await press('Enter');
   await page.waitForSelector('.assist-cash-tender input',{visible:true});
   await page.waitForFunction(()=>document.activeElement.matches('.assist-cash-tender input'));
+  if(locale){
+    await page.keyboard.type('60');
+    for(let i=0;i<2;i++){
+      for(let n=0;n<3;n++)await press('Tab');
+      await press('Enter');
+      await page.waitForFunction(()=>document.activeElement.matches('.assist-cash-tender input'));
+      assert.deepEqual(await page.$$eval('.assist-cash-waiting',els=>els.map(e=>e.innerText)),[locale[1]]);
+      assert.equal(await page.$eval('.assist-cash-tender input',e=>e.value),'60');
+    }
+    await panel.screenshot({path:path.join(dir,width+'-waiting.png')});
+  }
   // Drop only the first acknowledgement after the real server write.
   const interrupted=width===320 || width===768;
   if(interrupted)await page.evaluate(()=>{
@@ -30540,13 +30558,25 @@ test('cash task cancels by keyboard and restores the composer without posting a 
   const record=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(result.review)});
   assert.equal(record.cancelled,true);
   const refused=await post('cash-sales/'+result.review+'/confirm',{revision:0},{status:403,envelope:true});
+  if(locale){
+    const chat=await page.evaluate(()=>window.events.find(e=>e.question).response.conversation_id);
+    await page.click('[data-do=fresh]');
+    await page.click('[data-do=history]');
+    const choice='button[data-chat="'+chat+'"]';
+    await page.waitForSelector(choice,{visible:true});await page.click(choice);
+    await page.waitForSelector('.assist-sale-review strong',{visible:true});
+    result.reopened=await page.$eval('.assist-sale-review strong',e=>e.innerText);
+    assert.equal(result.reopened,locale[2]);
+    assert.equal(await page.$('.assist-payment-question,.assist-cash-choices,[data-pending-change]'),null);
+    await panel.screenshot({path:path.join(dir,width+'-history.png')});
+  }
   const after=await snapshot();
   fs.writeFileSync(path.join(dir,width+'-cancel.json'),JSON.stringify({width,actions,errors,elapsedMs,before,after,result,interrupted,
     cancelled:record.cancelled,refused,url:new URL(page.url()).pathname}));
   assert.deepEqual(errors,[]);
   assert.deepEqual(before,after);
   assert.equal(page.url(),url+'/review-widget');
-  assert.equal(result.message,'Checkout cancelled.');
+  assert.equal(result.message,locale?locale[2]:'Checkout cancelled.');
   assert.ok(result.focused && result.visible);
   assert.deepEqual(result.calls.map(c=>c.status),interrupted?[200,200,200]:[200,200]);
   assert.equal(await page.$('.assist-cash-decision,.assist-cash-tender,.assist-draft-badge'),null);

@@ -5523,7 +5523,7 @@ $(function () {
         const cancelled=result.checkout_status==='cancelled' || result.answer==='Checkout cancelled.';
         const archived=!question && !cancelled && !result.parked_sale && !result.sale_number;
         const heading=archived ? (result.checkout_status==='superseded'?'Earlier checkout review':'Checkout review') :
-            cancelled ? i18n.t('lang_checkout_cancelled','Checkout cancelled.') :
+            cancelled ? (bill.review_language && result.answer || i18n.t('lang_checkout_cancelled','Checkout cancelled.')) :
             question ? i18n.t('lang_new_sale','New sale') : i18n.t('lang_sales_receipt_2','Sales Receipt');
         $('<strong>').text(heading).appendTo(card);
         if(question && !cancelled){
@@ -9017,7 +9017,7 @@ $(function () {
                     dismiss();
                     status.remove();
                     const notice=card.children('strong').first().addClass('assist-checkout-cancelled')
-                        .attr('role','status').text(i18n.t('lang_checkout_cancelled','Checkout cancelled.'));
+                        .attr('role','status').text(bill?.review_messages?.cancelled || i18n.t('lang_checkout_cancelled','Checkout cancelled.'));
                     if(returnToComposer && document.activeElement===document.body && !panel.prop('hidden')){
                         input[0].focus({preventScroll:true});
                         notice[0]?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -9044,7 +9044,7 @@ $(function () {
                 // wait request must not append a duplicate chat message.
                 const label=tender.children('label');
                 if(!label.find('.assist-cash-waiting').length){
-                    const waiting=$('<span class="assist-cash-waiting">').text(i18n.t('lang_waiting','Waiting')).prependTo(label);
+                    const waiting=$('<span class="assist-cash-waiting">').text(bill?.review_messages?.waiting || i18n.t('lang_waiting','Waiting')).prependTo(label);
                     received.one('input',()=>waiting.remove());
                 }
                 received[0].focus({preventScroll:true});
