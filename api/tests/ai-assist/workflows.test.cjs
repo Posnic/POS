@@ -62792,12 +62792,23 @@ test('gross margin percentage ties round from decimals for both signs across cur
         const text=await selected.innerText();
         const target=expected[1];
         const values=[target[0],String(target[1]),target[2].toFixed(digits),target[3].toFixed(digits),target[4]+'%'];
-        const geometry=await selected.evaluate(el=>({focused:el===document.activeElement,overflow:el.scrollWidth-el.clientWidth}));
+        const geometry=await selected.evaluate(el=>{
+          const fields=el.firstElementChild.getBoundingClientRect();
+          let feed=el.parentElement;
+          while(feed && !['scroll','auto'].includes(getComputedStyle(feed).overflowY))feed=feed.parentElement;
+          const bounds=feed.getBoundingClientRect();
+          return {focused:el===document.activeElement,overflow:el.scrollWidth-el.clientWidth,
+            top:fields.top-bounds.top,bottom:bounds.bottom-fields.bottom};
+        });
         views.push({width,code,text,values,geometry});
         fs.writeFileSync(path.join(dir,'views.json'),JSON.stringify(views,null,2));
         await page.screenshot({path:base+'-table.png'});
-        assert.ok(geometry.focused && geometry.overflow<=1);
+        assert.ok(geometry.focused && geometry.overflow<=1 && geometry.top>=-1 && geometry.bottom>=-1,JSON.stringify(geometry));
         for(const value of values)assert.ok(text.split('\n').includes(value),JSON.stringify({value,text}));
+        await selected.getByTestId('report-return-chart').tap();
+        await bars.last().waitFor();
+        assert.ok(await bars.last().evaluate(el=>el===document.activeElement));
+        assert.equal(await input.inputValue(),'Next question');
       }
       const file=page.waitForEvent('download');
       await card.getByTestId('report-export').tap();
