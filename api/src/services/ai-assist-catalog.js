@@ -218,7 +218,8 @@ async function authorize(req, kind) {
   if(kind==='cost_prices' && !require('./ai-assist-supplier-prices').canRead(req,prefs,'purchase_increases'))
     fail('Receiving and financial access are required.',403);
   if (kind!=='clearance_coupon' && insightKinds.has(kind) && (!canReadCost(req) || !platform.capabilityAllowed(prefs, 'insights', req.user)))
-    fail('Item and financial access are required for this price change.', 403);
+    fail(kind==='merge_items' ? 'Item and financial access are required to review a product merge.'
+      : 'Item and financial access are required for this price change.', 403);
   if (!platform.capabilityAllowed(prefs, 'actions', req.user))
     fail('Actions are disabled for your role.', 403);
   return prefs;

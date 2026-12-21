@@ -65,7 +65,8 @@ async function follow(req,question,preferences,readReport){
     return catalog.propose(req,question,{kind:'merge_items',source:source[1],keep:retained[1],pairIds:[source[0],retained[0]]});
   }
   current.catalog_branch=String(req.tenantContext.branchId);
-  if(current.presentation?.itemEditor && now){
+  const canMerge=current.presentation?.itemEditor && require('./ai-assist-catalog-review').mayReviewMerge(req,preferences);
+  if(canMerge && now){
     const [a,b]=now.map(row=>row[1]);
     current.answer=(!unchanged?'The duplicate list changed. ':choice?'That code does not identify one of these products. ':'')+
       'Which SKU should keep the combined stock? I’ll show the balances before you approve.';
@@ -74,7 +75,7 @@ async function follow(req,question,preferences,readReport){
       current.presentation.note='Choose the SKU to keep. You can review both balances before approving the merge.';
     }
   }
-  if(current.presentation?.itemEditor && !now && current.presentation.rows.length>2){
+  if(canMerge && !now && current.presentation.rows.length>2){
     const codes=current.presentation.rows.map(row=>row[1]);
     // Keep the shortcut list small and never display just half a pair.
     if(codes.length<=4 && codes.every(code=>/^[\w.-]+$/.test(code) && selectedPair(current.presentation,code))){

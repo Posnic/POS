@@ -94,15 +94,31 @@ function mayEditNames(req, preferences) {
   return allowed(req.user,'item','write') && platform.capabilityAllowed(preferences,'actions',req.user);
 }
 
-function savedNameReview(payload, req, preferences, mode) {
-  if (!payload.presentation?.itemEditor || (mode && mode !== 'read' && mayEditNames(req, preferences))) return payload;
-  const presentation={...payload.presentation};
-  delete presentation.itemEditor;
-  presentation.note=(presentation.note?.startsWith(namePreview)?namePreview:'')+nameReviewNote;
-  return {...payload,presentation};
+// An item editor may rename products without being allowed to combine stock.
+function mayReviewMerge(req, preferences) {
+  return dashboard.canSeeFinancials(req.user) && platform.capabilityAllowed(preferences,'insights',req.user);
 }
 
-async function reviewNames(items, match, canEdit, exportPage, duplicates=false) {
+function savedNameReview(payload, req, preferences, mode) {
+  if (!payload.presentation?.itemEditor) return payload;
+  const edit = mode && mode !== 'read' && mayEditNames(req, preferences);
+  const duplicates = payload.intent === 'duplicate_products';
+  if (edit && (!duplicates || mayReviewMerge(req, preferences))) return payload;
+  const presentation={...payload.presentation};
+  if (!edit) delete presentation.itemEditor;
+  presentation.note=(presentation.note?.startsWith(namePreview)?namePreview:'')+nameReviewNote;
+  if (!duplicates || !presentation.rows?.length) return {...payload,presentation};
+  const {suggestions,...report}=payload;
+  return {...report,presentation,answer:duplicateNotice};
+}
+
+const duplicateNotice = 'Check each SKU. Ask someone with merge access to review the stock.';
+function duplicateAnswer(count, canMerge) {
+  if (!count) return 'No duplicate product names found at this outlet.';
+  return count+' products share names at this outlet. '+(canMerge ? 'Check each SKU before merging.' : duplicateNotice);
+}
+
+async function reviewNames(items, match, canEdit, exportPage, duplicates, canMerge) {
   // Mongo's default PCRE whitespace classes miss non-ASCII separators.
   // Match the editor's JS trim and whitespace rules, including imported BOMs.
   const separator = String.raw`\p{Z}\x09-\x0d\x{feff}`;
@@ -122,7 +138,7 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates=false) 
   const count=result.count[0]?.value || 0;
   return {
     intent:duplicates?'duplicate_products':'catalog_name_review',link:'#/items',source:'Outlet item catalog',
-    answer: duplicates ? (count ? count+' products share names at this outlet. Check each SKU before merging.' : 'No duplicate product names found at this outlet.') : count ? count + (count===1?' product name needs':' product names need') + ' review at this outlet.'
+    answer: duplicates ? duplicateAnswer(count, canMerge) : count ? count + (count===1?' product name needs':' product names need') + ' review at this outlet.'
       : 'No missing names, spacing issues or shared names were found at this outlet.',
     presentation:{version:1,title:duplicates?'Possible duplicates':'Product names to review',columns:['Current name','SKU','Reason'],
       itemIds:result.preview.map(item=>String(item._id)),
@@ -136,7 +152,7 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates=false) 
         }
         return [item.cleaned ? item.name : 'Unnamed product',item.itemid || item.sku || '\u2014',reasons.join('. ')];
       }),
-      note:(count>50?namePreview:'')+(duplicates && canEdit && count?'To review a merge, type “Merge SKU OLD into SKU KEEP” using the two codes.':nameReviewNote)}
+      note:(count>50?namePreview:'')+(duplicates && canMerge && count?'To review a merge, type “Merge SKU OLD into SKU KEEP” using the two codes.':nameReviewNote)}
   };
 }
 
@@ -282,7 +298,8 @@ async function readReport(req, preferences, intent, exportPage,category,bps,basi
   if (Object.hasOwn(stockBalances,intent)) return depletedStock(items,match,exportPage,model,intent);
   const names = nameReports.includes(intent);
   const canEditNames = names && mayEditNames(req,preferences) && await require('./ai-assist-access').get(req) !== 'read';
-  return names ? reviewNames(items,{...match,...await require('./demo-data').filter(req.tenantContext)},canEditNames,exportPage,intent==='duplicate_products')
+  return names ? reviewNames(items,{...match,...await require('./demo-data').filter(req.tenantContext)},canEditNames,exportPage,
+    intent==='duplicate_products',canEditNames && mayReviewMerge(req,preferences))
     : reviewFields(items, {...match,...await require('./demo-data').filter(req.tenantContext)}, intent, {gaps,combined, cost, images, financials:dashboard.canSeeFinancials(req.user),timeZone:model.timeZone},exportPage);
 }
 
@@ -414,4 +431,4 @@ async function reviewFields(items, match, intent, {gaps,combined,cost,images,fin
 
 }
 
-module.exports = { fromChat, exportRows, reportIntents, nameReports, savedNameReview };
+module.exports = { fromChat, exportRows, reportIntents, nameReports, savedNameReview, mayReviewMerge };

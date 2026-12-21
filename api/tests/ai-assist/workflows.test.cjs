@@ -32487,7 +32487,7 @@ test('saved product name reviews recheck read access and remove obsolete editing
     assert.deepEqual(result.presentation.rows.map(r=>r[1]).sort(),['NAME-A','NAME-B']);
     reports.push({question,result});
   }
-  const check=async(state,read,edit)=>{
+  const check=async(state,read,edit,merge=edit)=>{
     const page=(await call(assistant+'history?page=1',auth)).chats;
     for(const {question,result} of reports){
       const id=result.conversation_id;
@@ -32503,7 +32503,7 @@ test('saved product name reviews recheck read access and remove obsolete editing
         assert.deepEqual(view.presentation.rows,result.presentation.rows);
         assert.deepEqual(view.presentation.itemIds,result.presentation.itemIds);
         assert.equal(view.presentation.itemEditor,edit?true:undefined,state);
-        assert.equal(view.presentation.note.includes('Merge SKU'),edit&&result.intent==='duplicate_products');
+        assert.equal(view.presentation.note.includes('Merge SKU'),merge&&result.intent==='duplicate_products');
         assert.doesNotMatch(JSON.stringify(view.presentation.rows),/971|893|NAME-C/);
       }
       states.push({state,question,intent:views[0].intent,editor:views[0].presentation?.itemEditor===true,
@@ -32514,7 +32514,7 @@ test('saved product name reviews recheck read access and remove obsolete editing
   await grant(true,false,true);
   await check('write removed',true,false);
   await grant(true,true,false);
-  await check('financial access removed',true,true);
+  await check('financial access removed',true,true,false);
   await mode('read');
   await check('read-only mode',true,false);
   await grant(false,false,false);
@@ -55738,6 +55738,39 @@ test('duplicate group selection keeps the named pair isolated and requires a fre
   if(process.env.ASSIST_PAIR_PROOF)fs.writeFileSync(process.env.ASSIST_PAIR_PROOF,
     JSON.stringify({question,entries,before,prompt:prompt.answer,review:review.presentation,other:other.presentation,
       changed:changed.answer,after:await stock(),result},null,2));
+});
+
+test('duplicate reports preserve name editing without offering unavailable stock merges',async()=>{
+  const auth={bearer:staffToken};
+  const access=financials=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.item.write':true,'access.dashboard.financials':financials}});
+  await access(true);
+  await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
+  await item('RED-A',{name:'Red tea',available_quantity:2});
+  await item('RED-B',{name:'Red tea',available_quantity:3});
+  const report=()=>post('ask',{question:'List duplicate products'},auth);
+  const follow=conversation_id=>post('ask',{question:'Merge these',conversation_id},auth);
+  const {conversation_id}=await report();
+  const prompt=await follow(conversation_id);
+  assert.deepEqual(prompt.suggestions.sort(),['Keep SKU RED-A','Keep SKU RED-B']);
+  await access(false);
+  const fresh=await report();
+  assert.match(fresh.answer,/^2 products share names/);
+  const current=await follow(fresh.conversation_id);
+  const history=await call(assistant+'history/'+conversation_id,auth);
+  const saved=history.messages.filter(m=>m.role==='assistant').map(m=>m.payload);
+  assert.equal(saved.length,2);
+  for(const view of [fresh,current,...saved]){
+    assert.equal(view.presentation.itemEditor,true);
+    assert.deepEqual(view.presentation.rows,fresh.presentation.rows);
+    assert.doesNotMatch(view.presentation.note,/merge sku|choose/i);
+    assert.match(view.answer,/merge access/i);
+    assert.ok(!view.suggestions?.length && !view.proposal);
+  }
+  await post('ask',{question:'Merge SKU RED-A into SKU RED-B'},{...auth,status:403});
+  await access(true);
+  const restored=await follow(conversation_id);
+  assert.deepEqual(restored.suggestions.sort(),prompt.suggestions);
 });
 
 test('duplicate report followups require a unique retained SKU and stable product identities',async()=>{
