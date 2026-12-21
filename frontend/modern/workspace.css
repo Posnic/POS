@@ -525,6 +525,136 @@ body.posnic-workspace {
         left:8px!important; right:auto!important;
     }
 }
+/* F9 uses the existing tender, receipt, payment methods and submit handler.
+   Completion and payment-only collection have separate layouts. */
+@media screen {
+    .posnic-workspace .sale-entry-grid:not(:has(.is-confirmed, #collection-paid:not([hidden]))) {
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+        grid-template-areas:"cash payment" "receipt payment";
+        gap:16px; align-items:start; grid-template-rows:min-content 1fr;
+        margin-inline:auto; max-width:1120px; padding-inline-end:24px;
+        color:var(--ws-ink); font-variant-numeric:tabular-nums;
+
+        & > .col-lg-4 {max-width:none; width:auto; min-width:0; padding:0}
+        & > :has(#render_amount) {grid-area:cash; display:flex; flex-direction:column-reverse; gap:12px}
+        & > :has(#tender_receipt_preview) {grid-area:receipt}
+        & > :has(#tenderpage) {grid-area:payment}
+        & .card {
+            margin:0!important; border-radius:14px; border:1px solid var(--ws-line);
+            background:var(--ws-surface)!important; color:var(--ws-ink);
+        }
+        & .card-header {
+            background:transparent!important; padding:14px 18px; text-align:start!important;
+            border-bottom:1px solid var(--ws-line); color:inherit; flex-wrap:wrap;
+        }
+        & .card-body {padding:14px 18px}
+        & .card-body:has(#tendered_amount) {padding-block:8px}
+        & .list-group-item {
+            background:transparent!important; color:inherit; padding:8px 0; gap:8px;
+            border:none; flex-wrap:wrap;
+        }
+        & .w-100:has(#tendered_amount) {
+            display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+        }
+        & label[for=tendered_amount] {font-weight:650;margin:0!important}
+        & #tendered_amount, & #Partial_amount {
+            text-align:end!important; min-height:48px; min-width:0; padding:6px 12px;
+            font-weight:650; font-size:20px; border:1px solid var(--ws-line)!important;
+            background:var(--ws-surface)!important; color:var(--ws-ink)!important; border-radius:9px!important;
+        }
+        & #tendered_amount {flex:1 0 44%; max-width:100%; min-width:min(100%,10ch)}
+        & .list-group-item h3 {margin:0}
+        & .card-body:has(#tendered_amount) .list-group {gap:0}
+        & .list-group-item:has(#tendered_balance) {padding-block:4px}
+        & #tendered_amount[aria-invalid=true] {border:2px solid var(--theme-danger-color,var(--ws-ink))!important}
+        & .tender-status-row:has(#tender_status:empty) {display:none}
+        & #tender_status {
+            border-inline-start:4px solid var(--ws-accent); padding:10px 12px;
+            color:var(--ws-ink)!important; background:var(--ws-wash)!important;
+            font-size:16px; font-weight:650; overflow-wrap:anywhere;
+        }
+        & #tender_status.is-short {border-inline-start-color:var(--theme-danger-color,var(--ws-ink))}
+        & .badge:has(#tendered_balance), & #payment_status_label {
+            color:var(--ws-ink)!important; background:transparent!important; padding-inline:0;
+        }
+        & #render_amount {
+            margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,102px),1fr));
+            gap:8px; align-items:end;
+        }
+        & #render_amount > div {padding:0!important; max-width:none!important; margin:0!important}
+        & #render_amount [class^=denom-card-] {
+            padding:0!important; border:0!important; background:transparent!important; box-shadow:none!important;
+        }
+        & #render_amount button {
+            min-height:44px; min-width:44px; border-radius:9px!important;
+            border:1px solid var(--ws-line)!important; background:var(--ws-surface)!important;
+            color:var(--ws-ink)!important; font-weight:600; overflow-wrap:anywhere;
+        }
+        & #render_amount button:enabled:hover, & #render_amount [id^=controls-] button:enabled {
+            background:var(--ws-wash)!important;
+        }
+        & #render_amount [id^=count-] {background:var(--ws-ink)!important;color:var(--ws-surface)!important}
+        & #tenderpage .profilebox > .row {margin:0 0 12px!important}
+        & #tenderpage .profilebox > .row > [class*=col-] {
+            flex-basis:100%; max-width:100%; margin:0; padding:0;
+        }
+        & #tenderpage .badge:has(.tendered_total) {
+            display:block; margin:0; background:var(--ws-wash)!important; color:var(--ws-ink)!important;
+            border-radius:10px; font-size:clamp(24px,3vw,34px)!important;
+            white-space:normal; overflow-wrap:anywhere; padding:16px 6px;
+        }
+        & #tenderpage .input-group:has(#Partial_amount) {
+            display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); align-items:center;
+        }
+        & #Partial_amount {width:100%!important}
+        & #tenderpage .input-group-text {
+            white-space:normal; overflow-wrap:anywhere; text-align:start; background:none!important;
+            color:var(--ws-ink)!important; padding:0 8px 0 0; border:0;
+        }
+        & .showhidDue p {text-align:end; margin:0}
+        & #wallet_balance {
+            position:static; opacity:1; width:22px; height:22px; vertical-align:middle;
+            accent-color:var(--ws-accent); cursor:pointer;
+        }
+        & #wallet_balance + label {
+            min-height:44px; padding:10px 8px; vertical-align:middle; cursor:pointer;
+        }
+        & #wallet_balance + label::before, & #wallet_balance + label::after {display:none}
+        & #payment_status_label {margin:0!important; margin-inline-end:8px!important}
+        & #render_amount button:disabled {opacity:.65!important; border-style:dashed!important}
+        & #render_amount [id^=controls-] button:disabled {opacity:.65!important}
+        & .showhidewallet .form-group {margin-bottom:0}
+        & #tenderpage small.text-muted {color:var(--ws-ink)!important; font-size:14px; line-height:1.4}
+        & #payment_id .btn-payment-mode {min-height:46px; height:auto; white-space:normal; overflow-wrap:anywhere}
+        & .cancel-save-hide-show {margin-top:12px; font-size:0}
+        & .cancel-save-hide-show button {
+            min-height:50px; width:calc(50% - 5px)!important; max-width:none!important;
+            padding:10px; font-size:16px; border-radius:10px; white-space:normal;
+            overflow-wrap:anywhere; color:var(--ws-ink)!important; background:var(--ws-surface)!important;
+            border:1px solid var(--ws-line)!important;
+        }
+        & #save_btn {margin-inline-start:10px}
+        & #save_btn:enabled {
+            font-weight:700; background:var(--ws-ink)!important; color:var(--ws-surface)!important;
+        }
+        & #save_btn span {color:inherit!important}
+        & :is(input,button):focus-visible, & label:has(input:focus-visible) {
+            outline:3px solid var(--ws-accent)!important; outline-offset:2px;
+        }
+    }
+}
+@media screen and (max-width:800px) {
+    .posnic-workspace .sale-entry-grid:not(:has(.is-confirmed, #collection-paid:not([hidden]))) {
+        grid-template-areas:"cash" "payment" "notes" "receipt"; grid-template-columns:minmax(0,1fr);
+        gap:12px; max-width:540px; padding:0;
+        & > :has(#render_amount) {display:contents}
+        & .email-leftbar:has(#render_amount) {grid-area:notes}
+        & .email-leftbar:has(#tendered_amount) {grid-area:cash}
+        & .card-body {padding:12px}
+        & .list-group-item {padding-block:5px}
+        & #render_amount {grid-template-columns:repeat(auto-fit,minmax(94px,1fr))}
+    }
+}
 /* Completed checkout. Keep the receipt, tender amount and change visible,
    with the next transaction and receipt controls in a single action panel. */
 @media screen {

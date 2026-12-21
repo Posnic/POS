@@ -183,6 +183,7 @@ exports.exercise=async options=>{
                 assert.ok(amounts.length);
                 assert.equal(amounts.reduce((a,b)=>a+b,0),40-wallet);
             }
+            if(process.env.CHECK_TENDER==='1') await require('./tender.cjs')(options);
             await capture('wallet');
             console.log('After',JSON.stringify(await state()));
             await page.evaluate(()=>{

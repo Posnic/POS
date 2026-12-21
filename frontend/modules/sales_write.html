@@ -728,7 +728,7 @@
             <div class="slider-modal-body">
                 <div class="contentbar-new loader-qrimg">
                     <!-- Start row -->
-                    <div class="row">
+                    <div class="row sale-entry-grid">
                         <!-- Start col -->
                         <div class="col-lg-4">
                             <div class="email-leftbar">
@@ -752,11 +752,11 @@
                                                 class="list-group-item d-flex justify-content-between align-items-center">
                                                 <div class="w-100">
                                                     <label for="tendered_amount" class="mb-1">
-                                                        <lang class="lang_tender">Tender</lang>
+                                                        <lang class="lang_amount_received">Amount received</lang>
                                                     </label>
                                                     <input type="text"
                                                         class="form-control border-control allow_decimal text-right"
-                                                        name="tendered_amount" id="tendered_amount" aria-describedby="tender_status" minlength="1"
+                                                        inputmode="decimal" name="tendered_amount" id="tendered_amount" aria-describedby="tender_status" minlength="1"
                                                         maxlength="100" placeholder="" required>
                                                 </div>
                                             </li>
@@ -884,7 +884,7 @@
                                             <span id="payment_status_label" class="text-warning"
                                                 style="font-size:14px; margin-right:6px;font-weight: 700;"><lang class="lang_unpaid">Unpaid</lang></span>
                                             <label class="switch mb-0">
-                                                <input type="checkbox" id="unpaid_payment_toggle">
+                                                <input type="checkbox" id="unpaid_payment_toggle" aria-labelledby="payment_status_label">
                                                 <span class="slider round"></span>
                                             </label>
                                         </div>
@@ -905,7 +905,7 @@
                                                     <div class="input-group">
                                                         <div class="input-group-prepend"><span
                                                                 class="input-group-text"><lang class="lang_pay_amount">Pay amount</lang></span></div>
-                                                        <input type="text" name="Partial_amount" id="Partial_amount"
+                                                        <input type="text" inputmode="decimal" name="Partial_amount" id="Partial_amount"
                                                             class="form-control partial_amount allow_decimal" aria-label="Partial amount" data-t-aria-label="lang_partial_amount">
                                                     </div>
                                                 </div>
@@ -914,7 +914,7 @@
                                             <div class="text-center" id="collection-paid" hidden><lang class="lang_already_paid">Already paid</lang> · <bdi></bdi></div>
                                             <div class="row mt-3 mb-4 showhidDue">
                                                 <div class="col-lg-8 offset-md-2">
-                                                    <p class="font-weight-bold"><lang class="lang_due_2">Due :</lang><lang class="lang_after_payment" hidden>After payment</lang> <span
+                                                    <p class="font-weight-bold"><lang class="lang_after_payment">After payment</lang> <span
                                                             class="display-currency"></span>&nbsp;<span
                                                             class="balanceDue font-18">0.00</span></p>
                                                 </div>

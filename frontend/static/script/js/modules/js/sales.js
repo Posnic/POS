@@ -2389,6 +2389,12 @@ PosnicPro.sales = {
         });
         
         $('#render_amount').append(renderAmount);
+        $('#render_amount [id^="controls-"]').each(function () {
+            const amount = $(this).next().find('button').text().trim();
+            const buttons = $(this).find('button');
+            buttons.eq(0).attr('aria-label', PosnicPro.i18n.t('lang_decrease', 'Decrease') + ' ' + amount);
+            buttons.eq(1).attr('aria-label', PosnicPro.i18n.t('lang_increase', 'Increase') + ' ' + amount);
+        });
         
         // Load saved denomination data if editing a sale
         PosnicPro.sales.renderCharges();
@@ -2660,8 +2666,7 @@ PosnicPro.sales = {
             ['Add','Edit'].includes(bill?.sale_process) && /^(unpaid|partial{1,2}y? paid)$/i.test(bill.payment_status) &&
             Number(bill.payment_pending)>0 && String(bill.partial_check)==='true';
         PosnicPro.sales.collectBalance = collect ? Number(bill.payment_pending) : null;
-        $('#collection-paid, .showhidDue .lang_after_payment').prop('hidden', !collect);
-        $('.showhidDue .lang_due_2').prop('hidden', !!collect);
+        $('#collection-paid').prop('hidden', !collect);
         if (collect) {
             const due = PosnicPro.sales.collectBalance.toFixed(2);
             $('.payment-lockable h1 .tendered_total').text(due);
