@@ -356,6 +356,8 @@ function catalogLine(item, qty, checkout, requireStock, customerPricing, today) 
       const price = require('./pricing-authority').resolve({product:item, ...customerPricing});
       if (price.source !== 'price_list' || price.selling_price <= 0)
         throw new CatalogReviewError('Review the customer price for ' + line.item_name + ' in New Sale.');
+      if (customerPricing.discountOnly && price.selling_price > line.unit_price)
+        throw new CatalogReviewError('The saved customer price increases the price of ' + line.item_name + '. Review it in New Sale.');
       line.unit_price = price.selling_price;
       // Keep the rule on the server so confirmation can detect a changed
       // or replaced list even when its effective price is unchanged.

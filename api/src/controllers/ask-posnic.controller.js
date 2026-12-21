@@ -3328,7 +3328,7 @@ class AskPosnicController {
             (visiblePeople.employeeIds.has(message.payload.employee_id) &&
               req.user.access?.sales?.session_filter !== true)) &&
           (!quotation || require('../services/ai-assist-named-quote').visibleInHistory(req, message.payload, visiblePeople)) &&
-          ((!['customer_revenue','credit_sale_items'].includes(intent) && !message.payload.receipt_summary?.credit) || visiblePeople.customerIds.has(message.payload.customer_id)) &&
+          ((!['customer_revenue','credit_sale_items'].includes(intent) && !message.payload.receipt_summary?.credit && !(intent==='cash_sale_action' && message.payload.customer_id)) || visiblePeople.customerIds.has(message.payload.customer_id)) &&
           (intent !== 'branch_count' ||
             outletInsights.canReadSaved(message.payload, branchDirectory)) &&
           (!['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(intent) ||

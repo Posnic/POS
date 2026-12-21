@@ -227,6 +227,11 @@ async function creditRequest(req, question) {
   await platform.saveMessage(req,conversation_id,'assistant',response);
   return response;
 }
+function requireCustomerPricing(req) {
+  if (req.user.access?.customer?.read === false || !allowed(req.user,'customer','read'))
+    fail('Your role needs customer read access to use saved customer pricing.',403);
+}
+
 async function requireCreditAccess(req) {
   if (!allowed(req.user,'customer','read') ||
       !['true','1','enable','enabled','yes','on'].includes(String(req.assistFeatureValues?.module_credit_enable ?? true).toLowerCase()))
@@ -351,7 +356,7 @@ function splitOptions(enabled) {
   }
   return [...options.values()].filter(Boolean);
 }
-async function snapshot(req, linesText, discountPercent = 0, tender, discounts = new Map(), choices, splitChoices, previousSplit, pricing) {
+async function snapshot(req, linesText, discountPercent = 0, tender, discounts = new Map(), {choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly} = {}) {
   const model = await dashboard.ensureContext(req),
     db = await Base.getDb();
   const branch = await db.collection('branches').findOne(
@@ -369,8 +374,10 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
   const registerId = await currentRegister(req, db, branch);
   if (registerId === null) fail('Open or resume your cash register on this device before recording a cash sale.');
   if (tender?.creditCustomer) await requireCreditAccess(req);
-  const customer = tender?.creditCustomer
-    ? await new (require('../repositories/customer.repository'))().findById(tender.creditCustomer)
+  if (priceCustomer) requireCustomerPricing(req);
+  const named = priceCustomer || tender?.creditCustomer;
+  const customer = named
+    ? await new (require('../repositories/customer.repository'))().findById(named)
     : branch?.default_customer &&
     ObjectId.isValid(String(branch.default_customer)) &&
     (await db.collection('customers').findOne(
@@ -381,6 +388,8 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
       },
       { projection: { name: 1, state: 1, country: 1, gst_number: 1, gst_type: 1 } }
     ));
+  if (priceCustomer && (!customer || String(customer._id)===String(branch?.default_customer)))
+    fail('Choose an active named customer in this outlet for saved pricing.');
   if (tender?.creditCustomer && (!customer || String(customer._id)===String(branch?.default_customer)))
     fail('Choose a named customer available in this outlet for a credit sale.');
   if (!customer)
@@ -390,10 +399,12 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
   const {priceList} = await require('./pricing-authority').loadContext(db, {
     license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId, customer_id: customer._id
   });
+  if (priceCustomer && !priceList)
+    fail('No saved price list is available for this customer. The bill is unchanged.');
   let draft;
   try {
     draft = await drafts.prepare(model, { lines_text: linesText }, true, 'pos', {
-      customerPricing: {branch, priceList}
+      customerPricing: {branch, priceList, discountOnly}
     });
   } catch (error) {
     throw Object.assign(error, { statusCode: error.statusCode || 400 });
@@ -464,6 +475,7 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
     }
   }
   return {
+    ...(priceCustomer ? {priceCustomer} : {}),
     ...(tender?.creditCustomer ? {credit:true} : {}),
     ...(tender?.method && tender.method!=='Cash' ? {payment_method:tender.method} : {}),
     ...(allocation ? { allocation } : {}),
@@ -500,7 +512,7 @@ async function calculate(req) {
     fail('Choose an active receipt and enter the items to recalculate.');
   if (edit.line_pricing_version !== undefined && edit.line_pricing_version !== 1)
     fail('Unsupported line pricing version.');
-  return prepareReview(req, preferences, edit.lines_text, undefined, edit.review_id, 0, undefined, edit, undefined, true);
+  return prepareReview(req, preferences, edit.lines_text, undefined, edit.review_id, 0, undefined, edit, {calculateOnly:true});
 }
 function revisionFilter(value) {
   if (value === undefined || value === 0) return { revision: { $exists: false } };
@@ -569,7 +581,7 @@ function checkoutSummary(bill, offer) {
   };
 }
 
-async function prepareReview(req, preferences, linesText, quotedRupees, reviewId, discountPercent = 0, tender, edit = req.body, offer, calculateOnly = false) {
+async function prepareReview(req, preferences, linesText, quotedRupees, reviewId, discountPercent = 0, tender, edit = req.body, {offer, calculateOnly = false, selectedCustomer, discountOnly} = {}) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
   let original;
@@ -607,7 +619,14 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
   const choices=[],splitChoices=[];
   const inheritedSplit=original && tender===original.tender && tender?.split && !offer ? original.bill : undefined;
   const pricing = calculateOnly && edit.line_pricing_version === 1 ? {} : null;
-  const bill = await snapshot(req, linesText, discountPercent, tender, discounts, choices, splitChoices, inheritedSplit, pricing);
+  // Bind the customer to the review, independent of payment method edits.
+  // Only the explicit chat action can select one, never a preview payload.
+  const priceCustomer = selectedCustomer ?? original?.bill.priceCustomer;
+  const verifyPricing = priceCustomer && require('./ai-assist-verified-read').beforeWrite(req,preferences);
+  const bill = await snapshot(req, linesText, discountPercent, tender, discounts, {
+    choices, splitChoices, previousSplit:inheritedSplit, pricing, priceCustomer, discountOnly
+  });
+  if (verifyPricing) await verifyPricing();
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
   if(tender?.even || tender?.split?.some(part=>part.remainder)){
@@ -741,6 +760,12 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
       { ...platform.scope(req), 'messages.payload.checkoutKey': lookup.checkoutKey },
       {
         $set: {
+          // All prior copies now show the same named bill. Keep their
+          // customer access checks in sync with the replacement receipt.
+          ...(bill.priceCustomer ? {
+            'messages.$[m].payload.customer_id': bill.customerId,
+            'messages.$[m].payload.scope.branch_id': String(req.tenantContext.branchId),
+          } : {}),
           'messages.$[m].payload.receipt_summary': result.receipt_summary,
           'messages.$[m].payload.answer': result.answer,
           'messages.$[m].payload.revision': revision,
@@ -777,7 +802,7 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
     if (bundle?.offer && discount) fail('Bundle offers cannot be combined with other discounts.');
     if (bundle && quoted) fail('A bundle uses its component prices. Remove the per-item price override to continue.');
     const linesText = bundle?.lines ?? await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText, { deferChoices: true, forSale: true, channel: 'pos' });
-    review = await prepareReview(req, preferences, linesText, quoted ? Number(quoted[1]) : undefined, undefined, bundle?.offer?.rate ?? discountPercent, tender, req.body, bundle?.offer);
+    review = await prepareReview(req, preferences, linesText, quoted ? Number(quoted[1]) : undefined, undefined, bundle?.offer?.rate ?? discountPercent, tender, req.body, {offer:bundle?.offer});
   } catch (error) {
     if (error.picker) {
       error.picker.quoted = quoted ? quoted[1] : null;
@@ -989,7 +1014,8 @@ async function reviseFromChat(req, question) {
   const split = plan ? null : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(question)
     || /^(?:please\s+)?pay(?:ing)?\s+((?=.*\b(?:rest|remainder|balance|remaining)\b).+)$/iu.exec(question);
   const switchMethod=plan ? null : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(question);
-  if (!plan && !discount && !itemDeal && !change && !split && !switchMethod) return null;
+  const customerPrice=/^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(question.trim());
+  if (!customerPrice && !plan && !discount && !itemDeal && !change && !split && !switchMethod) return null;
   const previous = await platform.previousAnswer(req, req.body.conversation_id);
   const displayed = /^([a-f\d]{24}):(\d+)$/i.exec(req.body.cart_review || '');
   const prior = previous?.intent === 'cash_sale_action' && /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
@@ -1003,6 +1029,15 @@ async function reviseFromChat(req, question) {
     cancelled:{$exists:false},started:{$exists:false},expires:{$gt:new Date()}
   });
   if (!review) fail('This receipt changed or closed. Review the current bill.',409);
+  let selectedCustomer;
+  if (customerPrice) {
+    requireCustomerPricing(req);
+    if (review.bill.credit || review.offer)
+      fail('Review this customer or offer in New Sale before changing pricing.');
+    selectedCustomer=req.body.customer_context || review.bill.priceCustomer;
+    if (typeof selectedCustomer!=='string' || !/^[a-f0-9]{24}$/i.test(selectedCustomer))
+      fail('Open the customer record, then ask to use their saved pricing on this bill.');
+  }
   let lineEdit;
   if (itemDeal) {
     const keys=await cartKeys(req,review.bill.lines);
@@ -1062,7 +1097,7 @@ async function reviseFromChat(req, question) {
   try {
     edited = await prepareReview(req, preferences,lines,quotedItem ? Number(change.quote) : undefined,id,undefined,revisedTender,{
       revision,quotedItem,...(switchMethod?{payment_method:require('./payment-methods').canonical(switchMethod[1])}:{}),...(lineEdit ? {line_discounts:lineEdit} : {}),...(discount ? {discount_percent:Number(discount[1])} : {})
-    });
+    },{selectedCustomer,discountOnly:customerPrice && /\bdiscount\b/i.test(question)});
   } catch (error) {
     if (change?.adding && error.picker) {
       const kept = review.bill.lines.length;
@@ -1080,7 +1115,7 @@ async function reviseFromChat(req, question) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {question});
   const {cash_review, ...summary} = edited;
   const reply = {...summary, conversation_id, intent: 'cash_sale_action'};
-  await platform.saveMessage(req, conversation_id, 'assistant', {...reply, checkoutKey:'assist-cash-'+id, ...(review.bill.credit ? {customer_id:review.bill.customerId,scope:{branch_id:String(req.tenantContext.branchId)}} : {})});
+  await platform.saveMessage(req, conversation_id, 'assistant', {...reply, checkoutKey:'assist-cash-'+id, ...(review.bill.credit || selectedCustomer || review.bill.priceCustomer ? {customer_id:reply.receipt_summary.customer_id,scope:{branch_id:String(req.tenantContext.branchId)}} : {})});
   return {...reply, cash_review};
 }
 
@@ -1107,7 +1142,7 @@ async function cancel(req, res) {
   return res.json({ type: 'success', data: { cancelled: true } });
 }
 function canHold(bill) {
-  return !bill.split_draft && !bill.allocation && !bill.credit && !bill.payment_method && !bill.discountPercent &&
+  return !bill.priceCustomer && !bill.split_draft && !bill.allocation && !bill.credit && !bill.payment_method && !bill.discountPercent &&
     !bill.lines.some(line => line.discount_amount || line.discount_percentage);
 }
 async function lookupCheckout(req,hold,{statusOnly=false}={}) {
@@ -1125,6 +1160,7 @@ async function lookupCheckout(req,hold,{statusOnly=false}={}) {
   const review = await reviews.findOne(key);
   if (!review) fail('Cash-sale review expired or unavailable.', 403);
   if (review.tender?.creditCustomer) await requireCreditAccess(req);
+  if (review.bill?.priceCustomer) requireCustomerPricing(req);
   if (hold && (!canHold(review.bill) || review.offer || req.body?.cash_received !== undefined))
     fail('Use the New Sale screen to park this checkout.');
   if (review.started && Boolean(review.held) !== hold)
@@ -1230,7 +1266,7 @@ async function confirm(req, res, next, hold = false) {
   if (review.bill.split_draft) fail('The total changed. Review the split payments before confirming.',409);
   let bill;
   try {
-    bill = await snapshot(req, review.linesText, review.bill.discountPercent, review.tender, lineDiscounts(review));
+    bill = await snapshot(req, review.linesText, review.bill.discountPercent, review.tender, lineDiscounts(review), {priceCustomer:review.bill.priceCustomer});
   } catch (error) {
     // This check precedes the claim. A failed check can only be refreshed or cancelled.
     if (error instanceof drafts.CatalogReviewError && error.statusCode === 400)

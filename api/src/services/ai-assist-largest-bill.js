@@ -479,7 +479,7 @@ async function visibleSavedPeople(req, conversations) {
           require('./ai-assist-loyalty').canRead(req)) customers.add(report.customer_id);
       if (customerAccess && customerReports.has(report.intent) && Array.isArray(report.customer_ids))
         for (const id of report.customer_ids) if (/^[a-f0-9]{24}$/i.test(id)) customers.add(id);
-      if (customerAccess && (['customer_revenue','credit_sale_items'].includes(report.intent) || report.receipt_summary?.credit) && /^[a-f0-9]{24}$/i.test(report.customer_id))
+      if (customerAccess && (['customer_revenue','credit_sale_items'].includes(report.intent) || report.receipt_summary?.credit || report.intent==='cash_sale_action') && /^[a-f0-9]{24}$/i.test(report.customer_id))
         customers.add(report.customer_id);
       if (employeeAccess && (employeeReportIntents.includes(report.intent) ||
           (report.intent==='stock_movements' && report.stock_direction==='outliers')) && Array.isArray(report.employee_ids))

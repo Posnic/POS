@@ -28519,6 +28519,125 @@ test('missing bill edits guide checkout and preserve a requested discount on a f
   await post('ask',{question:'Apply a 120% discount and complete the sale.'},{status:400});
 });
 
+if(process.env.PERSONAL_PRICE_WEB)for(const width of [320,390,768,1440])
+test('selected customer pricing changes only the open paid sale at '+width,async t=>{
+  const walk=new ObjectId(),buyer=new ObjectId(),rule=new ObjectId();
+  const lists=db.collection('price_lists'),sales=db.collection('sales');
+  const sku=await item('RICE',{name:'Green rice',selling_price:80,available_quantity:20});
+  await db.collection('customers').insertMany([{...scope,_id:walk,name:'Walk-in'},{...scope,_id:buyer,name:'Kavi'}]);
+  await lists.insertOne({...scope,_id:rule,customer_id:String(buyer),percent_off:10});
+  t.after(()=>lists.deleteOne({_id:rule}));
+  const savedRule=await lists.findOne({_id:rule});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:walk,roundOff:false,currency:'INR',cash_register_enable:false,register:[],stock_movement_log:true}});
+  const dir=process.env.PERSONAL_PRICE_WEB,base=path.join(dir,'Buyer-'+width);
+  const prompt='Sell three Green rice for cash',question='Apply a customer-specific discount.';
+  const {page,panel,waitText}=await openReviewWidget(t,width,dir,prompt,false,width===320?680:880);
+  page.setDefaultTimeout(6500);
+  const input='.assist-cash-tender input';
+  const capture=async stage=>{
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:base+'-'+stage+'.png'});
+  };
+  await page.waitForSelector(input,{visible:true});
+  await capture('walkin');
+  await page.evaluate(id=>{location.hash='#/customers/'+id;},String(buyer));
+  await page.type('#ai-assist-chat textarea',question);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(q=>window.events.some(e=>e.question===q),{},question);
+  const turns=await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({question:e.question,
+    status:e.status,answer:e.response.answer,review:e.response.cash_review,revision:e.response.revision,
+    customer:e.response.receipt_summary?.customer,total:e.response.receipt_summary?.total})));
+  assert.deepEqual(turns.map(v=>[v.status,v.revision??0,v.customer,v.total]),[[200,0,'Walk-in',240],[200,1,'Kavi',216]],JSON.stringify(turns));
+  assert.equal(turns[0].review,turns[1].review);
+  await page.waitForSelector(input,{visible:true});
+  await page.type(input,'250');
+  await waitText('.assist-cash-tender','34.00');
+  await capture('payment');
+  const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
+  const before=await stock();
+  assert.equal(before,20);
+  assert.equal(await sales.countDocuments(scope),0);
+  await (await page.waitForSelector('::-p-text(Confirm cash received)')).click();
+  await page.waitForSelector('.assist-sale-saved',{visible:true});
+  await capture('receipt');
+  const replay=await post('cash-sales/'+turns[1].review+'/confirm',{revision:1,cash_received:250});
+  const saved=await sales.findOne({_id:new ObjectId(replay.sales_id)});
+  assert.equal(await sales.countDocuments(scope),1);
+  assert.equal(replay.duplicate,true);
+  assert.equal(String(saved.customer_id),String(buyer));
+  assert.deepEqual(await lists.findOne({_id:rule}),savedRule);
+  const after=await stock();
+  assert.equal(after,17);
+  const {sales_total,cash_received,change_due,payment_status,payment_mode}=saved;
+  assert.deepEqual([sales_total,cash_received,change_due,payment_status,payment_mode],[216,250,34,'Paid','Cash']);
+  fs.writeFileSync(base+'.json',JSON.stringify({width,turns:turns.map(({review,...data})=>data),before,after,
+    sales_total,cash_received,change_due,payment_status,payment_mode,duplicate:replay.duplicate},null,2));
+});
+
+test('selected customer pricing revises a paid basket and revalidates its rule before posting',async t=>{
+  const walk=new ObjectId(),buyer=new ObjectId(),other=new ObjectId(),category=new ObjectId(),rule=new ObjectId();
+  const lists=db.collection('price_lists'),customers=db.collection('customers'),sales=db.collection('sales');
+  const sku=await item('RICE',{name:'Green rice',selling_price:80,available_quantity:20});
+  await customers.insertMany([{...scope,_id:walk,name:'Walk-in'},{...scope,_id:buyer,name:'Kavi',category_id:category},
+    {...scope,_id:other,branch_id:otherBranch,name:'Elsewhere'}]);
+  const group=new ObjectId();
+  t.after(()=>lists.deleteMany({_id:{$in:[group,rule]}}));
+  await lists.insertMany([{...scope,_id:group,customer_category_id:String(category),percent_off:5},
+    {...scope,_id:rule,customer_id:String(buyer),percent_off:10}]);
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:walk,roundOff:false,currency:'INR',cash_register_enable:false,register:[],stock_movement_log:true}});
+  const initial=await ask('Sell three Green rice for cash');
+  const {cash_review,conversation_id}=initial;
+  const question='Apply a customer-specific discount.';
+  const edit=(customer,revision=0)=>post('ask',{conversation_id,question,customer_context:String(customer),cart_review:cash_review+':'+revision});
+  const result={question,initial:initial.receipt_summary.total};
+  const save=()=>{if(process.env.PERSONAL_PRICE_REPORT)fs.writeFileSync(process.env.PERSONAL_PRICE_REPORT,JSON.stringify(result,null,2));};
+  assert.equal(result.initial,240);
+  await lists.updateOne({_id:rule},{$set:{item_overrides:[{item_id:String(sku),price:90}]}});
+  await post('ask',{conversation_id,question,customer_context:String(buyer),cart_review:cash_review+':0'},{status:400});
+  await lists.updateOne({_id:rule},{$unset:{item_overrides:''}});
+  const revised=await edit(buyer);
+  Object.assign(result,{intent:revised.intent,answer:revised.answer,customer:revised.receipt_summary?.customer,total:revised.receipt_summary?.total});
+  save();
+  assert.equal(revised.cash_review,cash_review,revised.answer);
+  assert.equal(revised.revision,1);
+  assert.equal(result.customer,'Kavi');
+  assert.equal(result.total,216);
+  assert.equal(revised.receipt_summary.credit,undefined);
+  const route='cash-sales/'+cash_review+'/confirm';
+  await post(route,{revision:0,cash_received:250},{status:403});
+  await post('ask',{conversation_id,question,customer_context:String(other),cart_review:cash_review+':1'},{status:400});
+  await lists.deleteOne({_id:rule});
+  await post(route,{revision:1,cash_received:250},{status:400});
+  assert.equal(await sales.countDocuments(scope),0);
+  const refresh=await edit(buyer,1);
+  assert.equal(refresh.receipt_summary.total,228);
+  const add=await post('ask',{conversation_id,question:'Add one Green rice to this bill',cart_review:cash_review+':2'});
+  assert.equal(add.receipt_summary.customer,'Kavi');
+  assert.equal(add.receipt_summary.total,304);
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  try{
+    await post(route,{revision:3,cash_received:350},{status:403});
+    const history=await call(assistant+'history/'+conversation_id);
+    assert.doesNotMatch(JSON.stringify(history),/Kavi/);
+  }finally{await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});}
+  assert.equal(await sales.countDocuments(scope),0);
+  const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
+  assert.equal(await stock(),20);
+  const done=await post(route,{revision:3,cash_received:350});
+  const replay=await post(route,{revision:3,cash_received:350});
+  assert.equal(replay.sales_id,done.sales_id);
+  assert.equal(replay.duplicate,true);
+  const saved=await sales.findOne({_id:new ObjectId(done.sales_id)});
+  assert.equal(String(saved.customer_id),String(buyer));
+  assert.deepEqual([saved.sales_total,saved.change_due,saved.payment_mode,saved.payment_status],[304,46,'Cash','Paid']);
+  assert.equal(await stock(),16);
+  assert.equal(await sales.countDocuments(scope),1);
+  Object.assign(result,{groupTotal:refresh.receipt_summary.total,editedTotal:add.receipt_summary.total,
+    recorded:saved.sales_total,change:saved.change_due,stock:await stock(),duplicate:replay.duplicate});
+  save();
+});
+
 test('a conversational bill discount revises only the current open cash sale', async () => {
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
