@@ -2665,6 +2665,18 @@
   #ai-assist-chat .assist-collection { padding:10px;gap:8px;line-height:1.35; }
   #ai-assist-chat .assist-collection dl {gap:4px}
 }
+@media (max-width:360px) and (max-height:640px) {
+  #ai-assist-chat .assist-collection:is([lang=ta],[lang=hi]) .assist-record-actions:has(> button + button) {
+    display:grid;
+    grid-template-columns:minmax(0, 1.65fr) minmax(0, 1fr);
+    gap:6px;
+  }
+  #ai-assist-chat .assist-collection:is([lang=ta],[lang=hi]) .assist-record-actions > button {
+    padding-inline:5px;
+    white-space:normal;
+    line-height:1.35;
+  }
+}
 #ai-assist-chat .assist-collection .assist-record-actions:empty {display:none}
 #ai-assist-chat .assist-feed .assist-record-actions.assist-buyer-groups {
   display: grid;

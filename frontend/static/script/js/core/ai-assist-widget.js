@@ -7303,7 +7303,51 @@ $(function () {
         approvalButton(controls,'Cancel',revision,decide('cancel'));
         return approve;
     }
+    // Keep translated labels separate from the signed method and amount.
+    const invoiceLabels={
+        "Payment method":["भुगतान का तरीका","முறை"],
+        "Cash":["नकद","ரொக்கம்"],
+        "Card":["कार्ड","கார்டு"],
+        "UPI":["यूपीआई","யுபிஐ"],
+        "Cheque":["चेक","காசோலை"],
+        "Bank transfer":["बैंक ट्रांसफर","வங்கி பரிமாற்றம்"],
+        "Invoice ":["इनवॉइस ","இன்வாய்ஸ் "],
+        "Payment for invoice ":["इनवॉइस का भुगतान ","இன்வாய்ஸ் பணம் "],
+        "Balance before":["पहले बकाया","முந்தைய பாக்கி"],
+        "Payment amount":["भुगतान राशि","செலுத்தும் தொகை"],
+        "Balance if paid":["बाद में बकाया","மீதித் தொகை"],
+        "Amount received":["प्राप्त राशि","பெற்ற தொகை"],
+        "Remaining balance":["शेष बकाया","மீதித் தொகை"],
+        "View invoice":["इनवॉइस देखें","இன்வாய்ஸைப் பார்"],
+        "Review":["समीक्षा","சரிபார்"],
+        "Confirm only after you receive the payment.":["पैसे मिलने पर ही पुष्टि करें।","பணம் கிடைத்த பிறகே உறுதிசெய்யவும்."],
+        "Confirm payment received":["भुगतान की पुष्टि करें","வரவை உறுதிசெய்"],
+        "Cancel":["रद्द करें","ரத்துசெய்"],
+        "Checking payment…":["भुगतान की जाँच…","சரிபார்க்கிறது…"],
+        "Checking":["जाँच जारी","சரிபார்ப்பு"],
+        "Waiting for the invoice receipt.":["रसीद की प्रतीक्षा है।","ரசீதுக்காகக் காத்திருக்கிறது."],
+        "Paid":["भुगतान हुआ","செலுத்தியது"],
+        "Part paid":["आंशिक भुगतान","பகுதி வரவு"],
+        "Payment already recorded.":["भुगतान पहले ही दर्ज हो चुका है।","பணம் ஏற்கெனவே பதிவு செய்யப்பட்டது."],
+        "Payment recorded.":["भुगतान दर्ज हुआ।","பணம் பதிவு செய்யப்பட்டது."],
+        "Check invoice":["इनवॉइस जाँचें","இன்வாய்ஸைச் சரிபார்"],
+        " Check the invoice before recording another payment.":[" अगला भुगतान दर्ज करने से पहले इनवॉइस जाँचें।"," அடுத்த வரவைப் பதிவு செய்யும் முன் இன்வாய்ஸைச் சரிபார்க்கவும்."],
+        "Unverified":["पुष्टि बाकी","உறுதியாகவில்லை"],
+        "Payment unverified. Retry sends the same payment request. Do not collect again.":["पुष्टि नहीं मिली। दोबारा जाँचने पर वही अनुरोध जाएगा। फिर से पैसे न लें।","வரவு உறுதியாகவில்லை. அதே கோரிக்கை மீண்டும் அனுப்பப்படும். மறுபடியும் பணம் வாங்க வேண்டாம்."],
+        "Retry payment check":["फिर जाँचें","மீண்டும் சரிபார்"],
+        "Cancelled":["रद्द हुआ","ரத்தானது"],
+        "Payment review dismissed. No payment submitted.":["समीक्षा बंद हुई। भुगतान नहीं भेजा गया।","பரிசீலனை ரத்தானது. பண வரவு அனுப்பப்படவில்லை."],
+        "Check the outlet and request a new invoice payment review.":["शाखा जाँचें और भुगतान की फिर से समीक्षा करें।","கிளையைச் சரிபார்த்து மீண்டும் பண வரவைப் பரிசீலிக்கவும்."],
+        "Return to the original outlet to check this payment.":["यह भुगतान जाँचने के लिए मूल शाखा पर लौटें।","இந்த வரவைச் சரிபார்க்க முதலில் தேர்ந்தெடுத்த கிளைக்குத் திரும்பவும்."]
+    };
+    function invoiceLabel(language,key){
+        const index=language==='hi'?0:language==='ta'?1:-1;
+        return invoiceLabels[key]?.[index] ?? key;
+    }
     function invoicePaymentCard(reply,revision){
+        const language=reply.invoice_payment_language;
+        const translated=language==='hi'||language==='ta';
+        const label=(key,fallback)=>translated?invoiceLabel(language,key):fallback?i18n.t(fallback,key):key;
         const c=reply.collection, outlet=()=>String(PosnicPro.local.get('branch_id_set'));
         // Format integer hundredths without losing the last digit on large invoices.
         const money=n=>c.currency+' '+(BigInt(n)/100n)+'.'+String(n%100).padStart(2,'0');
@@ -7314,12 +7358,12 @@ $(function () {
             !Number.isSafeInteger(c.due) || c.amount<=0 || c.due<c.amount ||
             reply.presentation?.title!=='Invoice '+c.number ||
             JSON.stringify(reply.presentation.rows)!==JSON.stringify([[c.method,money(c.amount),money(c.due-c.amount)]])){
-            line('Check the outlet and request a new invoice payment review.');
+            line(label('Check the outlet and request a new invoice payment review.'));
             return;
         }
-        const card=$('<section class="assist-collection">').attr('aria-label','Payment for invoice '+c.number).appendTo(feed);
+        const card=$('<section class="assist-collection">').attr('lang',translated?language:'en').attr('aria-label',label('Payment for invoice ')+c.number).appendTo(feed);
         const heading=$('<div class="assist-collection-title">').appendTo(card);
-        $('<strong>').text('Invoice '+c.number).appendTo(heading);
+        $('<strong>').text(label('Invoice ')+c.number).appendTo(heading);
         const badge=$('<span>').appendTo(heading);
         const amounts=$('<dl>').appendTo(card);
         const field=(name,value)=>{
@@ -7327,10 +7371,10 @@ $(function () {
             $('<dt>').text(name).appendTo(pair);
             $('<dd>').text(value).appendTo(pair);
         };
-        field('Payment method',c.method);
-        field('Balance before',money(c.due));
-        field('Payment amount',money(c.amount));
-        field('Balance if paid',money(c.due-c.amount));
+        field(label('Payment method'),label(c.method));
+        field(label('Balance before'),money(c.due));
+        field(label('Payment amount'),money(c.amount));
+        field(label('Balance if paid'),money(c.due-c.amount));
         const status=$('<p role="status" aria-atomic="true" tabindex="-1">').appendTo(card);
         const controls=$('<div class="assist-record-actions">').appendTo(card);
         const show=(state,label,message)=>{
@@ -7338,23 +7382,23 @@ $(function () {
             badge.text(label);
             status.text(message);
         };
-        const done=(state,label,message,link)=>{
+        const done=(state,badgeText,message,link)=>{
             controls.empty();
             if(state==='saved'){
-                amounts.find('dt').eq(2).text(i18n.t('lang_amount_received', 'Amount received'));
-                amounts.find('dt').eq(3).text(i18n.t('lang_captain_remaining_balance', 'Remaining balance'));
+                amounts.find('dt').eq(2).text(label('Amount received','lang_amount_received'));
+                amounts.find('dt').eq(3).text(label('Remaining balance','lang_captain_remaining_balance'));
             }
-            show(state,label,message);
-            const target=link?recordLink(controls,'#/invoices/'+c.invoice_id,'View invoice'):status;
+            show(state,badgeText,message);
+            const target=link?recordLink(controls,'#/invoices/'+c.invoice_id,label('View invoice')):status;
             target[0].focus({preventScroll:true});
             target[0].scrollIntoView({block:'nearest',behavior:'instant'});
         };
-        show('review','Review','Confirm only after you receive the payment.');
-        const confirm=approvalButton(controls,'Confirm payment received',revision,async button=>{
-            if(c.branch_id!==outlet())throw new Error('Return to the original outlet to check this payment.');
+        show('review',label('Review'),label('Confirm only after you receive the payment.'));
+        const confirm=approvalButton(controls,label('Confirm payment received'),revision,async button=>{
+            if(c.branch_id!==outlet())throw new Error(label('Return to the original outlet to check this payment.'));
             cancel.remove();
-            button.text('Checking payment…');
-            show('checking','Checking','Waiting for the invoice receipt.');
+            button.text(label('Checking payment…'));
+            show('checking',label('Checking'),label('Waiting for the invoice receipt.'));
             try{
                 const saved=await request('invoices/payment',{token:reply.invoice_payment_review,collection:c});
                 if(revision!==turn || outlet()!==c.branch_id)return;
@@ -7362,23 +7406,23 @@ $(function () {
                 if(receipt?.request_id!==c.request_id || receipt.invoice_id!==c.invoice_id ||
                     receipt.branch_id!==c.branch_id || saved.amount!==c.amount/100 ||
                     saved.balance!==(c.due-c.amount)/100)throw Error('Unverified payment');
-                done('saved',saved.balance===0?'Paid':'Part paid',saved.already?'Payment already recorded.':'Payment recorded.',true);
+                done('saved',saved.balance===0?label('Paid'):label('Part paid'),saved.already?label('Payment already recorded.'):label('Payment recorded.'),true);
             }catch(error){
                 if(revision!==turn || outlet()!==c.branch_id)return;
                 if([400,403,409].includes(error.status)){
-                    done('blocked','Check invoice',error.message+' Check the invoice before recording another payment.',error.status!==403);
+                    done('blocked',label('Check invoice'),error.message+label(' Check the invoice before recording another payment.'),error.status!==403);
                     return;
                 }
-                show('retry','Unverified','Payment unverified. Retry sends the same payment request. Do not collect again.');
-                button.text(i18n.t('lang_retry_payment_check', 'Retry payment check')).attr('data-pending-change','');
+                show('retry',label('Unverified'),label('Payment unverified. Retry sends the same payment request. Do not collect again.'));
+                button.text(label('Retry payment check','lang_retry_payment_check')).attr('data-pending-change','');
                 refreshApprovalButtons();
                 button[0].focus({preventScroll:true});
                 button[0].scrollIntoView({block:'nearest',behavior:'instant'});
             }
         });
-        const cancel=$('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls).on('click',()=>{
+        const cancel=$('<button type="button">').text(label('Cancel','lang_cancel_title')).appendTo(controls).on('click',()=>{
             if(revision!==turn || !confirm.is('[data-pending-change]'))return;
-            done('cancelled','Cancelled','Payment review dismissed. No payment submitted.',false);
+            done('cancelled',label('Cancelled'),label('Payment review dismissed. No payment submitted.'),false);
         });
     }
 
@@ -10750,7 +10794,7 @@ $(function () {
                     choices.addClass('assist-buyer-groups').attr({role:'group','aria-label':title});
                     $('<strong class="assist-group-label">').text(title).appendTo(choices);
                 }
-                if(r.intent==='invoice_payment_details')choices.addClass('assist-payment-methods').attr({role:'group','aria-label':'Payment method'});
+                if(r.intent==='invoice_payment_details')choices.addClass('assist-payment-methods').attr({role:'group','aria-label':invoiceLabel(r.invoice_payment_language,'Payment method'),lang:['hi','ta'].includes(r.invoice_payment_language)?r.invoice_payment_language:'en'});
                 for(const prompt of r.purchase_return_choice || r.intent==='invoice_payment_details' ? r.suggestions : r.suggestions.slice(0,r.sales_grouping || r.intent==='duplicate_products' ? 4 : 3)){
                     if(typeof prompt!=='string')continue;
                     const ending=r.customer_invoice_choices && /phone ending in (\d{4})/i.exec(prompt);
@@ -10758,7 +10802,7 @@ $(function () {
                         typeof r.coupon_review_label==='string'&&r.coupon_review_label.length>0;
                     const inactive=r.intent==='lapsed_customers' && /^Show inactive customers for (30 days|90 days|3 months|6 months)$/.exec(prompt);
                     const contact=contactFilters?.get(prompt);
-                    const label=contact?contact:inactive?inactive[1]:couponReview?r.coupon_review_label:ending ? 'Phone ending in '+ending[1] : prompt;
+                    const label=r.intent==='invoice_payment_details'?invoiceLabel(r.invoice_payment_language,prompt):contact?contact:inactive?inactive[1]:couponReview?r.coupon_review_label:ending ? 'Phone ending in '+ending[1] : prompt;
                     const buyerFilter=['customer_segments','repeat_buyers','returning_customers'].includes(r.intent) &&
                         ['All repeat buyers','Bought on separate days','Same day only'].includes(prompt);
                     const repeatList=r.intent==='customer_segments' && /^List repeat buyers (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(prompt);
@@ -10792,7 +10836,7 @@ $(function () {
                             (r.pending_supplier_receipt && /^Return purchase [\w][\w./-]{0,78}[\w-]$/.test(prompt)) ||
                             (r.supplier_return_source && prompt==='Return all delivered items to supplier'));
                         if(returnStep && (r.pending_supplier_receipt || r.supplier_return_source.branch)!==String(PosnicPro.local.get('branch_id_set')))return;
-                        input.val(prompt).trigger('input').trigger('focus');
+                        input.val(r.intent==='invoice_payment_details'?label:prompt).trigger('input').trigger('focus');
                         if(returnChoice || returnStep || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
                     });
                 }

@@ -11,11 +11,14 @@ const { receiptSessionDates } = require('./ai-assist-recorded-sales');
 const audience = 'posnic-assist-invoice-payment';
 const secret = () => currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
 const { spokenAmount } = require('./ai-assist-spoken-amount');
-const methods = {
-  cash:'Cash', card:'Card', upi:'UPI', cheque:'Cheque', 'bank transfer':'Bank transfer',
-  'नकद':'Cash', 'कार्ड':'Card', 'यूपीआई':'UPI', 'चेक':'Cheque', 'बैंक ट्रांसफर':'Bank transfer',
-  'ரொக்கம்':'Cash', 'கார்டு':'Card', 'யுபிஐ':'UPI', 'காசோலை':'Cheque', 'வங்கி பரிமாற்றம்':'Bank transfer'
+// Show the command language, but always sign and book the canonical tender.
+const tenders = {
+  en:['Cash','Card','UPI','Cheque','Bank transfer'],
+  hi:['नकद','कार्ड','यूपीआई','चेक','बैंक ट्रांसफर'],
+  ta:['ரொக்கம்','கார்டு','யுபிஐ','காசோலை','வங்கி பரிமாற்றம்']
 };
+const methods = Object.fromEntries(Object.values(tenders).flatMap(labels=>
+  labels.map((label,index)=>[label.toLowerCase(),tenders.en[index]])));
 const tenderSuffix = new RegExp('(?:^| )(?:(?:by|in|via|using) )?('+Object.keys(methods).join('|')+')$','iu');
 const fail = (message, statusCode) => { throw Object.assign(new Error(message), { statusCode }); };
 
@@ -172,7 +175,11 @@ async function prepare(req, question) {
     draft = { ...previous.invoice_payment_draft, ...(number ? {number:number[1], id:undefined} : parsed) };
   }
   await authorize(req);
-  const ask = answer => ({ intent:'invoice_payment_details', answer, invoice_payment_draft:draft });
+  const detected = require('./ai-assist-review-language').commandLanguage(question);
+  if (detected) draft.language=detected;
+  const language = ['hi','ta'].includes(draft.language) ? draft.language : 'en';
+  const locale = language==='en' ? {} : {invoice_payment_language:language};
+  const ask = answer => ({ intent:'invoice_payment_details', answer, invoice_payment_draft:draft, ...locale });
   if (!draft.id && !draft.number) return ask('Which invoice is this payment for? Enter “invoice” followed by its number.');
   const invoice = await findInvoice(req, draft);
   if (!invoice) return { intent:'receipt_help', answer:'I could not identify one invoice with that number in this outlet.' };
@@ -209,9 +216,14 @@ async function prepare(req, question) {
   if (draft.amount == null) return ask('How much was received for invoice '+number+'? The balance is '+currency+' '+snapshot.balance.toFixed(2)+'.');
   const { error } = invoiceSync.paymentAmount(draft.amount,snapshot.balance);
   if (error) { delete draft.amount; return ask(error+'. What amount was received?'); }
+  const received=currency+' '+draft.amount.toFixed(2);
   if (!draft.method) return {
-    ...ask('How was the payment received for invoice '+number+'? Amount received · '+currency+' '+draft.amount.toFixed(2)),
-    suggestions:[...new Set(Object.values(methods))],
+    ...ask({
+      hi:'इनवॉइस '+number+' के लिए '+received+' का भुगतान कैसे मिला?',
+      ta:'இன்வாய்ஸ் '+number+'க்கான பணம் '+received+' எப்படி கிடைத்தது?',
+      en:'How was the payment received for invoice '+number+'? Amount received · '+received
+    }[language]),
+    suggestions:tenders.en.slice(),
   };
   // Bind the visible invoice and amounts to the same signed decision on every retry.
   const collection = {
@@ -221,11 +233,21 @@ async function prepare(req, question) {
   };
   const token = jwt.sign({ ...platform.scope(req), invoice:draft.id, sale:String(sale._id), amount:draft.amount,
     method:draft.method, identity, balance:snapshot.balance, request_id:collection.request_id, collection }, secret(), { algorithm:'HS256', audience, expiresIn:'10m' });
-  return { intent:'invoice_payment_review', invoice_id:draft.id, invoice_payment_review:token, collection,
-    summary:'Confirm the payment received for invoice '+number+'.',
+  const remaining=currency+' '+(snapshot.balance-draft.amount).toFixed(2);
+  const label=tenders[language][tenders.en.indexOf(draft.method)];
+  return { intent:'invoice_payment_review', ...locale, invoice_id:draft.id, invoice_payment_review:token, collection,
+    summary:{
+      hi:'इनवॉइस '+number+' के भुगतान की पुष्टि करें।',
+      ta:'இன்வாய்ஸ் '+number+'க்கான பண வரவை உறுதிசெய்யவும்.',
+      en:'Confirm the payment received for invoice '+number+'.'
+    }[language],
     presentation:{version:1,title:'Invoice '+number,columns:['Payment method','Received','Remaining balance'],
-      rows:[[draft.method,currency+' '+draft.amount.toFixed(2),currency+' '+(snapshot.balance-draft.amount).toFixed(2)]]},
-    answer:'Record '+currency+' '+draft.amount.toFixed(2)+' by '+draft.method+' against invoice '+number+'? The remaining balance will be '+currency+' '+(snapshot.balance-draft.amount).toFixed(2)+'.' };
+      rows:[[draft.method,received,remaining]]},
+    answer:{
+      hi:'इनवॉइस '+number+' के लिए '+label+' से मिला '+received+' का भुगतान दर्ज करें? बकाया '+remaining+' रहेगा।',
+      ta:'இன்வாய்ஸ் '+number+'க்கு '+label+' மூலம் பெற்ற பணம் '+received+' பதிவு செய்யலாமா? மீதித் தொகை '+remaining+'.',
+      en:'Record '+received+' by '+draft.method+' against invoice '+number+'? The remaining balance will be '+remaining+'.'
+    }[language] };
 }
 
 async function confirm(req,res) {

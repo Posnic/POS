@@ -22484,13 +22484,22 @@ if(process.env.ASSIST_CONVERSION_BROWSER)for(const [client,kind,scenario,width] 
   fs.writeFileSync(path.join(dir,stem+'.json'),JSON.stringify({client,kind,scenario,width,question,number,source:String(id),before,after,interim,trace,shots},null,2));
 });
 
-if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
+if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method,language='en'] of [
+  ['lost',320,'Cash','hi'],['cancel',320,'Card','hi'],['paid',390,'Cheque','hi'],
+  ['lost',320,'Bank transfer','ta'],['cancel',320,'UPI','ta'],['paid',390,'Card','ta'],
   ['lost',320,'Cash'],['receipt',390,'UPI'],['balance',768,'Bank transfer'],['cancel',390,'Cheque'],['cancel-small',320,'Cash'],
   ['full',768,'Card'],['changed',390,'Cash'],['display',320,'Cash'],['invalid',390,'UPI']
-])test('mobile invoice collection '+scenario,async t=>{
+])test('mobile invoice collection '+scenario+' '+language,async t=>{
+  const key=scenario+(language==='en'?'':'-'+language);
+  const [methods,confirmLabel,retryLabel,warning,recorded,cancelled]={
+    en:[['Cash','Card','UPI','Cheque','Bank transfer'],'Record staff-confirmed payment','Retry','No confirmation received','Payment recorded','Cancelled'],
+    hi:[['नकद','कार्ड','यूपीआई','चेक','बैंक ट्रांसफर'],'भुगतान की पुष्टि करें','फिर जाँचें','फिर से पैसे न लें','भुगतान दर्ज हुआ','रद्द'],
+    ta:[['ரொக்கம்','கார்டு','யுபிஐ','காசோலை','வங்கி பரிமாற்றம்'],'வரவை உறுதிசெய்','மீண்டும் சரிபார்','மறுபடியும் பணம் வாங்க வேண்டாம்','பணம் பதிவு செய்யப்பட்டது','ரத்தானது']
+  }[language];
+  const canonical=['Cash','Card','UPI','Cheque','Bank transfer'];
   await setMode('ask');
   const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();
-  const number='INV-'+scenario.toUpperCase(),amount=scenario==='full'?120:35.75;
+  const number='INV-'+key.toUpperCase(),amount=scenario==='full'?120:35.75;
   const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
   const invoice={...scope,_id:invoiceId,invoice_id:number,sale_id:saleId,status:'unpaid',balance:120,total:120};
   await invoices.insertOne(invoice);
@@ -22531,11 +22540,16 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     await el.scrollIntoViewIfNeeded();
     assert.ok(await latest.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
     frames.push({stage,text:await latest.innerText()});
-    await page.screenshot({path:path.join(dir,'Collect-'+scenario+'-'+stage+'.png')});
+    await page.screenshot({path:path.join(dir,'Collect-'+key+'-'+stage+'.png')});
   };
-  const question='Record payment of '+amount+' against invoice '+number;
+  const question={
+    en:'Record payment of '+amount+' against invoice '+number,
+    hi:'इनवॉइस '+number+' के लिए ३५.७५ रुपये भुगतान दर्ज करें।',
+    ta:'இன்வாய்ஸ் '+number+'-க்கு ௩௫.௭௫ ரூபாய் பணம் பதிவு செய்யவும்.'
+  }[language];
   await page.getByTestId('assist-question').fill(question);await btn('Send').click();
   await control(method).waitFor();
+  for(const [index,key] of canonical.entries())assert.equal(await control(key).innerText(),methods[index]);
   await capture('methods',control(method));await control(method).tap();
   if(scenario==='invalid'){
     await control('invalid').waitFor();
@@ -22543,7 +22557,7 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     await capture('blocked',control('invalid'));
     assert.deepEqual(await snap(),before);
     assert.equal(trace.length,2);
-    fs.writeFileSync(path.join(dir,'Collect-'+scenario+'.json'),JSON.stringify({scenario,width,method,question,trace,frames,before,after:await snap()},null,2));
+    fs.writeFileSync(path.join(dir,'Collect-'+key+'.json'),JSON.stringify({scenario,width,method,language,question,trace,frames,before,after:await snap()},null,2));
     return;
   }
   await control('confirm').waitFor();
@@ -22554,7 +22568,7 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     const timer=setTimeout(()=>{ob.disconnect();reject(Error('Payment controls clipped'))},3500);
     ob.observe(el);
   })).catch(async error=>{
-    await page.screenshot({path:path.join(dir,'Collect-'+scenario+'-clipped.png')});
+    await page.screenshot({path:path.join(dir,'Collect-'+key+'-clipped.png')});
     throw error;
   });
   assert.ok((await control('review').innerText()).includes(number));
@@ -22565,6 +22579,8 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
         n.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
     }),name+' must be reachable before scrolling');
   }
+  assert.equal(await control('confirm').innerText(),confirmLabel);
+  assert.ok((await control('review').innerText()).includes(methods[canonical.indexOf(method)]));
   await capture('review',control('confirm'));
   assert.deepEqual(await snap(),before);
   if(scenario==='changed'){
@@ -22575,8 +22591,9 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
   await control('state').waitFor();
   const interim=await snap();
   if(retry){
-    await control('confirm').filter({hasText:'Retry'}).waitFor();
-    assert.doesNotMatch(await latest.innerText(),/Payment recorded/);
+    await control('confirm').filter({hasText:retryLabel}).waitFor();
+    assert.ok(!(await latest.innerText()).includes(recorded));
+    assert.ok((await control('state').innerText()).includes(warning));
     assert.equal(await control('cancel').count(),0);
     await capture('retry',control('confirm'));await control('confirm').tap();
   }
@@ -22599,16 +22616,19 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     assert.deepEqual(after.ledger[1].invoice_payment_ids,[entry.request_id]);
     assert.equal(after.ledger[1].pending,due);
   }
-  if(cancel)assert.equal(requests.length,0);
+  if(cancel){
+    assert.equal(requests.length,0);
+    assert.ok(frames.at(-1).text.includes(cancelled));
+  }
   else if(scenario==='changed'||scenario==='display')assert.deepEqual(requests.map(r=>r.status),[scenario==='changed'?400:409]);
   else{
     assert.equal(requests.length,retry?2:1);
     assert.ok(requests.every(r=>r.review.request_id===after.invoice.payments[0].request_id));
     assert.equal(requests.at(-1).response.payment_receipt.request_id,after.invoice.payments[0].request_id);
     if(retry)assert.equal(requests[1].response.already,true);
-    assert.match(frames.at(-1).text,/Payment recorded/);
+    assert.ok(frames.at(-1).text.includes(recorded));
   }
-  fs.writeFileSync(path.join(dir,'Collect-'+scenario+'.json'),JSON.stringify({scenario,width,method,question,trace,frames,before,interim,after},null,2));
+  fs.writeFileSync(path.join(dir,'Collect-'+key+'.json'),JSON.stringify({scenario,width,method,language,question,trace,frames,before,interim,after},null,2));
 });
 
 async function inspectHandsetTurn(page,dir,stage){
@@ -30601,10 +30621,21 @@ test('read-only estimates reconcile inclusive and exclusive catalog taxes with c
   if(process.env.PRICE_ESTIMATE_REPORT) fs.writeFileSync(process.env.PRICE_ESTIMATE_REPORT,
     JSON.stringify({question,reply,sale:{receipt:booked.sales_id,total:booked.sales_total,tax:booked.tax},fractionalPrice:{estimate:fraction.answer,total:latest.sales_total,receipt:latest.sales_id}},null,2));
 });
-if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost'])test('invoice collection web recovery '+mode,async t=>{
+if(process.env.ASSIST_COLLECTION_WEB)for(const language of ['en','hi','ta'])for(const mode of ['cancel','wrong','lost'])
+test('invoice collection web recovery '+mode+' '+language,async t=>{
+  const key=mode+(language==='en'?'':'-'+language);
+  const [confirmText,dismissed,retry,already,warning]={
+    en:['Confirm payment received','No payment submitted','Retry payment check','Payment already recorded.','Do not collect again'],
+    hi:['भुगतान की पुष्टि करें','भुगतान नहीं भेजा गया','फिर जाँचें','भुगतान पहले ही दर्ज हो चुका है।','फिर से पैसे न लें'],
+    ta:['வரவை உறுதிசெய்','பண வரவு அனுப்பப்படவில்லை','மீண்டும் சரிபார்','பணம் ஏற்கெனவே பதிவு செய்யப்பட்டது.','மறுபடியும் பணம் வாங்க வேண்டாம்']
+  }[language];
   const dir=process.env.ASSIST_COLLECTION_WEB;
-  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId(),number='INV-WEB-'+mode.toUpperCase();
-  const question='Collect 35.75 UPI for invoice '+number;
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId(),number='INV-WEB-'+key.toUpperCase();
+  const question={
+    en:'Collect 35.75 UPI for invoice '+number,
+    hi:'इनवॉइस '+number+' के लिए ३५.७५ रुपये यूपीआई भुगतान दर्ज करें।',
+    ta:'இன்வாய்ஸ் '+number+'-க்கு ௩௫.௭௫ ரூபாய் யுபிஐ பணம் பதிவு செய்யவும்.'
+  }[language];
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Web fixture'});
   await db.collection('invoices').insertOne({...scope,_id:invoiceId,invoice_id:number,sale_id:saleId,status:'unpaid',balance:120,total:120});
   await db.collection('sales').insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,
@@ -30615,7 +30646,7 @@ if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost']
     ledger:await db.collection('transaction').find({customer_id:customer}).project({amount:1,type:1,pending:1,invoice_payment_ids:1}).sort({type:1}).toArray()
   });
   const before=await snap(),{page,panel,waitText,audit}=await openReviewWidget(t,390,dir,question,null);
-  await waitText('#ai-assist-chat','Confirm payment received');
+  await waitText('#ai-assist-chat',confirmText);
   await page.evaluate(mode=>{
     let first=true;
     const send=PosnicPro.request;
@@ -30634,7 +30665,7 @@ if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost']
   await page.focus('.assist-collection button:first-child');
   if(mode==='cancel')await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await waitText('#ai-assist-chat',mode==='cancel'?'No payment submitted':'Retry payment check');
+  await waitText('#ai-assist-chat',mode==='cancel'?dismissed:retry);
   const recovery=await page.$eval('.assist-collection',card=>{
     const focus=document.activeElement, rect=focus.getBoundingClientRect();
     return {state:card.dataset.state,focus:focus.innerText,status:card.querySelector('[role=status]').innerText,
@@ -30643,11 +30674,14 @@ if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost']
   });
   assert.equal(recovery.state,mode==='cancel'?'cancelled':'retry');
   assert.equal(recovery.buttons,mode==='cancel'?0:1);
-  assert.equal(recovery.focus,mode==='cancel'?recovery.status:'Retry payment check');
+  assert.equal(recovery.focus,mode==='cancel'?recovery.status:retry);
   assert.ok(recovery.reachable);
-  await audit('collection-'+mode);
+  assert.ok(recovery.status.includes(mode==='cancel'?dismissed:warning));
+  assert.equal(await page.$eval('.assist-collection',card=>card.lang),language);
+  assert.equal(await page.$$('.assist-collection a').then(links=>links.length),0);
+  await audit('collection-'+key);
   assert.doesNotMatch(await panel.evaluate(n=>n.innerText),/Payment recorded|Payment already recorded|View invoice/);
-  await panel.screenshot({path:path.join(dir,'WebCollect-'+mode+'.png')});
+  await panel.screenshot({path:path.join(dir,'WebCollect-'+key+'.png')});
   const interim=await snap();
   if(mode==='cancel')assert.deepEqual(interim,before);
   else{
@@ -30656,10 +30690,10 @@ if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost']
     assert.equal(interim.sale.wallet_amount,35.75);
     assert.deepEqual(interim.ledger.map(e=>[e.type,e.amount]),[['in',35.75],['out',35.75]]);
     await page.keyboard.press('Enter');
-    await waitText('#ai-assist-chat','Payment already recorded.');
+    await waitText('#ai-assist-chat',already);
     assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('href')),'#/invoices/'+invoiceId);
     await page.waitForSelector('a[href="#/invoices/'+invoiceId+'"]',{visible:true});
-    await panel.screenshot({path:path.join(dir,'WebCollect-'+mode+'-saved.png')});
+    await panel.screenshot({path:path.join(dir,'WebCollect-'+key+'-saved.png')});
   }
   const after=await snap();
   assert.deepEqual(after,interim);
@@ -30673,20 +30707,30 @@ if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost']
     assert.equal(second.receipt.payment_receipt.request_id,after.invoice.payments[0].request_id);
     assert.equal(after.invoice.payments.length,1);
   }
-  fs.writeFileSync(path.join(dir,'WebCollect-'+mode+'.json'),JSON.stringify({mode,question,before,interim,after,trace,recovery},null,2));
+  fs.writeFileSync(path.join(dir,'WebCollect-'+key+'.json'),JSON.stringify({mode,language,question,before,interim,after,trace,recovery},null,2));
 });
 
-if(process.env.INVOICE_TENDER_DIR)for(const [width,method,question] of [
+if(process.env.INVOICE_TENDER_DIR)for(const [width,method,question,language='en'] of [
   [320,'UPI','Please log a payment of 75 received for invoice INV-237.'],
+  [320,'Cash','ग्राहक इनवॉइस INV-237 के लिए ७५ रुपये भुगतान दर्ज करें।','hi'],
+  [320,'Bank transfer','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு ௭௫ ரூபாய் பணம் பதிவு செய்யவும்.','ta'],
   [360,'Cash','Please record seventy-five rupees against invoice INV-237.'],
-  [375,'UPI','ग्राहक इनवॉइस INV-237 के लिए ७५ रुपये भुगतान दर्ज करें।'],
-  [412,'Card','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு ௭௫ ரூபாய் பணம் பதிவு செய்யவும்.'],
+  [375,'UPI','ग्राहक इनवॉइस INV-237 के लिए ७५ रुपये भुगतान दर्ज करें।','hi'],
+  [412,'Card','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு ௭௫ ரூபாய் பணம் பதிவு செய்யவும்.','ta'],
   [390,'Card','yeah, so we got a payment—um—75 for invoice INV-237, can you record that?'],
   [768,'Cheque','Customer invoice INV-237 ke liye 75 received amount record karo.'],
-  [1440,'Bank transfer','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு 75 ரசீது பதிவு செய்யவும்.'],
+  [1440,'Bank transfer','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு 75 ரசீது பதிவு செய்யவும்.','ta'],
   [420,'Cash','Could you record a payment of 75 for invoice INV-237?']
-])test('invoice tender selection at '+width,async t=>{
+])test('invoice tender selection at '+width+' '+language,async t=>{
   const dir=process.env.INVOICE_TENDER_DIR;
+  const key=width+(language==='en'?'':'-'+language);
+  const canonical=['Cash','Card','UPI','Cheque','Bank transfer'];
+  const [choices,confirmText,paidText]={
+    en:[canonical,'Confirm payment received','Payment recorded.'],
+    hi:[['नकद','कार्ड','यूपीआई','चेक','बैंक ट्रांसफर'],'भुगतान की पुष्टि करें','भुगतान दर्ज हुआ।'],
+    ta:[['ரொக்கம்','கார்டு','யுபிஐ','காசோலை','வங்கி பரிமாற்றம்'],'வரவை உறுதிசெய்','பணம் பதிவு செய்யப்பட்டது.']
+  }[language];
+  const label=choices[canonical.indexOf(method)];
   const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
   const customer=new ObjectId(),invoiceId=new ObjectId(),saleId=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -30707,7 +30751,7 @@ if(process.env.INVOICE_TENDER_DIR)for(const [width,method,question] of [
   const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,null,width===320?568:920);
   const inspections=[];
   const save=async name=>{
-    await audit('invoice-'+name);
+    await audit('invoice-'+key+'-'+name);
     assert.ok(await panel.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
     const inspection=await page.evaluate(step=>{
       const region=document.querySelector(step==='choice'?'.assist-payment-methods':'.assist-collection');
@@ -30722,33 +30766,34 @@ if(process.env.INVOICE_TENDER_DIR)for(const [width,method,question] of [
       return {step,buttons,height:innerHeight,titleVisible:!title||title.top>=feed.top-1 && title.bottom<=feed.bottom+1,state:region.dataset.state,values:[...region.querySelectorAll('dd')].map(n=>n.innerText),
         status:region.querySelector('[role=status]')?.innerText};
     },name);
+    await panel.screenshot({path:path.join(dir,'InvoiceMethod-'+key+'-'+name+'.png')});
     assert.ok(inspection.buttons.length && inspection.buttons.every(b=>b.inside&&b.clickable&&b.height>=44),JSON.stringify(inspection));
     assert.ok(inspection.titleVisible,JSON.stringify(inspection));
     if(name!=='choice'){
-      assert.deepEqual(inspection.values,[method,'INR 120.00','INR 75.00','INR 45.00']);
+      assert.deepEqual(inspection.values,[label,'INR 120.00','INR 75.00','INR 45.00']);
       assert.equal(inspection.state,name==='review'?'review':'saved');
       if(name==='paid')assert.ok(inspection.buttons[0].focused);
     }
     inspections.push(inspection);
-    await panel.screenshot({path:path.join(dir,'InvoiceMethod-'+width+'-'+name+'.png')});
   };
-  await waitText('#ai-assist-chat','Bank transfer');
+  await waitText('#ai-assist-chat',choices[4]);
   const buttons=await page.$$('.assist-record-actions button');
   const labels=await Promise.all(buttons.map(b=>b.evaluate(n=>n.textContent)));
-  assert.deepEqual(labels,['Cash','Card','UPI','Cheque','Bank transfer']);
+  assert.deepEqual(labels,choices);
   await save('choice');
   assert.deepEqual(await capture(),before);
-  await buttons[labels.indexOf(method)].focus();
+  await buttons[labels.indexOf(label)].focus();
   await page.keyboard.press('Enter');
-  await waitText('#ai-assist-chat','Confirm payment received');
+  await waitText('#ai-assist-chat',confirmText);
   const draft=await page.evaluate(()=>window.events.filter(e=>e.question).at(-1).response);
   assert.deepEqual(draft.presentation.rows,[[method,'INR 75.00','INR 45.00']]);
   await save('review');
   assert.deepEqual(await capture(),before);
-  const confirm=await page.$('button::-p-text(Confirm payment received)');
+  const confirm=await page.$('.assist-collection button:first-child');
+  assert.equal(await confirm.evaluate(n=>n.innerText),confirmText);
   await confirm.focus();
   await page.keyboard.press('Space');
-  await waitText('#ai-assist-chat','Payment recorded.');
+  await waitText('#ai-assist-chat',paidText);
   const link=await page.waitForSelector('a[href="#/invoices/'+invoiceId+'"]',{visible:true});
   assert.ok(await link.evaluate(a=>{
     const rect=a.getBoundingClientRect();
@@ -30772,8 +30817,19 @@ if(process.env.INVOICE_TENDER_DIR)for(const [width,method,question] of [
   const trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access').map(e=>({
     route:e.route,status:e.status,question:e.question,answer:e.response?.answer
   })));
+  if(language!=='en'){
+    assert.equal(draft.invoice_payment_language,language);
+    const original=await page.evaluate(()=>window.events.find(e=>e.question).response);
+    assert.deepEqual(original.suggestions,canonical);
+    assert.equal(trace[1].question,label);
+    for(const turn of trace.slice(0,2)){
+      assert.match(turn.answer,language==='hi'?/भुगतान/:/பணம்/);
+      assert.match(turn.answer,/INV-237/);
+      assert.match(turn.answer,/INR 75.00/);
+    }
+  }
   assert.deepEqual(trace.map(e=>e.status),[200,200,200]);
-  fs.writeFileSync(path.join(dir,'InvoiceMethod-'+width+'.json'),JSON.stringify({width,method,question,trace,before,after,inspections,replayed:replay.already},null,2));
+  fs.writeFileSync(path.join(dir,'InvoiceMethod-'+key+'.json'),JSON.stringify({width,method,language,question,trace,before,after,inspections,replayed:replay.already},null,2));
 });
 
 test('unfinished invoice collection refuses stale amounts after a second till settles',async t=>{
@@ -30930,6 +30986,8 @@ test('spoken invoice amounts keep paise, currency and tender through review with
   ]){
     const reply=await speak(text);
     assert.ok(reply.invoice_payment_review,reply.answer);
+    if(text.startsWith('ग्राहक'))assert.match(reply.answer,/भुगतान/);
+    if(text.startsWith('கஸ்டமர்'))assert.match(reply.answer,/பணம்/);
     assert.equal(reply.collection.amount,amount);
     assert.equal(reply.collection.method,method);
     assert.equal(reply.collection.due,12000);
