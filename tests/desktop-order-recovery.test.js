@@ -216,3 +216,57 @@ test('Classic retains a pending manual exchange until the failed payment and ref
  }
  a.dom.window.close();
 });
+
+test('confirmed payment warnings stay visible without offering a second collection',()=>{
+ const a=app();
+ const doc=a.w.document;
+ const second=a.journal.save({idempotencyKey:'held',settle_hold:'sale-2',sales_total:45});
+ a.recovery.show();
+ a.recovery.retry(second);
+ a.calls[0][1]({type:'success',data:{_id:'sale-2',sale_number:'<img src=x>',register_review_required:true,duplicate:true}});
+ assert.equal(doc.querySelector('dialog img'),null);
+ assert.equal(doc.querySelector('dialog bdi').textContent,'#<img src=x>');
+ assert.equal(doc.activeElement,doc.querySelector('dialog [role=alert]'));
+ assert.equal(a.journal.pending().length,1);
+ assert.equal(doc.querySelectorAll('dialog section button').length,1);
+ a.recovery.retry(a.entry);
+ a.calls[1][1]({type:'success',data:{_id:'sale-1',sale_number:'B2',collection_review_required:true}});
+ assert.equal(a.journal.pending().length,0);
+ assert.equal(doc.querySelectorAll('dialog [role=alert]').length,2);
+ assert.match(doc.querySelector('dialog').textContent,/Check the Cash Register entry/);
+ assert.match(doc.querySelector('dialog').textContent,/Check the customer balance/);
+ assert.equal(doc.querySelector('dialog section button'),null);
+ assert.deepEqual(a.alerts,[]);
+ a.w.dispatchEvent(new a.w.Event('storage'));
+ assert.equal(doc.querySelectorAll('dialog [role=alert]').length,2);
+ a.scope.branch='elsewhere';
+ a.w.dispatchEvent(new a.w.Event('storage'));
+ assert.equal(doc.querySelector('dialog bdi'),null);
+ a.dom.window.close();
+});
+
+test('a late response after closing recovery warns without exposing raw receipt markup',()=>{
+ const a=app();
+ a.recovery.show();
+ a.recovery.retry(a.entry);
+ a.w.document.querySelector('dialog').close();
+ a.calls[0][1]({type:'success',data:{_id:'sale-1',sale_number:'<img>',register_review_required:true}});
+ assert.deepEqual(a.alerts,[['warning','Sale saved. Check the Cash Register entry. Do not charge again.']]);
+ assert.equal(a.journal.pending().length,0);
+ a.recovery.show();
+ assert.equal(a.w.document.querySelector('dialog [role=alert]'),null);
+ a.dom.window.close();
+});
+
+test('changing cashier while waiting cannot expose a receipt or confirm the previous journal',()=>{
+ const a=app();
+ a.recovery.show();
+ a.recovery.retry(a.entry);
+ a.scope.user='other';
+ a.calls[0][1]({type:'success',data:{_id:'sale-1',sale_number:'private',register_review_required:true}});
+ assert.doesNotMatch(a.w.document.querySelector('dialog').textContent,/private/);
+ assert.equal(a.alerts[0][0],'error');
+ a.scope.user='staff';
+ assert.equal(a.journal.pending().length,1);
+ a.dom.window.close();
+});

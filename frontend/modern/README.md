@@ -3531,3 +3531,30 @@ saving the paid sale and before updating its drawer row. Without that variable
 the same retry checks a transferred shift with a correct cash entry. Use
 --hold-settle-edit-shift-touch to check ordinary touch settlement. Roll out
 the API check before the wording update. Retain it during layout rollback.
+
+### Recover a payment after the original shift closes
+
+On reload, a pending submission for the current server, branch and cashier
+routes to Classic recovery before checking whether a new Modern sale can
+start. A single exchange keeps its existing register and capability check.
+Classic still enforces its normal register selection and sale permissions.
+Open Pending submissions from the New Sale header or, when that header is
+blocked, directly inside Register Selection. Review the original order and
+retry only that request. The picker does not open or take over a drawer.
+
+After confirmation the request leaves the retry list. When the API flags a
+drawer or customer balance, check the receipt shown in the dialog. Do not
+collect again. Closing the dialog clears the displayed results. The original
+server still owns reconciliation. A warning is not a repair command.
+
+These views use the existing device journal. Replaying the journal on
+another installation could repeat financial effects, so it stays local.
+There is no new synced record, route, shortcut, setting or permission.
+Keep Classic recovery available until a standalone Modern equivalent covers
+this flow. Install the settlement replay checks first, then update the web
+and desktop assets together. A layout rollback keeps the shared dialog.
+
+For an isolated run set CHECK_SALE_CONFIRMATION=stale-hold and use
+node frontend/modern/tests/authenticated.cjs --hold-settle-edit-shift-reload
+with or without --electron. The fixture closes the original register between
+saving a paid hold and updating its drawer row, then loses the reply.

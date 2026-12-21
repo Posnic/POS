@@ -122,7 +122,7 @@
                 });
             });
         }
-        return { matchesExchange: matchesExchange, save: save, pending: pending, confirm: confirm, reject: reject };
+        return { owns: function (entry) { return owner() === entry.owner; }, matchesExchange: matchesExchange, save: save, pending: pending, confirm: confirm, reject: reject };
     }
     if (typeof module === 'object' && module.exports) module.exports = { create: create };
     else root.PosnicOrderJournal = { create: create };

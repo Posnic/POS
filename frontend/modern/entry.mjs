@@ -16,6 +16,14 @@ async function start() {
     const locale = language(client.local, new URL(location.href).searchParams.get('lang'));
     document.documentElement.lang = locale;
     document.documentElement.dir = direction(locale);
+    const journal = window.PosnicOrderJournal.create(localStorage, () => ({
+        server:location.origin + '/', branch:client.local.get('branch_id_set'), user:client.local.get('userid')
+    }));
+    // An existing sale may need confirmation even after the register
+    // closes. Classic recovery checks the original account and request.
+    // A single exchange still needs the live register capability check.
+    const saved=journal.pending();
+    if (saved.length && !(saved.length===1 && saved[0].payload.exchangeReturn)) return goClassic();
     const labels = checkoutText(locale, client.local, API_URL).then(t => {
         client.i18n={t,code:()=>locale};
         document.title = 'Posnic · ' + t('lang_new_sale', 'New sale');
@@ -32,9 +40,6 @@ async function start() {
     if (!Array.isArray(defaults) || !defaults.includes('F2')) return goClassic();
     const bindings = window.createTillKeys(defaults, client.local);
     if (bindings.profile() !== 'posnic.keys.v1.' + scope) return goClassic();
-    const journal = window.PosnicOrderJournal.create(localStorage, () => ({
-        server:location.origin + '/', branch:client.local.get('branch_id_set'), user:client.local.get('userid')
-    }));
     const pending=journal.pending();
     const pendingExchange=resumableExchange(pending,session);
     if (pending.length && !pendingExchange) return goClassic();

@@ -332,6 +332,21 @@ exports.exercise=async options=>{
     }
 };
 
+async function checkRecoveryButton(page,selector){
+    const contrast=await page.$eval(selector,button=>{
+        const style=getComputedStyle(button);
+        const luminance=rgb=>rgb.match(/[0-9]+/g).slice(0,3).reduce((sum,n,i)=>{
+            const c=Number(n)/255;
+            return sum+[0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+        },0);
+        const a=luminance(style.color), b=luminance(style.backgroundColor);
+        if(button.getBoundingClientRect().height<44 || style.backgroundColor.startsWith('rgba('))return 0;
+        return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    });
+    console.log('Recovery contrast',selector,contrast.toFixed(2));
+    assert.ok(contrast>=4.5);
+}
+
 async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture,errors,fixture},state){
     if(mode==='--hold-paid-history-peer')return require('./history-sync.cjs').peer({page,db,key,capture});
     const shift=mode.startsWith('--hold-settle-edit-shift');
@@ -940,11 +955,51 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 if(mode.endsWith('-reload')){
                     await page.reload();
                     await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
-                    await page.click('#desktop-pending-orders');
+                    if(shift){
+                        await page.waitForSelector('#salesRegisterModal.show #register-pending-orders',{visible:true});
+                        await capture('picker');
+                        await checkRecoveryButton(page,'#register-pending-orders');
+                        await page.focus('#register-pending-orders');
+                        await key('Enter');
+                    }else await page.click('#desktop-pending-orders');
                     await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
                     await capture('recover-payment');
+                    await checkRecoveryButton(page,'#desktop-order-recovery section button');
+                    const recovered=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-settle');
                     await page.click('#desktop-order-recovery section button');
+                    settlement=(await (await recovered).json()).data;
+                    console.log('Recovery duplicate',settlement?.duplicate,'drawer review',!!settlement?.register_review_required);
                     await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
+                    await capture('recovered');
+                    const result=await page.$eval('#desktop-order-recovery',el=>el.innerText);
+                    console.log('Recovery dialog',result);
+                    assert.equal(settlement.duplicate,true);
+                    const pack=require('../../../languages/_english.json');
+                    assert.equal(result.includes(pack.lang_register_sale_review),staleHold);
+                    if(staleHold) {
+                        assert.ok(result.includes(sale.sales_id));
+                        assert.ok(await page.evaluate(()=>document.activeElement.matches('#desktop-order-recovery [role=alert]')));
+                    }
+                    if(shift) {
+                        assert.equal(await db.collection('cashregister').countDocuments(),1);
+                        assert.equal(await page.$eval('#register-pending-orders',el=>el.hidden),true);
+                        if(staleHold){
+                            assert.equal(await page.$eval('#desktop-recovery-title',el=>el.innerText),pack.lang_submission_saved);
+                            const viewport=page.viewport();
+                            try{
+                                await page.setViewport({...viewport,width:320,height:640});
+                                await capture('recovered-320');
+                                await checkRecoveryButton(page,'#desktop-order-recovery > button');
+                                assert.ok(await page.$eval('#desktop-order-recovery',el=>{
+                                    const rect=el.getBoundingClientRect();
+                                    return rect.left>=0 && rect.right<=innerWidth && el.scrollWidth<=el.clientWidth+1;
+                                }));
+                            }finally{await page.setViewport(viewport);}
+                        }
+                        await key('Escape');
+                        await page.waitForFunction(()=>document.activeElement.id==='sales_choose_register_model');
+                        await capture('back-to-register');
+                    }
                 }else assert.equal(await confirm(),200);
                 assert.deepEqual(posted[1],posted[0]);
             }else assert.equal(http,200);
@@ -987,7 +1042,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 if(staleHold) {
                     assert.equal(session.register_status,'Closed');
                     const pack=require('../../../languages/_english.json');
-                    assert.ok((await page.$eval('#receipt-status',el=>el.textContent)).includes(pack.lang_register_sale_review));
+                    if(!mode.endsWith('-reload'))
+                        assert.ok((await page.$eval('#receipt-status',el=>el.textContent)).includes(pack.lang_register_sale_review));
                 } else await verifyFloat(db,session,145);
             }
             assert.equal(final.ledger,0);

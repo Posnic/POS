@@ -3672,3 +3672,24 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }
+
+/* Payment recovery must stay legible inside the register picker too. */
+#desktop-order-recovery button,
+#register-pending-orders {
+    color: var(--theme-text-primary) !important;
+    background: var(--theme-card-bg) !important;
+    border: 1px solid currentColor !important;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#desktop-order-recovery button:enabled:hover,
+#register-pending-orders:enabled:hover {
+    color: var(--theme-card-bg) !important;
+    background: var(--theme-text-primary) !important;
+}
+#desktop-order-recovery :focus-visible,
+#register-pending-orders:focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: 2px;
+}
