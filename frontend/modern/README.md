@@ -344,6 +344,10 @@ Use CHECK_HANDOFF_SEARCH=1 with --wallet-debt-collect to check initial
 focus, look up Croissant and clear the lookup before collecting payment.
 Click-to-result includes six simulated keystrokes at 100 ms intervals.
 Use the same profiling and typing options for baseline and retest.
+Add CHECK_HANDOFF_BRANCH=1 to delay the real startup shop response until
+the first search matches. A second branch has a similarly named product.
+Check the selectable item ID before and after applying settings, the active
+shop, keyboard focus, and the query. Exclude this run from speed comparisons.
 
 With CHECK_HANDOFF_WIDGETS=1 and CHECK_HANDOFF_ITEMS=1, also verify
 that checkout leaves the legacy item dropdowns and icon palette unmounted.

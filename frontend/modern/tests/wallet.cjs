@@ -884,6 +884,45 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         const checkPrint=process.env.CHECK_HANDOFF_PRINT==='1';
         const reads=()=>page.evaluate(()=>window.electronAPI?.preferences.get('test-queue-reads'));
         const initialReads=checkPrint?await reads():undefined;
+        const delayedShop=process.env.CHECK_HANDOFF_BRANCH==='1';
+        let localItemId;
+        if(delayedShop){
+            const {ObjectId}=require('../../../api/node_modules/mongodb');
+            assert.equal(process.env.CHECK_HANDOFF_SEARCH,'1');
+            const local=await db.collection('items').findOne({name:'Croissant',branch_id:sale.branch_id});
+            localItemId=String(local._id);
+            const other=new ObjectId();
+            await db.collection('items').insertOne({...local,_id:new ObjectId(),
+                branch_id:other,branch_access:[{branch_id:other}],name:'Croissant Annex',
+                item_name:'Croissant Annex',selling_price:99,price:99,itemid:'ANNEX99',barcode_id:'ANNEX99',barcodes:[]});
+            // Hold only the real startup settings callback. The product
+            // query and every other request use the normal authenticated API.
+            await page.evaluateOnNewDocument(()=>{
+                document.addEventListener('DOMContentLoaded',()=>{
+                    if(location.hash!=='#/sales/new') return;
+                    const settings=PosnicPro.settings;
+                    const view=settings.viewSettings;
+                    settings.viewSettings=function(id,reason){
+                        if(reason!=='startup') return view.apply(this,arguments);
+                        settings.viewSettings=view;
+                        const get=PosnicPro.get;
+                        PosnicPro.get=function(params,done,fail){
+                            if(params.url!=='branches/getOneStore') return get.apply(this,arguments);
+                            return get.call(this,params,response=>{
+                                window.resumeShop=()=>{
+                                    delete window.resumeShop;
+                                    done(response);
+                                    return [String(id),String(response.data._id || response.data.id),
+                                        String(PosnicPro.local.get('branch_id_set'))];
+                                };
+                            },fail);
+                        };
+                        try { return view.apply(this,arguments); }
+                        finally { PosnicPro.get=get; }
+                    };
+                },{once:true});
+            });
+        }
         const clickStart=Date.now();
         await page.click('#classic');
         const handoff=Date.now();
@@ -950,6 +989,23 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.ok(closed.count>0);
             assert.equal(closed.rendered,0);
             await capture('first-search');
+            if(delayedShop){
+                await page.waitForFunction(()=>typeof window.resumeShop==='function',{timeout:8000});
+                const productIds=()=>page.$eval(input,el=>$(el).autocomplete().suggestions
+                    .filter(row=>row.value.includes('Croissant'))
+                    .map(({data})=>String(data.item_id || data.id || data._id?.$oid)));
+                assert.deepEqual(await productIds(),[localItemId],'only the local item before settings load');
+                const shop=await page.evaluate(()=>window.resumeShop());
+                assert.deepEqual(shop,Array(3).fill(String(sale.branch_id)));
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+                assert.equal(await page.$eval(input,el=>document.activeElement===el && el.value),'Croiss');
+                const matches=await page.$$eval('.autocomplete-suggestion',rows=>rows.filter(el=>
+                    el.getClientRects().length && el.textContent.includes('Croissant')).length);
+                assert.equal(matches,1);
+                assert.deepEqual(await productIds(),[localItemId],'only the local item after settings load');
+                await capture('shop-ready');
+                console.log('PASS late shop settings retained branch, focus, query and a single product match');
+            }
             await page.keyboard.press('Escape');
             await page.keyboard.down('Control');
             await page.keyboard.press('a');
