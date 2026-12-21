@@ -166,7 +166,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
     search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
-    const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
+    const editLine = quickEdit && mountLineDiscount(root,{on,t,money,currency,locale,digits,signal:life.signal});
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const saleTime = mountSaleTime(root,{zone:saleTimeZone,locale,on,t,onCorrected(){
@@ -597,8 +597,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 });
                 edit.className = 'edit-quantity';
                 edit.setAttribute('aria-haspopup','dialog');
-                row.append(heading,amount,button('Decrease '+label,'−',()=>change(item,-Math.min(1,count))),
-                    edit,button('Increase '+label,'+',()=>change(item,1)));
+                row.append(heading,amount,button(t('lang_decrease','Decrease')+' '+label,'−',()=>change(item,-Math.min(1,count))),
+                    edit,button(t('lang_increase','Increase')+' '+label,'+',()=>change(item,1)));
                 lines.append(row);
                 if (!scanning && product === item) edit.focus();
                 continue;
@@ -610,8 +610,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             quantity.setAttribute('aria-valuenow', count);
             quantity.setAttribute('aria-valuemin', 0);
             quantity.textContent = count;
-            row.append(heading, amount, button('Decrease ' + label, '−', () => change(item, -1)),
-                quantity, button('Increase ' + label, '+', () => change(item, 1)));
+            row.append(heading, amount, button(t('lang_decrease','Decrease')+' ' + label, '−', () => change(item, -1)),
+                quantity, button(t('lang_increase','Increase')+' ' + label, '+', () => change(item, 1)));
             lines.append(row);
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
@@ -734,17 +734,17 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         holdControls?.(review.disabled,get('#classic').disabled);
     }
     function discountText(priced) {
-        if (priced?.discountAmount) return money(priced.discountAmount)+' off per unit';
-        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(priced.discountPercent)+'% off';
+        if (priced?.discountAmount) return money(priced.discountAmount)+' '+t('lang_discount_title','off')+(/^(en|$)/i.test(locale||'')?' per ':' / ')+t('lang_unit','unit');
+        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(priced.discountPercent/100)+' '+t('lang_discount_title','off');
         return '';
     }
     function describeDiscount(line,priced) {
         if (!line.action) return;
         const value=line.adjustment;
         const label=discountText(priced) || (value ? value.amount ?
-            discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : 'No discount' : t('lang_discount_title', 'Discount'));
+            discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : t('lang_discount_title','Discount')+' '+money(0) : t('lang_discount_title', 'Discount'));
         line.action.textContent=label;
-        line.action.setAttribute('aria-label',label+' · Edit discount for '+line.item.name+
+        line.action.setAttribute('aria-label',label+' · '+t('lang_edit_discount','Edit discount for')+' '+line.item.name+
             (line.item.selectedUnit?' · '+line.item.selectedUnit:''));
     }
     function orderDiscount() {
@@ -753,7 +753,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     }
     function saleDraft(target,replacement) {
         const raw = orderDiscount();
-        if (raw===null) throw Error('Correct the order discount first.');
+        if (raw===null) throw Error(t('lang_invoice_money_invalid','Correct the order discount first.'));
         return {
             // This entry is retail-only. An omitted service type defaults
             // to Dine-in on the shared restaurant and retail endpoint.

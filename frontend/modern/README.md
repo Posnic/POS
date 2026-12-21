@@ -567,6 +567,13 @@ or new shortcut is introduced. The [Shopify POS line discount guide](https://hel
 illustrates why quantity matters. The label says per unit and the preview
 uses Posnic’s own tax and rounding engine.
 
+The dialog uses the checkout language and saved wording for the item
+discount, amount, percentage, reset, validation and save controls. Test
+with POSNIC_TEST_LINE_LANG=ar or ta and --line-touch at 320 pixels or
+--line-fixed with a keyboard. The --line-tax fixture replaces a catalog
+discount with zero, reopens it, restores the catalog price and checks
+the final sale. A reset takes effect only after applying the change.
+
 The service receives both existing inline values for an override. A zero
 pair clears the discount on this sale. Omitting both restores catalog
 rules, including any selling-unit factor. Quantity changes keep an explicit

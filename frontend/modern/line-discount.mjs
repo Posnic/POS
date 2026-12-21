@@ -23,31 +23,41 @@ export function lineFields(value) {
     } : {};
 }
 
-export function mountLineDiscount(root,{on,money,currency,locale,digits,signal}) {
+export function mountLineDiscount(root,{on,t,money,currency,locale,digits,signal}) {
     const dialog=document.createElement('dialog');
     dialog.id='line-discount';
     dialog.setAttribute('aria-labelledby','line-discount-title');
     dialog.innerHTML=`
         <form>
-          <h2 id="line-discount-title">Item discount</h2>
+          <h2 id="line-discount-title"></h2>
           <p></p>
           <div class="line-mode">
-            <label>Discount per unit<input autocomplete="off" inputmode="decimal" autofocus
+            <label><span></span><input autocomplete="off" inputmode="decimal" autofocus
                 aria-describedby="line-result"></label>
-            <button type="button" aria-label="Amount per unit"></button>
-            <button type="button" aria-label="Percentage per unit">%</button>
+            <button type="button" data-mode="amount"></button>
+            <button type="button" data-mode="percent">%</button>
           </div>
           <div id="line-result" aria-live="polite"></div>
-          <button type="button" id="restore-line">Use catalog pricing</button>
-          <footer><button type="button" id="cancel-line">Cancel</button>
-          <button class="primary" type="submit">Apply to sale</button></footer>
+          <button type="button" id="restore-line"></button>
+          <footer><button type="button" id="cancel-line"></button>
+          <button class="primary" type="submit"></button></footer>
         </form>`;
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
     const [fixed,percent,restore,cancel,save]=dialog.querySelectorAll('button');
+    const unit=t('lang_unit','unit');
+    const catalogLabel=t('lang_default','Catalog pricing');
+    const totalLabel=t('lang_total','Order total');
+    get('h2').textContent=t('lang_line_discount','Item discount');
+    get('label span').textContent=t('lang_discount_title','Discount')+' / '+unit;
     fixed.textContent=currency;
+    fixed.setAttribute('aria-label',t('lang_discount_amount','Discount amount')+' / '+unit+' ('+currency+')');
+    percent.setAttribute('aria-label',t('lang_discount_percentage','Percentage per unit')+' (%)');
+    restore.textContent=t('lang_reset','Use catalog pricing');
+    cancel.textContent=t('lang_cancel','Cancel');
+    save.textContent=t('lang_save_changes','Apply to sale');
     const input=get('input'), result=get('#line-result');
-    const decimal=new Intl.NumberFormat(locale).formatToParts(1.1).find(p=>p.type==='decimal').value;
+    const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:Math.max(2,digits??2)});
     let version=0, timer, current, selectedPercent, candidate;
     function refresh(mode, catalog=false) {
         const id=++version;
@@ -58,20 +68,21 @@ export function mountLineDiscount(root,{on,money,currency,locale,digits,signal})
         input.removeAttribute('aria-invalid');
         const amount=discountAmount(input.value,locale,digits??2,mode);
         if (!catalog && amount===null) {
-            result.textContent=mode?'Enter a percentage from 0 to 100.':'Enter an amount per unit.';
+            result.textContent=mode?t('lang_invoice_money_invalid','Enter a percentage from 0 to 100.'):
+                t('lang_enter_a_valid_amount','Enter an amount per unit.');
             input.setAttribute('aria-invalid','true');
             return;
         }
         candidate=catalog?undefined:{amount,percent:mode};
-        result.textContent='Checking total…';
+        result.textContent=totalLabel+' …';
         timer=setTimeout(async()=>{
             try {
                 const pricing=await current.price(candidate);
                 if (id!==version) return;
                 const due=pricing.tip?.due ?? pricing.header.salesTotalForDoc;
-                if (!Number.isFinite(due) || due<0) throw Error('Check the discount and amount due.');
-                result.textContent=(catalog?'Catalog pricing · ':'')+'Order total '+money(due)+
-                    (pricing.discountPolicy?.needsApproval?' · Manager approval required':'');
+                if (!Number.isFinite(due) || due<0) throw Error(t('lang_invoice_money_invalid','Check the discount and amount due.'));
+                result.textContent=(catalog?catalogLabel+' · ':'')+totalLabel+' '+money(due)+
+                    (pricing.discountPolicy?.needsApproval?' · '+t('lang_needs_manager_approval','Manager approval required'):'');
                 save.disabled=false;
             } catch (error) {
                 if (id===version) result.textContent=error.message;
@@ -104,7 +115,7 @@ export function mountLineDiscount(root,{on,money,currency,locale,digits,signal})
     return options=>{
         current=options;
         get('p').textContent=options.summary;
-        input.value=options.value ? String(options.value.amount).replace('.',decimal) : '';
+        input.value=options.value ? number.format(options.value.amount) : '';
         dialog.showModal();
         input.select();
         selectedPercent=!!options.value?.percent;

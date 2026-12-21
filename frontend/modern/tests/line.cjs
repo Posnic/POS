@@ -14,7 +14,10 @@ exports.exercise = async ({page,db,managerPin,lineCase,classicScan:classic,mobil
     const zero=lineCase.startsWith('--line-zero'),order=reprice || lineCase==='--line-zero-order';
     const taxed=lineCase==='--line-tax';
     const search = classic ? '#sales_new_item_name' : '#product-query';
-    const total = value=>page.waitForFunction(value=>document.querySelector('output').textContent.endsWith(value),{},value);
+    const locale=process.env.POSNIC_TEST_LINE_LANG;
+    const pack=locale && require('../../../languages/'+locale+'.json');
+    const shown=value=>pack?new Intl.NumberFormat(locale,{style:'currency',currency:'INR'}).format(Number(value)):value;
+    const total = value=>page.waitForFunction(value=>document.querySelector('output').textContent.endsWith(value),{},shown(value));
     for (let i=1;i<=2;i++) {
         await page.focus(search);
         await page.keyboard.type('5011397027414',{delay:classic?65:0});
@@ -76,7 +79,7 @@ exports.exercise = async ({page,db,managerPin,lineCase,classicScan:classic,mobil
             return;
         }
         if (touch) {
-            await page.setViewport({width:390,height:768,hasTouch:true});
+            await page.setViewport({width:pack?320:390,height:768,hasTouch:true});
             await page.tap('#open-cart');
         }
         const start=async()=>{
@@ -90,7 +93,7 @@ exports.exercise = async ({page,db,managerPin,lineCase,classicScan:classic,mobil
         };
         const apply=async value=>{
             await page.waitForFunction(v=>document.querySelector('#line-result').textContent.includes(v) &&
-                !document.querySelector('#line-discount .primary').disabled,{},value);
+                !document.querySelector('#line-discount .primary').disabled,{},shown(value));
             if (touch) await page.tap('#line-discount .primary');
             else await key('Enter');
             await total(value);
@@ -98,19 +101,32 @@ exports.exercise = async ({page,db,managerPin,lineCase,classicScan:classic,mobil
         await start();
         await page.keyboard.type('110%');
         await page.waitForSelector('.line-mode [aria-invalid=true]');
+        if(pack) {
+            assert.deepEqual(await page.evaluate(()=>['#restore-line','#cancel-line','#line-discount .primary']
+                .map(s=>document.querySelector(s).textContent)),[pack.lang_reset,pack.lang_cancel,pack.lang_save_changes]);
+            assert.equal(await page.$eval('#line-discount-title',el=>el.textContent),pack.lang_line_discount);
+            assert.equal(await page.$eval('#line-result',el=>el.textContent),pack.lang_invoice_money_invalid);
+            assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#line-discount,#line-discount button,.line-mode input,#line-result')].every(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth+1 && el.scrollWidth<=el.clientWidth+1;
+            })));
+        }
+        // Allow the emulated tap highlight to fade before recording the error.
+        if (touch && process.env.PROOF) await new Promise(resolve=>setTimeout(resolve,350));
         await capture('invalid');
         await key('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('.edit-discount')),true);
         await total(taxed?'86.00':'80.00');
         await start();
-        await page.keyboard.type(touch?'10':'4');
-        if (touch) await page.tap('[aria-label="Percentage per unit"]');
-        await page.waitForFunction(v=>document.querySelector('#line-result').textContent.includes(v),{},taxed?'81.00':'72.00');
+        await page.keyboard.type(locale==='ar'?(touch?'١٠':'٤'):touch?'10':'4');
+        if (touch) await page.tap('.line-mode [data-mode="percent"]');
+        await page.waitForFunction(v=>document.querySelector('#line-result').textContent.includes(v),{},shown(taxed?'81.00':'72.00'));
         await capture('edit');
         await apply(taxed?'81.00':'72.00');
         if (lineCase==='--line-cap') {
             await key('F9');
             await page.waitForSelector('#discount-approval[open]');
-            assert.match(await page.$eval('#discount-approval p',el=>el.textContent),/4.00 off per unit/);
+            assert.match(await page.$eval('#discount-approval p',el=>el.textContent),/4\.00 off per unit/);
             await capture('approval');
             await key('Escape');
             assert.equal(writes(),0);
@@ -119,17 +135,25 @@ exports.exercise = async ({page,db,managerPin,lineCase,classicScan:classic,mobil
         }
         if (!touch) {
             await start();
+            if (taxed) {
+                await page.keyboard.type('0');
+                await apply('90.00');
+                await capture('no-discount');
+                await start();
+                assert.equal(await page.$eval('.line-mode input',el=>el.value),'0');
+                assert.equal(writes(),0);
+            }
             await page.click('#restore-line');
             await page.waitForSelector('#line-discount .primary:enabled');
             await page.click('#line-discount .primary');
             await total(taxed?'86.00':'80.00');
-            if (taxed) await capture('restored');
+            if (taxed || pack) await capture('restored');
             await start();
             await page.keyboard.type('4');
             await apply(taxed?'81.00':'72.00');
-            await page.click('[aria-label="Decrease Croissant"]');
+            await page.click(`[aria-label="${pack?.lang_decrease || 'Decrease'} Croissant"]`);
             await total(taxed?'41.00':'36.00');
-            await page.click('[aria-label="Increase Croissant"]');
+            await page.click(`[aria-label="${pack?.lang_increase || 'Increase'} Croissant"]`);
             await total(taxed?'81.00':'72.00');
             if (taxed) {
                 await page.type('.discount input','10%');

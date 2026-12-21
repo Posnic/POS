@@ -151,7 +151,14 @@
 .modern-sale #line-discount :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
 .modern-sale .line-mode { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
 .modern-sale .line-mode label { flex: 1; min-width: 120px; }
-.modern-sale #line-result { font-weight: 600; }
+.modern-sale #line-result { font-weight: 600; overflow-wrap: anywhere; }
+.modern-sale #line-discount :is(button,label) { max-inline-size: 100%; overflow-wrap: anywhere; }
+.modern-sale #line-discount footer button { flex: 1 1 auto; }
+@media (max-width: 480px) {
+    .modern-sale #line-discount { padding: 14px; }
+    .modern-sale #line-discount form { gap: 10px; }
+    .modern-sale #line-discount footer { gap: 8px; }
+}
 .modern-sale .lines span { margin-inline-end: auto; }
 .modern-sale .discount { align-items: end; }
 .modern-sale .bill-actions { display: flex; gap: 8px; flex-wrap: wrap; }
