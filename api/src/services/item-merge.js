@@ -63,7 +63,7 @@ async function prepare(db,context,scope,op,options) {
   if(op.pairIds && !isDeepStrictEqual(pair.map(row=>String(row._id)),op.pairIds))
     conflict('The duplicate products changed. Find duplicates again before merging.');
   const [source,keep]=pair;
-  const normal=row=>String(row.name||'').trim().replace(/\s+/g,' ').toLowerCase();
+  const normal=row=>normalizedName(row.name);
   const total=source.available_quantity+keep.available_quantity;
   if(source._id.equals(keep._id) || !normal(source) || normal(source)!==normal(keep) ||
       !Number.isSafeInteger(total) || !isDeepStrictEqual(comparable(source),comparable(keep)) ||
@@ -104,4 +104,7 @@ async function consolidate(db,scope,changes,options,req,reference) {
   }
   return {saved:2,verified,skipped:[]};
 }
-module.exports={prepare,consolidate};
+function normalizedName(name){
+  return String(name||'').trim().replace(/\s+/g,' ').toLowerCase();
+}
+module.exports={prepare,consolidate,normalizedName};

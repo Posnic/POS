@@ -55417,11 +55417,16 @@ for(const [dir,title,conversation] of [
     assert.doesNotMatch(historyText,/Download full CSV|Merge SKU OLD/);
     const refresh=panel+' button::-p-text(Refresh product review)';
     await snap('history',refresh);
+    const extra=[];
+    if(process.env.ASSIST_GROUP_UI){
+      for(const code of ['A-1','A-2'])extra.push(await item(code,{name:'Arabica',unit:'packs',available_quantity:2}));
+    }
     const current=await send('Show duplicate products',await page.waitForSelector(refresh,{visible:true}));
     assert.equal(current.intent,'duplicate_products');
-    await page.waitForFunction(selector=>document.querySelectorAll(selector).length===2,{},editors);
+    await page.waitForFunction((selector,n)=>document.querySelectorAll(selector).length===n,{},editors,2+extra.length);
     assert.equal((await page.$$(panel+' button::-p-text(Download full CSV)')).length,1);
-    const clarify=await send('Merge both');
+    const clarify=await send(extra.length?'Merge these':'Merge both');
+    if(extra.length)assert.deepEqual(clarify.suggestions,['Keep SKU A-1','Keep SKU A-2','Keep SKU TEA-A','Keep SKU TEA-B']);
     assert.ok(!clarify.proposal);
     const choice='Keep SKU TEA-B';
     await page.waitForFunction(text=>Array.from(document.querySelectorAll('#ai-assist-chat button')).some(n=>n.innerText===text),{},choice);
@@ -55448,6 +55453,7 @@ for(const [dir,title,conversation] of [
     const after=await balances();
     assert.deepEqual(after,[0,11]);
     assert.deepEqual(errors,[]);
+    for(const _id of extra)assert.equal((await db.collection('items').findOne({_id})).available_quantity,2);
     fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify({turns,before,actual,after},null,2));
     return;
   }
@@ -55590,6 +55596,78 @@ test('product merge checks both stock journals and transfer legs again at approv
     assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'assist_action_completed','detail.proposal':final.proposal}),1);
   }else await post('reviews/'+final.proposal+'/confirm',reviewedMerge(final),{status:409});
   if(process.env.MERGE_GUARD_PROOF)fs.writeFileSync(process.env.MERGE_GUARD_PROOF,JSON.stringify({question,before,preview:first.presentation,refused,events,saved,after:await snapshot()},null,2));
+});
+
+test('duplicate group selection never guesses across ambiguous names or the preview boundary',async()=>{
+  const items=db.collection('items');
+  for(const [code,name] of [['R1','Rice'],['R2','Rice'],['T1','Tea'],['T2','Tea'],['T3','TEA']])
+    await item(code,{name,available_quantity:1});
+  const report=await ask('Show duplicate products');
+  const follow=question=>post('ask',{question,conversation_id:report.conversation_id});
+  const ambiguous=await follow('Keep SKU T1');
+  assert.ok(!ambiguous.proposal && !ambiguous.suggestions?.length);
+  assert.match(ambiguous.answer,/both SKUs/);
+  const valid=await follow('Keep SKU R2');
+  assert.deepEqual(valid.presentation.rows,[['R1','Retire',1,0],['R2','Keep',1,2]]);
+  // Forty-eight earlier records put only two of the three Tea products
+  // in the preview. Both displayed codes must not imply a complete pair.
+  const extra=Array.from({length:46},(_,i)=>({...scope,name:'Coffee '+Math.floor(i/2),
+    itemid:'C'+i,track_inventory:true,available_quantity:1}));
+  await items.insertMany(extra);
+  const preview=await follow('Show duplicate products');
+  assert.equal(preview.presentation.rows.length,50);
+  assert.equal(preview.presentation.rows.filter(row=>/^T/.test(row[1])).length,2);
+  const boundary=await follow('Keep SKU T1');
+  assert.ok(!boundary.proposal && !boundary.suggestions?.length);
+  assert.match(boundary.answer,/both SKUs/);
+  assert.equal(await items.countDocuments({...scope,available_quantity:1}),51);
+});
+
+test('duplicate group selection keeps the named pair isolated and requires a fresh review',async()=>{
+  const entries=[['A-1','Arabica',2],['A-2','Arabica',5],['T-1','Green tea',4],['T-2','Green tea',7]];
+  const ids=[];
+  for(const [code,name,available_quantity] of entries)ids.push(await item(code,{name,available_quantity}));
+  const items=db.collection('items');
+  const stock=async()=>Promise.all(ids.map(async _id=>(await items.findOne({_id})).available_quantity));
+  const before=await stock();
+  const question='Find and merge duplicate products';
+  const report=await ask(question);
+  const follow=question=>post('ask',{question,conversation_id:report.conversation_id});
+  const prompt=await follow('Merge these');
+  assert.equal(prompt.intent,'duplicate_products');
+  assert.ok(!prompt.proposal);
+  assert.deepEqual(prompt.suggestions,['Keep SKU A-1','Keep SKU A-2','Keep SKU T-1','Keep SKU T-2']);
+  const review=await follow('Keep SKU T-2');
+  assert.equal(review.catalog_kind,'merge_items',review.answer);
+  assert.deepEqual(review.presentation.rows,[['T-1','Retire',4,0],['T-2','Keep',7,11]]);
+  assert.deepEqual(await stock(),before);
+  await follow('Show duplicate products');
+  const other=await follow('Keep SKU A-1');
+  assert.deepEqual(other.presentation.rows,[['A-2','Retire',5,0],['A-1','Keep',2,7]]);
+  await follow('Show duplicate products');
+  await items.updateOne({_id:ids[2]},{$set:{del_status:1}});
+  ids[2]=await item('T-1',{name:'Green tea',available_quantity:4});
+  const changed=await follow('Keep SKU T-2');
+  assert.ok(!changed.proposal);
+  assert.match(changed.answer,/changed/);
+  const fresh=await follow('Keep SKU T-2');
+  assert.deepEqual(fresh.presentation.rows,review.presentation.rows);
+  const confirm=(r,status=200)=>post('reviews/'+r.proposal+'/confirm',reviewedMerge(r),{status});
+  await confirm(review,409);
+  assert.deepEqual(await stock(),before);
+  let result=null;
+  if(process.env.ASSIST_REFUND_REPLICA==='1'){
+    const saved=await confirm(fresh);
+    assert.deepEqual(await confirm(fresh),saved);
+    assert.deepEqual(await stock(),[2,5,0,11]);
+    const logs=await db.collection('stocklogs').find({view_item_id:{$in:ids}}).sort({_id:1}).toArray();
+    assert.deepEqual(logs.map(r=>[String(r.view_item_id),r.opening_balance,r.closing_balance,Number(r.count)]),
+      [[String(ids[2]),4,0,-4],[String(ids[3]),7,11,4]]);
+    result={answer:saved.answer,movements:logs.map(r=>[r.opening_balance,r.closing_balance,Number(r.count)])};
+  }
+  if(process.env.ASSIST_PAIR_PROOF)fs.writeFileSync(process.env.ASSIST_PAIR_PROOF,
+    JSON.stringify({question,entries,before,prompt:prompt.answer,review:review.presentation,other:other.presentation,
+      changed:changed.answer,after:await stock(),result},null,2));
 });
 
 test('duplicate report followups require a unique retained SKU and stable product identities',async()=>{

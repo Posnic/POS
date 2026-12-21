@@ -10713,7 +10713,7 @@ $(function () {
                     $('<strong class="assist-group-label">').text(title).appendTo(choices);
                 }
                 if(r.intent==='invoice_payment_details')choices.addClass('assist-payment-methods').attr({role:'group','aria-label':'Payment method'});
-                for(const prompt of r.purchase_return_choice || r.intent==='invoice_payment_details' ? r.suggestions : r.suggestions.slice(0,r.sales_grouping?4:3)){
+                for(const prompt of r.purchase_return_choice || r.intent==='invoice_payment_details' ? r.suggestions : r.suggestions.slice(0,r.sales_grouping || r.intent==='duplicate_products' ? 4 : 3)){
                     if(typeof prompt!=='string')continue;
                     const ending=r.customer_invoice_choices && /phone ending in (\d{4})/i.exec(prompt);
                     const couponReview=r.catalog_kind==='quantity_coupon'&&r.intent==='catalog_existing'&&
