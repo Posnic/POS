@@ -3583,6 +3583,14 @@ html:not([data-theme]) .loadingSpinner::after {
 
 /* Direct customer entry alongside item search; optional details stay compact. */
 .sales-search-toolbar .sales-customer-entry { flex:0 1 38%; min-width:180px; margin:0; gap:0; flex-wrap:nowrap; position:relative; }
+/* The walk-in input keeps the canonical name used by billing and receipts.
+   Only its unfocused display follows the active branch terminology. */
+.sale-walk-in-label { display:none; }
+.sales-search-toolbar #sales_new_customer_name.is-default-walk-in:not(:focus) { color:transparent; }
+.sales-search-toolbar #sales_new_customer_name.is-default-walk-in:not(:focus) + .sale-walk-in-label {
+    display:block; position:absolute; inset-inline:12px 44px; top:50%; transform:translateY(-50%);
+    pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
 .sales-search-toolbar .sales-customer-entry input { width:0; flex:1 1 0; border-radius:5px 0 0 5px; }
 .sales-search-toolbar .sales-customer-btn { height:38px; border-radius:0 5px 5px 0; }
 .sales-customer-search-pop { position:absolute; top:44px; right:0; width:100%; min-width:260px; z-index:1051; padding:8px; background:var(--theme-body-bg); color:var(--theme-text-primary); border:1px solid var(--theme-border-color); border-radius:8px; box-shadow:0 8px 24px #0003; }

@@ -129,13 +129,15 @@ PosnicPro.customers = {
             var html = '<div class="table-responsive"><table class="table table-borderless">'
                 + '<thead><tr><th><lang class="lang_name_title">Name</lang></th><th class="c-col-phone"><lang class="lang_phone_title">Phone</lang></th>'
                 + '<th class="c-col-email"><lang class="lang_email_title">Email</lang></th><th class="c-col-address"><lang class="lang_address_title">Address</lang></th><th class="text-center"><lang class="lang_dues">Dues</lang></th></tr></thead><tbody>';
+            var walkInId = '';
+            try { walkInId = JSON.parse(PosnicPro.local.get('defaultcustomer') || '{}').customer_id || ''; } catch (e) { /* no default cached */ }
             list.forEach(function (r) {
                 var due = Number(r.partial_balance) > 0
                     ? '<span class="rs-pill unpaid"><lang class="lang_due">Due</lang></span>'
                     : '<span class="q-muted">-</span>';
                 html += '<tr class="md-row customers-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
                     + ' data-id="' + esc(r._id) + '" style="cursor:pointer;">'
-                    + '<td>' + esc(r.name) + '</td>'
+                    + '<td>' + (walkInId && String(r._id) === String(walkInId) && /^walk-in customer$/i.test(r.name) ? '<lang class="lang_walk_in_customer">Walk-in customer</lang>' : esc(r.name)) + '</td>'
                     + '<td class="c-col-phone">' + esc(r.phone || '-') + '</td>'
                     + '<td class="c-col-email">' + esc(r.email || '-') + '</td>'
                     + '<td class="c-col-address">' + esc(r.address || '-') + '</td>'

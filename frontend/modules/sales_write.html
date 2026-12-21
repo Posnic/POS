@@ -150,6 +150,7 @@
 
                                     <div class="sales-customer-entry">
                                       <input type="text" id="sales_new_customer_name" aria-label="Customer name" data-t-aria-label="lang_customer_name" placeholder="Customer name / phone" data-t-placeholder="lang_customer_name_phone" class="form-control osk-trigger clear-sale-text" maxlength="200" autocomplete="off">
+                                      <span class="sale-walk-in-label" aria-hidden="true"><lang class="lang_walk_in_customer">Walk-in customer</lang></span>
                                       <button type="button" id="sales_customer_btn" class="btn btn-outline-primary toggle-user-input sales-customer-btn" aria-expanded="false" aria-controls="sales_customer_popup" aria-label="Customer details" data-t-aria-label="lang_customer_details"><i class="feather icon-sliders"></i></button>
                                       <div id="sales_customer_search" class="sales-customer-search-pop" hidden>
                                         <div id="sales_customer_results"></div>
@@ -334,7 +335,7 @@
                                                     <td colspan="7">
                                                         <div class='text-center text-dark'>
                                                             <p class="table_cart_content">
-                                                                <lang class="lang_sale_empty">Sale Order Empty</lang>
+                                                                <lang class="lang_sale_empty">Your cart is empty</lang>
                                                             </p>
                                                         </div>
                                                     </td>
@@ -404,7 +405,7 @@
                                                          unchanged - the note editors and save payload still find
                                                          exactly what they expect. -->
                                                     <div class="sale-actionbar customer-display-hide">
-                                                        <span class="sale-chip"><lang class="lang_items">Items</lang>: <strong class="sale-cart-quantity">0</strong>&nbsp; · &nbsp;<lang class="lang_lines">Lines</lang>: <span class="sale-cart-lines">0</span></span>
+                                                        <span class="sale-chip"><lang class="lang_qty_title">Qty</lang>: <strong class="sale-cart-quantity">0</strong>&nbsp; · &nbsp;<lang class="lang_lines">Lines</lang>: <span class="sale-cart-lines">0</span></span>
                                                         <span class="sale-customer-account small" role="status" style="display:none;"></span>
                                                         <a href="javascript:void(0)" class="sale-chip" id="click_payment_description" data-label="Payment note"><i class="feather icon-edit-1"></i> <lang class="lang_paymentnote_title">Payment note</lang></a>
                                                         <a href="javascript:void(0)" class="sale-chip" id="click_sales_description" data-label="Sale note"><i class="feather icon-edit-1"></i> <lang class="lang_saledescription_title">Sale note</lang></a>

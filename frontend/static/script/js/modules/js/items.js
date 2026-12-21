@@ -645,7 +645,7 @@ PosnicPro.items = {
             var list = data.list || [];
             var stats = data.summary;
             var summary = $('#items_stock_summary').empty();
-            if (stats) [['Items',stats.total],['Inactive',stats.inactive],['No stock',stats.out],['Low stock',stats.low]].forEach(function (entry) {
+            if (stats) [[PosnicPro.i18n.t('lang_total', 'Total'),stats.total],['Inactive',stats.inactive],['No stock',stats.out],['Low stock',stats.low]].forEach(function (entry) {
                 $('<span>').text(entry[0]+' ').append($('<strong>').text(entry[1])).appendTo(summary);
             });
             self._lastRows = list;

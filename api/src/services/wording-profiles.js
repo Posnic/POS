@@ -165,7 +165,9 @@ function resolveBundle(state, branch, locale, labels) {
     }
   }
   if (revision?.locale === locale)
-    for (const [id, value] of Object.entries(revision.overrides)) {
+    for (const [id, value] of Object.entries(
+      require('./trade-wording').expandedStarter(profile, revision)
+    )) {
       const label = labels.get(id);
       if (label && typeof value === 'string' && placeholders(value) === placeholders(label.english))
         values[label.key] = value;

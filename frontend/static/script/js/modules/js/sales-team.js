@@ -155,7 +155,7 @@ PosnicPro.salesTeam = (function () {
             personActions(p) +
             "</div></div>",
         )
-        .join("") || (state.managedInCloud ? '<p class="team-empty">No salespeople synced yet.</p>' : '<p class="team-empty"><lang class="lang_add_a_salesperson_to_issue_your_first_badg">Add a salesperson to issue your first badge.</lang></p>')) +
+        .join("") || (state.managedInCloud ? '<p class="team-empty"><lang class="lang_no_salespeople_synced_yet">No salespeople synced yet.</lang></p>' : '<p class="team-empty"><lang class="lang_add_a_salesperson_to_issue_your_first_badg">Add a salesperson to issue your first badge.</lang></p>')) +
       "</div></div>"
     );
   }
@@ -336,7 +336,7 @@ PosnicPro.salesTeam = (function () {
     ];
     if (state.managedInCloud) {
       const label = modes.find(([key]) => key === state.mode)?.[1];
-      return "<h5>Default salesperson</h5><p>" + esc(label || "No rule synced yet.") + "</p>";
+      return '<h5><lang class="lang_default_salesperson">Default salesperson</lang></h5><p>' + esc(label || "No rule synced yet.") + "</p>";
     }
     return (
       '<form data-save="rules">' +
@@ -583,7 +583,7 @@ PosnicPro.salesTeam = (function () {
     const el = panel();
     sequence++;
     const notice = state.managedInCloud && tab !== "report"
-      ? '<p class="alert alert-info" role="note">This till syncs Sales Team settings. To make changes, open your shop in a browser and go to <strong>Manage &rarr; Sales Team</strong>.</p>'
+      ? '<p class="alert alert-info" role="note">This till syncs Sales Team settings. To make changes, open your shop in a browser and go to <strong><lang class="lang_manage_sales_team">Manage &rarr; Sales Team</lang></strong>.</p>'
       : "";
     el.innerHTML = notice + { people, plans, rules, report: reports }[tab](value);
     document

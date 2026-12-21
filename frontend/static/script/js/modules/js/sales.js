@@ -6126,7 +6126,7 @@ PosnicPro.sales.quantity = {
             return itemid;
         }).length;
         if (removeCount === 0) {
-            $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Sale Order Empty</lang> </p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+            $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Your cart is empty</lang> </p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
             var imgHeight = $(window).height() - 500;
             $('.sales-cart-image').height(imgHeight);
             $("#save_submit").removeClass("disabled");
@@ -6466,7 +6466,7 @@ PosnicPro.sales.quantity = {
             $('#touch_row_' + PosnicPro.sales.addLineTable[i].id).remove();
             $('table#sales_return_items_table tr#sales_new_tablerow_content_area').remove();
             $("#sales_new_items_table tbody tr").remove();
-            $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Sale Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+            $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Your cart is empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
             var imgHeight = $(window).height() - 500;
             $('.sales-cart-image').height(imgHeight);
         }
@@ -6808,7 +6808,7 @@ PosnicPro.sales.quantity = {
             removecount += parseFloat(leftTableCount[i].count);
         }
         if (removecount === 0) {
-            $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Sale Order Empty</lang> </p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+            $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Your cart is empty</lang> </p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
             var imgHeight = $(window).height() - 500;
             $('.sales-cart-image').height(imgHeight);
             $("#save_submit").removeClass("disabled");
@@ -7648,7 +7648,7 @@ PosnicPro.sales.setSaleDefaults = function () {
 
     if ($('#sales_new_items_table tbody tr').find(':nth-child(10)').text() === '') {
         $('#sales_new_items_table tbody tr').remove();
-        $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"> <lang class="lang_sale_empty">Sale Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+        $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"> <lang class="lang_sale_empty">Your cart is empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
         var imgHeight = $(window).height() - 500;
         $('.sales-cart-image').height(imgHeight);
     }
@@ -7738,7 +7738,7 @@ PosnicPro.sales.setDefaults = function () {
     PosnicPro.sales.salesExchange = false;
     $('table#sales_return_items_table tr#sales_new_tablerow_content_area').remove();
     $("#sales_new_items_table tbody tr").remove();
-    $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Sale Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+    $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_sale_empty">Your cart is empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
     var imgHeight = $(window).height() - 500;
     $('.sales-cart-image').height(imgHeight);
     db.customerDisplay.where("clear").equals("yes").delete();
@@ -12759,7 +12759,7 @@ $(document).on('change', '.payment_mode', function () {
 });
 $(document).ready(function () {
     $("#sales_new_items_table tbody tr").remove();
-    $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"> <lang class="lang_sale_empty">Sale Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+    $('#sales_new_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="8"><div class="text-center text-dark"> <p class="table_cart_content"> <lang class="lang_sale_empty">Your cart is empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
     $("#sales_return_items_table tbody tr").remove();
     $('#sales_return_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="9"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_empty_return">Return Items Order Empty</lang></p></div></td></tr>');
     var imgHeight = $(window).height() - 500;
@@ -12950,7 +12950,7 @@ $(document).on('click', '#click_payment_description', function (e) {
 });
 $(document).on('click', '#click_sales_description', function (e) {
     e.preventDefault(); e.stopPropagation();
-    PosnicPro.sales.noteEdit.open('click_sales_description', 'sales_description', 'Sale note', 500);
+    PosnicPro.sales.noteEdit.open('click_sales_description', 'sales_description', PosnicPro.i18n.t('lang_saledescription_title', 'Sale note'), 500);
 });
 $(document).on('click', '#click_discount_description', function (e) {
     e.preventDefault(); e.stopPropagation();
@@ -12997,18 +12997,21 @@ PosnicPro.sales.updateCustomerChip = function () {
             isDefaultCustomer = !!(def && def.customer_id && String(def.customer_id) === String(id));
         } catch (e) { isDefaultCustomer = false; }
     }
+    var defaultWalkIn = isDefaultCustomer && /^walk-in customer$/i.test(name);
+    $('#sales_new_customer_name').toggleClass('is-default-walk-in', defaultWalkIn);
+    if (defaultWalkIn) name = PosnicPro.i18n.t('lang_walk_in_customer', 'Walk-in customer');
     if (id && !isDefaultCustomer) {
 
         $btn.addClass('has-customer');
         $icon.removeClass('icon-user icon-user-check').addClass('icon-sliders');
         var tip = (name || 'Customer') + (phone ? ' · ' + phone : '');
-        $btn.attr('data-original-title', tip).attr('title', tip).attr('aria-label', 'Customer: ' + tip);
+        $btn.attr('data-original-title', tip).attr('title', tip).attr('aria-label', PosnicPro.i18n.t('lang_newcustomer_title', 'Customer') + ': ' + tip);
     } else {
 
         $btn.removeClass('has-customer');
         $icon.removeClass('icon-user icon-user-check').addClass('icon-sliders');
         var t = name || PosnicPro.i18n.t('lang_customer_details', 'Customer details');
-        $btn.attr('data-original-title', t).attr('title', t).attr('aria-label', 'Customer: ' + t);
+        $btn.attr('data-original-title', t).attr('title', t).attr('aria-label', PosnicPro.i18n.t('lang_newcustomer_title', 'Customer') + ': ' + t);
     }
 };
 // Super-admin "lock sale date": when the setting is off, the New Sale date is
@@ -13127,12 +13130,13 @@ $(document).on('click', '#sales_customer_add_new,#sale_full_customer,#sale_new_c
     }
 });
 $('#sales_new_customer_name').on('focus input', function () {
+    if (this.value !== 'Walk-in Customer') $(this).removeClass('is-default-walk-in');
     $('.toggle-customer-user').hide();
     $('#sales_customer_btn').attr('aria-expanded', 'false');
     $('#sales_customer_search').prop('hidden', false);
     PosnicPro.sales.renderRecentCustomers();
     $('#sales_recent_customers').toggle(!this.value.trim());
-    $('#sales_customer_add_new').text(this.value.trim() ? 'Create ' + this.value.trim() + ' · add details' : 'Add customer details');
+    $('#sales_customer_add_new').text(this.value.trim() ? 'Create ' + this.value.trim() + ' · add details' : PosnicPro.i18n.t('lang_add_new_customer_details', 'Add new customer details'));
 });
 $('#sales_new_customer_name').on('keydown', function (e) {
     if (e.key === 'Escape') $('#sales_customer_search').prop('hidden', true);
