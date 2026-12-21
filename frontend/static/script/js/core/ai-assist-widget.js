@@ -5684,6 +5684,11 @@ $(function () {
         }else if(question)$('<p class="assist-payment-question">').text(bill.split_draft?
             'The total changed. Update the split or choose one payment method before confirming.':bill.payment_method?
             'Verify '+money(bill.total)+' received by '+paymentLabel(bill.payment_method)+' before saving. This will not charge the customer.':bill.credit?'Record this total as owed by '+bill.customer+'?':bill.allocation?'Have you received all split payments?':i18n.t('lang_have_you_received_the_cash','Have you received the cash?')).appendTo(host);
+        if(question && bill.customer && bill.lines.some(line=>line.customer_price)){
+            const identity=$('<strong class="assist-priced-customer" dir="auto">')
+                .text(bill.customer+' · '+money(bill.total));
+            host.children('.assist-payment-question').last().prepend(identity);
+        }
         return card;
     }
     function viewSavedRecord(payload,recordHost=feed){

@@ -3083,6 +3083,7 @@
 #ai-assist-chat .assist-taking-cash output { color: var(--theme-heading-color,inherit); }
 #ai-assist-chat .assist-taking-cash input[aria-invalid=true] + output { color: var(--assist-balance-color,#b42318); }
 #ai-assist-chat .assist-payment-question { margin: 6px 0; }
+#ai-assist-chat .assist-priced-customer { display: block; overflow-wrap: anywhere; }
 @media (pointer:coarse) {
     #ai-assist-chat .assist-cash-choices button,
     #ai-assist-chat .assist-taking-cash input,
@@ -3823,7 +3824,7 @@
 /* The cash decision already names the confirmation. Keep the amount and
    change visible in a short panel without shrinking the touch targets. */
 @container (max-height: 480px) {
-    #ai-assist-chat .assist-taking-cash:has(.assist-cash-tender input:enabled) + .assist-payment-question {
+    #ai-assist-chat .assist-taking-cash:has(.assist-cash-tender input:enabled) + .assist-payment-question:not(:has(.assist-priced-customer)) {
         position:absolute;
         width:1px;
         height:1px;

@@ -28561,7 +28561,16 @@ test('named customer pricing on mobile awaits confirmation at '+width,async t=>{
   assert.equal(turns[1].revision,1);
   await id('tender').fill('250');
   await page.getByText(/34[.]00/).first().waitFor();
+  const summary=id('priced-customer');
+  assert.match(await summary.innerText(),/Kavi[\s\S]*INR 216[.]00/);
   await capture('payment',id('checkout-confirm'));
+  for(const target of [summary,id('checkout-confirm')]){
+    assert.ok(await target.evaluate(el=>{
+      const box=el.getBoundingClientRect(),x=box.left+box.width/2;
+      return el.scrollWidth<=el.clientWidth+1 && [box.top+1,box.bottom-1].every(y=>
+        el.contains(document.elementFromPoint(x,y)));
+    }), 'Customer total and confirmation must be unobstructed');
+  }
   const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
   const before=await stock();
   assert.equal(before,20);
@@ -28634,6 +28643,11 @@ test('selected customer pricing changes only the open paid sale at '+width,async
   await page.waitForSelector(input,{visible:true});
   await page.type(input,'250');
   await waitText('.assist-cash-tender','34.00');
+  await waitText('.assist-priced-customer','Kavi');
+  assert.ok(await page.$eval('.assist-priced-customer',el=>{
+    const box=el.getBoundingClientRect(),feed=el.closest('.assist-feed').getBoundingClientRect();
+    return el.innerText.includes('INR 216.00') && box.top>=feed.top && box.bottom<=feed.bottom && el.scrollWidth<=el.clientWidth+1;
+  }));
   await capture('payment');
   const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
   const before=await stock();
