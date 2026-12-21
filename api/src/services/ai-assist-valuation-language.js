@@ -58,8 +58,8 @@ const locales={
 function language(question,preference,client){
   const code=preference && preference!=='auto' ? preference :
     /\p{Script=Tamil}/u.test(question)?'ta':/\p{Script=Devanagari}/u.test(question)?'hi':
-    /\b(?:estoque|estoques|custo|custos|preço de venda)\b/iu.test(question)?'pt':
-    /[¿¡]|\b(?:inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(question)?'es':
+    /\b(?:fornecedores|estoque|estoques|custo|custos|preço de venda)\b/iu.test(question)?'pt':
+    /[¿¡]|\b(?:proveedores|recibimos|recibieron|inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(question)?'es':
     client?.surface==='mobile' && typeof client.locale==='string'?client.locale.toLowerCase().split(/[-_]/)[0]:'en';
   return Object.hasOwn(locales,code)?code:'en';
 }

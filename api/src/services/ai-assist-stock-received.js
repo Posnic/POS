@@ -69,7 +69,11 @@ async function answer(req, question, preferences) {
   const db = await BaseModel.getDb();
   const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
-  const range = reportWindow(question, receivedPeriod(question) || periodFrom(question), branchTimezone(branch), branch);
+  const timezone = branchTimezone(branch);
+  const range = reportWindow(question, receivedPeriod(question) || periodFrom(question), timezone, branch);
+  const { copy, day } = require('./ai-assist-delivery-language').deliveryLabels(
+    req.body?.question || question, preferences.response_language, req.body?.client, range, timezone
+  );
   const date = { $lte: new Date(Math.min(Date.now(), +range.end_date)) };
   const visibility = await require('./demo-data').filterFor('stocklogs', { branchId, licenseId });
   if (range.start_date) date.$gte = range.start_date;
@@ -131,26 +135,21 @@ async function answer(req, question, preferences) {
     ], { maxTimeMS: 15000, allowDiskUse: true })
     .toArray();
   const { rows, issues: [issue] } = result;
-  const tableRows=rows.slice(0,50).map(row=>[row.name || 'Unnamed item',Number(Number(row.quantity).toFixed(9))]);
-  const warning=issue ? [
-    'Incomplete report.',
-    issue.invalid ? issue.invalid+' invalid '+(issue.invalid===1?'quantity.':'quantities.') : '',
-    'Excluded '+issue.items+(issue.items===1?' item':' items')+' with unreliable totals. Check Receivings.',
-  ].filter(Boolean).join(' ') : '';
-  const note=[warning,rows.length>50 ? 'Showing the first 50 items by units received.' : ''].filter(Boolean).join(' ');
-  const coverage=branch.stock_management === true ? '' : '\nStock management is currently off. Check Receivings for purchase documents.';
-  const summary=(rows.length || issue ? 'Stock received for '+range.label+' (tracked items).'
-    : 'No incoming items appear in the stock movement log for '+range.label+'.')+(warning ? ' '+warning : '')+coverage;
+  const tableRows=rows.slice(0,50).map(row=>[row.name || copy.unnamed,Number(Number(row.quantity).toFixed(9))]);
+  const warning=issue ? copy.warning(issue) : '';
+  const note=[warning,rows.length>50 ? copy.limit : ''].filter(Boolean).join(' ');
+  const coverage=branch.stock_management === true ? '' : '\n'+copy.off;
+  const summary=(rows.length || issue ? copy.received(day) : copy.empty(day))+(warning ? ' '+warning : '')+coverage;
   const answer=tableRows.length ? [summary,...tableRows.map(([name,quantity])=>'• '+name+' × '+quantity)].join('\n') : summary;
   return {
     intent: 'stock_received',
     mode: 'direct',
     period: range.period,
     scope: { branch_id: String(branchId) },
-    answer:rows.length>50 ? answer+'\nShowing the first 50 items.' : answer,
+    answer:rows.length>50 ? answer+'\n'+copy.limit : answer,
     ...(tableRows.length ? {
       summary,
-      presentation:{version:1,title:'Supplier deliveries',columns:['Item','Units received'],rows:tableRows,
+      presentation:{version:1,title:copy.title,columns:copy.columns,rows:tableRows,
         ...(note ? {note} : {})}
     } : {}),
     link: '#/receivings',

@@ -13336,6 +13336,100 @@ test('employee reports reconcile posted partial and full refunds, transfers and 
       fixture:{unitPrice:10,quantity:3,billDiscount:5,otherEmployeeSale:150,otherOutletSale:900,otherBillForEmployee:12}},null,2));
 });
 
+test('localized incoming stock preserves periods, warnings and untranslated catalog values',async t=>{
+  const dir=process.env.ASSIST_RECEIVING_LOCALE;
+  const preferences=db.collection('ask_posnic_preferences');
+  const setLanguage=response_language=>preferences.updateOne({license:String(license)},{$set:{response_language}},{upsert:true});
+  const logs=db.collection('stocklogs');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:false,time_zone:'Asia/Kolkata'}});
+  const line={...scope,date:new Date(),action:'Add',process:'Receive Purchase'};
+  const examples=[
+    ['hi','आज सप्लायर्स से कौन-कौन सी चीज़ें मिली हैं?','आज','प्राप्त मात्रा','अधूरी','बंद','कोई'],
+    ['ta','இன்று சப்ளையர்களிடமிருந்து என்ன பொருட்கள் வந்தன?','இன்று','பெற்ற அளவு','முழுமையற்ற','முடக்க','இல்லை'],
+    ['es','¿Qué productos recibimos de los proveedores hoy?','hoy','Unidades recibidas','incompleto','desactivado','No hay'],
+    ['pt','Quais produtos chegaram dos fornecedores hoje?','hoje','Unidades recebidas','incompleto','desativado','Não há']
+  ];
+  const records=[];
+  const english='What stock arrived today?';
+  const result=async question=>{
+    const {intent,period,answer,summary,presentation,link}=await ask(question);
+    assert.equal(intent,'stock_received',answer);
+    assert.equal(link,'#/receivings');
+    assert.doesNotMatch(answer,/Stock received for|No incoming items|Stock management|Showing the first|Incomplete report/);
+    return {question,period,answer,summary,presentation};
+  };
+  for(const [locale,question,day,,,,empty] of examples){
+    const response=await result(question);
+    assert.ok(response.answer.includes(empty)&&response.answer.includes(day),response.answer);
+    assert.equal(response.presentation,undefined);
+    records.push({locale,empty:response});
+  }
+  await logs.insertOne({...line,item_name:'Missing units',view_item_id:new ObjectId(),item_quantity:'unknown'});
+  for(const [i,[,question,,,warning,,empty]] of examples.entries()){
+    const response=await result(question);
+    assert.ok(response.answer.includes(warning)&&!response.answer.includes(empty),response.answer);
+    records[i].invalid=response;
+  }
+  await logs.insertMany(Array.from({length:51},(_,i)=>({...line,item_name:'SKU-'+i,view_item_id:new ObjectId(),item_quantity:i+0.125})));
+  const snapshot=()=>logs.find(scope).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [i,[locale,question,day,units,warning,off]] of examples.entries()){
+    await setLanguage('auto');
+    const auto=await result(question);
+    assert.equal(auto.period,'today');
+    assert.ok(auto.summary.includes(day)&&auto.summary.includes(off),auto.summary);
+    assert.equal(auto.presentation.columns[1],units);
+    assert.ok(auto.presentation.note.includes(warning)&&auto.presentation.note.includes('50'));
+    assert.deepEqual(auto.presentation.rows,Array.from({length:50},(_,n)=>['SKU-'+(50-n),50.125-n]));
+    await setLanguage(locale);
+    const saved=await result(english);
+    assert.deepEqual(saved,{...auto,question:english});
+    await post('ask',{question},{bearer:staffToken,status:403});
+    Object.assign(records[i],{auto,saved});
+  }
+  await setLanguage('hi');
+  const yesterday=await result('What stock arrived yesterday?');
+  assert.equal(yesterday.period,'yesterday');
+  assert.match(yesterday.answer,/कल की आवक/);
+  const dated=await result('What stock arrived on 2024-07-15?');
+  assert.match(dated.answer,/2024-07-15/);
+  await setLanguage('en');
+  const override=await ask(examples[0][1]);
+  assert.equal(override.presentation.title,'Supplier deliveries');
+  await setLanguage('auto');
+  const mobile=await post('ask',{question:english,client:{surface:'mobile',locale:'ta-IN'}});
+  assert.deepEqual(mobile.presentation,records[1].auto.presentation);
+  if(dir){
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+    t.after(()=>browser.close());
+    for(const width of [320,768,1440]){
+      for(const [locale,prompt,,units] of examples){
+        const context=await browser.createBrowserContext();
+        const {page,panel,audit}=await openReviewWidget(t,width,dir,prompt,false,820,null,context);
+        await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.includes(text),{},units);
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await audit(locale);
+        await panel.screenshot({path:path.join(dir,locale+'-'+width+'.png')});
+        await page.click('#ai-assist-chat .assist-open-report');
+        await page.waitForSelector('dialog[open] .assist-report-body',{visible:true});
+        const dialog=await page.$('dialog[open]');
+        const text=await dialog.evaluate(el=>el.innerText);
+        assert.ok(text.includes(units)&&text.includes('SKU-50')&&text.includes('50.125'),text);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await audit(locale+'-expanded');
+        await dialog.screenshot({path:path.join(dir,locale+'-expanded-'+width+'.png')});
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('dialog[open]',{hidden:true});
+        await context.close();
+      }
+    }
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(dir)fs.writeFileSync(path.join(dir,'results.json'),JSON.stringify({records,before,after,yesterday,dated,mobile:mobile.presentation},null,2));
+});
+
 test('Hindi incoming stock distinguishes completed deliveries from forecasts and scoped questions',async t=>{
   const service=require('../../src/services/ai-assist-stock-received');
   const ai=require('../../src/services/ai.service');
@@ -51858,10 +51952,11 @@ async function assistAccessibility(page,dir,width) {
         review:scan.incomplete.flatMap(x=>x.nodes.map(n=>({rule:x.id,target:n.target,reason:n.failureSummary}))),
         violations:scan.violations.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))};
     });
-    if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST || process.env.ASSIST_SECTION_PROOF)
-      await resolveContrast(page,result,{render:Boolean(process.env.ASSIST_SECTION_PROOF)});
+    const verifyContrast=Boolean(process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_RECEIVING_LOCALE);
+    if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST || verifyContrast)
+      await resolveContrast(page,result,{render:verifyContrast});
     fs.writeFileSync(path.join(dir,'Audit-'+width+'-'+name+'.json'),JSON.stringify(result,null,2));
-    if(process.env.ASSIST_SECTION_PROOF){
+    if(verifyContrast){
       assert.deepEqual(result.incomplete.filter(rule=>rule!=='color-contrast'),[]);
       for(const entry of result.review){
         assert.equal(entry.target.length,1);
