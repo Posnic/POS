@@ -38,6 +38,7 @@ async function authorize(req) {
     fail('You need sales checkout permission to collect an invoice payment.', 403);
   if (['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase()))
     fail('Invoices are disabled for this outlet.', 403);
+  return prefs;
 }
 
 async function findInvoice(req, draft) {
@@ -177,7 +178,8 @@ async function prepare(req, question) {
 }
 
 async function confirm(req,res) {
-  await authorize(req);
+  const prefs = await authorize(req);
+  req.verifyAssistPayment = require('./ai-assist-verified-read').beforeWrite(req, prefs);
   let review;
   try { review = jwt.verify(req.body.token,secret(),{ algorithms:['HS256'], audience }); }
   catch { fail('Review the invoice payment again.',400); }

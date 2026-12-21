@@ -4818,7 +4818,7 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId, preview = false, expectedRefund, expectedVersion, recordRefundAudit, conflictRetries = 0 } = {}) {
+  async returnSalesOrder(payload = {}, { SaleModel, deviceId, preview = false, expectedRefund, expectedVersion, recordRefundAudit, beforeRefund, conflictRetries = 0 } = {}) {
     let returnLockContext = null;
     let refundSession;
     const incompleteRefund = 'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
@@ -4970,6 +4970,14 @@ class SalesRepository {
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
       if (!preview) {
+        if (beforeRefund) {
+          try {
+            await beforeRefund();
+          } catch (error) {
+            if (error.statusCode !== 403) throw error;
+            return { status: false, statusCode: 403, data: null, message: error.message };
+          }
+        }
         const lockResult = await salesCollection.updateOne(
           {
             _id: saleObjectId,
@@ -5513,7 +5521,7 @@ class SalesRepository {
             const delay = Math.min(250, 10 * 2 ** conflictRetries);
             await new Promise(resolve => setTimeout(resolve, delay + Math.floor(Math.random() * delay)));
             return this.returnSalesOrder(payload, { SaleModel, deviceId, preview, expectedRefund, expectedVersion,
-              recordRefundAudit, conflictRetries: conflictRetries + 1 });
+              recordRefundAudit, beforeRefund, conflictRetries: conflictRetries + 1 });
           }
         }
         console.error('Error updating stock for return sale:', e);

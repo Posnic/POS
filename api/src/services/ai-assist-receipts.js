@@ -563,6 +563,7 @@ function refundStatus(req,res) {
 async function resolveRefund(req,res,readOnly) {
   await access.requireMode(req,'write');
   const prefs=await platform.getPreferences(req);
+  if (!readOnly) req.verifyAssistRefund = require('./ai-assist-verified-read').beforeWrite(req, prefs);
   // Both status and confirmation must still satisfy the original preview policy.
   if (!canRecordRefund(req,prefs))
     return res.status(403).json({message:'Your account cannot record refunds through AI Assist.'});

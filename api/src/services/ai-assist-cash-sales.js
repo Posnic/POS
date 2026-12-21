@@ -238,6 +238,7 @@ async function authorize(req, checkout = false) {
     fail('Your role cannot record sales through AI Assist.', 403);
   if (checkout && !prefs.allowed_actions.includes('sale_checkout'))
     fail('Checkout is disabled in AI Assist settings. Ask a shop administrator to enable it.', 403);
+  return prefs;
 }
 function priceBasket(branch, lines, discountPercent = 0) {
   const currency = money.policy(branch);
@@ -1098,7 +1099,8 @@ function canHold(bill) {
     !bill.lines.some(line => line.discount_amount || line.discount_percentage);
 }
 async function lookupCheckout(req,hold,{statusOnly=false}={}) {
-  await authorize(req,!statusOnly);
+  const prefs = await authorize(req,!statusOnly);
+  const beforeWrite = !statusOnly && require('./ai-assist-verified-read').beforeWrite(req, prefs);
   if (!ObjectId.isValid(req.params.id)) fail('Invalid cash-sale review.');
   const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');
@@ -1135,7 +1137,7 @@ async function lookupCheckout(req,hold,{statusOnly=false}={}) {
   }
   if (existing?.assist_posting_pending) {
     if (!review.started) fail('Check Sales History before retrying checkout.',409);
-    return { receipt:null, reviews, key, review, transaction, dates, pending:true };
+    return { receipt:null, reviews, key, review, transaction, dates, pending:true, beforeWrite };
   }
   if (existing && (!review.started ||
       !record.matches(existing, review.bill, platform.scope(req).user_id, hold) ||
@@ -1151,7 +1153,7 @@ async function lookupCheckout(req,hold,{statusOnly=false}={}) {
       license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId, _id: existing._id,
     });
   }
-  return {receipt,reviews,key,review,transaction,dates};
+  return {receipt,reviews,key,review,transaction,dates,beforeWrite};
 }
 // Only replay server-captured movement records. This endpoint cannot submit
 // a sale, charge a customer, or apply a second stock deduction.
@@ -1160,7 +1162,7 @@ async function repairStock(req,res) {
       (req.body.hold !== undefined && typeof req.body.hold !== 'boolean') ||
       Object.keys(req.body).some(k=>!['revision','hold'].includes(k))) fail('Invalid stock review.');
   const hold = req.body.hold === true;
-  const {receipt,review,reviews,key,transaction,dates} = await lookupCheckout(req,hold);
+  const {receipt,review,reviews,key,transaction,dates,beforeWrite} = await lookupCheckout(req,hold);
   if (receipt) return res.json({type:'success',data:receipt});
   const plan = review.repair;
   if (!review.verifyStock || !review.started || !plan?.movements?.length)
@@ -1180,7 +1182,7 @@ async function repairStock(req,res) {
     fail('The saved bill changed. Check Sales History before continuing.',409);
   const StockLogs = require('../repositories/stock-log.repository');
   const logs = new StockLogs();
-  await authorize(req, true);
+  await beforeWrite();
   for (const movement of plan.movements) {
     if (!movement.checkoutMovementId || movement.reference!==sale.sales_id ||
         String(movement.branch_id)!==String(scope.branch_id) || String(movement.changed_by_userid)!==String(actor) ||
@@ -1206,7 +1208,7 @@ async function checkoutStatus(req,res){
   return res.json({type:'success',data:{state,...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
 }
 async function confirm(req, res, next, hold = false) {
-  const {receipt,reviews,key,review,transaction,pending}=await lookupCheckout(req,hold);
+  const {receipt,reviews,key,review,transaction,pending,beforeWrite}=await lookupCheckout(req,hold);
   if (receipt) return res.json({type:'success',data:receipt});
   if (review.verifyStock) return res.status(409).json({
     type:'error',code:'CHECKOUT_VERIFY_STOCK',review_number:review.reviewNumber,can_repair_stock:!!review.repair,
@@ -1245,7 +1247,7 @@ async function confirm(req, res, next, hold = false) {
     req.cashReceivedDigits = bill.currencyDigits ?? 2;
   }
   // The shop may revoke checkout during basket repricing. Recheck before claiming it.
-  await authorize(req, true);
+  await beforeWrite();
   const started = new Date();
   const claimed = await reviews.updateOne(
     { ...key, started: { $exists: false } },

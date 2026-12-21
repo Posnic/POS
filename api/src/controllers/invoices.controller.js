@@ -266,7 +266,7 @@ module.exports = {
         if (!found.status) return fail(res, found.message, 404);
         inv = found.data;
       }
-      const r = await invoiceSync.recordPayment(inv, req.body || {}, { ...ctx, reviewedBalance:req.assistInvoiceBalance, reviewedIdentity:req.assistPaymentIdentity });
+      const r = await invoiceSync.recordPayment(inv, req.body || {}, { ...ctx, reviewedBalance:req.assistInvoiceBalance, reviewedIdentity:req.assistPaymentIdentity, beforePayment:req.verifyAssistPayment });
       if (r.status && req.assistCollection) {
         const { request_id, invoice_id, branch_id } = req.assistCollection;
         return ok(res, { ...r.data, payment_receipt: { request_id, invoice_id, branch_id } }, r.message);
@@ -274,6 +274,7 @@ module.exports = {
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       if (error.statusCode===409) return fail(res,error.message,409);
+      if (error.statusCode === 403) return fail(res, error.message, 403);
       console.error('Error in invoices payment:', error);
       return fail(res, error.message, 500);
     }

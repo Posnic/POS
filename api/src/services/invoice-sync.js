@@ -217,6 +217,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const requestId = payment.request_id ?? sale.invoice_payment_pending ?? new ObjectId().toHexString();
   const scope = { branch_id: sale.branch_id, license: sale.license };
   const identity = { _id: sale._id, ...scope };
+  if (context.beforePayment) await context.beforePayment();
   let entry = sale.invoice_payment_receipts?.find(row => row.requestId === requestId);
   if (entry) {
     if (Object.keys(normalized).some(key => normalized[key] !== entry.input[key])) {

@@ -6186,7 +6186,7 @@ if(process.env.ASSIST_PRINT_WEB)test('receipt dispatch checks access at device h
   fs.writeFileSync(require('path').join(dir,'dispatch.json'),JSON.stringify(rows,null,2));
 });
 
-for(const operation of ['confirm','print','hold','repair-stock','midflight'])
+for(const operation of ['confirm','print','hold','repair-stock','midflight','demotion'])
 test('checkout switch blocks '+operation+' after review without changing business records',async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -6199,13 +6199,15 @@ test('checkout switch blocks '+operation+' after review without changing busines
   assert.equal((await post(route)).confirmationRequired,true);
   const revoke=()=>call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft']}});
   let revoked=false;
-  if(operation==='midflight'){
+  const duringReview=['midflight','demotion'].includes(operation);
+  if(duringReview){
     const collection=Object.getPrototypeOf(db.collection('assist_cash_reviews')),find=collection.findOne;
     t.mock.method(collection,'findOne',async function(...args){
       const row=await find.apply(this,args);
       if(!revoked && this.collectionName==='assist_cash_reviews' && String(row?._id)===id){
         revoked=true;
-        await revoke();
+        if(operation==='demotion')await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':false}});
+        else await revoke();
       }
       return row;
     });
@@ -6220,7 +6222,7 @@ test('checkout switch blocks '+operation+' after review without changing busines
   if(operation==='confirm'){
     assert.equal((await request('cash-sales/'+id+'/status')).state,'ready');
     await request('cash-sales/'+id+'/confirm',{cash_received:'100'},{status:403});
-  }else if(operation==='midflight'){
+  }else if(duringReview){
     await request('cash-sales/'+id+'/confirm',{cash_received:'100'},{status:403});
     assert.ok(revoked);
   }else if(operation==='print'){
@@ -6229,6 +6231,7 @@ test('checkout switch blocks '+operation+' after review without changing busines
   }else await request('cash-sales/'+id+'/'+operation,{revision:0},{status:403});
   const after=await snapshot();
   assert.deepEqual(after,before);
+  if(operation==='demotion')await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':true}});
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft','sale_checkout']}});
   assert.equal((await request(route,{confirmed:true})).id,String(saved.insertedId));
   const paid=await request('cash-sales/'+id+'/confirm',{cash_received:'100'});
@@ -28518,6 +28521,74 @@ test('payment intake resolves outstanding invoices and customer payments before 
       assert.equal(await ledger.countDocuments({invoice_id:invoiceId}),1);
     }
   }
+});
+
+for(const flow of ['payment','refund'])for(const change of ['shop','mode','employee'])
+test('money authorization during '+flow+' after '+change+' changes',async t=>{
+  const customer=new ObjectId(),saleId=new ObjectId(),invoiceId=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true,currency:'INR'}});
+  const allow=['sale_draft','sale_checkout','sale_refund'];
+  const policy=allowed_actions=>call(assistant+'preferences',{method:'PUT',body:{allowed_actions}});
+  const mode=value=>call(assistant+'access',{method:'PUT',body:{mode:value}});
+  await policy(allow);
+  await mode('ask');
+  let endpoint,body,service,method;
+  if(flow==='payment'){
+    t.after(()=>db.collection('invoices').deleteOne({_id:invoiceId}));
+    await db.collection('invoices').insertOne({...scope,_id:invoiceId,invoice_id:'INV-GUARD',sale_id:saleId,status:'unpaid',balance:120,total:120});
+    await db.collection('sales').insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'GUARD',
+      currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+    const draft=await ask('Collect 35.75 cash for invoice INV-GUARD');
+    assert.ok(draft.invoice_payment_review,JSON.stringify(draft));
+    endpoint='invoices/payment';
+    body={token:draft.invoice_payment_review,collection:draft.collection};
+    service=require('../../src/services/invoice-sync');
+    method='recordPayment';
+  }else{
+    const sku=await item('GUARD',{name:'Tea',selling_price:25});
+    const review=await ask('Sell two Tea for cash');
+    const paid=await post('cash-sales/'+review.cash_review+'/confirm');
+    const route='receipts/'+paid.sales_id+'/refund-';
+    const quote=await post(route+'preview',{expected_return_count:0,selection:[{key:String(sku),quantity:1}]});
+    assert.ok(quote.review_id,JSON.stringify(quote));
+    endpoint=route+'confirm';
+    body={review_id:quote.review_id};
+    service=require('../../src/services/sale.service');
+    method='returnSalesOrder';
+  }
+  const records=['sales','invoices','transaction','items','stocklogs','cashregister','assist_refund_reviews'];
+  const snapshot=()=>Promise.all(records.map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot(),users=db.collection('users');
+  const original=service[method];
+  let changed=false;
+  t.mock.method(service,method,async function(...args){
+    if(!changed){
+      changed=true;
+      if(change==='shop')await policy(['sale_draft']);
+      if(change==='mode')await mode('read');
+      if(change==='employee')await users.updateOne({_id:owner},{$set:{'access.sales.write':false}});
+    }
+    return original.apply(this,args);
+  });
+  const statuses=[];
+  const submit=status=>post(endpoint,body,{status,onStatus:code=>statuses.push(code)});
+  await submit(403);
+  assert.ok(changed);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(change==='employee')await users.updateOne({_id:owner},{$set:{'access.sales.write':true}});
+  if(change==='shop')await policy(allow);
+  if(change==='mode')await mode('ask');
+  const result=await submit(200);
+  const actual=flow==='payment'?(await db.collection('sales').findOne({_id:saleId})).payment_pending:result.return_amount;
+  assert.equal(actual,flow==='payment'?84.25:25);
+  const restored=await snapshot();
+  await submit(200);
+  assert.deepEqual(await snapshot(),restored);
+  if(process.env.ASSIST_MONEY_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_MONEY_POLICY,flow+'-'+change+'.json'),
+    JSON.stringify({flow,change,statuses,actual,records,before:before.map(x=>x.length),after:after.map(x=>x.length),
+      restored:restored.map(x=>x.length),deniedUnchanged:true,replayUnchanged:true}));
 });
 
 test('chat collects a reviewed payment against the selected outstanding invoice', async () => {

@@ -53,3 +53,13 @@ module.exports = function verifiedRead(handler) {
 };
 
 module.exports.begin = begin;
+
+// Capture the original authorization before loading the reviewed records.
+// Recheck before the first write, never between parts of a claimed transaction.
+module.exports.beforeWrite = function beforeWrite(req, preferences) {
+  const verify = begin(req, preferences);
+  return async () => {
+    await require('./ai-assist-access').requireMode(req, 'write');
+    await verify();
+  };
+};

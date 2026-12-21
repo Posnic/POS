@@ -4643,10 +4643,10 @@ module.exports = {
   },
   // Thin wrappers around additional legacy static helpers used by
   // the controller outside of the main reporting endpoints.
-  returnSalesOrder: async (data, { SaleModel, deviceId, preview, expectedRefund, expectedVersion, recordRefundAudit } = {}) =>
+  returnSalesOrder: async (data, { SaleModel, deviceId, preview, expectedRefund, expectedVersion, recordRefundAudit, beforeRefund } = {}) =>
     salesRepository.returnSalesOrder(data, {
       SaleModel: getModel(SaleModel),
-      deviceId, preview, expectedRefund, expectedVersion, recordRefundAudit,
+      deviceId, preview, expectedRefund, expectedVersion, recordRefundAudit, beforeRefund,
     }),
   exportSalesOrder: async (ids, { SaleModel } = {}) =>
     salesRepository.exportSalesOrder(ids, {
