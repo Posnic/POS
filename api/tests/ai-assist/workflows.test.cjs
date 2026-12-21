@@ -174,7 +174,7 @@ beforeEach(async()=>{
   staffToken=jwt.sign({id:String(cashier)},secret,{expiresIn:'1h'});
   // Reset the payment and stock ledgers together with their sales so that
   // checkout invariants hold in the full run as well as filtered reruns.
-  for(const name of ['items','categories','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','categories','grouptax','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false,onStatus}={}){
   const endpoint=new URL(route,url);
@@ -3970,14 +3970,9 @@ test('reviewed response cases match their expected workflow and answer',async t=
     assert.ok(Array.isArray(reviewed)&&reviewed.length,'Export must contain reviewed cases');
     for(const row of reviewed)cases.push(row);
   }
-  const fixture=await db.collection('users').findOne({_id:owner});
-  let bearer;
   for(const [index,row] of cases.entries()){
-    if(index%25===0){
-      const actor=new ObjectId();
-      await db.collection('users').insertOne({...fixture,_id:actor,username:'evaluation-'+index});
-      bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
-    }
+    // beforeEach creates a fresh operator for each nested case. Use the
+    // token issued inside that case, after its database reset.
     await t.test('Case '+(index+1)+' · '+String(row?.prompt||'Missing question').slice(0,100),async()=>{
       for(const field of ['intent','expected','prompt'])assert.ok(typeof row?.[field]==='string'&&row[field].trim(),'Invalid '+field);
       assert.ok(row.edition===undefined||['Cloud','Community','Expired'].includes(row.edition),'Invalid replay edition');
@@ -3987,7 +3982,7 @@ test('reviewed response cases match their expected workflow and answer',async t=
       let feature;
       if(row.shopMode==='Restaurant')feature=await db.collection('branch_features').insertOne({...scope,table_options:true});
       let answer;
-      try{answer=await post('ask',{question:row.prompt},{bearer});}
+      try{answer=await post('ask',{question:row.prompt});}
       finally{if(feature)await db.collection('branch_features').deleteOne({_id:feature.insertedId});}
       assert.equal(answer.intent,row.intent,'Unexpected intent');
       if(row.expectedCheckout!==undefined){
