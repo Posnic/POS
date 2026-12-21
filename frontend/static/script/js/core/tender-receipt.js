@@ -4,6 +4,7 @@
     var cssRequests = {};
     var revision = 0;
     var resizeObserver;
+    var fitFrame;
     var refreshTimer;
     var cartObserver;
     function tenderOpen() {
@@ -268,16 +269,30 @@
         var frame = $('<iframe class="tender-receipt-frame" title="Sale print preview" data-t-title="lang_sale_print_preview" sandbox="allow-same-origin" scrolling="no">');
         var paper = $('<div class="tender-receipt-paper">').append(frame);
         var fit = function () {
-            if (!frame[0].contentDocument || !frame[0].contentDocument.body) { return; }
+            if (!frame[0].isConnected || !frame[0].contentDocument?.body) return;
             var scale = Math.min(1, box.width() / width);
             var height = Math.ceil(frame[0].contentDocument.body.getBoundingClientRect().height);
             frame.css({ width: width, height: height, transform: 'scale(' + scale + ')' });
             paper.css({ width: width * scale, height: height * scale });
         };
         frame.on('load', function () {
+            if (!this.isConnected || !this.contentDocument?.body) return;
             fit();
             if (window.ResizeObserver) {
-                resizeObserver = new ResizeObserver(fit);
+                // Scaling changes the preview's own height. Only its width and
+                // the document size affect fit. Write outside observer delivery.
+                var lastWidth = box.width();
+                resizeObserver = new ResizeObserver(function (entries) {
+                    var changed = entries.some(function (entry) {
+                        return entry.target !== box[0] || entry.contentRect.width !== lastWidth;
+                    });
+                    if (!changed || fitFrame != null) return;
+                    fitFrame = requestAnimationFrame(function () {
+                        fitFrame = null;
+                        lastWidth = box.width();
+                        fit();
+                    });
+                });
                 resizeObserver.observe(box[0]);
                 resizeObserver.observe(frame[0].contentDocument.body);
             }
@@ -375,6 +390,7 @@
             var current = ++revision;
             var box = $('#tender_receipt_preview');
             if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
+            if (fitFrame != null) { cancelAnimationFrame(fitFrame); fitFrame = null; }
             if (!box.length) { return; }
             if (PosnicPro.sales.SaleAction === 'return') {
                 box.empty().hide(); $('#tender_amount_list').show(); return;

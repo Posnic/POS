@@ -865,6 +865,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             rows[75].name='Members "A" & <Gold> • தமிழ்';
             await db.collection('customer_category').insertMany(rows);
         }
+        const storage = process.env.CHECK_TOUCH_STORAGE === '1' && require('./checkout-storage.cjs');
+        const session = storage && await storage.seed(page);
         const profile=process.env.PROFILE_HANDOFF==='1' && await require('./handoff-profile.cjs')(page);
         const clickStart=Date.now();
         await page.click('#classic');
@@ -872,13 +874,23 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
         console.log('Classic handoff ms',Date.now()-handoff);
         console.log('Classic click to visible ms',Date.now()-clickStart);
+        if (storage) await storage.verify(page, session);
         const checkSearch=process.env.CHECK_HANDOFF_SEARCH==='1';
         if(profile && !checkSearch) await profile();
         if(checkSearch){
             const input='#sales_new_item_name';
             const focused=await page.$eval(input,el=>document.activeElement===el);
             console.log('Classic initial focus',focused);
-            assert.equal(focused,true,'cashier should be able to type without a click');
+            if (storage) {
+                // Low-memory touch mode leaves the soft keyboard closed until
+                // the cashier invokes the existing product search shortcut.
+                await page.keyboard.press('F2');
+                await page.waitForFunction(selector=>document.activeElement===document.querySelector(selector),
+                    {timeout:4000},input);
+                console.log('PASS F2 resumed touch checkout search');
+            } else {
+                assert.equal(focused,true,'cashier should be able to type without a click');
+            }
             const typingStart=Date.now();
             await page.keyboard.type('Croiss',{delay:100});
             const typed=Date.now();

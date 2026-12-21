@@ -304,7 +304,7 @@
                                 localStorage.setItem(K + '_cdeaths', '0');
                                 localStorage.setItem('posnic_fn_probe', '0');
                                 localStorage.setItem('posnic_fresh_boot', '1');
-                                beaconMsg('FRESH BUILD ' + buildId.slice(-30) + ' - streak and probes reset');
+                                window.__flight.stamp('fresh-build');
                             }
                         } catch (efb) { }
                     });
@@ -319,48 +319,9 @@
                             }
                         } catch (e11) { }
                     }, 20000);
-                    /*
-                     * MOBILE SAFE MODE (owner's order: "local storage or
-                     * indexed db or service workers. those just stop and
-                     * check first."). On phones, UNCONDITIONALLY at 0ms:
-                     * unregister every worker, delete every cache, delete
-                     * every IndexedDB database, and say so once per session.
-                     * Every crash-free reproduction ran with these stores
-                     * empty; the dying iPhone runs with months of them.
-                     * If the deaths stop here, the storage layer is
-                     * convicted and the subsystems return one at a time.
-                     */
-                    try {
-                        var phoneish = window.__mobileSafeMode;
-                        if (phoneish) {
-                            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-                                navigator.serviceWorker.getRegistrations().then(function (rs) {
-                                    rs.forEach(function (r) { r.unregister().catch(function () { }); });
-                                }).catch(function () { });
-                            }
-                            if (window.caches && caches.keys) {
-                                caches.keys().then(function (ks) {
-                                    ks.forEach(function (k) { caches.delete(k).catch(function () { }); });
-                                }).catch(function () { });
-                            }
-                            try {
-                                if (window.indexedDB && indexedDB.databases) {
-                                    indexedDB.databases().then(function (dbs) {
-                                        (dbs || []).forEach(function (d) {
-                                            if (d && d.name) { try { indexedDB.deleteDatabase(d.name); } catch (e5) { } }
-                                        });
-                                    }).catch(function () { });
-                                }
-                            } catch (e6) { }
-                            if (!sessionStorage.getItem('posnic_safemode_said')) {
-                                sessionStorage.setItem('posnic_safemode_said', '1');
-                                try {
-                                    var payloadS = JSON.stringify({ message: '[boot-flight] SAFE-MODE active: worker unregistered, caches + indexeddb wiped on this phone boot', at: 'boot-flight' });
-                                    if (navigator.sendBeacon) { navigator.sendBeacon('client-errors', new Blob([payloadS], { type: 'application/json' })); }
-                                } catch (e7) { }
-                            }
-                        }
-                    } catch (eq) { /* safe mode must never be a new failure */ }
+                    /* A small touch screen opts out of heavy startup work.
+                       Never erase stored drafts, caches or worker registrations
+                       on navigation. Explicit recovery is a separate action. */
                     /* A browser restoring a dead session brings its old URL
                        back with it - which greeted the owner with an empty
                        Add form after login ("why first showing add category
@@ -1179,10 +1140,8 @@
            and asset-updater. Cache invalidation is the worker's own contract -
            its cache name carries the build hash, so a server deploy replaces
            every cached bundle on the next navigation. */
-        /* MOBILE SAFE MODE (owner: "local storage or indexed db or service
-           workers. those just stop and check first."): phones get NO worker
-           until the iOS crash is closed - and window.__mobileSafeMode (set
-           by the flight recorder, which also wipes the stores) is the flag. */
+        /* Match the sign-in page. Do not register a new worker on small
+           touch devices while the low-memory startup path is active. */
         if ('serviceWorker' in navigator && navigator.userAgent.indexOf('Electron') === -1
                 && !window.__mobileSafeMode) {
             window.addEventListener('load', function () {

@@ -263,6 +263,21 @@ async function run() {
         });
         page.on('pageerror', e => { console.error(e.message); errors.push(e.message); });
         let writes = 0;
+        if (process.env.CHECK_DIAGNOSTICS === '1') {
+            // Record only event categories. Never copy a diagnostic payload or
+            // query string into test output.
+            page.on('request',request=>{
+                if (new URL(request.url()).pathname.endsWith('/client-errors')) errors.push('unexpected diagnostic POST');
+            });
+            page.on('console',msg=>{
+                if (msg.text()==='checkout resize loop') errors.push(msg.text());
+            });
+            await page.evaluateOnNewDocument(()=>{
+                window.addEventListener('error',event=>{
+                    if (event.message?.includes('ResizeObserver loop')) console.error('checkout resize loop');
+                },true);
+            });
+        }
         const emailRequests = [];
         page.on('response', response => {
             const url = new URL(response.url());
@@ -662,7 +677,14 @@ async function run() {
         }
         if(!desktop || capped || modes[0]==='--retry')
             assert.equal(await page.$('#open-drawer:not([hidden])'),null);
-        if (scan) return await checkScan();
+        if (scan) {
+            const result = await checkScan();
+            if (process.env.CHECK_DIAGNOSTICS === '1') {
+                assert.deepEqual(errors,[]);
+                console.log('PASS no page errors, resize loops or diagnostic posts');
+            }
+            return result;
+        }
         if (focusOff) assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
         if (interactive) {
             console.log('Disposable shop ready. Close the preview window when finished.');
