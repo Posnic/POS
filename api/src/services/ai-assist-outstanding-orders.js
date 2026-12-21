@@ -79,11 +79,14 @@ async function fromChat(req, question, preferences, period) {
   const subject = count === 1 ? '1 outstanding purchase order is' : count+' outstanding purchase orders are';
   let summary = count ? subject+' awaiting delivery.' : 'No purchase orders are awaiting delivery in this outlet.';
   if (period) summary = count ? subject+' due '+period+'.' : 'No outstanding purchase orders are due '+period+'.';
+  // Persist only populated options. Undefined values become null in saved chat history.
+  const scope={branch_id:String(req.tenantContext.branchId)};
+  if(window)scope.delivery_window=window;
+  const presentation={version:1,title:'Outstanding purchase orders',columns,rows:page.rows,orderIds:page.orderIds};
+  if(!count)presentation.note='Open Purchase orders to review delivery dates and check what has already arrived.';
+  else if(count>page.rows.length)presentation.note='Showing the first 50 orders. Download the CSV for the full list.';
   const data={intent:'outstanding_orders',mode:'direct',answer:summary,summary,period:period || null,
-    scope:{branch_id:String(req.tenantContext.branchId),delivery_window:window},link:'#/purchaseorders',
-    presentation:{version:1,title:'Outstanding purchase orders',columns,rows:page.rows,orderIds:page.orderIds,
-      note:!count ? 'Open Purchase orders to review delivery dates and check what has already arrived.' :
-        page.total>page.rows.length?'Showing the first 50 orders. Download the CSV for the full list.':undefined}};
+    scope,link:'#/purchaseorders',presentation};
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,data.conversation_id,'assistant',data);
   return data;

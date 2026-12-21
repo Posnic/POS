@@ -25279,7 +25279,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -60918,6 +60918,97 @@ if(process.env.ASSIST_IDLE_PROOF)for(const mode of ['resume','reopen','offline',
     fs.writeFileSync(path.join(dir,mode+'.json'),JSON.stringify({mode,question,elapsed,trace},null,2));
   });
 }
+
+if(process.env.RECEIVING_REPORT_UI)for(const width of [320,390,768,1440])for(const mode of ['orders','prices','preview','balances'])
+test('receiving report clears on denied '+mode+' at '+width,async t=>{
+  const dir=process.env.RECEIVING_REPORT_UI,base=path.join(dir,mode+'-'+width);
+  const grant=read=>db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':read}});
+  const orders=mode==='orders',balances=mode==='balances',preview=mode==='preview';
+  const collection=db.collection(orders?'purchase_orders':'receivings');
+  const question=orders?'Show outstanding purchase orders':balances?'Show pending supplier payments':'Compare supplier prices over the last six months';
+  const endpoint='ask-posnic/reports/'+(orders?'purchase-orders':balances?'supplier-balances':'supplier-prices');
+  const supplier_id=new ObjectId(),supplier_name='River Foods';
+  const docs=orders?[{...scope,supplier_name,status:'ordered',po_id:'ORDER-917',items:[{qty_ordered:5,qty_received:1}]}]:
+    balances?[{...scope,supplier_id,supplier_name,receiving_status:'Received',date:new Date(),total_amount:100,
+      payment_status:'pending',currencyCode:'INR',receiving_id:'INV01',payment_due_date:new Date('2026-03-15T00:00Z')}]:
+    Array.from({length:57},(_,i)=>({...scope,date:new Date(),supplier_id,supplier_name,receiving_status:'Received',
+      items:[{item_id:new ObjectId(),item_sku:'RF-'+(100+i),item_name:'Tea '+(100+i),item_quantity:1,item_price:20+i}]}));
+  await collection.deleteMany(scope);
+  await collection.insertMany(docs);
+  t.after(()=>collection.deleteMany({_id:{$in:docs.map(x=>x._id)}}));
+  const snapshot=()=>collection.find(scope).sort({_id:1}).toArray(),before=await snapshot();
+  await grant(true);
+  const {page,panel}=await openReviewWidget(t,width,dir,question,false,width<=390?720:920);
+  const selector=preview?'.assist-price-preview button':'.assist-record-actions button';
+  const control=async()=>{
+    await page.waitForSelector(selector,{visible:true});
+    const handles=await page.$$(selector);
+    for(const h of handles)if(await h.evaluate((e,p)=>p || e.textContent==='Download full CSV',preview))return h;
+    throw Error('Missing report control');
+  };
+  await control();
+  const read=()=>page.evaluate(()=>({
+    cards:document.querySelectorAll('.assist-business-report').length,
+    stale:/River Foods|ORDER-917|RF-1\d\d/.test(document.querySelector('.assist-feed').textContent),
+    focus:document.activeElement.getAttribute('role'),exported:window.exported!==undefined,
+    controls:[...document.querySelectorAll('.assist-feed button')].filter(e=>/Download .*CSV|Load all \d+ rows/.test(e.textContent)).length,
+    draft:document.querySelector('#ai-assist-chat textarea').value,
+    overflow:document.querySelector('.assist-feed').scrollWidth-document.querySelector('.assist-feed').clientWidth,
+  }));
+  const initial=await read();
+  assert.ok(initial.cards && initial.stale);
+  await panel.screenshot({path:base+'-open.png'});
+  const draft='Check incoming deliveries tomorrow';
+  await page.type('#ai-assist-chat textarea',draft);
+  if(preview && width>=768){
+    await page.click('.assist-business-report:has(.assist-price-preview) .assist-open-report');
+    await page.waitForSelector('dialog[open] .assist-price-preview button',{visible:true});
+  }
+  const action=preview && width>=768?await page.$('dialog[open] .assist-price-preview button'):await control();
+  await grant(false);
+  await action.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(route=>window.events.some(e=>e.route===route&&e.status===403),{},endpoint);
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+  const denied=await read();
+  await panel.screenshot({path:base+'-denied.png'});
+  const record={question,mode,width,initial,denied};
+  fs.writeFileSync(base+'.json',JSON.stringify(record,null,2));
+  assert.equal(denied.exported,false);
+  assert.equal(denied.draft,draft);
+  assert.equal(denied.stale,false);
+  assert.equal(denied.cards,0);
+  assert.equal(denied.controls,0);
+  assert.equal(denied.focus,'alert');
+  assert.ok(denied.overflow<=1);
+  assert.equal(await page.$('dialog.assist-report-workspace[open]'),null);
+  // The operator clears the preserved draft before switching conversations.
+  await page.focus('#ai-assist-chat textarea');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
+  assert.equal((await read()).draft,'');
+  await grant(true);
+  await page.keyboard.down('Control');
+  await page.keyboard.press('k');
+  await page.keyboard.up('Control');
+  await page.waitForSelector('#assist-drawer [data-chat]',{visible:true});
+  await page.click('#assist-drawer [data-chat]');
+  await page.waitForSelector('#assist-drawer',{hidden:true});
+  const restored=await control();
+  assert.ok((await read()).stale);
+  await restored.focus();
+  await page.keyboard.press('Enter');
+  if(preview)await page.waitForFunction(()=>document.querySelector('.assist-price-preview')?.textContent.includes('Searching all 57 rows'));
+  else await page.waitForFunction(()=>!!window.exported);
+  await panel.screenshot({path:base+'-restored.png'});
+  if(!preview)assert.match(await page.evaluate(()=>window.exported),/River Foods/);
+  const statuses=await page.evaluate(route=>window.events.filter(e=>e.route===route).map(e=>e.status),endpoint);
+  assert.deepEqual(statuses,[403,200]);
+  assert.deepEqual(await snapshot(),before);
+  fs.writeFileSync(base+'.json',JSON.stringify({...record,restored:await read(),statuses,unchanged:true},null,2));
+});
 
 if(process.env.ASSIST_REPORT_REVOCATION)for(const width of [320,390,768,1440]){
   test('saved payment report rechecks the cashier before download and reopen at '+width,async t=>{

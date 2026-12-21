@@ -423,7 +423,7 @@ $(function () {
         }
         const issuedScope=scopeRevision;
         const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -2740,6 +2740,7 @@ $(function () {
                                 if(restore)search.trigger('focus');
                             }catch(error){
                                 if(!current())return;
+                                if(withdrawReport(reportViews.get(report),error))return;
                                 const stale=/supplier prices changed/i.test(error?.message||'');
                                 status.text(stale?'Prices changed. Run the report again. Only the original preview is shown.':
                                     'Could not load all prices. Only the original preview is shown.');
@@ -3956,7 +3957,34 @@ $(function () {
         }
         load();
     }
-    const rankingViews=new WeakMap();
+    // A denied export or full preview invalidates every card in that answer.
+    // Keep unrelated turns and the operator's unsent text intact.
+    const reportViews=new WeakMap(),downloadViews=new WeakMap();
+    const receivingReports=new Set(['outstanding_orders','supplier_balances','supplier_terms',
+        'alternative_suppliers','supplier_prices','cheapest_supplier','purchase_increases']);
+    function reportControls(report){
+        const actions=$('<div class="assist-record-actions">').appendTo(feed);
+        const view=reportViews.get(report);
+        if(view){
+            view.actions=actions;
+            downloadViews.set(actions[0],view);
+        }
+        return actions;
+    }
+    function withdrawReport(view,error){
+        if(error.status!==403 || !view?.actions?.[0].isConnected)return false;
+        const {nodes,actions}=view;
+        const active=document.activeElement;
+        const restore=actions[0].contains(active) || nodes.toArray().some(node=>node.contains(active));
+        reportWorkspace?.(false);
+        nodes.remove();
+        const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(error.message);
+        actions.empty().append(notice);
+        downloadViews.delete(actions[0]);
+        if(restore)notice.trigger('focus');
+        notice[0].scrollIntoView({block:'nearest',inline:'nearest'});
+        return true;
+    }
     function answerLine(reply) {
         if(!completeBatch(reply))return;
         if(!consistentQuoteFunnel(reply)){
@@ -3988,7 +4016,7 @@ $(function () {
             used.add(index);
             return '';
         });
-        const rankingStart=reply.ranking_export ? feed.children().length : null;
+        const reportStart=reply.ranking_export || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -4019,7 +4047,7 @@ $(function () {
         const reports=cards.filter(Boolean);
         if((nameReports.has(reply.intent) && reply.presentation.rows.length) || reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
             reportWorkspaceButtons(reports,['business_performance','inventory_health'].includes(reply.intent));
-        if(rankingStart!==null)rankingViews.set(reply,feed.children().slice(rankingStart));
+        if(reportStart!==null)reportViews.set(reply,{nodes:feed.children().slice(reportStart)});
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
             if(used.size&&!used.has(index))continue;
@@ -4812,7 +4840,7 @@ $(function () {
             return;
         }
         if(report.intent==='supplier_balances' && report.link==='#/receivings'){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(!report.scope?.selected && report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id)
                 downloadButton(actions,report.scope.branch_id,async current=>{
@@ -4824,7 +4852,7 @@ $(function () {
             return;
         }
         if(['supplier_terms','alternative_suppliers','supplier_prices','cheapest_supplier','purchase_increases'].includes(report.intent) && report.link==='#/receivings'){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id){
                 const download=monthly=>async current=>{
@@ -4895,7 +4923,7 @@ $(function () {
             return;
         }
         if(report.intent==='outstanding_orders' && report.link==='#/purchaseorders'){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,report.link,i18n.t('lang_purchase_orders','Purchase orders'));
             if(Array.isArray(report.presentation?.rows) && report.presentation.rows.length && report.scope?.branch_id)
                 downloadButton(actions,report.scope.branch_id,current=>exportOutstandingOrders(report.scope.branch_id,current,report.scope.delivery_window));
@@ -4961,29 +4989,12 @@ $(function () {
             return;
         }
         if(report.ranking_export && report.scope?.branch_id){
-            const actions=$('<div class="assist-record-actions assist-ranking-download">').appendTo(feed);
+            const actions=reportControls(report).addClass('assist-ranking-download');
             if(['#/itemReport','#/categoryReport','#/paymentReport'].includes(report.link))recordLink(actions,report.link,i18n.t('lang_view_report','View report'));
             downloadButton(actions,report.scope.branch_id,async current=>{
                 const {check,count,digest}=report.ranking_export;
                 const {branch_id,from,to}=report.scope;
-                let result;
-                try{
-                    result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category});
-                }catch(error){
-                    if(error.status===403 && current()){
-                        // Drop the denied report and its alternate export controls.
-                        // Leave other turns and unsent drafts intact.
-                        const restore=actions[0].contains(document.activeElement);
-                        reportWorkspace?.(false);
-                        rankingViews.get(report)?.remove();
-                        rankingViews.delete(report);
-                        const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(error.message);
-                        actions.empty().append(notice);
-                        if(restore)notice.trigger('focus');
-                        notice[0].scrollIntoView({block:'nearest',inline:'nearest'});
-                    }
-                    throw error;
-                }
+                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category});
                 if(!current())return 0;
                 const bytes=new TextEncoder().encode(JSON.stringify([result.columns,result.rows]));
                 const hash=await window.crypto.subtle.digest('SHA-256',bytes);
@@ -5304,6 +5315,7 @@ $(function () {
                 if(current())status.text(count?(window.electronAPI?.watchCsv?'CSV saved.':'CSV download started.'):i18n.t('lang_no_records_to_export','No records to export'));
             }catch(error){
                 if(current()){
+                    if(withdrawReport(downloadViews.get(actions[0]),error))return;
                     if(!error.cancelled)status.attr('data-error','true');
                     status.text(error.message);
                     status[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
