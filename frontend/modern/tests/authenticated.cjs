@@ -51,6 +51,33 @@ assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unk
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
+async function submitFixtureLogin(page,fixture) {
+    // Check both boundaries of the synthetic sign-in. Never include credentials,
+    // a request body or a token in test diagnostics, even on assertion failure.
+    await page.waitForFunction(()=>document.readyState==='complete' && window.jQuery?.isReady);
+    await page.focus('#username');
+    await page.keyboard.sendCharacter('bakery');
+    await page.focus('#password');
+    await page.keyboard.sendCharacter(fixture.password);
+    assert.ok(await page.evaluate(expected=>document.querySelector('#username').value==='bakery' &&
+        document.querySelector('#password').value===expected,fixture.password),'Fixture login fields changed');
+    const [response]=await Promise.all([
+        page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/users/verify' &&
+            r.status()!==403),
+        page.click('#login_button')
+    ]);
+    let request;
+    try { request=JSON.parse(response.request().postData()); }
+    catch { throw Error('Fixture login request was not JSON'); }
+    assert.ok(request.username==='bakery' && request.password===fixture.password,'Fixture login payload changed');
+    if(!response.ok()){
+        const event=await fixture.db.collection('audit_log').findOne({event:'login_failed'},
+            {projection:{reason:1},sort:{at:-1}});
+        const reason=['no_such_user','bad_password'].includes(event?.reason)?event.reason:'unknown';
+        throw Error('Fixture login failed: '+response.status()+' ('+reason+')');
+    }
+}
+
 async function run() {
     const fixture = await require('./application.cjs').start({
         historyPeer:holdCase==='--hold-paid-history-peer',
@@ -93,11 +120,7 @@ async function run() {
             await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')||
                 document.querySelector('#username')?.offsetWidth);
             if(await page.evaluate(()=>location.pathname.endsWith('login.html'))){
-                await page.focus('#username');
-                await page.keyboard.sendCharacter('bakery');
-                await page.focus('#password');
-                await page.keyboard.sendCharacter(fixture.password);
-                await page.click('#login_button');
+                await submitFixtureLogin(page,fixture);
             }
             await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
             await page.waitForFunction(()=>document.readyState==='complete'&&window.jQuery?.isReady&&!window.jQuery.active,{timeout:60000});
@@ -357,15 +380,7 @@ async function run() {
         await page.goto(origin+'/public/login.html');
         if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
         await page.waitForSelector('#username',{visible:true});
-        // Insert complete synthetic credentials so offscreen focus changes
-        // cannot split a keystroke sequence between the two login fields.
-        await page.focus('#username');
-        await page.keyboard.sendCharacter('bakery');
-        await page.focus('#password');
-        await page.keyboard.sendCharacter(fixture.password);
-        assert.ok(await page.evaluate(length=>document.querySelector('#username').value==='bakery' &&
-            document.querySelector('#password').value.length===length,fixture.password.length));
-        await page.click('#login_button');
+        await submitFixtureLogin(page,fixture);
         if(shiftCase){
             await page.waitForSelector('#open_register_log',{visible:true});
             if(!resumeShift){
@@ -516,6 +531,10 @@ async function run() {
                 assert.equal(JSON.parse(response.request().postData()).store_telephone,branch.store_telephone);
                 const updated=await db.collection('branches').findOne({_id:branch._id});
                 assert.equal(updated.branch_name,'Updated Bakery');
+                await page.waitForFunction(()=>document.querySelector('#header_current_branch')?.textContent==='Updated Bakery',
+                    {timeout:8000});
+                await page.waitForFunction(()=>document.querySelector('#header_branch_list [aria-current="true"]')?.textContent==='Updated Bakery',
+                    {timeout:8000});
                 assert.equal(updated.store_telephone,branch.store_telephone);
                 assert.equal(writes,0);
                 console.log('PASS branch name edit preserves saved international phone through PUT and database');

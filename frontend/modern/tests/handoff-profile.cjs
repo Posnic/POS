@@ -9,9 +9,15 @@ module.exports = async function start(page) {
     await session.send('Profiler.setSamplingInterval', {interval: 5000});
     const trace = process.env.PROFILE_STYLES === '1';
     const styles = [];
+    const reasons = new Map();
     if (trace) {
         session.on('Tracing.dataCollected', ({value}) => {
             for (const event of value) {
+                if (event.name==='StyleRecalcInvalidationTracking') {
+                    const {reason,subtree} = event.args.data || {};
+                    const key=String(reason)+(subtree?' subtree':'');
+                    reasons.set(key,(reasons.get(key)||0)+1);
+                }
                 if (event.name !== 'UpdateLayoutTree' || !event.dur) continue;
                 const frames = event.args.beginData?.stackTrace || [];
                 const caller = frames.filter(f => /dashboard\.[\da-f]+\.js(?:\?|$)/.test(f.url) && f.lineNumber > 10)
@@ -20,7 +26,7 @@ module.exports = async function start(page) {
             }
         });
         await session.send('Tracing.start', {
-            categories:'-*,devtools.timeline,disabled-by-default-devtools.timeline.stack',
+            categories:'-*,devtools.timeline,disabled-by-default-devtools.timeline.stack,disabled-by-default-devtools.timeline.invalidationTracking',
             transferMode:'ReportEvents'
         });
     }
@@ -38,9 +44,23 @@ module.exports = async function start(page) {
             const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve));
             await session.send('Tracing.end');
             await complete;
+            console.log('Style causes', JSON.stringify([...reasons].sort((a,b)=>b[1]-a[1]).slice(0,20)));
             console.log('Style recalculations', JSON.stringify(styles.sort((a,b) => b.ms-a.ms).slice(0,30)));
         }
         await session.detach();
+        console.log('Classic dashboard footprint',JSON.stringify(await page.evaluate(()=>{
+            const groups={};
+            for(const pane of document.querySelectorAll('.page_loader')){
+                const id=pane.id;
+                if(!/^[a-z_]+$/.test(id))continue;
+                groups[id]=[pane.querySelectorAll('*').length,pane.querySelectorAll('option').length,
+                    !!pane.getClientRects().length];
+            }
+            const requests=performance.getEntriesByType('resource');
+            return {elements:document.querySelectorAll('*').length,selects:document.querySelectorAll('.select2-container').length,
+                branchRequests:requests.filter(r=>new URL(r.name).pathname==='/branches/getBranchList').length,
+                largest:Object.entries(groups).sort((a,b)=>b[1][0]-a[1][0]).slice(0,10)};
+        })));
         const nodes = new Map(profile.nodes.map(node => [node.id, node]));
         for (const node of nodes.values()) {
             for (const id of node.children || []) nodes.get(id).parent = node;

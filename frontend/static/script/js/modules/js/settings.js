@@ -663,6 +663,9 @@ PosnicPro.settings = {
             };
             PosnicPro.put(params, function (response) {
                 loader.find(".loadingSpinner:first").remove();
+                if (response.type === 'success') {
+                    PosnicPro.updateBranchLabel(editedBranch, response.data.branch_name);
+                }
                 if (response.type === 'success' && editedBranch !== PosnicPro.local.get('branch_id_set')) {
                     loader.find(".loadingSpinner:first").remove();
                     PosnicPro.alert(response.type, response.message);
@@ -880,7 +883,7 @@ PosnicPro.settings = {
         });
     },
     /*To display the setting details*/
-    viewSettings: function (id) {
+    viewSettings: function (id, reason) {
         var params = {
             url: 'branches/getOneStore',
             data: 'id=' + id
@@ -1619,7 +1622,7 @@ if ($wrapper.length) {
                     $('.add-email-field', $firstChild).show();
                 });
                 PosnicPro.stocklogs.viewLowStockDashboard();
-                PosnicPro.getBranchDropdownOption();
+                PosnicPro.getBranchDropdownOption(reason);
                 PosnicPro.denom.denomTable();
                 PosnicPro.tableOrders.tableOrdersTable();
                 /* Razorpay can only be offered once the shop's key is stored.

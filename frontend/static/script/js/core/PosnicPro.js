@@ -575,38 +575,86 @@ PosnicPro = {
         });
     },
     /* Set Branches Select Dropdown wherever In branch Select*/
-    getBranchDropdownOption: function () {
+    getBranchDropdownOption: function (reason) {
+        // Both dashboard ready and shop settings request these controls.
+        // The second render used to reset a filter already chosen by the user.
+        var current = PosnicPro.local.get('branch_id_set');
+        var prior = PosnicPro._branchOptionsRequest;
+        if (reason === 'startup' && prior && prior.branch === current) return;
+        var request = { branch: current, pendingNames: new Map() };
+        PosnicPro._branchOptionsRequest = request;
+        function failed() {
+            if (PosnicPro._branchOptionsRequest === request) PosnicPro._branchOptionsRequest = null;
+        }
         PosnicPro.get('branches/getBranchList', function (response) {
+            if (request !== PosnicPro._branchOptionsRequest) return;
+            if (current !== PosnicPro.local.get('branch_id_set')) return failed();
             if (response.type === 'success') {
-                var data = response.data;
-                PosnicPro.setBranchDropdownOption(data);
+                response.data.forEach(function (branch) {
+                    var id = String(branch.id);
+                    if (request.pendingNames.has(id)) branch.branch_name = request.pendingNames.get(id);
+                });
+                request.pendingNames = null;
+                PosnicPro.setBranchDropdownOption(response.data);
             } else {
+                failed();
                 PosnicPro.alert(response.type, response.message);
             }
+        }, failed);
+    },
+    updateBranchLabel: function (branchId, name) {
+        if (!branchId || typeof name !== 'string' || !name) return;
+        var id = String(branchId);
+        var request = PosnicPro._branchOptionsRequest;
+        // A list requested before the save may still be in flight.
+        if (request && request.pendingNames) request.pendingNames.set(id, name);
+        if (id === String(PosnicPro.local.get('branch_id_set'))) $('#header_current_branch').text(name);
+        $('#header_branch_list button, #change_branch_list a').each(function () {
+            if (this.dataset.id === id) this.textContent = name;
+        });
+        $('#branch_name, .load-branch, .load-select-branch').each(function () {
+            var changed = false;
+            Array.from(this.options || []).forEach(function (option) {
+                if (option.value === id && !option.hasAttribute('name') && option.text !== name) {
+                    option.text = name;
+                    changed = true;
+                }
+            });
+            if (changed) $(this).trigger('change.select2');
         });
     },
     setBranchDropdownOption: function (data, panes) {
         var scope = panes || $(document);
         if (!panes) PosnicPro.renderBranchSwitcher(data);
         var allbranch = [];
-        var branchOption = [];
-        var dashboardBranchOption = [];
-        var AllbranchOption = [];
-        var addNewBranch = [];
-        if (!panes) $('#change_branch_list').html('');
-        $.each(data, function (index, Value) {
-            allbranch.push(Value.id);
-            branchOption += '<option selected="selected" value="' + Value.id + '" data-logo="' + Value.branch_image + '" >' + Value.branch_name + '</option>';
-            dashboardBranchOption += '<option value="' + Value.id + '">' + Value.branch_name + '</option>';
-            var branch_id = PosnicPro.local.get('branch_id_set');
-            if (!panes && branch_id !== Value.id) {
-                var change_branch_value = '<a href="#/branches/' + Value.id + '/change" class="dropdown-item" data-id="' + Value.id + '">' + Value.branch_name + '' +
-                    '</a>';
-                $('#change_branch_list').append(change_branch_value);
+        var choices = document.createDocumentFragment();
+        var dashboard = document.createDocumentFragment();
+        var listBranch = document.createDocumentFragment();
+        var branch_id = PosnicPro.local.get('branch_id_set');
+        var links = document.createDocumentFragment();
+        $.each(data, function (index, value) {
+            var id = String(value.id);
+            allbranch.push(id);
+            var option = new Option(value.branch_name, id, true, true);
+            option.dataset.logo = value.branch_image || '';
+            choices.appendChild(option);
+            dashboard.appendChild(new Option(value.branch_name, id, branch_id === id, branch_id === id));
+            if (!panes && branch_id !== id) {
+                var link = document.createElement('a');
+                link.className = 'dropdown-item';
+                link.href = '#/branches/' + encodeURIComponent(id) + '/change';
+                link.dataset.id = id;
+                link.textContent = value.branch_name;
+                links.appendChild(link);
             }
         });
+        if (!panes) $('#change_branch_list').empty().append(links);
         if (allbranch.length > 1) {
-            AllbranchOption += '<option name="selectall" value="' + allbranch + '">selectall</option><option name="removeall" value="' + allbranch + '">removeall</option>';
+            ['selectall', 'removeall'].forEach(function (name) {
+                var option = new Option(name, allbranch.join(','));
+                option.setAttribute('name', name);
+                listBranch.appendChild(option);
+            });
             if (!panes) {
                 $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'pointer' });
                 $('#dropdownMenuLink').addClass('dropdown-toggle');
@@ -708,7 +756,7 @@ PosnicPro = {
                 applyChoices();
             });
         });
-        var listBranch = AllbranchOption.concat(branchOption);
+        listBranch.appendChild(choices.cloneNode(true));
         scope.find('.branch-switch-control').prop('hidden', allbranch.length <= 1);
         scope.find('.row_filter .load-branch, .row_filter .load-select-branch').closest('.tb_filter').toggleClass('single-branch-filter', allbranch.length <= 1);
         scope.find('.row_filter:has(.report-period)').each(function () {
@@ -732,21 +780,16 @@ PosnicPro = {
             widget.empty().addClass('lf-quick report-options-trigger');
             PosnicPro.listFilter.reportPopup(widget, panel, $(), trigger);
         });
-        scope.find('.load-branch').html(listBranch);
-        scope.find('.load-select-branch').html(branchOption);
-        var branch_id = PosnicPro.local.get('branch_id_set');
+        scope.find('.load-branch').empty().append(listBranch);
+        scope.find('.load-select-branch').empty().append(choices);
         scope.find('.display-current-branch').select2('val', [branch_id]);
         if (panes) return;
 
-        addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
+        var branchSelect = $('#branch_name').empty();
         if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
-            var ChangeBranchOption = addNewBranch.concat(dashboardBranchOption);
-        } else {
-            var ChangeBranchOption = dashboardBranchOption;
+            branchSelect.append('<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>');
         }
-        $('#branch_name').html(ChangeBranchOption);
-        var branch_id = PosnicPro.local.get('branch_id_set');
-        $("#branch_name option[value='" + branch_id + "']").attr("selected", true);
+        branchSelect.append(dashboard);
         var currentBranches = $(".select-current-branches");
         __posnicDashboardSelects(currentBranches);
         currentBranches.val(branch_id).trigger("change");
@@ -768,6 +811,7 @@ PosnicPro = {
             if (active) $('#header_current_branch').text(branch.branch_name);
             var item = $('<button type="button" class="dropdown-item" style="white-space:normal"></button>')
                 .text(branch.branch_name || 'Branch').prop('disabled', active).toggleClass('active', active);
+            item.attr('data-id', String(branch.id));
             if (active) item.attr('aria-current', 'true');
             item.on('click', function () { PosnicPro.branches.showChange(String(branch.id)); });
             list.append(item);

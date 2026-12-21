@@ -29,7 +29,7 @@ $("#checkall").click(function () {
     }
 });
 $(function () {
-    PosnicPro.getBranchDropdownOption();
+    PosnicPro.getBranchDropdownOption('startup');
     PosnicPro.getBranchTaxList();
 });
 $(document).ready(function () {
