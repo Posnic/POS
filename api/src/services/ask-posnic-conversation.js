@@ -106,7 +106,18 @@ function costQuestion(question) {
   return text.replace(/^(?:(?:what's|what is|what was|show me|show) )?(?:the |our )?gross (?:takings|receipts|sales|revenue)( (?:today|yesterday|(?:this|last) (?:week|month|year)))? before (?:(?:knocking off|subtracting|deducting|paying) )?(?:any |all )?(?:operating|running) (?:expenses|costs)[?.!]*$/i,
     'profit$1 before costs');
 }
+// Only a short change of measure can carry over a product report window.
+// A named item, filter or new request must go through normal routing.
+function productMeasureReply(question) {
+  const match=/^(?:(?:what about|how about|and|by|rank by|show me|show)\s+)?(?:by\s+)?(gross profit margins?|gross margins?|profit margins?|gross profit|revenue|sales revenue|losses)(?:\s+instead)?(?:\s+(?:for\s+)?(today|yesterday|(?:this|last|previous) (?:week|month|year)))?[?.!]*$/i.exec(question.trim());
+  if (!match) return;
+  const intent=/margin/i.test(match[1])?'product_margin':/revenue/i.test(match[1])?'product_revenue':
+    /losses/i.test(match[1])?'product_loss':'product_profit';
+  return {intent,period:match[2] && assistant.periodFrom(match[2])};
+}
+
 function needsContext(question) {
+  if(productMeasureReply(question))return true;
   if(require('./ai-assist-stock-window').rangeReply(question))return true;
   if(require('./ai-assist-stock-window').reply(question))return true;
   if(ambiguousCosts.test(costQuestion(question)))return true;
@@ -143,6 +154,13 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if (['product_margin','product_profit','product_revenue','product_loss'].includes(previous?.intent) &&
+      previous.scope?.from && previous.scope.to && previous.period) {
+    const change=productMeasureReply(question);
+    if(change)return change.period ? change : {
+      intent:change.intent,period:previous.period,productWindow:previous.scope
+    };
+  }
   const hours=previous?.sales_hours;
   if(hours && (hours.intent===previous.intent || previous.intent==='clarification') &&
       ['recorded_total','receipt_average','gross_profit'].includes(hours.intent) &&
@@ -378,11 +396,9 @@ function resolve(question, previous) {
   if (tenderOnly.test(question.trim()) && tenderReports.has(previous?.intent) && previous.scope?.to)
     return { intent: previous.intent, reuseReportWindow: true, period: previous.period };
   if (downloadOnly.test(question.trim())) {
-    if (
-      previous?.scope &&
-      ['top_items', 'category_performance', 'payment_mix'].includes(previous.intent)
-    )
-      return { intent: previous.intent, download: true };
+    const {intents,breakdowns}=require('./ai-assist-product-ranking');
+    if (previous?.scope && (intents.includes(previous.intent) || breakdowns.includes(previous.intent)))
+      return {intent:previous.intent,rankingDownload:true};
     if (previous?.sales_export && ['recorded_total', 'recent_sales'].includes(previous.intent))
       return { intent: previous.intent, download: true };
     return {

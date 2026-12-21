@@ -59095,6 +59095,68 @@ test('original ranking questions separate units, profit, margin, category revenu
   }
 });
 
+test('ranking follow-ups preserve trading dates across measure changes and reject stale exports',async()=>{
+  const sale=(date,name,revenue,cost)=>({...scope,date,sale_process:'Add',payment_status:'Paid',
+    currencyCode:'INR',currencyDigits:2,items:[{item_id:name,item_name:name,item_quantity:1,
+      total_amount:revenue,company_price_total:cost,tax_amount:0}]});
+  const sales=db.collection('sales'),now=new Date();
+  await sales.insertMany([sale(now,'Current',100,70),sale(new Date(+now-86400000),'Prior',200,50)]);
+  const first='Which products generated the highest gross profit yesterday?';
+  const start=await ask(first);
+  assert.equal(start.intent,'product_profit');
+  const {conversation_id}=start;
+  const evidence=[];
+  const record=(question,reply)=>{
+    evidence.push({question,intent:reply.intent,answer:reply.answer,period:reply.period,
+      rows:reply.presentations?.[0]?.rows,count:reply.ranking_export?.count});
+    if(process.env.RANK_FOLLOW_PROOF)fs.writeFileSync(process.env.RANK_FOLLOW_PROOF,JSON.stringify(evidence,null,2));
+  };
+  record(first,start);
+  const follow=async question=>{
+    const reply=await post('ask',{question,conversation_id});
+    record(question,reply);
+    return reply;
+  };
+  const repeat=await follow('Download it as CSV');
+  assert.deepEqual(repeat.ranking_export,start.ranking_export);
+  assert.deepEqual(repeat.scope,start.scope);
+  const margin=await follow('What about gross margin?');
+  assert.equal(margin.intent,'product_margin');
+  assert.deepEqual(margin.scope,start.scope);
+  assert.deepEqual(margin.presentations[0].rows,[['Prior',1,200,50,75]]);
+  const current=await follow('And today?');
+  assert.equal(current.intent,'product_margin');
+  assert.deepEqual(current.presentations[0].rows,[['Current',1,100,70,30]]);
+  const profit=await follow('By gross profit instead');
+  assert.equal(profit.intent,'product_profit');
+  assert.deepEqual(profit.scope,current.scope);
+  assert.deepEqual(profit.presentations[0].rows,[['Current',1,100,70,30]]);
+  const revenue=await follow('How about revenue yesterday?');
+  assert.equal(revenue.intent,'product_revenue');
+  assert.deepEqual(revenue.presentations[0].rows,[['Prior',1,200]]);
+  const saved=await follow('Export the full report');
+  assert.deepEqual(saved.ranking_export,revenue.ranking_export);
+  const again=await follow('Download it');
+  assert.deepEqual(again.ranking_export,revenue.ranking_export);
+  await sales.updateOne({'items.item_name':'Prior'},{$set:{'items.0.total_amount':210}});
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const stale=await post('ask',{question:'Download it',conversation_id},{status:409,envelope:true});
+  assert.match(stale.message,/changed/i);
+  assert.equal(stale.data,undefined);
+  record('Download it',{intent:'stale',answer:stale.message});
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
+test('an empty product ranking cannot promise a CSV on a follow-up',async()=>{
+  const report=await ask('Which products generate the highest profit?');
+  assert.equal(report.intent,'product_profit');
+  assert.equal(report.ranking_export,undefined);
+  const blocked=await post('ask',{question:'Save this as CSV',conversation_id:report.conversation_id},
+    {status:409,envelope:true});
+  assert.match(blocked.message,/no downloadable ranking/i);
+  assert.equal(blocked.data,undefined);
+});
+
 const rankingAccessCases={
   best:['items','top_items'],worst:['slow','slow_items'],unsold:['unsold','no_sale_items'],
   margin:['productMargin','product_margin'],revenue:['productRevenue','product_revenue'],
@@ -59130,6 +59192,15 @@ for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
       assert.deepEqual((await post('reports/product-ranking',body,auth)).rows,expected);
     };
     await verify();
+    const requestExport={question:'Download the full report',conversation_id:report.conversation_id};
+    const again=await post('ask',requestExport,auth);
+    assert.deepEqual(again.ranking_export,report.ranking_export);
+    assert.deepEqual(again.scope,report.scope);
+    const retried=await post('ask',requestExport,auth);
+    assert.deepEqual(retried.ranking_export,again.ranking_export);
+    assert.deepEqual((await post('reports/product-ranking',{intent:retried.intent,report_branch:retried.scope.branch_id,
+      from:retried.scope.from,to:retried.scope.to,check:retried.ranking_export.check},auth)).rows,expected);
+    assert.deepEqual(again.presentations||again.presentation,report.presentations||report.presentation);
     const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[]};
     for(const key of ['dashboard.financials','sales.read',...(['worst','unsold','margin','revenue','profit','loss'].includes(kind)?['item.read']:[])]){
       await grant(key,false);
@@ -59138,14 +59209,14 @@ for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
       assert.equal(restricted.intent,'restricted',key+' history');
       assert.deepEqual(restricted.metrics,[]);
       assert.deepEqual(Object.keys(restricted).sort(),['answer','intent','metrics','mode']);
-      for(const [endpoint,request] of [['reports/product-ranking',body],['ask',{question}]]){
+      for(const [endpoint,request] of [['reports/product-ranking',body],['ask',{question}],['ask',requestExport]]){
         const denied=await post(endpoint,request,{...auth,status:403,envelope:true});
         assert.ok(denied.data==null);
         assert.equal(denied.rows,undefined);
       }
       await grant(key,true);
       await verify();
-      evidence.checks.push({permission:key,history:restricted.intent,ask:403,download:403,restored:200});
+      evidence.checks.push({permission:key,history:restricted.intent,ask:403,download:403,downloadFollowup:403,restored:200});
     }
     if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,kind+'.json'),JSON.stringify(evidence,null,2));
   });
@@ -59367,6 +59438,41 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
     console.log('RANKING',trace.map(e=>e.pathname), (await page.locator('body').innerText()).slice(-460));
     throw err;
   }
+});
+
+if(process.env.ASSIST_STOCK_WEB)for(const [kind,width] of [['margin',320],['categoryUnits',768],['payments',1440]])
+test('download follow-up restores verified ranking controls for '+kind+' at '+width,async t=>{
+  const {question,expected,verify}=await rankedFixture(kind);
+  const dir=process.env.ASSIST_STOCK_WEB,base=path.join(dir,'Follow-'+width);
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,false,width<500?700:910);
+  await waitText('.assist-ranking-download','Download full CSV');
+  const input='#ai-assist-chat textarea';
+  await page.type(input,'Download it as CSV');
+  await page.keyboard.press('Enter');
+  const selector='.assist-ranking-download';
+  await page.waitForFunction(s=>document.querySelectorAll(s).length===2,{},selector);
+  const actions=(await page.$$(selector)).at(-1);
+  const download=await actions.evaluateHandle(el=>Array.from(el.querySelectorAll('button'))
+    .find(button=>button.textContent==='Download full CSV'));
+  await download.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await download.focus();
+  assert.ok(await download.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+  }));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.exported && [...document.querySelectorAll('.assist-ranking-download')].at(-1).innerText.includes('CSV download started.'));
+  const csv=await page.evaluate(()=>window.exported);
+  verify(csv);
+  await audit('download-follow-up-'+kind);
+  assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+  await panel.screenshot({path:base+'.png'});
+  const trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access'));
+  assert.deepEqual(trace.map(e=>e.route),['ask-posnic/ask','ask-posnic/ask','ask-posnic/reports/product-ranking']);
+  assert.deepEqual(trace[1].response.ranking_export,trace[0].response.ranking_export);
+  assert.deepEqual(trace[2].response.rows,expected);
+  fs.writeFileSync(base+'.csv',csv);
+  fs.writeFileSync(base+'.json',JSON.stringify({question,kind,width,expected,requests:trace.map(e=>e.route)},null,2));
 });
 
 if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin','revenue','payments','categories','categoryUnits'])for(const width of [320,390,768,1440])

@@ -1482,7 +1482,7 @@ class AskPosnicController {
       const namedQuote = await require('../services/ai-assist-named-quote').fromChat(req,question);
       // A sort instruction such as "descending order" is not an online order.
       const recentLookup = assistant.recentRequest(question);
-      const guided = !namedQuote && !recentLookup?.count && await workflows.answer(req, question, preferences);
+      const guided = !followup.rankingDownload && !followup.download && !namedQuote && !recentLookup?.count && await workflows.answer(req, question, preferences);
       if (guided) return res.json({ type: 'success', data: guided });
       // An explicit till command uses the current catalog and the normal quotation review.
       const saleLines = question.match(
@@ -1765,6 +1765,25 @@ class AskPosnicController {
           message: `AI Assist ${capability} are not enabled for your role.`,
           data: null,
         });
+      if (followup.rankingDownload) {
+        const {scope,period,ranking_export,ranking_category,ranking_hours}=previous;
+        if(!ranking_export)
+          return res.status(409).json({type:'error',message:'No downloadable ranking was saved. Run the report again.'});
+        const verified=await ranking.verifiedExport(req,{intent:previous.intent,report_branch:scope.branch_id,
+          from:scope.from,to:scope.to,category:ranking_category,check:ranking_export.check});
+        if(verified.status)return res.status(verified.status).json({type:'error',message:verified.message});
+        const conversationId=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+        const data={intent:previous.intent,period,scope,ranking_export,
+          ...(ranking_category ? {ranking_category} : {}),
+          ...(ranking_hours ? {ranking_hours} : {}),
+          ...(previous.presentation ? {presentation:previous.presentation} : {}),
+          ...(previous.presentations ? {presentations:previous.presentations} : {}),
+          ...(previous.link ? {link:previous.link} : {}),
+          mode:'direct',conversation_id:conversationId,answer:'Download the full CSV for the selected period below.'};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent:data.intent,period,report:'Ranking CSV'});
+        return res.json({type:'success',data});
+      }
       const conversationId = await platform.saveMessage(req, req.body?.conversation_id, 'user', {
         question,
       });
@@ -2592,6 +2611,13 @@ class AskPosnicController {
           return res.status(403).json({type:'error',message:'Reopen the trend in the original outlet.'});
         range=monthly.range(question,model.timeZone,followup);
         period=range.label;
+      }
+      if (followup.productWindow) {
+        const {branch_id,from,to}=followup.productWindow;
+        if (String(model.branchId)!==branch_id || !Number.isFinite(Date.parse(from)) ||
+            !Number.isFinite(Date.parse(to)) || Date.parse(from)>Date.parse(to))
+          return res.status(403).json({type:'error',message:'Run the report again in the original outlet.'});
+        range={start_date:new Date(from),end_date:new Date(to)};
       }
       let filtered = range;
       let session;

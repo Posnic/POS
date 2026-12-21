@@ -101,11 +101,11 @@ function snapshot(model,range,intent,answer,columns,ids,rows) {
   return {answer,rows,columns};
 }
 
-async function exportRows(req,res) {
-  const {intent,from,to,report_branch,check,category}=req.body || {};
+// Both chat and the file endpoint must revalidate the original snapshot.
+async function verifiedExport(req,{intent,from,to,report_branch,check,category}) {
   const platform=require('./ask-posnic-platform.service');
   const dashboard=require('../controllers/dashboard.controller');
-  const denied=()=>res.status(403).json({type:'error',message:'Report access is required at the original outlet.'});
+  const denied=()=>({status:403,message:'Report access is required at the original outlet.'});
   if(!req.assistAccess?.cloud || report_branch!==String(req.tenantContext.branchId) ||
      !canRead(req.user,intent) ||
      !platform.capabilityAllowed(await platform.getPreferences(req),'insights',req.user))return denied();
@@ -115,7 +115,7 @@ async function exportRows(req,res) {
      (!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(to) ||
      (!history && (!valid(from) || Date.parse(to)<Date.parse(from) || Date.parse(to)-Date.parse(from)>367*86400000)) ||
      typeof check!=='string' || !/^[a-f0-9]{64}$/.test(check))
-    return res.status(400).json({type:'error',message:'Run the report again.'});
+    return {status:400,message:'Run the report again.'};
   const range={start_date:history?null:new Date(from),end_date:new Date(to)};
   if(req.user.access?.sales?.session_filter===true){
     const session=await require('./ai-assist-recorded-sales').receiptSessionDates(req,await require('../models/base.model').getDb());
@@ -132,9 +132,15 @@ async function exportRows(req,res) {
   }else result=await read(model,range,intent,'selected period',category);
   const {answer,rows,columns}=result;
   if(answer.ranking_export?.check!==check)
-    return res.status(409).json({type:'error',message:breakdowns.includes(intent)?'Report figures changed. Run the report again.':'Product ranking changed. Run the report again.'});
-  res.set('Cache-Control','private, no-store');
-  return res.json({type:'success',data:{check,columns,rows}});
+    return {status:409,message:breakdowns.includes(intent)?'Report figures changed. Run the report again.':'Product ranking changed. Run the report again.'};
+  return {data:{check,columns,rows}};
 }
 
-module.exports={discoveryGates,canRead,covers,read,exportRows,intents,breakdowns,breakdown};
+async function exportRows(req,res) {
+  const {status,message,data}=await verifiedExport(req,req.body || {});
+  if(status)return res.status(status).json({type:'error',message});
+  res.set('Cache-Control','private, no-store');
+  return res.json({type:'success',data});
+}
+
+module.exports={discoveryGates,canRead,covers,read,verifiedExport,exportRows,intents,breakdowns,breakdown};
