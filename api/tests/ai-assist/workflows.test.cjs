@@ -16154,6 +16154,55 @@ test('stock health load verifies both rankings across catalog sizes and simultan
   await post('ask',{question},{bearer:staffToken,status:403});
 });
 
+test('inventory health follows explicit outlet assignments across watchlists and sales rankings',async()=>{
+  const assigned=await item('MOVE',{name:'Tea',branch_id:otherBranch,branch_access:[{branch_id:String(branch)}],
+    available_quantity:4,unit:'pack'});
+  const legacy=await item('LOCAL',{name:'Rice',branch_access:[],available_quantity:5,unit:'bag'});
+  const moved=await item('OLD',{name:'Oil',branch_access:[{branch_id:otherBranch}],available_quantity:3,unit:'jar'});
+  await item('ELSEWHERE',{name:'Jam',branch_id:otherBranch,available_quantity:2});
+  await item('SEPARATE',{name:'Other company',license:new ObjectId(),branch_access:[{branch_id:branch}],available_quantity:1});
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  await db.collection('sales').insertMany([
+    {...bill,items:[{item_id:assigned,item_quantity:2}]},
+    {...bill,branch_id:otherBranch,items:[{item_id:legacy,item_quantity:7}]},
+  ]);
+  const runs=[],downloads=[],previous=[];
+  async function capture(){
+    const summary=await ask('Show inventory health today');
+    const slow=await ask('Show slow-moving stock today');
+    const idle=await ask('Which products have not sold today?');
+    const views=summary.presentations.map(({section,rows,stats})=>({section,rows,stats}));
+    assert.deepEqual(views[1].rows,slow.presentation.rows);
+    assert.deepEqual(views[2].rows,idle.presentation.rows);
+    const exports=[];
+    for(const report of [slow,idle]){
+      const query={intent:report.intent,from:report.scope.from,to:report.scope.to,
+        report_branch:String(branch),check:report.ranking_export.check};
+      const {rows}=await post('reports/product-ranking',query);
+      assert.deepEqual(rows,report.presentation.rows);
+      exports.push(rows);
+      if(!runs.length)previous.push(query);
+    }
+    downloads.push(exports);
+    runs.push(views);
+  }
+  await capture();
+  await db.collection('items').updateOne({_id:moved},{$set:{branch_access:[{branch_id:branch}]}});
+  await db.collection('items').updateOne({_id:assigned},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  for(const query of previous)await post('reports/product-ranking',query,{status:409});
+  await capture();
+  if(process.env.ASSIST_STOCK_ASSIGNMENT)fs.writeFileSync(process.env.ASSIST_STOCK_ASSIGNMENT,JSON.stringify({runs,downloads,staleRejected:previous.length},null,2));
+  const rice=['Rice',0,5,'bag'],tea=['Tea',2,4,'pack'],oil=['Oil',0,3,'jar'];
+  for(const [i,slow,idle] of [[0,[rice,tea],[rice]],[1,[rice,oil],[rice,oil]]]){
+    const [watch,ranked,unsold]=runs[i];
+    assert.deepEqual(watch.rows.map(row=>row[0]).sort(),slow.map(row=>row[0]).sort());
+    assert.deepEqual(ranked.rows,slow);
+    assert.deepEqual(unsold.rows,idle);
+    assert.deepEqual(ranked.stats,[['Eligible products',slow.length]]);
+    assert.deepEqual(unsold.stats,[['Eligible products',idle.length]]);
+  }
+});
+
 test('inventory health merges tied and negative quantities with exact unsold counts after stock changes',async()=>{
   const products=[];
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};

@@ -2842,10 +2842,7 @@ class ItemRepository extends BaseModel {
       if (resolvedBranch) {
         const ids = [String(resolvedBranch)];
         if (ObjectId.isValid(String(resolvedBranch))) ids.push(new ObjectId(String(resolvedBranch)));
-        conditions.push({ $or: [
-          { 'branch_access.branch_id': { $in: ids } },
-          { 'branch_access.0': { $exists: false }, branch_id: { $in: ids } },
-        ] });
+        conditions.push(itemBarcodes.branchScope({ $in: ids }));
       }
       if (resolvedLicense) {
         const ids = [String(resolvedLicense)];

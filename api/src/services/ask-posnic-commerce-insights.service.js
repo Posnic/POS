@@ -31,6 +31,7 @@ const string = (value) => ({ $convert: { input: value, to: 'string', onError: ''
 const number = (value) => ({ $convert: { input: value, to: 'double', onError: 0, onNull: 0 } });
 const segments = require('./ai-assist-customer-segments');
 const stockQuery = require('../utils/stock-report-query');
+const { branchScope } = require('../utils/item-barcodes');
 
 async function read(model, range, intent, fullRanking = false) {
   const match = scopedMatch(model, range, intent);
@@ -40,6 +41,9 @@ async function read(model, range, intent, fullRanking = false) {
     // Restrict the sort to the requested top ten in each facet. Both
     // inventory-health rankings use the same sales and stock observations.
     const rank = { $sort: { units: 1, stock: -1, label: 1, _id: 1 } };
+    // Receipts belong to the selling outlet. Current stock follows explicit
+    // product assignments, with branch_id as the legacy fallback.
+    const { branch_id, ...catalogScope } = model.getContextMatch();
     const limit = 10;
     const top = [rank, { $limit: limit }];
     const count = [{ $count: 'value' }];
@@ -76,10 +80,12 @@ async function read(model, range, intent, fullRanking = false) {
           coll: 'items',
           pipeline: [
             {
-              $match: model.getContextMatch({
+              $match: {
+                ...catalogScope,
+                ...branchScope(branch_id),
                 ...activeCatalog(),
                 track_inventory: { $in: [true, 'true'] },
-              }),
+              },
             },
             {
               $project: {
