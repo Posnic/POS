@@ -1,4 +1,5 @@
 {
+  "lang_scan_next": "Volgende scannen",
   "lang_workflow_default_provider": "Standaardprovider",
   "lang_ai_dish_details": "Gerechtinformatie",
   "lang_workflow_models_title": "AI voor artikelen en bestellingen",
@@ -3710,6 +3711,11 @@
   "lang_quick_sale": "Snelle verkoop",
   "lang_quick_sale_instant_items": "Snelle verkoop / directe artikelen",
   "lang_quick_sale_just_an_amount": "Snelle verkoop - alleen een bedrag",
+  "lang_save_price_only": "Alleen prijs opslaan",
+  "lang_reduce_stock": "Voorraad afboeken",
+  "lang_add_stock": "Voorraad toevoegen",
+  "lang_quick_stock": "Snel voorraad bijwerken",
+  "lang_quick_stock_help": "Scan een barcode om een artikel te zoeken of aan te maken, de voorraad en prijzen bij te werken en etiketten af te drukken op hetzelfde scherm.",
   "lang_quicksale_enable": "Snelle verkoop",
   "lang_quotation": "OFFERTE",
   "lang_quotation_2": "Offerte",

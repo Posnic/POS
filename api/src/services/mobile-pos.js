@@ -252,6 +252,11 @@ async function bootstrap(req) {
     quickTaxBps: c.config.quickTaxBps,
     quickTaxInclusive: c.config.quickTaxInclusive,
     permissions: {
+      quickStock:
+        c.branch.quick_stock_enable === true &&
+        inventoryEnabled(c.branch) &&
+        allowed(req.user, 'item', 'read') &&
+        allowed(req.user, 'item', 'write'),
       inventoryWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       supplierRead: allowed(req.user, 'supplier', 'read'),
       sell: allowed(req.user, 'sales'),

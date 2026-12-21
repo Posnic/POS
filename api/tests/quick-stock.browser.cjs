@@ -1,0 +1,121 @@
+/* global window, document */
+'use strict';
+// Run explicitly with Playwright, Chromium and mongodb-memory-server installed.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+const quick = require('../src/services/quick-stock');
+const ui = path.resolve(__dirname, '../../frontend');
+test('scan, create and continuously receive through the browser and inventory services', async (t) => {
+  const server = await MongoMemoryServer.create();
+  t.after(() => server.stop());
+  const client = await MongoClient.connect(server.getUri());
+  t.after(() => client.close());
+  const db = client.db('quick_stock_qa'),
+    branch = new ObjectId(),
+    license = new ObjectId();
+  const req = {
+    db,
+    user: { _id: new ObjectId(), usertype: 'owner' },
+    tenantContext: { licenseId: String(license), branchId: String(branch) },
+  };
+  await db
+    .collection('branches')
+    .insertOne({ _id: branch, license, branch_name: 'North Branch', quick_stock_enable: true });
+  const browser = await require('playwright').chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const evidence = process.env.QS_EVIDENCE;
+  const screenshot = async (name) => {
+    if (evidence)
+      await page.screenshot({ path: path.join(evidence, name + '.png'), fullPage: true });
+  };
+  await page.exposeFunction('dispatch', async (options) => {
+    try {
+      const query = Object.fromEntries(new URL(options.url, 'http://localhost').searchParams);
+      const data = await (options.method === 'POST'
+        ? quick.save({ ...req, body: JSON.parse(options.data) })
+        : quick.lookup({ ...req, query }));
+      return { type: 'success', data };
+    } catch (e) {
+      return { type: 'error', message: e.message };
+    }
+  });
+  await page.setContent(
+    readFileSync(path.join(ui, 'modules/quickstock.html'), 'utf8') +
+      '<a style="display:none" id="qs-sale" href="#">Stock</a>'
+  );
+  await page.addStyleTag({ path: path.join(ui, 'static/style/css/bootstrap.min.css') });
+  await page.addScriptTag({ path: path.join(ui, 'static/script/js/jquery.min.js') });
+  await page.addScriptTag({ path: path.join(ui, 'static/script/js/JsBarcode.all.min.js') });
+  await page.evaluate(() => {
+    window.PosnicPro = {
+      i18n: { t: (_key, fallback) => fallback },
+      checkAccess: () => true,
+      local: {
+        get: (key) => (key === 'general_settings' ? '{"quick_stock_enable":true}' : 'north'),
+      },
+      request: (opts, cb) => window.dispatch(opts).then(cb),
+    };
+  });
+  await page.addScriptTag({ path: path.join(ui, 'static/script/js/core/quick-stock.js') });
+  await page.evaluate(() => window.PosnicPro.quickstock.showDataTablePage());
+  const scan = page.locator('[data-id=scan]'),
+    qty = page.locator('[name=qty]');
+  const enter = async (n) => {
+    await qty.fill(n);
+    await qty.press('Enter');
+    await page.waitForSelector('[data-id=scan]:focus');
+  };
+  await page.waitForSelector('[data-id=scan]:focus');
+  await screenshot('empty');
+  await scan.fill('0001');
+  await scan.press('Enter');
+  await page.fill('[name=title]', 'Lemon tea');
+  await page.fill('[name=cost]', '2');
+  await page.fill('[name=selling]', '4');
+  await screenshot('create');
+  await enter('24');
+  for (let i = 0; i < 100; i++) {
+    await scan.fill('0001');
+    await scan.press(i % 2 ? 'Tab' : 'Enter');
+    await page.waitForSelector('[name=qty]:focus');
+    if (!i) {
+      await qty.fill('12');
+      await screenshot('receive');
+      await page.setViewportSize({ width: 375, height: 812 });
+      await screenshot('mobile-web');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+      await page.setViewportSize({ width: 1024, height: 768 });
+    }
+    await enter('1');
+  }
+  assert.equal((await db.collection('items').findOne({})).available_quantity, 124);
+  assert.equal(await db.collection('stocklogs').countDocuments(), 101);
+  await page.evaluate(() => document.getElementById('qs-sale').click());
+  await page.waitForSelector('dialog [data-id=scan]:focus');
+  await page.keyboard.press('Escape');
+  await page.locator('#qs-dialog').waitFor({ state: 'detached' });
+  await scan.fill('0001');
+  await scan.press('Enter');
+  await page.waitForSelector('[name=qty]:focus');
+  await page.click('[data-id=reduce]');
+  await page.fill('[name=reason]', 'Damaged');
+  await enter('2');
+  assert.equal((await db.collection('items').findOne({})).available_quantity, 122);
+  await scan.fill('0001');
+  await scan.press('Enter');
+  await page.fill('[name=selling]', '1');
+  assert.match(await page.textContent('[data-id=margin]'), /Below cost/);
+  await page.click('[data-id=priceOnly]');
+  await page.waitForSelector('[data-id=scan]:focus');
+  assert.equal(await db.collection('stocklogs').countDocuments(), 102);
+  assert.equal(await db.collection('price_history').countDocuments(), 1);
+  assert.deepEqual(errors, []);
+});

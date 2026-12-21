@@ -689,6 +689,7 @@ PosnicPro.settings = {
                     ai_enabled: response.data['ai_enabled'] !== false,
                     ask_posnic_enabled: response.data['ask_posnic_enabled'] === true,
                         module_cashbook_enable: response.data['module_cashbook_enable'] !== false,
+                        quick_stock_enable: response.data['quick_stock_enable'] === true,
                         quick_sale_enable: response.data['quick_sale_enable'] !== false,
                         quotes_enable: response.data['quotes_enable'] !== false,
                         invoices_enable: response.data['invoices_enable'] !== false,
@@ -1028,6 +1029,7 @@ PosnicPro.settings = {
                 $('#ask_posnic_enabled').prop('checked', data.ask_posnic_enabled === true);
                 $('#pl_include_cashbook').prop('checked', data.pl_include_cashbook !== false);
                 $('#module_cashbook_enable').prop('checked', data.module_cashbook_enable !== false);
+                $('#quick_stock_enable').prop('checked', data.quick_stock_enable === true);
                 $('#quick_sale_enable').prop('checked', data.quick_sale_enable !== false);
                 $('#quotes_enable').prop('checked', data.quotes_enable !== false);
                 $('#invoices_enable').prop('checked', data.invoices_enable !== false);
@@ -1065,6 +1067,7 @@ PosnicPro.settings = {
                     ai_enabled: data.ai_enabled !== false,
                     ask_posnic_enabled: data.ask_posnic_enabled === true,
                     module_cashbook_enable: data.module_cashbook_enable !== false,
+                    quick_stock_enable: data.quick_stock_enable === true,
                     quick_sale_enable: data.quick_sale_enable !== false,
                     quotes_enable: data.quotes_enable !== false,
                     invoices_enable: data.invoices_enable !== false,
@@ -2116,6 +2119,7 @@ if ($wrapper.length) {
         'module_channels_enable',
         'module_recyclebin_enable', 'module_themes_enable', 'module_cashbook_enable',
         'module_demo_data_enable',
+        'quick_stock_enable',
         'quick_sale_enable',
         'quotes_enable',
         'invoices_enable',
@@ -2374,6 +2378,7 @@ if ($wrapper.length) {
                 ask_posnic_enabled: $('#ask_posnic_enabled').is(':checked') ? 'true' : 'false',
                 pl_include_cashbook: $('#pl_include_cashbook').is(':checked') ? 'true' : 'false',
                 module_cashbook_enable: $('#module_cashbook_enable').is(':checked') ? 'true' : 'false',
+                quick_stock_enable: $('#quick_stock_enable').is(':checked') ? 'true' : 'false',
                 quick_sale_enable: $('#quick_sale_enable').is(':checked') ? 'true' : 'false',
                 quotes_enable: $('#quotes_enable').is(':checked') ? 'true' : 'false',
                 invoices_enable: $('#invoices_enable').is(':checked') ? 'true' : 'false',
@@ -2514,6 +2519,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                     quotes_enable: $('#quotes_enable').is(':checked'),
                     invoices_enable: $('#invoices_enable').is(':checked'),
                     custom_charges_enable: $('#custom_charges_enable').is(':checked'),
+                    quick_stock_enable: $('#quick_stock_enable').is(':checked'),
                     quick_sale_enable: $('#quick_sale_enable').is(':checked'),
                     /* No field on this form - carried over, never re-decided. */
                     first_run_done: PosnicPro.features.keepFirstRunFlag(),
@@ -6067,6 +6073,7 @@ PosnicPro.features = {
         ['module_delivery_partners_enable', 'Delivery partners', 'Swiggy, Zomato and the rest, with what each keeps.'],
         ['module_webshop_enable', 'Webshop', 'An online shop of your own sending orders here.'],
         ['module_cashbook_enable', 'Cash book', 'Expenses and cash movements beside sales.'],
+        ['quick_stock_enable', 'Quick Stock', 'Scan a barcode to find or create an item, update stock, manage prices and print labels without leaving the screen.'],
         ['quick_sale_enable', 'Quick sale', 'Type an amount, take payment - the busy-counter pad on the sale screen.'],
         ['module_recyclebin_enable', 'Recycle bin', 'Deleted records are kept and restorable.'],
         ['module_demo_data_enable', 'Demo data', 'Sample products, sales, purchases and people to try the till with. Off removes the samples and nothing of your own (it asks first).'],
@@ -7651,6 +7658,12 @@ PosnicPro.settings.featureInfo = {
             'Name it, amount it - it lists right there, removable',
             'The Pay Total carries it; the sale stores it'
         ]
+    },
+    quick_stock_enable: {
+        tagline: 'Scan a barcode to find or create an item, update stock, manage prices and print labels without leaving the screen.',
+        about: 'Receive stock at the current branch. Use Purchase when a supplier bill is needed.',
+        benefits: ['Scan one item at a time', 'Review the new balance before saving', 'Print labels from recent activity'],
+        how: ['Open Inventory → Quick Stock', 'Scan a barcode and enter quantity', 'Press Enter for the next item']
     },
     quick_sale_enable: {
         tagline: 'Type an amount, take payment - the busy-counter pad on the sale screen.',

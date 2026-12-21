@@ -170,7 +170,7 @@ async function history(req) {
         : null,
   };
 }
-function validate(body) {
+function validate(body, priceOnly = false) {
   if (
     !body ||
     typeof body.id !== 'string' ||
@@ -189,7 +189,7 @@ function validate(body) {
       !Number.isSafeInteger(line.quantity) ||
       line.quantity < 0 ||
       line.quantity > 999999999 ||
-      (body.mode !== 'count' && line.quantity === 0) ||
+      (body.mode !== 'count' && line.quantity === 0 && !priceOnly) ||
       (body.mode === 'count' && !/^[a-f0-9]{64}$/.test(line.revision || ''))
     )
       mobile.fail('Invalid or duplicate inventory line.', 400);
@@ -242,7 +242,8 @@ function result(doc) {
 }
 async function prepare(req, deps = {}) {
   const c = await access(req, true);
-  const body = validate(req.body);
+  const body = validate(req.body, deps.quickStock?.priceOnly === true);
+  if (deps.quickStock) body.quickStock = deps.quickStock;
   const operations = req.db.collection('inventory_operations');
   const operationUser = deps.operationUserId || c.userId;
   const _id = key(c, operationUser, body.id),
@@ -263,6 +264,18 @@ async function prepare(req, deps = {}) {
     });
     if (!row || ![true, 'true'].includes(row.track_inventory))
       mobile.fail('Item is unavailable for stock operations.', 409);
+    if (
+      deps.quickStock &&
+      (row.item_kind === 'service' ||
+        row.serial_tracking ||
+        row.batch_tracking ||
+        row.track_serial ||
+        row.track_batch ||
+        row.variants?.length ||
+        row.batch_required ||
+        row.serial_required)
+    )
+      mobile.fail('Use full Inventory for tracked items.', 409);
     const expected = milli(row.available_quantity || 0);
     if (
       !Number.isSafeInteger(expected) ||
@@ -286,6 +299,7 @@ async function prepare(req, deps = {}) {
   const doc = {
     _id,
     ...wall(c),
+    ...(deps.quickStock ? { quickStock: deps.quickStock } : {}),
     clientId: body.id,
     payloadHash,
     mode: body.mode,
@@ -434,6 +448,19 @@ async function cancel(req) {
 }
 async function confirm(req, deps = {}) {
   const { c, doc } = await operation(req, true);
+  const quick = doc.quickStock;
+  if (
+    quick &&
+    (c.branch.quick_stock_enable !== true || [false, 'false'].includes(c.branch.stock_management))
+  )
+    mobile.fail('Quick Stock is disabled.', 403);
+  if (
+    quick?.selling !== undefined &&
+    !['owner', 'admin', 'super_admin'].includes(
+      String(req.user.usertype || req.user.role).toLowerCase()
+    )
+  )
+    mobile.fail('Manager permission required.', 403);
   if (doc.spoilageReference && !deps.spoilageApproval)
     mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const operations = req.db.collection('inventory_operations');
@@ -470,6 +497,27 @@ async function confirm(req, deps = {}) {
         updated_date: line.updated,
         inventory_revision: line.stockRevision,
       });
+    if (quick) {
+      filter.item_kind = { $ne: 'service' };
+      filter['variants.0'] = { $exists: false };
+      for (const key of [
+        'serial_tracking',
+        'batch_tracking',
+        'track_serial',
+        'track_batch',
+        'batch_required',
+        'serial_required',
+      ])
+        filter[key] = { $nin: [true, 1, 'true', '1'] };
+    }
+    if (quick?.selling !== undefined) {
+      filter.selling_price = quick.previous;
+      filter.$or = [
+        { selling_price_hold_until: null },
+        { selling_price_hold_until: { $lte: new Date() } },
+      ];
+      filter['branch_access.1'] = { $exists: false };
+    }
     const opening = {
       $convert: { input: '$available_quantity', to: 'double', onError: null, onNull: 0 },
     };
@@ -496,9 +544,14 @@ async function confirm(req, deps = {}) {
     await req.db.collection('items').updateOne(filter, [
       {
         $set: {
-          available_quantity: closing,
+          ...(quick?.selling !== undefined ? { selling_price: quick.selling } : {}),
+          ...(!quick?.priceOnly
+            ? {
+                available_quantity: closing,
+                inventory_revision: { $add: [{ $ifNull: ['$inventory_revision', 0] }, 1] },
+              }
+            : {}),
           updated_date: '$$NOW',
-          inventory_revision: { $add: [{ $ifNull: ['$inventory_revision', 0] }, 1] },
           [marker]: { opening, closing, at: '$$NOW' },
         },
       },
@@ -512,33 +565,68 @@ async function confirm(req, deps = {}) {
     }
     // Explicit tenant ownership, independent of process-global model context.
     const logId = new ObjectId(mobile.hash(doc._id + ':' + line.itemId).slice(0, 24));
-    await req.db.collection('stocklogs').updateOne(
-      { _id: logId },
-      {
-        $setOnInsert: {
-          ...wall(c),
-          view_item_id: row._id,
-          item_name: row.name,
-          item_barcode_id: row.barcode_id || '',
-          process: 'Mobile inventory ' + doc.mode,
-          reference: doc._id,
-          ...(doc.spoilageReference ? { spoilage_reference: doc.spoilageReference } : {}),
-          note: line.reason || doc.reason,
-          opening_balance: effect.opening,
-          closing_balance: effect.closing,
-          count: String(effect.closing - effect.opening),
-          action: doc.mode,
-          stocklog: true,
-          date: effect.at,
-          created_date: effect.at,
-          updated_date: effect.at,
-          changed_by: doc.actor,
-          changed_by_userid: doc.userId,
-          confirmed_by_userid: c.userId,
+    if (quick?.selling !== undefined) {
+      const priceId = new ObjectId(
+        mobile.hash('price:' + doc._id + ':' + line.itemId).slice(0, 24)
+      );
+      await req.db.collection('price_history').updateOne(
+        { _id: priceId },
+        {
+          $setOnInsert: {
+            ...wall(c),
+            item_id: row._id,
+            item_name: row.name,
+            field: 'selling_price',
+            label: 'Selling price',
+            value_type: 'money',
+            old_value: quick.previous,
+            new_value: quick.selling,
+            process: 'Quick Stock',
+            reference: doc._id,
+            changed_by: doc.actor,
+            changed_by_id: doc.userId,
+            date: effect.at,
+            created_date: effect.at,
+            updated_date: effect.at,
+          },
         },
-      },
-      { upsert: true }
-    );
+        { upsert: true }
+      );
+      require('../sync/outbox').enqueue({
+        collection: 'price_history',
+        documentId: priceId,
+        reason: 'inventory',
+      });
+    }
+    if (!quick?.priceOnly)
+      await req.db.collection('stocklogs').updateOne(
+        { _id: logId },
+        {
+          $setOnInsert: {
+            ...wall(c),
+            view_item_id: row._id,
+            item_name: row.name,
+            item_barcode_id: row.barcode_id || '',
+            process: (quick ? 'Quick Stock ' : 'Mobile inventory ') + doc.mode,
+            ...(quick ? { quick_stock: quick } : {}),
+            reference: doc._id,
+            ...(doc.spoilageReference ? { spoilage_reference: doc.spoilageReference } : {}),
+            note: line.reason || doc.reason,
+            opening_balance: effect.opening,
+            closing_balance: effect.closing,
+            count: String(effect.closing - effect.opening),
+            action: doc.mode,
+            stocklog: true,
+            date: effect.at,
+            created_date: effect.at,
+            updated_date: effect.at,
+            changed_by: doc.actor,
+            changed_by_userid: doc.userId,
+            confirmed_by_userid: c.userId,
+          },
+        },
+        { upsert: true }
+      );
     await operations.updateOne(
       { _id: doc._id },
       {
@@ -556,11 +644,12 @@ async function confirm(req, deps = {}) {
       documentId: row._id,
       reason: 'inventory',
     });
-    require('../sync/outbox').enqueue({
-      collection: 'stocklogs',
-      documentId: logId,
-      reason: 'inventory',
-    });
+    if (!quick?.priceOnly)
+      require('../sync/outbox').enqueue({
+        collection: 'stocklogs',
+        documentId: logId,
+        reason: 'inventory',
+      });
   }
   await operations.updateOne(
     { _id: doc._id },

@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "द्रुत मौज्दात",
+  "lang_add_stock": "मौज्दात थप्नुहोस्",
+  "lang_reduce_stock": "मौज्दात घटाउनुहोस्",
+  "lang_scan_next": "अर्को स्क्यान गर्नुहोस्",
+  "lang_save_price_only": "मूल्य मात्र सुरक्षित गर्नुहोस्",
   "lang_ai_dish_details": "परिकारको विवरण",
   "lang_workflow_default": "हालको प्रदायकका सेटिङ प्रयोग गर्नुहोस्",
   "lang_workflow_default_provider": "पूर्वनिर्धारित प्रदायक",

@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "দ্রুত মজুত",
+  "lang_add_stock": "মজুত যোগ করুন",
+  "lang_reduce_stock": "মজুত কমান",
+  "lang_scan_next": "পরেরটি স্ক্যান করুন",
+  "lang_save_price_only": "শুধু দাম সংরক্ষণ করুন",
   "lang_scan_printed_text": "মুদ্রিত লেখা স্ক্যান করুন",
   "lang_use_as_item_photo": "পণ্যের ছবি হিসেবে ব্যবহার করুন",
   "lang_create_a_transaction": "লেনদেন তৈরি করুন",

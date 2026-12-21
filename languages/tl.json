@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Mabilis na imbentaryo",
+  "lang_add_stock": "Magdagdag ng stock",
+  "lang_reduce_stock": "Magbawas ng stock",
+  "lang_scan_next": "I-scan ang susunod",
+  "lang_save_price_only": "I-save lang ang presyo",
   "lang_scan_printed_text": "I-scan ang nakalimbag na teksto",
   "lang_use_as_item_photo": "Gamitin bilang larawan ng produkto",
   "lang_create_a_transaction": "Gumawa ng transaksyon",

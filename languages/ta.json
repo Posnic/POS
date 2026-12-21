@@ -1,4 +1,8 @@
 {
+  "lang_add_stock": "இருப்பைச் சேர்",
+  "lang_reduce_stock": "இருப்பைக் குறை",
+  "lang_scan_next": "அடுத்ததை ஸ்கேன் செய்",
+  "lang_save_price_only": "விலையை மட்டும் சேமி",
   "lang_scan_printed_text": "அச்சிட்ட உரையை ஸ்கேன் செய்",
   "lang_use_as_item_photo": "பொருளின் படமாகப் பயன்படுத்து",
   "lang_create_a_transaction": "பரிவர்த்தனையை உருவாக்கு",
@@ -2370,6 +2374,8 @@
   "lang_quick_sale": "விரைவு விற்பனை",
   "lang_quick_sale_instant_items": "விரைவு விற்பனை / உடனடிப் பொருட்கள்",
   "lang_quick_sale_just_an_amount": "விரைவு விற்பனை - தொகை மட்டும்",
+  "lang_quick_stock": "விரைவு இருப்பு",
+  "lang_quick_stock_help": "பார்கோடை ஸ்கேன் செய்து பொருளைக் கண்டறியலாம் அல்லது உருவாக்கலாம். இதே திரையில் இருப்பையும் விலையையும் மாற்றி லேபிள்களை அச்சிடலாம்.",
   "lang_quicksale_enable": "விரைவு விற்பனை",
   "lang_quotation": "விலைப்புள்ளி",
   "lang_quotation_2": "விலைப்புள்ளி",

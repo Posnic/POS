@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Бърза наличност",
+  "lang_add_stock": "Добави наличност",
+  "lang_reduce_stock": "Намали наличността",
+  "lang_scan_next": "Сканирай следващия",
+  "lang_save_price_only": "Запази само цената",
   "lang_scan_printed_text": "Сканиране на печатен текст",
   "lang_use_as_item_photo": "Използване като снимка на артикул",
   "lang_create_a_transaction": "Създаване на транзакция",

@@ -1,4 +1,8 @@
 {
+  "lang_add_stock": "Ajouter du stock",
+  "lang_reduce_stock": "Réduire le stock",
+  "lang_scan_next": "Scanner le suivant",
+  "lang_save_price_only": "Enregistrer le prix seul",
   "lang_scan_printed_text": "Numériser le texte imprimé",
   "lang_use_as_item_photo": "Utiliser comme photo de l’article",
   "lang_create_a_transaction": "Créer une transaction",
@@ -2174,6 +2178,8 @@
   "lang_quick_sale": "Vente rapide",
   "lang_quick_sale_instant_items": "Vente rapide / articles instantanés",
   "lang_quick_sale_just_an_amount": "Vente rapide - simplement un montant",
+  "lang_quick_stock": "Stock rapide",
+  "lang_quick_stock_help": "Scannez un code-barres pour rechercher ou créer un article, mettre à jour le stock, gérer les prix et imprimer des étiquettes sur le même écran.",
   "lang_quicksale_enable": "Vente rapide",
   "lang_quotation": "DEVIS",
   "lang_quotation_2": "Devis",

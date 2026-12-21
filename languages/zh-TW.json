@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "快速庫存",
+  "lang_add_stock": "增加庫存",
+  "lang_reduce_stock": "減少庫存",
+  "lang_scan_next": "掃描下一件",
+  "lang_save_price_only": "僅儲存價格",
   "lang_scan_printed_text": "掃描印刷文字",
   "lang_use_as_item_photo": "設為商品圖片",
   "lang_create_a_transaction": "建立交易",

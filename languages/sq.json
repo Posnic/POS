@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Stok i shpejtë",
+  "lang_add_stock": "Shto stok",
+  "lang_reduce_stock": "Pakëso stokun",
+  "lang_scan_next": "Skano tjetrin",
+  "lang_save_price_only": "Ruaj vetëm çmimin",
   "lang_scan_printed_text": "Skano tekstin e shtypur",
   "lang_use_as_item_photo": "Përdor si fotografi të artikullit",
   "lang_create_a_transaction": "Krijo një transaksion",

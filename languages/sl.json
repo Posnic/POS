@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Hitra zaloga",
+  "lang_add_stock": "Dodaj zalogo",
+  "lang_reduce_stock": "Zmanjšaj zalogo",
+  "lang_scan_next": "Skeniraj naslednji izdelek",
+  "lang_save_price_only": "Shrani samo ceno",
   "lang_scan_printed_text": "Skeniraj natisnjeno besedilo",
   "lang_use_as_item_photo": "Uporabi kot fotografijo izdelka",
   "lang_create_a_transaction": "Ustvari transakcijo",

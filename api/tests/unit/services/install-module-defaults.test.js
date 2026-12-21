@@ -57,6 +57,7 @@ describe('a new shop’s feature switches', () => {
      * human reading this object and opposite things to the client.
      */
     for (const key of [
+      'quick_stock_enable',
       'module_credit_enable',
       'module_marketing_enable',
       'module_messaging_enable',
@@ -86,7 +87,7 @@ describe('a new shop’s feature switches', () => {
          quietly excluded a real key would let a switch ship unset, and unset
          reads as ON. */
       expect(key).toMatch(
-        /^(module_[a-z_]+|quick_sale|quotes|invoices|cash_register|staff_[a-z]+)_enable$/
+        /^(module_[a-z_]+|quick_sale|quick_stock|quotes|invoices|cash_register|staff_[a-z]+)_enable$/
       );
     }
   });

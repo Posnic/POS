@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "موجودی سریع",
+  "lang_add_stock": "افزایش موجودی",
+  "lang_reduce_stock": "کاهش موجودی",
+  "lang_scan_next": "اسکن بعدی",
+  "lang_save_price_only": "فقط ذخیره قیمت",
   "lang_scan_printed_text": "اسکن متن چاپی",
   "lang_use_as_item_photo": "استفاده به‌عنوان عکس کالا",
   "lang_create_a_transaction": "ایجاد تراکنش",
