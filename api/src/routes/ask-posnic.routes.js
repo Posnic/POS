@@ -323,6 +323,14 @@ router.get(
     ])).digest('hex');
     res.set('Cache-Control','no-store');
     if (req.query.check === 'revision') return res.json({type:'success', data:{accessRevision}});
+    if (req.query.check === 'stock-ageing') {
+      const { branch_id } = platform.scope(req);
+      if (!branch_id || req.query.branch !== branch_id ||
+          !require('../services/ai-assist-stock-ageing').canRead(req, prefsForAccess))
+        return res.status(403).json({ type: 'error', message: 'Inventory ageing access is required for this outlet.' });
+      await verifiedRead.begin(req, prefsForAccess)();
+      return res.json({ type: 'success', data: { accessRevision, branch_id } });
+    }
     const prefs = await shopModels.preferences(req);
     const all = (await shopModels.list(req)).map((m) => ({
       ...m,

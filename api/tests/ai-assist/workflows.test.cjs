@@ -45207,6 +45207,16 @@ test('inventory ageing spends the movement limit only on stock that can be value
 
 test('inventory age thresholds value remaining receipt layers on the outlet calendar',async t=>{
   await setMode('read');
+  const access=async (outlet,bearer=token)=>nativeFetch(url+'/api/ask-posnic/access?check=stock-ageing&branch='+outlet,
+    {headers:{authorization:'Bearer '+bearer,'x-branch-id':String(branch)}});
+  const granted=await access(branch);
+  assert.equal(granted.status,200);
+  assert.equal(granted.headers.get('cache-control'),'no-store');
+  const permission=(await granted.json()).data;
+  assert.equal(permission.branch_id,String(branch));
+  assert.match(permission.accessRevision,/^[a-f0-9]{64}$/);
+  assert.equal((await access(otherBranch)).status,403);
+  assert.equal((await access(branch,staffToken)).status,403);
   const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
   t.after(()=>branches.replaceOne({_id:branch},original));
   await branches.updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true,time_zone:'Asia/Kolkata'}});

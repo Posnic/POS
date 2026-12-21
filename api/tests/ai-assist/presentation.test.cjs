@@ -19,7 +19,11 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
     window.prompts=[];window.PosnicPro={i18n:{t:(k,v)=>v},local:{get:k=>k==='branch_id_set'?'test-outlet':null},request:(o,ok)=>{
       if(o.url==='ask-posnic/access'){
         if(o.type==='PUT'||o.method==='PUT')mode=JSON.parse(o.data).mode;
-        return ok({type:'success',data:{cloud:true,mode,models:{},voice:false,reviewOperator:'d'.repeat(24)}});
+        return ok({type:'success',data:{cloud:true,mode,models:{},voice:false,reviewOperator:'d'.repeat(24),accessRevision:'a'.repeat(64)}});
+      }
+      if(o.url==='ask-posnic/access?check=revision')return ok({type:'success',data:{accessRevision:'a'.repeat(64)}});
+      if(o.url==='ask-posnic/access?check=stock-ageing&branch=test-outlet'){
+        return ok({type:'success',data:window.ageAccess});
       }
       if(o.url!=='ask-posnic/ask')return ok({type:'success',data:{}});
       const data=JSON.parse(o.data);window.prompts.push(data);
@@ -1300,7 +1304,17 @@ test('inventory ageing checks cost bands before displaying figures or exporting'
   const selected=await page.$eval('.assist-selected-row',r=>Array.from(r.cells,c=>c.textContent));
   assert.equal(selected[0],'Unknown age');
   await shot('table');
-  await page.$eval(panel,n=>[...n.querySelectorAll('button')].find(b=>b.textContent==='Download full CSV').click());
+  const exportAge=async access=>page.$eval(panel,(n,data)=>{
+    window.ageAccess=data;
+    [...n.querySelectorAll('button')].find(b=>b.textContent==='Download full CSV').click();
+  },access);
+  const granted={branch_id:'test-outlet',accessRevision:'a'.repeat(64)};
+  for(const invalid of [{},{...granted,branch_id:'other'},{...granted,accessRevision:'b'.repeat(64)}]){
+    await exportAge(invalid);
+    await page.waitForSelector('.assist-record-actions [data-error=true]');
+    assert.equal(await page.evaluate(()=>window.exports.length),0);
+  }
+  await exportAge(granted);
   await page.waitForFunction(()=>window.exports.length===1);
   const csv=await page.evaluate(()=>window.exports[0].text());
   const lines=csv.trim().replaceAll('"','').split(/\r?\n/);
