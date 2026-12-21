@@ -37879,6 +37879,38 @@ test('product gross profit as a percentage of revenue ranks by margin instead of
   if(process.env.METRIC_PROOF)fs.writeFileSync(process.env.METRIC_PROOF,JSON.stringify(results,null,2));
 });
 
+test('product ratio clarification choices retain the requested trading day',async()=>{
+  const sale=(date,name,revenue,cost)=>({...scope,date,sale_process:'Add',payment_status:'Paid',
+    currencyCode:'INR',currencyDigits:2,items:[{item_id:name,item_name:name,item_quantity:1,
+      total_amount:revenue,company_price_total:cost,tax_amount:0}]});
+  const now=new Date();
+  const sales=db.collection('sales');
+  await sales.insertMany([sale(now,'Current',100,70),sale(new Date(+now-86400000),'Prior',200,50)]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const question='Which products had the highest gross profit as a percentage of cost yesterday?';
+  const evidence=[];
+  for(const [index,intent,metric] of [[0,'product_margin',75],[1,'product_profit',150]]){
+    const choice=await ask(question);
+    assert.equal(choice.intent,'clarification');
+    const prompt=choice.suggestions[index];
+    const reply=await post('ask',{question:prompt,conversation_id:choice.conversation_id});
+    const rows=reply.presentations[0]?.rows;
+    evidence.push({question,prompt,intent:reply.intent,answer:reply.answer,rows});
+    if(process.env.RATIO_DAY_PROOF)fs.writeFileSync(process.env.RATIO_DAY_PROOF,JSON.stringify(evidence,null,2));
+    assert.equal(reply.intent,intent);
+    assert.deepEqual(rows,[['Prior',1,200,50,metric]]);
+    assert.match(prompt,/yesterday/);
+  }
+  const monthly=await ask(question.replace('yesterday','last month'));
+  assert.equal(monthly.intent,'clarification');
+  assert.equal(monthly.suggestions.length,2);
+  assert.ok(monthly.suggestions.every(prompt=>prompt.includes('last month')));
+  const mixed=await ask(question.replace('yesterday','yesterday and today'));
+  assert.equal(mixed.intent,'clarification');
+  assert.deepEqual(mixed.suggestions,[]);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
 test('product margin planner offers only the requested measure and respects item access',async()=>{
   const routing=require('../../src/services/ask-posnic-routing');
   for(const [catalogReportAllowed,choice] of [[true,'productMargin'],[true,'productProfit'],[false,'productMargin']]){

@@ -1559,7 +1559,14 @@ class AskPosnicController {
       if (req.assistAccess.cloud && intent==='unknown' && !followup.clarification &&
           language.productProfitRatio(question)==='clarify') {
         followup.clarification='I can rank products by gross margin (gross profit divided by revenue before tax) or by gross profit amount, highest first. Would either answer your question?';
-        followup.suggestions=['Rank products by gross margin','Which products have the highest gross profit?'];
+        const window=assistant.activityPeriod(question,'');
+        const suffix=window?' '+window:'';
+        // Suggestions start a new request. Keep the stated period, and omit
+        // shortcuts if the requested range cannot be expressed safely.
+        followup.suggestions=window===undefined ? [] : [
+          'Rank products by gross margin'+suffix,
+          'Which products have the highest gross profit'+suffix+'?'
+        ];
       }
       let reportQuestion=question;
       if (req.assistAccess.cloud && !followup.clarification && !intent.endsWith('_action') &&
