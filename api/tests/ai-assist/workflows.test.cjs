@@ -40689,6 +40689,22 @@ test('stock depletion filters before the display limit and keeps precise boundar
   const last=products.find(p=>p.name===csv.rows.at(-1)[0].split(' · ')[0]);
   assert.ok(last);
   const setUnit=unit=>db.collection('items').updateOne({_id:last._id},{$set:{unit}});
+  if(process.env.ASSIST_DESKTOP_DIR){
+    const expected=products.slice(1).map(p=>[p.name+' · '+p.itemid,'pieces',6,30,1,6,0])
+      .sort((a,b)=>a[0].split(' · ')[0].localeCompare(b[0].split(' · ')[0]));
+    assert.deepEqual(csv.rows,expected);
+    const verify=contents=>{
+      const lines=[csv.columns,...expected].map(row=>row.map(v=>'"'+v+'"').join(','));
+      assert.equal(contents,'\uFEFF'+lines.join('\r\n')+'\r\n');
+    };
+    try{
+      await require('./electron-checkout.cjs')({url,token,branch,ranking:{
+        kind:'stockPlanning',question,expected,verify,change:()=>setUnit('packs')
+      }});
+    }finally{
+      await setUnit('pieces');
+    }
+  }
   if(process.env.ASSIST_PLAN_MOBILE){
     const dir=process.env.ASSIST_HANDSET_PROOF;
     for(const width of [320,390,667,768]){
