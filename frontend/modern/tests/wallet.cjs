@@ -156,6 +156,7 @@ exports.exercise=async options=>{
     const start=opening(walletCase),wallet=limit?0:Math.min(40,start);
     try {
         if(classicScan){
+            if(process.env.CHECK_COMPLETION==='1') await require('./completion.cjs').start(page,capture);
             if(walletCase.includes('multi'))await page.evaluate(()=>PosnicPro.local.set('enable_multi_payment','enable'));
             await require('./loyalty.cjs').review({...options,loyaltyCase:'--loyalty-off-classic'});
             const state=()=>page.evaluate(()=>Object.fromEntries(['wallet_balance','Partial_amount','sales_new_customer_partial_balance','customer_current_balance','tendered_amount'].map(id=>{
@@ -252,6 +253,19 @@ exports.exercise=async options=>{
         assert.equal(String(entries[0].sale_id),String(sale._id));
         assert.equal(entries[0].amount,wallet);
         assert.equal(entries[0].pending,debt);
+        if(classicScan && process.env.CHECK_COMPLETION==='1') await require('./completion.cjs').check(page,capture,sale,db);
+        if(classicScan && process.env.CHECK_COMPLETION==='classic'){
+            assert.ok(await page.$eval('#newsalespage',panel=>{
+                const group=panel.querySelector('.sale-done-print');
+                const bounds=group.getBoundingClientRect();
+                return !document.body.classList.contains('posnic-workspace') && bounds.width>0 &&
+                    !document.querySelector('#render_amount').offsetWidth &&
+                    [...group.querySelectorAll('.btn')].every(button=>{
+                        const r=button.getBoundingClientRect();
+                        return r.left>=bounds.left-1 && r.right<=bounds.right+1 && r.width>0;
+                    });
+            }),'Classic keeps all three receipt actions inside the panel');
+        }
         if(process.env.POSNIC_TEST_EXCHANGE_SETTLE==='wallet')
             return require('./wallet-exchange.cjs')({...options,sale,buyer,errors});
         if(['--wallet-full','--wallet-part','--wallet-touch'].includes(walletCase))

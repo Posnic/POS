@@ -2337,7 +2337,10 @@ PosnicPro.sales = {
         } else {
             $('.cancel-save-hide-show').show();
         }
-        $('#newsalespage').hide();
+        $('#newsalespage').hide().removeClass('is-confirmed');
+        $('#tendered_amount[data-completed-readonly]').prop('readOnly', false).removeAttr('data-completed-readonly');
+        $('#render_amount').removeAttr('inert');
+        $('#completed_wallet').prop('hidden', true).find('bdi').empty();
         $('#sale-loyalty-result').empty().prop('hidden', true);
         PosnicPro.sales.saleDoneTimer.stop();
         $('#tendered_subtotal').text($('#sales_new_subtotal').text());
@@ -4902,7 +4905,7 @@ PosnicPro.sales.addSale = {
                     $('#Partial_amount').val('');
                     loader.find(".loadingSpinner:first").remove();
 
-                    PosnicPro.sales.setDefaults();
+                    PosnicPro.sales.setDefaults(response.data, useWallet ? walletAmount : 0);
                     if (PosnicPro.loyalty) PosnicPro.loyalty.showOutcome(response.data);
                     PosnicPro.sales.customerViewDisplay();
                     PosnicPro.stocklogs.viewLowStockDashboard();
@@ -7985,7 +7988,7 @@ PosnicPro.sales.setSaleDefaults = function () {
     }
 };
 
-PosnicPro.sales.setDefaults = function () {
+PosnicPro.sales.setDefaults = function (completedSale, submittedWallet) {
 
     // Successful checkout calls this directly, without clear.cartItems.
     // A fresh cart must not inherit a previous customer's date, tip or charges.
@@ -8077,6 +8080,19 @@ PosnicPro.sales.setDefaults = function () {
     $('.sales-cart-image').height(imgHeight);
     db.customerDisplay.where("clear").equals("yes").delete();
     if (PosnicPro.local.get('balance_view') === 'true') {
+        var confirmed = !!completedSale?.sales_id;
+        var number = confirmed ? String(completedSale.sale_number || '').trim() : '';
+        $('#newsalespage').toggleClass('is-confirmed', confirmed);
+        $('#newsalespage .sale-done-reference').prop('hidden', !number).find('bdi').text(number);
+        // A duplicate response may refer to an earlier submission with different amounts.
+        var showWallet = confirmed && !completedSale.duplicate && submittedWallet > 0;
+        $('#completed_wallet').prop('hidden', !showWallet).find('bdi')
+            .text(showWallet ? Number(submittedWallet).toFixed(2) : '');
+        if (confirmed) {
+            // Keep tender and change visible without allowing another cash edit.
+            $('#tendered_amount:not([readonly])').prop('readOnly', true).attr('data-completed-readonly', '');
+            $('#render_amount').attr('inert', '');
+        }
         $('.salesBalanceAmount,#newsalespage').show();
         $('#sales_save_button,#tenderpage,.cancel-save-hide-show').hide();
         PosnicPro.sales.saleDoneTimer.start();

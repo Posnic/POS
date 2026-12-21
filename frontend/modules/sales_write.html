@@ -768,6 +768,10 @@
                                                         class="display-currency"></span>&nbsp;<span
                                                         id="tendered_payment"></span></span>
                                             </li>
+                                            <li class="list-group-item" id="completed_wallet" hidden>
+                                                <lang class="lang_wallet">Wallet</lang>
+                                                <span class="pull-right"><span class="display-currency"></span>&nbsp;<bdi></bdi></span>
+                                            </li>
                                             <!--
                                               Short, exact or over - said in words.
                                               'Return balance 0.00' was shown both when the
@@ -969,7 +973,7 @@
                                     -->
                                     <div class="card m-b-30 sale-done-card">
                                         <div class="card-body">
-                                            <div class="row mt-5 mb-3">
+                                            <div class="row mt-5 mb-3 sale-done-art">
                                                 <div class="col-3"></div>
                                                 <div class="col-5">
                                                     <div class="text-center">
@@ -986,6 +990,7 @@
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div class="sale-done-reference text-center" hidden><lang class="lang_bill">Bill #</lang> <bdi></bdi></div>
                                             <div id="sale-loyalty-result" role="status" aria-live="polite" hidden></div>
                                             <div class="row mt-3 mb-5">
                                                 <div class="col-md-12">
