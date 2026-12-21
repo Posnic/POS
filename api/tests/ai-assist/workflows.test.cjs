@@ -198,7 +198,7 @@ test('support requires a confirmed ticket, rejects demo sends and scopes diagnos
   const logId=new ObjectId(),foreignId=new ObjectId();
   const current=await ask('Show sales today');
   assert.ok(current.conversation_id);
-  await feedback.insertOne({...local,_id:exchange,expires:new Date(Date.now()+60000)});
+  await feedback.insertOne({...local,_id:exchange,at:new Date(),expires:new Date(Date.now()+60000)});
   await audit.insertMany([{...local,_id:logId,at:new Date(),event:'example_local'},
     {...local,_id:foreignId,at:new Date(),branch_id:String(otherBranch),event:'example_other'}]);
   t.after(async()=>{
@@ -295,6 +295,58 @@ test('support requires a confirmed ticket, rejects demo sends and scopes diagnos
   cloud=false;
   await submit('community support',success,200);
   assert.ok(requests.at(-1).logTail.includes('Edition: Community'));
+});
+
+test('support diagnostic scope follows shop retention and excludes unrelated records',async t=>{
+  const local={user_id:String(owner),license:String(license),branch_id:String(branch)};
+  const prefs=db.collection('ask_posnic_preferences'),filter={license:local.license};
+  const prior=await prefs.findOne(filter);
+  const receipts=db.collection('ai_assist_feedback_receipts'),chats=db.collection('ask_posnic_conversations'),logs=db.collection('ask_posnic_audit');
+  const now=new Date(),day=86400000;
+  const rows=Object.entries({
+    current:{},outlet:{branch_id:String(otherBranch)},shop:{license:String(new ObjectId())},
+    staff:{user_id:String(cashier)},older:{at:new Date(+now-8*day)},future:{at:new Date(+now+day)},
+    undated:{at:null},expired:{expires:new Date(+now-day)},
+  }).map(([name,changes])=>({name,exchange:crypto.randomUUID(),chat:new ObjectId(),audit:new ObjectId(),
+    data:{...local,at:now,expires:new Date(+now+22*day),...changes}}));
+  t.after(async()=>{
+    if(prior)await prefs.replaceOne(filter,prior,{upsert:true});
+    else await prefs.deleteOne(filter);
+    for(const [col,key] of [[receipts,'exchange'],[chats,'chat'],[logs,'audit']])
+      await col.deleteMany({_id:{$in:rows.map(row=>row[key])}});
+  });
+  await prefs.updateOne(filter,{$set:{retention_days:7}},{upsert:true});
+  await receipts.insertMany(rows.map(r=>({_id:r.exchange,...r.data})));
+  await chats.insertMany(rows.map(r=>({_id:r.chat,...r.data,messages:[{at:r.data.at}]})));
+  await logs.insertMany(rows.map(r=>({_id:r.audit,...r.data,event:'fixture_'+r.name})));
+  const requests=[],results=[];
+  t.mock.method(global,'fetch',async(target,options)=>{
+    assert.equal(String(target),'https://assist.invalid/api/support');
+    requests.push(JSON.parse(options.body));
+    return Response.json({ok:true,reference:'SUP-310'});
+  });
+  for(const days of [7,30]){
+    await prefs.updateOne(filter,{$set:{retention_days:days}});
+    for(const row of rows){
+      const result=await post('support',{email:'staff@example.invalid',detail:'Check this report.',
+        transcript:'Operator: Check this report.',conversation_id:String(row.chat),exchange_id:row.exchange});
+      assert.equal(result.reference,'SUP-310');
+      const ticket=requests.at(-1);
+      const events=ticket.logTail.filter(line=>line.includes(' fixture_')).map(line=>line.split(' fixture_')[1]).sort();
+      results.push({days,name:row.name,chat:ticket.logTail.includes('Conversation: '+row.chat),
+        exchange:ticket.assistExchange===row.exchange,events});
+    }
+  }
+  if(process.env.SUPPORT_SCOPE_REPORT)fs.writeFileSync(process.env.SUPPORT_SCOPE_REPORT,JSON.stringify(results,null,2));
+  assert.equal(requests.length,16);
+  for(const row of results){
+    const expected=['current','expired'];
+    if(row.days===30)expected.push('older');
+    assert.deepEqual(row.events,expected);
+    assert.equal(row.chat,expected.includes(row.name),row.name);
+    assert.equal(row.exchange,row.chat&&row.name!=='expired',row.name);
+  }
+  assert.equal(await logs.countDocuments({_id:{$in:rows.map(row=>row.audit)}}),rows.length);
 });
 
 test('public Assist operation directory resolves canonical and legacy routes with the same JWT checks',async t=>{

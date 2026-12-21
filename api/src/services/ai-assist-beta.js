@@ -188,9 +188,13 @@ async function guard(req, res, next) {
 async function supportContext(req, s, preferences) {
   const { transcript, conversation_id } = req.body;
   const db = await BaseModel.getDb();
+  // Bound outbound diagnostics to one shop retention window. Audit records
+  // stay intact, and a receipt's own expiration can shorten this window.
+  const now = new Date();
+  const at = { $type: 'date', $gte: require('./ask-posnic-retention.service').cutoffFor(preferences, now), $lte: now };
   const audit = await db
     .collection('ask_posnic_audit')
-    .find(s, { projection: { event: 1, at: 1 } })
+    .find({ ...s, at }, { projection: { event: 1, at: 1 } })
     .sort({ at: -1 })
     .limit(20)
     .toArray();
@@ -200,12 +204,12 @@ async function supportContext(req, s, preferences) {
     /^[a-f0-9-]{36}$/i.test(exchangeId) &&
     (await db
       .collection('ai_assist_feedback_receipts')
-      .findOne({ ...s, _id: exchangeId, expires: { $gt: new Date() } }, { projection: { _id: 1 } }));
+      .findOne({ ...s, _id: exchangeId, at, expires: { $gt: now } }, { projection: { _id: 1 } }));
   const chat = typeof conversation_id === 'string' && /^[a-f0-9]{24}$/i.test(conversation_id) &&
     await db.collection('ask_posnic_conversations').findOne({
       ...s,
       _id: new ObjectId(conversation_id),
-      messages: { $elemMatch: { at: { $type: 'date', $gte: require('./ask-posnic-retention.service').cutoffFor(preferences) } } },
+      messages: { $elemMatch: { at } },
     }, { projection: { _id: 1 } });
   const edition = req.assistAccess.cloud
     ? 'Cloud'
