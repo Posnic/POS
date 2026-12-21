@@ -13336,6 +13336,50 @@ test('employee reports reconcile posted partial and full refunds, transfers and 
       fixture:{unitPrice:10,quantity:3,billDiscount:5,otherEmployeeSale:150,otherOutletSale:900,otherBillForEmployee:12}},null,2));
 });
 
+test('Hindi incoming stock distinguishes completed deliveries from forecasts and scoped questions',async t=>{
+  const service=require('../../src/services/ai-assist-stock-received');
+  const ai=require('../../src/services/ai.service');
+  const provider=t.mock.method(ai.PROVIDERS,'bedrock',async()=>{throw Error('Unexpected inference');});
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const movement={...scope,date:start.toDate(),action:'Add',item_name:'Notebook',view_item_id:new ObjectId(),
+    item_quantity:3,process:'Receive Purchase'};
+  const logs=db.collection('stocklogs');
+  await logs.insertMany([movement,{...movement,item_quantity:2,process:'Add Receiving'},
+    {...movement,date:start.clone().subtract(1,'second').toDate(),item_quantity:7},
+    {...movement,license:new ObjectId(),item_quantity:300},
+    {...movement,branch_id:otherBranch,item_quantity:400},
+    {...movement,process:'Sale',item_quantity:500}]);
+  const snapshot=()=>logs.find({view_item_id:movement.view_item_id}).sort({_id:1}).toArray();
+  const before=await snapshot(),cases=[];
+  for(const [question,period,qty] of [
+    ['आज सप्लायर्स से कौन-कौन सी चीज़ें मिली हैं?','today',5],
+    ['नमस्ते, कृपया कल आपूर्तिकर्ताओं से कौन से उत्पाद आए थे?','yesterday',7],
+    ['सप्लायर से आज क्या सामान मिला है?','today',5],
+    ['कल सप्लायरों से कौन-कौन सा माल प्राप्त हुआ था?','yesterday',7],
+    ['आज आपूर्तिकर्ता से कौन सी चीजें आईं?','today',5],
+    ['सप्लायर्स से कल कौन कौन से आइटम मिले थे?','yesterday',7]
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'stock_received',question+' '+result.answer);
+    assert.equal(result.period,period);
+    assert.deepEqual(result.presentation.rows,[['Notebook',qty]]);
+    await post('ask',{question},{bearer:staffToken,status:403});
+    cases.push({question,period,answer:result.answer,rows:result.presentation.rows,denied:403});
+  }
+  for(const question of ['कल सप्लायर्स से कौन-कौन सी चीज़ें मिलेंगी?', 'कल सप्लायर से कौन सा माल आएगा?',
+    'आज सप्लायर्स से कौन सा माल नहीं मिला?', 'आज शर्मा सप्लायर से कौन सा माल मिला?',
+    'आज सप्लायर से कितना पैसा मिला?', 'आज सप्लायर से कौन सी चीजें मिली हैं और क्या लौटाया?',
+    'आज सप्लायर्स से कल कौन से उत्पाद आए?', 'कल सप्लायर्स से कौन से उत्पाद आने वाले हैं?'])
+    assert.equal(service.matches(question),false,question);
+  assert.equal(provider.mock.callCount(),0);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_INBOUND_PROOF)fs.writeFileSync(process.env.ASSIST_INBOUND_PROOF,
+    JSON.stringify({cases,before,after,providerCalls:provider.mock.callCount()},null,2));
+});
+
 test('incoming stock is reported from dated purchase movements, with outlet and receiving access',async()=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
   const movement={...scope,date:new Date(Date.now()-1000),action:'Add',item_name:'Tea',view_item_id:new ObjectId(),item_quantity:3,process:'Receive Purchase'};

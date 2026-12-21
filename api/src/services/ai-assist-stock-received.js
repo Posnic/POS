@@ -7,15 +7,26 @@ const { periodFrom } = require('./ask-posnic.service');
 const { reportWindow } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
 
+// कल can mean yesterday or tomorrow. Only a completed goods receipt
+// disambiguates it here. Keep names, exclusions and other scopes intact.
+function hindiReceiptDay(text) {
+  const source = /^(?:(आज|कल) )?(?:सप्लायर(?:्स|ों)?|आपूर्तिकर्ता(?:ओं)?) से (?:(आज|कल) )?(.+)$/u.exec(text);
+  if (!source || Boolean(source[1]) === Boolean(source[2])) return;
+  const goods = /^(?:कौन(?:[ -]कौन)? (?:सा|सी|से)|क्या) (?:चीज़?ें|सामान|माल|उत्पाद|आइटम|वस्तुएँ) (.+)$/u.exec(source[3]);
+  if (!goods || !/^(?:आईं?|आए|आया|मिल[ाीे]|प्राप्त (?:हुआ|हुईं?|हुए))(?: (?:है|हैं|था|थी|थीं|थे))?$/u.test(goods[1])) return;
+  return source[1] || source[2];
+}
+
 function receivedPeriod(question) {
   const text=require('./ai-assist-request-prefix').conversationalBody(question);
   // A completed delivery requires a historical window, never a forecast.
+  const day = hindiReceiptDay(text);
+  if (day) return day === 'कल' ? 'yesterday' : 'today';
   const dates=[
     /^¿?qué (?:recibimos|(?:nos )?llegó) (hoy|ayer) de (?:los )?proveedores$/u,
     /^(hoje|ontem) (?:chegou (?:alguma )?mercadoria|chegaram (?:itens|produtos)) dos fornecedores(?:[?.] quais)?$/u,
     /^¿?qué (?:recibimos|(?:nos )?llegó) de (?:los )?proveedores (?:ya )?(hoy|ayer)$/u,
     /^(?:ah, )?quais (?:itens|produtos) (?:chegaram|vieram) dos fornecedores (hoje|ontem) mesmo$/u,
-    /^(आज|कल) (?:सप्लायर|आपूर्तिकर्ता) से कौन(?: कौन)? (?:सी चीजें|से सामान) (?:आईं|आए|मिले)$/u,
     /^what (?:items |goods |stock |products )?(?:arrived|came in|showed up|was delivered) from (?:our |the )?suppliers (today|yesterday)$/,
     /^quais (?:itens|produtos) (?:chegaram|vieram) dos fornecedores (hoje|ontem)$/u,
     /^¿?qué (?:productos|artículos) (?:llegaron|vinieron) (hoy|ayer) de (?:los )?proveedores$/u,
