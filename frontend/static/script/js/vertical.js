@@ -59,6 +59,15 @@ $(document).ready(function() {
     // transparent tooltip over the next control while Bootstrap fades out.
     body.tooltip({selector: '[data-toggle="tooltip"]', container: 'body', animation: false,
         placement: 'top', trigger: 'hover focus', delay: {show: 250, hide: 0}});
+    // Focus moves between the trigger and the menu inside one tooltip
+    // host. Suppress both visible hints and delayed ones while it is open.
+    body.on('show.bs.dropdown', '#dropdown-theme', function () {
+        var host = $(this).closest('[data-toggle="tooltip"]');
+        if (host.data('bs.tooltip')) host.tooltip('hide');
+    });
+    body.on('show.bs.tooltip', function (event) {
+        if ($(event.target).children('.themebar').find('#dropdown-theme.show').length) event.preventDefault();
+    });
     body.on('keydown', function (event) {
         if (event.key !== 'Escape') return;
         $('[data-toggle="tooltip"][aria-describedby]').each(function () {

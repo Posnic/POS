@@ -359,6 +359,14 @@ The device suppresses hover tooltips. On fine pointers leave CHECK_TOUCH_STORAGE
 unset and add CHECK_DRAWER_THEMES=1 to verify focus and hover hints with
 every registered palette and a custom RTL theme.
 
+Use CHECK_THEME_KEYS=1 with CHECK_HANDOFF_SEARCH=1, CHECK_HANDOFF_WIDGETS=1
+and CHECK_HANDOFF_ITEMS=1 for branch settings write access. Use
+CHECK_THEME_KEYS=restricted for a cashier without that access. The keyboard
+test uses shipped Ukrainian, Tamil and Arabic picker labels at 1024 × 600,
+visits each visible option and dismisses without changing the saved theme.
+After payment, Ctrl+K and Custom colours must open the existing Themes
+settings for a writer and return no Themes result for the restricted user.
+
 With CHECK_HANDOFF_WIDGETS=1 and CHECK_HANDOFF_ITEMS=1, also verify
 that checkout leaves the legacy item dropdowns and icon palette unmounted.
 F6 uses the current Add Item editor. The legacy form owns its Select2

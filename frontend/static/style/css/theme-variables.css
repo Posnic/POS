@@ -3352,17 +3352,28 @@ html:not([data-theme]) .infobar-settings-sidebar-head {
     }
 }
 
-/* Active theme in the picker menu: soft highlight + a check mark on the right. */
-#dropdown-theme .theme-item.theme-active {
-    background-color: rgba(80, 111, 228, 0.10);
+/* The compact descriptions must stay readable on custom backgrounds. */
+#dropdown-theme .dropdown-header,
+#dropdown-theme .theme-item .text-muted {
+    color: var(--theme-text-primary) !important;
+}
+#dropdown-theme .theme-item .text-muted {
+    font-weight: 400;
+}
+#dropdown-theme .dropdown-item:focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: -3px;
+}
+#dropdown-theme .dropdown-item.theme-active {
+    background-color: var(--theme-table-row-hover);
     border-radius: 6px;
     font-weight: 600;
 }
-#dropdown-theme .theme-item.theme-active::after {
+#dropdown-theme .dropdown-item.theme-active::after {
     content: '\2713';
-    margin-left: auto;
-    padding-left: 8px;
-    color: var(--theme-primary-color, #506fe4);
+    margin-inline-start: auto;
+    padding-inline-start: 8px;
+    color: currentColor;
     font-weight: 700;
 }
 

@@ -301,11 +301,14 @@ PosnicPro.themeManager = {
 
     markActiveThemeItem: function() {
         try {
-            var active = document.documentElement.getAttribute('data-theme') || 'github';
-            var items = document.querySelectorAll('#dropdown-theme .theme-item');
+            var active = document.documentElement.getAttribute('data-theme') || this.appliedPreset || 'github';
+            var items = document.querySelectorAll('#dropdown-theme .dropdown-item');
             for (var i = 0; i < items.length; i++) {
-                if (items[i].getAttribute('data-preset') === active) items[i].classList.add('theme-active');
-                else items[i].classList.remove('theme-active');
+                var current = active === 'custom' ? items[i].hasAttribute('data-theme-custom') :
+                    items[i].getAttribute('data-preset') === active;
+                items[i].classList.toggle('theme-active', current);
+                if (current) items[i].setAttribute('aria-current', 'true');
+                else items[i].removeAttribute('aria-current');
             }
         } catch (e) {}
     },
@@ -636,6 +639,8 @@ PosnicPro.themeManager = {
         var root = document.documentElement;
         var state = this.normalizeThemeState(settings);
 
+        // Custom colours intentionally have no data-theme attribute.
+        this.appliedPreset = state.preset;
         if (state.preset && state.preset !== 'custom' && this.presets[state.preset]) {
             // "Default" is now the GitHub theme (old blue rail).
             var applied = (state.preset === 'default') ? 'github' : state.preset;

@@ -11,7 +11,9 @@ exports.seed=async(db,mode)=>{
     if (process.env.CHECK_HANDOFF_ITEMS) {
         await db.collection('users').updateOne({username:'bakery'},{$set:{
             'access.item':{read:true,write:process.env.CHECK_HANDOFF_ITEMS==='1'},
-            ...(process.env.CHECK_HANDOFF_PRINT==='1'?{'access.branch':{read:true,write:true}}:{}),
+            ...(process.env.CHECK_HANDOFF_PRINT==='1' || process.env.CHECK_THEME_KEYS==='1'?
+                {'access.branch':{read:true,write:true}}:{}),
+            ...(process.env.CHECK_THEME_KEYS==='restricted'?{usertype:'cashier','access.branch':{read:false,write:false}}:{}),
             ...(process.env.CHECK_HANDOFF_RECEIVING==='1'?{'access.receiving':{read:true,write:true}}:{})
         }});
     }
@@ -1211,6 +1213,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     await page.hover(input);
                     await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
                     console.log('PASS first hint on focus, blur, hover and leave');
+                    if(process.env.CHECK_THEME_KEYS) await require('./checkout-theme-keys.cjs')(page,capture);
                 }
                 const pickerReads=()=>page.evaluate(()=>performance.getEntriesByType('resource')
                     .map(entry=>new URL(entry.name).pathname.split('/').pop())
@@ -1480,7 +1483,9 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.ok(ready.count>=11 && ready.ready && ready.icons>0,JSON.stringify(ready));
             console.log('PASS five deferred item pickers initialized once on leaving checkout',JSON.stringify(ready));
         }
-        await page.click(pay);
+        // The ticket moves below the results as the short-screen layout
+        // settles. Click once after the action has a stable bounding box.
+        await page.locator(pay).setTimeout(10000).click();
         await page.waitForSelector('#tendered_amount',{visible:true,timeout:10000});
         await page.waitForSelector('#collection-paid:not([hidden])',{visible:true,timeout:30000});
         await page.waitForFunction(()=>!window.jQuery.active && !window.jQuery(':animated').length && document.querySelector('#save_btn:enabled'));
@@ -1693,6 +1698,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.deepEqual(await db.collection('branches').findOne({_id:sale.branch_id}),branchBefore);
             console.log('PASS print editor and printer deep links without a branch write');
         }
+        if(process.env.CHECK_THEME_KEYS) await require('./checkout-theme-keys.cjs').search(page,capture,db,sale);
         if(process.env.CHECK_DAY_END==='1')
             await require('./first-report.cjs')({page,capture,sale,db});
     }

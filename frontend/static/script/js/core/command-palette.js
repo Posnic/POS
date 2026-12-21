@@ -420,6 +420,8 @@
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
     // Keep the original action phrase even when the UI uses the translated menu label.
+    const themes = list.get('settings/theme');
+    if (themes) themes.phrases.push(PosnicPro.i18n.t('lang_custom_colours', 'Custom colours'));
     const sale = list.get('sales/new');
     if (sale) {
       sale.phrases = [...(sale.phrases || []), sale.name, PosnicPro.i18n.t('lang_new_sale', 'New sale')];
