@@ -45204,6 +45204,72 @@ test('inventory age thresholds value remaining receipt layers on the outlet cale
     else assert.deepEqual(result.presentation.rows.map(r=>r[0]),['0-30 days','31-60 days','61-90 days','91-180 days','181+ days','Unknown age']);
     results.push({question,answer:result.answer,view:result.presentation,followup:true});
   }
+  if(process.env.ASSIST_AGE_MOBILE){
+    const dir=process.env.ASSIST_HANDSET_PROOF;
+    for(const width of [320,390,667,768]){
+      const calls=[];
+      const {page,login}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+        const response=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+          headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+        const json=await response.json();
+        if(pathname.endsWith('/ask'))calls.push({question:body.question,status:response.status,view:json.data?.presentation});
+        await route.fulfill({status:response.status,json});
+      },String(branch));
+      await login();
+      const report=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
+      const steps=[];
+      for(const index of [0,results.length-2,results.length-1]){
+        const {question,view}=results[index];
+        const prefix='mobile-age-'+width+'-'+steps.length;
+        await page.getByTestId('assist-question').fill(question);
+        await page.getByRole('button',{name:'Send',exact:true}).tap();
+        const bars=report.getByTestId('report-bar-button');
+        await bars.filter({hasText:view.rows[1][0]}).waitFor();
+        assert.deepEqual(calls[steps.length],{question,status:200,view});
+        assert.equal(await bars.count(),Math.min(view.rows.length,4));
+        const chart=await bars.allInnerTexts();
+        for(const [i,[band]] of view.rows.slice(0,4).entries())assert.ok(chart[i].includes(band),chart[i]);
+        const capture=async(target,kind)=>{
+          await target.evaluate((el,align)=>el.scrollIntoView({block:align,behavior:'instant'}),
+            width===667 && kind==='table'?'start':'center');
+          await target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+          const visible=await target.evaluate(el=>{
+            const r=el.getBoundingClientRect();
+            return [r.top+13,r.top+37].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+          });
+          assert.ok(visible,'Age and cost must be visible at '+width+' in '+kind);
+          await page.screenshot({path:path.join(dir,prefix+'-'+kind+'.png')});
+          assert.ok(await report.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        };
+        await capture(bars.nth(1),'chart');
+        await bars.nth(1).tap();
+        await report.getByTestId('report-selected-row').filter({hasText:view.rows[1][0]}).waitFor();
+        const table=report.locator('[data-testid="report-table-row"],[data-testid="report-selected-row"]');
+        await table.first().waitFor();
+        await capture(table.nth(1),'table');
+        const rows=await table.allInnerTexts();
+        if(view.rows.length>4){
+          await report.getByRole('button',{name:'Next',exact:true}).tap();
+          await table.filter({hasText:'Unknown age'}).waitFor();
+          rows.push(...await table.allInnerTexts());
+        }
+        assert.equal(rows.length,view.rows.length);
+        for(const [i,[band,value]] of view.rows.entries()){
+          assert.ok(rows[i].includes(band),rows[i]);
+          assert.ok(rows[i].includes(value.toFixed(2)),rows[i]);
+        }
+        const download=page.waitForEvent('download');
+        await report.getByTestId('report-export').tap();
+        const csv=fs.readFileSync(await (await download).path(),'utf8');
+        assert.deepEqual(csv.trim().replaceAll('"','').split(/\r?\n/),[view.columns.join(','),
+          ...view.rows.map(([a,v,n])=>[a,v.toFixed(2),n].join(','))]);
+        steps.push({question,chart,rows,csv,prefix});
+      }
+      assert.equal(calls.length,3);
+      fs.writeFileSync(path.join(dir,'mobile-age-'+width+'.json'),JSON.stringify({width,steps},null,2));
+      await page.close();
+    }
+  }
   if(process.env.ASSIST_AGE_WEB){
     const dir=process.env.ASSIST_AGE_WEB;
     const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
