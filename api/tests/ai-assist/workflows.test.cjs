@@ -6740,6 +6740,7 @@ test('localized receipt prompts distinguish cash, credit, split revisions and el
       const {payment_question,answer}=localizedReview(code,{...base,...fields},summary);
       assert.ok(payment_question.includes(base.customerName));
       assert.ok(answer.includes('KWD 12.345') && answer.includes('0.123') && answer.includes('-0.001') && answer.includes('0.002'));
+      if(fields.payment_method)assert.match(payment_question,/KWD 12\.345 · .+/);
       if(fields.payment_method==='Upi')assert.match(payment_question,/UPI/);
       if(fields.allocation)assert.match(answer,/KWD 10\.000 · UPI: KWD 2\.345/);
       prompts.add(payment_question);
@@ -17217,6 +17218,8 @@ test('compound cash instruction reviews the discounted basket and proposed tende
 if(process.env.ASSIST_TENDER_GUARD)for(const [width,digits,point] of [
   [320,'٠١٢٣٤٥٦٧٨٩','٫'],[390,'०१२३४५६७८९','.'],[768,'০১২৩৪৫৬৭৮৯','.'],[1440,'۰۱۲۳۴۵۶۷۸۹','٫']
 ])test('localized cash survives a quantity change at '+width,async t=>{
+  const [language,word]=({320:['ar','نقد'],390:['hi','नकद'],768:['ta','பணம்'],1440:['es','efectivo']})[width];
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:language}},{upsert:true});
   const customer=new ObjectId(),sales=db.collection('sales');
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[],stock_management:true}});
@@ -17243,12 +17246,27 @@ if(process.env.ASSIST_TENDER_GUARD)for(const [width,digits,point] of [
   };
   const snapshot=async stage=>{
     const state=await page.evaluate((field,button)=>({
+      decisions:[...document.querySelectorAll('.assist-cash-choices > button:not([data-park-action])')].map(el=>el.textContent),
+      action:document.querySelector(button).textContent,
+      targetHeight:document.querySelector(button).getBoundingClientRect().height,
+      exact:document.querySelector('[data-exact-cash]').textContent,
+      prompt:document.querySelector('.assist-payment-question').textContent,
+      language:document.querySelector('.assist-payment-question').lang,
+      accessible:document.querySelector('.assist-cash-choices').getAttribute('aria-label'),
       value:document.querySelector(field).value,
       invalid:document.querySelector(field).getAttribute('aria-invalid'),
       output:document.querySelector('.assist-cash-tender output').textContent,
       disabled:document.querySelector(button).disabled,
       overflow:document.documentElement.scrollWidth-innerWidth,
     }),field,button);
+    assert.ok(state.action.toLowerCase().includes(word),state.action);
+    assert.equal(state.decisions.length,5,JSON.stringify(state.decisions));
+    assert.ok(!state.decisions.includes(state.exact));
+    assert.ok(state.targetHeight>=44);
+    assert.notEqual(state.exact,'Exact cash');
+    assert.equal(state.language,language);
+    assert.ok(state.prompt.includes(word),state.prompt);
+    assert.equal(state.accessible,state.prompt);
     states.push({stage,...state});
     await page.screenshot({path:prefix+'-'+stage+'.png'});
     assert.equal(state.overflow,0);

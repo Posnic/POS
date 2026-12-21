@@ -5605,7 +5605,10 @@ $(function () {
             $('<span>').text(i18n.t('lang_payment_2', 'Payment')).appendTo(totals);
             $('<span>').text(paymentLabel(bill.payment_method)).appendTo(totals);
         }
-        if(question)$('<p class="assist-payment-question">').text(bill.split_draft?
+        if(question && bill.payment_question){
+            $('<p class="assist-payment-question" dir="auto">').attr('lang',bill.review_language)
+                .text(bill.payment_question).appendTo(host);
+        }else if(question)$('<p class="assist-payment-question">').text(bill.split_draft?
             'The total changed. Update the split or choose one payment method before confirming.':bill.payment_method?
             'Verify '+money(bill.total)+' received by '+paymentLabel(bill.payment_method)+' before saving. This will not charge the customer.':bill.credit?'Record this total as owed by '+bill.customer+'?':bill.allocation?'Have you received all split payments?':i18n.t('lang_have_you_received_the_cash','Have you received the cash?')).appendTo(host);
         return card;
@@ -8502,6 +8505,8 @@ $(function () {
         if(bill?.split_draft)choices.removeAttr('data-t-aria-label').attr('aria-label','Payment revision required');
         else if(method||bill?.allocation)choices.removeAttr('data-t-aria-label').attr('aria-label',method?'Verify '+method+' payment':'Confirm split payments');
         if(bill?.credit)choices.removeAttr('data-t-aria-label').attr('aria-label','Confirm credit sale');
+        if(bill?.payment_question)choices.removeAttr('data-t-aria-label').attr('aria-label',prompt.text());
+        const cashLabels=!method && !bill?.allocation && !bill?.credit && !bill?.split_draft && bill?.cash_labels;
         const tender = $('<div class="assist-cash-tender">');
         const shortfall = $('<button type="button" data-cash-shortfall>');
         const cashControls = tender.add(shortfall);
@@ -8513,7 +8518,7 @@ $(function () {
             const feedbackId = 'assist-cash-feedback-' + ++tenderFeedbackId;
             const fieldId = feedbackId + '-amount';
             const exact = Number(bill.total).toFixed(digits);
-            $('<label>').attr('for',fieldId).text(i18n.t('lang_cash_received','Cash received') + ' · ' + bill.currency).appendTo(tender);
+            $('<label>').attr('for',fieldId).text((cashLabels?.received || i18n.t('lang_cash_received','Cash received')) + ' · ' + bill.currency).appendTo(tender);
             received.attr({id:fieldId,placeholder:exact}).appendTo(tender);
             const change = $('<output aria-live="polite">').attr('id',feedbackId).appendTo(tender);
             received.attr('aria-describedby',feedbackId);
@@ -8529,7 +8534,7 @@ $(function () {
                 revealPayment();
             });
             card.children('.assist-draft-changes').append(shortfall);
-            $('<button type="button" data-exact-cash>').text(i18n.t('lang_assist_exact_cash','Exact cash'))
+            $('<button type="button" data-exact-cash>').text((cashLabels?.exact || i18n.t('lang_assist_exact_cash','Exact cash')))
                 .appendTo(tender).on('click',()=>{
                     if(received.prop('disabled')||busy||uncertain||selecting||stale||revision!==turn||!card[0].isConnected)return;
                     received.val(exact).trigger('input').trigger('focus');
@@ -8547,11 +8552,11 @@ $(function () {
                 if (!problem && text) {
                     const remaining = Math.round(Number(bill.total) * factor) - amount.minor;
                     if (remaining > 0) problem = i18n.t('lang_cash_insufficient','Enter enough cash to cover this sale.');
-                    display = (remaining > 0 ? i18n.t('lang_balance_due_2','Balance due') : i18n.t('lang_change_due','Change due')) +
+                    display = (remaining > 0 ? (cashLabels?.due || i18n.t('lang_balance_due_2','Balance due')) : (cashLabels?.change || i18n.t('lang_change_due','Change due'))) +
                         ' · ' + bill.currency + ' ' + (Math.abs(remaining) / factor).toFixed(digits);
                 }
                 if(problem && text && !amount.error) {
-                    shortfall.text(display).attr('aria-label',display+' · '+i18n.t('lang_cash_received','Cash received'));
+                    shortfall.text(display).attr('aria-label',display+' · '+(cashLabels?.received || i18n.t('lang_cash_received','Cash received')));
                 }
                 received[0].setCustomValidity(problem);
                 received.attr('aria-invalid',String(Boolean(problem)));
@@ -9174,7 +9179,7 @@ $(function () {
         };
         const yes=i18n.t('lang_yes','Yes');
         const no=i18n.t('lang_no','No');
-        const labels={
+        const labels=cashLabels ? {yes:cashLabels.yes,no:cashLabels.no,cancel:cashLabels.cancel} : {
             yes:method?'Confirm '+method+' received':bill?.credit?'Record credit sale':bill?.allocation?'Confirm split payments':yes==='Yes'?'Confirm cash received':yes,
             no:no==='No'?'Not yet':no,
             cancel:i18n.t('lang_cancel','Cancel')
@@ -9422,7 +9427,8 @@ $(function () {
             return true;
         }
         pendingCash={id:key,preview:{id,version,bill},reply,dismiss,tenderForRevision,interpret,reviseDiscount,editQuantity,suspend,resume,offerReturn,paused:()=>selecting,awaitingResolution,currency:bill?.currency,digits};
-        for(const [answer,label] of Object.entries(labels)){
+        for(const answer of ['yes','no','cancel']){
+            const label=labels[answer];
             if(bill?.split_draft && answer!=='cancel')continue;
             const button=$('<button type="button">').text(label).appendTo(choices);
             if(answer==='cancel')button.attr('data-cancel-sale','');

@@ -708,7 +708,8 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
       ...(bill.credit ? {credit:true} : {}),
       ...(tender?.amount !== undefined ? { proposed_cash: tender.amount } : {}),
       ...summary,
-      ...(localized && { payment_question:localized.payment_question, review_language:language }),
+      ...(localized && { payment_question:localized.payment_question, review_language:language,
+        ...(localized.cash_labels && {cash_labels:localized.cash_labels}) }),
     },
     answer: localized?.answer ?? (
       (bill.split_draft ? 'The total changed. Update the payment split or choose one payment method before confirming.\nCustomer: ' :
