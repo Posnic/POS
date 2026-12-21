@@ -32613,6 +32613,81 @@ if(process.env.CANCELLED_MOBILE)for(const width of [320,390,667,768])test('mobil
   assert.deepEqual(after,before);assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(dir,'Invoices-'+width+'.json'),JSON.stringify({calls,before,after,first,last,shots,errors,restricted:403,invalidNavigationBlocked:true},null,2));
 });
+for(const width of process.env.INVOICE_PAGE_DIR?[0,320,768,1440]:[0])
+test('invoice page navigation keeps the cancellation window and refreshes totals at '+(width||'API'),async t=>{
+  const docs=db.collection('invoices'),dir=process.env.INVOICE_PAGE_DIR;
+  const now=new Date(),yesterday=new Date(+now-86400000);
+  const base={...scope,created_date:yesterday,total:65,status:'cancelled',cancelled_date:yesterday,
+    cancel_reason:'Customer cancelled',customer_name:'Sample buyer'};
+  const items=Array.from({length:31},(_,i)=>({...base,_id:new ObjectId(),invoice_id:'VOID-'+(101+i)}));
+  const others=[{branch_id:otherBranch},{license:new ObjectId()},{status:'paid'},{cancelled_date:now}]
+    .map((fields,i)=>({...base,...fields,_id:new ObjectId(),invoice_id:'EXCLUDE-'+i}));
+  const filter={_id:{$in:items.concat(others).map(x=>x._id)}};
+  t.after(()=>docs.deleteMany(filter));
+  await docs.insertMany([...items.slice(0,21),...others]);
+  const proof=[],report=width?path.join(dir,'Pages-'+width+'.json'):process.env.INVOICE_PAGE_PROOF;
+  let conversation_id,widget;
+  async function turn(question,page,total){
+    let data;
+    if(width){
+      if(!widget)widget=await openReviewWidget(t,width,dir,question,false,width===320?680:900);
+      else{
+        await widget.page.waitForSelector('#ai-assist-chat textarea:enabled');
+        await widget.page.type('#ai-assist-chat textarea',question);
+        await widget.page.keyboard.press('Enter');
+      }
+      const browser=widget.page;
+      await browser.waitForFunction(i=>window.events.filter(e=>e.question).length>i,{},proof.length);
+      const event=await browser.evaluate(()=>window.events.filter(e=>e.question).at(-1));
+      assert.equal(event.status,200);
+      assert.equal(event.question,question);
+      data=event.response;
+    }else data=await post('ask',{question,conversation_id});
+    conversation_id??=data.conversation_id;
+    const list=data.invoice_list,numbers=list?.entries.map(row=>row.number);
+    proof.push({question,answer:data.answer,intent:data.intent,window:list?.window,page:list?.page,total:list?.total,numbers});
+    if(report)fs.writeFileSync(report,JSON.stringify(proof,null,2));
+    assert.equal(data.intent,'cancelled_invoices',data.answer);
+    assert.equal(data.conversation_id,conversation_id);
+    assert.deepEqual([list.page,list.pages,list.total,list.window],[page,Math.ceil(total/10),total,'yesterday']);
+    assert.deepEqual(numbers,items.slice(0,total).reverse().slice(10*(page-1),10*page).map(r=>r.invoice_id));
+    if(width){
+      const sel='section[aria-label="Cancelled invoices"]';
+      await widget.page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},sel,proof.length);
+      assert.deepEqual(await widget.page.$$eval(sel,els=>[...els.at(-1).querySelectorAll('tbody a')].map(a=>a.innerText)),numbers);
+      if([2,4,6].includes(proof.length))await widget.panel.screenshot({path:path.join(dir,'Pages-'+width+'-'+proof.length+'.png')});
+    }
+  }
+  await turn('Show cancelled invoices yesterday',1,21);
+  await turn('Next page',2,21);
+  await turn('Go back one page',1,21);
+  await docs.insertMany(items.slice(21));
+  const snapshot=await docs.find(filter).sort({_id:1}).toArray();
+  await turn('Show me the last page',4,31);
+  await turn('Previous page please',3,31);
+  await turn('Go to page 2',2,31);
+  await turn('First page',1,31);
+  assert.deepEqual(await docs.find(filter).sort({_id:1}).toArray(),snapshot);
+  if(!width){
+    await turn('Previous page',1,31);
+    await turn('Page 40',4,31);
+    await docs.deleteMany({_id:{$in:items.slice(9).map(x=>x._id)}});
+    await turn('Next page',1,9);
+    const unrelated=await post('ask',{conversation_id,question:'Show sales today'});
+    assert.notEqual(unrelated.intent,'cancelled_invoices');
+    const navigation=await post('ask',{conversation_id,question:'Next page'});
+    assert.equal(navigation.invoice_list,undefined);
+    const latest=await ask('Show cancelled invoices yesterday');
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.read':false,'access.sale.read':false}});
+    try{
+      const denied=await post('ask',{conversation_id:latest.conversation_id,question:'Last page'},{status:403,envelope:true});
+      assert.doesNotMatch(JSON.stringify(denied),/VOID-|Sample buyer/);
+    }finally{
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.read':true},$unset:{'access.sale':''}});
+    }
+  }
+});
+
 test('cancelled invoices list all scoped cancellations in stable pages with document links',async()=>{
   const docs=db.collection('invoices'),now=new Date();
   const fixture={...scope,created_date:new Date(now-86400000),customer_name:'Cancelled orders',total:60};

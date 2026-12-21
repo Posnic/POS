@@ -1495,7 +1495,8 @@ class AskPosnicController {
         !contextNeeded && recent && !recent.period
           ? await platform.previousAnswer(req, req.body?.conversation_id)
           : priorAnswer;
-      let cancelledInvoices = require('../services/ai-assist-invoice-list').parse(question) || followup.cancelledList;
+      const invoiceList = require('../services/ai-assist-invoice-list');
+      let cancelledInvoices = invoiceList.parse(question) || followup.cancelledList || await invoiceList.followPage(req,question);
       let profile=require('../services/ai-assist-customer-statement').parse(question,previous) || customerPurchases.parse(question,
         previousTurn?.awaiting_product_customer ? previousTurn : previous || walletPrior);
       if (!profile && previous?.customer_profile && followup.intent==='customer_revenue' && followup.period)

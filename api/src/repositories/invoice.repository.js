@@ -513,7 +513,7 @@ class InvoiceRepository extends BaseModel {
       if (Object.keys(range).length) filter.created_date = range;
 
       const limit = Math.min(Math.max(Number(params.limit) || 100, 1), 200);
-      const page = Math.max(Number(params.page) || 1, 1);
+      let page = Math.max(Number(params.page) || 1, 1);
       const collection = await this.getCollection(this.collectionName);
       await this._ensureListIndex(collection);
 
@@ -535,6 +535,12 @@ class InvoiceRepository extends BaseModel {
       let rows;
       if (countable) {
         total = await collection.countDocuments(filter);
+        // Resolve navigation against the current filtered count, including
+        // changes since the operator last viewed this list.
+        if (context.pageNavigation === 'last' || context.pageNavigation === 'bounded') {
+          const last = Math.max(1, Math.ceil(total / limit));
+          page = context.pageNavigation === 'last' ? last : Math.min(page, last);
+        }
         rows = await collection
           .find(filter)
           .sort(sort)
