@@ -55817,6 +55817,56 @@ test('duplicate report followups require a unique retained SKU and stable produc
   }
   if(process.env.DUPLICATE_FOLLOW_PROOF)fs.writeFileSync(process.env.DUPLICATE_FOLLOW_PROOF,JSON.stringify({report,clarify,wrong,review,changed,reverse,many,result},null,2));
 });
+test(process.env.ASSIST_REFUND_REPLICA==='1'
+  ? 'product merge rechecks current editor grants between preview, approval and receipt replay'
+  : 'product merge rechecks current editor grants before approval',async()=>{
+  const auth={bearer:staffToken};
+  const grant=(write,financials)=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.item.write':write,'access.dashboard.financials':financials}});
+  await grant(true,true);
+  await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
+  const ids=[];
+  for(const [sku,quantity,branch_id] of [['M-A',3,branch],['M-B',8,branch],['M-A',19,otherBranch],['M-B',21,otherBranch]])
+    ids.push(await item(sku,{name:'Mint',available_quantity:quantity,branch_id}));
+  const question='Merge SKU M-A into SKU M-B';
+  const review=await post('ask',{question},auth);
+  assert.deepEqual(review.presentation.rows,[['M-A','Retire',3,0],['M-B','Keep',8,11]]);
+  const statuses=[];
+  const approve=status=>post('reviews/'+review.proposal+'/confirm',reviewedMerge(review),{...auth,status,onStatus:value=>statuses.push(value)});
+  const snapshot=async()=>({
+    stock:await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity)),
+    movements:(await db.collection('stocklogs').find({view_item_id:{$in:ids}}).sort({_id:1}).toArray())
+      .map(row=>[ids.findIndex(id=>id.equals(row.view_item_id)),row.opening_balance,row.closing_balance,Number(row.count)]),
+    completed:await db.collection('ask_posnic_audit').countDocuments({event:'assist_action_completed','detail.proposal':review.proposal})
+  });
+  const before={stock:[3,8,19,21],movements:[],completed:0};
+  assert.deepEqual(await snapshot(),before);
+  const checks=[];
+  for(const [write,financials] of [[true,false],[false,true]]){
+    await grant(write,financials);
+    await approve(403);
+    const state=await snapshot();
+    assert.deepEqual(state,before);
+    checks.push({write,financials,state});
+  }
+  if(process.env.ASSIST_REFUND_REPLICA!=='1')return;
+  await grant(true,true);
+  const receipt=await approve(200);
+  const saved=await snapshot();
+  assert.deepEqual(saved,{stock:[0,11,19,21],movements:[[0,3,0,-3],[1,8,11,3]],completed:1});
+  await grant(true,false);
+  await approve(403);
+  const deniedReplay=await snapshot();
+  assert.deepEqual(deniedReplay,saved);
+  await grant(true,true);
+  assert.deepEqual(await approve(200),receipt);
+  const replay=await snapshot();
+  assert.deepEqual(replay,saved);
+  assert.deepEqual(statuses,[403,403,200,403,200]);
+  if(process.env.ASSIST_MERGE_GRANTS)fs.writeFileSync(process.env.ASSIST_MERGE_GRANTS,
+    JSON.stringify({question,review:review.presentation,before,checks,statuses,receipt:receipt.answer,saved,deniedReplay,replay},null,2));
+});
+
 test('duplicate product consolidation preserves outlet balances and rejects stale approvals',async()=>{
   const a=await item('TEA-A',{name:'Tea  pack',available_quantity:4});
   const b=await item('TEA-B',{name:'Tea pack',available_quantity:7});
