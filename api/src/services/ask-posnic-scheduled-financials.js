@@ -2,7 +2,8 @@
 
 const assistant = require('./ask-posnic.service');
 const { policy } = require('../utils/currency');
-const { reportPaymentEntries, postedSales, reportSaleTotal } = require('../helpers/reportable-sales');
+const { reportPaymentEntries, postedSales } = require('../helpers/reportable-sales');
+const {receiptAmountExpression,receiptValueStages,invalidReceiptValue,receiptError} = require('./ai-assist-recorded-sales');
 
 function recordedCode(outletCode) {
   const fallback = { $literal: outletCode };
@@ -42,15 +43,19 @@ async function paymentGroups(model, range, outletCurrency) {
     { $match: model.getContextMatch({
       ...postedSales(), date: { $gte: range.starting_date, $lte: range.ending_date },
     }) },
+    // Validate before expanding tenders. A missing return balance must
+    // neither fall back to the invoice amount nor disappear from the sum.
+    ...receiptValueStages(),
     { $project: {
       code: recordedCode(outletCode),
       digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
-      amount: { $toDecimal: reportSaleTotal() },
-      entries: reportPaymentEntries(),
+      amount: '$receiptAmount',
+      invalid: invalidReceiptValue(),
+      entries: { $cond: [invalidReceiptValue(), [], reportPaymentEntries()] },
     } },
     { $facet: {
       totals: [
-        { $group: { _id: '$code', amount: { $sum: '$amount' }, bills: { $sum: 1 }, digits: { $max: '$digits' } } },
+        { $group: { _id: '$code', amount: { $sum: '$amount' }, bills: { $sum: 1 }, invalid: { $max: '$invalid' }, digits: { $max: '$digits' } } },
         { $sort: { _id: 1 } },
       ],
       tenders: [
@@ -61,6 +66,10 @@ async function paymentGroups(model, range, outletCurrency) {
     } },
   ]).toArray();
 
+  for (const row of groups.totals) {
+    if (row.invalid) throw receiptError();
+    delete row.invalid;
+  }
   for (const row of [...groups.tenders,...groups.totals]) row.amount=Number(row.amount);
   return groups;
 }
@@ -165,7 +174,7 @@ async function profitGroups(model,range,outlet,includeExpenses,saleIds) {
   async function grouped(name,sales) {
     const match=sales?postedSales():require('../utils/cash-book-debits')();
     const fields=sales?{
-      paid:numeric(require('../helpers/reportable-sales').reportSaleValue(null)),
+      paid:receiptAmountExpression(),
       tax:numeric({$ifNull:['$tax',{$ifNull:['$tax_amount',0]}]}),
       returns:numeric({$ifNull:['$items_return_total',0]}),
       cost:numeric('$total_companyprice')
@@ -249,15 +258,13 @@ async function profitSummary(model, range, period, outlet, includeExpenses) {
 async function salesDecline(model,previous,current,outlet,threshold) {
   if (!Number.isInteger(threshold) || threshold<1 || threshold>100) throw new Error('Invalid sales decline threshold.');
   const money=require('../utils/currency');
-  const value=require('../helpers/reportable-sales').reportSaleValue(null);
   const sales=await model.getCollection('sales');
   const groups=await sales.aggregate([
     {$match:model.getContextMatch({...postedSales(),
       date:{$gte:previous.starting_date,$lte:current.ending_date}})},
     {$project:{code:recordedCode(outlet.currencyCode||outlet.currencySymbol),
       digits:{$ifNull:['$currencyDigits','$currency_digits']},recent:{$gte:['$date',current.starting_date]},
-      amount:{$cond:[{$in:[{$type:value},['double','decimal','int','long','string']]},
-        {$convert:{input:value,to:'decimal',onError:null,onNull:null}},null]}}},
+      amount:receiptAmountExpression()}},
     {$group:{_id:'$code',digits:{$addToSet:'$digits'},
       bad:{$max:{$cond:[{$and:[{$gte:['$amount',0]},{$lte:['$amount',Number.MAX_SAFE_INTEGER]}]},0,1]}},
       baseline:{$sum:{$cond:['$recent',0,'$amount']}},now:{$sum:{$cond:['$recent','$amount',0]}}}},

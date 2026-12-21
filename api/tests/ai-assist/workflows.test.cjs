@@ -38163,6 +38163,81 @@ test('scheduled sales separate currencies and keep legacy outlet receipts and sp
   }
 });
 
+test('weekly reports require the remaining balance of every partial return',async t=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{
+    'access.report.read':true,'access.sales.read':true,'access.sales.session_filter':false
+  }});
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  t.after(()=>previous?flags.replaceOne(scope,previous):flags.deleteOne(scope));
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const schedules=db.collection('ask_posnic_schedules');
+  const draft=await ask('Prepare a weekly P&L report');
+  assert.equal(draft.intent,'schedule_setup');
+  assert.equal(draft.schedule_setup.report,'profit');
+  assert.equal(draft.schedule_setup.frequency,'weekly');
+  assert.equal(await schedules.countDocuments({}),0);
+  const saved=await post('schedules',{...draft.schedule_setup,destination:'fixture@example.invalid',
+    weekday:4,hour:8,minute:0,channel:'email',timezone:'Asia/Kolkata'},{status:201});
+  const schedule=await schedules.findOne({_id:new ObjectId(saved._id)});
+  const at=new Date('2026-10-15T03:00:00Z');
+  const date=new Date('2026-10-07T18:30:00Z');
+  const receipts=db.collection('sales');
+  const base={...scope,date,payment_mode:'Cash',sale_process:'Add',payment_status:'Paid',sales_total:100,total_companyprice:25};
+  const partial={...base,sale_process:'PartialReturn',items_return_total:60};
+  const {insertedId}=await receipts.insertOne({...partial});
+  await receipts.insertMany([
+    {...base,date:new Date(+date-86400000)},
+    {...partial,branch_id:otherBranch},{...partial,training:true},{...partial,payment_status:'Cancelled'}
+  ]);
+  const build=report=>runner.buildReport({...schedule,report,...(report==='sales_drop'?{decline_percent:20}:{})},at,db);
+  const trials=[];
+  for(const value of [undefined,null,false,'invalid',-1]){
+    if(value!==undefined)await receipts.updateOne({_id:insertedId},{$set:{items_total:value}});
+    const profit=await build('profit');
+    assert.deepEqual(profit.statements,[]);
+    assert.deepEqual(profit.metrics,[]);
+    assert.match(profit.answer,/unavailable/i);
+    const drop=await build('sales_drop');
+    assert.deepEqual(drop.tables[0].rows,[['INR','Check receipts','Unavailable','Unverified']]);
+    let error;
+    await assert.rejects(build('sales'),e=>{
+      error=e.message;
+      return e.statusCode===409 && /partial returns/.test(e.message);
+    });
+    trials.push({input:value===undefined?'absent':value,profit:profit.answer,drop:drop.tables[0].rows,error});
+  }
+  await receipts.updateOne({_id:insertedId},{$set:{items_total:40}});
+  const profit=await build('profit');
+  assert.deepEqual(profit.statements[0].rows,[['Sales revenue','40.00'],['Cost of goods sold','25.00'],
+    ['Gross profit','15.00'],['Cash book expenses','0.00'],['Net profit','15.00']]);
+  const sales=await build('sales');
+  assert.ok(sales.metrics.some(m=>m.label==='Cash' && m.value==='40.00'));
+  const drop=await build('sales_drop');
+  assert.deepEqual(drop.tables[0].rows,[['INR','100.00','40.00','60.00%']]);
+  const deliveries=[];
+  // Pin the saved schedule to this historical Thursday at 08:00 in Kolkata.
+  await schedules.updateOne({_id:schedule._id},{$set:{next_run_at:new Date('2026-10-15T02:30:00Z')}});
+  const args={db,at,context:{licenseId:String(license),branchId:String(branch)},send:async(row,report)=>{
+    const pdf=await require('../../src/services/report-document.service').prepare(row,report);
+    assert.equal(pdf.buffer.subarray(0,4).toString(),'%PDF');
+    deliveries.push({range:report.range,statements:report.statements});
+    if(process.env.WEEKLY_BALANCE_PROOF)fs.writeFileSync(process.env.WEEKLY_BALANCE_PROOF+'.pdf',pdf.buffer);
+    return {status:'sent',provider:'smtp',reference:'isolated-weekly-capture'};
+  }};
+  assert.deepEqual(await runner.sweep(args),[{id:saved._id,status:'sent'}]);
+  const retry=await runner.sweep(args);
+  assert.deepEqual(retry,[]);
+  assert.deepEqual(deliveries,[{range:profit.range,statements:profit.statements}]);
+  await receipts.updateOne({_id:insertedId},{$set:{items_total:0,total_companyprice:0,items_return_total:100}});
+  const zero=await build('sales_drop');
+  assert.deepEqual(zero.tables[0].rows,[['INR','100.00','0.00','100.00%']]);
+  if(process.env.WEEKLY_BALANCE_PROOF)fs.writeFileSync(process.env.WEEKLY_BALANCE_PROOF,JSON.stringify({
+    question:'Prepare a weekly P&L report',range:profit.range,deliveries,retry,trials,statements:profit.statements,
+    sales:sales.metrics,drop:drop.tables[0].rows,zero:zero.tables[0].rows
+  },null,2));
+});
+
 test('weekly P&L drafts reconcile returns and expenses and suppress invalid cost statements',async t=>{
   const flags=db.collection('branch_features');
   const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
