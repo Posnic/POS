@@ -6478,11 +6478,23 @@ $(function () {
         const dialog=$('#posnic_feedback_dialog'),source=this;
         const currentChat=conversation,scope=scopeRevision;
         if(currentChat){
-            dialog.data('assistSubmit',async function(data){
+            let reviewed,exchange;
+            const checkScope=()=>{
                 if(scope!==scopeRevision||currentChat!==conversation)throw Error('The active chat or outlet changed. Reopen Help & feedback.');
+            };
+            dialog.data('assistPreview',function(){
+                checkScope();
                 const chat=feed.children('.assist-answer,.assist-user').not('.assist-device-only').map(function(){return ($(this).hasClass('assist-user')?'Operator: ':'AI Assist: ')+$(this).text();}).get().join('\n');
-                const transcript=!chat?'No messages in the current chat.':chat.length>80000?'[Most recent part of the displayed conversation]\n'+chat.slice(-79920):chat;
-                return request('support',{email:data.email,detail:[data.category,data.name,data.comment].filter(Boolean).join('\n'),conversation_id:currentChat,exchange_id:feed.children('.assist-rating').last().data('exchange'),transcript});
+                reviewed=!chat?'No messages in the current chat.':chat.length>80000?'[Most recent part of the displayed conversation]\n'+chat.slice(-79920):chat;
+                exchange=feed.children('.assist-rating').last().data('exchange');
+                return reviewed;
+            });
+            dialog.data('assistSubmit',async function(data,transcript){
+                checkScope();
+                if(!reviewed || !transcript?.trim())throw Error('Review the conversation before sending.');
+                // A redacted attachment must not link back to the original messages.
+                const links=transcript===reviewed?{conversation_id:currentChat,exchange_id:exchange}:{};
+                return request('support',{email:data.email,detail:[data.category,data.name,data.comment].filter(Boolean).join('\n'),...links,transcript});
             });
         }
         dialog.one('hidden.bs.modal',()=>{if(source.isConnected)source.focus();}).modal('show');

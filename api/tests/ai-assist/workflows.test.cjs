@@ -25053,7 +25053,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -25087,6 +25087,123 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   if(buttonLabel)await clickText(buttonLabel);
   return {page,panel,audit,root,field,approve,waitText,clickText};
 }
+
+if(process.env.SUPPORT_PREVIEW_DIR)for(const width of [320,768,1440])
+test('support attachment preview sends only reviewed text at '+width,async t=>{
+  const dir=process.env.SUPPORT_PREVIEW_DIR;
+  const root=path.resolve(__dirname,'../../../frontend'),requests=[],original=global.fetch;
+  t.mock.method(global,'fetch',async(target,options)=>{
+    const dest=new URL(target);
+    assert.equal(dest.origin,'https://assist.invalid');
+    if(dest.pathname!=='/api/support')return original(target,options);
+    requests.push(JSON.parse(options.body));
+    return requests.length===1?new Response(null,{status:204}):Response.json({ok:true,reference:'SUP-237'});
+  });
+  const question='Contact support';
+  const {page,waitText}=await openReviewWidget(t,width,dir,question,false,width===320?568:860);
+  await page.waitForSelector('[data-assist-support]',{visible:true});
+  const field=name=>'#posnic_feedback_'+name;
+  const html=fs.readFileSync(path.join(root,'layouts/about.html'),'utf8');
+  for(const file of ['bootstrap.min','about-posnic'])await page.addStyleTag({path:path.join(root,'static/style/css',file+'.css')});
+  await page.addScriptTag({path:path.join(root,'static/script/js/bootstrap.min.js')});
+  await page.evaluate(markup=>{
+    document.body.append(new DOMParser().parseFromString(markup,'text/html').querySelector('#posnic_feedback_dialog'));
+    window.PosnicPro.get=(route,done)=>{if(route==='base/help-feedback')done({data:{email:'staff@example.invalid'}});};
+    const request=PosnicPro.request;
+    window.noAttachment=[];
+    PosnicPro.request=(options,ok,fail)=>{
+      if(options.url!=='base/help-feedback')return request(options,ok,fail);
+      window.noAttachment.push(JSON.parse(options.data));
+      fail({responseJSON:{message:'Simulated feedback service offline'}});
+    };
+    const feed=document.querySelector('.assist-feed');
+    $('<div class="assist-user">').text('Sample private order').appendTo(feed);
+    $('<div class="assist-answer assist-device-only">').text('Only on the device').appendTo(feed);
+  },html);
+  await page.addScriptTag({path:path.join(root,'static/script/js/core/help-feedback.js')});
+  const open=async()=>{
+    await page.evaluate(()=>{
+      window.supportReady=false;
+      $('#posnic_feedback_dialog').one('shown.bs.modal',()=>{window.supportReady=true;});
+    });
+    await page.click('[data-assist-support]');
+    await page.waitForFunction(()=>window.supportReady);
+    await page.waitForSelector(field('dialog')+'.show',{visible:true});
+    await page.waitForFunction(()=>document.querySelector('#posnic_feedback_email').value==='staff@example.invalid');
+    await page.waitForFunction(()=>document.querySelector('#posnic_feedback_dialog').getBoundingClientRect().width>0);
+    assert.equal(await page.$eval(field('include_chat'),n=>n.checked),false);
+    assert.equal(await page.$eval(field('transcript'),n=>n.value),'');
+  };
+  const inspect=async stage=>{
+    const layout=await page.$eval(field('form'),form=>{
+      const submit=form.querySelector('[type=submit]'),r=submit.getBoundingClientRect();
+      return {fits:form.scrollWidth<=form.clientWidth+1,reachable:submit.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};
+    });
+    assert.deepEqual(layout,{fits:true,reachable:true});
+    if(stage!=='review')assert.ok(await page.$eval(field('status'),node=>{
+      const box=node.getBoundingClientRect(),body=node.closest('.modal-body').getBoundingClientRect();
+      return !node.hidden && box.top>=body.top-1 && box.bottom<=body.bottom+1;
+    }),stage+' status must be visible above the form footer');
+    await page.screenshot({path:path.join(dir,'Support-'+width+'-'+stage+'.png')});
+  };
+  await open();
+  await page.type(field('comment'),'Need help reopening a report.');
+  await page.click(field('include_chat'));
+  await page.waitForSelector(field('transcript'),{visible:true});
+  await page.screenshot({path:path.join(dir,'Support-'+width+'-preview.png')});
+  const preview=await page.$eval(field('transcript'),n=>n.value);
+  assert.match(preview,/Contact support/);
+  assert.match(preview,/Sample private order/);
+  assert.doesNotMatch(preview,/Only on the device/);
+  await page.click(field('include_chat'));
+  assert.equal(await page.$eval(field('transcript'),n=>n.value),'');
+  await page.click(field('send'));
+  await waitText(field('status'),'Simulated feedback service offline');
+  const plain=await page.evaluate(()=>window.noAttachment);
+  assert.equal(plain.length,1);
+  assert.deepEqual(Object.keys(plain[0]).sort(),['category','comment','email','name','website']);
+  assert.equal(requests.length,0);
+  await page.click(field('include_chat'));
+  await page.click('#posnic_feedback_dialog .modal-footer [data-dismiss]');
+  await page.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
+  await page.waitForSelector(field('dialog'),{hidden:true});
+  await open();
+  assert.ok(await page.$eval(field('comment'),n=>n.value.length>0));
+  await page.click(field('include_chat'));
+  await page.focus(field('transcript'));
+  await page.$eval(field('transcript'),n=>n.select());
+  await page.keyboard.press('Backspace');
+  await page.click(field('send'));
+  await waitText(field('status'),'uncheck the attachment');
+  assert.equal(requests.length,0);
+  await page.focus(field('transcript'));
+  const edited='Operator: Contact support';
+  await page.keyboard.type(edited);
+  await page.evaluate(()=>{$('<div class="assist-answer">').text('Unreviewed late answer').appendTo('.assist-feed');});
+  assert.equal(await page.$eval(field('transcript'),n=>n.value),edited);
+  assert.ok(await page.$eval(field('status'),n=>n.hidden));
+  await inspect('review');
+  await page.click(field('send'));
+  await waitText(field('status'),'Could not send');
+  assert.equal(await page.$eval(field('transcript'),n=>n.value),edited);
+  assert.equal(requests.length,1);
+  await inspect('unconfirmed');
+  await page.click(field('send'));
+  await waitText(field('status'),'SUP-237');
+  assert.equal(requests.length,2);
+  for(const sent of requests){
+    assert.deepEqual(sent.attachments,[{name:'conversation.txt',data:edited}]);
+    assert.equal(sent.assistExchange,undefined);
+    assert.ok(sent.logTail.includes('Conversation: New chat'));
+  }
+  assert.equal(await page.$eval(field('include_chat'),n=>n.checked),false);
+  assert.equal(await page.$eval(field('transcript'),n=>n.value),'');
+  await inspect('confirmed');
+  const statuses=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/support').map(e=>e.status));
+  assert.deepEqual(statuses,[502,200]);
+  fs.writeFileSync(path.join(dir,'Support-'+width+'.json'),JSON.stringify({question,width,preview,edited,statuses,ordinaryFields:Object.keys(plain[0]).sort(),
+    attachments:requests.map(v=>v.attachments[0].data),linked:requests.map(v=>!!v.assistExchange)},null,2));
+});
 
 if(process.env.FLIGHT_PROOF)for(const width of [320,390,768,1440])test('submitted sale stays locked during receipt checks at '+width,async t=>{
   const dir=process.env.FLIGHT_PROOF;

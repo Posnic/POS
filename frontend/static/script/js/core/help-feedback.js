@@ -13,9 +13,40 @@
         node.hidden = false;
         node.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger');
         node.textContent = message;
+        node.scrollIntoView({block:'nearest',behavior:'instant'});
     }
+    function clearAttachmentError() {
+        if (field('transcript').getAttribute('aria-invalid') !== 'true') return;
+        field('transcript').removeAttribute('aria-invalid');
+        field('status').hidden = true;
+        field('status').textContent = '';
+    }
+    $(document).on('input', '#posnic_feedback_transcript', function () {
+        if (this.value.trim()) clearAttachmentError();
+    });
+    function attachment(text) {
+        clearAttachmentError();
+        const visible = typeof text === 'string';
+        field('include_chat').checked = visible;
+        field('include_chat').setAttribute('aria-expanded', String(visible));
+        field('attachment').hidden = !visible;
+        field('transcript').disabled = !visible || busy;
+        field('transcript').value = visible ? text : '';
+    }
+    $(document).on('change', '#posnic_feedback_include_chat', function () {
+        const preview = $('#posnic_feedback_dialog').data('assistPreview');
+        try {
+            attachment(this.checked && preview ? preview() : undefined);
+            if (this.checked) field('transcript').focus();
+        } catch (error) {
+            attachment();
+            status(error.message, false);
+        }
+    });
     function pending(value) {
         busy = value;
+        field('include_chat').disabled = value || demo;
+        field('transcript').disabled = value || !field('include_chat').checked;
         field('send').disabled = value || demo;
         ['email', 'name', 'category', 'comment'].forEach(function (name) { field(name).disabled = value; });
         field('send').textContent = value
@@ -27,7 +58,7 @@
         // if context arrives after they have begun typing.
         const assist = !!$(this).data('assistSubmit');
         field('assist_context').hidden = !assist;
-        field('include_chat').checked = false;
+        attachment();
         if (opened || contextLoaded) { return; }
         opened = true;
         PosnicPro.get('base/help-feedback', function (response) {
@@ -56,12 +87,24 @@
         if (busy) { event.preventDefault(); }
     });
     $(document).on('hidden.bs.modal', '#posnic_feedback_dialog', function () {
-        $(this).removeData('assistSubmit');
+        attachment();
+        if (!demo) {
+            field('status').hidden = true;
+            field('status').textContent = '';
+        }
+        $(this).removeData('assistSubmit').removeData('assistPreview');
     });
     $(document).on('submit', '#posnic_feedback_form', function (event) {
         event.preventDefault();
         if (demo || busy || !this.reportValidity()) { return; }
         if (!field('comment').value.trim()) { field('comment').focus(); return; }
+        const transcript = field('transcript').value;
+        if (field('include_chat').checked && !transcript.trim()) {
+            field('transcript').setAttribute('aria-invalid','true');
+            status(t('lang_feedback_transcript_required', 'Enter the conversation text or uncheck the attachment.'), false);
+            field('transcript').focus();
+            return;
+        }
         pending(true);
         field('status').hidden = true;
         var data = {};
@@ -69,11 +112,11 @@
         const sendChat = $('#posnic_feedback_dialog').data('assistSubmit');
         if (field('include_chat').checked && sendChat) {
             if (!contextLoaded || data.website) { pending(false); status(t('lang_feedback_failed', 'Could not send your message.'), false); return; }
-            Promise.resolve().then(function () { return sendChat(data); }).then(function (result) {
+            Promise.resolve().then(function () { return sendChat(data, transcript); }).then(function (result) {
                 if (!result || !result.reference) throw Error(t('lang_feedback_failed', 'Could not send your message.'));
-                status(t('lang_feedback_received', 'Posnic support received your message. Reference:') + ' ' + result.reference, true);
                 field('comment').value = '';
-                field('include_chat').checked = false;
+                attachment();
+                status(t('lang_feedback_received', 'Posnic support received your message. Reference:') + ' ' + result.reference, true);
             }).catch(function (error) { status(error.message, false); }).finally(function () { pending(false); });
             return;
         }
