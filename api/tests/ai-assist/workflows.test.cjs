@@ -32562,8 +32562,23 @@ test('quote conflict preserves linked invoice against delayed '+action,async()=>
   for(const k of ['sales','payments','quantity'])assert.equal(after[k],before[k]);
 });
 
+test('invoice actions use the same outlet switch for current and legacy settings',()=>{
+  const {invoicesEnabled}=require('../../src/services/ai-assist-invoice-access');
+  assert.equal(invoicesEnabled({}),true);
+  for(const value of [true,1,'1','true','On','YES','enable','enabled'])
+    assert.equal(invoicesEnabled({invoices_enable:value}),true,String(value));
+  for(const value of [false,0,'0','false',' OFF ','no','disable','disabled','','unknown'])
+    assert.equal(invoicesEnabled({invoices_enable:value}),false,String(value));
+});
+
 test('invoice conversion checks current access before linking quotes and booked orders',async t=>{
   const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
+  const flags=db.collection('branch_features');
+  const old=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true}},{upsert:true});
+  t.after(async()=>{
+    if(old)await flags.replaceOne(scope,old);else await flags.deleteOne(scope);
+  });
+  const invoiceFeature=enabled=>flags.updateOne(scope,{$set:{invoices_enable:enabled}});
   const platform=require('../../src/services/ask-posnic-platform.service');
   const original=platform.getPreferences;
   const permit=on=>prefs.updateOne({license:String(license)},
@@ -32597,24 +32612,32 @@ test('invoice conversion checks current access before linking quotes and booked 
   for(const [source,question,total] of sources){
     const review=await ask(question);
     assert.ok(review.invoice_review,review.answer);
-    const act=(status=200)=>post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion},{status});
+    const act=(status=200,onStatus)=>post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion},{status,onStatus});
     const before=await records();
     const denied=[];
     for(const [policy,revoke,restore] of [
       ['shop',()=>permit(false),()=>permit(true)],
       ['operator',()=>users.updateOne({_id:owner},{$set:{'access.sales.write':false}}),
         ()=>users.updateOne({_id:owner},{$set:{'access.sales.write':true}})],
-      ['mode',()=>setMode('read'),()=>setMode('ask')]
+      ['mode',()=>setMode('read'),()=>setMode('ask')],
+      ['invoices',()=>invoiceFeature(false),()=>invoiceFeature(true)]
     ]){
       change=revoke;
+      let http;
       try{
-        await act(403);
+        await act(403,code=>{http=code;});
         assert.equal(change,null);
         assert.deepEqual(await records(),before);
         denied.push({policy,status:403});
       }finally{
         change=null;
         await restore();
+        if(policy==='invoices' && process.env.ASSIST_CONVERSION_RECHECK){
+          const current=await records();
+          fs.writeFileSync(process.env.ASSIST_CONVERSION_RECHECK+'.'+source+'.json',
+            JSON.stringify({question,source,http,invoicesAdded:current[2].length-before[2].length,
+              unchanged:require('node:util').isDeepStrictEqual(before,current)},null,2));
+        }
       }
     }
     const invoice=await act();

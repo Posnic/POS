@@ -2,6 +2,7 @@
 
 const { ObjectId } = require('mongodb');
 const jwt = require('jsonwebtoken');
+const { invoicesEnabled } = require('./ai-assist-invoice-access');
 const platform = require('./ask-posnic-platform.service');
 const invoiceSync = require('./invoice-sync');
 const { currentSecret } = require('../db/tenant-context');
@@ -33,10 +34,6 @@ function canCollect(req,prefs) {
   return require('./ai-assist-invoice-list').canRead(req) &&
     require('./ai-assist-operator').allowed(req.user,'sales','write') &&
     platform.capabilityAllowed(prefs,'actions',req.user) && prefs.allowed_actions.includes('sale_checkout');
-}
-
-function invoicesEnabled(values) {
-  return !['false','0','off','no','disabled','disable'].includes(String(values?.invoices_enable).toLowerCase());
 }
 
 async function authorize(req) {

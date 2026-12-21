@@ -1,6 +1,7 @@
 'use strict';
 
 const jwt = require('jsonwebtoken');
+const { invoicesEnabled } = require('./ai-assist-invoice-access');
 const { ObjectId } = require('mongodb');
 const platform = require('./ask-posnic-platform.service');
 const { currentSecret } = require('../db/tenant-context');
@@ -23,7 +24,7 @@ async function authorize(req) {
   if (!allowed(req.user,'sales','read') || !allowed(req.user,'sales','write') ||
       !prefs.allowed_actions.includes('sale_draft') || !platform.capabilityAllowed(prefs,'actions',req.user))
     reject('Your account needs sales access and permission to prepare sales drafts.',403);
-  if (!['true','1','enable','enabled','yes','on'].includes(String(req.assistFeatureValues?.invoices_enable ?? true).toLowerCase()))
+  if (!invoicesEnabled(req.assistFeatureValues))
     reject('Enable Invoices for this outlet before creating an invoice.',403);
   return prefs;
 }
@@ -64,7 +65,7 @@ async function prepare(req, match) {
 
 async function confirm(req,res) {
   const prefs=await authorize(req);
-  req.verifyAssistConversion=require('./ai-assist-verified-read').beforeWrite(req,prefs);
+  req.verifyAssistConversion=require('./ai-assist-verified-read').beforeWrite(req,prefs,invoicesEnabled);
   let review;
   try {
     review=jwt.verify(req.body.token,secret(),{algorithms:['HS256'],audience});
