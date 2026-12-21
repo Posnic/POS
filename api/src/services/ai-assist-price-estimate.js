@@ -295,7 +295,15 @@ async function selection(req,res,prefs,question) {
   const invalid=()=>res.status(400).json({type:'error',message:'Choose an item again to check this basket.'});
   if (!['stock','availability','alternatives','price'].includes(enquiry)) return invalid();
   try { drafts.parse(lines); } catch { return invalid(); }
-  const data=await fromChat(req,question,prefs,{enquiry,items:lines,resolved:true});
+  // A picker click sends a product label, not the original question.
+  // Only carry language from the immediately preceding stock prompt.
+  let stockLanguage;
+  if(enquiry==='stock' && req.body.conversation_id){
+    const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+    if(prior?.intent==='price_estimate_help' && prior.basket_context?.branch===String(req.tenantContext.branchId))
+      stockLanguage=prior.basket_context.stockLanguage;
+  }
+  const data=await fromChat(req,question,prefs,{enquiry,items:lines,resolved:true,stockLanguage});
   return res.json({type:'success',data});
 }
 
@@ -334,6 +342,8 @@ async function fromChat(req,question,prefs,selected) {
   const branch=await req.db.collection('branches').findOne({_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{branch_name:1,time_zone:1,currency:1,currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,roundOff:1}});
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
   const lines=selected?.resolved ? selected.items : follow ? follow.lines : onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
+  const stockLanguage=local?.language || selected?.stockLanguage;
+  const labels=onHand && inventoryLanguage.labels(req,prefs,stockLanguage);
   let response,context,basket_picker,replacements;
   try {
     if (follow?.kind==='sale')
@@ -351,7 +361,7 @@ async function fromChat(req,question,prefs,selected) {
     } else if (onHand) {
       const snapshotItems=await drafts.resolveItems(model,lines,'pos',true);
       context=snapshotItems.map(({item})=>({id:String(item._id)}));
-      response={...inventoryLanguage.localize(stockSnapshot(snapshotItems,outletDay(branch)),req,prefs,local?.language),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
+      response={...inventoryLanguage.localize(stockSnapshot(snapshotItems,outletDay(branch)),req,prefs,stockLanguage),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
     } else if (stockQuery) {
       const items=await drafts.resolveItems(model,lines,'pos',true);
       context=items.map(({item,qty})=>({id:String(item._id),qty}));
@@ -412,7 +422,7 @@ async function fromChat(req,question,prefs,selected) {
   } catch (error) {
     context=undefined;
     if ((follow || selected?.resolved) && error.unavailableLine)
-      return {intent:'price_estimate_help',answer:'A previously selected item is unavailable at this outlet. Choose an active product before continuing.',conversation_id:req.body.conversation_id};
+      return {intent:'price_estimate_help',answer:labels?.unavailable || 'A previously selected item is unavailable at this outlet. Choose an active product before continuing.',conversation_id:req.body.conversation_id};
     if (follow?.kind==='sale') throw error;
     if (!error.picker && !/today.s price|catalog discount|catalog price|unique item|sellable item|item lines|quantity/i.test(error.message)) throw error;
     const picker=error.picker;
@@ -424,7 +434,13 @@ async function fromChat(req,question,prefs,selected) {
       basket_picker={enquiry,query:picker.query,line:picker.line,quantity:picker.quantity,
         lines:picker.lines,choices:picker.choices.map(publicChoice)};
     }
-    if (selected?.resolved && picker?.choices?.length) {
+    if (labels && picker && picker.lines.length===1) {
+      basket_picker.actionLabel=labels.title;
+      response.answer=picker.choices.length ? labels.choose(picker.query) : labels.search;
+      if(picker.choices.length)
+        response.suggestions=picker.choices.slice(0,5).map(choice=>labels.question(choice.code || choice.name));
+      if(stockLanguage)context={stockLanguage,branch:String(branch._id)};
+    } else if (selected?.resolved && picker?.choices?.length) {
       response.answer='Which item should I use for '+picker.quantity+' × '+picker.query+'?';
     } else if (onHand && picker?.choices?.length) {
       response.answer='Which item should I check for '+picker.query+'?';

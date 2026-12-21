@@ -10682,7 +10682,8 @@ $(function () {
                     if(sending || !host[0].isConnected)return;
                     const lines=picker.lines.map((line,index)=>index===picker.line ?
                         picker.quantity+' x @item:'+item.id : line).join('\n');
-                    const action=picker.enquiry==='price'?'Check price':picker.enquiry==='alternatives'?'Find alternatives':'Check stock';
+                    const action=picker.enquiry==='stock' && picker.actionLabel ? picker.actionLabel :
+                        picker.enquiry==='price'?'Check price':picker.enquiry==='alternatives'?'Find alternatives':'Check stock';
                     const label=action+' · '+(picker.enquiry==='stock'?'':picker.quantity+' × ')+item.name;
                     send(label,null,[],null,label,null,keyboard,null,route,{basketSelection:{enquiry:picker.enquiry,lines}});
                 },'reports/item-options').trigger('focus').trigger('select');

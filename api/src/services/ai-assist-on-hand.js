@@ -6,6 +6,10 @@ const {checkoutLanguage}=require('./ai-assist-languages');
 // Relative questions reuse the same outlet-scoped references as English.
 const languages={
   ta:{
+    choose:name=>'“'+name+'” என்ற பெயரில் எந்தப் பொருளின் கையிருப்பைச் சரிபார்க்க வேண்டும்?',
+    search:'பொருள் கிடைக்கவில்லை. பெயர் அல்லது குறியீடு மூலம் தேடவும்.',
+    unavailable:'தேர்ந்தெடுத்த பொருள் இந்தக் கடையில் கிடைக்கவில்லை. வேறு பொருளைத் தேர்ந்தெடுக்கவும்.',
+    question:item=>item+' ஸ்டாக் எவ்வளவு?',
     queries:[/^(.+?) (?:எவ்வளவு (?:கையிருப்பில்|ஸ்டாக்கில்) (?:உள்ளது|இருக்கிறது|இருக்கு)|(?:ஸ்டாக்|கையிருப்பு) எவ்வளவு(?: உள்ளது| இருக்கு)?)$/u,
       /^(.+?) (?:கையிருப்பில்|ஸ்டாக்கில்) எவ்வளவு (?:உள்ளது|இருக்கிறது|இருக்கு)$/u],
     again:/^இப்போது எவ்வளவு (?:உள்ளது|இருக்கு|இருக்கிறது)$/u,
@@ -13,6 +17,10 @@ const languages={
     states:['கையிருப்பில் உள்ளது','கையிருப்பில் இல்லை','எதிர்மறை கையிருப்பு','அளவு கண்காணிக்கப்படவில்லை','அளவு தெரியவில்லை','காலாவதியானது','காலாவதி தேதியைச் சரிபார்க்கவும்'],
   },
   hi:{
+    choose:name=>'“'+name+'” के लिए किस उत्पाद का स्टॉक देखना है?',
+    search:'उत्पाद नहीं मिला। नाम या कोड से खोजें।',
+    unavailable:'चुना हुआ उत्पाद इस दुकान में उपलब्ध नहीं है। कोई दूसरा उत्पाद चुनें।',
+    question:item=>item+' का स्टॉक कितना है?',
     queries:[/^(.+?) (?:का कितना स्टॉक|का स्टॉक कितना|कितना स्टॉक में) (?:है|बचा है)$/u,
       /^(.+?) (?:की|का) कित(?:नी|ना) मात्रा स्टॉक में है$/u],
     again:/^अब कितना स्टॉक (?:बचा )?है$/u,
@@ -20,12 +28,20 @@ const languages={
     states:['स्टॉक में है','स्टॉक खत्म है','ऋणात्मक स्टॉक','मात्रा की निगरानी नहीं होती','मात्रा अज्ञात है','समाप्ति तिथि बीत चुकी है','समाप्ति तिथि जाँचें'],
   },
   es:{
+    choose:name=>'¿Qué producto de «'+name+'» quieres consultar?',
+    search:'No se encontró el producto. Busca por nombre o código.',
+    unavailable:'El producto seleccionado no está disponible en esta tienda. Elige otro producto.',
+    question:item=>'¿Cuánto stock queda de '+item+'?',
     queries:[/^¿?cu[aá]nto stock (?:queda|hay|tenemos) de (.+)$/iu,/^¿?cu[aá]ntas unidades de (.+?) (?:quedan|hay en stock)$/iu],
     again:/^¿?cu[aá]nto (?:stock )?queda ahora$/iu,
     title:'Existencias actuales',columns:['Producto','Cantidad','Estado'],
     states:['En stock','Agotado','Stock negativo','Sin seguimiento de cantidad','Cantidad desconocida','Caducado','Revisar fecha de caducidad'],
   },
   fr:{
+    choose:name=>'Quel produit « '+name+' » souhaitez-vous vérifier ?',
+    search:'Produit introuvable. Recherchez par nom ou par code.',
+    unavailable:'Le produit sélectionné est indisponible dans ce magasin. Choisissez un autre produit.',
+    question:item=>'Quel est le stock de '+item+' ?',
     queries:[/^quel est le stock (?:actuel )?(?:de |d['’])(.+)$/iu,/^combien (?:de |d['’])(.+?) (?:reste-t-il|avons-nous) en stock$/iu],
     again:/^combien en reste-t-il$/iu,
     title:'Stock actuel',columns:['Produit','Quantité','État'],
@@ -46,14 +62,19 @@ function parse(text){
 }
 
 const states=['In stock','Out of stock','Negative stock','Quantity not tracked','Quantity unknown','Expired','Check expiry date'];
-function localize(snapshot,req,prefs,detected){
+function labels(req,prefs,detected){
   const language=checkoutLanguage(req,prefs,detected);
-  if(!Object.hasOwn(languages,language))return snapshot;
-  const {title,columns,states:translated}=languages[language];
+  return Object.hasOwn(languages,language) ? languages[language] : null;
+}
+
+function localize(snapshot,req,prefs,detected){
+  const spec=labels(req,prefs,detected);
+  if(!spec)return snapshot;
+  const {title,columns,states:translated}=spec;
   const rows=snapshot.presentation.rows.map(([name,qty,state])=>[name,qty,
     state.split(' · ').map(part=>translated[states.indexOf(part)] || part).join(' · ')]);
   const answer=rows.length===1 ? rows[0].join(' · ') : title+' · '+rows.length;
   return {...snapshot,answer,summary:answer,presentation:{...snapshot.presentation,title,columns,rows}};
 }
 
-module.exports={parse,localize};
+module.exports={parse,localize,labels};

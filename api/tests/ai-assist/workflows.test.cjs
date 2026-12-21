@@ -29597,6 +29597,98 @@ test('localized on-hand questions recheck the selected product and preserve live
   if(process.env.ASSIST_LOCAL_STOCK)fs.writeFileSync(process.env.ASSIST_LOCAL_STOCK,JSON.stringify(runs,null,2));
 });
 
+const stockChoiceCases=[
+  ['ta','Orange ஸ்டாக் எவ்வளவு?','எந்தப் பொருளின்','கையிருப்பில் இல்லை','பெயர் அல்லது குறியீடு'],
+  ['hi','Orange का स्टॉक कितना है?','किस उत्पाद','स्टॉक खत्म है','नाम या कोड'],
+  ['es','¿Cuánto stock queda de Orange?','¿Qué producto','Agotado','nombre o código'],
+  ['fr','Quel est le stock de Orange ?','Quel produit','Rupture de stock','nom ou par code']
+];
+async function orangeSizes(){
+  const variant=async(sku,size,available_quantity)=>item(sku,{name:'Orange '+size,variant_parent_name:'Orange',
+    variant_value:size,available_quantity});
+  const small=await variant('OR-1','250 ml',3);
+  const large=await variant('OR-2','500 ml',8);
+  await item('OR-3',{name:'Orange 750 ml',variant_parent_name:'Orange',variant_value:'750 ml',branch_id:otherBranch});
+  return {small,large};
+}
+
+test('localized stock picker keeps the question language through selection and reads stock again',async()=>{
+  await setMode('read');
+  const {large}=await orangeSizes();
+  const set=available_quantity=>db.collection('items').updateOne({_id:large},{$set:{available_quantity}});
+  const pick=conversation_id=>post('ask',{question:'1 × Orange 500 ml',conversation_id,
+    basket_selection:{enquiry:'stock',lines:'1 x @item:'+large}});
+  const records=[];
+  for(const [lang,question,choose,empty,search] of stockChoiceCases){
+    await set(8);
+    const first=await ask(question);
+    assert.ok(first.answer.includes(choose),first.answer);
+    assert.equal(first.basket_picker.enquiry,'stock');
+    assert.deepEqual(first.basket_picker.choices.map(c=>c.code).sort(),['OR-1','OR-2']);
+    await set(0);
+    const selected=await pick(first.conversation_id);
+    assert.deepEqual(selected.presentation.rows,[['Orange 500 ml','0',empty]]);
+    assert.equal(selected.conversation_id,first.conversation_id);
+    const suggested=await ask(first.suggestions.find(q=>q.includes('OR-2')));
+    assert.deepEqual(suggested.presentation.rows,selected.presentation.rows);
+    const history=await call(assistant+'history/'+first.conversation_id);
+    assert.doesNotMatch(JSON.stringify(history),/basket_context|stockLanguage/);
+    const unknown=await ask(question.replace('Orange','UnknownSKU'));
+    assert.ok(unknown.answer.includes(search),unknown.answer);
+    assert.deepEqual(unknown.basket_picker.choices,[]);
+    records.push({lang,question,first,selected,suggested,unknown});
+  }
+  const stale=await ask(stockChoiceCases[2][1]);
+  await db.collection('items').updateOne({_id:large},{$set:{is_active:false}});
+  const unavailable=await pick(stale.conversation_id);
+  assert.match(unavailable.answer,/no está disponible/);
+  assert.ok(!unavailable.presentation && !unavailable.cash_review);
+  await db.collection('items').updateOne({_id:large},{$set:{is_active:true}});
+  const first=await ask(stockChoiceCases[0][1]);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:'fr'}},{upsert:true});
+  const override=await pick(first.conversation_id);
+  assert.equal(override.presentation.rows[0][2],'Rupture de stock');
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:large}),0);
+  if(process.env.ASSIST_PICKER_LANG)fs.writeFileSync(process.env.ASSIST_PICKER_LANG,JSON.stringify({records,override,unavailable},null,2));
+});
+
+if(process.env.ASSIST_PICKER_UI)for(const [index,width] of [320,390,768,1440].entries())
+test('localized stock picker selects the intended size in the widget at '+width,async t=>{
+  const [lang,question,choose,empty]=stockChoiceCases[index];
+  const dir=process.env.ASSIST_PICKER_UI;
+  const {large}=await orangeSizes();
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,question,false,width<500?690:880);
+  const option='.assist-basket-choices .assist-picker-item';
+  await page.waitForSelector(option,{visible:true});
+  await waitText('.assist-feed',choose);
+  const choices=await page.$$(option);
+  const names=await Promise.all(choices.map(el=>el.evaluate(e=>e.innerText)));
+  assert.equal(choices.length,2);
+  assert.ok(names.some(label=>label.includes('250 ml')));
+  const target=choices[names.findIndex(name=>name.includes('500 ml'))];
+  assert.ok(target);
+  const capture=async stage=>{
+    await audit(stage);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  await capture('choices');
+  await db.collection('items').updateOne({_id:large},{$set:{available_quantity:0}});
+  await target.click();
+  await waitText('.assist-planning-table',empty);
+  await capture('selected');
+  const replies=await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({
+    question:e.question,status:e.status,answer:e.response.answer,rows:e.response.presentation?.rows
+  })));
+  assert.deepEqual(replies.map(r=>r.status),[200,200]);
+  const title={ta:'தற்போதைய கையிருப்பு',hi:'मौजूदा स्टॉक',es:'Existencias actuales',fr:'Stock actuel'}[lang];
+  assert.equal(replies[1].question,title+' · Orange 500 ml');
+  assert.deepEqual(replies[1].rows,[['Orange 500 ml','0',empty]]);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  fs.writeFileSync(path.join(dir,width+'-picker.json'),JSON.stringify({lang,names,replies},null,2));
+});
+
 test('localized on-hand states respect language preferences, expiry, missing counts and permissions',async()=>{
   await setMode('read');
   await item('T-1',{name:'Tea 250 g',available_quantity:'unknown'});
