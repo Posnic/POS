@@ -500,6 +500,69 @@ test('registered report visibility and saved answers follow current operator gra
   assert.deepEqual(scenarios.at(-1).readable,initial.readable);
 });
 
+test('saved people reports recheck each referenced customer and employee in the current outlet',async t=>{
+  const {reportCapabilities,employeeReportIntents,customerReportIntents,receivableIntents}=
+    require('../../src/services/ai-assist-report-capabilities');
+  const staff=db.collection('users'),customers=db.collection('customers'),chats=db.collection('ask_posnic_conversations');
+  const company=new ObjectId(),actor=new ObjectId(),customer=new ObjectId(),stable=new ObjectId(),id=new ObjectId();
+  await staff.updateOne({_id:cashier},{$set:{'access.receiving.read':true,'access.supplier.read':true,'access.user.read':true,'access.customer.read':true,
+    'access.dashboard.financials':true,'access.report.read':true,'access.sales.read':true}});
+  await staff.insertOne({_id:actor,license,branch_access:[{branch_id:branch}],username:'Sample worker'});
+  t.after(()=>staff.deleteOne({_id:actor}));
+  await customers.insertMany([{...scope,_id:customer,name:'Sample buyer'},{...scope,_id:stable,name:'Stable buyer'}]);
+  t.after(()=>customers.deleteMany({_id:{$in:[customer,stable]}}));
+  const reports=[];
+  for(const [key,{intent,profile}] of Object.entries(reportCapabilities)){
+    let person,refs;
+    if(employeeReportIntents.includes(intent)||intent==='employee_sales'){
+      person='employee';
+      refs=intent==='employee_sales'?{employee_id:String(actor)}:{employee_ids:[String(owner),String(actor)]};
+    }else if([...customerReportIntents,...receivableIntents,'customer_revenue','credit_sale_items'].includes(intent)){
+      person='customer';
+      refs=['customer_revenue','credit_sale_items'].includes(intent)?{customer_id:String(customer)}:
+        {customer_ids:[String(stable),String(customer)]};
+    }else continue;
+    reports.push({key,intent,person,payload:{intent,...refs,...(profile?{customer_profile:profile}:{}),
+      scope:{branch_id:String(branch)},answer:'Example '+key}});
+  }
+  assert.ok(reports.some(r=>r.person==='customer')&&reports.some(r=>r.person==='employee'));
+  const messages=reports.map(({payload})=>({role:'assistant',at:new Date(),payload}));
+  await chats.insertOne({_id:id,user_id:String(cashier),license:String(license),branch_id:String(branch),messages});
+  t.after(()=>chats.deleteOne({_id:id}));
+  const results=[];
+  for(const change of ['initial','customer moved','employee moved','both moved','customer deleted','customer company','employee company',
+    'customer access','employee access','restored']){
+    const hideCustomer=['customer moved','both moved','customer deleted','customer company','customer access'].includes(change);
+    const hideEmployee=['employee moved','both moved','employee company','employee access'].includes(change);
+    await staff.updateOne({_id:actor},{$set:{license:change==='employee company'?company:license,
+      branch_access:[{branch_id:['employee moved','both moved'].includes(change)?otherBranch:branch}]}});
+    await customers.updateOne({_id:customer},{$set:{license:change==='customer company'?company:license,
+      branch_id:['customer moved','both moved'].includes(change)?otherBranch:branch,
+      is_deleted:change==='customer deleted'}});
+    await staff.updateOne({_id:cashier},{$set:{'access.user.read':change!=='employee access','access.customer.read':change!=='customer access'}});
+    const chat=await call(assistant+'history/'+id,{bearer:staffToken});
+    assert.equal(chat.messages.length,reports.length);
+    const visible=[],hidden=[];
+    for(const [i,{key,intent,person}] of reports.entries()){
+      const {payload}=chat.messages[i];
+      if(person==='employee'?hideEmployee:hideCustomer){
+        assert.equal(payload.intent,'restricted',change+' '+key);
+        for(const marker of ['Example ',String(customer),String(actor),String(stable),String(owner)])
+          assert.ok(!JSON.stringify(payload).includes(marker),change+' '+key);
+        hidden.push(key);
+      }else{
+        assert.equal(payload.intent,intent,change+' '+key);
+        assert.equal(payload.answer,'Example '+key);
+        visible.push(key);
+      }
+    }
+    results.push({change,visible,hidden});
+  }
+  assert.deepEqual((await chats.findOne({_id:id})).messages,messages);
+  if(process.env.ASSIST_PEOPLE_GRANTS)fs.writeFileSync(process.env.ASSIST_PEOPLE_GRANTS,
+    JSON.stringify({reports:reports.map(({key,intent,person})=>({key,intent,person})),results},null,2));
+});
+
 test('cashier financial access refreshes report and action contracts in the current session',async()=>{
   const auth={bearer:staffToken};
   const access=async enabled=>db.collection('users').updateOne({_id:cashier},{$set:{
