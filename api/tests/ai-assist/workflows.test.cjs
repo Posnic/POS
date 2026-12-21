@@ -61496,7 +61496,18 @@ test('shift coverage compares scheduled staff with live timecards and refreshes 
         if(stage==='missing')assert.doesNotMatch(text,/Asha|Chai|Devi/);
         else assert.match(text,/Check timecard/);
         assert.ok(await report.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-        await report.getByText('Ben',{exact:true}).evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+        const selected=report.getByTestId('report-table-row').filter({hasText:'Ben'});
+        await selected.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+        await selected.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        const bounds=await selected.evaluate(row=>{
+          const visible=[...row.querySelectorAll('*')].filter(n=>n.childElementCount===0 && ['Ben','No open timecard'].includes(n.textContent)).map(n=>{
+            const r=n.getBoundingClientRect();
+            return {label:n.textContent,visible:[r.top+2,r.bottom-2].every(y=>n.contains(document.elementFromPoint(r.left+r.width/2,y)))};
+          });
+          return {height:row.getBoundingClientRect().height,visible};
+        });
+        fs.writeFileSync(path.join(dir,'Coverage-'+width+'-'+stage+'.json'),JSON.stringify(bounds,null,2));
+        assert.deepEqual(bounds.visible,[{label:'Ben',visible:true},{label:'No open timecard',visible:true}]);
         await page.screenshot({path:path.join(dir,'Coverage-'+width+'-'+stage+'.png')});
       }
       await page.close();
