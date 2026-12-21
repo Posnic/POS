@@ -195,7 +195,12 @@ function validPaymentRequestId(value) {
 }
 
 function ledgerConflict() {
-  throw Object.assign(new Error('The sale ledger needs reconciliation. Check the customer and debit before retrying.'), { statusCode: 409 });
+  throw Object.assign(new Error('The sale ledger needs reconciliation. Check the customer and debit before retrying.'), { statusCode: 409, code: 'INVOICE_LEDGER_CONFLICT' });
+}
+
+function paymentCustomer(sale) {
+  return sale.customer_id && ObjectId.isValid(String(sale.customer_id))
+    ? new ObjectId(String(sale.customer_id)) : null;
 }
 
 async function saleDebit(transactions, saleKey, customerId) {
@@ -203,6 +208,23 @@ async function saleDebit(transactions, saleKey, customerId) {
   if (rows.length > 1 || (rows.length && (!(rows[0]._id instanceof ObjectId) || rows[0].type !== 'out' ||
       !(rows[0].customer_id instanceof ObjectId) || !customerId.equals(rows[0].customer_id)))) ledgerConflict();
   return rows[0];
+}
+
+// Read-only guidance for a new proposal. Confirmation must still check the
+// ledger again, and an existing request can resume its own pending payment.
+async function paymentReviewIssue(sale) {
+  if (sale.invoice_payment_pending) return 'pending';
+  const customerId = paymentCustomer(sale);
+  if (!customerId) return null;
+  const db = await BaseModel.getDb();
+  const saleKey = { sale_id: sale._id, branch_id: sale.branch_id, license: sale.license };
+  try {
+    await saleDebit(db.collection('transaction'), saleKey, customerId);
+  } catch (error) {
+    if (error.code === 'INVOICE_LEDGER_CONFLICT') return 'ledger';
+    throw error;
+  }
+  return null;
 }
 
 async function recordPayment(invoice, payment = {}, context = {}) {
@@ -229,8 +251,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const scope = { branch_id: sale.branch_id, license: sale.license };
   const identity = { _id: sale._id, ...scope };
   if (context.beforePayment) await context.beforePayment();
-  const customerId = sale.customer_id && ObjectId.isValid(String(sale.customer_id))
-    ? new ObjectId(String(sale.customer_id)) : null;
+  const customerId = paymentCustomer(sale);
   const transactions = db.collection('transaction');
   const saleKey = { sale_id: sale._id, ...scope };
   let entry = sale.invoice_payment_receipts?.find(row => row.requestId === requestId);
@@ -403,6 +424,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
 
 module.exports = {
   paymentIdentity,
+  paymentReviewIssue,
   loadInvoiceSale,
   snapshotFromSale,
   paymentAmount,

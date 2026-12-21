@@ -31098,6 +31098,55 @@ test('invoice collection history and approval recheck the signed-in cashier and 
   },null,2));
 });
 
+test('invoice payment review pauses for ledger conflicts and unfinished payments', async t => {
+  const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId(),other=new ObjectId();
+  const invoice={...scope,_id:invoiceId,invoice_id:'INV-CHECK-1',sale_id:saleId,status:'unpaid',balance:120,total:120};
+  const sale={...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'CHECK-1',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120};
+  await invoices.insertOne(invoice);
+  await sales.insertOne(sale);
+  t.after(()=>invoices.deleteOne({_id:invoiceId}));
+  const debit={...scope,_id:new ObjectId(),sale_id:saleId,customer_id:customer,type:'out',amount:0,pending:120};
+  const question='Collect 35.75 cash for invoice INV-CHECK-1',results=[];
+  async function check(reason,pattern){
+    const before=await sales.findOne({_id:saleId});
+    const rows=()=>ledger.find({sale_id:saleId}).sort({_id:1}).toArray();
+    const entries=await rows();
+    const reply=await ask(question);
+    results.push({reason,question,answer:reply.answer,intent:reply.intent,review:!!reply.invoice_payment_review});
+    if(process.env.INVOICE_REVIEW_PROOF)fs.writeFileSync(process.env.INVOICE_REVIEW_PROOF,JSON.stringify(results,null,2));
+    assert.match(reply.answer,pattern);
+    assert.equal(reply.invoice_payment_review,undefined);
+    assert.equal(reply.collection,undefined);
+    assert.equal(reply.invoice_payment_draft,undefined);
+    assert.deepEqual(await sales.findOne({_id:saleId}),before);
+    assert.deepEqual(await invoices.findOne({_id:invoiceId}),invoice);
+    assert.deepEqual(await rows(),entries);
+    assert.equal(await ledger.countDocuments({invoice_id:invoiceId}),0);
+  }
+  await ledger.insertOne({...debit,customer_id:other});
+  await check('different buyer',/ledger/i);
+  await ledger.updateOne({_id:debit._id},{$set:{customer_id:customer,type:'in'}});
+  await check('receipt in place of a debit',/ledger/i);
+  await ledger.updateOne({_id:debit._id},{$set:{type:'out'}});
+  await ledger.insertOne({...debit,_id:new ObjectId()});
+  await check('two debits',/ledger/i);
+  await ledger.deleteMany({sale_id:saleId,_id:{$ne:debit._id}});
+  for(const payment_pending of [84.25,0]){
+    await sales.updateOne({_id:saleId},{$set:{invoice_payment_pending:'unfinished-test',payment_pending,
+      payment_status:payment_pending?'Partialy Paid':'Paid'}});
+    await check('unfinished with '+payment_pending+' remaining',/do not collect again/i);
+  }
+  await sales.replaceOne({_id:saleId},sale);
+  await ledger.insertOne({...debit,_id:new ObjectId(),branch_id:otherBranch,customer_id:other});
+  const ready=await ask(question);
+  assert.ok(ready.invoice_payment_review,ready.answer);
+  assert.match(ready.answer,/84.25/);
+  results.push({reason:'repaired, unrelated debit in other outlet',question,answer:ready.answer,intent:ready.intent,review:true});
+  if(process.env.INVOICE_REVIEW_PROOF)fs.writeFileSync(process.env.INVOICE_REVIEW_PROOF,JSON.stringify(results,null,2));
+});
+
 test('invoice debit belongs to exactly one customer through confirmation and retry', async t => {
   const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
   const customers=db.collection('customers'), customer=new ObjectId(), other=new ObjectId();

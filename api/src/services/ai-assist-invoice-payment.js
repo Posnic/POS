@@ -174,6 +174,13 @@ async function prepare(req, question) {
   const number = invoice.invoice_id;
   if (!invoice.sale_id || invoice.status === 'cancelled') return { intent:'invoice_lookup', invoice_id:draft.id, answer:'Open invoice '+number+' to review its status before collecting payment.' };
   const sale = await invoiceSync.loadInvoiceSale(invoice.sale_id, invoice._id, req.tenantContext);
+  const issue = sale && await invoiceSync.paymentReviewIssue(sale);
+  if (issue) return {
+    intent:'invoice_lookup', invoice_id:draft.id,
+    answer:issue === 'pending'
+      ? 'An earlier payment for invoice '+number+' is unfinished. Do not collect again. Check the original payment and receipt first.'
+      : 'Check the customer ledger for invoice '+number+' before collecting payment. The sale needs one matching debit.'
+  };
   const snapshot = invoiceSync.snapshotFromSale(sale);
   if (!snapshot || snapshot.balance <= 0) return { intent:'invoice_lookup', invoice_id:draft.id, answer:'There is no collectible balance available for invoice '+number+'.' };
   if (draft.payoff) {
