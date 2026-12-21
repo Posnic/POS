@@ -1,3 +1,4 @@
+@import url('./design/rail.css');
 /* The picker is the only shared control. Every other rule is scoped to
    the active workspace and screen media so receipts stay untouched. */
 @media screen {
@@ -82,7 +83,7 @@ body.posnic-workspace {
     width:36px;height:36px;padding:6px;
 }
 .posnic-workspace .leftbar #v-pills-tab>.logobar img {width:24px;height:24px}
-.posnic-workspace .leftbar #v-pills-tab>a.nav-link {
+.posnic-workspace .leftbar #v-pills-tab:not(.ws-rail-till)>a.nav-link {
     display:flex;flex-direction:column;align-items:center;justify-content:center;
     min-height:60px;gap:5px;min-width:0;margin:0;padding:7px 2px;
     border:1px solid transparent;border-radius:10px;
@@ -91,7 +92,7 @@ body.posnic-workspace {
 }
 .posnic-workspace .leftbar #v-pills-tab>a img {width:20px;height:20px;opacity:0}
 .posnic-workspace .leftbar #v-pills-tab>a .workspace-module {max-width:100%}
-.posnic-workspace .leftbar #v-pills-tab>a.nav-link:is(:hover,.active) {
+.posnic-workspace .leftbar #v-pills-tab:not(.ws-rail-till)>a.nav-link:is(:hover,.active) {
     border-color:var(--ws-accent);background:var(--ws-wash)!important;font-weight:700;
 }
 .posnic-workspace .leftbar .vertical-menu {height:auto!important;max-height:none!important;padding:0;margin:0;overflow:visible}
@@ -146,8 +147,33 @@ body.posnic-workspace {
     .posnic-workspace.toggle-menu .leftbar .navigationbar {padding:7px}
     .posnic-workspace.toggle-menu .leftbar #v-pills-tab>.logobar {padding:4px}
     .posnic-workspace.toggle-menu .leftbar #v-pills-tab {grid-template-columns:1fr}
-    .posnic-workspace.toggle-menu .leftbar .workspace-module {display:none}
-    .posnic-workspace.toggle-menu .leftbar #v-pills-tab>a.nav-link {min-height:50px}
+    .posnic-workspace.toggle-menu:not(.ws-till) .leftbar .workspace-module {display:none}
+    .posnic-workspace.ws-till.toggle-menu {--ws-panel:clamp(96px,6.4rem,120px)}
+    .posnic-workspace.ws-till #containerbar>.leftbar,
+    .posnic-workspace.ws-till .leftbar .navigationbar {
+        background:var(--ws-ink)!important;
+    }
+    .posnic-workspace.ws-till .leftbar .navigationbar {padding:8px 6px}
+    .posnic-workspace.ws-till .leftbar #v-pills-tab>.logobar {justify-content:center}
+    .posnic-workspace.ws-till .leftbar .vertical-menu-icon {border:0!important}
+    .posnic-workspace.ws-till .leftbar #v-pills-tab {gap:8px}
+    .posnic-workspace.ws-till .leftbar #v-pills-tab .workspace-module {
+        padding-inline:0!important; margin:0!important; text-indent:0!important;
+    }
+    .posnic-workspace.ws-till .leftbar #v-pills-tab>[role=tab] {
+        background:var(--ws-rail-surface)!important; color:var(--ws-rail-text)!important;
+        padding-inline:2px; box-shadow:none!important; transition:none!important;
+    }
+    .posnic-workspace.ws-till .leftbar #v-pills-tab>[role=tab].active {
+        background:var(--ws-rail-text)!important; color:var(--ws-rail-surface)!important;
+    }
+    .posnic-workspace.ws-till .leftbar #v-pills-tab>[role=tab]:focus-visible {
+        outline:3px solid currentColor!important; outline-offset:-4px;
+    }
+    .posnic-workspace.ws-till #infobar-settings-sidebar-tender-details.sidebarview {
+        width:calc(100% - var(--ws-panel))!important;
+    }
+    .posnic-workspace.toggle-menu .leftbar #v-pills-tab:not(.ws-rail-till)>a.nav-link {min-height:50px}
     .posnic-workspace.toggle-menu .leftbar #v-pills-tab>.logobar::after {display:none}
 }
 @media screen and (pointer:coarse) {
@@ -158,14 +184,10 @@ body.posnic-workspace {
 }
 
 @media screen {
-    .posnic-workspace .leftbar #v-pills-tab>a.nav-link img {position:absolute;pointer-events:none}
-    .posnic-workspace .leftbar #v-pills-tab .workspace-symbol {
-        width:20px;height:20px;background:currentColor;mask-position:center;mask-size:contain;mask-repeat:no-repeat;
+    .posnic-workspace .leftbar #v-pills-tab.ws-rail>a.nav-link:has(.workspace-symbol) img {
+        position:absolute!important; visibility:hidden!important; pointer-events:none; opacity:0!important;
     }
-    .posnic-workspace .leftbar #v-pills-tab .workspace-module {
-        font-size:13px!important;line-height:1.3;text-transform:capitalize;
-    }
-    .posnic-workspace .leftbar #v-pills-tab>a.nav-link {min-height:58px}
+    .posnic-workspace .leftbar #v-pills-tab:not(.ws-rail-till)>a.nav-link {min-height:58px}
     .posnic-workspace .leftbar .navigationbar {border:0!important}
     .posnic-workspace #sales_new #sales_new_item_name {
         border:1px solid var(--ws-line)!important;border-radius:10px!important;

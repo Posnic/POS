@@ -9,6 +9,7 @@ exports.start=async(page,capture)=>{
     await page.waitForSelector('.posnic-workspace #sales_new_item_name',{visible:true});
     if(process.env.DONE_REDUCED==='1')
         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+    if(process.env.CHECK_RAIL==='1') await require('./workspace.cjs').rail(page,capture);
     await capture('ready-modern');
 };
 

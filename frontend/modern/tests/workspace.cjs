@@ -50,8 +50,69 @@ exports.pages=async(page,capture)=>{
     await page.click('#settings-workspace-layout [value=classic]');
     assert.equal(await page.$(active),null);
     await settled(page);
+    assert.equal(await page.$('.ws-rail,.workspace-symbol,.workspace-module'),null);
     await capture('settings-classic');
     console.log('PASS Modern survived reload and rolled back from Settings');
+};
+
+exports.rail=async(page,capture)=>{
+    const rail='.ws-rail-till';
+    await page.waitForSelector(rail,{visible:true,timeout:6000});
+    await settled(page);
+    const before=await page.evaluate(()=>({hash:location.hash,count:document.querySelectorAll('.cart-qty').length}));
+    const tabs=await page.$$eval(rail+' [role=tab]',all=>all.filter(el=>el.offsetWidth).map(el=>{
+        const r=el.getBoundingClientRect();
+        const label=document.getElementById(el.getAttribute('aria-labelledby'));
+        return {id:el.id,width:r.width,height:r.height,text:label?.innerText,visible:!!label?.offsetWidth,
+            lines:Math.round(label.offsetHeight/parseFloat(getComputedStyle(label).lineHeight)),
+            clipped:el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1};
+    }));
+    console.log('Rail controls',JSON.stringify(tabs));
+    await capture('rail');
+    assert.ok(tabs.length>=2 && tabs.every(el=>el.width>=44 && el.height>=44 && el.text && el.visible && !el.clipped));
+    assert.ok(tabs.every(el=>el.lines===1),'English labels fit without breaking a word');
+    const focus=()=>page.evaluate(()=>document.activeElement.id);
+    await page.focus('#'+tabs[0].id);
+    for(const [key,index] of [['ArrowDown',1],['End',tabs.length-1],['ArrowDown',0],['ArrowUp',tabs.length-1],['Home',0]]){
+        await page.keyboard.press(key);
+        assert.equal(await focus(),tabs[index].id);
+    }
+    await capture('rail-focus');
+    const contrast=require('./contrast.cjs');
+    const original=await page.evaluate(()=>({dir:document.documentElement.dir,
+        settings:PosnicPro.themeManager.getFromLocal()||{preset:document.documentElement.dataset.theme}}));
+    const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+    try {
+        for(const preset of [...presets,'custom']){
+            await page.evaluate(preset=>{
+                document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'?
+                    {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+            },preset);
+            await settled(page);
+            const active=await contrast(page,rail+' [role=tab].active');
+            const rest=await contrast(page,rail+' [role=tab]:not(.active)');
+            console.log('Rail contrast',preset,active,rest);
+            assert.ok(Math.min(active,rest)>=4.5,preset);
+            const readable=await page.$$eval(rail+' [role=tab]',items=>items.filter(el=>el.offsetWidth).every(el=>{
+                const original=el.querySelector('img');
+                const label=el.querySelector('.workspace-module');
+                return getComputedStyle(original).visibility==='hidden' &&
+                    label.offsetHeight<=parseFloat(getComputedStyle(label).lineHeight)+1;
+            }));
+            assert.ok(readable,'One icon and one line per English module in '+preset);
+            if(['dark','custom'].includes(preset)) await capture('rail-'+preset);
+        }
+    } finally {
+        await page.evaluate(({dir,settings})=>{
+            document.documentElement.dir=dir;
+            PosnicPro.themeManager.applyTheme(settings);
+        },original);
+        await settled(page);
+    }
+    assert.deepEqual(await page.evaluate(()=>({hash:location.hash,count:document.querySelectorAll('.cart-qty').length})),before);
+    await page.focus('#sales_new_item_name');
+    console.log('PASS labelled rail, keyboard focus without navigation');
 };
 
 exports.preview=async(page,capture,interactive)=>{
@@ -59,6 +120,7 @@ exports.preview=async(page,capture,interactive)=>{
     await change(page,capture,'modern');
     await page.focus('#sales_new_item_name');
     if(interactive) return;
+    if(process.env.CHECK_RAIL==='1') await exports.rail(page,capture);
     await capture('sale');
     await page.keyboard.down('Control');
     await page.keyboard.press('k');

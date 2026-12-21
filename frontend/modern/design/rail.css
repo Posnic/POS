@@ -1,0 +1,40 @@
+/* Shared Modern rail. The palette supplies both foreground and surface,
+   including custom and white-label choices. No fixed brand colour. */
+@media screen {
+    .ws-rail {
+        --ws-target: 44px;
+        --ws-space: 4px;
+        --ws-rail-radius: calc(2.5 * var(--ws-space));
+        --ws-rail-surface: var(--ws-ink);
+        --ws-rail-text: var(--ws-surface);
+    }
+    .ws-rail [role=tab][hidden] { display:none!important }
+    .ws-rail [role=tab]:focus-visible {
+        outline: 3px solid currentColor!important;
+        outline-offset: -4px;
+    }
+    .ws-rail .workspace-symbol {
+        width: 21px; height: 21px; flex: none;
+        background: currentColor; mask-position: center;
+        mask-size: contain; mask-repeat: no-repeat;
+    }
+    .ws-rail .workspace-module {
+        max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+        text-align: center; line-height: 1.3; text-transform: capitalize;
+        font-size: max(12px,.83rem)!important;
+    }
+    .ws-rail.ws-rail-till [role=tab] {
+        display: flex; flex-direction: column; justify-content: center;
+        align-items: center; gap: var(--ws-space);
+        min-width: var(--ws-target); min-height: 62px;
+        padding: calc(2 * var(--ws-space)) var(--ws-space);
+        margin: 0; border-radius: var(--ws-rail-radius);
+        font-weight: 550; border: 1px solid transparent;
+        background: transparent!important; color: var(--ws-rail-text)!important;
+    }
+    .ws-rail.ws-rail-till [role=tab]:hover {border-color:currentColor}
+    .ws-rail.ws-rail-till [role=tab].active {
+        background: var(--ws-rail-text)!important; color:var(--ws-rail-surface)!important;
+        font-weight:700;
+    }
+}

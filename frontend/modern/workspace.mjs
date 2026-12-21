@@ -1,3 +1,4 @@
+import {mountRail} from './design/rail.mjs';
 import {workspacePreference} from './layout.mjs';
 
 // This is the adapter for the signed-in route host. Keep one navigation
@@ -19,7 +20,38 @@ export async function installWorkspace(client) {
     const on=(el,event,fn)=>el.addEventListener(event,fn,{signal:life.signal});
     const t=(id,fallback)=>client.i18n.t(id,fallback);
     const theme=document.getElementById('themelink');
-    const groups=[],labels=[];
+    const groups=[];
+    const rail=host.querySelector('.leftbar .vertical-menu-icon');
+    const tabs=rail?.querySelector('[role=tablist]');
+    const desktop=matchMedia('(min-width:768px)');
+    let modules;
+    function syncRailLayout(){
+        const till=!!modules && /^#\/sales\/new(?:$|\?)/.test(location.hash) &&
+            desktop.matches && document.body.classList.contains('toggle-menu');
+        tabs.classList.toggle('ws-rail-till',till);
+        document.body.classList.toggle('ws-till',till);
+    }
+    const watch=new MutationObserver(syncRailLayout);
+    function updateRail(enabled){
+        if(!tabs) return;
+        if(enabled && !modules){
+            const entries=[];
+            for(const control of tabs.querySelectorAll('a[role=tab]')){
+                const image=control.querySelector('img[data-t-title]');
+                if(!image || !control.id) continue;
+                entries.push({control,icon:image.src,key:image.dataset.tTitle,
+                    label:()=>t(image.dataset.tTitle,image.alt)});
+            }
+            modules=mountRail(tabs,entries);
+            watch.observe(document.body,{attributes:true,attributeFilter:['class']});
+        } else if(enabled) modules.refresh();
+        else {
+            watch.disconnect();
+            modules?.dispose();
+            modules=undefined;
+        }
+        syncRailLayout();
+    }
     const allowed=()=>client.themeManager?.moduleEnabled()===true &&
         !!client.local.get('userid') && !!client.local.get('branch_id_set');
     function choice(){
@@ -44,14 +76,7 @@ export async function installWorkspace(client) {
                 button.setAttribute('aria-pressed',String((button.value==='modern')===enabled));
             }
         }
-        for(const {text,img,symbol,item,title} of labels){
-            if(enabled) item.title=t(img.dataset.tTitle,img.alt);
-            else if(title===null) item.removeAttribute('title');
-            else item.title=title;
-            symbol.hidden=!enabled;
-            text.hidden=!enabled;
-            text.textContent=t(img.dataset.tTitle,img.alt);
-        }
+        updateRail(enabled);
     }
     function mountPicker(parent,before,id){
         const group=document.createElement('section');
@@ -97,22 +122,8 @@ export async function installWorkspace(client) {
     mountPicker(menu,menu.firstChild,'workspace-layout');
     const settings=host.querySelector('#v-pills-theme .loader-view-theme');
     if(settings) mountPicker(settings,settings.firstChild,'settings-workspace-layout');
-    const rail=host.querySelector('.leftbar .vertical-menu-icon');
-    for(const item of rail.querySelectorAll('a[role=tab]')){
-        const img=item.querySelector('img[data-t-title]');
-        if(!img) continue;
-        const text=document.createElement('span');
-        text.className='workspace-module';
-        text.setAttribute('aria-hidden','true');
-        text.dataset.t=img.dataset.tTitle;
-        const symbol=document.createElement('span');
-        symbol.className='workspace-symbol';
-        symbol.setAttribute('aria-hidden','true');
-        symbol.style.maskImage='url("'+img.src+'")';
-        labels.push({text,img,symbol,item,title:item.getAttribute('title')});
-        item.append(symbol,text);
-    }
-    on(rail,'click',event=>{
+    on(desktop,'change',update);
+    if(rail) on(rail,'click',event=>{
         if(document.body.classList.contains('posnic-workspace') &&
             matchMedia('(min-width:768px)').matches && event.target.closest('a[role=tab]'))
             document.body.classList.remove('toggle-menu');
@@ -121,12 +132,7 @@ export async function installWorkspace(client) {
         life.abort();
         groups.forEach(group=>group.remove());
         if(brand) delete brand.dataset.workspaceBrand;
-        labels.forEach(({text,symbol,item,title})=>{
-            text.remove();
-            symbol.remove();
-            if(title===null) item.removeAttribute('title');
-            else item.title=title;
-        });
+        updateRail(false);
         sheet.remove();
         document.body.classList.remove('posnic-workspace');
         delete client.workspaceLayout;
