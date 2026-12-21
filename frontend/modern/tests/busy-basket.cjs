@@ -65,6 +65,7 @@ exports.exercise=async({page,db,capture,key,errors,desktop,practice})=>{
     if(!classic) await page.waitForSelector('#review:enabled',{visible:true});
     if(practice){
         await capture('practice');
+        if(workspace) await checkCaptions(page,capture);
         assert.equal(await db.collection('sales').countDocuments(),0);
         assert.equal(await page.$$eval(rows,items=>items.length),12);
         console.log('PASS practice loaded twelve lines without submitting a sale');
@@ -91,6 +92,7 @@ exports.exercise=async({page,db,capture,key,errors,desktop,practice})=>{
             el.textContent.includes('Butter croissant') && Number(el.querySelector('.cart-qty').value)===2),{},rows);
         await measure('rescan',0);
         await page.waitForFunction(()=>document.activeElement.id==='sales_new_item_name');
+        await checkCaptions(page,capture);
         await checkWorkspace(page,capture,rows);
         await page.focus(query);
         const tender=async()=>{
@@ -175,6 +177,28 @@ exports.exercise=async({page,db,capture,key,errors,desktop,practice})=>{
     return verifySale(db,errors);
 };
 
+async function checkCaptions(page,capture){
+    await page.waitForFunction(name=>Array.from(document.querySelectorAll('#items_view_hide .description-prod p'))
+        .some(node=>node.textContent.trim()===name),{timeout:5000},names[1]);
+    await page.evaluate(()=>document.fonts.ready);
+    const tiles=await page.$$eval('#items_view_hide .wsk-cp-product',cards=>cards.filter(card=>card.offsetWidth)
+        .map(card=>{
+            const text=card.querySelector('.description-prod p');
+            if(!text)return null;
+            const range=document.createRange();
+            range.selectNodeContents(text);
+            const label=text.getBoundingClientRect(),tile=card.getBoundingClientRect();
+            const clipped=[...range.getClientRects()].some(rect=>rect.left<Math.max(label.left,tile.left)-1 ||
+                rect.right>Math.min(label.right,tile.right)+1 || rect.bottom>Math.min(label.bottom,tile.bottom)+1);
+            return {name:text.textContent.trim(),clipped};
+        }).filter(Boolean));
+    const clipped=tiles.filter(t=>t.clipped);
+    console.log('Product captions',tiles.length,'clipped',clipped.length);
+    if(clipped.length)await capture('clipped');
+    assert.ok(tiles.some(tile=>tile.name===names[1]));
+    assert.deepEqual(clipped,[]);
+}
+
 async function checkWorkspace(page,capture,rows){
     const selector='#sales_table > .table-responsive';
     const state=()=>page.evaluate(r=>({
@@ -211,6 +235,7 @@ async function checkWorkspace(page,capture,rows){
         for(const preset of [...presets,'custom']){
             await apply({preset,overrides:preset==='custom'?{primaryColor:'#006455',fontSize:17}:{}},
                 preset==='custom'?'rtl':dir);
+            await checkCaptions(page,capture);
             const result=await page.evaluate(selector=>{
                 const viewport=document.querySelector(selector);
                 const pay=document.querySelector('#paymentdisplay a.change-pay-text').getBoundingClientRect();

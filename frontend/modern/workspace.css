@@ -219,8 +219,14 @@ body.posnic-workspace {
         border-radius:14px;background:var(--ws-surface);border-color:var(--ws-line);
     }
     .posnic-workspace #sales_new .wsk-cp .wsk-cp-img {order:-1;padding:6px;background:var(--ws-surface)}
-    .posnic-workspace #sales_new .wsk-cp .description-prod {padding:4px 6px 0;border:0}
-    .posnic-workspace #sales_new .wsk-cp .description-prod p {font-size:14px;color:var(--ws-ink)}
+    .posnic-workspace #sales_new .wsk-cp .description-prod {
+        padding:4px 6px 0; border:0; display:block; -webkit-line-clamp:unset;
+    }
+    .posnic-workspace #sales_new .wsk-cp .description-prod p {
+        font-size:14px; color:var(--ws-ink); display:block; -webkit-line-clamp:unset;
+        white-space:normal; overflow-wrap:anywhere; text-wrap:balance;
+        min-height:2.6em; unicode-bidi:plaintext;
+    }
     .posnic-workspace #sales_new .wsk-cp .price-text-color {font-size:17px;font-weight:700;color:var(--ws-ink)}
     .posnic-workspace #sales_new .wsk-cp .wsk-cp-stock {font-size:12px;padding-bottom:9px}
     .posnic-workspace #sales_new #sales_table>.table-responsive {
