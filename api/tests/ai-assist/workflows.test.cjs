@@ -17212,6 +17212,65 @@ test('tender wording reaches a reviewed discounted checkout at '+width,async t=>
   fs.writeFileSync(path.join(dir,'Cash-'+width+'.json'),JSON.stringify({width,question,tender,change,bills,stock}));
 });
 
+test('spoken cash values preserve paise and require a separate checkout confirmation',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,register:[],cash_register_enable:false,currency:'INR'}});
+  const sku=await item('TEA-822',{name:'Tea',selling_price:42.25,available_quantity:12,tax_type:'inclusive'});
+  const state=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray(),
+    audits:await db.collection('audit_log').countDocuments({event:'assist_checkout',actor_user_id:owner}),
+    movements:await db.collection('stocklogs').countDocuments({view_item_id:sku})
+  });
+  const before=await state(),turns=[];
+  assert.deepEqual(before,{stock:12,sales:[],audits:0,movements:0});
+  const foreignQuestion='Sell 2 Tea, paid five hundred rupees in cash';
+  await db.collection('branches').updateOne({_id:branch},{$set:{currency:'USD'}});
+  const foreign=await post('ask',{question:foreignQuestion},{status:400,envelope:true});
+  assert.match(foreign.message,/currency of this outlet/i);
+  assert.deepEqual(await state(),before);
+  await db.collection('branches').updateOne({_id:branch},{$set:{currency:'INR'}});
+  let review;
+  for(const [clause,amount] of [
+    ['customer paid five hundred cash','500'],
+    ['cash received: one thousand and fifty rupees','1050'],
+    ['collect 200 rupees in cash','200'],
+    ['paid in cash one hundred and twenty-five rupees and five paise','125.05']
+  ]){
+    const question='Sell 2 Tea, '+clause;
+    review=await ask(question);
+    const summary=review.receipt_summary;
+    turns.push({question,answer:review.answer,summary,review:review.cash_review,state:await state()});
+    assert.equal(summary?.proposed_cash,amount,question);
+    assert.equal(summary.total,84.5);
+    assert.deepEqual(turns.at(-1).state,before);
+    if(amount!=='125.05')await post('cash-sales/'+review.cash_review+'/cancel');
+  }
+  const route='cash-sales/'+review.cash_review+'/confirm';
+  const saved=await post(route);
+  const retry=await post(route);
+  assert.equal(retry.duplicate,true);
+  assert.equal(String(saved.sales_id),String(retry.sales_id));
+  const after=await state();
+  assert.deepEqual(after,{stock:10,sales:[{_id:new ObjectId(saved.sales_id),sales_total:84.5,cash_received:125.05,
+    change_due:40.55,payment_status:'Paid'}],audits:1,movements:1});
+  const audit=await db.collection('audit_log').findOne({event:'assist_checkout',actor_user_id:owner});
+  assert.deepEqual([audit.entity_id,audit.details.checkout_review_id,audit.amount],[String(saved.sales_id),review.cash_review,84.5]);
+  if(process.env.ASSIST_SPOKEN_CASH_PROOF)fs.writeFileSync(process.env.ASSIST_SPOKEN_CASH_PROOF,
+    JSON.stringify({before,foreignQuestion,foreign:foreign.message,turns,route,duplicate:retry.duplicate,after},null,2));
+});
+
+test('spoken cash values exclude uncertain amounts, unit prices and conflicting instructions',()=>{
+  const {parse}=require('../../src/services/ai-assist-cash-sales');
+  for(const tail of ['paid one hundred or two hundred cash','paid five hundred and cash','paid five five cash',
+    'paid one thousand thousand cash','paid one hundred rupees and one hundred paise cash',
+    'paid minus five hundred cash','paid one hundred and a half cash','paid two hundred dollars cash',
+    'not paid five hundred cash','if paid five hundred cash','at five hundred rupees each for cash',
+    'cash received two hundred and fifty or more','paid 100 cash and paid two hundred cash'])
+    assert.equal(parse('Sell 2 Tea, '+tail)?.tender?.amount,undefined,tail);
+});
+
 test('spoken and labelled cash tender stays separate from product quantity and price',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

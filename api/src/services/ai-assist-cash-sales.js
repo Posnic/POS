@@ -148,17 +148,21 @@ function checkoutCommand(question) {
 // or a bare amount must never become the cash received. Keep the amount as
 // text until the branch currency and precision have been checked.
 function cashClause(text) {
-  const leading = /(?:[.,;]\s*|\s+)(?:and\s+)?(?:(?:the\s+)?customer\s+)?(?:received?|take|collect|paid|tendered|gave(?:\s+me)?)\s+((?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+)\s+(?:in\s+)?cash[.!?]?$/iu;
-  const labelled = /(?:[.,;]\s*|\s+)(?:and\s+)?(?:(?:(?:the\s+)?customer\s+)?paid\s+(?:in\s+)?cash|cash\s+(?:received|tendered|paid))\s*:?\s*((?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+?)[.!?]?$/iu;
+  const leading = /(?:[.,;]\s*|\s+)(?:and\s+)?(?:(?:the\s+)?customer\s+)?(?:received?|take|collect|paid|tendered|gave(?:\s+me)?)\s+((?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+|[a-z\d][a-z\d\s-]{0,139}?)\s+(?:in\s+)?cash[.!?]?$/iu;
+  const labelled = /(?:[.,;]\s*|\s+)(?:and\s+)?(?:(?:(?:the\s+)?customer\s+)?paid\s+(?:in\s+)?cash|cash\s+(?:received|tendered|paid))\s*:?\s*((?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+?|[a-z\d][a-z\d\s-]{0,139}?)[.!?]?$/iu;
   const end = leading.exec(text) || labelled.exec(text);
   if (!end) return;
-  const value=end[1];
-  const amount=/^(?:(₹|INR|Rs\.?)\s*)?(\d+(?:,\d+)*(?:\.\d{1,4})?)$/iu.exec(value);
-  if (!amount) return;
-  const whole=amount[2].split('.')[0];
-  if (whole.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})$/.test(whole)) return;
   const basket=text.slice(0,end.index).trim();
   if (/\b(?:not|never|don['’]t|without|if|or|split|paid|received|tendered|refund|cancel)\b/i.test(basket)) return;
+  const value=end[1];
+  const amount=/^(?:(₹|INR|Rs\.?)\s*)?(\d+(?:,\d+)*(?:\.\d{1,4})?)$/iu.exec(value);
+  if (!amount) {
+    const tender = require('./ai-assist-spoken-amount').spokenAmount(value);
+    if (tender) return { basket, tender };
+    return;
+  }
+  const whole=amount[2].split('.')[0];
+  if (whole.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})$/.test(whole)) return;
   return {basket,tender:{amount:amount[2].replace(/,/g,''),rupees:Boolean(amount[1])}};
 }
 

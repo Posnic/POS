@@ -39,11 +39,7 @@ const {
 } = require('./ask-posnic.service');
 const moment = require('moment-timezone');
 
-const smallNumbers =
-  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
-    ' '
-  );
-const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const { spokenGroup } = require('./ai-assist-spoken-amount');
 
 // Read the values captured on the receipt, including older till field names.
 function receiptLines(forExport = false) {
@@ -64,26 +60,7 @@ function receiptLines(forExport = false) {
 function reportQuantity(raw) {
   if (/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
   const words = raw.toLowerCase().replace(/-/g, ' ').trim().split(/\s+/);
-  let hundreds = 0;
-  if (words[1] === 'hundred') {
-    const leading = words[0] === 'a' ? 1 : smallNumbers.indexOf(words[0]);
-    if (leading < 1 || leading > 3) return NaN;
-    hundreds = leading * 100;
-    words.splice(0, 2);
-    if (!words.length) return hundreds;
-    if (words[0] === 'and') words.shift();
-  }
-  const first = words[0];
-  if (words.length === 1) {
-    if (first === 'a' && !hundreds) return 1;
-    const small = smallNumbers.indexOf(first);
-    if (small > 0) return hundreds + small;
-  }
-  const decade = tens.indexOf(first);
-  if (decade < 0 || words.length > 2) return NaN;
-  const ones = words.length === 2 ? smallNumbers.indexOf(words[1]) : 0;
-  if (ones < 0 || ones > 9 || (words.length === 2 && !ones)) return NaN;
-  return hundreds + (decade + 2) * 10 + ones;
+  return spokenGroup(words, 3);
 }
 
 const months =
