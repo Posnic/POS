@@ -22,7 +22,7 @@ module.exports = async function registerCurrency(t, data, currency, editing) {
   page.setDefaultTimeout(5500);
   await page.setViewport({width: 900, height: 480});
   await page.setContent('<main><h2>Register · ' + currency + '</h2>Opening float ' +
-    '<input type="hidden" id="reg_upd_id"><span id="register_opening_amount"></span>' + table + '</main>');
+    '<input type="hidden" id="reg_upd_id"><span id="register_opening_amount"></span>' + '<div class="table-responsive">' + table + '</div></main>');
   const asset = name => path.join(root, 'static', name);
   await page.addStyleTag({path: asset('style/css/bootstrap.min.css')});
   await page.addStyleTag({content: 'main{padding:24px}table{margin-top:16px}'});
@@ -86,6 +86,27 @@ module.exports = async function registerCurrency(t, data, currency, editing) {
       }));
     assert.ok(feedback.every(el=>el.visible && el.text.trim()),JSON.stringify(feedback));
     await capture('interrupted');
+    for (const width of [320,390,667,768,1280]) {
+      await page.setViewport({width,height:700});
+      assert.ok(await page.$eval('.table-responsive',el=>el.scrollWidth<=el.clientWidth+1),
+        currency+' payment table needs horizontal scrolling at '+width);
+      const labels=await page.evaluate(()=>[
+        document.querySelector('thead tr').offsetHeight>0,
+        ...Array.from(document.querySelectorAll('tbody tr:first-child td > lang'),el=>el.offsetHeight>0)
+      ]);
+      assert.deepEqual(labels,[width>=768,width<768,width<768,width<768]);
+      await capture('retry-'+width);
+      const clipped=await page.evaluate(()=>{
+        const container=document.querySelector('.table-responsive').getBoundingClientRect();
+        return ['.editable-input input','.editable-submit','.editable-cancel','.editable-error-block']
+          .filter(selector=>{
+            const box=document.querySelector(selector).getBoundingClientRect();
+            return box.left<container.left-1 || box.right>container.right+1 || !box.width || !box.height;
+          });
+      });
+      assert.deepEqual(clipped,[],currency+' retry at '+width);
+    }
+    await page.setViewport({width:900,height:480});
     assert.equal(await value(),original,'The failed save must retain the accepted amount');
     await page.waitForSelector(input,{visible:true});
     assert.equal(await page.$eval(input,el=>el.value),String(editing.body.countedAmount));

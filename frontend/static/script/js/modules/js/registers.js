@@ -318,7 +318,16 @@ PosnicPro.registers = {
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
                             '</tr>';
                         
-                        $('#payment_tally_tbody').append(trow);
+                        var tally = $('#payment_tally_tbody');
+                        var header = tally.siblings('thead').children('tr').addClass('d-none d-md-table-row');
+                        var row = $(trow).addClass('d-block d-md-table-row').appendTo(tally);
+                        row.children('th,td').addClass('d-block d-md-table-cell text-wrap').each(function (index) {
+                            if (!index) return;
+                            // Reuse the translated column names when the row stacks on small screens.
+                            header.find('th').eq(index).children('lang').clone()
+                                .addClass('d-block d-md-none small font-weight-bold mb-1')
+                                .prependTo(this);
+                        });
                         
                         // Initialize editable for counted amount with backend save
                         $('#counted_' + methodId + '_amount').editable({
