@@ -49335,6 +49335,72 @@ test('unusual cash differences use prior closes per till and recheck scheduled p
   if(process.env.OUTLIER_PROOF)fs.writeFileSync(process.env.OUTLIER_PROOF+'.json',JSON.stringify({records,scope,question,report,empty,scheduleQuestion,results,captures,blocked,screens},null,2));
 });
 
+test('actual adjustment and incomplete catalog history distinguish stock counts from purchase cost checks',async t=>{
+  const users=db.collection('users'),logs=db.collection('stocklogs'),auth={bearer:staffToken};
+  const itemId=await item('COUNT-S',{name:'Loose tea',selling_price:null,company_price:null,image:null});
+  const now=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const entries=Array.from({length:9},(_,i)=>({...scope,_id:new ObjectId(),view_item_id:itemId,item_name:'Loose tea',
+    date:now.clone().subtract(i,'days').toDate(),opening_balance:10,closing_balance:i?9:1,process:'Inventory count'}));
+  await logs.insertMany(entries);
+  t.after(()=>logs.deleteMany({_id:{$in:entries.map(e=>e._id)}}));
+  const grant=(financials,branchWrite=true,items=true)=>users.updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':financials,'access.branch.write':branchWrite,'access.item.read':items}});
+  const question='Which products are incomplete?',movement='Show unusual stock adjustments today';
+  await grant(true);
+  const costs=await post('ask',{question},auth);
+  assert.equal(costs.checks_purchase_cost,true);
+  assert.match(JSON.stringify(costs.presentation.rows),/purchase cost/i);
+  await grant(false);
+  const plain=await post('ask',{question},auth);
+  assert.equal(plain.checks_purchase_cost,false);
+  assert.doesNotMatch(JSON.stringify(plain),/purchase cost/i);
+  const stock=await post('ask',{question:movement},auth);
+  assert.equal(stock.intent,'stock_movements');
+  assert.equal(stock.stock_direction,'outliers');
+  const row=stock.presentation.rows.find(r=>r[0]==='Loose tea');
+  assert.deepEqual(row.slice(3,6),[10,1,-9]);
+  assert.match(row[7],/above usual range/i);
+  const states=[];
+  const check=async(state,expected)=>{
+    const registry=(await call(assistant+'capabilities?version=3',auth)).reports.map(r=>r.name);
+    assert.equal(registry.includes('adjustmentOutliers'),expected[0]);
+    assert.equal(registry.includes('incompleteCatalog'),expected[1]);
+    const page=(await call(assistant+'history?page=1',auth)).chats;
+    const visible=[];
+    for(const [i,report] of [stock,plain,costs].entries()){
+      const id=report.conversation_id;
+      const detail=await call(assistant+'history/'+id,auth);
+      for(const view of [detail,page.find(chat=>chat._id===id)]){
+        const saved=view.messages.find(m=>m.role==='assistant').payload;
+        if(expected[i]){
+          assert.equal(saved.intent,report.intent,state);
+          assert.deepEqual(saved.presentation.rows,report.presentation.rows);
+          assert.equal(saved.checks_purchase_cost,report.checks_purchase_cost);
+          assert.equal(saved.stock_direction,report.stock_direction);
+        }else{
+          assert.equal(saved.intent,'restricted',state);
+          assert.deepEqual(Object.keys(saved).sort(),['answer','intent','metrics','mode']);
+        }
+      }
+      if(expected[i])visible.push(['adjustments','catalog','catalog with costs'][i]);
+    }
+    states.push({state,visible});
+  };
+  await check('no financial access',[true,true,false]);
+  await grant(false,false);
+  await check('branch write removed',[false,true,false]);
+  await post('ask',{question:movement},{...auth,status:403});
+  await grant(true,true,false);
+  await check('item access removed',[true,false,false]);
+  await post('ask',{question},{...auth,status:403});
+  await grant(true);
+  await check('restored',[true,true,true]);
+  if(process.env.ASSIST_STOCK_ACCESS)fs.writeFileSync(process.env.ASSIST_STOCK_ACCESS,JSON.stringify({
+    question,movement,stock:stock.intent,direction:stock.stock_direction,row,plain:plain.presentation.rows,
+    costs:costs.presentation.rows,states
+  },null,2));
+});
+
 test('unusual stock adjustments reconcile till and mobile journals with scoped SKU baselines',async t=>{
   const logs=db.collection('stocklogs'),items=db.collection('items');
   await logs.deleteMany(scope);
