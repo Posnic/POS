@@ -49740,13 +49740,27 @@ test('delivery authorization during receipt after '+change+' changes',async t=>{
   }
 });
 
-for(const concurrent of process.env.ASSIST_REFUND_REPLICA==='1'?[false]:[false,true])
-test('delivery authorization changes after the first line prevent duplicate stock on retry'+(concurrent?' with intervening stock adjustment':''),async t=>{
+const deliveryAdjustments=[
+  {kind:'none',balance:10},
+  {kind:'unlogged',pending:11},
+  {kind:'damage',steps:[['Damage',1]],balance:9},
+  {kind:'found',steps:[['Stock found',3]],balance:13},
+  {kind:'mixed',steps:[['Loss',2],['Stock found',0.5]],balance:8.5},
+  {kind:'count',steps:[['Inventory count',11]],pending:11},
+  {kind:'recount',steps:[['Loss',1],['Inventory count',12]],pending:12},
+  {kind:'short',steps:[['Damage',11]],pending:1},
+  {kind:'exhausted',steps:[['Loss',12],['Stock found',4]],pending:4},
+  {kind:'conflict',steps:[['Damage',1]],pending:11},
+  {kind:'journal',steps:[['Damage',1]],pending:11},
+  {kind:'outlet-change',steps:[['Damage',1]],pending:11}
+];
+for(const {kind,steps=[],balance,pending} of process.env.ASSIST_REFUND_REPLICA==='1'?deliveryAdjustments.slice(0,1):deliveryAdjustments)
+test('delivery authorization changes after the first line prevent duplicate stock on retry · '+kind,async t=>{
   const branches=db.collection('branches'),items=db.collection('items');
   const original=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
   t.after(()=>branches.replaceOne({_id:branch},original));
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_receive']}});
-  const ids=await Promise.all(['BOX-A','BOX-B'].map(name=>item(name,{company_price:10,available_quantity:10})));
+  const ids=await Promise.all(['BOX-A','BOX-B'].map(name=>item(name,{company_price:10,available_quantity:10,branch_access:[{branch_id:branch}]})));
   const {receiving_id:id}=await call('/api/receivings',{method:'POST',body:{
     supplier_id:String(new ObjectId()),supplier_name:'Box Supply',status:'Open',invoice_total_declared:200,
     items:ids.map((sku,i)=>({item_id:String(sku),item_name:'Box '+i,item_quantity:10,item_tax:0}))
@@ -49760,7 +49774,16 @@ test('delivery authorization changes after the first line prevent duplicate stoc
     const result=await insert.apply(this,args);
     if(!changed && this.collectionName==='stocklogs' && args[0].process==='Receive Purchase'){
       changed=true;
-      if(concurrent)await items.updateOne({_id:ids[0]},{$inc:{available_quantity:-1}});
+      if(kind==='unlogged')await items.updateOne({_id:ids[0]},{$inc:{available_quantity:-1}});
+      for(const [reason,qty] of steps){
+        const adjustment=await call('/api/items/stockAdjustment',{method:'POST',body:{
+          reason,note:'Count during delivery',rows:[{item_id:String(ids[0]),qty}]
+        }});
+        assert.equal(adjustment.updated,1);
+      }
+      if(kind==='journal')await items.updateOne({_id:ids[0]},{$set:{pending_stock_journals:[{operationId:new ObjectId()}]}});
+      if(kind==='outlet-change')await items.updateOne({_id:ids[0]},{$set:{branch_access:[{branch_id:otherBranch}]}});
+      if(kind==='conflict')await db.collection('stocklogs').updateOne({view_item_id:ids[0],process:'Damage'},{$set:{count:'-2'}});
       await items.updateOne({_id:ids[1]},{$set:{is_active:false}});
     }
     return result;
@@ -49778,34 +49801,38 @@ test('delivery authorization changes after the first line prevent duplicate stoc
   await submit(409);
   assert.ok(changed);
   const after=await read();
-  if(concurrent){
-    assert.deepEqual(after,{stock:[11,10],logs:1,received:[0,0],pending:true});
+  const records=await db.collection('stocklogs').find({view_item_id:ids[0]}).sort({_id:1}).toArray();
+  const movements=records.map(({process,adjustment_mode,count,opening_balance,closing_balance})=>({process,adjustment_mode,count,opening_balance,closing_balance}));
+  assert.equal(records.filter(row=>row.adjustment_mode).length,steps.length);
+  if(pending!==undefined){
+    assert.deepEqual(after,{stock:[pending,10],logs:1,received:[0,0],pending:true});
+    assert.equal(records.length,1+steps.length);
     await items.updateOne({_id:ids[1]},{$set:{is_active:true}});
     await submit(409);
     assert.deepEqual(await read(),after);
     if(process.env.ASSIST_DELIVERY_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_DELIVERY_POLICY,
-      'intervening.json'),JSON.stringify({before,after,statuses,retryUnchanged:true}));
+      kind+'.json'),JSON.stringify({before,after,statuses,steps,movements,retryUnchanged:true}));
     return;
   }
-  assert.deepEqual(after,replica?before:{stock:[10,10],logs:1,received:[0,0],pending:false});
+  assert.deepEqual(after,replica?before:{stock:[balance,10],logs:1,received:[0,0],pending:false});
   const logs=await db.collection('stocklogs').find({view_item_id:ids[0],assist_delivery:{$exists:true}}).sort({_id:1}).toArray();
   if(replica)assert.equal(logs.length,0);
   else{
     assert.equal(logs.length,2);
     assert.equal(String(logs[1].reversal_of),String(logs[0]._id));
     assert.equal(logs[0].count+logs[1].count,0);
-    assert.equal(logs[1].opening_balance,12);
-    assert.equal(logs[1].closing_balance,10);
+    assert.equal(logs[1].opening_balance,balance+2);
+    assert.equal(logs[1].closing_balance,balance);
   }
   await items.updateOne({_id:ids[1]},{$set:{is_active:true}});
   await submit(200);
   const restored=await read();
-  assert.deepEqual(restored,{stock:[12,12],logs:replica?2:3,received:[2,2],pending:false});
+  assert.deepEqual(restored,{stock:[balance+2,12],logs:replica?2:3,received:[2,2],pending:false});
   assert.equal((await post('deliveries/status',{token})).verified,true);
   await submit(409);
   assert.deepEqual(await read(),restored);
   if(process.env.ASSIST_DELIVERY_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_DELIVERY_POLICY,
-    (replica?'replica-':'single-')+'second.json'),JSON.stringify({replica,statuses,before,after,restored,retryUnchanged:true,adjustments:logs.map(({process,count,opening_balance,closing_balance})=>({process,count,opening_balance,closing_balance}))}));
+    (replica?'replica-':'single-')+kind+'.json'),JSON.stringify({replica,statuses,before,after,restored,steps,movements,retryUnchanged:true,adjustments:logs.map(({process,count,opening_balance,closing_balance})=>({process,count,opening_balance,closing_balance}))}));
 });
 
 test('supplier delivery review records partial stock once and completes the open purchase',async t=>{

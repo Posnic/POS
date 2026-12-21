@@ -1667,21 +1667,55 @@ async function claimPurchaseMovement(collection, receipt, action, options, deliv
   return token;
 }
 
-// Standalone MongoDB cannot abort a batch. Reverse only confirmed movements
-// from our still-pending claim. Preserve the claim for reconciliation if an
-// item changed again, a log write fails, or the outcome is uncertain.
+// A standalone receipt can overlap a stock adjustment. A physical count
+// replaces the balance, even if it happens to equal our original closing
+// quantity. Only replay a fully journalled sequence of relative changes.
+async function deliveryReversal(logs, line, product, updatedAt) {
+  const changes = await logs.find({
+    license: line.license, view_item_id: line.view_item_id,
+    _id: { $ne: line._id }, created_date: { $gte: line.created_date }
+  }, { projection: { adjustment_mode: 1, branch_id: 1, stocklog: 1, created_date: 1,
+    opening_balance: 1, count: 1, closing_balance: 1 } })
+    .sort({ created_date: 1, _id: 1 }).limit(51).toArray();
+  if (changes.length > 50) return null;
+  let opening = line.closing_balance;
+  for (const row of changes) {
+    if (!['add', 'subtract'].includes(row.adjustment_mode) ||
+        String(row.branch_id) !== String(line.branch_id) ||
+        row.stocklog !== true || !(row.created_date instanceof Date) ||
+        ![row.opening_balance, row.count, row.closing_balance].every(value =>
+          (typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+          Number.isFinite(Number(value)))) return null;
+    const delta = Number(row.count);
+    if ((row.adjustment_mode === 'add' ? delta <= 0 : delta >= 0) ||
+        Number(row.opening_balance) !== opening ||
+        stockBalance(opening, delta) !== Number(row.closing_balance)) return null;
+    opening = Number(row.closing_balance);
+    // Do not consume later replenishments to undo stock already used.
+    if (opening < line.count) return null;
+    updatedAt = row.created_date;
+  }
+  const closing = stockBalance(opening, -line.count);
+  if (closing < 0 || !Number.isFinite(closing)) return null;
+  return {
+    filter: { ...product, available_quantity: opening, updated_date: updatedAt ?? null,
+      'pending_stock_journals.0': { $exists: false } },
+    opening, closing
+  };
+}
+
 async function reverseDeliveryLines(items, logs, posted, delivery) {
-  for (const line of posted.reverse()) {
+  for (const {line, updatedAt} of posted.reverse()) {
     const product = delivery.productFilters.get(String(line.view_item_id));
-    const restored = await items.updateOne({
-      ...product, available_quantity: line.closing_balance
-    }, { $set: { available_quantity: line.opening_balance } });
+    const plan = await deliveryReversal(logs, line, product, updatedAt);
+    if (!plan) return false;
+    const restored = await items.updateOne(plan.filter, { $set: { available_quantity: plan.closing } });
     if (restored.matchedCount !== 1) return false;
     const now = new Date();
     await logs.insertOne({
       ...line, _id: new ObjectId(), reversal_of: line._id,
       process: 'Reverse Purchase Receipt', action: 'Void', count: -line.count,
-      opening_balance: line.closing_balance, closing_balance: line.opening_balance,
+      opening_balance: plan.opening, closing_balance: plan.closing,
       date: now, created_date: now, updated_date: now
     });
   }
@@ -1959,7 +1993,7 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
             updated_date: now,
           };
           const log = await stockLogsCollection.insertOne(movement, options);
-          if (!options.session && context.delivery) posted.push({ ...movement, _id: log.insertedId });
+          if (!options.session && context.delivery) posted.push({ line: { ...movement, _id: log.insertedId }, updatedAt: itemDoc.updated_date });
         }
       }
 
