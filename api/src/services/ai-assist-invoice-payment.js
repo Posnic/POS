@@ -35,15 +35,15 @@ function canCollect(req,prefs) {
     platform.capabilityAllowed(prefs,'actions',req.user) && prefs.allowed_actions.includes('sale_checkout');
 }
 
-function invoicesEnabled(req) {
-  return !['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase());
+function invoicesEnabled(values) {
+  return !['false','0','off','no','disabled','disable'].includes(String(values?.invoices_enable).toLowerCase());
 }
 
 async function authorize(req) {
   await require('./ai-assist-access').requireMode(req, 'write');
   const prefs = await platform.getPreferences(req);
   if (!canCollect(req,prefs)) fail('You need sales checkout permission to collect an invoice payment.',403);
-  if (!invoicesEnabled(req)) fail('Invoices are disabled for this outlet.',403);
+  if (!invoicesEnabled(req.assistFeatureValues)) fail('Invoices are disabled for this outlet.',403);
   return prefs;
 }
 
@@ -60,7 +60,7 @@ async function savedPaymentAccess(req,prefs,rows) {
     else if(payload.intent==='invoice_payment_details' && draft && !draft.id && !draft.number)
       permitted.add(payload); // No invoice selected yet.
   }
-  if (!payments.size || !req.assistAccess.cloud || !canCollect(req,prefs) || !invoicesEnabled(req))
+  if (!payments.size || !req.assistAccess.cloud || !canCollect(req,prefs) || !invoicesEnabled(req.assistFeatureValues))
     return payload=>!payments.has(payload);
   if(ids.size){
     const filter=await invoiceScope(req);
@@ -224,7 +224,7 @@ async function prepare(req, question) {
 
 async function confirm(req,res) {
   const prefs = await authorize(req);
-  req.verifyAssistPayment = require('./ai-assist-verified-read').beforeWrite(req, prefs);
+  const verifyAccess = require('./ai-assist-verified-read').beforeWrite(req, prefs, invoicesEnabled);
   let review;
   try { review = jwt.verify(req.body.token,secret(),{ algorithms:['HS256'], audience }); }
   catch { fail('Review the invoice payment again.',400); }
@@ -235,6 +235,15 @@ async function confirm(req,res) {
   if(!sale || !review.collection || review.identity!==invoiceSync.paymentIdentity(sale,invoice) ||
       review.collection.currency!==await paymentCurrency(req,sale))
     fail('The customer, invoice or currency changed. Review the payment again.',409);
+  // A cashier's session can close or move while the ledger is being read.
+  // Use the signed invoice ID, and never restart a payment after the claim.
+  req.verifyAssistPayment = async () => {
+    const current = await findInvoice(req, {id:review.invoice});
+    if (!current || current.status === 'cancelled' || String(current.sale_id) !== review.sale ||
+        invoiceSync.paymentIdentity(sale,current) !== review.identity)
+      fail('The invoice changed. Review the payment again.',409);
+    await verifyAccess();
+  };
   req.assistPaymentIdentity=review.identity;
   if (Object.hasOwn(req.body,'collection')) {
     if (!review.collection || !require('node:util').isDeepStrictEqual(req.body.collection,review.collection) ||

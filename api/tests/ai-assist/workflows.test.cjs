@@ -30926,6 +30926,87 @@ test('payment intake resolves outstanding invoices and customer payments before 
   }
 });
 
+function duringDebitLookup(t,saleId,changeAccess){
+  let fired=false;
+  const proto=Object.getPrototypeOf(db.collection('transaction')),find=proto.find;
+  t.mock.method(proto,'find',function(filter,...args){
+    const cursor=find.call(this,filter,...args);
+    if(!fired && this.collectionName==='transaction' && saleId.equals(filter?.sale_id)){
+      const read=cursor.toArray.bind(cursor);
+      cursor.toArray=async()=>{
+        const result=await read();
+        fired=true;
+        await changeAccess();
+        return result;
+      };
+    }
+    return cursor;
+  });
+}
+
+for(const change of ['logout','window','module'])
+test('invoice payment scope during debit lookup after '+change+' changes',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
+  const sessions=db.collection('user_sessions'),customers=db.collection('customers'),flags=db.collection('branch_features');
+  const customer=new ObjectId(),invoiceId=new ObjectId(),saleId=new ObjectId(),sessionId=new ObjectId();
+  const auth={bearer:staffToken},created=new Date(Date.now()-60000);
+  const session={...scope,_id:sessionId,user_id:cashier,is_active:true,logout_time:null,login_time:new Date(+created-5000)};
+  const old=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true}},{upsert:true});
+  t.after(async()=>{
+    if(old)await flags.replaceOne(scope,old);else await flags.deleteOne(scope);
+    await sessions.deleteOne({_id:sessionId});
+    await customers.deleteOne({_id:customer});
+    await invoices.deleteOne({_id:invoiceId});
+  });
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,
+    'access.report.read':true,'access.sales.read':true,'access.sales.write':true,'access.sales.session_filter':true}});
+  await sessions.insertOne(session);
+  await customers.insertOne({...scope,_id:customer,name:'Scope test'});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-WINDOW',sale_id:saleId,status:'unpaid',balance:120,total:120,created_date:created});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'WINDOW',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120,created_date:created});
+  await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
+  const question='Collect 35.75 cash for invoice INV-WINDOW';
+  const review=await post('ask',{question},auth);
+  assert.ok(review.invoice_payment_review,review.answer);
+  const body={token:review.invoice_payment_review,collection:review.collection};
+  const snapshot=async()=>({invoice:await invoices.findOne({_id:invoiceId}),sale:await sales.findOne({_id:saleId}),
+    buyer:await customers.findOne({_id:customer}),rows:await ledger.find({}).sort({_id:1}).toArray()});
+  const before=await snapshot();
+  let changed=false;
+  duringDebitLookup(t,saleId,async()=>{
+    if(change==='module')await flags.updateOne(scope,{$set:{invoices_enable:false}});
+    else await sessions.updateOne({_id:sessionId},{$set:change==='logout'
+      ? {is_active:false,logout_time:new Date()} : {login_time:new Date(+created+5000)}});
+    changed=true;
+  });
+  const statuses=[],evidence={change,question,answer:review.answer,statuses};
+  const submit=status=>post('invoices/payment',body,{...auth,status,onStatus:code=>statuses.push(code)});
+  const summary=({invoice,sale,rows})=>({balance:invoice.balance,due:sale.payment_pending,
+    payments:invoice.payments?.length||0,ledger:rows.map(r=>[r.type,r.amount])});
+  const save=()=>{if(process.env.ASSIST_MONEY_POLICY)fs.writeFileSync(
+    require('path').join(process.env.ASSIST_MONEY_POLICY,'scope-'+change+'.json'),JSON.stringify(evidence,null,2));};
+  try{
+    await submit(change==='window'?409:403);
+  }finally{
+    Object.assign(evidence,{changed,before:summary(before),after:summary(await snapshot())});
+    save();
+  }
+  assert.ok(changed);
+  assert.deepEqual(await snapshot(),before);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  await sessions.replaceOne({_id:sessionId},session);
+  assert.equal((await submit(200)).balance,84.25);
+  const paid=await snapshot();
+  assert.equal(paid.invoice.payments.length,1);
+  assert.equal(paid.rows.length,2);
+  assert.equal((await submit(200)).already,true);
+  assert.deepEqual(await snapshot(),paid);
+  evidence.restored=summary(paid);
+  evidence.repeated=summary(await snapshot());
+  save();
+});
+
 for(const flow of ['payment','payment ledger lookup','refund'])for(const change of ['shop','mode','employee'])
 test('money authorization during '+flow+' after '+change+' changes',async t=>{
   const customer=new ObjectId(),saleId=new ObjectId(),invoiceId=new ObjectId();
@@ -30974,19 +31055,7 @@ test('money authorization during '+flow+' after '+change+' changes',async t=>{
     }
   }
   if(flow==='payment ledger lookup'){
-    const proto=Object.getPrototypeOf(db.collection('transaction')),find=proto.find;
-    t.mock.method(proto,'find',function(filter,...args){
-      const cursor=find.call(this,filter,...args);
-      if(!changed && this.collectionName==='transaction' && saleId.equals(filter?.sale_id)){
-        const read=cursor.toArray.bind(cursor);
-        cursor.toArray=async()=>{
-          const result=await read();
-          await changeAccess();
-          return result;
-        };
-      }
-      return cursor;
-    });
+    duringDebitLookup(t,saleId,changeAccess);
   }else{
     t.mock.method(service,method,async function(...args){
       await changeAccess();

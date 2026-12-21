@@ -15,16 +15,17 @@ function grants(user) {
   }));
 }
 
-function begin(req, preferences) {
+function begin(req, preferences, featureAllowed) {
   const original = grants(req.user);
   const { branch_id: branchId, license: licenseId } = platform.scope(req);
   return async function verify(currentPreferences) {
-    const [current, enabled, user] = await Promise.all([
+    const [current, features, user] = await Promise.all([
       currentPreferences ?? platform.getPreferences(req),
-      require('./ai-assist-beta').enabled(branchId, licenseId),
+      require('./ai-assist-beta').featureState(branchId, licenseId),
       require('../middleware/auth').revalidateOperator(req),
     ]);
-    if (!enabled || !activeOperator(user) || !isDeepStrictEqual(original, grants(user)) ||
+    if (!features.enabled || (featureAllowed && !featureAllowed(features.values)) ||
+        !activeOperator(user) || !isDeepStrictEqual(original, grants(user)) ||
         !isDeepStrictEqual(preferences, current)) {
       throw Object.assign(new Error('Access changed. Refresh and try again.'), { statusCode: 403 });
     }
@@ -56,8 +57,8 @@ module.exports.begin = begin;
 
 // Capture the original authorization before loading the reviewed records.
 // Recheck before the first write, never between parts of a claimed transaction.
-module.exports.beforeWrite = function beforeWrite(req, preferences) {
-  const verify = begin(req, preferences);
+module.exports.beforeWrite = function beforeWrite(req, preferences, featureAllowed) {
+  const verify = begin(req, preferences, featureAllowed);
   return async () => {
     await require('./ai-assist-access').requireMode(req, 'write');
     await verify();
