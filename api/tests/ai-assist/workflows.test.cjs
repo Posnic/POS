@@ -25308,7 +25308,54 @@ test('support attachment preview sends only reviewed text at '+width,async t=>{
   await inspect('confirmed');
   const statuses=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/support').map(e=>e.status));
   assert.deepEqual(statuses,[502,200]);
-  fs.writeFileSync(path.join(dir,'Support-'+width+'.json'),JSON.stringify({question,width,preview,edited,statuses,ordinaryFields:Object.keys(plain[0]).sort(),
+  // Signing out while feedback is open must also invalidate cached contact details.
+  await page.type(field('comment'),'Private draft');
+  await page.click(field('include_chat'));
+  await page.waitForSelector(field('transcript'),{visible:true});
+  const cleared=await page.evaluate(()=>{
+    window.dispatchEvent(new StorageEvent('storage',{key:'posnic_jwt_token'}));
+    const val=name=>document.getElementById('posnic_feedback_'+name);
+    return ['email','comment','transcript'].every(name=>!val(name).value) &&
+      !val('include_chat').checked && !$('#posnic_feedback_dialog').data('assistPreview') &&
+      !$('#posnic_feedback_dialog').data('assistSubmit') && !val('status').textContent;
+  });
+  assert.equal(cleared,true,'the prior operator’s draft must be cleared on sign-out');
+  await page.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
+  await page.waitForSelector(field('dialog'),{hidden:true});
+  await page.evaluate(()=>{
+    window.PosnicPro.get=(route,done)=>{window.oldContext=done;};
+    $('#posnic_feedback_dialog').modal('show');
+    window.dispatchEvent(new StorageEvent('storage',{key:'username'}));
+    window.oldContext({data:{email:'previous@example.invalid',account:'Previous shop'}});
+  });
+  assert.equal(await page.$eval(field('email'),n=>n.value),'');
+  assert.equal(await page.$eval(field('context'),n=>n.textContent),'');
+  await page.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
+  await page.waitForSelector(field('dialog'),{hidden:true});
+  assert.equal(await page.evaluate(()=>window.noAttachment.length),1);
+  assert.equal(requests.length,2);
+  await page.evaluate(()=>{
+    PosnicPro.get=(route,done)=>done({data:{email:'next@example.invalid'}});
+    const request=PosnicPro.request;
+    PosnicPro.request=(options,ok,fail)=>{
+      if(options.url==='base/help-feedback'){window.lateFeedback=ok;return;}
+      return request(options,ok,fail);
+    };
+    $('#posnic_feedback_dialog').modal('show');
+  });
+  await page.waitForSelector(field('dialog')+'.show',{visible:true});
+  assert.equal(await page.$eval(field('email'),n=>n.value),'next@example.invalid');
+  await page.type(field('comment'),'Another private draft');
+  await page.click(field('send'));
+  await page.waitForFunction(()=>!!window.lateFeedback);
+  await page.evaluate(()=>{
+    window.dispatchEvent(new StorageEvent('storage',{key:'username'}));
+    window.lateFeedback({type:'success',data:{reference:'STALE'}});
+  });
+  await page.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
+  assert.equal(await page.$eval(field('status'),n=>n.textContent),'');
+  assert.equal(await page.$eval(field('comment'),n=>n.value),'');
+  fs.writeFileSync(path.join(dir,'Support-'+width+'.json'),JSON.stringify({question,width,preview,edited,statuses,cleared,ordinaryFields:Object.keys(plain[0]).sort(),
     attachments:requests.map(v=>v.attachments[0].data),linked:requests.map(v=>!!v.assistExchange)},null,2));
 });
 

@@ -4192,7 +4192,7 @@ $(function () {
         resetSearch();historyRevision++;recent=[];search.val('');historyList.empty();
         $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
         $('.assist-history-settings dialog[open]').each(function(){this.close();});
-        $('#posnic_feedback_dialog').removeData('assistSubmit');
+        $('#posnic_feedback_dialog').removeData('assistSubmit').removeData('assistPreview').trigger('posnic:feedback-reset');
     }
     function visible(){
         const active=PosnicPro.local.get('branch_id_set');if(active!==branch){
