@@ -73,12 +73,12 @@ function storedPaymentEntries() {
 // A return keeps the original split on the receipt. Only attribute a
 // remaining balance to a method when the saved allocations still reconcile
 // or there is a single original tender. Never invent a proportional refund.
-function reportPaymentEntries() {
+function reportPaymentEntries(balance = reportSaleTotal()) {
   const decimal = input => ({ $convert: { input, to: 'decimal', onError: null, onNull: null } });
   const entries = storedPaymentEntries();
   const single = k => [{ k, v: '$$balance' }];
   return { $let: {
-    vars: { raw: entries, balance: reportSaleTotal() },
+    vars: { raw: entries, balance },
     in: { $let: {
       vars: {
         positive: { $filter: { input: '$$raw', cond: { $gt: [decimal('$$this.v'), 0] } } },

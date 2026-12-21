@@ -75,20 +75,29 @@ function checkedAmount(decimal, currencyDigits) {
 
 // Receipt totals have used three field names across till versions. Coerce
 // numeric strings, preserving a genuine zero and rejecting invalid BSON types.
-function recordedAmounts({ invoiceTotal = false, grossCollections = false } = {}) {
+function invoiceAmounts({ grossCollections = false } = {}) {
   // Some older returns retain only the balance and cumulative refunds.
   const legacyAmount = grossCollections ? { $cond: [
     { $in: ['$sale_process', ['PartialReturn', 'FullReturn']] },
-    { $add: ['$items_total', '$items_return_total'].map(input => ({
-      $convert: { input, to: 'decimal', onError: null, onNull: null },
-    })) },
+    { $let: {
+      vars: { remaining: recordedDecimal('$items_total'), returned: recordedDecimal('$items_return_total') },
+      in: { $cond: [
+        { $or: [invalidReceiptValue('$$remaining'), invalidReceiptValue('$$returned')] },
+        null, { $add: ['$$remaining', '$$returned'] },
+      ] },
+    } },
     '$items_total',
   ] } : '$items_total';
-  const total = invoiceTotal
-    ? { $ifNull: ['$sales_total', { $ifNull: ['$total', legacyAmount] }] }
-    : reportSaleValue(null);
+  const total = { $ifNull: ['$sales_total', { $ifNull: ['$total', legacyAmount] }] };
+  if (grossCollections) return [
+    { $set: {
+      amount: recordedDecimal(total), currencyCode: recordedCode(''),
+      currencyDigits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
+    } },
+    { $set: { invalidReceipt: invalidReceiptValue('$amount') } },
+  ];
   return [
-    { $set: { amount: total } },
+    { $set: { amount: total, currencyDigits: { $ifNull: ['$currencyDigits', '$currency_digits'] } } },
     { $match: { amount: { $type: ['double', 'int', 'long', 'decimal', 'string'] } } },
     {
       $set: {
@@ -127,4 +136,4 @@ async function recoveryWindow(req, db, timestamps) {
   return { allowed, dates };
 }
 
-module.exports = { recordedDecimal, recordedCode, recoveryWindow, recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
+module.exports = { recordedDecimal, recordedCode, recoveryWindow, recordedSales, invoiceAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };

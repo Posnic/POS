@@ -3,7 +3,7 @@ const { salesRatio } = require('./ai-assist-sales-ratio');
 const { ObjectId } = require('mongodb');
 const { storedPaymentEntries, reportPaymentEntries } = require('../helpers/reportable-sales');
 const { postedSales } = require('../helpers/reportable-sales');
-const { recordedAmounts, receiptValueStages, invalidReceiptValue, checkedAmount, receiptError } = require('./ai-assist-recorded-sales');
+const { invoiceAmounts, recordedCode, receiptValueStages, invalidReceiptValue, checkedAmount, receiptError } = require('./ai-assist-recorded-sales');
 
 const { toMinor, fromMinor } = require('../utils/currency');
 
@@ -330,7 +330,7 @@ function receiptsByTender(tender, collections, net) {
     { $set: { tenders: entries } },
   ];
   if (collections) {
-    const portion = { $convert: { input: '$$this.v', to: 'double', onError: 0, onNull: 0 } };
+    const portion = { $convert: { input: '$$this.v', to: 'decimal', onError: 0, onNull: 0 } };
     const portionSum = input => ({
       $reduce: {
         input, initialValue: 0,
@@ -348,17 +348,27 @@ function receiptsByTender(tender, collections, net) {
           { $cond: [matchesMode('$payment_mode'), '$amount', 0] },
           portionSum('$tenders'),
         ] },
-        ...(net && { remainingEntries: reportPaymentEntries() }),
+        ...(net && {
+          // Retain a paid receipt until its payment methods are known. A
+          // missing balance cannot tell us which method needs review.
+          needsReview: { $or: ['$invalidReceipt', { $eq: ['$refund_reconciliation_pending', true] }] },
+          remainingEntries: { $cond: ['$invalidReceipt', [], reportPaymentEntries('$receiptAmount')] },
+        }),
       } },
       { $set: {
         amount: net ? portionSum('$remainingEntries') : '$originalPortion',
-        ...(net && { uncertain: { $and: [
-          { $gt: ['$originalPortion', 0] },
-          { $gt: ['$amount', 0] },
-          { $in: [{ $arrayElemAt: ['$remainingEntries.k', 0] }, ['Unallocated after return','Unreconciled payment']] },
-        ] } }),
+        uncertain: { $and: [
+          { $cond: [
+            { $eq: [{ $size: '$tenders' }, 0] },
+            matchesMode('$payment_mode'), { $gt: ['$originalPortion', 0] },
+          ] },
+          net ? { $or: ['$needsReview', { $and: [
+            { $gt: ['$receiptAmount', 0] },
+            { $in: [{ $arrayElemAt: ['$remainingEntries.k', 0] }, ['Unallocated after return','Unreconciled payment']] },
+          ] }] } : '$invalidReceipt',
+        ] },
       } },
-      { $match: { $or: [{ amount: { $gt: 0 } }, ...(net ? [{ uncertain: true }] : [])] } },
+      { $match: { $or: [{ amount: { $gt: 0 } }, { uncertain: true }] } },
     ];
   }
   return [
@@ -794,8 +804,8 @@ async function read(
     ...(resolvedEmployeeId
       ? [...model.employeeReceiptStages(match.date,resolvedEmployeeId), { $match: {seller: resolvedEmployeeId} },
         ...require('./ai-assist-employee-amounts').employeeAmounts(branch)]
-      : verifyReceipts ? [{ $match: match }, ...validatedStages]
-      : [{ $match: match }, ...recordedAmounts({invoiceTotal:unpaid || (collections && !net), grossCollections:collections && !net})]),
+      : verifyReceipts || net ? [{ $match: match }, ...validatedStages]
+      : [{ $match: match }, ...invoiceAmounts({grossCollections:collections})]),
     ...(tender ? receiptsByTender(tender, collections, net) : []),
   ];
   if (unpaid) {
@@ -848,7 +858,7 @@ async function read(
       sales_id: 1,
       ...(unpaid ? {balance:1} : {}),
       ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
-      ...(net && { uncertain: 1 }),
+      ...(collections && { uncertain: 1 }),
       currencyCode: 1,
       currencyDigits: 1,
       date: 1,
@@ -986,9 +996,7 @@ async function read(
     };
   }
   const outletCurrency = currencyCode(branch.currency) || currencySymbol(branch.currency);
-  const receiptCurrency = { $cond: [
-    { $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, { $literal: outletCurrency }, '$currencyCode',
-  ] };
+  const receiptCurrency = recordedCode(outletCurrency);
   const peakDay = intent === 'peak_sales_day';
   const peakHour = intent === 'peak_sales_hour';
   if (peakDay || peakHour) {
@@ -1031,7 +1039,7 @@ async function read(
               ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: { $max: '$invalidReceipt' } }),
               amount: { $sum: verifyReceipts ? '$receiptAmount' : '$amount' },
               count: { $sum: 1 },
-              ...(net && { uncertain: { $max: '$uncertain' } }),
+              ...(collections && { uncertain: { $max: '$uncertain' } }),
               ...(intent === 'recorded_total' && range.period === 'today'
                 ? { highest: { $max: '$amount' } }
                 : {}),
@@ -1061,7 +1069,7 @@ async function read(
       const code = summary?._id || outletCurrency;
       const digits = Number.isInteger(summary?.digits) && summary.digits >= 0 && summary.digits <= 4
         ? summary.digits : code === outletCurrency ? precision : currencyFractionDigits(code);
-      if ((verifyReceipts || resolvedEmployeeId) && summary) {
+      if ((verifyReceipts || resolvedEmployeeId || collections) && summary) {
         if (summary.invalidReceipt) throw receiptError();
         summary.amount = checkedAmount(summary.amount, digits);
       }
@@ -1173,15 +1181,16 @@ async function read(
         },
       };
     }
-    if (net && summaries.some(row => row.uncertain)) {
+    if (collections && summaries.some(row => row.uncertain)) {
       const affected = summaries.filter(row => row.uncertain).map(row => row._id || outletCurrency);
       return {
         period: range.period, metrics: [],
-        ...(['today','yesterday'].includes(range.period) && {
+        ...(net && ['today','yesterday'].includes(range.period) && {
           suggestions: ['Show payment mix ' + range.period, 'Gross ' + tender + ' payments ' + range.period],
         }),
-        answer: 'I can’t verify net ' + tender + ' payments for ' + when + ' (' + affected.join(', ') +
-          '). The refund method or payment allocation is unclear on at least one receipt. Review the payment breakdown.',
+        answer: 'I can’t verify ' + (net ? 'net ' : 'gross ') + tender + ' payments for ' + when + ' (' + affected.join(', ') +
+          (net ? '). At least one receipt has an unverified balance, refund method or payment allocation. Review the payment breakdown.'
+            : '). Check the original payment and returned amounts in Sales History.'),
       };
     }
     if (summaries.length <= 1) return currencyReport(summaries[0]);

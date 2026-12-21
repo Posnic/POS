@@ -38117,6 +38117,84 @@ test('payment reports reconcile a split checkout across partial refunds without 
   }
 });
 
+test('net tender collections preserve unreliable returns and isolate affected payment methods',async()=>{
+  const sales=db.collection('sales');
+  const bill=(payment_mode,sales_total)=>({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',payment_mode,sales_total});
+  const partial={...bill('Cash',100),sale_process:'PartialReturn',items_return_total:60};
+  const {insertedIds:ids}=await sales.insertMany([
+    {...partial},bill('Cash',5),bill('Card',9),bill('UPI',12),
+    {...partial,branch_id:otherBranch},{...partial,payment_status:'Cancelled'},{...partial,training:true}
+  ]);
+  const questions=['How much cash did we collect today?','How much cash did we collect today after refunds?',
+    'Net card payments today','How much UPI was received today after returns?'];
+  const trials=[];
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  async function check(label,fields,cash,card='INR 9.00'){
+    await sales.updateOne({_id:ids[0]},{$set:fields});
+    const before=await snapshot(),replies=[];
+    for(const question of questions)replies.push(await ask(question));
+    assert.deepEqual(await snapshot(),before);
+    trials.push({label,before,replies});
+    if(process.env.TENDER_BALANCE_PROOF)fs.writeFileSync(process.env.TENDER_BALANCE_PROOF,
+      JSON.stringify({questions,trials},null,2));
+    const values=[fields.multi_payment?'INR 65.00':'INR 105.00',cash,card,'INR 12.00'];
+    replies.forEach((reply,i)=>{
+      assert.equal(reply.intent,'tender_collections',reply.answer);
+      if(values[i]){
+        assert.equal(reply.metrics[0]?.value,values[i],label+' '+reply.answer);
+      }else{
+        assert.deepEqual(reply.metrics,[],label+' '+reply.answer);
+        assert.match(reply.answer,/can’t verify net/);
+        assert.ok(!reply.presentation);
+      }
+    });
+  }
+  await check('missing',{sale_process:'PartialReturn'},null);
+  for(const value of [null,false,-1,'invalid','NaN'])
+    await check(String(value),{items_total:value},null);
+  await check('pending',{items_total:40,refund_reconciliation_pending:true},null);
+  await check('corrected',{refund_reconciliation_pending:false,items_total:'40.00'},'INR 45.00');
+  await check('zero',{items_total:0,items_return_total:100},'INR 5.00');
+  const split={multi_payment:{Cash:60,Card:40}};
+  await check('split missing',{...split,items_total:null,items_return_total:60},null,null);
+  await check('split ambiguous',{...split,items_total:40},null,null);
+  await check('split pending',{...split,items_total:100,refund_reconciliation_pending:true},null,null);
+  await check('split reconciled',{...split,sale_process:'Add',items_total:100,items_return_total:0,
+    refund_reconciliation_pending:false},'INR 65.00','INR 49.00');
+  await check('fully returned',{...split,sale_process:'FullReturn',items_total:0,items_return_total:100},'INR 5.00');
+});
+
+test('legacy tender collections distinguish absent invoice amounts from missing return balances',async()=>{
+  const sales=db.collection('sales');
+  const base={...scope,date:new Date(),sale_process:'PartialReturn',payment_status:'Paid',
+    currency_code:'KWD',currency_digits:3,payment_mode:'Cash',items_total:'1.005'};
+  const {insertedIds:ids}=await sales.insertMany([{...base},{...base,items_total:'2.005',items_return_total:'1.001'}]);
+  const questions=['Gross cash payments today','Net cash payments today','Net card payments today'];
+  const visits=[];
+  const run=async()=>{
+    const before=await sales.find().sort({_id:1}).toArray(),replies=[];
+    for(const question of questions)replies.push(await ask(question));
+    assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+    visits.push({before,replies});
+    if(process.env.TENDER_BALANCE_PROOF)fs.writeFileSync(process.env.TENDER_BALANCE_PROOF+'.legacy.json',
+      JSON.stringify({questions,visits},null,2));
+    return replies;
+  };
+  const missing=await run();
+  assert.deepEqual(missing[0].metrics,[],missing[0].answer);
+  assert.match(missing[0].answer,/can’t verify gross/);
+  assert.equal(missing[1].metrics[0].value,'KWD 3.010');
+  assert.equal(missing[2].metrics[0].value,'INR 0.00');
+  await sales.updateOne({_id:ids[0]},{$set:{items_return_total:'0.995'}});
+  const repaired=await run();
+  assert.equal(repaired[0].metrics[0].value,'KWD 5.006');
+  assert.equal(repaired[1].metrics[0].value,'KWD 3.010');
+  await sales.updateOne({_id:ids[0]},{$set:{items_return_total:true}});
+  const malformed=await run();
+  assert.deepEqual(malformed[0].metrics,[]);
+  assert.equal(malformed[1].metrics[0].value,'KWD 3.010');
+});
+
 test('chat distinguishes original collections from net tender sales after repeated returns',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
