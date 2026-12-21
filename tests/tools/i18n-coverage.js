@@ -94,13 +94,13 @@ function keysUsed() {
      whitespace baked in. */
   const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
-  const remember = (key, english, file) => {
+  const remember = (key, english, file, format = tidy) => {
     used.add(key);
     if (!context.has(key)) {
-      context.set(key, { english: tidy(english), where: new Set() });
+      context.set(key, { english: format(english), where: new Set() });
     }
     const c = context.get(key);
-    if (!c.english && english) c.english = tidy(english);
+    if (!c.english && english) c.english = format(english);
     c.where.add(path.basename(file));
   };
 
@@ -143,7 +143,8 @@ function keysUsed() {
     // UI and document translators all carry stable lang_ keys and English defaults.
     for (const m of js.matchAll(/(?:i18n\.t|(?<![\w.])(?:t|text|translate)(?=\(\s*['"]lang_))\(\s*(['"])([A-Za-z0-9_-]+)\1\s*,\s*(['"])((?:\\.|(?!\3)[^\\])*)\3/g)) {
       const english = m[4].replace(/\\(['"\\])/g, '$1').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
-      remember(m[2], english, file);
+      // Explicit JS line breaks delimit paragraphs in confirmation dialogs.
+      remember(m[2], english, file, (value) => value.split('\n').map(tidy).join('\n').trim());
       calls += 1;
     }
     /* A t() call with no English fallback still uses the key. */

@@ -281,6 +281,7 @@ function taxRows(sale, branch, allocation = null) {
     ).map(([label, amount]) => ({ label, amount }));
   // Reprints use recorded tax components, never the branch's current tax setting.
   const recorded = new Map();
+  let componentCount = 0;
   for (const line of (Array.isArray(sale?.items) ? sale.items : []).filter(billable)) {
     const components =
       Array.isArray(line.tax_components) && line.tax_components.length
@@ -291,8 +292,10 @@ function taxRows(sale, branch, allocation = null) {
           }));
     for (const component of components) {
       const amount = num(component.amount);
-      if (amount > 0 && component.name)
+      if (amount > 0 && component.name) {
+        componentCount++;
         recorded.set(component.name, (recorded.get(component.name) || 0) + amount);
+      }
     }
   }
   if (recorded.size) {
@@ -307,6 +310,16 @@ function taxRows(sale, branch, allocation = null) {
     }
     const money = require('../utils/currency');
     const policy = money.policy(branch || {});
+    // A single component has no allocation ambiguity. Each line may already
+    // have been rounded by half a minor unit before the sale was summed.
+    // Keep the saved sale tax authoritative within that rounding bound only.
+    if (recorded.size === 1 && componentCount > 1 && num(sale.tax) > 0) {
+      const [[label, amount]] = recorded;
+      const saved = money.toMinor(sale.tax, policy);
+      const delta = saved - money.toMinor(amount, policy);
+      if (Math.abs(delta) <= Math.floor(componentCount / 2))
+        return [{ label, amount: money.fromMinor(saved, policy) }];
+    }
     let cumulative = 0;
     let assignedMinor = 0;
     return foldChargeTaxIntoGst(

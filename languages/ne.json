@@ -1,4 +1,21 @@
 {
+  "lang_posnic_2": "POSNIC",
+  "lang_sl_advanced_roll": "रोलका उन्नत सेटिङहरू",
+  "lang_sl_invalid_percent": "०% भन्दा बढी र १००% सम्म छुट दिनुहोस्। दशमलवपछि बढीमा दुई अङ्क राख्नुहोस्।",
+  "lang_sl_message": "लेबल सन्देश (वैकल्पिक)",
+  "lang_sl_message_below": "उत्पादन विवरणमुनि सन्देश राख्नुहोस्",
+  "lang_sl_message_help": "जस्तै क्रिसमस अफर। यस समूहका सबै लेबलमा मात्र छापिन्छ। पूर्वावलोकनमा जाँच गर्नुहोस्।",
+  "lang_sl_no_saving": "छुट बढाउनुहोस् वा यो सामान हटाउनुहोस्। मूल्य घटेन।",
+  "lang_sl_off": "छुट",
+  "lang_sl_offer_style": "अफरको ढाँचा",
+  "lang_sl_percent": "छुट (%)",
+  "lang_sl_promo": "एमआरपी बिना प्रतिशत छुट",
+  "lang_sl_promo_help": "यी लेबलको बिक्री मूल्यमा मात्र लागू हुन्छ। भुक्तानी गर्दा उही छुट राख्नुहोस्। सामानको मूल्य फेरिँदैन।",
+  "lang_sl_spacing_help": "खाली ठाउँले प्रत्येक लेबलमा थप कागज सार्छ। पहिले काटिएका लेबलका लागि ड्राइभरको आकार मिलाएर प्रिन्टर क्यालिब्रेट गर्नुहोस्।",
+  "lang_sl_style_compact": "अफर मूल्य मात्र",
+  "lang_sl_style_compare": "पुरानो मूल्यमा धर्को लगाउनुहोस्",
+  "lang_sl_style_saving": "बचत रकम देखाउनुहोस्",
+  "lang_sl_too_wide": "लेबल धेरै चौडा छ। आकार वा घुमाइ परिवर्तन गर्नुहोस्।",
   "lang_add_customer_during_a_sale": "बिक्री गर्दा ग्राहक थप्नुहोस्",
   "lang_add_customer_with_more_details": "थप विवरणसहित ग्राहक थप्नुहोस्",
   "lang_all_pages": "सबै पृष्ठहरू",
@@ -5378,5 +5395,8 @@
   "lang_scan_a_badge_in_item_search_or_enter_a_cod": "सामान खोज्ने ठाउँमा ब्याज स्क्यान गर्नुहोस् वा तल कोड लेख्नुहोस्।",
   "lang_seller": "विक्रेता",
   "lang_starter_plans": "प्रारम्भिक योजनाहरू",
-  "lang_zero_commission_up_to_the_first_threshold": "पहिलो सीमासम्म कमिसन शून्य"
+  "lang_zero_commission_up_to_the_first_threshold": "पहिलो सीमासम्म कमिसन शून्य",
+  "lang_automatically_send_whatsapp_receipts_after": "भुक्तानीपछि WhatsApp मा स्वतः रसिद पठाउनुहोस्",
+  "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp रसिद सेटिङहरू सुरक्षित गर्न सकिएन।",
+  "lang_manage_whatsapp_templates": "WhatsApp टेम्प्लेटहरू व्यवस्थापन गर्नुहोस्"
 }

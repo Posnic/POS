@@ -859,6 +859,27 @@ describe('ItemRepository', () => {
       const r = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
       expect(r.status).toBe(true);
     });
+    test('category includes untracked dishes at zero but keeps tracked stock limits', async () => {
+      const rows = [false, 'false', true, undefined].map((track_inventory, i) => ({
+        name: 'Dish ' + i,
+        track_inventory,
+        available_quantity: 0,
+        negative_stock: false,
+      }));
+      col.find.mockReturnValue(mkChain(rows));
+      const result = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
+      expect(col.find.mock.calls[0][0].$and).toContainEqual({
+        $or: [
+          { track_inventory: { $in: [false, 'false'] } },
+          { available_quantity: { $gt: 0 } },
+          { negative_stock: true },
+        ],
+      });
+      expect(result.data.map((row) => [row.item_name, row.track_inventory])).toEqual([
+        ['Dish 0', false],
+        ['Dish 1', false],
+      ]);
+    });
     test('returns error when missing categoryId', async () => {
       const r = await repo.getItemsByCategoryId('');
       expect(r.status).toBe(false);

@@ -382,6 +382,22 @@ describe('getJSONState', () => {
 // getDefaultCustomer
 // =============================================================================
 describe('getDefaultCustomer', () => {
+  test('checkout resolves the current request branch before any cached default', async () => {
+    mockModel.getDefaultCustomer.mockResolvedValue(ok({ customer_id: 'current' }));
+    await ctrl.getDefaultCustomer(
+      mockReq({
+        query: { checkout: '1', data: { customer: 'old' } },
+        tenantContext: { branchId: 'active', licenseId: 'shop' },
+        session: { branch_id: 'old-branch' },
+      }),
+      mockRes()
+    );
+    expect(mockModel.setContext).toHaveBeenCalledWith(
+      expect.objectContaining({ branchId: 'active' })
+    );
+    expect(mockModel.getDefaultCustomer).toHaveBeenCalledWith('old', { checkout: true });
+  });
+
   test('200 with customer data on success', async () => {
     mockModel.getDefaultCustomer.mockResolvedValue(ok({ customer_id: 'c1' }));
     const res = mockRes();

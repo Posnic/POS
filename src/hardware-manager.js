@@ -496,9 +496,12 @@ class HardwareManager {
         const deviceName = await this._resolvePrinterName(options.printerName) || (await this.getDefaultPrinter())?.name;
         if (!deviceName) throw new Error('No default printer is available. Choose a sales receipt printer in Printer Settings.');
         receiptPrinter = deviceName;
-        const bytes = options.fastReceiptLines
-          ? require('./receipt-fast').renderFastReceipt(options.fastReceiptLines, options.pageSize.replace('mm', ''))
-          : await require('./escpos-unicode').renderDesignedReceipt(htmlContent, options.pageSize.replace('mm', ''), undefined, { cut: options.cut !== false, rollDots: options.rollDots });
+        const paper = options.pageSize.replace('mm', '');
+        const fast = require('./receipt-fast');
+        const prepared = options.fastReceiptDesign !== undefined
+          ? fast.renderFastDesign(options.fastReceiptDesign, paper, options)
+          : options.fastReceiptLines && fast.renderFastReceipt(options.fastReceiptLines, paper, options.fastReceiptBoldRows);
+        const bytes = prepared || await require('./escpos-unicode').renderDesignedReceipt(htmlContent, paper, undefined, { cut: options.cut !== false, rollDots: options.rollDots });
         diagnostics?.record('print.rendered', { trace, bytes: bytes.length, durationMs: Date.now() - started });
         if (diagnostics?.holdPrint()) {
           capturedOnly = true;
@@ -668,7 +671,10 @@ class HardwareManager {
       // The Windows PDF helper uses the queue form at actual size. A
       // shorter form cuts off the bottom. Route the original HTML with
       // measured dimensions before any submission, never retry a PDF.
-      if (outputMethod === 'pdf' && roll && process.platform === 'win32' &&
+      // A rotated label or additional feed can exceed the queue's short default form.
+      const posRollLabel = options.productLabel === true && customSize && pageSize.width <= 72000 &&
+        /^POS-80C(?:$|\s)/i.test(deviceName);
+      if (outputMethod === 'pdf' && (roll || posRollLabel) && process.platform === 'win32' &&
           (!media || media.source === 'roll') && deviceName) {
         const form = await spooler.describeQueue(deviceName).catch(() => null);
         if (require('./receipt-media').shortRollForm(form, pageSize)) {
@@ -686,7 +692,11 @@ class HardwareManager {
         });
         const pdfResult = await require('./print-pdf').printPdfDocument(pdf, {
           printerName: deviceName, copies: printOpts.copies, method: outputMethod,
-          paperSize: 'document', landscape: options.landscape === true
+          paperSize: 'document', landscape: options.landscape === true,
+          ...(options.productLabel === true && customSize ? {
+            wideLabel: pageSize.width > pageSize.height,
+            scaling: options.fitLabelWidth === true ? 'shrink' : 'actual'
+          } : {})
         });
         if (!pdfResult.cancelled) receiptAttempts.push({ name: deviceName, status: pdfResult.success ? 'success' : 'failed', reason: pdfResult.error });
         else capturedOnly = true;

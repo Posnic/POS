@@ -724,3 +724,61 @@ test('shared invoice renderer keeps sale, payment and document currencies aligne
     assert.equal(api._pdfOpts({...paper,status:'draft',sale_id:null}).title,'PROFORMA INVOICE');
   }
 });
+
+test('product label test uses a single bounded sample at the selected roll size', async t => {
+  const p = page(t);
+  let preview, job;
+  p.w.PosnicDocumentPreview = {show: options => { preview = options; }};
+  p.w.electronAPI.printer.print = async (html,options) => { job = {html,...clone(options)}; return {success:true}; };
+  await p.settings.mount({});
+  p.$('[data-print-tab="product-label"]').trigger('click');
+  const form = p.$('[data-doc-profile="product-label"]');
+  form.find('[data-doc-setting="printerName"]').val('Office');
+  for (const [w,h] of [[50,30],[72,33],[30,50]]) {
+    form.find('[data-doc-setting="widthMm"]').val(w);
+    form.find('[data-doc-setting="heightMm"]').val(h);
+    form.find('[data-document-test]').trigger('click');
+    assert.ok(preview,p.$('[data-print-status]').text());
+    await preview.onPrint(true);
+    assert.equal(job.productLabel,true);
+    assert.equal(job.outputMethod,'save-pdf');
+    assert.deepEqual(job.pageSize,{width:w*1000,height:h*1000});
+    assert.ok(job.html.includes(preview.html));
+    assert.ok(job.html.includes(w+' × '+h+' mm'));
+    assert.equal(job.copies,1);
+    assert.doesNotMatch(job.html, /<h2>/);
+  }
+});
+
+test('product label placement previews drafts, saves by printer and prevents clipping', async t => {
+  const p = page(t);
+  p.w.eval(read('frontend/static/script/js/core/shelf-labels.js'));
+  let preview, job;
+  p.w.PosnicDocumentPreview={show: opts=>{preview=opts;}};
+  p.w.electronAPI.printer.print=async (html,opts)=>{job=clone(opts);return {success:true};};
+  await p.settings.mount({});
+  p.$('[data-print-tab="product-label"]').trigger('click');
+  const set=(key,v)=>p.$('#doc-roll-'+key).val(v).trigger('change');
+  const printer = v=>p.$('#print-document-product-label-printerName').val(v).trigger('change');
+  printer('Office');
+  assert.equal(p.$('#doc-roll-offset').closest('details').prop('open'),false);
+  assert.equal(p.$('#doc-roll-position').closest('details').length,0);
+  set('rotation',90); set('head-width',72); set('before',2); set('after',3); set('offset',-1);
+  p.$('[data-document-test="product-label"]').trigger('click');
+  assert.ok(preview,p.$('[data-print-status]').text());
+  assert.match(preview.html,/left:10mm;top:12mm;transform-origin:center;transform:rotate\(90deg\)/);
+  await preview.onPrint(true);
+  assert.deepEqual(job.pageSize,{width:72000,height:55000});
+  assert.equal(await p.settings.save(),true,p.$('[data-print-status]').text());
+  printer('Counter');
+  assert.equal(p.$('#doc-roll-before').val(),'0');
+  printer('Office');
+  assert.equal(p.$('#doc-roll-offset').val(),'-1');
+  set('offset',45);
+  assert.equal(await p.settings.save(),false);
+  assert.match(p.$('[data-print-status]').text(),/clip/);
+  set('offset',0); set('before',-3);
+  assert.equal(await p.settings.save(),false);
+  printer('Office');
+  assert.equal(p.$('#doc-roll-before').val(),'2');
+});

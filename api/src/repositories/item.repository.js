@@ -4005,7 +4005,11 @@ class ItemRepository extends BaseModel {
         { item_status: { $ne: ITEM_STATUS.INSTANT } },
         { available_for_sale: { $ne: false } },
         {
-          $or: [{ available_quantity: { $gt: 0 } }, { negative_stock: true }],
+          $or: [
+            { track_inventory: { $in: [false, 'false'] } },
+            { available_quantity: { $gt: 0 } },
+            { negative_stock: true },
+          ],
         },
         { category_id: categoryObjectId },
       ];
@@ -4025,6 +4029,7 @@ class ItemRepository extends BaseModel {
         .filter(
           (item) =>
             item.track_inventory === false ||
+            item.track_inventory === 'false' ||
             item.negative_stock === true ||
             item.available_quantity > 0
         )
@@ -4044,6 +4049,7 @@ class ItemRepository extends BaseModel {
           category_name: item.category_name || '',
           image: item.image || DEFAULTS.IMAGE,
           supplier: item.supplier_name || '',
+          track_inventory: item.track_inventory !== false && item.track_inventory !== 'false',
           negative_stock: item.negative_stock || false,
         }));
 

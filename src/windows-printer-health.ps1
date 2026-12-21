@@ -30,6 +30,30 @@ function Read-PowerSetting($subgroup, $setting) {
         return @{ ac = [Convert]::ToInt64($values[-2].Value.Substring(2), 16); dc = [Convert]::ToInt64($values[-1].Value.Substring(2), 16) }
     } catch { return @{ ac = $null; dc = $null } }
 }
+# Read the current queue by its literal CIM key. Some shared printers use a
+# different DeviceID, so retain the original exact-name lookup as a fallback.
+function Read-PrinterQueue([string]$name) {
+    try {
+        $key = New-Object Microsoft.Management.Infrastructure.CimInstance 'Win32_Printer','root/cimv2'
+        $key.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create(
+            'DeviceID', $name, [Microsoft.Management.Infrastructure.CimType]::String,
+            [Microsoft.Management.Infrastructure.CimFlags]::Key))
+        $queue = Get-CimInstance -InputObject $key -ErrorAction Stop
+        if ($queue -and $queue.Name -eq $name) { return $queue }
+    } catch { }
+    Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $name } | Select-Object -First 1
+}
+function Read-PresentUsbIds {
+    try {
+        # The same PnP provider as Get-PnpDevice, filtered before materializing
+        # devices. Never cache presence across jobs or treat an empty query as proof.
+        $ids = @(Get-CimInstance Win32_PnPEntity -Property DeviceID,Present -Filter "Present = TRUE AND DeviceID LIKE 'USB%'" -ErrorAction Stop |
+            Where-Object { $_.Present -eq $true -and $_.DeviceID -match '^USB(PRINT)?\\' } |
+            ForEach-Object { [string]$_.DeviceID })
+        if ($ids.Count) { return $ids }
+    } catch { }
+    Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -match '^USB(PRINT)?\\' } | ForEach-Object { [string]$_.InstanceId }
+}
 function Invoke-QueueInspection([string]$probeLine) {
 try {
     $request = $probeLine | ConvertFrom-Json
@@ -49,7 +73,7 @@ try {
         exit 0
     }
     # Compare literal names, never interpolate a queue name into a WQL query.
-    $printer = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $request.printer } | Select-Object -First 1
+    $printer = Read-PrinterQueue $request.printer
     if (-not $printer) { throw 'Configured printer queue not found' }
     $port = [string]$printer.PortName
     $usb = $port -match '^USB\d+$'
@@ -58,7 +82,7 @@ try {
         try {
             # Query present devices once. Historical registry records alone do
             # not prove presence, and a PrintQueue/SWD entry is not USB hardware.
-            $presentIds = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -match '^USB(PRINT)?\\' } | ForEach-Object { [string]$_.InstanceId })
+            $presentIds = @(Read-PresentUsbIds)
             $records = @()
             $root = 'HKLM:\SYSTEM\CurrentControlSet\Enum\USBPRINT'
             if (Test-Path -LiteralPath $root) {
@@ -87,7 +111,7 @@ try {
         # Uses current user's permissions; no elevation, service restart or
         # driver/port changes. Access denied is returned to the application.
         $printer | Set-CimInstance -Property @{ WorkOffline = $false } | Out-Null
-        $printer = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $request.printer } | Select-Object -First 1
+        $printer = Read-PrinterQueue $request.printer
     }
     try {
         $jobs = @(Get-PrintJob -PrinterName $printer.Name -ErrorAction Stop | ForEach-Object {

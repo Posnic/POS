@@ -257,7 +257,9 @@
                 '.rd-document{display:flow-root;padding:1mm 0;}.rd-block:last-child{margin-bottom:0;}' +
                 '.rd-document th{padding:3px 2px;}.rd-document td{padding:3px 2px;}' +
                 '.rd-document h1{margin-bottom:3px;}.rd-document p{margin:0;}' +
-                '.rd-total-row{margin:1px 0;}.rd-grand-total{padding-top:4px;margin-top:4px;}' +
+                '.rd-total-row{margin:1px 0;flex-wrap:wrap;gap:0 6px;}.rd-total-row>span:last-child{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;}' +
+                '.rd-grand-total{font-size:1em;padding-top:4px;margin-top:4px;}' +
+                '.rd-document .rd-fixed-columns th.rd-number{white-space:normal;font-size:.92em;}' +
                 '.rd-transaction{padding-bottom:4px;}.rd-divider{margin:4px 0;}' +
                 '.rd-block-logo,.rd-block-image,.rd-block-qr,.rd-block-barcode{line-height:0;}.rd-document img{vertical-align:top;}') +
             '@media print{.rd-document{max-width:none!important;}body{width:auto!important;min-width:0!important;}}';
@@ -290,7 +292,8 @@
         var columnAmount = function (v) {
             return numberLocale ? Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits }) : Number(v || 0).toFixed(digits);
         };
-        var money = function (v) { return esc(currency) + ' ' + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits })); };
+        var tightDollar = !sheet && currency.trim().endsWith('$');
+        var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits })); };
         var pair = function (name, value, total) { return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"><span>' + esc(label(name)) + '</span><span>' + value + '</span></div>'; };
         var items = data.items || [];
         // Saved/reprinted receipts can supply canonical lines without legacy items.
@@ -392,6 +395,11 @@
                 var unitWidth = b.showUnit ? 10 : 0;
                 var itemWidth = (hsnColumn ? 36 : sheet ? 46 : columns ? (format === '58' ? 40 : 46) : compact ? 68 : 60) - serialWidth - unitWidth;
                 var widths = sheet ? [12, 20, 22] : columns ? (hsnColumn ? [16, 18, 8, 22] : format === '58' ? [23, 12, 25] : [20, 10, 24]) : [compact ? 32 : 40];
+                // Reserve a full character gap between rate and quantity on larger roll type.
+                if (columns && format === '80' && (b.fontSize || layout.fontSize) >= 12) {
+                    itemWidth -= 4;
+                    widths[1] += 4;
+                }
                 if (b.showUnit) widths.splice(sheet ? 1 : widths.length - 1, 0, unitWidth);
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
                 content = '<table' + (columns ? ' class="rd-fixed-columns"' : '') + '><colgroup>' + (b.showRowNumbers ? '<col style="width:' + serialWidth + '%">' : '') + '<col style="width:' + itemWidth + '%">' + widths.map(function (width) { return '<col style="width:' + width + '%">'; }).join('') + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : displayText(b.rowNumberLabel)) + '</th>' : '') + '<th>' + esc((displayText(b.heading) || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
@@ -399,6 +407,9 @@
                     var qty = Number(item.item_quantity || 0);
                     var hsn = item.hsncode || item.hsn_code || item.hsn || (/^\d{4,8}$/.test(item.tax_name || '') ? item.tax_name : '');
                     var name = PosnicPro.printItemName ? PosnicPro.printItemName(item, 'receipt') : item.item_name;
+                    // Older sale snapshots can contain encoded angle brackets.
+                    // Restore one layer as text before measuring, then escape at output.
+                    name = String(name || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
                     if (columns) {
                         var chars = Array.from(String(name || ''));
                         var limit = b.nameMaxChars || 24;
@@ -527,7 +538,9 @@
         }
         return '<style>' + layoutCss(format, layout.fontSize, fixedItems) + '</style><article class="rd-document' + (sheet ? ' rd-sheet' : '') + '" data-receipt-design="' + format + '">' + html + '</article>';
     }
-    var activeSale = false;
+    // Serialize receipt batches, but suppress double clicks only for the same ticket.
+    const pendingReceipts = new Set();
+    let receiptTail = Promise.resolve();
     var printCount = 0;
     function printProgress() {
         printCount++;
@@ -564,29 +577,180 @@
     }
     // Compile only the already-rendered visible content: hidden fields stay hidden.
     // Unsupported graphics/text are handled by Exact design before submission.
-    function fastLines(html) {
+    function fastLines(html, boldRows = []) {
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var receipt = doc.querySelector('.rd-document');
         if (!receipt || receipt.querySelector('img,svg,canvas')) return null;
         receipt.querySelectorAll('style,script,[hidden]').forEach(function (el) { el.remove(); });
-        var text = '';
-        function walk(node) {
-            if (node.nodeType === 3) { text += node.textContent + ' '; return; }
-            if (node.nodeType !== 1) return;
-            if (node.style.display === 'none') return;
-            var tag = node.tagName;
-            if (tag === 'BR' || tag === 'HR') { text += '\n'; return; }
-            var boundary = /^(DIV|P|H[1-6]|SECTION|TR|DL|DT|DD)$/.test(tag);
-            if (boundary) text += '\n';
-            Array.from(node.childNodes).forEach(walk);
-            if (tag === 'TD' || tag === 'TH') text += ' | ';
-            if (boundary) text += '\n';
+        receipt.querySelectorAll('*').forEach(function (el) {
+            if (el.style.display === 'none') el.remove();
+        });
+        // Font A columns. Keep the same safe 80 mm limit as renderFastReceipt.
+        const width = ({58:32, 80:45, 112:69})[receipt.dataset.receiptDesign] || 45;
+        const lines = [];
+        const clean = s => s.replace(/\u00a3/g, 'GBP ').replace(/\u20ac/g, 'EUR ').replace(/₹/g, 'Rs. ').replace(/×/g, 'x').replace(/−/g, '-').replace(/…/g, '...').replace(/[\u00a0\t ]+/g, ' ').replace(/\u00b7/g, '-').replace(/\$ +(?=\d)/g, '$').trim();
+        receipt.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        const value = el => clean(el.textContent).replace(/\s+/g, ' ');
+        function emit(text, align) {
+            for (let part of clean(text).split(/\r?\n/)) {
+                part = part.trim();
+                while (part) {
+                    const cut = part.length <= width ? part.length : part.lastIndexOf(' ', width);
+                    const line = part.slice(0, cut > 0 ? cut : width).trim();
+                    const pad = width - line.length;
+                    lines.push(' '.repeat(align === 'right' ? pad : align === 'center' ? Math.floor(pad / 2) : 0) + line);
+                    part = part.slice(line.length).trimStart();
+                }
+            }
         }
-        walk(receipt);
-        text = text.replace(/\u00a3/g, 'GBP ').replace(/\u20ac/g, 'EUR ').replace(/₹/g, 'Rs. ').replace(/×/g, 'x').replace(/−/g, '-').replace(/…/g, '...').replace(/\u00a0/g, ' ').replace(/\u00b7/g, '-');
-        if (/[^\x09\x0a\x0d\x20-\x7e]/.test(text)) return null;
-        var lines = text.split(/\r?\n/).map(function (line) { return line.replace(/\s+/g, ' ').trim().replace(/ \|$/, ''); }).filter(Boolean);
+        function pair(left, right) {
+            if (left.length + right.length < width) lines.push(left + right.padStart(width - left.length));
+            else { emit(left, 'left'); emit(right, 'right'); }
+        }
+        function table(el) {
+            const rows = Array.from(el.rows);
+            const head = rows[0];
+            if (!head || !head.cells.length) return true;
+            const item = head.cells[0].classList.contains('rd-row-number') ? 1 : 0;
+            const widths = Array(head.cells.length).fill(0);
+            const body = rows.filter(r => !r.classList.contains('rd-total-quantity'));
+            for (const row of body) {
+                if (row.cells.length !== widths.length) return false;
+                Array.from(row.cells).forEach((cell, i) => {
+                    if (i !== item) widths[i] = Math.max(widths[i], value(cell).length);
+                });
+            }
+            widths[item] = width - widths.length + 1 - widths.reduce((n, w) => n + w, 0);
+            if (widths[item] < 6) return false;
+            for (const row of rows) {
+                if (row.classList.contains('rd-total-quantity')) {
+                    // Mixed units use a full-width cell with separate item count
+                    // and unit totals. Preserve its line break on narrow rolls.
+                    if (row.cells.length === 1 && row.cells[0].colSpan === widths.length &&
+                        row.querySelector('.rd-unit-sums')) {
+                        emit(row.cells[0].textContent, 'left');
+                        continue;
+                    }
+                    const values = Array.from(row.cells, value).filter(Boolean);
+                    const qty = row.querySelector('.rd-quantity');
+                    const index = qty ? row.cells[0].colSpan : -1;
+                    if (index < 1 || index >= widths.length || values.length !== 2) return false;
+                    const end = widths.slice(0, index + 1).reduce((n, w) => n + w, index);
+                    if (values[0].length + values[1].length >= end) return false;
+                    lines.push(values[0] + values[1].padStart(end - values[0].length));
+                    continue;
+                }
+                const name = row.cells[item];
+                const details = Array.from(name.querySelectorAll('.rd-line-detail'));
+                details.forEach(d => d.remove());
+                // The designed receipt uses CSS spacing before the inline unit.
+                name.querySelectorAll('.rd-item-unit').forEach(unit => unit.before(' '));
+                const title = value(name);
+                // Never split an amount, truncate a product, or push a price onto another paper line.
+                if (title.length > widths[item]) emit(title, 'left');
+                if (row.parentElement.tagName === 'THEAD') boldRows.push(lines.length);
+                lines.push(Array.from(row.cells, (cell, i) => i === item
+                    ? (title.length > widths[i] ? '' : title).padEnd(widths[i])
+                    : value(cell).padStart(widths[i])).join(' ').trimEnd());
+                if (row.parentElement.tagName === 'THEAD') lines.push('-'.repeat(width));
+                details.forEach(d => emit(value(d), 'left'));
+            }
+            return true;
+        }
+        function walk(el, align) {
+            const first = lines.length;
+            function emphasize() {
+                for (let i = first; i < lines.length; i++) boldRows.push(i);
+            }
+            align = el.style.textAlign || align;
+            if (el.tagName === 'TABLE') return table(el);
+            if (el.tagName === 'HR') { lines.push('-'.repeat(width)); return true; }
+            if (el.matches('.rd-total-row,.rd-transaction') && el.children.length === 2) {
+                pair(value(el.children[0]), value(el.children[1]));
+                if (el.classList.contains('rd-grand-total')) emphasize();
+                return true;
+            }
+            let text = '';
+            for (const child of el.childNodes) {
+                if (child.nodeType === 3) text += child.textContent;
+                else if (child.nodeType === 1) {
+                    if (child.matches('div,p,h1,h2,h3,h4,h5,h6,section,table,hr,dl,dt,dd')) {
+                        emit(text, align);
+                        text = '';
+                        if (!walk(child, align)) return false;
+                    } else text += child.textContent;
+                }
+            }
+            emit(text, align);
+            if (el.tagName === 'H1') emphasize();
+            return true;
+        }
+        if (!walk(receipt, 'left') || lines.some(line => /[^\x20-\x7e]/.test(line))) return null;
         return lines.length ? lines : null;
+    }
+    // Paint short, self-contained slips in the existing renderer. Native
+    // printer fonts have only integer magnifications, losing block sizes.
+    // Keep the detached document out of the till DOM and the printer queue.
+    async function fastDesign(html, format) {
+        const width = {58:384,80:576,112:832}[format];
+        if (!width || html.length > 150000 || !window.Image) return null;
+        const page = new DOMParser().parseFromString(html, 'text/html');
+        const receipt = page.querySelector('article.rd-document');
+        const style = page.querySelector('style');
+        if (!receipt || receipt.dataset.receiptDesign !== String(format) || !style ||
+            page.querySelector('img,svg,canvas,script,iframe,object,link,video,embed') ||
+            /url\s*\(|@import|@font-face/i.test(html)) return null;
+        const height = 4096;
+        receipt.style.width = width / 8 + 'mm';
+        receipt.style.maxWidth = 'none';
+        receipt.style.margin = '0';
+        receipt.style.zoom = String(25.4 * 8 / 96);
+        if (width === 576) {
+            receipt.style.paddingLeft = '1mm';
+            receipt.style.paddingRight = '3mm';
+            receipt.style.paddingBottom = '6mm';
+        }
+        const xml = new XMLSerializer();
+        // The end marker must be present before submitting any bytes. Long
+        // bills or incomplete paints fall back to Exact design, once.
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '">' +
+            '<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">' +
+            xml.serializeToString(style) + xml.serializeToString(receipt) +
+            '<div style="height:4px;background:#ff00ff"></div></div></foreignObject></svg>';
+        const image = new Image();
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d', {willReadFrequently:true});
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0,0,width,height);
+        ctx.drawImage(image,0,0);
+        const pixels = ctx.getImageData(0,0,width,height).data;
+        canvas.width = 0;
+        const data = new Uint8Array(width * height / 8);
+        let ink = false;
+        for (let y = 0; y < height; y++) {
+            const marker = x => {
+                const i = (y * width + x) * 4;
+                return pixels[i] === 255 && pixels[i+1] === 0 && pixels[i+2] === 255;
+            };
+            if (marker(0) && marker(width - 1) && marker(width / 2)) {
+                if (!ink) return null;
+                let bytes = '';
+                const end = y * width / 8;
+                for (let i = 0; i < end; i += 8192) bytes += String.fromCharCode(...data.subarray(i, Math.min(i + 8192, end)));
+                return { width, height:y, data:btoa(bytes) };
+            }
+            for (let dot = y * width; dot < (y + 1) * width; dot++) {
+                if (pixels[dot * 4 + 1] < 128) {
+                    ink = true;
+                    data[dot >> 3] |= 128 >> (dot & 7);
+                }
+            }
+        }
+        return null;
     }
     function printDocument(html, format, options) {
         options = options || {};
@@ -622,7 +786,10 @@
                         mode = PosnicPro.printSettings.receiptMode(name);
                     }
                     var roll = ['58', '80', '112'].indexOf(format) !== -1;
-                    return printer.print(doc, {
+                    const boldRows = [];
+                    const lines = mode === 'fast' ? fastLines(html, boldRows) : null;
+                    const design = lines && roll ? fastDesign(html, format).catch(() => null) : null;
+                    return Promise.resolve(design).then(bitmap => printer.print(doc, {
                         printerName: name, pageSize: roll ? format + 'mm' : format,
                         copies: options.target ? options.target.copies : 1,
                         receiptLog: options.receiptLog || null, fitReceipt: roll,
@@ -630,9 +797,11 @@
                         outputMethod: mode, salesReceipt: true,
                         receiptLayout: target && target.receiptLayout,
                         receiptOutput: target && target.receiptOutput,
-                        fastReceiptLines: mode === 'fast' ? fastLines(html) : null,
+                        fastReceiptLines: lines,
+                        fastReceiptDesign: bitmap,
+                        fastReceiptBoldRows: boldRows,
                         silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' }
-                    });
+                    }));
                 })
                 .then(function (result) {
                     if (result && result.cancelled) return result;
@@ -662,10 +831,18 @@
         }).catch(failure);
     }
     async function printSale(data, requested, kitchenBill, options) {
+        const key = data.sales_id ? JSON.stringify([data.sales_id, !!kitchenBill]) : data;
+        if (pendingReceipts.has(key)) return;
+        pendingReceipts.add(key);
+        const job = receiptTail.then(() => printSaleBatch(data, requested, kitchenBill, options));
+        // Preserve the original rejection for its caller without stalling later sales.
+        receiptTail = job.catch(() => {});
+        try { return await job; }
+        finally { pendingReceipts.delete(key); }
+    }
+    async function printSaleBatch(data, requested, kitchenBill, options) {
         options = options || {};
         var diagnostic = function (fields) { window.electronAPI?.diagnostics?.event('renderer', fields).catch(function () {}); };
-        if (activeSale) return;
-        activeSale = true;
         var finish = options.inlineProgress ? function () {} : printProgress();
         diagnostic({ stage: 'sale-print-start', format: requested || 'configured' });
         try {
@@ -706,7 +883,7 @@
             if (!options.preserveWorkspace) PosnicPro.afterPrint();
             return { success: true };
         } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
-        finally { activeSale = false; finish(); }
+        finally { finish(); }
     }
     PosnicPro.receiptDesigner = { contract: contract, sampleReceipt: sampleReceipt, sampleTaxEnabled: sampleTaxEnabled, sampleIndianGst: sampleIndianGst, prepareImage: prepareImage, displayText: displayText, defaults: defaults, standardLayout: standardLayout, resetLayout: resetLayout, renderSample: renderSample, render: render, css: css, layoutCss: layoutCss, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());
