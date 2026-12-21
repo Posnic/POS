@@ -8,7 +8,7 @@ const targets = [];
 // authorize a deterministic lookup or preselect goods for review.
 function hasTarget(text) {
   const normalized = text.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ');
-  return targets.some(target => target.test(normalized));
+  return targets.some(({reference, bounded}) => reference.test(normalized) && bounded.test(normalized));
 }
 // Compose only trusted language fragments. Group each substitution so a
 // synonym cannot escape its own slot or the full-request anchors.
@@ -17,9 +17,16 @@ function phrase(parts, ...slots) {
     body + (i ? '(?:' + slots[i-1].source + ')' : '') + part, ''), 'u');
 }
 function register(target, operations) {
-  targets.push(new RegExp('(?<![\\p{L}\\p{M}])' + target.source + '(?![\\p{L}\\p{M}])', 'u'));
+  // Every alternative in a registered operation requires its @ reference.
+  // Test that unbounded fragment first, with the same flags as the final
+  // expression. Some languages attach suffixes to the reference, so the
+  // planner's word-boundary check cannot be used to filter operations.
+  const reference = new RegExp(target.source, 'u');
+  const bounded = new RegExp('(?<![\\p{L}\\p{M}])' + target.source + '(?![\\p{L}\\p{M}])', 'u');
+  targets.push({reference, bounded});
   for (const [operation, phrase] of Object.entries(operations)) {
-    patterns.push([operation, new RegExp('^(?:' + phrase.source.replaceAll('@', '(?:' + target.source + ')') + ')$', 'u')]);
+    const pattern = new RegExp('^(?:' + phrase.source.replaceAll('@', '(?:' + target.source + ')') + ')$', 'u');
+    patterns.push([operation, pattern, reference]);
   }
 }
 
@@ -762,9 +769,11 @@ function operation(question) {
     .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')
     .replace(/ (?:like )?(?:right |just )?now$/,'')
     .replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!—.–-]\s*/u, '');
-  return patterns.find(([kind, pattern]) => kind === 'view'
-    ? pattern.test(lookup)
-    : !repeatView && pattern.test(text))?.[0];
+  return patterns.find(([kind, pattern, reference]) => {
+    if (repeatView && kind !== 'view') return false;
+    const candidate = kind === 'view' ? lookup : text;
+    return reference.test(candidate) && pattern.test(candidate);
+  })?.[0];
 }
 
 const { conversational } = require('./ai-assist-request-prefix');

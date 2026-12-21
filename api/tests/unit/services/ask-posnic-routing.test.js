@@ -1162,3 +1162,22 @@ test('ambiguous cashback never selects a cash-only bill or starts a refund',asyn
     expect(ask).not.toHaveBeenCalled();
   }
 });
+
+test('receipt references narrow candidates without authorizing a partial match',()=>{
+  const language=require('../../../src/services/ai-assist-receipt-language');
+  const inventory='Which items will run out in six days?';
+  expect(language.hasTarget(inventory)).toBe(false);
+  expect(language.operation(inventory)).toBeUndefined();
+  for(const [request,kind] of [
+    ['show me the latest receipt','view'],
+    ['return all items on the last receipt','refund']
+  ]){
+    expect(language.operation(request)).toBe(kind);
+    const qualified=request+' except tea';
+    expect(language.hasTarget(qualified)).toBe(true);
+    expect(language.operation(qualified)).toBeUndefined();
+  }
+  // The suffix attaches to the bill. A whole-word filter would lose it.
+  expect(language.operation('கடைசியா பதிவு செஞ்ச பில்லுக்கு முழுசா ரீஃபண்ட் கொடுக்க தயார் பண்ணுங்க')).toBe('refund');
+  expect(language.operation('முந்தைய பில்லை காட்டுங்க')).toBe('view');
+});
