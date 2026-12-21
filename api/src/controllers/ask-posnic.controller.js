@@ -1530,7 +1530,7 @@ class AskPosnicController {
       const requestedHours=followup.stockHours || rankingHours || (intent==='no_sale_items' && stockWindow.parse(question));
       const stockHours=requestedHours && !requestedHours.clarify && requestedHours;
       let period =
-        stockHours?.period || rankingScope?.period || followup.period ||
+        stockHours?.period || rankingScope?.period || employee?.period || followup.period ||
         assistant.periodFrom(intent === 'recent_sales' && recent?.period ? recent.period : question, req.body?.period, preferences.default_period);
       let clarification,
         reportComponents = followup.components,

@@ -11,7 +11,51 @@ function matches(question) {
   return require('./ai-assist-directory-language').employeeList(question);
 }
 
+// Keep the seller outside tender parsing. An operator may be named Cash or Card.
+const seller = String.raw`(?<name>[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}._@+'’-]{0,99})`;
+const methods = 'cash|(?:credit[ -]|debit[ -])?card|upi';
+const tender = `(?<payment>${methods})`;
+const role = '(?:(?:employee|cashier|operator|staff member) )?';
+const paymentAliases = new Map([['नकद','cash'], ['ரொக்க','cash'], ['कार्ड','card'], ['கார்டு','card']]);
+const localTender = `(?<payment>${methods}|${[...paymentAliases.keys()].join('|')})`;
+const exact = source => new RegExp('^' + source + '$', 'iu');
+const spokenSales = [
+  `(?:what|how much) did ${role}${seller} (?:ring up(?: on the till)?|take in)(?: (?:in |by |via )?${tender})?`,
+  `how much (?:business|(?:${tender} )?sales) did ${role}${seller} (?:bring in|ring up)`,
+  `what (?:were|are) (?:the )?(?:${tender} )?takings for (?:cashier|operator|employee) ${seller}`,
+].map(exact);
+
+const localSales = [
+  `(?<day>कल|आज) ${seller} ने कितनी (?:${localTender} )?बिक्री की`,
+  `(?<day>kal|aaj) ${seller} ne kitni (?:${localTender} )?sales ki`,
+  `${seller} ki (?<day>kal|aaj) ki (?:${localTender} )?sales kitni thi`,
+  `(?<day>நேற்று|நேத்து|இன்று) ${seller} எவ்வளவு (?:${localTender} )?விற்பனை செய்தார்`,
+  `(?<day>நேற்று|நேத்து|இன்று) ${seller} (?:${localTender} )?sales எவ்வளவு`,
+].map(exact);
+
+function firstMatch(patterns, text) {
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (match) return match.groups;
+  }
+}
+
+function spokenSeller(question) {
+  const text = question.trim().replace(/[?!.।]+$/u, '').trim().replace(/\s+/g, ' ');
+  const date = /^(?:today|yesterday|(?:this|last|previous) (?:week|month|year)),? | (?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i;
+  const match = firstMatch(localSales, text) || firstMatch(spokenSales, text.replace(date, ''));
+  if (!match) return null;
+  const {name, payment, day} = match;
+  if (/^(?:we|i|you|they|she|he|it|staff|cashier|operator|employee|everyone|customer|customers|sales|shop|outlet|branch|हम|मैं|நான்|நாம்)$/iu.test(name)) return null;
+  // In these Hindi constructions the verb establishes past tense for kal.
+  const period = day && (/^(?:कल|kal|நேற்று|நேத்து)$/iu.test(day) ? 'yesterday' : 'today');
+  const filters = paymentAliases.get(payment) || payment || '';
+  return {name, filters, ...(period && {period})};
+}
+
 function salesRequest(question) {
+  const spoken = spokenSeller(question);
+  if (spoken) return spoken;
   const text = question
     .trim()
     .replace(/[?!.]+$/, '')

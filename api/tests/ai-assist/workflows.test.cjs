@@ -13832,6 +13832,49 @@ if(process.env.ASSIST_OPERATOR_PROOF)test('multilingual operator report evaluati
   await require('./operator-reports.cjs')(t,{db,scope,otherBranch,owner,post,staffToken});
 });
 
+test('spoken cashier sales resolve the date and payment independently of the operator name', async t => {
+  const id = new ObjectId();
+  const users = db.collection('users');
+  await users.updateOne({_id:owner}, {$set:{'access.report.read':true}});
+  await users.insertOne({_id:id, license, username:'Cash', branch_access:[{branch_id:branch}]});
+  t.after(() => users.deleteOne({_id:id}));
+  const now = require('moment-timezone').tz('Asia/Kolkata');
+  const sale = {...scope, sale_process:'Add', payment_status:'Paid', user_id:id,
+    date:now.clone().subtract(1,'day').hour(10).toDate(), payment_mode:'Cash'};
+  await db.collection('sales').insertMany([
+    {...sale, items_total:25},
+    {...sale, payment_mode:'UPI', items_total:15},
+    {...sale, payment_mode:'Card', items_total:60},
+    {...sale, items_total:17, date:now.toDate()},
+    {...sale, items_total:700, branch_id:otherBranch},
+    {...sale, items_total:900, user_id:cashier},
+  ]);
+  for (const [question, period, tender, amount] of [
+    ['What did operator Cash ring up yesterday?', 'yesterday', null, 100],
+    ['How much did Cash take in via UPI yesterday?', 'yesterday', 'upi', 15],
+    ['Yesterday, what were the card takings for employee Cash?', 'yesterday', 'card', 60],
+    ['कल Cash ने कितनी नकद बिक्री की?', 'yesterday', 'cash', 25],
+    ['कल Cash ने कितनी कार्ड बिक्री की?', 'yesterday', 'card', 60],
+    ['நேற்று Cash எவ்வளவு கார்டு விற்பனை செய்தார்?', 'yesterday', 'card', 60],
+    ['Aaj Cash ne kitni sales ki?', 'today', null, 17],
+    ['நேற்று Cash ரொக்க sales எவ்வளவு?', 'yesterday', 'cash', 25],
+    ['இன்று Cash எவ்வளவு விற்பனை செய்தார்?', 'today', null, 17],
+  ]) {
+    const result = await ask(question);
+    assert.equal(result.employee_id, String(id), question);
+    assert.equal(result.period, period, question);
+    assert.equal(result.scope.tender ?? null, tender, question);
+    assert.equal(result.metrics[0].value, 'INR '+amount.toFixed(2), question);
+  }
+  await post('ask', {question:'What did cashier Cash ring up yesterday?'}, {bearer:staffToken,status:403});
+  const {salesRequest} = require('../../src/services/ai-assist-employees');
+  for (const question of [
+    'How much did we ring up yesterday?', 'How much revenue did Maya bring in this week?',
+    'How much did Cash take in cash and card yesterday?', 'Kal Cash kitni sales karega?',
+    'Ring up two teas for Cash', 'How much did Cash take in excluding refunds?',
+  ]) assert.equal(salesRequest(question), null, question);
+});
+
 test('employee sales and date follow-ups keep cashier identity separate from outlet totals',async()=>{
   const users=db.collection('users');
   await users.updateMany({license,username:'admin',_id:{$ne:owner}},{$set:{username:'previous test operator'}});
