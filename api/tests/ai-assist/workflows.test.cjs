@@ -92,6 +92,10 @@ before(async()=>{
           log.recheck=true;
           log.revisionOnly=Object.keys(body.data||{}).join(',')==='accessRevision';
         }
+        if(process.env.ASSIST_ANDROID_DUPLICATES==='1' && /^\/ask-posnic\/reviews\/[a-f0-9]{24}\/confirm$/.test(route)){
+          const {review_id,catalog_branch,merge_rows}=req.body;
+          log.merge={review_id,catalog_branch,merge_rows};
+        }
         if(route==='/ask-posnic/ask'){
           log.question=req.body.question;
           log.response=body.data;
@@ -57452,6 +57456,66 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_DUPLICATES==='1'){
+    assert.equal(process.env.ASSIST_REFUND_REPLICA,'1');
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true}});
+    const products=[['A-1','Arabica',2],['A-2','Arabica',5],['TEA-A','Green tea',4],['TEA-B','Green tea',7]];
+    const ids=[];
+    for(const [sku,name,available_quantity] of products)
+      ids.push(await item(sku,{name,available_quantity,unit:'packs'}));
+    const capture=async stage=>{
+      const stock=await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+      const logs=await db.collection('stocklogs').find({view_item_id:{$in:ids}}).sort({_id:1}).toArray();
+      const moves=logs.map(row=>[products[ids.findIndex(id=>id.equals(row.view_item_id))][0],
+        row.opening_balance,row.closing_balance,Number(row.count)]);
+      const state={stock,moves};
+      fs.writeFileSync(path.join(dir,stage+'.json'),JSON.stringify(state,null,2),{flag:'wx'});
+      return state;
+    };
+    const wait=async name=>{
+      const end=Date.now()+1200000;
+      while(!fs.existsSync(path.join(dir,name))){
+        assert.ok(Date.now()<end,'Android did not reach '+name);
+        await new Promise(resolve=>setTimeout(resolve,400));
+      }
+    };
+    const original=await capture('before');
+    assert.deepEqual(original,{stock:[2,5,4,7],moves:[]});
+    const question='Find and merge duplicate products';
+    const choice='Keep SKU TEA-B';
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question,choice,products}));
+    await wait('cancelled');
+    assert.deepEqual(await capture('after-cancel'),original);
+    await wait('review');
+    assert.deepEqual(await capture('reviewed'),original);
+    await wait('finish');
+    const after=await capture('after');
+    assert.deepEqual(after,{stock:[2,5,0,11],moves:[['TEA-A',4,0,-4],['TEA-B',7,11,4]]});
+    const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const asks=trace.filter(r=>r.route==='/ask-posnic/ask');
+    assert.deepEqual(asks.map(r=>r.question),[question,'Merge these',choice,question,'Merge these',choice]);
+    for(const start of [0,3]){
+      const [report,prompt,review]=asks.slice(start,start+3).map(r=>r.response);
+      assert.equal(report.intent,'duplicate_products');
+      assert.equal(report.conversation_id,prompt.conversation_id);
+      assert.deepEqual(prompt.suggestions,products.map(([sku])=>'Keep SKU '+sku));
+      assert.equal(review.catalog_kind,'merge_items');
+      assert.deepEqual(review.presentation.rows,[['TEA-A','Retire',4,0],['TEA-B','Keep',7,11]]);
+    }
+    const [first,last]=[asks[2].response,asks[5].response];
+    assert.notEqual(first.proposal,last.proposal);
+    const decisions=trace.filter(r=>r.route.startsWith('/ask-posnic/reviews/'));
+    assert.deepEqual(decisions.map(r=>[r.route,r.status]),[
+      ['/ask-posnic/reviews/'+first.proposal+'/cancel',200],
+      ['/ask-posnic/reviews/'+last.proposal+'/confirm',200]
+    ]);
+    assert.deepEqual(decisions[1].merge,reviewedMerge(last));
+    const audits=await db.collection('ask_posnic_audit').find({event:'assist_action_completed',
+      'detail.proposal':{$in:[first.proposal,last.proposal]}},{projection:{_id:0,event:1,'detail.proposal':1}}).toArray();
+    assert.deepEqual(audits,[{event:'assist_action_completed',detail:{proposal:last.proposal}}]);
+    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({products,asks,decisions,audits,after},null,2));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_ORDER_HISTORY==='1'){
     await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving':{read:true,write:true}}});
     const {question,snapshot}=await twoSupplierOrder(t);

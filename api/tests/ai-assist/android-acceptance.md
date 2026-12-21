@@ -13,6 +13,26 @@ node --test --test-name-pattern="native Android AI Assist" api/tests/ai-assist/w
 
 In another shell, use adb reverse on the test emulator to map tcp:5517 to the port in ready.json. Connect a fresh test install manually to 127.0.0.1:5517 and use the disposable mobileqa user defined in the test. Open AI Assist. Capture screenshots at each step. Signal the fixture by creating the named empty files in its directory within 20 minutes.
 
+## Duplicate product selection and approval
+
+Use a fresh test install with the matching Mobile revision. Start the same fixture
+with `ASSIST_ANDROID_DUPLICATES=1` and `ASSIST_REFUND_REPLICA=1` in a fresh
+process without other scenario flags. The replica set supports the atomic
+inventory update. The fixture grants the test user dashboard financial access
+for the merge review. Keep all evidence outside the repository.
+
+1. Ask the question in `ready.json`, then send “Merge these”. Capture the
+   report and the choices for both Arabica and Green tea.
+2. Tap “Keep SKU TEA-B”. Verify that the review retires TEA-A from 4 to 0 and
+   keeps TEA-B from 7 to 11. Capture the review, cancel, and create `cancelled`.
+   Wait for `after-cancel.json`. All four balances must still be 2, 5, 4 and 7.
+3. Repeat the two questions and the same choice. Capture the new review and
+   create `review`. Wait for `reviewed.json` before pressing “Merge products”.
+4. Capture the saved answer, create `finish` and inspect `verified.json` and
+   the test exit status. Expect two distinct review IDs, one cancellation, one
+   confirmation, unchanged Arabica stock, two balancing Green tea movements
+   and one completion audit. Remove only this fixture's reverse mapping.
+
 ## Cash checkout
 
 Ask “Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.” Create `review` and wait for reviewed.json before touching payment. Compare with before.json. Confirm cash twice in quick succession, wait for the receipt and create `finish`. Inspect after.json and trace.jsonl. The expected net payment is 301.50 and change is 198.50. Check the stock, register and operator audit assertions.
