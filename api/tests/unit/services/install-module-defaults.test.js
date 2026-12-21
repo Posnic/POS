@@ -5,9 +5,6 @@ const InstallService = require('../../../src/services/install.service');
 /*
  * What a new shop starts with.
  *
- * Owner ask, made more than once: "for new customer sign up i see so many
- * features enabled... by default enable only Recycle bin, Themes, Tax only."
- *
  * WHY IT LOOKED LIKE EVERYTHING WAS ON. Nothing was ever switched on. The
  * client reads `settings[key] !== false`, so a key that was never saved reads
  * as enabled - and a brand-new shop had none of them saved. Ten features
@@ -21,19 +18,31 @@ const InstallService = require('../../../src/services/install.service');
 describe('a new shop’s feature switches', () => {
   const defaults = InstallService.newShopModuleDefaults({ demoData: true });
 
-  test('exactly the four asked for are on', () => {
+  test('a sample shop enables only the core defaults and demo data', () => {
     const on = Object.entries(defaults)
       .filter(([, v]) => v === true)
       .map(([k]) => k)
       .sort();
     expect(on).toEqual(
       [
+        'module_recyclebin_enable',
         'module_themes_enable',
         'module_tax_enable',
         'quick_sale_enable',
         'module_demo_data_enable',
       ].sort()
     );
+  });
+
+  test.each([true, false])('new branch retains deletions with demo data %s', async (demo) => {
+    const updateBranch = jest.fn();
+    const service = new InstallService();
+    service.repository = { updateBranch };
+    await service._updateBranchDefaults('branch', 'shop', 'owner', { register_demo: demo });
+    const saved = updateBranch.mock.calls[0][2];
+    expect(saved.module_recyclebin_enable).toBe(true);
+    expect(saved.allow_sale_hard_delete).toBeUndefined();
+    expect(saved.module_demo_data_enable).toBe(demo);
   });
 
   test('demo data follows what was asked for at setup', () => {
@@ -67,7 +76,6 @@ describe('a new shop’s feature switches', () => {
       'module_delivery_partners_enable',
       'module_webshop_enable',
       'module_cashbook_enable',
-      'module_recyclebin_enable',
       'quotes_enable',
       'invoices_enable',
     ]) {
