@@ -503,6 +503,16 @@ async function sweep({ db, at = new Date(), context, build = buildReport, send =
             if(current.stockDigest!==report.stockDigest)throw new Error('Low stock changed before delivery.');
             return;
           }
+          if(['stale_registers','register_variance','register_outliers'].includes(row.report)){
+            // A close or count correction can change the alert decision in either
+            // direction. Rebuild at the same instant with current permissions.
+            const current=await buildReport(row,at,db);
+            if(current.needsAttention!==report.needsAttention || current.answer!==report.answer ||
+               JSON.stringify(current.tables)!==JSON.stringify(report.tables) ||
+               JSON.stringify(current.range)!==JSON.stringify(report.range))
+              throw Object.assign(new Error('Register figures changed before delivery.'),{code:'REGISTER_REPORT_CHANGED'});
+            return;
+          }
           if(row.report!=='stock_expiry')return authorize(db,row,report);
           // Re-read with current owner permissions before advancing even a quiet check.
           const current=await buildReport(row,at,db);

@@ -45419,6 +45419,87 @@ test('stale register review checks open timestamps, isolated exports and schedul
   if(process.env.STALE_TILL_PROOF)fs.writeFileSync(process.env.STALE_TILL_PROOF,JSON.stringify({question,at,opened,answer:report.answer,view:file.view,runs,captures,settings,custom:custom.presentation.stats,threshold:twelve.schedule_setup.stale_hours}));
 });
 
+test('register monitors recheck changing counts and open tills before sending or staying quiet',async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const store=db.collection('cashregister'),jobs=db.collection('ask_posnic_schedules');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const context={licenseId:String(license),branchId:String(branch)};
+  const at=new Date('2001-03-02T18:25:00Z'); // 23:55 in Kolkata, retry after midnight.
+  const retry=new Date(+at+15*60000);
+  const register_id=new ObjectId();
+  const base={...scope,register_id,register_name:'Front'};
+  const closed=(days,delta)=>({...base,register_status:'Closed',register_closedate:new Date(+at-days*86400000),
+    closing_expected:100,closing_counted:100+delta,over_short:delta});
+  const results=[];
+  for(const [question,report,initial,retry_limit=1] of [
+    ['Monitor tills open for twelve hours daily','stale_registers',null],
+    ['Monitor cash register discrepancies daily','register_variance',0],
+    ['Monitor cash register discrepancies daily','register_variance',-4],
+    ['Monitor unusual till shortages every day.','register_outliers',-4],
+    ['Monitor cash register discrepancies daily','register_variance',-2,0]
+  ]){
+    const open=initial===null;
+    await store.deleteMany(scope);
+    const record=open?{...base,register_status:'Opened',register_opendate:new Date(+at-13*3600000)}:closed(1,initial);
+    await store.insertMany([record,...Array.from({length:8},(_,i)=>closed(i+2,0))]);
+    const draft=await ask(question);
+    assert.equal(draft.schedule_setup?.report,report);
+    if(open)assert.equal(draft.schedule_setup.stale_hours,12);
+    const input={...draft.schedule_setup,retry_limit,channel:'email',destination:'review@example.invalid',
+      request_id:crypto.randomUUID(),timezone:'Asia/Kolkata'};
+    const saved=await post('schedules',input,{status:201});
+    const filter={_id:new ObjectId(saved._id)};
+    await jobs.updateOne(filter,{$set:{next_run_at:at}});
+    const captures=[];
+    const send=async(job,prepared)=>{
+      captures.push({answer:prepared.answer,range:prepared.range,rows:prepared.tables.flatMap(table=>table.rows)});
+      return {status:'sent',provider:'smtp',reference:'isolated-register-monitor'};
+    };
+    let original;
+    const build=async(...args)=>{
+      const prepared=await runner.buildReport(...args);
+      original=prepared.tables.flatMap(table=>table.rows);
+      const change=open?{register_status:'Closed',register_closedate:at}:{closing_counted:93,over_short:-7};
+      await store.updateOne({_id:record._id},{$set:change});
+      return prepared;
+    };
+    const first=await runner.sweep({db,context,at,build,send});
+    assert.deepEqual(first,[{id:saved._id,status:retry_limit?'failed':'suspended'}],question+' '+JSON.stringify(first));
+    assert.deepEqual(captures,[]);
+    const pending=await jobs.findOne(filter);
+    assert.match(pending.last_error,/Register figures changed. Nothing was sent/);
+    const evidence={question,report,initial,original,first:first[0].status,message:pending.last_error,captures};
+    if(!retry_limit){
+      assert.equal(pending.enabled,false);
+      assert.match(pending.last_error,/before resuming/);
+      assert.deepEqual(await runner.sweep({db,context,at:retry,send}),[]);
+      assert.equal(captures.length,0);
+      results.push({...evidence,retry:'disabled'});
+      continue;
+    }
+    assert.match(pending.last_error,/15 minutes/);
+    assert.equal(+pending.next_run_at,+retry);
+    assert.equal(+pending.retry_period_at,+at);
+    const run=()=>runner.sweep({db,context,at:retry,send});
+    const second=(await Promise.all([run(),run()])).flat();
+    assert.deepEqual(second,[{id:saved._id,status:open?'no_changes':'sent'}]);
+    assert.equal(captures.length,open?0:1);
+    if(!open){
+      assert.equal(+captures[0].range.starting_date,+new Date('2001-02-28T18:30:00Z'));
+      assert.equal(captures[0].rows.length,1);
+      assert.equal(captures[0].rows[0][report==='register_variance'?3:1],'Short 7.00');
+    }
+    const complete=await jobs.findOne(filter);
+    assert.equal(complete.retry_period_at,undefined);
+    assert.equal(complete.run_attempts,2);
+    assert.equal(complete.last_error,null);
+    results.push({...evidence,retry:second[0].status});
+    await jobs.updateOne(filter,{$set:{enabled:false}});
+  }
+  if(process.env.TILL_MONITOR_PROOF)fs.writeFileSync(process.env.TILL_MONITOR_PROOF,JSON.stringify({at,retry,results},null,2));
+});
+
 test('scheduled loss and register monitors reconcile scoped periods, retry once and stop after permission changes',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
