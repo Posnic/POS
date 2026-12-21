@@ -25917,6 +25917,32 @@ for(const width of [320,390,667,768])test('mobile split suggestion reconciles on
   const fields=['Cash','Card','Upi'].map(name=>id('split-'+name));
   const values=()=>Promise.all(fields.map(field=>field.inputValue()));
   const allocate=id('split-allocate'),review=id('split-review');
+  const checks=[];
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Accessibility.enable');
+  const inspect=async(stage,method,description,invalid=false)=>{
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    const target='assist-split-'+method;
+    const {root}=await cdp.send('DOM.getDocument');
+    const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'[data-testid="'+target+'"]'});
+    const {nodes}=await cdp.send('Accessibility.getPartialAXTree',{nodeId});
+    const field=nodes.find(node=>node.role?.value==='textbox');
+    const input=page.getByTestId(target);
+    const state=await input.evaluate(el=>{
+      const message=document.getElementById(el.getAttribute('aria-describedby'));
+      const visible=node=>{
+        if(!node)return false;
+        const box=node.getBoundingClientRect(),x=box.left+box.width/2;
+        return [box.top+1,box.bottom-1].every(y=>node.contains(document.elementFromPoint(x,y)));
+      };
+      return {value:el.value,focused:el===document.activeElement,invalid:el.getAttribute('aria-invalid')==='true',
+        inputVisible:visible(el),feedbackVisible:visible(message)};
+    });
+    checks.push({stage,method,...state,name:field?.name?.value,description:field?.description?.value,
+      expected:description,expectedInvalid:invalid,canReview:await review.isEnabled()});
+    await page.screenshot({path:path.join(dir,stem+'-'+stage+'.png')});
+    fs.writeFileSync(path.join(dir,stem+'-fields.json'),JSON.stringify(checks,null,2));
+  };
   const scan=async stage=>{
     const editor=id('split-editor');
     assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth));
@@ -25969,8 +25995,12 @@ for(const width of [320,390,667,768])test('mobile split suggestion reconciles on
   await allocate.focus();
   await page.keyboard.press('Enter');
   assert.deepEqual(await values(),['30.01','30.01','30.00']);
+  await inspect('even','Cash','Remaining · INR 0.00');
   for(const field of fields)await field.fill('');
-  await fields[0].fill('20.255');
+  await fields[0].focus();
+  await page.keyboard.type('20.255',{delay:45});
+  assert.equal(await fields[0].inputValue(),'20.255');
+  await inspect('precision','Cash','Maximum decimal places: 2',true);
   assert.ok(await review.isDisabled());
   assert.equal(await allocate.count(),0);
   const warning=id('split-error-Cash');
@@ -25979,23 +26009,39 @@ for(const width of [320,390,667,768])test('mobile split suggestion reconciles on
   await page.screenshot({path:path.join(dir,stem+'-error.png')});
   await scan('invalid');
   await fields[0].fill('0');
+  await inspect('zero','Cash','above zero',true);
   assert.match(await warning.innerText(),/above zero/);
   await fields[0].fill('90.02');
+  await inspect('single','Cash','at least two payment methods');
   assert.equal(await warning.count(),0);
   assert.ok(await review.isDisabled());
   assert.match(await id('split-balance').innerText(),/at least two payment methods/);
   await fields[0].fill('90.05');
+  await inspect('over','Cash','Reduce the split by · INR 0.03');
   assert.match(await id('split-balance').innerText(),/Reduce the split by.*0[.]03/);
   assert.equal(events.filter(e=>e.pathname.includes('/cash-sales/')).length,0);
   const zero={320:0xde6,390:0x1040,667:0x17e0,768:0x966}[width];
   const cash='20.25'.replace(/[0-9]/g,n=>String.fromCodePoint(zero+Number(n)));
   await fields[0].fill(cash);
+  await inspect('short','Cash','Remaining · INR 69.77');
   assert.match(await allocate.innerText(),/Allocate the remaining amount/i);
   await scan('corrected');
   await allocate.scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(dir,stem+'.png')});
   await allocate.click();
   assert.deepEqual(await values(),[cash,'34.89','34.88']);
+  await inspect('adjusted','Card','Remaining · INR 0.00');
+  await page.keyboard.press('Tab');
+  await inspect('last','Upi','Remaining · INR 0.00');
+  await cdp.detach();
+  assert.deepEqual(await snapshot(),before);
+  for(const check of checks){
+    assert.equal(check.name,(check.method==='Upi'?'UPI':check.method)+' · INR',check.stage);
+    assert.ok(check.description?.includes(check.expected),check.stage);
+    assert.equal(check.invalid,check.expectedInvalid,check.stage);
+    assert.ok(check.focused && check.inputVisible && check.feedbackVisible,check.stage);
+    assert.equal(check.canReview,['even','adjusted','last'].includes(check.stage),check.stage);
+  }
   await review.click();
   await id('split-summary').waitFor();
   assert.deepEqual(await snapshot(),before);
@@ -28588,7 +28634,9 @@ test('named customer pricing on mobile awaits confirmation at '+width,async t=>{
     assert.equal(feedback.sales,0);
   };
   await tender.evaluate(el=>el.scrollIntoView({block:'center'}));
-  await tender.fill('200');
+  await tender.focus();
+  await page.keyboard.type('200',{delay:45});
+  assert.equal(await tender.inputValue(),'200');
   await tender.clear();
   await inspect('cleared',/Enter the cash received or choose Exact amount[.]/,true);
   await tender.fill('216.005');
