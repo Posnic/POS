@@ -1412,6 +1412,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             const supplier=await db.collection('suppliers').insertOne({
                 branch_id:sale.branch_id,license:sale.license,name:'Practice Mill',email:'mill@example.test'
             });
+            const pickerLocale=process.env.CHECK_PICKER_LOCALE;
+            if(pickerLocale)await page.evaluate(code=>PosnicPro.i18n.change(code),pickerLocale);
             const input='#receiving_add_item_name';
             await page.evaluate(()=>{location.hash='#/receivings/new';});
             await page.waitForSelector(input,{visible:true,timeout:10000});
@@ -1423,6 +1425,21 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             const mounted=await page.evaluate(()=>[...document.querySelectorAll('#items_new select.select2')].map(el=>
                 !!$(el).data('select2') && el.nextElementSibling?.classList.contains('select2-container')));
             assert.ok(mounted.length>=11 && mounted.every(Boolean),JSON.stringify(mounted));
+            if(pickerLocale){
+                const pack=require('../../../languages/'+pickerLocale+'.json');
+                const labels=await page.evaluate(async()=>{
+                    await PosnicPro.i18n.ready;
+                    return ['category','variant','tax'].map(name=>{
+                        const field=$('#items_'+name), original=field.val();
+                        if(original)field.val(null).trigger('change.select2');
+                        const text=field.next().find('.select2-selection__placeholder').text();
+                        if(original)field.val(original).trigger('change.select2');
+                        return text;
+                    });
+                });
+                console.log('Receiving picker labels',pickerLocale,labels);
+                assert.deepEqual(labels,[pack.lang_choose_a_category_2,pack.lang_choose_a_variant,pack.lang_module_tax]);
+            }
             const supplierInput='#receiving_add_supplier_name';
             await page.click(supplierInput,{count:3});
             await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-selected')]

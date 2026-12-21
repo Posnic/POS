@@ -7,6 +7,19 @@ PosnicPro.items = {
     form_data: new FormData(),
     itemAction: 'add',
     _saving: false,
+    // Select2 can mount before the language pack arrives. Give the placeholder
+    // the same live translation marker as native labels, never a saved item name.
+    pickerOptions: function (key, fallback, options) {
+        return Object.assign({
+            placeholder: PosnicPro.i18n.t(key, fallback),
+            templateSelection: function (option) {
+                if (option.id !== '') return option.text;
+                var label = $('<span>').attr('data-t', key).text(fallback);
+                PosnicPro.i18n.apply(label[0]);
+                return label;
+            }
+        }, options);
+    },
     beginSave: function () {
         if (PosnicPro.items._saving) { return false; }
         PosnicPro.items._saving = true;
@@ -1510,13 +1523,9 @@ PosnicPro.items = {
                         /* select2 FIRST, then the value. Firing change.select2 at a
                            select that is not a select2 yet is what throws
                            "Cannot read properties of null (reading 'offsetWidth')". */
-                        $(".items_category").select2({
-                            placeholder: "Choose a Category"
-                        });
+                        $(".items_category").select2(PosnicPro.items.pickerOptions('lang_choose_a_category_2', 'Choose a category'));
                         $(".items_category").val('').trigger('change.select2');
-                        $("#items_variant").select2({
-                            placeholder: "Choose a Variant"
-                        });
+                        $("#items_variant").select2(PosnicPro.items.pickerOptions('lang_choose_a_variant', 'Choose a Variant'));
                         $('#item_variant_list,#load_price_fields').html('');
                         /* The variant SELECT keeps its selection across a save, so
                            emptying its value list leaves the form showing a chosen
@@ -2076,13 +2085,9 @@ PosnicPro.items = {
         }
 
         $(".items_category").val();
-        $(".items_category").select2({
-            placeholder: "Choose a Category"
-        });
+        $(".items_category").select2(PosnicPro.items.pickerOptions('lang_choose_a_category_2', 'Choose a category'));
         $("#items_variant").val();
-        $("#items_variant").select2({
-            placeholder: "Choose a Variant"
-        });
+        $("#items_variant").select2(PosnicPro.items.pickerOptions('lang_choose_a_variant', 'Choose a Variant'));
 
         if (PosnicPro.local.get('setting-discount-amount') > 0) {
             $("#item_radio_discount_amount").prop('checked', 'checked');
@@ -3948,7 +3953,7 @@ PosnicPro.items = {
                     .text(dataItem.name)[0];
             });
             categorySelect.append(options);
-            categorySelect.select2({ width: null, placeholder: "Choose a Category" });
+            categorySelect.select2(PosnicPro.items.pickerOptions('lang_choose_a_category_2', 'Choose a category', { width: null }));
             /* AFTER init - firing change.select2 at a select that is not a
                select2 yet is the other half of the same crash. */
             categorySelect.val('').trigger('change.select2');
@@ -3976,7 +3981,7 @@ PosnicPro.items = {
                     .text(dataItem.name)[0];
             });
             variantSelect.append(vOptions);
-            variantSelect.select2({ width: null, placeholder: "Choose a Variant" });
+            variantSelect.select2(PosnicPro.items.pickerOptions('lang_choose_a_variant', 'Choose a Variant', { width: null }));
             /* The value was set BEFORE select2 existed, so the widget never saw
                it and the change fired at a plain select. */
             variantSelect.val(1).trigger('change.select2');
@@ -4003,7 +4008,7 @@ PosnicPro.items = {
                    at page render, and re-calling select2() on a live instance
                    does NOT re-read the options. */
                 if (second.hasClass('select2-hidden-accessible')) { second.select2('destroy'); }
-                second.select2({ width: null, placeholder: PosnicPro.i18n.t('lang_choose_a_variant', 'Choose a Variant') });
+                second.select2(PosnicPro.items.pickerOptions('lang_choose_a_variant', 'Choose a Variant', { width: null }));
                 /* No preselection - an unopened second axis must stay empty, or
                    every plain item silently becomes a combination. */
                 second.val('').trigger('change.select2');
@@ -4116,9 +4121,7 @@ PosnicPro.items = {
         $('#default_tax').show();
         $('#item_logo').val('item.svg');
         PosnicPro.items.imageParams = [];
-        $(".items_category").select2({
-            placeholder: "Choose a Category"
-        });
+        $(".items_category").select2(PosnicPro.items.pickerOptions('lang_choose_a_category_2', 'Choose a category'));
         $(".items_category").val('').trigger('change.select2');
         PosnicPro.items.loadSelectCategory();
         PosnicPro.items.loadSelectSupplier();
@@ -5414,10 +5417,10 @@ $(document).ready(function () {
         // needed, without mounting and immediately replacing three adapters.
         var fields = $('#items_new select.select2');
         __posnicDashboardSelects(fields.not('#items_category,#items_variant,#items_tax'));
-        fields.filter('#items_category').select2({ placeholder: 'Choose a Category' })
+        fields.filter('#items_category').select2(PosnicPro.items.pickerOptions('lang_choose_a_category_2', 'Choose a category'))
             .val('').trigger('change.select2');
-        fields.filter('#items_variant').val(1).select2({ placeholder: 'Choose a Variant' });
-        fields.filter('#items_tax').select2({ placeholder: 'Choose a Tax' });
+        fields.filter('#items_variant').val(1).select2(PosnicPro.items.pickerOptions('lang_choose_a_variant', 'Choose a Variant'));
+        fields.filter('#items_tax').select2(PosnicPro.items.pickerOptions('lang_module_tax', 'Tax'));
         PosnicPro.items.drawIconChoices();
         PosnicPro.items.loadSelectCategory();
         PosnicPro.items.loadSelectSupplier();
