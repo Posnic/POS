@@ -2497,7 +2497,19 @@ $(function () {
                     $('<b>').text(label).appendTo(bar);
                     bar.attr('aria-description',view.columns[index]+' · '+i18n.t('lang_view_in_table','View in table'))
                         .toggleClass('is-negative',row[index]<0)
-                        .on('focus pointerdown',()=>inspect(i))
+                        .on('focus pointerdown',function(event){
+                            inspect(i);
+                            // Reveal the breakdown with keyboard focus when both fit.
+                            // Keep the pointer target stationary during a click or tap.
+                            if(event.type!=='focus' || !this.matches(':focus-visible'))return;
+                            const scroller=this.closest('.assist-report-body,.assist-feed');
+                            if(!scroller)return;
+                            const top=this.getBoundingClientRect().top;
+                            const bottom=tip[0].getBoundingClientRect().bottom;
+                            const bounds=scroller.getBoundingClientRect();
+                            if(bottom>bounds.bottom && bottom-top+8<=scroller.clientHeight)
+                                scroller.scrollTop+=Math.ceil(bottom-bounds.bottom)+4;
+                        })
                         .on('pointermove',e=>{if(chartHover(e))inspect(i);})
                         .on('click',()=>inspectReportRow(i));
                     {
