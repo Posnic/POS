@@ -22241,6 +22241,84 @@ if(process.env.ASSIST_PAIR_UI)for(const width of [320,390,768])test('paired hand
   fs.writeFileSync(path.join(dir,'pair-'+width+'.json'),JSON.stringify({width,seen,errors}));
 });
 
+if(process.env.MOBILE_SUPPORT_PROOF)for(const width of [320,390,768])
+test('mobile support attachment consent and retry at '+width,async t=>{
+  const requests=[],bodies=[],statuses=[],original=global.fetch;
+  t.mock.method(global,'fetch',async(target,options)=>{
+    const dest=new URL(target);
+    assert.equal(dest.origin,'https://assist.invalid');
+    if(dest.pathname!=='/api/support')return original(target,options);
+    requests.push(JSON.parse(options.body));
+    return requests.length===1?new Response(null,{status:204}):Response.json({ok:true,reference:'SUP-237'});
+  });
+  const {page,btn,dir,login}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    if(pathname.endsWith('/support')){statuses.push(res.status);bodies.push(body);}
+    await route.fulfill({status:res.status,json:await res.json()});
+  },String(branch));
+  const base=path.join(dir,'MobileSupport-'+width),shot=name=>page.screenshot({path:base+'-'+name+'.png'});
+  const check=page.getByTestId('support-include-chat'),field=page.getByTestId('support-transcript');
+  const open=async()=>{
+    await btn('Contact support').click();
+    await page.getByLabel('Reply email',{exact:true}).fill('staff@example.invalid');
+    await page.getByLabel('Description',{exact:true}).fill('Please help with a report.');
+    assert.equal(await check.isChecked(),false);
+    assert.equal(await field.count(),0);
+  };
+  await login();
+  await page.getByTestId('assist-question').fill('Contact support');
+  await btn('Send').click();
+  await page.getByTestId('assist-latest-turn').waitFor();
+  await btn('Chat history').click();
+  await btn('Settings').click();
+  await open();
+  await check.click();
+  const preview=await field.inputValue(),edited='Operator: Contact support';
+  assert.match(preview,/AI Assist:/);
+  await shot('preview');
+  await field.fill(' ');
+  assert.ok(await btn('Send').isDisabled());
+  await check.click();
+  assert.equal(await field.count(),0);
+  await check.click();
+  assert.equal(await field.inputValue(),preview);
+  await field.fill(edited);
+  await shot('review');
+  await btn('Send').click();
+  const alert=page.getByRole('alert');
+  await alert.waitFor();
+  assert.match(await alert.innerText(),/Support ticket unconfirmed/);
+  await page.waitForFunction(()=>document.querySelector('[role=alert]').getBoundingClientRect().bottom<=innerHeight);
+  assert.equal(await field.inputValue(),edited);
+  assert.equal(requests.length,1);
+  await shot('unconfirmed');
+  await btn('Send').click();
+  const confirmation=page.getByText('Support reference · SUP-237');
+  await confirmation.waitFor();
+  await shot('confirmed');
+  await btn('Back').click();
+  await open();
+  await shot('plain');
+  await btn('Send').click();
+  await confirmation.waitFor();
+  assert.deepEqual(statuses,[502,200,200]);
+  assert.equal(requests.length,3);
+  for(const body of bodies)assert.equal(body.conversation_id||body.exchange_id,undefined);
+  for(const sent of requests.slice(0,2)){
+    assert.deepEqual(sent.attachments,[{name:'conversation.txt',data:edited}]);
+    assert.equal(sent.assistExchange,undefined);
+    assert.ok(sent.logTail.includes('Conversation: New chat'));
+  }
+  assert.deepEqual(Object.keys(bodies[2]).sort(),['detail','email','include_chat']);
+  assert.equal(bodies[2].include_chat,false);
+  assert.deepEqual(requests[2].attachments,[]);
+  assert.deepEqual(requests[2].logTail,[]);
+  assert.equal(requests[2].assistExchange,undefined);
+  fs.writeFileSync(base+'.json',JSON.stringify({width,preview,edited,statuses,plainFields:Object.keys(bodies[2]).sort(),
+    attachments:requests.map(v=>v.attachments.map(a=>a.data)),linked:requests.map(v=>!!v.assistExchange)},null,2));
+});
+
 async function handsetFixture(t,width,forward,branchId,identity={}){
   const mobile=process.env.ASSIST_HANDSET_ROOT,dir=process.env.ASSIST_HANDSET_PROOF;
   const {chromium}=require(path.join(mobile,'node_modules/playwright'));
@@ -22261,7 +22339,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|support|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
