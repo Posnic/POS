@@ -1928,13 +1928,13 @@
             "description": "Authentication required"
           },
           "403": {
-            "description": "Item access or AI Assist insights unavailable"
+            "description": "Outlet changed or item access or AI Assist insights unavailable"
           },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Read-only. Requires Cloud, item read permission and AI Assist insights. Repeat the same query with next_after as after to load another page.",
+        "description": "Read-only. Requires Cloud, item read permission and AI Assist insights. Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1949,6 +1949,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
                   },
                   "after": {
                     "type": "string",

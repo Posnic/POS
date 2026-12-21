@@ -232,16 +232,16 @@ function buildSpec(groups, validators) {
         const choice={type:'object',additionalProperties:false,required:['id','name','code'],
           properties:{id,name:{type:'string'},code:{type:'string'},unit:{type:'string'}}};
         op.summary='Find sellable items for a stock or price enquiry';
-        op.description='Read-only. Requires Cloud, item read permission and AI Assist insights. Repeat the same query with next_after as after to load another page.';
+        op.description='Read-only. Requires Cloud, item read permission and AI Assist insights. Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.';
         op.requestBody={required:true,content:{'application/json':{schema:{
-          type:'object',required:['query'],properties:{query:{type:'string',minLength:1,maxLength:200},after:id},
+          type:'object',required:['query'],properties:{query:{type:'string',minLength:1,maxLength:200},report_branch:id,after:id},
         }}}};
         op.responses[200]={description:'Current outlet product identities',content:{'application/json':{schema:{
           type:'object',required:['type','data'],properties:{type:{type:'string',enum:['success']},
             data:{type:'object',required:['choices'],properties:{choices:{type:'array',maxItems:8,items:choice},next_after:id}}},
         }}}};
         op.responses[400]={description:'Invalid page position'};
-        op.responses[403]={description:'Item access or AI Assist insights unavailable'};
+        op.responses[403]={description:'Outlet changed or item access or AI Assist insights unavailable'};
       }
       if (full === '/ask-posnic/capabilities' && r.method === 'GET') {
         op.summary = 'Discover AI Assist reports and actions for the current operator';

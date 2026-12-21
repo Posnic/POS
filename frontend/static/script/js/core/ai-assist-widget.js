@@ -10023,6 +10023,20 @@ $(function () {
         const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(label);
         const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
         let serial=0,timer;
+        const reportPicker=endpoint==='reports/item-options';
+        const outlet=reportPicker?String(PosnicPro.local.get('branch_id_set')):null;
+        const generation=scopeRevision;
+        function sameOutlet(){
+            if(!reportPicker || (generation===scopeRevision && outlet===String(PosnicPro.local.get('branch_id_set'))))return true;
+            clearTimeout(timer);
+            ++serial;
+            const restore=host[0].contains(document.activeElement);
+            label.remove();
+            list.empty().removeAttr('aria-busy').attr({role:'alert',tabindex:-1,'data-error':'true'})
+                .text(t('lang_the_session_or_outlet_changed_run_the_repo','The session or outlet changed. Run the report again.'));
+            if(restore)list.trigger('focus');
+            return false;
+        }
         const options=()=>list.children('button.assist-picker-item:enabled');
         function move(event){
             if(event.originalEvent?.isComposing||event.ctrlKey||event.altKey||event.metaKey)return;
@@ -10080,7 +10094,7 @@ $(function () {
                         .toggleClass('assist-price-conflict',mismatch).appendTo(option);
                 }
                 option.on('click',event=>{
-                    if(revision!==turn)return;
+                    if(revision!==turn||!sameOutlet())return;
                     onChoose(item,!event.originalEvent?.detail);
                 });
             });
@@ -10091,15 +10105,16 @@ $(function () {
             return $('<button type="button" class="assist-inline-action">').text(t(key,text)).appendTo(bar).on('click',go);
         }
         async function loadPage(query,history,focus){
+            if(!sameOutlet())return;
             const current=++serial;
-            const active=()=>current===serial&&revision===turn&&host[0].isConnected&&search.val().trim()===query;
+            const active=()=>current===serial&&revision===turn&&host[0].isConnected&&search.val().trim()===query&&sameOutlet();
             const after=history[history.length-1];
             list.attr('aria-busy','true').text(t('lang_searching','Searching…'));
             // Removing the focused pager leaves focus on the document.
             // Do not steal it back if the operator moved on during the request.
             const restore=()=>focus && document.activeElement===document.body;
             try{
-                const result=await request(endpoint,{query,...(after?{after}:{}),purchase_supplier:purchaseSupplier});
+                const result=await request(endpoint,{query,...(reportPicker?{report_branch:outlet}:{}),...(after?{after}:{}),purchase_supplier:purchaseSupplier});
                 if(!active())return;
                 show(result.choices);
                 if(history.length||result.next_after){
@@ -10129,6 +10144,7 @@ $(function () {
             }
         }
         search.val(initial).on('input',()=>{
+            if(!sameOutlet())return;
             clearTimeout(timer);++serial;
             const query=search.val().trim();
             list.empty().removeAttr('aria-busy');

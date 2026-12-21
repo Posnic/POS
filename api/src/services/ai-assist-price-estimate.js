@@ -303,6 +303,10 @@ function requireItems(req,prefs) {
 
 async function search(req,res) {
   requireItems(req,await platform.getPreferences(req));
+  // Older clients omit this field. A supplied outlet must match the authenticated context.
+  const outlet=req.body?.report_branch;
+  if(outlet!==undefined && outlet!==String(req.tenantContext.branchId))
+    return res.status(403).json({type:'error',message:'The outlet changed. Search again in the current outlet.'});
   const model=await dashboard.ensureContext(req);
   const page=await drafts.searchPage(model,await model.getCollection('items'),req.body?.query,'pos',req.body?.after);
   res.set('Cache-Control','private, no-store');

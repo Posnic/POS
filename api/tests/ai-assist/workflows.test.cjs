@@ -2494,7 +2494,7 @@ test('check role access before releasing a saved chat after reading its messages
   assert.doesNotMatch(JSON.stringify(await call(path,auth)),/CHAT-CONTROL/);
 });
 
-test('report permissions refresh for every registered export after access is removed',async()=>{
+function registeredReportCases(){
   const routes=require('../../src/routes/ask-posnic.routes').stack
     .filter(({route})=>route?.path.startsWith('/reports/'))
     .map(({route})=>route.path.slice('/reports/'.length)).sort();
@@ -2508,6 +2508,70 @@ test('report permissions refresh for every registered export after access is rem
     settlements:{},'product-ranking':{intent:'top_items'},catalog:{intent:'incomplete_catalog'},sales:{},'item-options':{query:'CONTROL'}
   };
   assert.deepEqual(routes,Object.keys(cases).sort());
+  return {routes,cases};
+}
+
+test('registered reports reject an earlier outlet in another authorized session',async t=>{
+  const {routes,cases}=registeredReportCases();
+  const branches=db.collection('branches'),users=db.collection('users');
+  const second=new ObjectId(),company=new ObjectId(),foreign=new ObjectId(),actor=new ObjectId(),manager=new ObjectId();
+  const template=await users.findOne({_id:owner});
+  await branches.insertMany([{_id:second,license,branch_name:'Second',currency:'INR'},
+    {_id:foreign,license:company,branch_name:'Separate',currency:'INR'}]);
+  t.after(()=>branches.deleteMany({_id:{$in:[second,foreign]}}));
+  await users.updateOne({_id:owner},{$push:{branch_access:{branch_id:second}}});
+  await users.insertOne({...template,_id:manager,username:'Second manager',branch_access:[{branch_id:second}]});
+  t.after(()=>users.deleteOne({_id:manager}));
+  await users.insertOne({...template,_id:actor,license:company,username:'Separate operator',branch_access:[{branch_id:foreign}]});
+  t.after(()=>users.deleteOne({_id:actor}));
+  const sessions=[
+    ['original',{outlet:branch,bearer:token},license],
+    ['second',{outlet:second,bearer:jwt.sign({id:String(manager)},secret,{expiresIn:'1h'})},license],
+    ['separate',{outlet:foreign,bearer:jwt.sign({id:String(actor)},secret,{expiresIn:'1h'})},company]
+  ];
+  for(const [name,auth,license] of sessions){
+    await item('CONTROL-'+name,{name:'Control '+name,branch_id:auth.outlet,license});
+    await db.collection('purchase_orders').insertOne({...scope,license,branch_id:auth.outlet,
+      po_id:'CONTROL-'+name,supplier_name:'Supplier '+name,status:'ordered',items:[{qty_ordered:3}]});
+  }
+  const snapshot=async()=>Promise.all(['items','purchase_orders','sales','stocklogs'].map(n=>db.collection(n).find().sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const controls=[],results=[];
+  for(const [name,auth] of sessions){
+    const report_branch=String(auth.outlet);
+    const query={query:'CONTROL',report_branch};
+    const options=await post('reports/item-options',query,auth);
+    const orders=await post('reports/purchase-orders',{page:1,report_branch},auth);
+    assert.deepEqual(options.choices.map(c=>c.code),['CONTROL-'+name]);
+    assert.deepEqual(orders.rows.map(r=>r[0]),['CONTROL-'+name]);
+    controls.push({name,item:options.choices[0].code,order:orders.rows[0][0]});
+  }
+  // Same login, two authorized outlets. The old picker must not silently switch catalogs.
+  const moved=await post('reports/item-options',{query:'CONTROL',report_branch:String(second)},{outlet:second});
+  assert.deepEqual(moved.choices.map(c=>c.code),['CONTROL-second']);
+  const switched=await post('reports/item-options',{query:'CONTROL',report_branch:String(branch)},
+    {outlet:second,status:403,envelope:true});
+  assert.equal(switched.data,undefined);
+  assert.doesNotMatch(JSON.stringify(switched),/CONTROL-/i);
+  for(const [name,auth] of sessions){
+    for(const [origin,source] of sessions){
+      if(origin===name)continue;
+      for(const path of routes){
+        const body={period:'month',check:'0'.repeat(64),signature:'0'.repeat(64),...cases[path],report_branch:String(source.outlet)};
+        const response=await nativeFetch(url+assistant+'reports/'+path,{method:'POST',redirect:'error',
+          headers:{authorization:'Bearer '+auth.bearer,'x-branch-id':String(auth.outlet),'content-type':'application/json'},body:JSON.stringify(body)});
+        const reply=await response.json();
+        results.push({name,origin,path,status:response.status,returnedData:reply.data!=null||reply.rows!=null||/CONTROL-/i.test(JSON.stringify(reply))});
+      }
+    }
+  }
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.REPORT_BOUNDARY_PROOF)fs.writeFileSync(process.env.REPORT_BOUNDARY_PROOF,JSON.stringify({controls,results,unchanged:true},null,2));
+  assert.deepEqual(results.filter(r=>![400,403].includes(r.status)||r.returnedData),[]);
+});
+
+test('report permissions refresh for every registered export after access is removed',async()=>{
+  const {routes,cases}=registeredReportCases();
   const users=db.collection('users');
   const auth={bearer:staffToken};
   const request={report_branch:String(branch)};
@@ -30252,6 +30316,14 @@ test('basket search scopes choices and rechecks the live product and current rol
   const search=(opts={})=>post('reports/item-options',{query:'Green'},opts);
   const data=await search();
   const spec=require('../../../docs/openapi.json').paths['/ask-posnic/reports/item-options'].post;
+  const requestSchema=spec.requestBody.content['application/json'].schema;
+  const validRequest=new (require('ajv'))().compile(requestSchema);
+  for(const report_branch of [null,'',[String(branch)],42]){
+    const body={query:'Green',report_branch};
+    assert.equal(validRequest(body),false);
+    await post('reports/item-options',body,{status:403});
+  }
+  assert.ok(validRequest({query:'Green',report_branch:String(branch)}));
   const validate=new (require('ajv'))().compile(spec.responses[200].content['application/json'].schema);
   assert.ok(validate({type:'success',data}),JSON.stringify(validate.errors));
   const {choices}=data;
@@ -30279,15 +30351,56 @@ test('basket search scopes choices and rechecks the live product and current rol
   await setMode('ask');
 });
 
-if(process.env.ASSIST_OPTIONS_DIR)for(const width of [320,390,768,1440])
-test('basket search widget pages past the first matches and preserves all other requested quantities at '+width,async t=>{
-  await setMode('read');
-  const dir=process.env.ASSIST_OPTIONS_DIR;
+async function seedBasketPicker(){
   await item('RICE',{name:'Rice',selling_price:20});
   for(let n=1;n<=11;n++){
     const code=String(n).padStart(2,'0');
     await item('M-'+code,{name:'Mango '+code,variant_parent_name:'Mango',variant_value:code,selling_price:n});
   }
+}
+
+if(process.env.ASSIST_OPTIONS_DIR)for(const scenario of ['selection','pending']){
+  test('basket search drops stale choices after an outlet change during '+scenario,async t=>{
+    await setMode('read');
+    const dir=process.env.ASSIST_OPTIONS_DIR;
+    await seedBasketPicker();
+    const {page,panel}=await openReviewWidget(t,390,dir,'Calculate the total for 2 Rice and 3 Mango',false,720);
+    const box='.assist-basket-choices',option=box+' .assist-picker-item';
+    await page.waitForSelector(box+' input',{visible:true,timeout:6000});
+    assert.equal((await page.$$(option)).length,4);
+    const count=()=>page.evaluate(()=>window.events.filter(e=>e.question).length);
+    const before=await count();
+    if(scenario==='pending'){
+      await page.evaluate(()=>{
+        const send=PosnicPro.request;
+        PosnicPro.request=(o,ok,fail)=>send(o,result=>{
+          if(o.url==='ask-posnic/reports/item-options')window.finishPage=()=>ok(result);
+          else ok(result);
+        },fail);
+      });
+      await page.click(box+' .assist-picker-pages button');
+      await page.waitForFunction(()=>!!window.finishPage);
+    }
+    await page.evaluate(id=>{
+      const read=PosnicPro.local.get;
+      PosnicPro.local.get=k=>k==='branch_id_set'?id:read(k);
+      window.finishPage?.();
+    },String(otherBranch));
+    if(scenario==='selection')await page.click(option);
+    await page.waitForSelector(box+' [role=alert]',{visible:true});
+    assert.equal(await page.$(option),null);
+    assert.equal(await page.$(box+' input'),null);
+    assert.equal(await count(),before);
+    assert.equal(await db.collection('sales').countDocuments(scope),0);
+    await panel.screenshot({path:path.join(dir,scenario+'.png')});
+  });
+}
+
+if(process.env.ASSIST_OPTIONS_DIR)for(const width of [320,390,768,1440])
+test('basket search widget pages past the first matches and preserves all other requested quantities at '+width,async t=>{
+  await setMode('read');
+  const dir=process.env.ASSIST_OPTIONS_DIR;
+  await seedBasketPicker();
   const prompt='Calculate the total for 2 Rice and 3 Mango';
   const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,prompt,false,width<500?660:860);
   page.setDefaultTimeout(5000);
@@ -30352,6 +30465,11 @@ test('basket search widget pages past the first matches and preserves all other 
   await capture('revised');
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   fs.writeFileSync(path.join(dir,width+'-revision.json'),JSON.stringify({follow,revised}));
+  const pages=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/reports/item-options')
+    .map(e=>({outlet:e.body.report_branch,next:!!e.body.after,status:e.status})));
+  assert.ok(pages.some(p=>p.next));
+  assert.ok(pages.every(p=>p.outlet===String(branch)&&p.status===200));
+  fs.writeFileSync(path.join(dir,width+'-requests.json'),JSON.stringify(pages.map(({next,status})=>({next,status,sameOutlet:true}))));
 });
 
 test('inventory conversation follows a product through repricing and cash review without switching IDs',async()=>{
