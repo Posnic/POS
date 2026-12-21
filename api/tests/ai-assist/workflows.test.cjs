@@ -17333,6 +17333,73 @@ if(process.env.ASSIST_TENDER_GUARD)for(const [width,digits,point] of [
   fs.writeFileSync(prefix+'.json',JSON.stringify({question,edit,width,before,after,requests,states,bill,movements},null,2));
 });
 
+if(process.env.ASSIST_MOBILE_CASH_LANGUAGE)for(const [width,language,word] of [
+  [320,'ta','பணம்'],[390,'hi','नकद'],[667,'ar','نقد'],[768,'es','efectivo']
+])test('mobile cash decisions follow the review language through quantity changes at '+width,async t=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Ravi'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:language}},{upsert:true});
+  const id=await item('TEA',{name:'Tea',selling_price:45});
+  const stock=async()=> (await db.collection('items').findOne({_id:id})).available_quantity;
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const requests=[],reviews=[],states=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    if(pathname.endsWith('/confirm'))requests.push(body);
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,headers});
+    const json=await res.json();
+    if(json.data?.receipt_summary?.payment_question)reviews.push(json.data.receipt_summary);
+    await route.fulfill({status:res.status,json});
+  },String(branch));
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await login();
+  const question='Sell one Tea for cash';
+  await page.getByTestId('assist-question').fill(question);await btn('Send').click();
+  const field=page.getByTestId('assist-tender'),button=page.getByTestId('assist-checkout-confirm');
+  const prefix=path.join(dir,'Cash-'+width);
+  async function check(stage,disabled){
+    await field.waitFor();
+    const bill=reviews.at(-1),labels=bill.cash_labels;
+    assert.equal(bill.review_language,language);
+    assert.ok(labels.yes.includes(word));
+    assert.equal(await button.innerText(),labels.yes);
+    assert.equal(await button.isDisabled(),disabled);
+    assert.equal(await field.getAttribute('aria-label'),labels.received+' · INR');
+    const panel=page.getByTestId('assist-payment-review');
+    assert.ok((await panel.innerText()).includes(bill.payment_question));
+    await btn(labels.exact).waitFor();
+    await btn(labels.no).waitFor();await btn(labels.cancel).waitFor();
+    await button.scrollIntoViewIfNeeded();
+    const bounds=await button.boundingBox();
+    assert.ok(bounds.height>=44 && bounds.x>=-1 && bounds.x+bounds.width<=width+1);
+    states.push({stage,disabled:await button.isDisabled(),value:await field.inputValue(),action:await button.innerText(),bounds});
+    await page.screenshot({path:prefix+'-'+stage+'.png'});
+  }
+  await field.fill('50');await check('original',false);
+  await btn('Edit · Current sale').click();
+  await page.getByTestId('assist-qty-0').fill('2');
+  await btn('Review cash sale').click();
+  await page.getByTestId('assist-payment-review').getByText(/90\.00/).first().waitFor();
+  await check('short',true);
+  assert.equal(await field.inputValue(),'50');
+  assert.ok((await page.getByTestId('assist-payment-review').innerText()).includes(reviews.at(-1).cash_labels.due));
+  await btn(reviews.at(-1).cash_labels.exact).click();
+  assert.equal(Number(await field.inputValue()),90);
+  await field.fill('100.75');await check('ready',false);
+  assert.ok((await page.getByTestId('assist-payment-review').innerText()).includes(reviews.at(-1).cash_labels.change));
+  assert.equal(await stock(),10);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.deepEqual(requests,[]);
+  await button.click();await button.waitFor({state:'detached'});
+  await page.screenshot({path:prefix+'-paid.png'});
+  assert.equal(requests.length,1);
+  const sales=await db.collection('sales').find(scope,{projection:{_id:0,sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray();
+  assert.deepEqual(sales,[{sales_total:90,cash_received:100.75,change_due:10.75,payment_status:'Paid'}]);
+  const after=await stock();
+  assert.equal(after,8);assert.deepEqual(errors,[]);
+  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,language,reviews,states,requests,sales,after},null,2));
+});
+
 if(process.env.ASSIST_TENDER_GUARD)for(const mobile of [false,true])for(const width of (mobile?[320,390,667,768]:[320,390,768,1440]))
 test('cleared cash must be replaced before approval '+(mobile?'mobile ':'web ')+width,async t=>{
   const customer=new ObjectId(),sales=db.collection('sales');
