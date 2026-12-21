@@ -216,7 +216,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const cart = new Map();
     let charges=[];
     const renderCharges = chargesEnabled ? mountCharges(root,{
-        on,signal:life.signal,money,locale,currency,digits,
+        t,on,signal:life.signal,money,locale,currency,digits,
         price:entries=>preview({...saleDraft(),charges:entries}),
         apply:entries=>{charges=entries;update();}
     }) : undefined;
@@ -239,7 +239,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         apply:offer=>{points=offer;update();}
     });
     const coupon = couponsEnabled ? mountCoupon(root,{
-        on,signal:life.signal,money,
+        t,on,signal:life.signal,money,
         customerName:customerLabel,
         chooseCustomer:findCustomers ? ()=>picker.showModal() : undefined,
         price:code=>preview({...saleDraft(),coupon_code:code}),
@@ -272,7 +272,9 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         search.focus();
     });
     on(compact,'change',() => {
-        showCart(compact.matches && get('aside').contains(document.activeElement));
+        // The coupon dialog is mounted outside the cart. Keep its opener
+        // visible so the browser can restore focus on dismissal.
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon')?.open));
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
@@ -837,7 +839,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
             if (draft.coupon_code) {
                 if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
-                    throw Error('Check or remove the coupon.');
+                    throw Error(t('lang_coupon','Coupon')+' · '+t('lang_desktop_retry','Try again'));
                 draft.coupon_expected_discount=pricing.coupon.discount;
                 coupon.render(couponCode,false,pricing.coupon);
             }
@@ -1013,7 +1015,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         }
         const zero=quote.total===0;
         get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':t('lang_modern_cash_payment', 'Cash payment');
-        confirm.textContent=zero?'Complete sale':selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
+        confirm.textContent=zero?t('lang_finish','Complete sale'):selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
         if(manual){
             get('#cash-title').textContent='Record payments';
             confirm.textContent=t('lang_modern_confirm_payments','Confirm payments');
@@ -1024,7 +1026,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             for(const [method,value] of Object.entries(manual.allocation))
                 if(method!=='Cash') tender(method,value);
         }
-        if(!manual) tender(zero?'Total due':t('lang_modern_cash_due', 'Cash due'),due);
+        if(!manual) tender(zero?t('lang_balance_due_2','Total due'):t('lang_modern_cash_due', 'Cash due'),due);
         if(!changePanel.hidden) {
             if(!cashEdited) given.value=amounts.format(due);
             checkCash();
@@ -1117,10 +1119,15 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         get('#cash-reason').hidden = !reason;
         const details = get('#cash dl');
         details.replaceChildren();
-        function row(label, value) {
+        function row(label, value, code) {
             const term = document.createElement('dt');
             const amount = document.createElement('dd');
             term.textContent = label;
+            if (code) {
+                const identifier=document.createElement('bdi');
+                identifier.textContent=code;
+                term.append(' ',identifier);
+            }
             amount.textContent = money(value);
             details.append(term, amount);
         }
@@ -1130,7 +1137,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
         if (header.salesExtraDiscount) row(t('lang_modern_order_discount', 'Order discount'), -header.salesExtraDiscount);
         if (quote.draft.redeem_points) row(quote.draft.redeem_points+' points',-quote.draft.loyalty_expected_value);
-        if (quote.pricing.coupon) row('Coupon '+quote.pricing.coupon.code,-quote.pricing.coupon.discount);
+        if (quote.pricing.coupon) row(t('lang_coupon','Coupon'),-quote.pricing.coupon.discount,quote.pricing.coupon.code);
         for (const charge of quote.draft.charges || []) {
             row(charge.name,charge.amount);
             if (charge.taxed) row(charge.name+' · '+charge.tax_name,charge.tax_amount);

@@ -654,7 +654,11 @@ from the difference between a subtotal and the amount paid.
 
 ### Modern coupon review
 
-Classic’s coupon field maps to Add coupon beside Add charge in the cart.
+Classic’s coupon field maps to Coupon beside Add charge in the cart.
+Check previews the savings and amount due. Apply discount attaches the
+validated code. The coupon control uses the stored checkout language and
+isolates the code and amounts for mixed-direction text. Resizing while the
+dialog is open keeps the cart reachable when the dialog closes.
 The control uses the existing marketing switch and sales write permission.
 Only an explicit true enables it here. Classic retains its older default.
 The [Square coupon example](https://js.squareup.com/help/us/en/article/5522-apply-rewards-to-purchases)

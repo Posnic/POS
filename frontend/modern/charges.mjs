@@ -7,7 +7,7 @@ export function chargeAmount(text, decimal, digits=2) {
     return amount;
 }
 
-export function mountCharges(root,{on,signal,money,locale,currency,digits,price,apply}) {
+export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,currency,digits,price,apply}) {
     const launch=document.createElement('button');
     launch.id='charges';
     launch.setAttribute('aria-haspopup','dialog');
@@ -51,7 +51,7 @@ export function mountCharges(root,{on,signal,money,locale,currency,digits,price,
         form.reset();
         tax.parentElement.hidden=!canTax;
         editing=-1;
-        add.textContent='Add charge';
+        add.textContent=t('lang_add_charge','Add charge');
         name.removeAttribute('aria-invalid');
         amount.removeAttribute('aria-invalid');
     }
@@ -156,6 +156,6 @@ export function mountCharges(root,{on,signal,money,locale,currency,digits,price,
     return (charges,empty)=>{
         accepted=charges;
         launch.hidden=empty;
-        launch.textContent=charges.length?'Charges ('+charges.length+')':'Add charge';
+        launch.textContent=charges.length?'Charges ('+charges.length+')':t('lang_add_charge','Add charge');
     };
 }

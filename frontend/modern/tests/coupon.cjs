@@ -276,7 +276,10 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     const race=mode==='--coupon-race';
     const zero=fullyDiscounted(mode), charged=mode==='--coupon-zero-charge';
     const lost=['--coupon-zero-retry','--coupon-retry'].includes(mode), changed=race || ['--coupon-zero-changed','--coupon-changed'].includes(mode), disabled=mode==='--coupon-disabled';
-    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent==='₹'+value,{},n+'.00');
+    const locale=process.env.POSNIC_TEST_COUPON_LANG;
+    const pack=locale && require('../../../languages/'+locale+'.json');
+    const money=new Intl.NumberFormat(locale || 'en',{style:'currency',currency:'INR'}).format;
+    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent===value,{},money(n));
     const activate=async selector=>{
         if (touch) return page.tap(selector);
         for (let i=0;i<50;i++) {
@@ -382,14 +385,28 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon-code');
     };
     await open();
+    if (pack) {
+        await page.setViewport({...page.viewport(),width:320,height:700});
+        await capture('entry-local');
+        assert.equal(await page.$eval('#coupon-title',el=>el.textContent),pack.lang_coupon);
+        await activate('#sale-coupon .primary');
+        await page.waitForSelector('#coupon-code[aria-invalid=true]');
+        assert.equal(await page.$eval('#coupon-result',el=>el.textContent),pack.lang_a_coupon_code_is_required);
+        await capture('required-local');
+    }
     if (process.env.CHECK_COUPON_THEMES) await require('./coupon-themes.cjs')(page,capture,'modern','entry');
     await page.type('#coupon-code','NOTVALID');
     await activate('#sale-coupon .primary');
     await page.waitForSelector('#coupon-code[aria-invalid=true]');
     if (process.env.CHECK_COUPON_THEMES) await require('./coupon-themes.cjs')(page,capture,'modern','invalid');
     await capture('invalid');
+    if (pack) assert.ok(await page.$eval('#coupon-result',el=>el.textContent.includes(document.querySelector('#coupon-title').textContent)));
     await key('Escape');
     await page.waitForSelector('#sale-coupon:not([open])');
+    if (pack) {
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon');
+        await capture('returned-local');
+    }
     await total(40);
     await open();
     if (mode==='--coupon-modern') await page.evaluate(()=>{
@@ -441,7 +458,13 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         assert.equal(writes(),0);
         await activate('#sale-coupon .primary');
     }
-    await page.waitForFunction(text=>document.querySelector('#coupon-result').textContent.includes(text),{},zero?'No payment due':'36.00');
+    await page.waitForFunction(text=>document.querySelector('#coupon-result').textContent.includes(text),{},zero?(pack?.lang_modern_no_payment_due || 'No payment due'):money(36));
+    if (pack) {
+        assert.equal(await page.$eval('#sale-coupon button[type=submit]',el=>el.textContent),pack.lang_apply_discount);
+        assert.deepEqual(await page.$$eval('#coupon-result bdi',els=>els.map(el=>el.textContent)),zero?[money(40)]:[money(4),money(36)]);
+        assert.ok(await page.$eval('#sale-coupon',el=>el.scrollWidth<=el.clientWidth));
+        console.log('PASS localized coupon entry, required message, amounts and action',locale);
+    }
     if (limited) assert.equal(await page.$eval('#coupon-name',el=>el.textContent),'Test customer');
     await capture('checked');
     await activate('#sale-coupon .primary');
@@ -484,18 +507,19 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         await page.waitForSelector('#cash[open]');
     };
     await review();
-    assert.match(await page.$eval('#cash dl',el=>el.textContent),/Coupon BAKE10/);
+    assert.ok((await page.$eval('#cash dl',el=>el.textContent)).includes((pack?.lang_coupon || 'Coupon')+' BAKE10'));
+    assert.equal(await page.$eval('#cash dl dt bdi',el=>el.textContent),'BAKE10');
     await capture('payment');
     if (zero) {
-        assert.equal(await page.$eval('#cash-title',e=>e.textContent),'No payment due');
-        assert.equal(await page.$eval('#confirm',e=>e.textContent),'Complete sale');
-        assert.match(await page.$eval('#cash dl',e=>e.textContent),/Total due₹0\.00/);
+        assert.equal(await page.$eval('#cash-title',e=>e.textContent),pack?.lang_modern_no_payment_due || 'No payment due');
+        assert.equal(await page.$eval('#confirm',e=>e.textContent),pack?.lang_finish || 'Complete sale');
+        assert.ok((await page.$eval('#cash dl',e=>e.textContent)).includes((pack?.lang_balance_due_2 || 'Total due')+money(0)));
         await key('Escape');
         await page.waitForSelector('#cash:not([open])');
         assert.equal(writes(),0);
         if (charged) {
             await page.type('.discount input','10');
-            await page.waitForFunction(()=>document.querySelector('#coupon bdi')?.textContent.includes('30.00'));
+            await page.waitForFunction(()=>document.querySelector('#coupon .coupon-saving')?.textContent.includes('30.00'));
             await activate('#charges');
             await page.waitForSelector('#sale-charges .primary:enabled');
             await page.type('#charge-name','Delivery');
@@ -592,7 +616,8 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     if (!due) {
         assert.equal(sales[0].partial_balance,0);
         assert.equal(sales[0].payment_pending,0);
-        assert.match(await page.$eval('#receipt-status',e=>e.textContent),/Sale recorded · No payment due/);
+        assert.ok((await page.$eval('#receipt-status',e=>e.textContent)).includes(
+            (pack?.lang_modern_recorded || 'Sale recorded')+' · '+(pack?.lang_modern_no_payment_due || 'No payment due')));
     }
     assert.equal(sales.length,1);
     assert.equal(sales[0].sales_total,due);

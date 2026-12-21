@@ -22,7 +22,7 @@ module.exports = async function checkCoupon(page, capture, layout, state) {
     } : {
         entry:['#coupon-code','#sale-coupon .primary','#cancel-coupon'],
         invalid:['#coupon-result','#coupon-code'],
-        applied:['#coupon','#coupon bdi']
+        applied:['#coupon','#coupon bdi','#coupon .coupon-saving']
     };
     const problems=[];
     await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);

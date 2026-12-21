@@ -1,8 +1,8 @@
 // Offer checks are read-only. Commit only the code to the cart.
-export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,customerName}) {
+export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,customerName,t}) {
     const actions=document.createElement('div');
     actions.className='bill-actions';
-    actions.innerHTML='<button id="coupon" aria-haspopup="dialog">Add coupon</button>';
+    actions.innerHTML='<button id="coupon" aria-haspopup="dialog"></button>';
     root.querySelector('.total').before(actions);
     const charges=root.querySelector('#charges');
     if (charges) actions.append(charges);
@@ -12,20 +12,32 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     dialog.setAttribute('aria-labelledby','coupon-title');
     dialog.innerHTML=`
         <form novalidate>
-          <h2 id="coupon-title">Coupon</h2>
-          <div>Customer · <bdi id="coupon-name"></bdi></div>
-          <label>Coupon code<input id="coupon-code" dir="auto" autocomplete="off" spellcheck="false"
+          <h2 id="coupon-title"></h2>
+          <div><span id="coupon-customer-label"></span> · <bdi id="coupon-name"></bdi></div>
+          <label><span id="coupon-code-label"></span><input id="coupon-code" dir="auto" autocomplete="off" spellcheck="false"
             aria-describedby="coupon-result" autofocus></label>
-          <div id="coupon-result" aria-live="polite"></div>
-          <button type="submit" class="primary">Check code</button>
-          <button type="button" class="primary" id="coupon-customer" aria-haspopup="dialog" hidden>Choose customer</button>
-          <button type="button" id="remove-coupon">Remove coupon</button>
-          <button type="button" id="cancel-coupon">Cancel</button>
+          <div id="coupon-result" dir="auto" aria-live="polite" aria-atomic="true"></div>
+          <button type="submit" class="primary"></button>
+          <button type="button" class="primary" id="coupon-customer" aria-haspopup="dialog" hidden></button>
+          <button type="button" id="remove-coupon"></button>
+          <button type="button" id="cancel-coupon"></button>
         </form>`;
     root.append(dialog);
     const get=s=>dialog.querySelector(s);
     const input=get('input'), result=get('#coupon-result'), submit=get('button[type=submit]'), remove=get('#remove-coupon');
     const choose=get('#coupon-customer');
+    const title=t('lang_coupon','Coupon');
+    get('#coupon-title').textContent=title;
+    get('#coupon-customer-label').textContent=t('lang_newcustomer_title','Customer');
+    get('#coupon-code-label').textContent=t('lang_coupon_code','Coupon code');
+    choose.textContent=t('lang_choose_customer_2','Choose customer');
+    remove.textContent=t('lang_remove_coupon','Remove coupon');
+    get('#cancel-coupon').textContent=t('lang_cancel','Cancel');
+    function isolate(value) {
+        const part=document.createElement('bdi');
+        part.textContent=value;
+        return part;
+    }
     if (chooseCustomer) on(choose,'click',chooseCustomer);
     let current='', checked, request=0;
     function reset() {
@@ -35,7 +47,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         choose.hidden=true;
         submit.hidden=false;
         submit.disabled=false;
-        submit.textContent='Check code';
+        submit.textContent=t('lang_check','Check');
         input.removeAttribute('aria-invalid');
         result.textContent='';
     }
@@ -60,23 +72,30 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         }
         const id=++request;
         submit.disabled=true;
-        result.textContent='Checking coupon…';
+        result.textContent=t('lang_loading_3','Loading…');
         try {
-            if (!code) throw Error('Enter a coupon code.');
+            if (!code) throw Error(t('lang_a_coupon_code_is_required','A coupon code is required.'));
             const {coupon,header,tip}=await price(code);
             if (signal.aborted || !dialog.open || id!==request) return;
-            if (!coupon?.code || !(coupon.discount>0)) throw Error('Check the coupon and basket.');
+            if (!coupon?.code || !(coupon.discount>0)) throw Error(t('lang_request_failed','Request failed'));
             const due=tip?.due ?? header.salesTotalForDoc;
-            if (!Number.isFinite(due) || due<0) throw Error('Check the amount due.');
+            if (!Number.isFinite(due) || due<0) throw Error(t('lang_enter_a_valid_amount','Enter a valid amount.'));
             checked={input:code,code:coupon.code};
-            result.textContent=money(coupon.discount)+' off · '+(due===0?'No payment due':'Cash due '+money(due));
-            submit.textContent='Apply coupon';
+            result.replaceChildren(t('lang_discount_title','Discount')+' ',isolate(money(coupon.discount)),document.createElement('br'));
+            if (due===0) result.append(t('lang_modern_no_payment_due','No payment due'));
+            else result.append(t('lang_modern_cash_due','Cash due')+' ',isolate(money(due)));
+            submit.textContent=t('lang_apply_discount','Apply discount');
             submit.disabled=false;
             submit.focus();
         } catch (error) {
             if (signal.aborted || !dialog.open || id!==request) return;
             submit.disabled=false;
-            result.textContent=error.message;
+            // Older preview APIs return this refusal without a reason code.
+            // Preserve specific customer, stock and pricing explanations.
+            result.textContent=error.status===422 &&
+                error.message==='Coupon no longer available. Remove it or apply another code and review the total.'
+                ? title+' · '+t('lang_about_unavailable','Unavailable')+'. '+t('lang_desktop_retry','Try again')
+                : error.message;
             if (error.response?.couponIssue==='customer') {
                 if (chooseCustomer) {
                     submit.hidden=true;
@@ -94,10 +113,11 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     function render(code,empty,offer) {
         current=code;
         launch.disabled=empty;
-        launch.textContent=code ? 'Coupon '+code : 'Add coupon';
+        launch.textContent=title;
+        if (code) launch.append(' ',isolate(code));
         if (offer) {
-            const saving=document.createElement('bdi');
-            saving.textContent=money(-offer.discount);
+            const saving=isolate(money(-offer.discount));
+            saving.className='coupon-saving';
             launch.append(saving);
         }
     }
