@@ -229,7 +229,8 @@ test.each([
 });
 
 async function routedMetric(question,report,period,access=true){
-  return clarify(question,'report',{reportAllowed:access,employeeReportAllowed:access,staffActivityAllowed:access},async()=>({
+  return clarify(question,'report',{reportAllowed:access,rankingSalesAllowed:access,netEarningsAllowed:access,
+    employeeReportAllowed:access,staffActivityAllowed:access},async()=>({
     status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period}}})}
   }));
 }

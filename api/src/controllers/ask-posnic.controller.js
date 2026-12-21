@@ -283,6 +283,20 @@ function plannerReports(req, preferences) {
   };
 }
 
+async function currentReports(req,preferences) {
+  const grants=plannerReports(req,preferences);
+  if (!grants.reportAllowed || !grants.rankingSalesAllowed) return grants;
+  grants.netEarningsAllowed=earnings.permitted(req.user,'profit');
+  if (!grants.netEarningsAllowed) {
+    // Without expense access only an explicit outlet opt-out permits net figures.
+    const {branchId,licenseId}=req.tenantContext;
+    const outlet=await req.db.collection('branches').findOne({_id:branchId,license:licenseId},
+      {projection:{pl_include_cashbook:1}});
+    grants.netEarningsAllowed=outlet?.pl_include_cashbook===false;
+  }
+  return grants;
+}
+
 function featureCatalog(req,preferences,mode) {
   return require('../services/ask-posnic-feature-catalog').catalog(
     preferences, req.user,
@@ -333,7 +347,7 @@ async function discovery(req, preferences, version=1, ids) {
     const insights = cloud && platform.capabilityAllowed(preferences,'insights',req.user);
     const offered = cloud && mode !== 'read' ? plannerCommands(req,preferences) : [];
     const {availableReports,reportParameters} = require('../services/ai-assist-report-capabilities');
-    const grants = insights ? plannerReports(req,preferences) : {};
+    const grants = insights ? await currentReports(req,preferences) : {};
     const reports = insights ? availableReports(grants) : {};
     const registry = require('../services/ai-assist-action-registry');
     // Describe the planner's vocabulary only. A manifest is never an execution grant.
@@ -1575,7 +1589,7 @@ class AskPosnicController {
             /\b(?:this|that|same|earlier) (?:sale|bill|receipt|invoice|ticket)\b/i.test(question)) {
           receiptContext = (await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: true }))?.receipt_context;
         }
-        const grants = plannerReports(req, preferences);
+        const grants = await currentReports(req,preferences);
         clarification = await routing.clarify(question, gap, {
           rememberReturn:preferences.store_conversations===true,
           rememberReports:preferences.store_conversations===true,
@@ -3159,9 +3173,14 @@ class AskPosnicController {
           (intent==='incomplete_catalog' && message.payload.checks_purchase_cost===false);
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
+        // Saved results retain their original expense basis even if the outlet changes it.
+        const metric=intent==='comparison'?message.payload.comparison_metric:intent;
+        const isEarnings=earnings.intents.includes(metric);
+        const canReadEarnings=isEarnings && earnings.permitted(req.user,metric,message.payload.includes_cash_book!==false);
         const allowed =
           canOpenSavedReceipt(message.payload) &&
-          reportHistoryAllowed(historyGrants,message.payload) &&
+          (!isEarnings || canReadEarnings) &&
+          reportHistoryAllowed(isEarnings ? {...historyGrants,netEarningsAllowed:canReadEarnings} : historyGrants,message.payload) &&
           (!ranking.covers(intent) || (req.assistAccess.cloud &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
             ranking.canRead(req.user, intent, message.payload.components))) &&
@@ -3184,8 +3203,6 @@ class AskPosnicController {
           (intent!=='business_health'||(health.allowed(req,preferences)&&message.payload.scope?.branch_id===String(req.tenantContext.branchId) &&
             Array.isArray(message.payload.customer_ids) && message.payload.customer_ids.every(id=>visiblePeople.customerIds.has(id)))) &&
           (!['business_review',...promotionReview.intents].includes(intent) || (businessReview.allowed(req.user) && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
-          (!earnings.intents.includes(intent==='comparison'?message.payload.comparison_metric:intent) ||
-            earnings.permitted(req.user,intent==='comparison'?message.payload.comparison_metric:intent,message.payload.includes_cash_book!==false)) &&
           (!(scopedCommerceHistory.has(intent) || [...earnings.intents,'comparison','tax','weekly_sales','monthly_sales',
             'sales_forecast','business_performance','commerce_review'].includes(intent)) ||
             message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&

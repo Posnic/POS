@@ -384,6 +384,58 @@ test('action discovery applies each current module permission to full and select
     JSON.stringify(profiles,null,2),{flag:'wx'});
 });
 
+test('earnings discovery and execution follow sales, expense and outlet settings on one staff login',async t=>{
+  const auth={bearer:staffToken},users=db.collection('users'),branches=db.collection('branches');
+  const reports=[
+    ['grossProfit','gross_profit','Show gross profit today'],
+    ['grossMargin','gross_margin','Show gross profit margin today'],
+    ['netProfit','profit','Show net profit today'],
+    ['netMargin','net_margin','Show net profit margin today'],
+    ['financialSummary','financial_summary','Show financial summary today']
+  ];
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',
+    items_total:125,sales_total:125,total_companyprice:60};
+  await db.collection('sales').insertMany([sale,{...sale,branch_id:new ObjectId()},{...sale,license:new ObjectId()}]);
+  await db.collection('expenses').insertMany([{...scope,date:sale.date,type:'debit',amount:15},
+    {...scope,date:sale.date,type:'debit',amount:77,branch_id:new ObjectId()}]);
+  const original=await branches.findOne({_id:branch});
+  t.after(()=>branches.updateOne({_id:branch},Object.hasOwn(original,'pl_include_cashbook')?
+    {$set:{pl_include_cashbook:original.pl_include_cashbook}}:{$unset:{pl_include_cashbook:1}}));
+  const results=[];
+  let saved;
+  for(const [sales,expense,cashBook,count] of [[true,true,true,5],[false,true,true,0],[true,false,true,2],
+    [true,false,false,5],[true,true,true,5]]){
+    await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,'access.report.read':true,
+      'access.sales.read':sales,'access.expense.read':expense}});
+    await branches.updateOne({_id:branch},{$set:{pl_include_cashbook:cashBook}});
+    const directory=await call(assistant+'capabilities?version=3',auth);
+    const visible=reports.map(([key])=>key).filter(key=>directory.reports.some(r=>r.name===key));
+    assert.deepEqual(visible,reports.slice(0,count).map(([key])=>key));
+    const checks=[];
+    for(const [i,[key,intent,question]] of reports.entries()){
+      const reply=await post('ask',{question},auth);
+      const {metrics,answer}=reply;
+      if(i<count){
+        assert.equal(reply.intent,intent,answer);
+        const expected=['65.00','52%',cashBook?'50.00':'65.00',cashBook?'40%':'52%',cashBook?'50.00':'65.00'];
+        assert.equal(metrics[0]?.value,expected[i],answer);
+        if(key==='netProfit')saved??=reply.conversation_id;
+      }else{
+        assert.match(answer,/permission/i);
+        assert.deepEqual(metrics,[]);
+        assert.equal(reply.presentation,undefined);
+        assert.equal(reply.earnings_export,undefined);
+      }
+      checks.push({key,question,answer,metrics});
+    }
+    const history=await call(assistant+'history/'+saved,auth);
+    const prior=history.messages.find(m=>m.role==='assistant').payload.intent;
+    assert.equal(prior,sales&&expense?'profit':'restricted');
+    results.push({sales,expense,cashBook,visible,checks,prior});
+  }
+  if(process.env.ASSIST_EARNINGS_GRANTS)fs.writeFileSync(process.env.ASSIST_EARNINGS_GRANTS,JSON.stringify(results,null,2));
+});
+
 test('registered report visibility and saved answers follow current operator grants together',async t=>{
   const {reportCapabilities,employeeReportIntents,customerReportIntents,receivableIntents}=require('../../src/services/ai-assist-report-capabilities');
   const names=Object.keys(reportCapabilities).sort();
@@ -619,7 +671,7 @@ test('saved people reports recheck each referenced customer and employee in the 
 test('cashier financial access refreshes report and action contracts in the current session',async()=>{
   const auth={bearer:staffToken};
   const access=async enabled=>db.collection('users').updateOne({_id:cashier},{$set:{
-    'access.dashboard.financials':enabled,'access.sales.write':true,'access.item.write':true
+    'access.dashboard.financials':enabled,'access.sales.write':true,'access.item.write':true,'access.expense.read':true
   }});
   const snapshot=async()=>{
     const result=await call(assistant+'capabilities?version=3',auth);
