@@ -15,7 +15,7 @@ import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
-import { lineKey, mountUnits, remainingBase } from './units.mjs';
+import { fitsStock, lineKey, mountUnits, remainingBase, showStock, stockAdjustment } from './units.mjs';
 import { mountDrawer } from './drawer.mjs';
 import { mountReceipt } from './receipt.mjs';
 import { mountSaleTime } from './sale-time.mjs';
@@ -506,7 +506,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     function remaining(product) {
         return remainingBase(product,cart);
     }
-    const chooseUnit = mountUnits(root,{money,locale,remaining,on,signal:life.signal});
+    const chooseUnit = mountUnits(root,{t,money,locale,remaining,on,signal:life.signal});
     const weigh = mountWeight(root,{
         on,signal:life.signal,scale,locale,digits,money,remaining,
         async price(item,quantity) {
@@ -534,7 +534,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     function change(product, delta) {
         get('#stock-notice').textContent = '';
         get('#scan-notice').textContent = '';
-        if (delta > 0 && remaining(product) + 1e-9 < delta * (product.factor ?? 1)) {
+        if (delta > 0 && !fitsStock(delta,product.factor??1,remaining(product))) {
             const message = product.name + ' · Not enough stock';
             get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent = message;
             return false;
@@ -630,6 +630,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
         update();
+        if (delta<0 && shortages.size) stockCorrection()?.focus();
         return true;
     }
     function resetCart() {
@@ -796,16 +797,22 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     let discountTimer, selectedPercent=false;
     function stockCorrection() {
         for(const id of shortages) {
-            const line=[...cart.values()].find(l=>l.item.id===id);
-            if(!line || remaining(line.item)>=0) {
+            const correction=stockAdjustment(cart,id);
+            if(!correction) {
                 shortages.delete(id);
                 continue;
             }
+            const {line,required}=correction;
             const {item}=line;
-            get('#stock-notice').textContent=item.name+' · '+t('lang_available','Available')+' '+
-                number(item.available)+' '+(item.baseUnit||'')+' · '+
-                t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.');
-            return line.row.querySelector(':scope > button:not(.edit-weight)');
+            const quantity=value=>number(value)+(item.baseUnit?' '+item.baseUnit:'');
+            const message=[item.name,t('lang_modern_cart','Cart')+' '+quantity(required)];
+            if(showStock(item))message.push(t('lang_available','Available')+' '+quantity(item.available));
+            message.push(t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.'));
+            const notice=get('#stock-notice'),text=message.join(' · ');
+            if(notice.textContent!==text)notice.textContent=text;
+            const action=line.row.querySelector(':scope > button:not(.edit-weight)');
+            action.setAttribute('aria-describedby','stock-notice');
+            return action;
         }
     }
     async function update(typing=false) {
@@ -1335,10 +1342,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 quote=null;
                 controls();
                 const action=stockCorrection();
-                if(action) {
-                    action.setAttribute('aria-describedby','stock-notice');
-                    action.focus();
-                } else await update();
+                if(action) action.focus();
+                else await update();
                 return;
             }
             if (declined && saleTime && ['sale_time_policy','sale_time_invalid'].includes(refusal.code)) {

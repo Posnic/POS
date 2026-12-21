@@ -2,6 +2,7 @@ const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/re
 const { saleInstant, reviewedSaleTime, editableZone } = require('../helpers/sale-instant');
 const heldPayment = require('./held-payment-completion');
 const heldStock = require('./held-stock');
+const { roundStock, stockThreshold } = require('../helpers/selling-units');
 const holdReservation = require('./hold-reservation');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
@@ -2012,7 +2013,7 @@ const processSale = async (
             itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
             item.item_quantity
           );
-          if (doc.available_quantity < requiredStock) {
+          if (doc.available_quantity < stockThreshold(requiredStock)) {
             insufficientItems.push({
               item_id: String(doc._id),
               item_quantity: doc.available_quantity,
@@ -2142,7 +2143,7 @@ const processSale = async (
         if (!isTracked || doc.negative_stock === true) continue;
         const key = String(doc._id);
         const request = stockRequests.get(key) || { doc, quantity: 0, itemName: '' };
-        request.quantity += qty;
+        request.quantity = roundStock(request.quantity + qty);
         request.itemName = request.itemName || item.item_name || doc.name || '';
         stockRequests.set(key, request);
       }
@@ -2197,7 +2198,7 @@ const processSale = async (
         stockReservations.set(String(request.doc._id), {
           itemId: request.doc._id,
           quantity: request.quantity,
-          opening: Number(reserved.available_quantity) + request.quantity,
+          opening: roundStock(Number(reserved.available_quantity) + request.quantity),
           closing: Number(reserved.available_quantity),
         });
       }
@@ -2607,10 +2608,10 @@ const processSale = async (
         // One reservation covers every unit of this product. Each receipt line
         // still needs its own consecutive stock-log balances.
         const opening = reservation
-          ? reservation.opening - (reservation.loggedQuantity || 0)
+          ? roundStock(reservation.opening - (reservation.loggedQuantity || 0))
           : doc.available_quantity;
-        const newAvailable = opening - qty;
-        if (reservation) reservation.loggedQuantity = (reservation.loggedQuantity || 0) + qty;
+        const newAvailable = reservation ? roundStock(opening - qty) : opening - qty;
+        if (reservation) reservation.loggedQuantity = roundStock((reservation.loggedQuantity || 0) + qty);
         const count = `-${qty}`;
         const isTracked = doc.track_inventory === true || doc.track_inventory === 'true';
 

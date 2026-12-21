@@ -1,3 +1,4 @@
+import { fitsStock } from './units.mjs';
 import { decimalValue } from './weight.mjs';
 
 export function readQuantity(text, locale, item, balance, current = 0) {
@@ -5,7 +6,7 @@ export function readQuantity(text, locale, item, balance, current = 0) {
     if (!(value > 0) || value > 100000 || value + current > 100000)
         throw Error('Enter a positive quantity with up to three decimal places. The line limit is 100,000.');
     if (item.whole && !Number.isInteger(value)) throw Error('This unit needs a whole number.');
-    if (value * (item.factor ?? 1) > balance + 1e-9)
+    if (!fitsStock(value,item.factor??1,balance))
         throw Error('Not enough stock. Enter a smaller quantity.');
     return value;
 }

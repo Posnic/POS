@@ -159,6 +159,30 @@ test('keyed holds recover inventory on standalone MongoDB', async t => {
     assert.equal((await read(item)).available_quantity, 7);
   });
 
+  await t.test('fractional packs sell once, preserve a real shortage and replay the exact held balance', async () => {
+    const id = new ObjectId();
+    const deduct = qty => repository.deductStockIfAvailable(id, qty);
+    await items.insertOne({ _id: id, ...scope, available_quantity: 0.3, track_inventory: true });
+    const request = { ...sale, idempotency_key: 'fractional' };
+    const fractional = new Map([[String(id), { quantity: 0.1 }]]);
+    const hold = await begin(db, request, fractional);
+    assert.equal((await hold.deduct(repository, 0)).available_quantity, 0.2);
+    const retry = await begin(db, request, fractional);
+    assert.equal((await retry.deduct(repository, 0)).available_quantity, 0.2);
+    const results = await Promise.all([deduct(0.2), deduct(0.2)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal((await read(id)).available_quantity, 0);
+    await hold.lock();
+    await hold.finish(true, 1);
+    assert.equal((await read(id)).available_quantity, 0.1);
+    await items.updateOne({ _id: id }, { $set: { available_quantity: 0.199999999 } });
+    assert.equal(await deduct(0.2), null);
+    assert.equal((await read(id)).available_quantity, 0.199999999);
+    await items.updateOne({ _id: id }, { $set: { available_quantity: 0.3 - 0.1 } });
+    assert.equal((await deduct(0.2)).available_quantity, 0);
+    assert.equal((await read(id)).available_quantity, 0);
+  });
+
   await t.test('missing proof or another branch cannot authorize a deduction', async () => {
     const single = new Map([[String(a), { quantity: 1 }]]);
     const request = { ...sale, idempotency_key: 'two' };

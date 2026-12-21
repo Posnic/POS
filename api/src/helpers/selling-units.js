@@ -50,6 +50,19 @@ function resolve(product, submittedUnit, previous) {
   };
 }
 
+const STOCK_DECIMALS = 9;
+
+function roundStock(value) {
+  return Number(value.toFixed(STOCK_DECIMALS));
+}
+
+// Accept only machine noise left by older fractional deductions (e.g. 0.3 - 0.1).
+// The cap is one thousandth of the smallest representable stock step.
+function stockThreshold(quantity) {
+  if (Number.isInteger(quantity) || roundStock(quantity) !== quantity) return quantity;
+  return quantity - Math.min(1e-12, Number.EPSILON * quantity * 2);
+}
+
 function stockQuantity(line, quantity = line.item_quantity ?? line.quantity) {
   const factor = Number(line.unit_conversion?.factor ?? 1);
   const qty = Number(quantity);
@@ -60,4 +73,4 @@ function stockQuantity(line, quantity = line.item_quantity ?? line.quantity) {
   return Math.round(qty * factor * 1e9) / 1e9;
 }
 
-module.exports = { normalize, resolve, stockQuantity };
+module.exports = { normalize, resolve, stockQuantity, roundStock, stockThreshold, STOCK_DECIMALS };

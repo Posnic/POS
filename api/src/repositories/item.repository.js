@@ -1,3 +1,4 @@
+const { STOCK_DECIMALS, stockThreshold, roundStock } = require('../helpers/selling-units');
 const pricingAuthority = require('../services/pricing-authority');
 const itemCreationOrigin = require('../utils/item-creation-origin');
 const sellingPriceHold = require('../utils/selling-price-hold');
@@ -8310,18 +8311,23 @@ class ItemRepository extends BaseModel {
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) return null;
 
+    const fractional = !Number.isInteger(qty) && roundStock(qty) === qty;
+    const difference = { $subtract: ['$available_quantity', qty] };
+    const closing = fractional
+      ? { $cond: [{ $lte: ['$available_quantity', qty] }, 0, { $round: [difference, STOCK_DECIMALS] }] }
+      : difference;
     const result = await collection.findOneAndUpdate(
       {
         ...(hold ? { ...hold.filter, [hold.field]: { $exists: false } } : {}),
         _id: objectId,
-        available_quantity: { $gte: qty },
+        available_quantity: { $gte: stockThreshold(qty) },
         track_inventory: { $in: [true, 'true'] },
         negative_stock: { $ne: true },
       },
-      hold ? [{ $set: {
-        available_quantity: { $subtract: ['$available_quantity', qty] },
+      hold || fractional ? [{ $set: {
+        available_quantity: closing,
         updated_date: '$$NOW',
-        [hold.field]: { quantity: qty, closing: { $subtract: ['$available_quantity', qty] } },
+        ...(hold ? { [hold.field]: { quantity: qty, closing } } : {}),
       } }] : { $inc: { available_quantity: -qty }, $set: { updated_date: new Date() } },
       { returnDocument: 'after' }
     );

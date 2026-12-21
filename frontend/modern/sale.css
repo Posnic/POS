@@ -402,6 +402,13 @@
 .modern-sale #camera video[hidden] { display: none; }
 .modern-sale #camera p { margin-top: 12px; }
 .modern-sale #products:focus-visible { outline-offset: -4px; }
+.modern-sale :is(#unit-title,#unit-product,#unit-options button,#stock-notice) { overflow-wrap: anywhere; }
+.modern-sale #unit-options button { min-inline-size: 0; white-space: normal; }
+.modern-sale .lines button[aria-describedby="stock-notice"] {
+    border: 2px solid var(--accent);
+    color: var(--ink);
+    background: var(--theme-body-bg);
+}
 .modern-sale #unit-options {
     display: grid;
     gap: 10px;

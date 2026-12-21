@@ -1,3 +1,4 @@
+import { fitsStock } from './units.mjs';
 // Measurements arrive in kg. Bill in the catalog unit without rounding away stock.
 const factors = new Map([
     ['kg',1],['kgs',1],['kilogram',1],['kilograms',1],
@@ -110,7 +111,7 @@ export function mountWeight(root,{on,signal,scale,locale,digits,money,price,rema
         try {
             const kg=state.auto ? state.reading : decimalValue(input.value,locale,3);
             quantity=toQuantity(kg,state.item.selectedUnit,state.item.whole);
-            if ((quantity-state.before)*(state.item.factor || 1)>state.stock(state.item)+1e-9)
+            if (quantity>state.before && !fitsStock(quantity-state.before,state.item.factor||1,state.stock(state.item)))
                 throw Error('Not enough stock for this weight.');
         } catch (error) { feedback.textContent=error.message; return; }
         feedback.textContent='Checking price…';

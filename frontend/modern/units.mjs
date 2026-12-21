@@ -3,13 +3,42 @@
 export function lineKey(item) {
     return JSON.stringify([item.id, item.selectedUnit]);
 }
+// Compare full nine-place stock steps. A whole extra step is a shortage.
+const stockSteps=value=>Math.round(value*1e9);
+export function fitsStock(quantity,factor,balance) {
+    const steps=stockSteps(quantity*factor);
+    return steps>0 && steps<=stockSteps(balance);
+}
 export function remainingBase(item, cart) {
     let stock = item.available ?? Infinity;
     for (const line of cart.values()) {
-        if (line.item.id === item.id) stock -= line.count * (line.item.factor ?? 1);
+        if (line.item.id === item.id) stock -= stockSteps(line.count * (line.item.factor ?? 1))/1e9;
     }
-    return Math.round(stock * 1e9) / 1e9;
+    return stockSteps(stock) / 1e9;
 }
+// Focus the smallest single reduction that covers the shortage. If no one
+// step suffices, start with the largest step and re-evaluate after each edit.
+// The cashier chooses whether to change anything.
+export function stockAdjustment(cart,id) {
+    const lines=[...cart.values()].filter(line=>line.item.id===id);
+    if(!lines.length)return;
+    const missing=-remainingBase(lines[0].item,cart);
+    if(!(missing>0))return;
+    let chosen,step;
+    for(const line of lines){
+        const amount=stockSteps((line.item.factor??1)*(line.item.weighed?line.count:Math.min(1,line.count)))/1e9;
+        if(!chosen || (step<missing ? amount>step : amount>=missing && amount<step)){
+            chosen=line;
+            step=amount;
+        }
+    }
+    return {line:chosen,required:Math.round((chosen.item.available+missing)*1e9)/1e9};
+}
+
+export function showStock(item) {
+    return !item.fields || item.fields.includes('stock');
+}
+
 export function canSell(item, available, prompt = false) {
     if (item.weighed) return available > 0;
     if (prompt && available >= .001) return true;
@@ -25,17 +54,19 @@ export function unitChoices(item) {
     }));
 }
 
-export function mountUnits(root, {money, locale, remaining, on, signal}) {
+export function mountUnits(root, {t, money, locale, remaining, on, signal}) {
     const dialog = document.createElement('dialog');
     dialog.id = 'unit-picker';
     dialog.setAttribute('aria-labelledby','unit-title unit-product');
-    dialog.innerHTML = `<h2 id="unit-title">Choose a selling unit</h2>
+    dialog.innerHTML = `<h2 id="unit-title"></h2>
         <p id="unit-product"></p><div id="unit-options"></div>
-        <footer><button id="cancel-unit">Cancel</button></footer>`;
+        <footer><button id="cancel-unit"></button></footer>`;
     root.append(dialog);
     const list = dialog.querySelector('#unit-options');
     const cancel = dialog.querySelector('#cancel-unit');
     const number = new Intl.NumberFormat(locale,{maximumFractionDigits:9});
+    dialog.querySelector('h2').textContent=t('lang_unit_title','Unit');
+    cancel.textContent=t('lang_cancel','Cancel');
     on(cancel,'click',()=>dialog.close());
     return (item,prompt = false,stock = remaining) => new Promise(resolve=>{
         let selected;
@@ -46,6 +77,7 @@ export function mountUnits(root, {money, locale, remaining, on, signal}) {
             const label = document.createElement('strong');
             const price = document.createElement('span');
             const detail = document.createElement('span');
+            label.dir='auto';
             label.textContent = choice.selectedUnit;
             price.textContent = money(choice.price);
             const parts = [];
@@ -53,10 +85,11 @@ export function mountUnits(root, {money, locale, remaining, on, signal}) {
                 parts.push(number.format(choice.factor) + ' × ' + item.baseUnit);
             const fractional = (item.weighed || prompt) && !choice.whole;
             const minimum = fractional ? .001 : 1;
-            button.disabled = !(choice.factor > 0 && (item.weighed && fractional ? balance > 0 : choice.factor * minimum <= balance + 1e-9));
-            if (button.disabled) parts.push('Not enough stock');
-            else if (Number.isFinite(balance) && (!item.fields || item.fields.includes('stock')))
-                parts.push(number.format(fractional ? balance / choice.factor : Math.floor((balance + 1e-10) / choice.factor)) + ' available');
+            const needed = item.weighed && fractional ? 1 : Math.max(1,stockSteps(choice.factor*minimum));
+            button.disabled = !(choice.factor > 0 && stockSteps(balance)>=needed);
+            if (button.disabled) parts.push(t('lang_about_unavailable','Unavailable'));
+            else if (Number.isFinite(balance) && showStock(item))
+                parts.push(t('lang_available','Available')+' '+number.format(fractional ? balance / choice.factor : Math.floor((balance + 1e-10) / choice.factor)));
             button.append(label,price);
             if (parts.length) {
                 detail.textContent = parts.join(' · ');

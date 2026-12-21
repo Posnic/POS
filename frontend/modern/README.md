@@ -371,6 +371,24 @@ Use --electron for desktop. The touch fixture intentionally loses one
 successful confirmation and retries the same journal entry. These cases
 cover whole sales counts. Fractional entry and scale input remain separate.
 
+If stock changes during review, Modern compares all lines for the same
+product in base units. It highlights the smallest single reduction that covers
+the shortage. When one step is insufficient, the largest step comes first.
+The cashier decides what to change. The next suggested line and totals update
+after each edit. The available count follows the stock display preference.
+
+Converted quantities, combined reservations and fractional stock movements
+use nine decimal places. The guarded database deduction tolerates binary
+noise below a fractional boundary, capped at 0.000000000001 base units.
+The smallest stock step is 0.000000001. No existing records are rewritten
+on upgrade. A held reservation and its replay use the same closing quantity.
+
+For a disposable shop, set CHECK_PACK_STOCK to 1 or 7 to sell loose pieces
+during review. Separately set CHECK_DECIMAL_PACK to together or separate
+to bill 100 g and 200 g against 0.3 kg. Both modes use the normal sale API.
+Use POSNIC_TEST_UNIT_LANG=ta with --units or ar with --units-touch --electron.
+The ordinary touch case continues to test lost-response recovery.
+
 ### Measured products
 
 Use the catalog's existing item_weight_machine_based flag for both search
