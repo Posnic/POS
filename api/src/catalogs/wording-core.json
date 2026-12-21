@@ -2229,7 +2229,7 @@
     "lang_hold_release_check": "Check cancellation",
     "lang_hold_release_confirm": "Cancel hold and return stock",
     "lang_hold_release_help": "Return the listed items to stock and remove this sale from Parked. No payment or refund will be recorded.",
-    "lang_hold_release_pending": "Cancellation is pending. Do not take payment. Check with the till that parked this sale.",
+    "lang_hold_release_pending": "Cancellation unconfirmed. Do not take payment. Check with the till that parked this sale.",
     "lang_hold_release_title": "Cancel this hold?",
     "lang_hold_remove_discount": "Remove the discount requiring approval before holding.",
     "lang_hold_remove_rewards": "Remove coupons and points before holding. Apply them at payment.",

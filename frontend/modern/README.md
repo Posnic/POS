@@ -1195,8 +1195,10 @@ saved command and fully reserved tracked lines can return stock. Legacy
 holds, edits, unsupported lines and replicas without proof do not offer
 this action. Keep the updated API during layout rollback. Resolve pending
 cancellations in Modern before switching back. A sale in recovery stays
-visible despite list clearance and cannot be settled. Check cancellation
-retries the same release. A completed sale stays in history as a cancelled
+visible despite list clearance and cannot be settled. After an interruption the recovery
+button still says Cancel hold and return stock. The first request may
+have failed before reaching the server. Only explicit confirmation may
+start or retry the release against the same reviewed revision. A completed sale stays in history as a cancelled
 hold without recording a payment or refund.
 
 The sale claims the reviewed revision before any item changes. Each

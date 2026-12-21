@@ -155,6 +155,17 @@ exports.start = async function ({
                 return row;
             };
         }
+        if (process.env.POSNIC_TEST_CANCEL_HOLD === 'unsent') {
+            let attempts=0;
+            host.post('/sales/modern/hold-cancel',(_,res,next)=>{
+                // The first confirmed request fails before the sale is touched.
+                // The harness first checks two invalid commands.
+                if(++attempts===3){
+                    return res.status(503).json({message:'Temporarily unavailable'});
+                }
+                next();
+            });
+        }
         if (process.env.POSNIC_TEST_CANCEL_HOLD === 'lost') {
             let first=true;
             host.post('/sales/modern/hold-cancel',(_,res,next)=>{

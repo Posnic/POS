@@ -132,7 +132,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
     const cancel=get('#cancel-parked'), cancelActions=get('#cancel-parked-actions');
     const keep=get('#keep-parked-sale'), release=get('#release-parked');
     const checkLabel=t('lang_hold_release_check','Check cancellation');
-    const pendingLabel=t('lang_hold_release_pending','Cancellation is pending. Do not take payment. Check with the till that parked this sale.');
+    const pendingLabel=t('lang_hold_release_pending','Cancellation unconfirmed. Do not take payment. Check with the till that parked this sale.');
     cancel.textContent=t('lang_hold_cancel_action','Cancel hold');
     let chosen,original;
     function present(info){
@@ -168,6 +168,8 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         detail.querySelector('[role=alert]').textContent='';
         if(info.cancelling){
             edit.hidden=collect.hidden=cancel.hidden=adjust.hidden=true;
+            get('#resume-title').textContent=checkLabel;
+            detail.querySelector('dt').textContent=t('lang_hold_parked_total','Parked total');
             get('#resume-help').textContent=pendingLabel;
             if(info.canCancel && cancelHold)showCancellation(true);
         }
@@ -180,8 +182,10 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         detail.querySelector('dt').textContent=t('lang_hold_parked_total','Parked total');
         get('#resume-help').textContent=pending?pendingLabel:t('lang_hold_release_help',
             'Return the listed items to stock and remove this sale from Parked. No payment or refund will be recorded.');
-        keep.textContent=pending?t('lang_back','Back'):t('lang_hold_keep','Keep hold');
-        release.textContent=pending?checkLabel:t('lang_hold_release_confirm','Cancel hold and return stock');
+        keep.textContent=pending?back.textContent:t('lang_hold_keep','Keep hold');
+        // Recovery can start a release if the original request never arrived.
+        // Keep the stock effect explicit even after a lost response.
+        release.textContent=t('lang_hold_release_confirm','Cancel hold and return stock');
         if(detail.open)keep.focus();
     }
     on(cancel,'click',()=>{
@@ -194,7 +198,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         cancel.focus();
     });
     on(release,'click',async()=>{
-        if(saving || cancelActions.hidden || !chosen?.info.canCancel)return;
+        if(saving || !detail.open || release.hidden || cancelActions.hidden || !chosen?.info.canCancel)return;
         const {info}=chosen;
         saving=keep.disabled=release.disabled=true;
         busy(true,false);

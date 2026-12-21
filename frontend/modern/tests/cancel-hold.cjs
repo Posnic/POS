@@ -49,16 +49,17 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
     assert.equal(await page.evaluate(()=>document.activeElement.id),'keep-parked-sale');
     assert.equal(await page.$eval('#resume-title',el=>el.textContent),labels.lang_hold_release_title);
     await capture('confirm');
-    if(process.env.POSNIC_TEST_HOLD_LANG){
+    async function narrow(step){
         const viewport=page.viewport();
         await page.setViewport({...viewport,width:320,height:640});
-        await capture('confirm-320');
+        await capture(step+'-320');
         assert.ok(await page.$eval('#resume-hold',dialog=>dialog.scrollWidth<=dialog.clientWidth+1 &&
             dialog.querySelector('#release-parked').getBoundingClientRect().bottom<=dialog.getBoundingClientRect().bottom &&
             [...dialog.querySelectorAll('#cancel-parked-actions button')].every(el=>el.offsetHeight>=44 &&
                 el.scrollWidth<=el.clientWidth+1)));
         await page.setViewport(viewport);
     }
+    if(process.env.POSNIC_TEST_HOLD_LANG)await narrow('confirm');
     await key('Escape');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'cancel-parked');
     assert.equal(posts,2);
@@ -66,15 +67,46 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
     await key('Enter');
     await key('Tab');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'release-parked');
+    if(variant==='paidDuringReview'){
+        assert.equal((await pay()).status,200);
+        await key('Enter');
+        await page.waitForFunction(text=>document.querySelector('#resume-help').textContent===text &&
+            document.querySelector('#release-parked').hidden,{},labels.lang_hold_release_changed);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'keep-parked-sale');
+        assert.equal(await page.$eval('#keep-parked-sale',el=>el.textContent),labels.lang_back_title);
+        await capture('paid-during-review');
+        await key('Enter');
+        await page.waitForSelector('#resume-hold',{hidden:true});
+        assert.equal(posts,3);
+        const paid=await state('Paid during review');
+        assert.equal(paid.docs[0].payment_status,'Paid');
+        assert.equal(paid.stock,9);
+        assert.equal(paid.logs,1);
+        assert.equal(paid.docs[0].hold_cancellation,undefined);
+        console.log('PASS paid during confirmation, Back only');
+        return;
+    }
     await key('Enter');
-    if(['interrupt','lost'].includes(variant)){
-        await page.waitForFunction(label=>document.querySelector('#release-parked').textContent===label &&
+    if(['interrupt','lost','unsent'].includes(variant)){
+        await page.waitForFunction(label=>document.querySelector('#resume-title').textContent===label &&
             !document.querySelector('#release-parked').disabled,{},labels.lang_hold_release_check);
+        assert.equal(await page.$eval('#keep-parked-sale',el=>el.textContent),labels.lang_back_title);
+        assert.equal(await page.$eval('#resume-help',el=>el.textContent),labels.lang_hold_release_pending);
+        assert.equal(await page.$eval('#resume-hold dt',el=>el.textContent),labels.lang_hold_parked_total);
         await capture('interrupted');
+        await narrow('interrupted');
         const interrupted=await state('Interrupted');
-        assert.equal(interrupted.stock,10);
-        assert.equal(interrupted.docs[0].hold_cancellation.state,variant==='interrupt'?'releasing':'complete');
-        assert.equal((await pay()).status,409);
+        if(variant==='unsent'){
+            assert.equal(interrupted.stock,9);
+            assert.equal(interrupted.docs[0].hold_cancellation,undefined);
+        }else{
+            assert.equal(interrupted.stock,10);
+            assert.equal(interrupted.docs[0].hold_cancellation.state,variant==='interrupt'?'releasing':'complete');
+            assert.equal((await pay()).status,409);
+        }
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'keep-parked-sale');
+        assert.equal(await page.$eval('#release-parked',el=>el.textContent),labels.lang_hold_release_confirm);
+        assert.equal(posts,3);
         if(variant==='interrupt'){
             // A concurrent Classic clearance must not strand the recovery.
             await db.collection('settings').insertOne({_id:'parked-clear:'+id,license:sale.license,
@@ -123,6 +155,7 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
             await page.click('#parked-list div button');
             await page.waitForSelector('#resume-hold[open]');
             assert.ok(await page.$eval('#collect-held',el=>el.hidden));
+            assert.equal(await page.$eval('#release-parked',el=>el.textContent),labels.lang_hold_release_confirm);
             await capture('reopened');
         }
         const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-cancel');
