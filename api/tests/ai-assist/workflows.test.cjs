@@ -20182,6 +20182,47 @@ test('stock movement choices and date follow-ups track current product assignmen
   assert.equal(history.presentation.rows.length,3);
 });
 
+test('stock history keeps explicit calendar and spoken periods through product selection',async()=>{
+  const {query}=require('../../src/services/ai-assist-stock-movements');
+  assert.deepEqual(query('Show stock movements for May 2025'),{item:'May 2025',when:'today'});
+  assert.deepEqual(query('Show stock movements for Flour in May yesterday'),{item:'Flour in May',when:'yesterday'});
+  const a=await item('BLEND-1',{name:'Tea Blend'}),b=await item('BLEND-2',{name:'Tea Blend'});
+  const moment=require('moment-timezone'),zone='Asia/Kolkata';
+  const day=moment.tz(zone).startOf('month').subtract(2,'months').date(5).hour(12);
+  const yesterday=moment.tz(zone).startOf('day').subtract(1,'day').hour(12);
+  const next=day.clone().add(1,'day');
+  const records=[[a,day,99],[b,day.clone().subtract(1,'day'),1],[b,day,2],[b,next,3],[b,next.clone().add(1,'day'),4],
+    [b,yesterday,5],[b,yesterday.clone().subtract(4,'days'),6]];
+  await db.collection('stocklogs').insertMany(records.map(([view_item_id,date,qty])=>({
+    ...scope,view_item_id,date:date.toDate(),item_name:'Tea Blend',process:'Transfer In',opening_balance:10,closing_balance:10+qty,
+  })));
+  const results=[];
+  for(const [period,expected] of [
+    ['on '+day.format('MMMM D, YYYY'),[2]],
+    ['from '+day.format('YYYY-MM-DD')+' through '+next.format('YYYY-MM-DD'),[3,2]],
+    ['during '+day.format('MMMM YYYY'),[4,3,2,1]],
+    ['over the past three days',[5]],
+    ['for the last 2 days',[5]],
+  ]){
+    const question='Show incoming stock transfers for Tea Blend '+period;
+    const picker=await ask(question);
+    const choice=picker.stock_choices?.find(c=>c.label.endsWith('BLEND-2'));
+    const answer=choice && await post('ask',{question:choice.prompt,conversation_id:picker.conversation_id});
+    const follow=answer && await post('ask',{question:'Both directions',conversation_id:picker.conversation_id});
+    results.push({question,picker:picker.answer,prompt:choice?.prompt,expected,answer:answer?.answer,
+      rows:answer?.presentation?.rows,window:answer?.stock_window,direction:answer?.stock_direction,
+      follow:follow?.presentation?.rows,followWindow:follow?.stock_window,followDirection:follow?.stock_direction});
+  }
+  if(process.env.ASSIST_MOVEMENT_PERIODS)fs.writeFileSync(process.env.ASSIST_MOVEMENT_PERIODS,JSON.stringify(results,null,2));
+  for(const r of results){
+    assert.equal(r.direction,'incoming',r.question+' '+r.picker);
+    assert.deepEqual(r.rows.map(row=>row[5]),r.expected,r.question);
+    assert.equal(r.followDirection,'both');
+    assert.equal(r.followWindow,r.window);
+    assert.deepEqual(r.follow,r.rows);
+  }
+});
+
 test('stock history resolves ambiguous items with outlet choices and preserves the requested dates',async()=>{
   const a=await item('TEA-100',{name:'Tea Blend'}),b=await item('TEA-200',{name:'Tea Blend'});
   await item('HIDDEN',{name:'Tea Blend',branch_id:otherBranch});
@@ -57746,7 +57787,10 @@ test('guided basket changes and split checkout reconcile at '+width,async t=>{
     throw error;
   }
 });
-test('checkout preview uses outlet calendar, precision and sales permissions',async()=>{
+test('checkout preview uses outlet calendar, precision and sales permissions',async t=>{
+  const branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
   const today=new Date(Date.now()-11*3600000).toISOString().slice(0,10);
   await item('D1',{name:'Date cake',items_expiry_date:today});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_checkout'}},{upsert:true});

@@ -11,6 +11,18 @@ const {branchTimezone} = require('../utils/date-preference');
 
 function splitWindow(question) {
   const cleaned=question.trim().replace(/[?.!]+$/, '').replace(/\s+/g,' ');
+  // A trailing calendar clause can follow a multi-word item name. Only
+  // detach a complete date or rolling period recognized by the report parser.
+  for(const marker of cleaned.matchAll(/ (?:on|from|during|in|over|for) (?:the )?/gi)){
+    const when=cleaned.slice(marker.index+marker[0].length);
+    const text=cleaned.slice(0,marker.index);
+    // The first "for" can introduce an item whose name resembles a date.
+    if(/^ for /i.test(marker[0]) && /\b(?:transfers?|movements?|history|ledger)$/i.test(text))continue;
+    if(calendarOnly.test(when))
+      return {text,when:/^ from /i.test(marker[0])?'from '+when:when};
+    if(/^(?:last|past|previous) /i.test(when) && rollingWindows(when)[0]?.[0]===when)
+      return {text,when};
+  }
   const suffix=/(?:^| )(today|yesterday|(?:this|last|previous) (?:week|month|year)|all time|(?:past|last|previous) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?)$/i.exec(cleaned);
   return {text:suffix ? cleaned.slice(0,suffix.index) : cleaned,when:suffix?.[1]};
 }
@@ -199,7 +211,7 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
         matches=await findItems({name:new RegExp('^'+literal,'i')});
       }
       const choices=matches.slice(0,5).filter(row=>row.itemid).map(row=>({
-        label:row.name+' · '+row.itemid, prompt:'Show '+subject+' for '+row.itemid+' '+when
+        label:row.name+' · '+row.itemid, prompt:'Show '+subject+' for '+row.itemid+' '+(range.period==='custom'?result.stock_window:when)
       }));
       if(choices.length) return {...result,answer:'Choose the item to view its '+subject+'.',stock_choices:choices};
       return {...result,answer:'No matching SKU in this outlet. Use the exact item name or SKU.'};
