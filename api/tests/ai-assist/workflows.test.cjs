@@ -1929,7 +1929,7 @@ const reviewOnlyOperations = new Set([
     'reports/cash-flow', 'reports/registers', 'reports/earnings', 'reports/business-health',
     'reports/customer-profile', 'reports/payment-reminders/verify', 'reports/supplier-balances',
     'reports/supplier-prices', 'reports/purchase-orders', 'reports/settlements',
-    'reports/stock-planning', 'reports/product-ranking', 'reports/catalog', 'reports/sales', 'reports/item-options',
+    'reports/stock-movements/verify', 'reports/stock-planning', 'reports/product-ranking', 'reports/catalog', 'reports/sales', 'reports/item-options',
   ].map(path => 'POST /' + path),
 ]);
 
@@ -2284,6 +2284,7 @@ test('report permissions refresh for every registered export after access is rem
     'business-health':{},'customer-profile':{mode:'history'},'payment-reminders/verify':{perBill:true},
     'supplier-balances':{},'supplier-prices':{intent:'supplier_prices'},'purchase-orders':{page:1},
     'purchase-review':{intent:'order_match',window:'',repeat:false},
+    'stock-movements/verify':{},
     'stock-planning':{intent:'stock_cover',lookback_days:30,coverage_days:7,within_horizon:false},
     settlements:{},'product-ranking':{intent:'top_items'},catalog:{intent:'incomplete_catalog'},sales:{},'item-options':{query:'CONTROL'}
   };
@@ -21552,7 +21553,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -50363,6 +50364,51 @@ test('unusual stock adjustments reconcile till and mobile journals with scoped S
   assert.deepEqual(byDelta(1),[23.5,'Within range',1,'cashier',1]);
   assert.deepEqual(byDelta(2),[23.5,'Within range','—','Unavailable','—']);
   assert.equal(split.presentation.stats[1][1],2);
+  if(process.env.ASSIST_MOVEMENT_MOBILE){
+    const dir=process.env.ASSIST_HANDSET_PROOF;
+    for(const width of [320,390,667,768]){
+      const checks=[];
+      let downloads=0;
+      const {page,login}=await handsetFixture(t,width,async(route,request,pathname)=>{
+        const response=await nativeFetch(url+pathname+new URL(request.url()).search,{
+          method:request.method(),body:request.postData()||undefined,
+          headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+        if(pathname.endsWith('/stock-movements/verify'))checks.push(response.status);
+        await route.fulfill({status:response.status,json:await response.json()});
+      },String(branch));
+      await login();
+      page.on('download',()=>downloads++);
+      await page.getByTestId('assist-question').fill(detail);
+      await page.getByRole('button',{name:'Send',exact:true}).tap();
+      const panel=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
+      const button=panel.getByTestId('report-export');
+      const save=async()=>{
+        await button.waitFor({timeout:8000});
+        const [file]=await Promise.all([page.waitForEvent('download',{timeout:6000}),button.tap()]);
+        return fs.readFileSync(await file.path(),'utf8');
+      };
+      const csv=await save();
+      assert.deepEqual(csv.trim().replaceAll('"','').split(/\r?\n/),
+        [split.presentation.columns,...split.presentation.rows].map(row=>row.join(',')));
+      await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:otherBranch}]}});
+      try{
+        await button.tap();
+        const alert=panel.getByRole('alert');
+        await alert.waitFor({timeout:5000});
+        await alert.scrollIntoViewIfNeeded();
+        await page.screenshot({path:path.join(dir,'movement-'+width+'.png')});
+        assert.equal(downloads,1);
+        assert.deepEqual(checks,[200,403]);
+      }finally{
+        await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:branch}]}});
+      }
+      assert.equal(await save(),csv);
+      assert.deepEqual(checks,[200,403,200]);
+      assert.equal(downloads,2);
+      fs.writeFileSync(path.join(dir,'movement-'+width+'.json'),JSON.stringify({width,detail,csv,checks,downloads},null,2));
+      await page.close();
+    }
+  }
   const comparisonScreens=process.env.OPS_WEB?await require('./operations-web.cjs')(t,{url,token,branch,
     cases:{'9.4-breakdown':{question:detail,reply:split}}}):[];
   const verifyMovement=(data,opts)=>post('reports/stock-movements/verify',data,opts);
