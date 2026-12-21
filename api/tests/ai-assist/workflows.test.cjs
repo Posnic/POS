@@ -384,6 +384,71 @@ test('action discovery applies each current module permission to full and select
     JSON.stringify(profiles,null,2),{flag:'wx'});
 });
 
+test('earnings reports, saved answers and exports respect the active outlet session',async t=>{
+  const auth={bearer:staffToken},sessions=db.collection('user_sessions');
+  const users=db.collection('users'),question='Show net profit this year';
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('year').valueOf();
+  const span=Date.now()-start;
+  const when=fraction=>new Date(start+Math.floor(span*fraction));
+  const sale={...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid'};
+  await db.collection('sales').insertMany([
+    {...sale,date:when(.1),items_total:400,sales_total:400,total_companyprice:100},
+    {...sale,date:when(.7),items_total:105,sales_total:105,total_companyprice:40}
+  ]);
+  await db.collection('expenses').insertMany([
+    {...scope,date:when(.2),type:'debit',amount:70},{...scope,date:when(.8),type:'debit',amount:15}
+  ]);
+  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,'access.sales.read':true,
+    'access.expense.read':true,'access.report.read':true,'access.sales.session_filter':false}});
+  const run=()=>post('ask',{question},auth);
+  const download=(r,status=200)=>post('reports/earnings',{report_branch:String(branch),from:r.scope.from,
+    to:r.scope.to,...r.earnings_export},{...auth,status});
+  const prior=async r=>(await call(assistant+'history/'+r.conversation_id,auth)).messages.find(m=>m.role==='assistant').payload;
+  const full=await run();
+  assert.equal(full.metrics[0].value,'280.00');
+  const allRows=(await download(full)).rows;
+  assert.deepEqual(allRows,[['INR',2,'0.00','0.00','505.00','140.00','365.00','85.00','280.00']]);
+  await users.updateOne({_id:cashier},{$set:{'access.sales.session_filter':true}});
+  const active={...scope,user_id:cashier,is_active:true,logout_time:null,login_time:when(.5)};
+  const ids=[new ObjectId(),new ObjectId()];
+  t.after(()=>sessions.deleteMany({_id:{$in:ids}}));
+  await sessions.insertOne({...active,_id:ids[0],branch_id:otherBranch});
+  await post('ask',{question},{...auth,status:403});
+  await sessions.insertOne({...active,_id:ids[1]});
+  await download(full,403);
+  assert.equal((await prior(full)).intent,'restricted');
+  const shift=await run();
+  assert.equal(shift.scope.from,active.login_time.toISOString());
+  assert.equal(shift.metrics[0].value,'50.00');
+  const shiftRows=(await download(shift)).rows;
+  assert.deepEqual(shiftRows,[['INR',1,'0.00','0.00','105.00','40.00','65.00','15.00','50.00']]);
+  const saved=await prior(shift);
+  assert.equal(saved.metrics[0].value,'50.00');
+  assert.equal(saved.answer,shift.answer);
+  assert.match(shift.presentation.title,/current session/i);
+  const answers=[];
+  for(const [measure,value] of [['net profit','50.00'],['gross profit','65.00'],['gross profit margin','61.9%'],
+    ['net profit margin','47.62%'],['financial summary','50.00']]){
+    const result=measure==='net profit'?shift:await post('ask',{question:'Show '+measure+' this year'},auth);
+    assert.match(result.answer,/^Current session only .*Asia\/Kolkata/);
+    assert.doesNotMatch(result.answer,/this year/i);
+    assert.equal(result.metrics[0].value,value);
+    assert.equal(result.scope.from,active.login_time.toISOString());
+    answers.push({measure,answer:result.answer,value:result.metrics[0].value});
+  }
+  await post('ask',{question:'Compare net profit this year'},{...auth,status:403});
+  await sessions.updateOne({_id:ids[1]},{$set:{is_active:false,logout_time:new Date()}});
+  await download(shift,403);
+  await post('ask',{question},{...auth,status:403});
+  const closed=await prior(shift);
+  assert.equal(closed.intent,'restricted');
+  assert.deepEqual(closed.metrics,[]);
+  assert.equal(closed.earnings_export,undefined);
+  if(process.env.ASSIST_SHIFT_EARNINGS)fs.writeFileSync(process.env.ASSIST_SHIFT_EARNINGS,JSON.stringify({
+    question,answers,full:full.answer,allRows,login:active.login_time,shift:shift.answer,from:shift.scope.from,shiftRows,closed
+  },null,2));
+});
+
 test('earnings discovery and execution follow sales, expense and outlet settings on one staff login',async t=>{
   const auth={bearer:staffToken},users=db.collection('users'),branches=db.collection('branches');
   const reports=[

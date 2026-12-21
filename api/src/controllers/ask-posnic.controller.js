@@ -2907,7 +2907,8 @@ class AskPosnicController {
       let answer;
       if (earnings.intents.includes(intent)) {
         const label=measureRange ? stockWindow.label(filtered,model.timeZone,measureRange.partial) : period;
-        answer=await earnings.read(req,model,intent,label,dates);
+        answer=await earnings.read(req,model,intent,sessionWindow ? 'the current session' : label,dates);
+        if (sessionWindow) answer.answer='Current session only · '+sessionWindow+'\n\n'+answer.answer;
         if(measureRange)period='custom';
       } else if (!assistant.supportsOverview(intent)) {
         const data = {
