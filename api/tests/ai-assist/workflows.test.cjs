@@ -55559,6 +55559,9 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
 });
 
 async function androidCheckout(dir){
+  const tamil=process.env.ASSIST_ANDROID_TAMIL_CASH==='1';
+  if(tamil)await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{response_language:'ta'}},{upsert:true});
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   const register=new ObjectId(), tills=db.collection('cashregister');
   const till=(await tills.insertOne({...scope,register_id:register,register_status:'Opened',current_user_id:owner,
@@ -55580,10 +55583,12 @@ async function androidCheckout(dir){
     return state;
   };
   const before=await capture('before');
-  fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url}));
+  const question='Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.';
+  fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
   const until=Date.now()+1200000;
-  let review;
+  let review,cancelled;
   while(!fs.existsSync(path.join(dir,'finish')) && Date.now()<until){
+    if(tamil && !cancelled && fs.existsSync(path.join(dir,'cancelled')))cancelled=await capture('after-cancel');
     if(!review && fs.existsSync(path.join(dir,'review')))review=await capture('reviewed');
     await new Promise(r=>setTimeout(r,300));
   }
@@ -55603,6 +55608,32 @@ async function androidCheckout(dir){
   const [audit]=after.audit;
   assert.deepEqual([audit.event,String(audit.actor_user_id),audit.entity_id,audit.amount],['assist_checkout',String(owner),String(bill._id),301.5]);
   assert.equal('assist-cash-'+audit.details.checkout_review_id,bill.billing_transaction_id);
+  if(tamil){
+    assert.deepEqual(cancelled,before);
+    const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    const turns=trace.filter(r=>r.route==='/ask-posnic/ask');
+    assert.equal(turns.length,2);
+    for(const turn of turns){
+      assert.equal(turn.question,question);
+      const summary=turn.response.receipt_summary;
+      assert.equal(summary.review_language,'ta');
+      assert.match(summary.payment_question,/பணம்/);
+      assert.match(summary.cash_labels.yes,/உறுதிசெய்/);
+      assert.deepEqual([summary.total,summary.discount_percent,Number(summary.proposed_cash)],[301.5,10,500]);
+    }
+    const [abandoned,paid]=turns.map(r=>r.response.cash_review);
+    assert.notEqual(abandoned,paid);
+    assert.equal(String(audit.details.checkout_review_id),paid);
+    const decisions=trace.filter(r=>/^\/ask-posnic\/cash-sales\/\w+\/(?:cancel|confirm)$/.test(r.route));
+    assert.deepEqual(decisions.map(r=>[r.route,r.status]),[
+      ['/ask-posnic/cash-sales/'+abandoned+'/cancel',200],
+      ['/ask-posnic/cash-sales/'+paid+'/confirm',200]
+    ]);
+    const reviews=db.collection('assist_cash_reviews');
+    const prior=await reviews.findOne({_id:new ObjectId(abandoned)});
+    assert.equal(prior.cancelled,true);
+    assert.equal(prior.started,undefined);
+  }
 }
 
 test('variant wording retains every requested axis before approval',async()=>{

@@ -17,6 +17,16 @@ In another shell, use adb reverse on the test emulator to map tcp:5517 to the po
 
 Ask “Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.” Create `review` and wait for reviewed.json before touching payment. Compare with before.json. Confirm cash twice in quick succession, wait for the receipt and create `finish`. Inspect after.json and trace.jsonl. The expected net payment is 301.50 and change is 198.50. Check the stock, register and operator audit assertions.
 
+For Tamil checkout, set `ASSIST_ANDROID_TAMIL_CASH=1` alongside the checkout
+flag before starting a fresh fixture. Send the exact question from
+`ready.json`. Verify the Tamil payment prompt, defer payment and cancel.
+Create `cancelled` and wait for `after-cancel.json`. Compare it with
+`before.json` before sending the same question again. Follow the
+`review` and `finish` steps above on this second draft. Check that the
+trace shows two different reviews, one cancellation and one confirmation.
+The paid receipt must match the second review. Expect stock of 95 and 77
+and a register balance of 401.50 including the opening float of 100.
+
 ## Category export during a sale correction
 
 Set `ASSIST_ANDROID_CATEGORY=1` and `ASSIST_ANDROID_CHECKOUT=0` before launching the fixture. Use an empty Android folder. Ask the question in ready.json and save the full CSV. Copy it back to the evidence directory as `original.csv`.
