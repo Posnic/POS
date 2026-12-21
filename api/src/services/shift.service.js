@@ -205,21 +205,27 @@ class ShiftService {
       throw Object.assign(new Error('Select a valid outlet and shift window.'), {statusCode:400});
     const scope = {license:new ObjectId(String(license)), branch_id:new ObjectId(String(branch_id))};
     const branches = (await BaseModel.getDb()).collection('branches');
-    const branch = await branches.findOne({_id:scope.branch_id, license:scope.license},
-      {projection:{staff_roster_enable:1, staff_shifts_enable:1, time_zone:1}});
     const clocked = window === 'clocked';
-    const off = value => [false, 'false', 0, '0'].includes(value);
-    if (!branch || off(branch.staff_shifts_enable) || (!clocked && off(branch.staff_roster_enable)))
-      throw Object.assign(new Error('Check the shift and roster switches in Workforce settings.'), {statusCode:403});
-    const zone = branch.time_zone;
-    if (typeof zone !== 'string' || !moment.tz.zone(zone))
-      throw Object.assign(new Error('Set the outlet time zone before checking shifts.'), {statusCode:409});
+    const readZone = async () => {
+      const branch = await branches.findOne({_id:scope.branch_id, license:scope.license},
+        {projection:{staff_roster_enable:1, staff_shifts_enable:1, time_zone:1}});
+      const off = value => [false, 'false', 0, '0'].includes(value);
+      if (!branch || off(branch.staff_shifts_enable) || (!clocked && off(branch.staff_roster_enable)))
+        throw Object.assign(new Error('Check the shift and roster switches in Workforce settings.'), {statusCode:403});
+      const zone = branch.time_zone;
+      if (typeof zone !== 'string' || !moment.tz.zone(zone))
+        throw Object.assign(new Error('Set the outlet time zone before checking shifts.'), {statusCode:409});
+      return zone;
+    };
+    const zone = await readZone();
     const local = moment(now).tz(zone);
     const minute = local.format('HH:mm');
     const filter = clocked
       ? {status:SHIFT_STATUS.OPEN, clock_out:null, clock_in:{$lte:now}}
       : {date:local.format('YYYY-MM-DD'), ...(window === 'day' ? {} : {start:{$lte:minute},end:{$gt:minute}})};
     const records = await this.repository.staffingRows(scope, clocked, filter);
+    if (await readZone() !== zone)
+      throw Object.assign(new Error('The outlet time zone changed. Check shifts again.'), {statusCode:409});
     const rows = records.slice(0,100).map(row => {
       const name = row.name || 'Unnamed employee';
       if (!clocked) return [name,row.start,row.end];

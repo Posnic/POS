@@ -61354,6 +61354,83 @@ test('transfer rejects inexact SKU before creating a review and keeps name match
   },null,2));
 });
 
+test('live staffing reports recheck access even when their history contains no names',async t=>{
+  const users=db.collection('users'),branches=db.collection('branches'),prefs=db.collection('ask_posnic_preferences');
+  const zone='Asia/Kolkata',today=require('moment-timezone').tz(zone).format('YYYY-MM-DD');
+  const id=new ObjectId(),name='Roster Fixture';
+  const original=await branches.findOne({_id:branch});
+  const settings=fields=>branches.updateOne({_id:branch},{$set:fields});
+  const access=fields=>users.updateOne({_id:owner},{$set:fields});
+  const policy=fields=>prefs.updateOne({license:String(license)},{$set:fields},{upsert:true});
+  await settings({staff_shifts_enable:true,staff_roster_enable:true,time_zone:zone});
+  await access({'access.user.read':true,'access.report.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false});
+  await users.insertOne({_id:id,license,branch_access:[{branch_id:branch}],username:name,activate:true});
+  const plans=db.collection('shift_schedules'),shifts=db.collection('shifts');
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},original);
+    await plans.deleteMany({user_id:id});
+    await shifts.deleteMany({user_id:id});
+    await users.deleteOne({_id:id});
+  });
+  await plans.insertOne({...scope,user_id:id,date:today,start:'00:00',end:'23:59'});
+  await shifts.insertOne({...scope,user_id:id,clock_in:new Date(Date.now()-90000),clock_out:null,status:'open'});
+  const repo=require('../../src/repositories/shift.repository').prototype;
+  const read=repo.staffingRows;
+  let change;
+  t.mock.method(repo,'staffingRows',async function(...args){
+    const rows=await read.apply(this,args);
+    if(change){
+      assert.ok(rows.some(row=>row.name===name));
+      const revoke=change;
+      change=null;
+      await revoke();
+    }
+    return rows;
+  });
+  const chats=()=>db.collection('ask_posnic_conversations').find({license:String(license)}).sort({_id:1}).toArray();
+  const evidence=[];
+  for(const history of [true,false]){
+    await policy({store_conversations:history,insights_enabled:true});
+    const before=await chats();
+    for(const [question,intent] of [['Show the roster today','staff_schedule'],['Who is clocked in right now?','open_timecards']]){
+      const staff=intent==='staff_schedule';
+      const denied=[];
+      for(const [reason,update,key,off,on,status=403] of [
+        ['employee read',access,'access.user.read',false,true],
+        ['insights',policy,'insights_enabled',false,true],
+        ['shift switch',settings,'staff_shifts_enable',false,true],
+        ['time zone',settings,'time_zone','UTC',zone,409],
+        staff?['roster switch',settings,'staff_roster_enable',false,true]:
+          ['session restriction',access,'access.sales.session_filter',true,false]
+      ]){
+        change=()=>update({[key]:off});
+        try{
+          const response=await post('ask',{question},{status,envelope:true});
+          assert.equal(change,null);
+          assert.ok(!response.data);
+          assert.ok(!JSON.stringify(response).includes(name));
+          denied.push({reason,status});
+        }finally{
+          change=null;
+          await update({[key]:on});
+        }
+      }
+      const reply=await ask(question);
+      assert.equal(reply.intent,intent);
+      assert.deepEqual(reply.presentation.rows.map(row=>row[0]),[name]);
+      if(history){
+        const saved=await call(assistant+'history/'+reply.conversation_id);
+        assert.ok(!JSON.stringify(saved).includes(name));
+      }else assert.deepEqual(await chats(),before);
+      evidence.push({history,question,intent,denied,restored:reply.presentation.rows.length});
+    }
+  }
+  const stored=await chats();
+  assert.ok(stored.length>0);
+  assert.ok(!JSON.stringify(stored).includes(name));
+  if(process.env.ASSIST_STAFF_ACCESS)fs.writeFileSync(process.env.ASSIST_STAFF_ACCESS,JSON.stringify(evidence,null,2));
+});
+
 test('outlet staffing distinguishes the planned roster from open timecards and never archives shift names',async t=>{
   const zone='Asia/Kolkata',today=require('moment-timezone').tz(zone).format('YYYY-MM-DD');
   const branches=db.collection('branches'),users=db.collection('users'),plans=db.collection('shift_schedules');

@@ -91,6 +91,9 @@ async function execute(req,question,preferences,entry,grants,filter) {
   else delete data.workspace;
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,data.conversation_id,'assistant',entry.history ? entry.history(data) : data);
+  // A redacted history message has a different intent, so saveMessage cannot
+  // verify the live report from its stored payload.
+  if(entry.history)await req.verifyAssistReport();
   return data;
 }
 
