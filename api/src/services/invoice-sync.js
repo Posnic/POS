@@ -250,12 +250,12 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const requestId = payment.request_id ?? sale.invoice_payment_pending ?? new ObjectId().toHexString();
   const scope = { branch_id: sale.branch_id, license: sale.license };
   const identity = { _id: sale._id, ...scope };
-  if (context.beforePayment) await context.beforePayment();
   const customerId = paymentCustomer(sale);
   const transactions = db.collection('transaction');
   const saleKey = { sale_id: sale._id, ...scope };
   let entry = sale.invoice_payment_receipts?.find(row => row.requestId === requestId);
   if (entry) {
+    if (context.beforePayment) await context.beforePayment();
     if (Object.keys(normalized).some(key => normalized[key] !== entry.input[key])) {
       return { status: false, message: 'This payment request was already used with different details' };
     }
@@ -273,6 +273,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     const before = snapshotFromSale(sale);
     if (!before) return { status: false, message: 'A parked cart cannot be paid' };
     if (before.balance <= 0) {
+      if (context.beforePayment) await context.beforePayment();
       if (payment.request_id) return { status: false, message: 'This invoice is already paid' };
       await syncSale(sale._id, { invoiceId: String(invoice._id), context });
       return { status: true, data: { already: true }, message: 'This invoice is already paid' };
@@ -286,6 +287,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     const debit = customerId ? await saleDebit(transactions, saleKey, customerId) : null;
     entry = { customerId, existingDebit: !!debit, requestId, input: normalized, amount, balance, previous: before.balance, total: before.total,
       date: new Date(), by: String(context.userName || ''), ledgerId: new ObjectId(), debitId: debit?._id ?? new ObjectId() };
+    // Authorization must follow every asynchronous lookup for a new claim.
+    // Once claimed, finish the same payment without splitting its writes.
+    if (context.beforePayment) await context.beforePayment();
     const claim = await sales.updateOne({
       ...identity, customer_id: { $eq: sale.customer_id ?? null },
       ...(context.reviewedIdentity ? Object.fromEntries(paymentFields.map(key=>[key,{$eq:sale[key]??null}])) : {}),

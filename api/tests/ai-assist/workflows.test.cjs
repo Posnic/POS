@@ -30916,7 +30916,7 @@ test('payment intake resolves outstanding invoices and customer payments before 
   }
 });
 
-for(const flow of ['payment','refund'])for(const change of ['shop','mode','employee'])
+for(const flow of ['payment','payment ledger lookup','refund'])for(const change of ['shop','mode','employee'])
 test('money authorization during '+flow+' after '+change+' changes',async t=>{
   const customer=new ObjectId(),saleId=new ObjectId(),invoiceId=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -30927,7 +30927,7 @@ test('money authorization during '+flow+' after '+change+' changes',async t=>{
   await policy(allow);
   await mode('ask');
   let endpoint,body,service,method;
-  if(flow==='payment'){
+  if(flow!=='refund'){
     t.after(()=>db.collection('invoices').deleteOne({_id:invoiceId}));
     await db.collection('invoices').insertOne({...scope,_id:invoiceId,invoice_id:'INV-GUARD',sale_id:saleId,status:'unpaid',balance:120,total:120});
     await db.collection('sales').insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'GUARD',
@@ -30955,18 +30955,45 @@ test('money authorization during '+flow+' after '+change+' changes',async t=>{
   const before=await snapshot(),users=db.collection('users');
   const original=service[method];
   let changed=false;
-  t.mock.method(service,method,async function(...args){
+  async function changeAccess(){
     if(!changed){
       changed=true;
       if(change==='shop')await policy(['sale_draft']);
       if(change==='mode')await mode('read');
       if(change==='employee')await users.updateOne({_id:owner},{$set:{'access.sales.write':false}});
     }
-    return original.apply(this,args);
-  });
+  }
+  if(flow==='payment ledger lookup'){
+    const proto=Object.getPrototypeOf(db.collection('transaction')),find=proto.find;
+    t.mock.method(proto,'find',function(filter,...args){
+      const cursor=find.call(this,filter,...args);
+      if(!changed && this.collectionName==='transaction' && saleId.equals(filter?.sale_id)){
+        const read=cursor.toArray.bind(cursor);
+        cursor.toArray=async()=>{
+          const result=await read();
+          await changeAccess();
+          return result;
+        };
+      }
+      return cursor;
+    });
+  }else{
+    t.mock.method(service,method,async function(...args){
+      await changeAccess();
+      return original.apply(this,args);
+    });
+  }
   const statuses=[];
   const submit=status=>post(endpoint,body,{status,onStatus:code=>statuses.push(code)});
-  await submit(403);
+  try{
+    await submit(403);
+  }finally{
+    if(process.env.ASSIST_MONEY_POLICY && flow==='payment ledger lookup'){
+      const sale=await db.collection('sales').findOne({_id:saleId});
+      fs.writeFileSync(require('path').join(process.env.ASSIST_MONEY_POLICY,'lookup-'+change+'.json'),
+        JSON.stringify({change,changed,statuses,balance:sale.payment_pending,receipts:sale.invoice_payment_receipts?.length||0}));
+    }
+  }
   assert.ok(changed);
   const after=await snapshot();
   assert.deepEqual(after,before);
@@ -30974,8 +31001,8 @@ test('money authorization during '+flow+' after '+change+' changes',async t=>{
   if(change==='shop')await policy(allow);
   if(change==='mode')await mode('ask');
   const result=await submit(200);
-  const actual=flow==='payment'?(await db.collection('sales').findOne({_id:saleId})).payment_pending:result.return_amount;
-  assert.equal(actual,flow==='payment'?84.25:25);
+  const actual=flow!=='refund'?(await db.collection('sales').findOne({_id:saleId})).payment_pending:result.return_amount;
+  assert.equal(actual,flow!=='refund'?84.25:25);
   const restored=await snapshot();
   await submit(200);
   assert.deepEqual(await snapshot(),restored);
