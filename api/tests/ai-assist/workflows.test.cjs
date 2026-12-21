@@ -60079,7 +60079,7 @@ if(process.env.ASSIST_CONTACT_TRIAL)test('sealed customer trial verifies same-na
   }
 });
 
-test('cashier choices retain combining marks and report scope during keyboard selection', async t => {
+async function cashierPickerFixture(t) {
   await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
@@ -60095,10 +60095,76 @@ test('cashier choices retain combining marks and report scope during keyboard se
   await sales.insertMany([bill,{...bill,_id:new ObjectId(),user_id:staff[0]._id,items_total:333},
     {...bill,_id:new ObjectId(),payment_mode:'Card',items_total:101},{...bill,_id:new ObjectId(),date:new Date(),items_total:444}]);
   const snapshot=()=>sales.find(scope).sort({_id:1}).toArray();
-  const before=await snapshot();
   const question='நேற்று அருண் cash sales எவ்வளவு?';
-  const first=await ask(question);
   const names=staff.slice(0,2).map(row=>row.username);
+  return {staff,users,snapshot,question,names};
+}
+
+if(process.env.ASSIST_MOBILE_CASHIER)for(const width of [320,390,667,768])
+test('mobile cashier picker keeps the draft and checks the outlet at '+width,async t=>{
+  const {staff,users,snapshot,question,names}=await cashierPickerFixture(t);
+  const before=await snapshot();
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const trace=[];
+  let conversation;
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    if(pathname.endsWith('/ask')){
+      if(!conversation)conversation=data.conversation_id;
+      trace.push({question:body.question,continued:body.conversation_id===conversation,status:res.status,
+        answer:data.answer,options:data.employee_options?.map(o=>o.name),amount:data.metrics?.[0]?.value,
+        tender:data.scope?.tender,period:data.period,employee:data.employee_name});
+      fs.writeFileSync(path.join(dir,'cashier-'+width+'.json'),JSON.stringify(trace,null,2));
+    }
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const capture=async(name,el)=>{
+    await el.evaluate(node=>node.scrollIntoView({block:'center'}));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.screenshot({path:path.join(dir,'cashier-'+width+'-'+name+'.png')});
+  };
+  await login();
+  const choose=btn(names[1]), input=page.getByTestId('assist-question');
+  const draft='What about yesterday afternoon?';
+  for(const changed of [false,true]){
+    await input.fill(question);
+    await btn('Send').click();
+    if(!changed){
+      const message=page.getByText(/Which cashier do you mean/i);
+      await message.waitFor();
+      await capture('question',message);
+    }
+    await choose.waitFor();
+    for(const name of names)assert.ok((await btn(name).boundingBox()).height>=44);
+    assert.equal(await btn(staff[2].username).count(),0);
+    await capture(changed?'pending':'choices',choose);
+    await input.fill(draft);
+    if(changed)await users.updateOne({_id:staff[1]._id},{$set:{branch_access:[{branch_id:otherBranch}]}});
+    await choose.tap();
+    const report=page.getByText(changed?/employee assignment has changed/i:/INR 42\.00 across 1 bill/i).last();
+    await report.waitFor();
+    await capture(changed?'changed':'report',report);
+    assert.equal(await input.inputValue(),draft);
+    assert.equal(await choose.count(),0);
+  }
+  assert.deepEqual(trace.map(r=>r.question),[question,names[1],question,names[1]]);
+  assert.ok(trace.every((r,i)=>r.status===200 && (!i || r.continued)));
+  for(const i of [0,2])assert.deepEqual(trace[i].options.slice().sort(),names);
+  assert.equal(trace[1].employee,names[1]);
+  assert.equal(trace[1].amount,'INR 42.00');
+  assert.equal(trace[1].tender,'cash');
+  assert.equal(trace[1].period,'yesterday');
+  assert.equal(trace[3].amount,undefined);
+  assert.equal(trace[3].employee,undefined);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('cashier choices retain combining marks and report scope during keyboard selection', async t => {
+  const {staff,users,snapshot,question,names}=await cashierPickerFixture(t);
+  const before=await snapshot();
+  const first=await ask(question);
   assert.deepEqual(first.suggestions?.slice().sort(),names,first.answer);
   const reply=await post('ask',{question:names[1],conversation_id:first.conversation_id});
   assert.equal(reply.employee_id,String(staff[1]._id));
