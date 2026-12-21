@@ -58843,6 +58843,65 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_CASHIER==='1'){
+    // A native sign-in loads the stored role, unlike the HTTP fixture token.
+    await db.collection('users').updateOne({_id:owner},{$set:{
+      'access.dashboard.financials':true,'access.sales.read':true
+    }});
+    const {users,staff,snapshot,names,question}=await cashierPickerFixture(t,{
+      usernames:['sam@north.example','sam@தெற்கு.example','sam@elsewhere.example'],
+      question:'Show cash sales by cashier Sam yesterday'
+    });
+    const write=(name,value)=>fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify(value,null,2),{flag:'wx'});
+    const wait=async marker=>{
+      const until=Date.now()+1200000;
+      while(!fs.existsSync(path.join(dir,marker))){
+        assert.ok(Date.now()<until,'Android did not reach '+marker);
+        await new Promise(resolve=>setTimeout(resolve,300));
+      }
+    };
+    const turns=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
+      .filter(e=>e.route==='/ask-posnic/ask');
+    const receipts=rows=>rows.map(row=>({
+      cashier:staff.find(s=>String(s._id)===String(row.user_id))?.username,
+      date:row.date,payment:row.payment_mode,amount:row.items_total,
+    }));
+    const before=await snapshot();
+    assert.equal(before.length,4);
+    write('before',receipts(before));
+    write('ready',{url,question,choice:names[1]});
+    await wait('reassign');
+    const trace=turns();
+    assert.equal(trace.length,3);
+    for(const i of [0,2]){
+      assert.equal(trace[i].question,question);
+      assert.deepEqual(trace[i].response.employee_options.map(o=>o.name).sort(),names.slice().sort());
+    }
+    assert.equal(trace[1].question,names[1]);
+    assert.equal(trace[1].response.employee_id,String(staff[1]._id));
+    assert.equal(trace[1].response.metrics[0].value,'INR 42.00');
+    assert.equal(trace[1].response.scope.tender,'cash');
+    assert.equal(trace[1].response.period,'yesterday');
+    assert.deepEqual(await snapshot(),before);
+    const moved=await users.updateOne({_id:staff[1]._id},{$set:{branch_access:[{branch_id:otherBranch}]}});
+    assert.equal(moved.modifiedCount,1);
+    write('changed',{cashier:names[1],assignedToCurrentOutlet:false});
+    await wait('finish');
+    const all=turns();
+    assert.equal(all.length,4);
+    assert.ok(all[0].response.conversation_id && all.every(e=>e.status===200 &&
+      e.response.conversation_id===all[0].response.conversation_id && !e.response.proposal && !e.response.cash_review));
+    const stale=all[3].response;
+    assert.equal(all[3].question,names[1]);
+    assert.match(stale.answer,/employee assignment has changed/);
+    assert.ok(!stale.metrics && !stale.employee_id && !stale.presentation);
+    const after=await snapshot();
+    assert.deepEqual(after,before);
+    write('after',receipts(after));
+    write('verified',all.map(({question,status,response:r})=>({question,status,answer:r.answer,
+      options:r.employee_options?.map(o=>o.name),amount:r.metrics?.[0]?.value,period:r.period,tender:r.scope?.tender})));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_MOVEMENT==='1'){
     const id=await item('MAY-2',{name:'Spring Tea',available_quantity:5});
     const alt=await item('MAY-1',{name:'Spring Tea',available_quantity:3});
@@ -60079,12 +60138,15 @@ if(process.env.ASSIST_CONTACT_TRIAL)test('sealed customer trial verifies same-na
   }
 });
 
-async function cashierPickerFixture(t) {
+async function cashierPickerFixture(t,{
+  usernames=['அருண்@north.example','அருண்@south.example','அருண்@elsewhere.example'],
+  question='நேற்று அருண் cash sales எவ்வளவு?',
+}={}) {
   await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
-  const staff=['north','south','elsewhere'].map((site,i)=>({
-    _id:new ObjectId(), license, username:'அருண்@'+site+'.example',
+  const staff=usernames.map((username,i)=>({
+    _id:new ObjectId(), license, username,
     branch_access:[{branch_id:i===2?otherBranch:branch}]
   }));
   await users.insertMany(staff);
@@ -60095,7 +60157,6 @@ async function cashierPickerFixture(t) {
   await sales.insertMany([bill,{...bill,_id:new ObjectId(),user_id:staff[0]._id,items_total:333},
     {...bill,_id:new ObjectId(),payment_mode:'Card',items_total:101},{...bill,_id:new ObjectId(),date:new Date(),items_total:444}]);
   const snapshot=()=>sales.find(scope).sort({_id:1}).toArray();
-  const question='நேற்று அருண் cash sales எவ்வளவு?';
   const names=staff.slice(0,2).map(row=>row.username);
   return {staff,users,snapshot,question,names};
 }

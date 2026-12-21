@@ -13,6 +13,24 @@ node --test --test-name-pattern="native Android AI Assist" api/tests/ai-assist/w
 
 In another shell, use adb reverse on the test emulator to map tcp:5517 to the port in ready.json. Connect a fresh test install manually to 127.0.0.1:5517 and use the disposable mobileqa user defined in the test. Open AI Assist. Capture screenshots at each step. Signal the fixture by creating the named empty files in its directory within 20 minutes.
 
+## Cashier report after an outlet transfer
+
+Use only the scenario flag `ASSIST_ANDROID_CASHIER=1`. The fixture grants
+the test operator report, employee, sales and financial access before login.
+
+1. Send the question from `ready.json`. Verify that the two local accounts
+   are offered and the account at the other outlet is absent.
+2. Select the username in `choice`. Check that yesterday’s cash report
+   shows one INR 42.00 receipt. The card receipt, today’s receipt and the
+   other employee’s cash receipt must stay out of the total.
+3. Repeat the question. Enter a follow-up draft without sending it.
+   Create `reassign` and wait for `changed.json` before selecting the
+   same username. Verify the assignment warning, absence of new sales
+   figures and preservation of the draft.
+4. Create `finish`, verify the exit code, compare `before.json` and
+   `after.json`, and inspect all four requests in `verified.json`.
+   Remove the test reverse mapping.
+
 ## Stock movement selection after a SKU change
 
 Run the isolated fixture with only the scenario flag
