@@ -57517,6 +57517,45 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const question='Find and merge duplicate products';
     const choice='Keep SKU TEA-B';
     fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question,choice,products}));
+    if(process.env.ASSIST_ANDROID_MERGE_ACCESS==='1'){
+      await wait('remove-financials');
+      const events=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+      const questions=()=>events().filter(r=>r.route==='/ask-posnic/ask');
+      const [first,prompt]=questions();
+      assert.deepEqual(questions().map(r=>r.question),[question,'Merge these']);
+      assert.deepEqual(prompt.response.suggestions,products.map(([sku])=>'Keep SKU '+sku));
+      const id=first.response.conversation_id;
+      assert.equal(prompt.response.conversation_id,id);
+      assert.deepEqual(await capture('before-change'),original);
+      const update=await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':false}});
+      assert.equal(update.modifiedCount,1);
+      const offset=events().length;
+      fs.writeFileSync(path.join(dir,'changed.json'),JSON.stringify({financials:false,offset}));
+      await wait('finish');
+      const after=await capture('after');
+      assert.deepEqual(after,original);
+      const trace=events().slice(offset);
+      const history=trace.find(r=>r.route==='/ask-posnic/history/'+id && r.status===200);
+      assert.ok(history);
+      assert.ok(trace.some(r=>r.recheck && r.status===200 && r.revisionOnly));
+      const asks=questions();
+      assert.deepEqual(asks.map(r=>r.question),[question,'Merge these',question,'Merge these']);
+      assert.notEqual(asks[2].response.conversation_id,id);
+      assert.equal(asks[2].response.conversation_id,asks[3].response.conversation_id);
+      for(const r of asks.slice(2)){
+        assert.equal(r.status,200);
+        assert.equal(r.response.intent,'duplicate_products');
+        assert.deepEqual(r.response.presentation.rows,first.response.presentation.rows);
+        assert.equal(r.response.presentation.itemEditor,true);
+        assert.match(r.response.answer,/merge access/);
+        assert.ok(!r.response.suggestions?.length && !r.response.proposal);
+      }
+      assert.ok(!events().some(r=>r.route.startsWith('/ask-posnic/reviews/')));
+      const completed=await db.collection('ask_posnic_audit').countDocuments({event:'assist_action_completed'});
+      assert.equal(completed,0);
+      fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({products,asks,history,after,completed},null,2));
+      return;
+    }
     await wait('cancelled');
     assert.deepEqual(await capture('after-cancel'),original);
     await wait('review');

@@ -33,6 +33,24 @@ for the merge review. Keep all evidence outside the repository.
    confirmation, unchanged Arabica stock, two balancing Green tea movements
    and one completion audit. Remove only this fixture's reverse mapping.
 
+### Financial access changes during a merge conversation
+
+For a separate run, add `ASSIST_ANDROID_MERGE_ACCESS=1` to the two duplicate
+scenario flags above. Use a fresh evidence directory and isolated shop.
+
+1. Ask the question in `ready.json` and send “Merge these”. Scroll to the four
+   SKU choices and capture them. Leave the chat open without choosing a SKU.
+2. Create `remove-financials`. Wait for `changed.json` and the next access
+   check. Verify that the chat closes automatically. Capture the outlet screen.
+3. Reopen AI Assist and select the original question from Chat history.
+   Inspect the report through the last row. Its SKUs must remain readable
+   without “Keep SKU” buttons or a merge approval control.
+4. Start a new chat. Repeat both questions, checking each answer for the
+   access notice and the absence of merge controls. Capture each report and
+   its final rows. Create `finish`. Verify the successful test exit, unchanged
+   balances, empty stock ledger, no review requests and zero completed actions.
+   Remove the test port mapping when finished.
+
 ## Cash checkout
 
 Ask “Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.” Create `review` and wait for reviewed.json before touching payment. Compare with before.json. Confirm cash twice in quick succession, wait for the receipt and create `finish`. Inspect after.json and trace.jsonl. The expected net payment is 301.50 and change is 198.50. Check the stock, register and operator audit assertions.
