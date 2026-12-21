@@ -55219,6 +55219,72 @@ if(process.env.RESTORE_UI)for(const width of [320,390,768])test('mobile reactiva
   fs.writeFileSync(base+'.json',JSON.stringify({question,before,trace,committed,after},null,2));
 });
 
+if(process.env.ASSIST_PAIR_MOBILE)for(const width of [320,390,667,768])
+test('mobile duplicate selection opens only the matching pair at '+width,async t=>{
+  assert.equal(process.env.ASSIST_REFUND_REPLICA,'1');
+  const base=path.join(process.env.ASSIST_HANDSET_PROOF,'pair-'+width);
+  const ids=[],turns=[],confirmed=[];
+  for(const [sku,name,available_quantity] of [['A-1','Arabica',2],['A-2','Arabica',5],['TEA-A','Green tea',4],['TEA-B','Green tea',7]])
+    ids.push(await item(sku,{name,available_quantity}));
+  const stock=()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  const before=await stock();
+  const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json',
+        'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope']}});
+    const json=await res.json();
+    if(pathname.endsWith('/ask'))turns.push({question:body.question,reply:json.data});
+    if(pathname.endsWith('/confirm'))confirmed.push({body,status:res.status,reply:json.data});
+    return route.fulfill({status:res.status,json});
+  },String(branch),{id:require('../../src/utils/mobile-shop-id')(license),staffId:String(owner)});
+  const latest=page.getByTestId('assist-latest-turn');
+  const send=async q=>{
+    await page.getByTestId('assist-question').fill(q);
+    const response=page.waitForResponse(r=>r.url().endsWith('/ask'));
+    await btn('Send').click();
+    assert.equal((await response).status(),200);
+    await latest.getByText(turns.at(-1).reply.answer,{exact:true}).waitFor();
+  };
+  const shot=async(stage,target)=>{
+    await target.scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.screenshot({path:base+'-'+stage+'.png'});
+  };
+  await login();
+  await send('Find and merge duplicate products');
+  await send('Merge these');
+  const choice=latest.getByRole('button',{name:'Keep SKU TEA-B',exact:true});
+  await choice.waitFor();
+  assert.equal(await latest.getByRole('button',{name:/^Keep SKU /}).count(),4);
+  await shot('choice',choice);
+  await choice.tap();
+  const save=latest.getByTestId('catalog-save');
+  await save.waitFor();
+  assert.equal(await page.getByRole('button',{name:/^Keep SKU /}).count(),0);
+  assert.deepEqual(turns.map(r=>r.question),['Find and merge duplicate products','Merge these','Keep SKU TEA-B']);
+  const review=turns[2].reply;
+  assert.deepEqual(review.presentation.rows,[['TEA-A','Retire',4,0],['TEA-B','Keep',7,11]]);
+  assert.deepEqual(await stock(),before);
+  assert.equal(confirmed.length,0);
+  const balances=latest.getByTestId('merge-balances');
+  assert.match(await balances.innerText(),/TEA-A · Retire · 4 → 0/);
+  assert.match(await balances.innerText(),/TEA-B · Keep · 7 → 11/);
+  await shot('balances',balances);
+  await shot('review',save);
+  await save.tap();
+  const success=latest.getByText(/Merged TEA-A into TEA-B/);
+  await success.waitFor();
+  await shot('saved',success);
+  assert.equal(confirmed.length,1);
+  assert.equal(confirmed[0].status,200);
+  assert.deepEqual(confirmed[0].body,reviewedMerge(review));
+  const after=await stock();
+  assert.deepEqual(after,[2,5,0,11]);
+  const moves=await db.collection('stocklogs').find({view_item_id:{$in:ids}}).sort({_id:1}).toArray();
+  assert.deepEqual(moves.map(m=>[ids.findIndex(id=>id.equals(m.view_item_id)),Number(m.count)]),[[2,-4],[3,4]]);
+  fs.writeFileSync(base+'.json',JSON.stringify({width,before,after,turns,confirmed},null,2));
+});
+
 if(process.env.MERGE_MOBILE_DIR)for(const width of [320,390,768])test('mobile merge requires both reviewed rows and verified recovery at '+width,async t=>{
   assert.equal(process.env.ASSIST_REFUND_REPLICA,'1');
   const dir=process.env.MERGE_MOBILE_DIR,base=path.join(dir,'mobile-'+width);
