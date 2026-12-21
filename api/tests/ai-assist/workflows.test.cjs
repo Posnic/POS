@@ -3684,31 +3684,43 @@ async function item(sku,extra={}){
     mrp_price:100,company_price:25,available_quantity:10,track_inventory:true,tax:0,...extra});
   return result.insertedId;
 }
-// The user may still have item write permission when their read grant
-// changes between selecting a file, confirming it and retrying a lost reply.
+// Read and write grants can change independently before approval or replay.
 async function deniedFileReview(review,stage){
   const users=db.collection('users');
   const prior=(await users.findOne({_id:owner})).access.item;
   const key={_id:new ObjectId(review)};
+  const ids=await db.collection('items').distinct('_id',scope);
   const snapshot=async()=>({
     review:await db.collection('assist_file_reviews').findOne(key),
     items:await db.collection('items').find({}).sort({_id:1}).toArray(),
     movements:await db.collection('stocklogs').find({}).sort({_id:1}).toArray(),
-    applied:await db.collection('audit_log').countDocuments({event:'assist_file_applied'}),
+    history:await db.collection('price_history').find({item_id:{$in:ids}}).sort({_id:1}).toArray(),
+    applied:await db.collection('ask_posnic_audit').find({event:'assist_file_applied','detail.review':review}).toArray(),
   });
   const before=await snapshot();
   assert.equal(before.review.state,stage);
+  assert.equal(before.applied.length,stage==='done'?1:0);
   try{
-    await users.updateOne({_id:owner},{$set:{'access.item.read':false,'access.item.write':true}});
-    const response=await confirm(review,{status:403,envelope:true});
-    assert.equal(response.data==null,true);
-    assert.deepEqual(await snapshot(),before);
+    for(const missing of ['read','write']){
+      await users.updateOne({_id:owner},{$set:{'access.item.read':missing!=='read','access.item.write':missing!=='write'}});
+      let status;
+      const response=await confirm(review,{status:403,envelope:true,onStatus:value=>{status=value;}});
+      assert.equal(response.data==null,true);
+      const after=await snapshot();
+      assert.deepEqual(after,before);
+      if(process.env.ASSIST_FILE_GRANT_EVIDENCE){
+        const values=s=>({state:s.review.state,audits:s.applied.length,history:s.history.length,movements:s.movements.length,
+          items:s.items.map(x=>[x.itemid,x.selling_price,x.available_quantity,x.multi_image?.length??0])});
+        console.log(JSON.stringify({phase:'file-grant',kind:before.review.invoice?'invoice':before.review.kind,
+          stage,missing,status,response,before:values(before),after:values(after)}));
+      }
+    }
   }finally{
     await users.updateOne({_id:owner},{$set:{'access.item':prior}});
   }
 }
 for(const type of ['spreadsheet','invoice','prices']){
-  test('file confirmation rechecks item read access on pending and completed '+type,async()=>{
+  test('file confirmation rechecks item read and write access on pending and completed '+type,async()=>{
     const product={name:'Green Tea',itemid:'00047',category_name:'Drinks',supplier_name:'Morning Goods',unit:'qty',
       tax:'5',tax_type:'inclusive',mrp_price:'55',company_price:'32.50',selling_price:'49'};
     if(type==='prices')await item('00047');
