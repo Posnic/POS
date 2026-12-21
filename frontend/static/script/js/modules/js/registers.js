@@ -324,6 +324,8 @@ PosnicPro.registers = {
                         $('#counted_' + methodId + '_amount').editable({
                             type: 'text',
                             pk: 1,
+                            mode: 'inline',
+                            showbuttons: 'bottom',
                             emptytext: '..',
                             title: PosnicPro.i18n.t('lang_enter', 'Enter ') + method + ' Amount',
                             inputclass: 'form-control form-control-sm',
@@ -331,37 +333,57 @@ PosnicPro.registers = {
                                 if ($.trim(value) == '') {
                                     return 'Counted ' + method + ' Amount is required.';
                                 }
-                                if (!$.isNumeric(value)) {
-                                    return 'Only numbers allowed';
+                                var count = Number(value);
+                                if (!/^\d+(?:\.\d+)?$/.test($.trim(value)) || !Number.isFinite(count) ||
+                                    Number(count.toFixed(digits)) !== count) {
+                                    return 'Enter a non-negative amount with up to ' + digits + ' decimal places.';
                                 }
                             },
-                            success: function (k, val) {
-                                var countedData = {
-                                    register_row_Id: $('#reg_upd_id').val(),
-                                    countedAmount: parseFloat(val),
-                                    payment_Type: methodLower
-                                };
-                                var params = {
+                            url: function (params) {
+                                // Keep the editor open until the specific register accepts the count.
+                                var saved = $.Deferred();
+                                PosnicPro.request({
                                     method: 'POST',
                                     url: 'registers/registerCountedAmount',
-                                    data: JSON.stringify(countedData)
-                                };
-                                PosnicPro.request(params, function (response) {
-                                    if (response.type === 'success') {
-                                        // Update difference
-                                        var expected = parseFloat($('#expected_' + methodId + '_amount').text()) || 0;
-                                        var counted = parseFloat(val) || 0;
-                                        var diff = counted - expected;
-                                        $('#diffrent_' + methodId + '_amount').text(diff.toFixed(digits));
-                                    }
+                                    data: JSON.stringify({
+                                        register_row_Id: data._id,
+                                        countedAmount: Number(params.value),
+                                        payment_Type: methodLower
+                                    })
+                                }, function (response) {
+                                    if (response && response.type === 'success') saved.resolve(response);
+                                    else saved.reject();
                                 }, function (xhr) {
-                                    var response = jQuery.parseJSON(xhr.responseText);
-                                    PosnicPro.alert(response.type, response.message);
+                                    saved.reject(xhr);
                                 });
+                                return saved.promise();
+                            },
+                            error: function (xhr) {
+                                return xhr && xhr.status === 409
+                                    ? 'Register changed. Refresh before counting again.'
+                                    : 'Could not confirm the count. Check the register and retry.';
+                            },
+                            success: function (_, val) {
+                                var counted = Number(val);
+                                if ($('#reg_upd_id').val() === data._id) {
+                                    $('#diffrent_' + methodId + '_amount').text((counted - expectedAmount).toFixed(digits));
+                                }
+                                return { newValue: counted.toFixed(digits) };
                             }
+                        }).on('shown', function () {
+                            var editor = $(this).parent().find('.editableform');
+                            editor.find('input').attr({
+                                'aria-label': PosnicPro.i18n.t('lang_counted', 'Counted') + ' ' + method,
+                                inputmode: digits ? 'decimal' : 'numeric'
+                            }).css('width', '10em');
+                            editor.find('.editable-submit').text(PosnicPro.i18n.t('lang_save', 'Save'));
+                            editor.find('.editable-cancel').text(PosnicPro.i18n.t('lang_cancel_title', 'Cancel'));
+                            editor.find('.editable-error-block').attr('role', 'alert').css({
+                                'white-space': 'normal', 'max-width': '15em'
+                            });
                         });
-                        
-                        $('#counted_' + methodId + '_amount').editable('setValue', countedAmount);
+
+                        $('#counted_' + methodId + '_amount').editable('setValue', countedAmount.toFixed(digits));
                         
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {

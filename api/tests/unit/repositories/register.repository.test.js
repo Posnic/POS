@@ -653,7 +653,7 @@ describe('RegisterRepository', () => {
 
   describe('registerCountedAmount', () => {
     test('pushes new counted amount', async () => {
-      col.findOne.mockResolvedValue(null);
+      col.findOne.mockResolvedValue({ countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -668,7 +668,7 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount: [{ paymenttype: 'cash', value: 2 }] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -677,8 +677,8 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), 'countedAmount.paymenttype': 'Cash' }),
-        expect.objectContaining({ $set: expect.any(Object) })
+        expect.objectContaining({ _id: expect.anything(), register_status: 'Opened', countedAmount: [{ paymenttype: 'cash', value: 2 }] }),
+        { $set: { 'countedAmount.0.value': 500 } }
       );
     });
     test('returns error on exception', async () => {

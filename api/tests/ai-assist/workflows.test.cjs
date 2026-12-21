@@ -126,6 +126,7 @@ before(async()=>{
   }
   app.use(assistant,require('../../src/routes/ask-posnic.routes'));
   app.use('/api/messaging',require('../../src/routes/messaging.routes'));
+  app.use('/api/registers',require('../../src/routes/registers.routes'));
   app.use('/api/dashboard',require('../../src/routes/dashboard.routes'));
   app.use('/api/sales',require('../../src/routes/sales.routes'));
   app.use('/api/mobile/v1',require('../../src/routes/mobile-pos.routes'));
@@ -44233,6 +44234,74 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   const persisted=await db.collection('receivings').find({_id:{$in:purchases.map(p=>p._id)}}).toArray();
   assert.deepEqual(persisted,purchases);
   if(process.env.GST_PROOF)fs.writeFileSync(process.env.GST_PROOF,JSON.stringify({scope,sales,purchases,question,reply,plain,empty,rounded,persisted,denied,deniedExport,restrictedHistory},null,2));
+});
+
+test('register count edits preserve one cash amount through refresh, close and Assist',async t=>{
+  const registers=db.collection('cashregister'),branches=db.collection('branches');
+  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1}});
+  t.after(async()=>{
+    const patch={$set:{},$unset:{}};
+    for(const name of ['currency','currencyCode','currencyDigits']){
+      if(Object.hasOwn(original,name))patch.$set[name]=original[name];
+      else patch.$unset[name]='';
+    }
+    await branches.updateOne({_id:branch},patch);
+  });
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,
+    'access.register.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false}});
+  const evidence=[];
+  for(const [currencyCode,currencyDigits,expected,amount] of [['KWD',3,12.786,12.785],['JPY',0,125,126],['INR',2,0.41,0.41]]){
+    await registers.deleteMany(scope);
+    await branches.updateOne({_id:branch},{$set:{currency:currencyCode,currencyCode,currencyDigits}});
+    const register_id=new ObjectId(),_id=new ObjectId();
+    await registers.insertOne({...scope,_id,register_id,register_name:'Corner',current_user_id:owner,
+      register_status:'Opened',register_opendate:new Date(),currencyCode,currencyDigits,opening_float:expected,
+      countedAmount:[{paymenttype:'Cash',value:1}],register_sales:[],cashInOutDetail:[]});
+    const read=()=>call('/api/registers/cashRegisterOpenManual?id='+register_id);
+    const save=(body,status=200)=>call('/api/registers/registerCountedAmount',{method:'POST',body,status,envelope:true});
+    const before=await read();
+    const body={register_row_Id:String(_id),payment_Type:'cash',countedAmount:amount};
+    if(process.env.ASSIST_EDIT_COUNT){
+      await require('./register-currency.cjs')(t,before,currencyCode,{read,save,body});
+    }else await save(body);
+    const refreshed=await read();
+    const record={currencyCode,currencyDigits,expected,amount,before:before.countedAmount,after:refreshed.countedAmount};
+    evidence.push(record);
+    const write=()=>{if(process.env.ASSIST_COUNT_LOG)fs.writeFileSync(process.env.ASSIST_COUNT_LOG,JSON.stringify(evidence,null,2));};
+    write();
+    assert.deepEqual(refreshed.countedAmount,[{paymenttype:'Cash',value:amount}]);
+    await save({...body,countedAmount:amount+10**(-currencyDigits-1)},400);
+    const repo=new (require('../../src/repositories/register.repository'))({
+      branchId:branch,licenseId:license,user:{_id:owner,role:'admin'},getCollection:name=>db.collection(name)});
+    // Save a newer count between reading the session and committing its close.
+    const concurrent=new (require('../../src/repositories/register.repository'))({
+      branchId:branch,licenseId:license,user:{_id:owner,role:'admin'},getCollection:()=>({
+        findOne:filter=>registers.findOne(filter),
+        updateOne:async(filter,patch)=>{
+          await save({...body,countedAmount:2});
+          return registers.updateOne(filter,patch);
+        }
+      })});
+    const stale=await concurrent.registercloseUpdate({cash_register_id:String(_id)});
+    record.staleClose=stale.statusCode;
+    assert.equal(stale.statusCode,409);
+    assert.deepEqual((await read()).countedAmount,[{paymenttype:'Cash',value:2}]);
+    await save(body);
+    const closed=await repo.registercloseUpdate({cash_register_id:String(_id)});
+    assert.equal(closed.status,true);
+    const snapshot=await registers.findOne({_id});
+    await save({...body,countedAmount:9},409);
+    assert.deepEqual(await registers.findOne({_id}),snapshot);
+    const question='Find discrepancies in the cash register today';
+    const report=await ask(question);
+    record.question=question;
+    record.row=report.presentation.rows[0].slice(1);
+    record.answer=report.answer;
+    record.closed=[snapshot.closing_expected,snapshot.closing_counted,snapshot.over_short];
+    assert.deepEqual(record.row,[expected.toFixed(currencyDigits),amount.toFixed(currencyDigits),
+      {KWD:'Short 0.001',JPY:'Over 1',INR:'Balanced'}[currencyCode]]);
+    write();
+  }
 });
 
 test('register currency follows the session from live cash through close and variance',async t=>{

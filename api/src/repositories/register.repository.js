@@ -900,7 +900,7 @@ class RegisterRepository {
         licenseToMatch = new ObjectId(licenseToMatch);
       }
 
-      let correctionRevision;
+      let correctionRevision, countedSnapshot;
       const registerCollectionData = {
         register_status: REGISTER_STATUS.CLOSED,
         register_closedate: mongoDate,
@@ -919,6 +919,7 @@ class RegisterRepository {
           register_status: REGISTER_STATUS.OPENED,
         });
         if (session) {
+          countedSnapshot = session.countedAmount;
           for (const marker of session.parked_stock_cleanup || [])
             await this.clearParkedReceipts(session, marker);
           if (session.parked_checkout_locks?.length) {
@@ -970,6 +971,8 @@ class RegisterRepository {
           register_status: REGISTER_STATUS.OPENED,
           'parked_checkout_locks.0': { $exists: false },
           'payment_correction_locks.0': { $exists: false },
+          // A count saved after the close calculation requires a fresh close.
+          countedAmount: countedSnapshot === undefined ? { $exists: false } : countedSnapshot,
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
           ...(managerOverride
@@ -1087,37 +1090,44 @@ class RegisterRepository {
   async registerCountedAmount(data) {
     try {
       const collection = await this.model.getCollection('cashregister');
-      const registerRowId = new ObjectId(data.register_row_Id);
-
-      // Check if payment type already exists in countedAmount array
-      const existingRecord = await collection.findOne({
-        _id: registerRowId,
-        'countedAmount.paymenttype': data.payment_Type,
+      const branch = this.model.branchId || BaseModel.currentBranch;
+      const license = this.model.licenseId || BaseModel.license;
+      const filter = {
+        _id: new ObjectId(data.register_row_Id),
+        branch_id: typeof branch === 'string' ? new ObjectId(branch) : branch,
+        license: typeof license === 'string' ? new ObjectId(license) : license,
+        register_status: REGISTER_STATUS.OPENED,
+      };
+      const conflict = { status: false, statusCode: 409, message: 'Register changed. Refresh before counting again.' };
+      if (!branch || !license) return conflict;
+      const row = await collection.findOne(filter, {
+        projection: { countedAmount: 1, currencyDigits: 1, currency_digits: 1 },
       });
-
-      if (existingRecord) {
-        // Update existing payment type
-        await collection.updateOne(
-          {
-            _id: registerRowId,
-            'countedAmount.paymenttype': data.payment_Type,
-          },
-          { $set: { 'countedAmount.$.value': parseFloat(data.countedAmount) } }
-        );
-      } else {
-        // Add new payment type to countedAmount array
-        await collection.updateOne(
-          { _id: registerRowId },
-          {
-            $push: {
-              countedAmount: {
-                paymenttype: data.payment_Type,
-                value: parseFloat(data.countedAmount),
-              },
-            },
-          }
-        );
-      }
+      if (!row || (row.countedAmount != null && !Array.isArray(row.countedAmount))) return conflict;
+      const money = snapshot(row);
+      const invalid = { status: false, statusCode: 400, message: 'Enter a non-negative count in the register currency.' };
+      if (typeof data.payment_Type !== 'string' || !data.payment_Type.trim() ||
+          !['number', 'string'].includes(typeof data.countedAmount) ||
+          !String(data.countedAmount).trim()) return invalid;
+      const value = Number(data.countedAmount);
+      if (!Number.isFinite(value) || value < 0) return invalid;
+      try {
+        if (fromMinor(toMinor(data.countedAmount, money), money) !== value) return invalid;
+      } catch { return invalid; }
+      const method = tender(data.payment_Type);
+      const counts = row.countedAmount || [];
+      const matches = counts.filter(entry => tender(entry.paymenttype) === method);
+      if (matches.length > 1) return conflict;
+      // Preserve the original label and any other tender counts. Compare the
+      // snapshot so two simultaneous first counts cannot append duplicates.
+      const update = matches.length
+        ? { $set: { ['countedAmount.' + counts.indexOf(matches[0]) + '.value']: value } }
+        : { $push: { countedAmount: { paymenttype: data.payment_Type, value } } };
+      const result = await collection.updateOne({
+        ...filter,
+        countedAmount: row.countedAmount === undefined ? { $exists: false } : row.countedAmount,
+      }, update);
+      if (!result.matchedCount) return conflict;
 
       return {
         status: true,
