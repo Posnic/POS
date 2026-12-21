@@ -59032,6 +59032,69 @@ async function rankedFixture(kind){
   return {question,expected,change,verify};
 }
 
+test('original ranking questions separate units, profit, margin, category revenue and payment mix',async()=>{
+  const catalog=db.collection('items'),sales=db.collection('sales');
+  const products=['Volume','Specialty','Everyday','Unsold'].map((name,i)=>({
+    ...scope,_id:new ObjectId(),name,itemid:'TEST'+i,track_inventory:true,available_quantity:10,unit:'pack'
+  }));
+  await catalog.insertMany(products);
+  const line=(i,qty,total,cost,category)=>({item_id:String(products[i]._id),item_name:products[i].name,
+    item_quantity:qty,total_amount:total,company_price_total:cost,tax_amount:0,category_name:category});
+  const base={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};
+  const cash={...base,items_total:1100,payment_mode:'Cash',items:[
+    line(0,2,1000,800,'Home'),line(1,1,100,40,'Food')]};
+  const card={...base,items_total:100,payment_mode:'Card',items:[line(2,10,100,90,'Food')]};
+  await sales.insertMany([cash,card,{...card,branch_id:otherBranch},{...cash,license:new ObjectId()}]);
+  const snapshot=()=>Promise.all([catalog,sales].map(c=>c.find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const earnings=[['INR','Volume',2,1000,800,200],['INR','Specialty',1,100,40,60],['INR','Everyday',10,100,90,10]];
+  const cases=[
+    ['4.4','Which products generate the highest profit?','product_profit',earnings],
+    ['4.7','What are my best-selling products?','top_items',[['Everyday',10],['Volume',2],['Specialty',1]]],
+    ['4.8','What are my worst-selling products?','slow_items',[
+      ['Unsold',0,10,'pack'],['Specialty',1,10,'pack'],['Volume',2,10,'pack'],['Everyday',10,10,'pack']]],
+    ['4.13','Which product categories contribute the most revenue?','category_performance',[
+      ['INR','Home','1000.00',83.33,2],['INR','Food','200.00',16.67,11]]],
+    ['4.14','Which products have the highest profit margins?','product_margin',[
+      ['INR','Specialty',1,100,40,60],['INR','Volume',2,1000,800,20],['INR','Everyday',10,100,90,10]]],
+    ['4.17','Show sales by payment method.','payment_mix',[['INR','Card','100.00',8.33],['INR','Cash','1100.00',91.67]]],
+    ['7.19','Calculate product profitability.','product_profit',earnings],
+  ];
+  const results=[];
+  for(const [id,question,intent,expected] of cases){
+    const start=performance.now();
+    const reply=await ask(question);
+    const ms=Math.round(performance.now()-start);
+    assert.equal(reply.intent,intent,id);
+    const saved=(await call(assistant+'history/'+reply.conversation_id)).messages.at(-1).payload;
+    assert.equal(saved.intent,intent);
+    assert.equal(saved.answer,reply.answer);
+    assert.deepEqual(saved.presentations||saved.presentation,reply.presentations||reply.presentation);
+    const download=await post('reports/product-ranking',{intent,report_branch:String(branch),
+      from:reply.scope.from,to:reply.scope.to,check:reply.ranking_export.check});
+    assert.deepEqual(download.rows,expected,id);
+    assert.equal(reply.ranking_export.count,expected.length);
+    const display=(reply.presentations||[reply.presentation]).map(view=>view.rows);
+    const expectedView=expected.map(row=>{
+      if(intent==='top_items'||intent==='slow_items')return row;
+      const [,name,amount,...rest]=row;
+      return [name,intent==='category_performance'?Number(amount):amount,...rest];
+    });
+    assert.deepEqual(display,[expectedView],id);
+    results.push({id,question,intent,answer:reply.answer,ms,expected,actual:download.rows,
+      columns:download.columns,display});
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.RANK_QUESTIONS_PROOF){
+    const summarize=([items,bills])=>({stock:items.map(p=>[p.name,p.available_quantity]),
+      receipts:bills.map(b=>({scope:String(b.license)!==String(license)?'other company':
+        String(b.branch_id)!==String(branch)?'other outlet':'selected outlet',payment:b.payment_mode,
+        total:b.items_total,lines:b.items.map(i=>[i.item_name,i.item_quantity,i.total_amount,i.company_price_total,i.category_name])}))});
+    fs.writeFileSync(process.env.RANK_QUESTIONS_PROOF,JSON.stringify({before:summarize(before),after:summarize(after),results},null,2));
+  }
+});
+
 const rankingAccessCases={
   best:['items','top_items'],worst:['slow','slow_items'],unsold:['unsold','no_sale_items'],
   margin:['productMargin','product_margin'],revenue:['productRevenue','product_revenue'],
