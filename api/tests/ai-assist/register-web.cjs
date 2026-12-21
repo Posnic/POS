@@ -5,12 +5,11 @@ const path=require('node:path');
 const assert=require('node:assert/strict');
 const {openTill}=require('./responsive-checkout.cjs');
 
-module.exports=async function checkRegisters(t,{url,token,branch,db,cases,main,screens}){
-  const output=process.env.REGISTER_WEB;
+module.exports=async function checkRegisters(t,{url,token,branch,db,cases,main,screens,output=process.env.REGISTER_WEB}){
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
   t.after(()=>browser.close());
   for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
-    for(const {question,reply} of cases){
+    for(const {question,reply,correctCount} of cases){
     const key=reply.intent;
     const page=await browser.newPage();
     const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
@@ -36,6 +35,12 @@ module.exports=async function checkRegisters(t,{url,token,branch,db,cases,main,s
           rows:Array.from(node.querySelectorAll('tbody tr'),r=>Array.from(r.cells,c=>c.textContent)),
           violations:result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])};
       });
+      // Keep the selected filter visible with the result on compact screens.
+      if (correctCount && ['Differences','Unverified','Balanced'].includes(stage)) {
+        const active=await page.$('[aria-label="Register results"] [aria-pressed="true"]');
+        assert.equal(await active.evaluate(node=>node.innerText),stage);
+        await active.evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+      }
       const image='RegisterWeb-'+key+'-'+width+'-'+stage+'.png';
       await page.screenshot({path:path.join(path.dirname(output),image)});
       screens.push({width,height,stage,image,layout,question,key});
@@ -55,7 +60,7 @@ module.exports=async function checkRegisters(t,{url,token,branch,db,cases,main,s
         if(label==='All')continue;
         await button.focus();await page.keyboard.press('Enter');
         const filtered=await capture(label,pane);
-        assert.deepEqual(filtered.rows,layout.rows.filter(r=>label==='Balanced'?r[3]==='Balanced':label==='Unverified'?r[3]==='—':/^(Short|Over)/.test(r[3])));
+        assert.deepEqual(filtered.rows,layout.rows.filter(r=>label==='Balanced'?r[3]==='Balanced':label==='Unverified'?['—','Check records'].includes(r[3]):/^(Short|Over)/.test(r[3])));
       }
     }
     const action=await page.evaluateHandle(()=>[...document.querySelectorAll('#ai-assist-chat button')].find(n=>n.innerText==='Download full CSV'));
@@ -64,9 +69,11 @@ module.exports=async function checkRegisters(t,{url,token,branch,db,cases,main,s
     await page.waitForFunction(()=>window.exports.length===1);
     const csv=await page.evaluate(()=>window.exports[0].text());
     const store=db.collection('cashregister');
-    const field=key==='cash_balance'?'opening_float':'closing_counted';
+    if(correctCount)assert.match(csv,/Check records/);
+    const delta=correctCount?main.closing_counted-main.countedAmount[0].value:1;
+    const field=correctCount?'countedAmount.0.value':key==='cash_balance'?'opening_float':'closing_counted';
     try{
-      await store.updateOne({_id:main._id},{$inc:{[field]:1}});
+      await store.updateOne({_id:main._id},{$inc:{[field]:delta}});
       await press();
       await page.waitForFunction(()=>document.querySelector('.assist-record-actions [data-error]') || window.exports.length>1);
       assert.equal(await action.evaluate(button=>button.disabled),false);
@@ -77,7 +84,7 @@ module.exports=async function checkRegisters(t,{url,token,branch,db,cases,main,s
       assert.match(status,/Register figures changed/);
       Object.assign(screens.at(-1),{status,csv,scope:response.scope});
     }finally{
-      await store.updateOne({_id:main._id},{$inc:{[field]:-1}});
+      await store.updateOne({_id:main._id},{$inc:{[field]:-delta}});
     }
     assert.deepEqual(errors,[]);
     await page.close();

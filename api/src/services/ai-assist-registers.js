@@ -134,6 +134,38 @@ function tally(session,amount) {
   return totals;
 }
 
+// An inconsistent close must not suppress an alert or enter the historical
+// baseline. Older registers can have a closing snapshot without a tender list.
+function checkSession(row,money) {
+  if (row.payment_correction_locks?.length || row.parked_checkout_locks?.length ||
+      (row.currencyCode && row.currencyCode!==money.currencyCode) ||
+      (row.currencyDigits!=null && row.currencyDigits!==money.currencyDigits)) throw Error('Cannot reconcile');
+}
+
+function variance(actual,expected) {
+  if (actual==null) return null;
+  const difference=actual-expected;
+  if (!Number.isSafeInteger(difference)) throw Error('Unsafe variance');
+  return difference;
+}
+
+function closingCounts(row,amount,all=false) {
+  const counted=new Map();
+  if (row.countedAmount!=null && !Array.isArray(row.countedAmount)) throw Error('Invalid count list');
+  for (const entry of row.countedAmount || []) {
+    const key=tender(entry.paymenttype);
+    if (!all && key!=='cash') continue;
+    if (counted.has(key)) throw Error('Duplicate count');
+    counted.set(key,amount(entry.value));
+  }
+  const expected=amount(row.closing_expected);
+  const actual=row.closing_counted==null?null:amount(row.closing_counted);
+  if (counted.has('cash') && counted.get('cash')!==actual) throw Error('Count conflict');
+  const difference=variance(actual,expected);
+  if (row.over_short!=null && amount(row.over_short)!==difference) throw Error('Close conflict');
+  return {counted,expected,actual,difference};
+}
+
 // Use one historical window per report. A close under review must never
 // influence its own threshold or the thresholds of other rows in that report.
 async function unusualClosings(req,model,sessions,range,amount,fmt,money,label,base,projection) {
@@ -150,13 +182,9 @@ async function unusualClosings(req,model,sessions,range,amount,fmt,money,label,b
     training:{$ne:true},is_training:{$ne:true},deleted:{$ne:true},is_deleted:{$ne:true}
   },{projection}).sort({register_closedate:-1,_id:-1}).maxTimeMS(8000);
   function difference(row) {
-    if (row.payment_correction_locks?.length ||
-        (row.currencyCode && row.currencyCode!==money.currencyCode) ||
-        (row.currencyDigits!=null && row.currencyDigits!==money.currencyDigits)) return null;
     try {
-      const delta=amount(row.closing_counted)-amount(row.closing_expected);
-      if (!Number.isSafeInteger(delta) || (row.over_short!=null && amount(row.over_short)!==delta)) return null;
-      return delta;
+      checkSession(row,money);
+      return closingCounts(row,amount).difference;
     } catch { return null; }
   }
   let rejected=0;
@@ -216,7 +244,8 @@ async function read(req,model,intent,period,range,hours=24) {
   Object.assign(query,{training:{$ne:true},is_training:{$ne:true},deleted:{$ne:true},is_deleted:{$ne:true}});
   const projection={register_id:1,register_name:1,register_closedate:1,register_opendate:1,closing_counted:1,
     closing_expected:1,over_short:1,currencyCode:1,currencyDigits:1,payment_correction_locks:1,parked_checkout_locks:1};
-  if (live||all) Object.assign(projection,{opening_float:1,cashInOutDetail:1,register_sales:1,countedAmount:1});
+  if (!live) projection.countedAmount=1;
+  if (live||all) Object.assign(projection,{opening_float:1,cashInOutDetail:1,register_sales:1});
   const sessions=await req.db.collection('cashregister').find({...query,license,branch_id},{projection})
     .sort({register_closedate:-1,_id:-1}).limit(501).maxTimeMS(5000).toArray();
   const source='Register report',link='#/registerreport';
@@ -232,8 +261,7 @@ async function read(req,model,intent,period,range,hours=24) {
     const name=(s.register_name||'Register')+' · '+(date?moment(date).tz(model.timeZone).format('DD MMM HH:mm'):'Unknown start');
     const lines=[];
     try {
-      if (s.payment_correction_locks?.length || s.parked_checkout_locks?.length || (s.currencyCode && s.currencyCode!==money.currencyCode) ||
-          (s.currencyDigits!=null && s.currencyDigits!==money.currencyDigits)) throw Error('Cannot reconcile');
+      checkSession(s,money);
       const totals=all||live?tally({...s,currencyCode:money.currencyCode},amount):new Map();
       if (live) {
         const expected=totals.get('cash');
@@ -242,21 +270,13 @@ async function read(req,model,intent,period,range,hours=24) {
         rows.push([name,fmt(expected)]);
         continue;
       }
-      const counted=new Map();
-      if (all) for (const entry of s.countedAmount||[]) {
-        const key=tender(entry.paymenttype);
-        if (counted.has(key)) throw Error('Duplicate count');
-        counted.set(key,amount(entry.value));
-      }
+      const close=closingCounts(s,amount,all);
       for (const key of all?['cash','card','upi']:['cash']) {
         const cash=key==='cash';
-        const expected=cash?amount(s.closing_expected):totals.get(key)||0;
-        const actual=cash?(s.closing_counted==null?null:amount(s.closing_counted)):counted.get(key);
+        const expected=cash?close.expected:totals.get(key)||0;
+        const actual=cash?close.actual:close.counted.get(key);
         if (!cash && actual==null && !totals.has(key)) continue;
-        const diff=actual==null?null:actual-expected;
-        if(diff!==null && !Number.isSafeInteger(diff))throw Error('Unsafe variance');
-        if(cash && counted.has(key) && counted.get(key)!==actual)throw Error('Count conflict');
-        if (cash && s.over_short!=null && amount(s.over_short)!==diff) throw Error('Close conflict');
+        const diff=cash?close.difference:variance(actual,expected);
         lines.push([name+(all?' · '+key.toUpperCase():''),fmt(expected),actual==null?'Uncounted':fmt(actual),
           diff==null?'—':diff===0?'Balanced':(diff>0?'Over ':'Short ')+fmt(Math.abs(diff))]);
       }

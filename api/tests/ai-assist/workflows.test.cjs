@@ -144,7 +144,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -44233,6 +44233,96 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   const persisted=await db.collection('receivings').find({_id:{$in:purchases.map(p=>p._id)}}).toArray();
   assert.deepEqual(persisted,purchases);
   if(process.env.GST_PROOF)fs.writeFileSync(process.env.GST_PROOF,JSON.stringify({scope,sales,purchases,question,reply,plain,empty,rounded,persisted,denied,deniedExport,restrictedHistory},null,2));
+});
+
+test('cash register alerts flag contradictory counts and exclude disputed closes from history',async t=>{
+  const registers=db.collection('cashregister'),schedules=db.collection('ask_posnic_schedules');
+  const zone='Asia/Kolkata',day=require('moment-timezone').tz(zone).startOf('day').subtract(1,'day').hour(12);
+  const at=day.clone().add(1,'day').toDate(),register_id=new ObjectId();
+  await registers.deleteMany(scope);
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone,currency:'INR',currencyDigits:2}});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true,
+    'access.dashboard.financials':true,'access.sales.session_filter':false}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const count=value=>({paymenttype:'Cash',value});
+  const close={...scope,register_id,register_name:'Front',register_status:'Closed',register_closedate:day.toDate(),
+    closing_expected:100,closing_counted:100,over_short:0,countedAmount:[count(100)]};
+  const current=(await registers.insertOne({...close})).insertedId;
+  const question='Find discrepancies in the cash register yesterday';
+  const initial=await ask(question);
+  assert.equal(initial.intent,'register_variance');
+  assert.equal(initial.presentation.rows[0][3],'Balanced');
+  const download={report_branch:initial.scope.branch_id,from:initial.scope.from,to:initial.scope.to,
+    intent:initial.intent,period:initial.period,check:initial.register_export};
+  const prompt='Monitor cash register discrepancies.';
+  const draft=await ask(prompt);
+  const saved=await post('schedules',{...draft.schedule_setup,request_id:crypto.randomUUID(),channel:'email',
+    destination:'review@example.invalid',timezone:zone},{status:201});
+  assert.equal(saved.exceptions_only,true);
+  await schedules.updateOne({_id:new ObjectId(saved._id)},{$set:{next_run_at:at}});
+  await registers.updateOne({_id:current},{$set:{countedAmount:[count(93)]}});
+  const before=await registers.findOne({_id:current});
+  const variance=await ask(question);
+  const full=await ask('Reconcile yesterday’s cash, card and UPI payments.');
+  const captures=[];
+  const args={db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(job,prepared)=>{
+    captures.push({answer:prepared.answer,rows:prepared.tables[0].rows});
+    return {status:'sent',provider:'smtp',reference:'isolated-count-check'};
+  }};
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const results=(await Promise.all([runner.sweep(args),runner.sweep(args)])).flat();
+  assert.deepEqual(await registers.findOne({_id:current}),before);
+  const evidence={question,prompt,initial:initial.presentation.rows,recorded:before.countedAmount,
+    variance:variance.presentation.rows,full:full.presentation.rows,status:results.map(r=>r.status),captures};
+  const save=()=>{if(process.env.ASSIST_COUNT_CHECK)fs.writeFileSync(process.env.ASSIST_COUNT_CHECK,JSON.stringify(evidence,null,2));};
+  save();
+  assert.deepEqual(evidence.status,['sent']);
+  assert.equal(captures.length,1);
+  assert.equal(variance.presentation.rows[0][3],'Check records');
+  assert.deepEqual(captures[0].rows,variance.presentation.rows);
+  assert.deepEqual(full.presentation.rows,variance.presentation.rows);
+  await post('reports/registers',download,{status:409});
+  if(process.env.ASSIST_COUNT_WEB){
+    // Register filters are available for reports with multiple sessions.
+    const controls=await registers.insertMany([
+      {...close,register_id:new ObjectId(),register_name:'Balanced till'},
+      {...close,register_id:new ObjectId(),register_name:'Short till',closing_counted:97,over_short:-3,countedAmount:[count(97)]}
+    ]);
+    try {
+      const reply=await ask(question);
+      await require('./register-web.cjs')(t,{url,token,branch,db,main:before,screens:[],
+        output:process.env.ASSIST_COUNT_WEB,cases:[{question,reply,correctCount:true}]});
+      assert.deepEqual(await registers.findOne({_id:current}),before);
+    } finally {
+      await registers.deleteMany({_id:{$in:Object.values(controls.insertedIds)}});
+    }
+  }
+  const history=Array.from({length:9},(_,i)=>({...close,register_closedate:day.clone().subtract(i+1,'day').toDate()}));
+  history[0].countedAmount=[count(90)];
+  history[1].parked_checkout_locks=['pending'];
+  await registers.insertMany(history);
+  const unusual='Identify unusual cash register discrepancies yesterday';
+  const outlier=async()=> (await ask(unusual)).presentation.rows[0];
+  evidence.disputed=await outlier();
+  assert.deepEqual(evidence.disputed.slice(1),['—','—',7,'Check records']);
+  for(const patch of [{countedAmount:[count(100),{paymenttype:'cash',value:100}]},
+    {countedAmount:[count('invalid')]},{countedAmount:[count(100)],parked_checkout_locks:['pending']}]){
+    await registers.updateOne({_id:current},{$set:patch});
+    assert.equal((await ask(question)).presentation.rows[0][3],'Check records');
+    assert.equal((await outlier())[4],'Check records');
+  }
+  await registers.updateOne({_id:current},{$set:{countedAmount:[count('100.00')]},$unset:{parked_checkout_locks:''}});
+  evidence.corrected=await outlier();
+  assert.deepEqual(evidence.corrected.slice(1),['Balanced','—',7,'Insufficient history']);
+  await registers.updateOne({_id:history[0]._id},{$set:{countedAmount:[count(100)]}});
+  evidence.restored=await outlier();
+  assert.deepEqual(evidence.restored.slice(1),['Balanced','0.00',8,'Within range']);
+  await schedules.updateOne({_id:new ObjectId(saved._id)},{$set:{next_run_at:at}});
+  const resolved=await runner.sweep(args);
+  assert.deepEqual(resolved,[{id:saved._id,status:'no_changes'}]);
+  assert.equal(captures.length,1);
+  evidence.resolved=resolved[0].status;
+  save();
 });
 
 test('register reconciliation compares actual close snapshots and current cash across shifts',async t=>{
