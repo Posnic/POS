@@ -106,7 +106,13 @@ function git(args, encoding = 'utf8') {
 // Reviewed UI fixture: its request handler is mocked locally and this literal
 // cannot authenticate to a service. Keep the exception tied to rule, value and
 // path; other values and credential-shaped tokens still require review.
-function isReviewedFixture(rule, value, paths) {
+function isReviewedFixture(rule, value, paths, sha) {
+  // These two historical blobs build a stock ledger key from a sale ID.
+  // A future edit, even at the same path, requires another review.
+  if (rule === 'secret-shaped assignment' && value === 'cancel_hold_' &&
+      paths.includes('api/src/services/hold-cancellation.js') &&
+      (sha === 'f10540395e8e58ce8f99bbff2de8043b842a6cb7' ||
+       sha === '827c05ecf25d18e85603e02e29902329497bd11b')) return true;
   return rule === 'secret-shaped assignment' && value === 'synthetic-only' &&
     paths.includes('api/scripts/ask-posnic-ui-check.js');
 }
@@ -201,7 +207,7 @@ function main() {
       const line = content.slice(0, m.index).split('\n').length;
       const context = content.split('\n')[line - 1] || '';
       const declaredFake = SELF_DECLARED_FAKE.test(value) || SELF_DECLARED_FAKE.test(context) ||
-        isReviewedFixture(rule.name, value, pathList);
+        isReviewedFixture(rule.name, value, pathList, sha);
 
       const serious =
         ALWAYS_SERIOUS.has(rule.name) ||

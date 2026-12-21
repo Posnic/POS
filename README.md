@@ -250,6 +250,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 
 | | |
 |---|---|
+| [Keyboard checkout](docs/no-mouse-challenge.md) | Run a sale without a mouse, size printed text and try the one-minute challenge |
 | [User guide](docs/USER_GUIDE.md) | Running a shop with Posnic, first sale to closing the till |
 | [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) | Local setup, test commands, issue map, PR flow and safety rules |
 | [Developer guide](docs/DEVELOPMENT.md) | Setup, tests, conventions, good first issues |
