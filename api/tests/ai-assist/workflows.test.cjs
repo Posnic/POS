@@ -13430,6 +13430,44 @@ test('localized incoming stock preserves periods, warnings and untranslated cata
   if(dir)fs.writeFileSync(path.join(dir,'results.json'),JSON.stringify({records,before,after,yesterday,dated,mobile:mobile.presentation},null,2));
 });
 
+test('spoken supplier receipts use the outlet calendar without model calls or dropped filters',async t=>{
+  const service=require('../../src/services/ai-assist-stock-received');
+  const ai=require('../../src/services/ai.service');
+  const provider=t.mock.method(ai.PROVIDERS,'bedrock',async()=>{throw Error('Unexpected inference');});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',stock_management:true}});
+  const midnight=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const row={...scope,date:midnight.toDate(),action:'Add',item_name:'Pencil',view_item_id:new ObjectId(),
+    item_quantity:12,process:'Receive Purchase'};
+  const logs=db.collection('stocklogs');
+  await logs.insertMany([row,{...row,date:midnight.clone().subtract(1,'second').toDate(),item_quantity:7},
+    {...row,branch_id:otherBranch,item_quantity:900}]);
+  for(const [question,period,word] of [
+    ['இன்றைக்கு சப்ளையர்கிட்ட இருந்து என்னென்ன ஐட்டம் வந்தது ?', 'today','இன்று'],
+    ['நேற்று சப்ளையரிடமிருந்து என்ன சரக்கு வந்தது?', 'yesterday','நேற்று'],
+    ['இன்று சப்ளையர்களிடமிருந்து எந்தப் பொருட்கள் வந்தன?', 'today','இன்று'],
+    ['நேற்று சப்ளையர்ல இருந்து எந்த ஐட்டங்கள் வந்துச்சு?', 'yesterday','நேற்று'],
+    ['Fala aí, quais itens chegaram dos fornecedores hoje?', 'today','hoje'],
+    ['Me diga, quais produtos vieram dos fornecedores ontem?', 'yesterday','ontem'],
+    ['Quais mercadorias foram entregues pelos fornecedores ontem?', 'yesterday','ontem']
+  ]){
+    assert.equal(service.matches(question),true,question);
+    const response=await ask(question);
+    assert.deepEqual([response.intent,response.period,response.presentation?.rows],
+      ['stock_received',period,[['Pencil',period==='today'?12:7]]],question);
+    assert.ok(response.answer.includes(word),response.answer);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  assert.equal(provider.mock.callCount(),0);
+  for(const question of [
+    'நாளை சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வரும்?', 'இன்று சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வரவில்லை?',
+    'நேற்று குமார் சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வந்தது?', 'இன்று சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வந்தது மதுரையில்?',
+    'Fala aí, quais itens chegam dos fornecedores amanhã?', 'Quais itens não chegaram dos fornecedores hoje?',
+    'Quais produtos chegaram dos fornecedores hoje em Lisboa?', 'Quais mercadorias foram entregues pelo fornecedor Silva ontem?',
+    'Me diga, quais itens chegaram dos fornecedores hoje e quanto pagamos?'
+  ]) assert.equal(service.matches(question),false,question);
+});
+
 test('Hindi incoming stock distinguishes completed deliveries from forecasts and scoped questions',async t=>{
   const service=require('../../src/services/ai-assist-stock-received');
   const ai=require('../../src/services/ai.service');
