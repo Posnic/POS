@@ -157,6 +157,37 @@ test('quantity pricing uses the saved line, rejects stale revisions and binds th
   expect(f.process).toHaveBeenCalledTimes(2);
 });
 
+test('an interrupted edit stays bound to the exact cashier, original pricing, quantities and request', async () => {
+  const f = fixture();
+  const { revision } = (await f.review()).body;
+  const input = { revision, pricing: 'a'.repeat(64), quantities: [3], sales_total: 120 };
+  f.process.mockImplementationOnce(async (data, id, mode, scope, { heldCash }) => {
+    f.bill.hold_edit_pending = { receipt: heldCash.receipt };
+    return { status: false };
+  });
+  const uncertain = async result => {
+    const response = await result;
+    expect(response.status).toBe(503);
+    expect(response.body.data?.submission_outcome).toBeUndefined();
+  };
+  await uncertain(f.settle(input));
+  await uncertain(f.review());
+  for (const changed of [{ idempotencyKey: 'other' }, { pricing: 'b'.repeat(64) },
+    { quantities: [4] }, { sales_total: 80 }, { revision: 'other' }])
+    await uncertain(f.settle({ ...input, ...changed }));
+  const owner = f.scope.userId;
+  f.scope.userId = new ObjectId();
+  await uncertain(f.settle(input));
+  f.scope.userId = owner;
+  f.scope.registerUnavailable = true;
+  await uncertain(f.settle(input));
+  expect(f.process).toHaveBeenCalledTimes(1);
+  f.scope.registerUnavailable = false;
+  f.process.mockResolvedValueOnce({ status: true });
+  expect((await f.settle(input)).status).toBe(200);
+  expect(f.process).toHaveBeenCalledTimes(2);
+});
+
 test('both a racing confirmation and its retry flag a missing drawer row', async () => {
   const register_id = String(new ObjectId());
   const f = fixture({ cashregister_id: register_id });

@@ -945,7 +945,73 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.deepEqual(await state('Resumed'),first);
             assert.equal(posted.length,1);
         }
+        const lostEdit=process.env.POSNIC_TEST_EDIT_ACK;
+        const syncEdit=lostEdit==='crash' && process.env.POSNIC_GATEWAY_ROOT && require('./held-edit-sync.cjs');
+        if(syncEdit)await syncEdit('held',sale);
+        if(lostEdit==='crash')require('./held-edit-crash.cjs')();
+        else if(lostEdit==='release'){
+            const collection=require('../../../api/node_modules/mongodb').Collection.prototype;
+            const update=collection.findOneAndUpdate;
+            collection.findOneAndUpdate=async function(filter,change,...rest){
+                const result=await update.call(this,filter,change,...rest);
+                if(this.collectionName==='items' && change[0]?.$set?.available_quantity?.$add?.[1]===2){
+                    collection.findOneAndUpdate=update;
+                    console.log('Fixture interrupted after returning two units');
+                    throw new Error('Release acknowledgement interrupted');
+                }
+                return result;
+            };
+        }
+        else if(lostEdit){
+            const items=require('../../../api/src/repositories/item.repository').prototype;
+            const repo=require('../../../api/src/repositories/sale.repository');
+            const receiver=lostEdit==='reserve'?items:repo;
+            const method=lostEdit==='reserve'?'deductStockIfAvailable':'save';
+            const original=receiver[method];
+            receiver[method]=async function(...args){
+                receiver[method]=original;
+                const result=await original.apply(this,args);
+                console.log('Fixture interrupted after',method);
+                throw new Error('Acknowledgement interrupted');
+            };
+        }
         let http=await confirm();
+        if(lostEdit){
+            const interrupted=await state('Interrupted edit');
+            await capture('interruption');
+            assert.equal(interrupted.stock,lostEdit==='release'?9:7);
+            if(lostEdit==='release'){
+                const log=await db.collection('stocklogs').findOne({process:'Edit Sale'});
+                assert.equal(log?.opening_balance,7);
+                assert.equal(log?.closing_balance,9);
+            }
+            if(lostEdit==='reserve'||lostEdit==='crash'){
+                assert.equal(interrupted.docs[0].payment_status,'Unpaid');
+                assert.equal(interrupted.logs,1);
+                assert.equal(http,503);
+                await page.waitForFunction(text=>document.querySelector('#collect-held').textContent===text,{},labels.lang_modern_retry_sale);
+                assert.equal(await page.$eval('#resume-help',el=>el.textContent),'');
+                await capture('retry-edit');
+                if(syncEdit)await syncEdit('pending',sale);
+                const pending=interrupted.docs[0].hold_edit_pending;
+                assert.ok(pending?.receipt);
+                const other=await page.evaluate(body=>new Promise(resolve=>window.PosnicPro.post({
+                    url:'sales/modern/hold-settle',data:JSON.stringify({...body,idempotencyKey:'competing-edit'}),
+                    quietStatuses:[503],timeout:12000
+                },()=>resolve(200),xhr=>resolve(xhr.status))),posted[0]);
+                assert.equal(other,503);
+                assert.deepEqual(await state('Competing edit refused'),interrupted);
+                if(lostEdit==='crash'){
+                    assert.ok(pending.until>new Date());
+                    // Advance only the two test leases instead of waiting five minutes.
+                    const expired={'hold_edit_pending.until':new Date(0)};
+                    if(interrupted.docs[0].captain_edit_until)expired.captain_edit_until=new Date(0);
+                    await db.collection('sales').updateOne({_id:sale._id},{$set:expired});
+                }
+                http=await confirm();
+                assert.deepEqual(posted[2],posted[0]);
+            }
+        }
         if(tracking){
             assert.equal(posted.length,2);
             assert.notEqual(posted[0].idempotencyKey,posted[1].idempotencyKey);
@@ -1050,6 +1116,8 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(final.docs[0].partial_balance,target*40);
             assert.equal(final.docs[0].multi_payment.Cash,target*40);
             assert.ok(final.docs[0].hold_settlement_id);
+            assert.equal(final.docs[0].hold_edit_pending,undefined);
+            if(syncEdit)await syncEdit('paid',sale);
             assert.deepEqual(final.docs[0].hold_initial_reservations,sale.hold_initial_reservations);
             assert.equal(final.docs[0].idempotency_key,sale.idempotency_key);
             if(!editing)assert.deepEqual(final.docs[0].items,sale.items);

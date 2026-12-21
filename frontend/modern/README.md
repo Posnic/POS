@@ -3583,6 +3583,41 @@ authenticated harness for --hold-settle-edit-shift-retry, --hold-clear
 and --hold-clear-touch. The branch list review labels are
 available in every pack. Other hold wording still needs translation.
 
+### Interrupted Modern hold edits
+
+A cashier changing a held quantity reviews the new total before taking
+cash. An interrupted stock deduction can leave the original bill unpaid
+and the extra units already reserved. Retry only the same checkout on
+the original till. Never collect the displayed amount a second time.
+
+The local hold_edit_pending field binds the reviewed sale to the payment
+request. The sale and item writes compare the original tenant, outlet
+and sale identity. A matching item receipt under extension_stock_effects
+proves whether the extra units were deducted. Only the original attempt
+can resume after a lost reply or expiry of the five-minute edit lease.
+A different request cannot settle, cancel or clear the pending sale.
+A confirmed rejection restores only the quantities with matching local
+receipts. The conditional sale write clears the pending field. After a
+lost acknowledgement the service checks the same paid settlement before
+continuing the stock log and drawer updates. A reduction returns units
+after payment and records its opening quantity atomically on the item.
+
+Update the Gateway and installed agent before enabling this POS version.
+Both ends must defer pending sales and protect the local lock against
+replacement. Stock balances may sync while reserved. Execution receipts
+stay local, and the existing sales, items, stocklogs and cashregister
+lanes carry outcomes. Switching layouts does not resolve a pending edit.
+Finish the original attempt before rolling back. Do not remove receipts
+or locks as a cleanup step. A missing journal, simultaneous disconnected
+payments or process death after sale commit still need reconciliation.
+
+Run the authenticated --hold-settle-edit-shift fixture with
+POSNIC_TEST_EDIT_ACK set to reserve, save or crash. The crash case uses
+a disposable writer and advances its test lease after exit. Set
+POSNIC_GATEWAY_ROOT to a separate test checkout for the offline-peer
+checks. Use --hold-settle-edit-down with POSNIC_TEST_EDIT_ACK=release
+for the lost stock return reply.
+
 ### Hide parked sales in Classic and Modern
 
 Classic asks GET /sales/parked/review for the current branch, count and

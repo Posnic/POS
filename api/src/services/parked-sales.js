@@ -39,7 +39,7 @@ function branchScope({ branchId, licenseId, userId }) {
   return {
     license, branch, userId,
     filter: {
-      license, sale_process: 'Hold', hold_cancellation: { $exists: false },
+      license, sale_process: 'Hold', hold_cancellation: { $exists: false }, hold_edit_pending: { $exists: false },
       $or: branchMatch(branch),
     },
   };

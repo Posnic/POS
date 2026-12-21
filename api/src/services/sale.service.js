@@ -482,7 +482,7 @@ const processSale = async (
 
     // Inventory Change Tracking
     const changes_items = [];
-    let heldMovements;
+    let heldMovements, heldRecovery, reviewedHold;
     const existing_changes = [];
     const oldItemsData = {};
 
@@ -495,6 +495,8 @@ const processSale = async (
           String(existingSale.license) !== String(licenseId)))
         return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
+        if (existingSale.hold_edit_pending && existingSale.hold_edit_pending.receipt !== heldCash?.receipt)
+          return { status: false, message: 'Finish the pending hold edit on the original till.' };
         if (existingSale.hold_cancellation || existingSale.get?.('hold_cancellation'))
           return { status: false, message: 'This hold is being cancelled or was already cancelled.' };
         if (existingSale.exchange_origin)
@@ -2360,6 +2362,7 @@ const processSale = async (
       doc.$where = { ...(doc.$where || {}) };
       for (const field of [
         'hold_cancellation',
+        'hold_edit_pending',
         'payment_correction_pending',
         'payment_corrections',
         'payment_status',
@@ -2439,8 +2442,8 @@ const processSale = async (
         // The edit lease is the only change allowed since review. Include
         // our exact token and expiry so a replacement lease fails the save.
         if (doc.captain_payment_plan) return { status: false, message: 'The held sale changed.' };
-        const expected = { ...heldCash.snapshot, ...finishCaptainEdit?.lease };
-        doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
+        reviewedHold = { ...heldCash.snapshot, ...finishCaptainEdit?.lease };
+        doc.$where.$expr = { $eq: ['$$ROOT', { $literal: reviewedHold }] };
         doc.$where.hold_settlement_id = { $exists: false };
         if (heldCash.pricing) {
           heldMovements = heldStock.changes(heldCash.snapshot.items, itemsale);
@@ -2490,9 +2493,12 @@ const processSale = async (
         }
         doc.set(updateData);
       }
+      heldRecovery = heldCash?.pricing && heldMovements?.length
+        ? await require('./held-edit-reservation').claim(await BaseModel.getDb(), doc, reviewedHold, heldCash.receipt, heldMovements)
+        : null;
       result = heldMovements
         ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc),
-          paidRetailEdit ? heldStock.trackingPolicy([...(existingSale.items || []), ...itemsale]) : originalPolicy)
+          paidRetailEdit ? heldStock.trackingPolicy([...(existingSale.items || []), ...itemsale]) : originalPolicy, heldRecovery)
         : await salesRepository.save(doc);
     }
 
@@ -2611,6 +2617,8 @@ const processSale = async (
         if (!isTracked) continue;
 
         const qtyChange = change.stock_quantity ?? change.item_quantity;
+        if (heldRecovery && !change.reservation)
+          change.reservation = await heldRecovery.applyAfter(doc._id, change.process === 'add' ? -qtyChange : qtyChange);
         const opening = change.reservation?.opening ?? doc.available_quantity;
         let newAvailable = opening;
         let action = '';
@@ -2628,7 +2636,7 @@ const processSale = async (
           newAvailable = opening + qtyChange;
           action = 'Add';
           count = `+${qtyChange}`;
-          await itemRepository.updateStock(doc._id, qtyChange);
+          if (!change.reservation) await itemRepository.updateStock(doc._id, qtyChange);
         }
 
         if (context.stockManagement) {

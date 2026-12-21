@@ -57,7 +57,7 @@ function changes(before, after) {
   })).filter(change => change.stock_quantity > 0);
 }
 
-async function saveWithStock(repository, movements, save, policy = new Map()) {
+async function saveWithStock(repository, movements, save, policy = new Map(), recovery) {
   const reserved = [];
   let saving = false;
   try {
@@ -70,14 +70,19 @@ async function saveWithStock(repository, movements, save, policy = new Map()) {
       movement.stockItem = item;
       if (movement.process !== 'add' || !tracked(item) || item.negative_stock === true) continue;
       const quantity = movement.stock_quantity;
-      const result = await repository.deductStockIfAvailable(item._id, quantity);
+      const result = recovery ? await recovery.deduct(repository, item._id, quantity) :
+        await repository.deductStockIfAvailable(item._id, quantity);
       if (!result) throw new HeldStockShortage();
       reserved.push(movement);
       movement.reservation = { item, opening: Number(result.available_quantity) + quantity };
     }
     saving = true;
-    return await save();
+    return recovery ? await recovery.save(save) : await save();
   } catch (error) {
+    if (recovery) {
+      await recovery.failed(error);
+      throw error;
+    }
     // An interrupted acknowledgement may follow a committed sale. Only
     // compensate when no save ran or Mongo/Mongoose confirmed rejection.
     if (!saving || ['DocumentNotFoundError', 'ValidationError', 'VersionError'].includes(error.name) ||

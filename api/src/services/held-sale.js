@@ -35,8 +35,9 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
       quantities.some(q => !Number.isFinite(q) || q <= 0 || q > 100000 || Number(q.toFixed(3)) !== q) ||
       (settle && (typeof input.pricing !== 'string' || !/^[0-9a-f]{64}$/.test(input.pricing)))))
     return { status: 422, body: { message: 'Check the quantities and review this sale again.' } };
+  let recovering = false;
   const fail = (status, message, release = false) => ({
-    status, body: { type: 'error', message, ...(release ? {
+    status, body: { type: 'error', message, ...(release && !recovering ? {
       data: { submission_outcome: 'not_saved', request_id: key },
     } : {}) },
   });
@@ -71,9 +72,14 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const sale = await sales.findOne(where);
   if (!sale) return fail(404, 'Held sale unavailable.');
   if (settle && sale.hold_settlement_id === receipt) return replay(sale);
+  recovering = !!sale.hold_edit_pending;
+  const pending = () => fail(503, 'Hold edit unconfirmed. Retry the same payment on the original till.');
+  if (sale.hold_edit_pending && (!editing || !settle || sale.hold_edit_pending.receipt !== receipt))
+    return pending();
   const changed = () => fail(409, 'Hold changed or already settled. Check the sale and any cash received before trying again.', true);
   if (sale.sale_process !== 'Hold' || sale.payment_status !== 'Unpaid' || sale.is_deleted) return changed();
   if (scope.registerUnavailable || input.register_id !== scope.register?.id) {
+    if (recovering) return pending();
     const refusal = fail(409, 'Register changed. Check any cash already received.', true);
     refusal.body.data.code = 'register_unavailable';
     return refusal;
@@ -85,7 +91,15 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // The atomic save below compares the same document that was reviewed.
   const cancellation = sale.hold_cancellation;
   if (cancellation && (settle || editing || cancellation.state !== 'releasing')) return changed();
-  const revision = cancellation?.revision || fingerprint({ snapshot: JSON.stringify(sale) });
+  const original = { ...sale };
+  delete original.hold_edit_pending;
+  if (recovering) {
+    // A process stop can leave a short captain lease on the original
+    // snapshot. The write path still has to acquire it after expiry.
+    delete original.captain_edit_token;
+    delete original.captain_edit_until;
+  }
+  const revision = cancellation?.revision || fingerprint({ snapshot: JSON.stringify(original) });
   // Recheck the original assignment on both review and confirmation. Never
   // transfer credit to the resuming cashier or a reused staff code.
   const team = scope.branchSettings?.sales_team_enable === true;
@@ -158,6 +172,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // exact actor and request identity, never by the amount alone.
   const after = await sales.findOne(where);
   if (after?.hold_settlement_id === receipt) return replay(after);
+  if (after?.hold_edit_pending) return pending();
   if (!after) return fail(409, 'Payment status unknown. Check this sale.');
   if (after.sale_process !== 'Hold' || after.payment_status !== 'Unpaid') return changed();
   if (['held_tracking_changed', 'held_stock_shortage'].includes(result.data?.code))

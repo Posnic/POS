@@ -353,6 +353,7 @@ const saleSchema = new mongoose.Schema(
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
     hold_settlement_id: { type: String },
+    hold_edit_pending: { type: mongoose.Schema.Types.Mixed },
     // Created only by the verified manual checkout path, never inferred
     // from a legacy label or an integrated provider response.
     manual_card_amount: { type: Number, immutable: true },
