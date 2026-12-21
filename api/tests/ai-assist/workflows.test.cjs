@@ -9314,8 +9314,14 @@ test('AI budget uses recorded outlet currencies for holds, settlement and the sp
     await usage.deleteMany(filter);
   }
   const {hold}=await budget.withinCap(context,3,callData);
+  // A regional setting can change in another process while a hold is active.
   await shops.updateOne({_id:branch},{$set:{currencyCode:'EUR'}});
-  budget._currencyCache.clear();
+  await assert.rejects(budget.withinCap(context,3,callData),/currency/);
+  await shops.updateOne({_id:branch},{$set:{currencyCode:'USD'}});
+  const same=await call('/api/items/aiSpend');
+  assert.equal(same.currency.code,'USD');
+  assert.equal(same.budget.pending,2.5);
+  await shops.updateOne({_id:branch},{$set:{currencyCode:'EUR'}});
   const unavailable={unavailable:true,features:[]};
   const held=await call('/api/items/aiSpend');
   assert.deepEqual(held,unavailable);

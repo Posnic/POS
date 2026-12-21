@@ -295,14 +295,15 @@ const currencyCache = new Map();
  *   Never throws: a meter that cannot find the currency counts in rupees, as
  *   it always did, rather than refusing the call.
  */
-async function currencyOf(context) {
+async function currencyOf(context, { fresh = false } = {}) {
   const branchId = String((context && context.branchId) || '');
   const cacheKey = JSON.stringify([
     String(context?.licenseId || BaseModel.license || ''),
     branchId,
   ]);
   const hit = currencyCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < CURRENCY_TTL_MS) return hit.value;
+  // Cap decisions and spend screens must see edits from another process.
+  if (!fresh && hit && Date.now() - hit.at < CURRENCY_TTL_MS) return hit.value;
   let value = DEFAULT_CURRENCY;
   try {
     if (branchId) {
@@ -403,7 +404,7 @@ async function withinCap(context, cap, estimate) {
   const window = scope(context);
   await require('./voice-meter').recoverSilent(context);
   const capMinor = Math.round(Number(cap) * 100);
-  const currency = await currencyOf(context);
+  const currency = await currencyOf(context, { fresh: true });
   const amount = estimate ? costMicrominor({ ...estimate, rate: currency.rate }) : 0;
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(capMinor * 1e6))
     throw new Error('Invalid AI budget');
@@ -478,7 +479,7 @@ async function monthlySnapshot(context) {
   const window = scope(context);
   const db = await BaseModel.getDb();
   const _id = JSON.stringify([String(window.license), window.branch_id, window.month]);
-  const currency = await currencyOf(context);
+  const currency = await currencyOf(context, { fresh: true });
   const holds = db.collection('ai_usage_holds');
   // A reservation may settle while usage is loading. Retry a changed
   // revision instead of presenting numbers from different snapshots.
@@ -487,7 +488,7 @@ async function monthlySnapshot(context) {
     const spend = await spentThisMonth(context, window, currency);
     const latest = await holds.findOne({ _id }, { projection: { revision: 1 } });
     if (guard?.revision !== latest?.revision) continue;
-    return { spend, month: window.month, used: commitment(spend.total, guard, currency) / 1e8,
+    return { spend, currency, month: window.month, used: commitment(spend.total, guard, currency) / 1e8,
       requests: (guard?.unconfirmedRequests ?? 0) / 1e8,
       pending: ((guard?.reserved ?? 0) - (guard?.unconfirmedRequests ?? 0)) / 1e8, voice: (guard?.unconfirmedVoice ?? 0) / 1e8 };
   }

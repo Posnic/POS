@@ -3060,12 +3060,11 @@ class ItemsController extends BaseController {
       const { branchId, licenseId } = await this.ensureContext(req);
       const context = { branchId, licenseId };
 
-      const [snapshot, currency, settings] = await Promise.all([
+      const [snapshot, settings] = await Promise.all([
         budget.monthlySnapshot(context),
-        budget.currencyOf(context),
         ai.settingsFor(context, 'voice_order_live'),
       ]);
-      const { spend, month, pending, voice, used, requests } = snapshot;
+      const { spend, currency, month, pending, voice, used, requests } = snapshot;
       const limit = settings.cap ? Math.round(Number(settings.cap) * 100) : 0;
       const room = limit * 1e6 - Math.round(used * 1e8);
       const features = Object.entries(spend.byFeature || {})
