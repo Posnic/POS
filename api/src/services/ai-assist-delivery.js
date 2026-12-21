@@ -36,9 +36,15 @@ async function authorize(req,starting=false){
     if(starting)return null;
     fail('Enable stock tracking at this outlet before receiving goods.',409);
   }
-  return {branch_id:branchId,license:licenseId,...await require('./demo-data').filter({branchId,licenseId}),
+  const filter={branch_id:branchId,license:licenseId,...await require('./demo-data').filter({branchId,licenseId}),
     receiving_status:{$in:['Open','Ordered','Partial']},is_deleted:{$ne:true},deleted:{$ne:true},closed_short:{$ne:true},
     status:{$nin:['cancelled','draft','void']},stock_movement_pending:{$exists:false},'items_return.0':{$exists:false}};
+  return {filter,verifyAccess:require('./ai-assist-verified-read').beforeWrite(req,prefs)};
+}
+
+function trackedProducts(filter){
+  return {...activeCatalog(),license:filter.license,track_inventory:{$in:[true,'true']},
+    $or:[{'branch_access.branch_id':filter.branch_id},{'branch_access.0':{$exists:false},branch_id:filter.branch_id}]};
 }
 
 // Use one definition of purchase identity for review, stock reservation and recovery.
@@ -73,7 +79,7 @@ async function continuation(req,question){
 }
 
 async function fromChat(req,question,supplier){
-  const filter=await authorize(req,true);
+  const {filter}=await authorize(req,true)||{};
   if(!filter)return require('./ai-assist-setup-guide').guide(req,question,'inventory');
   const text=supplier||question.match(/\bfrom\s+(.+?)\s*[.?!]*$/i)?.[1].trim();
   if(text && !/^(?:a |the |my )?(?:supplier|vendor)$/i.test(text))
@@ -98,7 +104,7 @@ async function fromChat(req,question,supplier){
 }
 
 async function inspect(req,claim){
-  const filter=await authorize(req);
+  const {filter,verifyAccess}=await authorize(req);
   if(typeof claim.id!=='string'||!/^[a-f\d]{24}$/i.test(claim.id))fail('Select an open purchase.');
   const doc=await req.db.collection('receivings').findOne({...filter,_id:new ObjectId(claim.id)});
   if(!doc || fingerprint(doc)!==claim.signature)fail('This purchase changed. Refresh open deliveries before continuing.',409);
@@ -113,9 +119,8 @@ async function inspect(req,claim){
     if(remaining)pending.push({item_id:id,remaining:remaining/1000});
   }
   if(!pending.length||pending.length>100)fail('Review this delivery in Purchases.',409);
-  const products=await req.db.collection('items').find({...activeCatalog(),license:filter.license,
-    _id:{$in:pending.map(l=>new ObjectId(l.item_id))},track_inventory:{$in:[true,'true']},
-    $or:[{'branch_access.branch_id':filter.branch_id},{'branch_access.0':{$exists:false},branch_id:filter.branch_id}]},
+  const products=await req.db.collection('items').find({...trackedProducts(filter),
+    _id:{$in:pending.map(l=>new ObjectId(l.item_id))}},
     {projection:{name:1,itemid:1}}).toArray();
   for(const line of pending){
     const item=products.find(p=>String(p._id)===line.item_id);
@@ -123,7 +128,10 @@ async function inspect(req,claim){
     line.name=String(item.name);
     line.sku=String(item.itemid||'');
   }
-  return {doc,data:{reference:String(doc.receiving_id||doc._id),supplier:String(doc.supplier_name||''),pending}};
+  const productFilters=new Map(products.map(item=>[String(item._id),{
+    ...trackedProducts(filter),_id:item._id,name:{$eq:item.name??null},itemid:{$eq:item.itemid??null}
+  }]));
+  return {doc,verifyAccess,productFilters,data:{reference:String(doc.receiving_id||doc._id),supplier:String(doc.supplier_name||''),pending}};
 }
 
 async function review(req,res){
@@ -155,7 +163,7 @@ function checkedReview(req){
 // marker, so an old review cannot claim another operation's stock movements.
 async function status(req,res){
   const claim=checkedReview(req);
-  const filter=await authorize(req);
+  const {filter,verifyAccess}=await authorize(req);
   if(!claim.jti)fail('Check this delivery in Purchases.',409);
   const doc=await req.db.collection('receivings').findOne({
     ...filter,_id:new ObjectId(claim.id),last_assist_delivery:claim.jti,
@@ -164,7 +172,8 @@ async function status(req,res){
   const unresolved=()=>fail('This delivery could not be verified. Check Purchases before trying again.',409);
   if(!doc || fingerprint(doc,false)!==claim.expected)return unresolved();
   const logs=await req.db.collection('stocklogs').find({
-    license:filter.license,branch_id:filter.branch_id,assist_delivery:claim.jti
+    license:filter.license,branch_id:filter.branch_id,assist_delivery:claim.jti,
+    ...(doc.last_delivery_claim ? {delivery_claim:doc.last_delivery_claim} : {})
   },{projection:{process:1,action:1,reference:1,changed_by_userid:1,view_item_id:1,item_quantity:1,count:1,opening_balance:1,closing_balance:1}}).limit(claim.items.length+1).toArray();
   if(logs.length!==claim.items.length || !claim.items.every(item=>{
     const log=logs.find(row=>String(row.view_item_id)===item.item_id);
@@ -176,17 +185,18 @@ async function status(req,res){
       Math.abs(log.closing_balance-log.opening_balance-item.qty)<1e-9 &&
       Math.abs(Number(line.item_quantity)-Number(line.qty_received)-item.remaining+item.qty)<1e-9;
   }))return unresolved();
+  await verifyAccess();
   return res.json({type:'success',data:{receiving_status:doc.receiving_status,verified:true}});
 }
 
 async function confirm(req,res){
   const claim=checkedReview(req);
-  const {doc,data}=await inspect(req,claim);
+  const {doc,data,verifyAccess,productFilters}=await inspect(req,claim);
   if(!claim.jti || expectedReceipt(doc,claim.items)!==claim.expected)fail('Review this delivery again.',409);
   if(!claim.items.every(i=>data.pending.some(p=>p.item_id===i.item_id && p.name===i.name && p.sku===i.sku)))
     fail('Product details changed. Review this delivery again.',409);
   req.params.id=claim.id;
-  req.assistDelivery={verify:fingerprint,approvalFilter,signature:claim.signature,eventId:claim.jti};
+  req.assistDelivery={verifyAccess,productFilters,verify:fingerprint,approvalFilter,signature:claim.signature,eventId:claim.jti};
   req.body={lines:claim.items.map(({item_id,qty})=>({item_id,qty}))};
   return require('../controllers/receivings.controller').receive(req,res);
 }

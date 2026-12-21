@@ -1667,6 +1667,27 @@ async function claimPurchaseMovement(collection, receipt, action, options, deliv
   return token;
 }
 
+// Standalone MongoDB cannot abort a batch. Reverse only confirmed movements
+// from our still-pending claim. Preserve the claim for reconciliation if an
+// item changed again, a log write fails, or the outcome is uncertain.
+async function reverseDeliveryLines(items, logs, posted, delivery) {
+  for (const line of posted.reverse()) {
+    const product = delivery.productFilters.get(String(line.view_item_id));
+    const restored = await items.updateOne({
+      ...product, available_quantity: line.closing_balance
+    }, { $set: { available_quantity: line.opening_balance } });
+    if (restored.matchedCount !== 1) return false;
+    const now = new Date();
+    await logs.insertOne({
+      ...line, _id: new ObjectId(), reversal_of: line._id,
+      process: 'Reverse Purchase Receipt', action: 'Void', count: -line.count,
+      opening_balance: line.closing_balance, closing_balance: line.opening_balance,
+      date: now, created_date: now, updated_date: now
+    });
+  }
+  return true;
+}
+
 async function syncPurchaseMovementOrder(receiving, license, options) {
   if (!receiving.source_po_id) return;
   const result = await require('../services/po-receive-bridge').syncPoFromReceivings(receiving.source_po_id,
@@ -1883,17 +1904,40 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
     const stockLogStatus = branchDoc?.stock_management_log !== false;
     if (context.delivery && !stockManagement) return {status:false,statusCode:409,message:'Check outlet stock tracking before receiving.'};
     const newStatus = await writeStockMovement(async options => {
+      // Validate the entire selection before reserving a purchase, including
+      // on standalone servers where a late conflict cannot roll back other lines.
+      if (context.delivery) {
+        const filters = Object.keys(stockDelta).map(key => context.delivery.productFilters.get(key));
+        if (!filters.length || filters.some(filter => !filter) ||
+            await itemsCollection.countDocuments({ $or: filters }, options) !== filters.length)
+          throw Object.assign(new Error('Product access or details changed. Review the delivery again.'),
+            { code: 'PURCHASE_MOVEMENT_CONFLICT' });
+        await context.delivery.verifyAccess();
+      }
       const movementToken=await claimPurchaseMovement(collection,receiving,'receive',options,context.delivery);
+      const posted = [];
       for (const key of Object.keys(stockDelta)) {
         if (!ObjectId.isValid(key)) continue;
         const delta = stockDelta[key];
-        const itemDoc = await moveTrackedPurchaseStock(itemsCollection, key, license, delta, options);
-        if (!itemDoc && context.delivery) throw new Error('Stock tracking changed. Check this delivery in Purchases.');
+        const itemDoc = await moveTrackedPurchaseStock(itemsCollection, key, license, delta, options,
+          context.delivery?.productFilters.get(key));
+        if (!itemDoc && context.delivery) {
+          const claim = {
+            _id: receiving._id, license: receiving.license, branch_id: receiving.branch_id,
+            'stock_movement_pending.token': movementToken
+          };
+          if (!options.session && await collection.findOne(claim, {projection:{_id:1}}) &&
+              await reverseDeliveryLines(itemsCollection, stockLogsCollection, posted, context.delivery)) {
+            await collection.updateOne(claim, { $unset: { stock_movement_pending: '' } });
+          }
+          throw Object.assign(new Error('Stock access changed. Check the purchase and stock log before retrying.'),
+            { code: 'PURCHASE_MOVEMENT_CONFLICT' });
+        }
         if (!itemDoc) continue;
         const currentQty = Number(itemDoc.available_quantity || 0);
         const newQty = stockBalance(currentQty, delta);
         if (stockManagement) {
-          await stockLogsCollection.insertOne({
+          const movement = {
             stocklog: stockLogStatus,
             branch_id: receiving.branch_id,
             view_item_id: itemDoc._id,
@@ -1901,7 +1945,7 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
             item_name: itemDoc.name || '',
             item_quantity: delta,
             process: 'Receive Purchase',
-            ...(context.delivery?.eventId ? {assist_delivery:context.delivery.eventId} : {}),
+            ...(context.delivery?.eventId ? {assist_delivery:context.delivery.eventId,delivery_claim:movementToken} : {}),
             reference: receiving.receiving_id,
             opening_balance: currentQty,
             closing_balance: newQty,
@@ -1913,7 +1957,9 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
             license: new ObjectId(String(license)),
             created_date: now,
             updated_date: now,
-          }, options);
+          };
+          const log = await stockLogsCollection.insertOne(movement, options);
+          if (!options.session && context.delivery) posted.push({ ...movement, _id: log.insertedId });
         }
       }
 
@@ -1930,7 +1976,7 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       const set = {
         items: lines,
         receiving_status: newStatus,
-        ...(context.delivery?.eventId ? {last_assist_delivery:context.delivery.eventId} : receiving.last_assist_delivery ? {last_assist_delivery:null} : {}),
+        ...(context.delivery?.eventId ? {last_assist_delivery:context.delivery.eventId,last_delivery_claim:movementToken} : receiving.last_assist_delivery ? {last_assist_delivery:null} : {}),
         updated_date: now,
         updated_by: loggedUserName,
       };
@@ -1959,6 +2005,8 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       data: { receiving_status: newStatus },
     };
   } catch (error) {
+    if (context.delivery && error.statusCode === 403)
+      return { status: false, statusCode: 403, message: error.message };
     if (context.delivery && error.code === 'PURCHASE_MOVEMENT_CONFLICT')
       return { status: false, statusCode: 409, message: error.message };
     console.error('Error in receivePartial:', error);

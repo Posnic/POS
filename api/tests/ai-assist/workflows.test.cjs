@@ -49660,6 +49660,154 @@ test('business health combines completed months and current stock and accounts p
  if(process.env.HEALTH_PROOF)fs.writeFileSync(process.env.HEALTH_PROOF,JSON.stringify({question,draft,report,partial,partialSchedule,follow,verified,records,purchase,scope,stock:await db.collection('items').findOne({_id:product}),saved,results,deliveries,blocked},null,2));
 });
 
+for(const change of ['shop','mode','employee','outlet','sku','inactive','after-claim'])
+test('delivery authorization during receipt after '+change+' changes',async t=>{
+  const branches=db.collection('branches'),users=db.collection('users'),items=db.collection('items');
+  const previous=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+  const permit=value=>call(assistant+'preferences',{method:'PUT',body:{allowed_actions:value?['purchase_receive']:[]}});
+  const mode=value=>call(assistant+'access',{method:'PUT',body:{mode:value}});
+  const grant=value=>users.updateOne({_id:owner},{$set:{'access.receiving.write':value}});
+  await permit(true);
+  await mode('ask');
+  await grant(true);
+  const sku=await item('GUARD-TEA',{company_price:12.50,available_quantity:10});
+  const original=await items.findOne({_id:sku});
+  const purchase=await call('/api/receivings',{method:'POST',body:{
+    supplier_id:String(new ObjectId()),supplier_name:'Town Supply',status:'Open',invoice_total_declared:125,
+    items:[{item_id:String(sku),item_name:'Tea',item_quantity:10,item_tax:0}]
+  }});
+  const id=purchase.receiving_id;
+  const list=await ask('Record goods received from a supplier.');
+  const chosen=list.deliveries.find(d=>d.id===id);
+  const {token}=await post('deliveries/review',{...chosen,lines:[{item_id:String(sku),qty:'3.5'}]});
+  const read=async()=>({
+    receipt:await db.collection('receivings').findOne({_id:new ObjectId(id)}),
+    stock:(await items.findOne({_id:sku})).available_quantity,
+    movements:await db.collection('stocklogs').find({view_item_id:sku}).toArray()
+  });
+  const before=await read(),statuses=[];
+  const submit=status=>post('deliveries/confirm',{token},{status,onStatus:code=>statuses.push(code)});
+  let changed=false;
+  const move=()=>items.updateOne({_id:sku},{$set:{branch_id:otherBranch,branch_access:[{branch_id:otherBranch}]}});
+  if(change==='after-claim'){
+    const collection=Object.getPrototypeOf(items),update=collection.updateOne;
+    t.mock.method(collection,'updateOne',async function(...args){
+      const result=await update.apply(this,args);
+      if(!changed && this.collectionName==='receivings' && args[1].$set?.stock_movement_pending){
+        changed=true;
+        await move();
+      }
+      return result;
+    });
+  }else{
+    const model=require('../../src/models/receiving.model'),receive=model.receivePartial;
+    t.mock.method(model,'receivePartial',async function(...args){
+      if(!changed){
+        changed=true;
+        if(change==='shop')await permit(false);
+        if(change==='mode')await mode('read');
+        if(change==='employee')await grant(false);
+        if(change==='outlet')await move();
+        if(change==='sku')await items.updateOne({_id:sku},{$set:{itemid:'OTHER'}});
+        if(change==='inactive')await items.updateOne({_id:sku},{$set:{is_active:false}});
+      }
+      return receive.apply(this,args);
+    });
+  }
+  await submit(['shop','mode','employee'].includes(change)?403:409);
+  assert.ok(changed);
+  const after=await read();
+  assert.equal(after.stock,10);
+  assert.deepEqual(after.movements,before.movements);
+  const replica=process.env.ASSIST_REFUND_REPLICA==='1';
+  assert.deepEqual(after,before);
+  if(change==='employee')await grant(true);
+  if(change==='shop')await permit(true);
+  if(change==='mode')await mode('ask');
+  if(['outlet','sku','inactive','after-claim'].includes(change))await items.replaceOne({_id:sku},original);
+  await submit(200);
+  const restored=await read();
+  await submit(409);
+  assert.deepEqual(await read(),restored);
+  assert.equal(restored.stock,13.5);
+  assert.equal(restored.movements.length-before.movements.length,1);
+  assert.equal(restored.receipt.items[0].qty_received,3.5);
+  if(process.env.ASSIST_DELIVERY_POLICY){
+    const summary=r=>({stock:r.stock,received:r.receipt.items[0].qty_received||0,movements:r.movements.length,pending:!!r.receipt.stock_movement_pending});
+    require('fs').writeFileSync(require('path').join(process.env.ASSIST_DELIVERY_POLICY,(replica?'replica-':'single-')+change+'.json'),
+      JSON.stringify({change,replica,statuses,before:summary(before),after:summary(after),restored:summary(restored),retryUnchanged:true}));
+  }
+});
+
+for(const concurrent of process.env.ASSIST_REFUND_REPLICA==='1'?[false]:[false,true])
+test('delivery authorization changes after the first line prevent duplicate stock on retry'+(concurrent?' with intervening stock adjustment':''),async t=>{
+  const branches=db.collection('branches'),items=db.collection('items');
+  const original=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_receive']}});
+  const ids=await Promise.all(['BOX-A','BOX-B'].map(name=>item(name,{company_price:10,available_quantity:10})));
+  const {receiving_id:id}=await call('/api/receivings',{method:'POST',body:{
+    supplier_id:String(new ObjectId()),supplier_name:'Box Supply',status:'Open',invoice_total_declared:200,
+    items:ids.map((sku,i)=>({item_id:String(sku),item_name:'Box '+i,item_quantity:10,item_tax:0}))
+  }});
+  const list=await ask('Record goods received from a supplier.');
+  const chosen=list.deliveries.find(d=>d.id===id);
+  const {token}=await post('deliveries/review',{...chosen,lines:ids.map(sku=>({item_id:String(sku),qty:'2'}))});
+  const collection=Object.getPrototypeOf(items),insert=collection.insertOne;
+  let changed=false;
+  t.mock.method(collection,'insertOne',async function(...args){
+    const result=await insert.apply(this,args);
+    if(!changed && this.collectionName==='stocklogs' && args[0].process==='Receive Purchase'){
+      changed=true;
+      if(concurrent)await items.updateOne({_id:ids[0]},{$inc:{available_quantity:-1}});
+      await items.updateOne({_id:ids[1]},{$set:{is_active:false}});
+    }
+    return result;
+  });
+  const replica=process.env.ASSIST_REFUND_REPLICA==='1';
+  const read=async()=>{
+    const doc=await db.collection('receivings').findOne({_id:new ObjectId(id)});
+    return {stock:await Promise.all(ids.map(async sku=>(await items.findOne({_id:sku})).available_quantity)),
+      logs:await db.collection('stocklogs').countDocuments({view_item_id:{$in:ids},process:'Receive Purchase'}),
+      received:doc.items.map(line=>line.qty_received||0),pending:!!doc.stock_movement_pending};
+  };
+  const statuses=[];
+  const submit=status=>post('deliveries/confirm',{token},{status,onStatus:code=>statuses.push(code)});
+  const before=await read();
+  await submit(409);
+  assert.ok(changed);
+  const after=await read();
+  if(concurrent){
+    assert.deepEqual(after,{stock:[11,10],logs:1,received:[0,0],pending:true});
+    await items.updateOne({_id:ids[1]},{$set:{is_active:true}});
+    await submit(409);
+    assert.deepEqual(await read(),after);
+    if(process.env.ASSIST_DELIVERY_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_DELIVERY_POLICY,
+      'intervening.json'),JSON.stringify({before,after,statuses,retryUnchanged:true}));
+    return;
+  }
+  assert.deepEqual(after,replica?before:{stock:[10,10],logs:1,received:[0,0],pending:false});
+  const logs=await db.collection('stocklogs').find({view_item_id:ids[0],assist_delivery:{$exists:true}}).sort({_id:1}).toArray();
+  if(replica)assert.equal(logs.length,0);
+  else{
+    assert.equal(logs.length,2);
+    assert.equal(String(logs[1].reversal_of),String(logs[0]._id));
+    assert.equal(logs[0].count+logs[1].count,0);
+    assert.equal(logs[1].opening_balance,12);
+    assert.equal(logs[1].closing_balance,10);
+  }
+  await items.updateOne({_id:ids[1]},{$set:{is_active:true}});
+  await submit(200);
+  const restored=await read();
+  assert.deepEqual(restored,{stock:[12,12],logs:replica?2:3,received:[2,2],pending:false});
+  assert.equal((await post('deliveries/status',{token})).verified,true);
+  await submit(409);
+  assert.deepEqual(await read(),restored);
+  if(process.env.ASSIST_DELIVERY_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_DELIVERY_POLICY,
+    (replica?'replica-':'single-')+'second.json'),JSON.stringify({replica,statuses,before,after,restored,retryUnchanged:true,adjustments:logs.map(({process,count,opening_balance,closing_balance})=>({process,count,opening_balance,closing_balance}))}));
+});
+
 test('supplier delivery review records partial stock once and completes the open purchase',async t=>{
  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
  const permit=enabled=>prefs.updateOne(key,{$set:{allowed_actions:enabled?['purchase_receive']:[]}},{upsert:true});
