@@ -389,6 +389,15 @@ to bill 100 g and 200 g against 0.3 kg. Both modes use the normal sale API.
 Use POSNIC_TEST_UNIT_LANG=ta with --units or ar with --units-touch --electron.
 The ordinary touch case continues to test lost-response recovery.
 
+Set CHECK_DECIMAL_PACK=return with either Modern runner to change the catalog
+after checkout and refund one original pack at a time. Confirm the unit on
+each quantity control and at review. Reject half a pack, go back and check
+the selection, then verify stock movements from zero to 0.1 to 0.3 kg and
+the two refunds in all three receipt previews. Fractional restocks use the
+same nine-decimal stock precision as deductions. The atomic item update,
+inventory outbox and branch stock history use the existing sync paths.
+Other tills receive the saved sale and must never replay the refund.
+
 ### Measured products
 
 Use the catalog's existing item_weight_machine_based flag for both search

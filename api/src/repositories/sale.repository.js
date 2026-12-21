@@ -1,5 +1,6 @@
 const { recordedUserName } = require('../utils/recorded-user-name');
 const { reportableSales, reportSaleTotal, saleDayFilter, saleDayExpression } = require('../helpers/reportable-sales');
+const { roundStock, STOCK_DECIMALS } = require('../helpers/selling-units');
 const pricingAuthority = require('../services/pricing-authority');
 const Money = require('../utils/currency');
 const serviceLine = require('../utils/service-line');
@@ -5827,17 +5828,19 @@ class SalesRepository {
 
           // Read the actual opening balance and increment it in the same
           // write. A sale at another register may have changed this item.
+          const restored = { $add: [{ $toDouble: { $ifNull: ['$available_quantity', 0] } }, itemQty] };
+          const fractional = !Number.isInteger(itemQty);
           const itemDoc = await itemsCollection.findOneAndUpdate(
             { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
             [{ $set: {
-              available_quantity: { $add: [{ $toDouble: { $ifNull: ['$available_quantity', 0] } }, itemQty] },
+              available_quantity: fractional ? { $round: [restored, STOCK_DECIMALS] } : restored,
               updated_date: '$$NOW',
             } }],
             { returnDocument: 'before', includeResultMetadata: false }
           );
           if (itemDoc) {
             const openingBalance = Number(itemDoc.available_quantity ?? 0);
-            const closingBalance = openingBalance + itemQty;
+            const closingBalance = fractional ? roundStock(openingBalance + itemQty) : openingBalance + itemQty;
             const countStr = String(itemQty);
             await require('../sync/outbox').enqueueInventory(itemObjectId, 'sale_return');
             const logged = await stockLogsRepository.createStockLog({

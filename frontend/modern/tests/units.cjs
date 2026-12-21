@@ -111,6 +111,9 @@ exports.exercise = async ({page,db,classicScan:classic,mobileScan:touch,capture,
         assert.equal((await item()).available_quantity,0);
         assert.deepEqual(errors,[]);
         await capture('ready');
+        if(decimal==='return')await require('./pack-return.cjs')({
+            page,db,sale:sales[0],activate,capture,touch,key,pack,errors
+        });
         console.log('PASS 300 g exhausted exactly',decimal);
         return;
     }

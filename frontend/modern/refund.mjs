@@ -95,9 +95,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         submit.textContent=action||'';
         back.textContent=['allocate','confirm'].includes(step)?t('lang_back','Back'):close;
     }
+    const lineLabel=line=>line.unit?line.name+' · '+line.unit:line.name;
     function summary(name,amount) {
         const row=add(area,'div','');
-        add(row,'span',name);
+        add(row,'span',name).dir='auto';
         add(row,'bdi',money(amount));
     }
     const walletLabel=t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'');
@@ -153,15 +154,15 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const row=add(area,'div','');
             row.className='refund-line';
             const item=add(row,'span',line.name);
-            add(item,'small',line.quantity+' '+(line.unit||'')+' · '+money(line.amount));
+            add(item,'small',number(line.quantity)+' '+(line.unit||'')+' · '+money(line.amount));
             const controls=add(row,'span','');
             const minus=add(controls,'button','−');
             const input=add(controls,'input','');
             const plus=add(controls,'button','+');
             minus.type=plus.type='button';
-            minus.setAttribute('aria-label',t('lang_modern_less_return','Return fewer')+' · '+line.name);
-            plus.setAttribute('aria-label',t('lang_modern_more_return','Return more')+' · '+line.name);
-            input.setAttribute('aria-label',title+' · '+line.name);
+            minus.setAttribute('aria-label',t('lang_modern_less_return','Return fewer')+' · '+lineLabel(line));
+            plus.setAttribute('aria-label',t('lang_modern_more_return','Return more')+' · '+lineLabel(line));
+            input.setAttribute('aria-label',title+' · '+lineLabel(line));
             input.max=String(line.quantity);
             input.inputMode='decimal';
             input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
@@ -307,7 +308,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 t('lang_modern_terminal_record','Only record a refund already completed on the card terminal. Posnic will not send money.'):
                 t('lang_modern_cash_return','Check the items and cash refund before recording it.'),
                 t('lang_modern_record_return','Record refund'));
-            for(const line of result.selected) summary(line.quantity+' × '+line.name,line.amount);
+            for(const line of result.selected) summary(number(line.quantity)+' × '+lineLabel(line),line.amount);
             if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
             if(result.roundOff)summary(t('lang_round_off','Round off'),result.roundOff);
             restored(result.restored,true);
