@@ -1476,10 +1476,23 @@ class SalesController extends BaseController {
     }
   }
 
-  /**
-   * Legacy endpoint: GET /sales/getLatestSales
-   * Returns the latest 6 sales for the current branch.
-   */
+  // Classic can review holds without enabling the optional Modern routes.
+  async reviewParkedSales(req, res, next) {
+    try {
+      if (!this.checkPermission('sales', 'write', req.user))
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      await this.ensureContext(req);
+      const branchId = resolveBranchId(req.user, req.session) || BaseModel.currentBranch;
+      const review = await require('../services/parked-sales').reviewClear(await BaseModel.getDb(), {
+        branchId, licenseId: BaseModel.license, userId: req.user?._id,
+      });
+      res.set('Cache-Control', 'no-store');
+      return this.success(res, { ...review, branch: String(branchId) }, 'Parked sales reviewed');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async clearParkedSales(req, res, next) {
     try {
       if (!this.checkPermission('sales', 'write', req.user))

@@ -68,17 +68,12 @@ async function reviewClear(db, scope) {
 
 async function clearAll(db, scope) {
   const context = branchScope(scope);
-  const { filter, branch, license, userId } = context;
+  const { branch, license, userId } = context;
+  if (typeof scope.revision !== 'string' || !/^[a-f0-9]{64}$/.test(scope.revision))
+    return { changed: true };
+  const { sales, revision } = await visibleSet(db, context);
+  if (revision !== scope.revision) return { changed: true };
   const now = new Date();
-  let sales;
-  if (scope.revision !== undefined) {
-    const reviewed = await visibleSet(db, context);
-    if (reviewed.revision !== scope.revision) return { changed: true };
-    sales = reviewed.sales;
-  } else {
-    // Classic has already confirmed the branch-wide action.
-    sales = await db.collection('sales').find(filter).project({ _id: 1 }).toArray();
-  }
   let cleared = 0;
   for (let i = 0; i < sales.length; i += 500) {
     const result = await db.collection('settings').bulkWrite(

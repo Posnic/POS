@@ -3578,4 +3578,23 @@ records still synchronize. Retry identities stay on the originating device.
 Keep the guarded API on rollback to Classic. Test both dialogs with run.cjs
 --resume and --clear-list. Use POSNIC_TEST_HOLD_LANG=ta or ar with the
 authenticated harness for --hold-settle-edit-shift-retry, --hold-clear
-and --hold-clear-touch. Other languages still need complete hold wording.
+and --hold-clear-touch. The branch list review labels are
+available in every pack. Other hold wording still needs translation.
+
+### Hide parked sales in Classic and Modern
+
+Classic asks GET /sales/parked/review for the current branch, count and
+revision using sales write permission. Modern keeps its existing review
+endpoint. Both layouts show the full count even when the page displays only
+20 rows. POST /sales/parked/clear requires confirmed=true and the reviewed
+revision. On a 409 refresh and review again. If the response is lost, check
+the refreshed list before trying again. Never retry automatically.
+
+Install the guarded API before refreshing web and desktop assets. Older
+Classic clients cannot clear the list until refreshed. Keep the guard and
+matching Classic assets when switching back from Modern. The UI change
+adds no navigation destination, shortcut, preference or storage. Hiding
+continues to sync via branch-scoped settings markers. Other authorized
+tills should see the same exclusions after reconnecting. No inventory,
+sale or payment commands are replayed. Run the authenticated harness with
+--hold-clear-classic to race a new hold against the confirmation.

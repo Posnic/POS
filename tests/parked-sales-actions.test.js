@@ -11,10 +11,12 @@ const end = source.indexOf('\n};', start) + 3;
 function boot(allowDelete, confirm = () => false) {
   const dom = new JSDOM('<div class="loader-product"></div><div id="sales_new_productList"></div><div id="sales_new_categoryList"></div>');
   const $ = require('jquery')(dom.window);
-  const PosnicPro = { authority: require('./helpers/ui-authority'),
-    local: { get: k => ({ usertype: 'super_admin', allow_sale_hard_delete: String(allowDelete), currencySign: '₹' })[k] },
+  const PosnicPro = { i18n: { t: (_, fallback) => fallback }, authority: require('./helpers/ui-authority'),
+    local: { get: k => ({ branch_id_set: 'east', userid: 'me', usertype: 'super_admin', allow_sale_hard_delete: String(allowDelete), currencySign: '₹' })[k] },
     sales: { parkedAgo: () => ({ text: '1 minute', exact: 'Now', stale: false }) },
-    get: (_, done) => done({ data: JSON.stringify([{ sales_document_id: 'abc123', customer_name: '<script>bad</script>', total_amount: 70, number_of_items: 1 }]) }),
+    get: (request, done) => request.url === 'sales/parked/review'
+      ? done({ type:'success', data:{ count:25, revision:'a'.repeat(64), branch:'east' } })
+      : done({ data: JSON.stringify([{ sales_document_id: 'abc123', customer_name: '<script>bad</script>', total_amount: 70, number_of_items: 1 }]) }),
     alert: () => {},
   };
   const helper = source.indexOf('PosnicPro.sales.beginShelfLoad =');
@@ -41,7 +43,7 @@ test('cancel sends nothing; confirmed clear submits once, refreshes, and failure
   PosnicPro.post = (request, done, fail) => {
     sent++; success = done; failure = fail;
     assert.equal(request.url, 'sales/parked/clear');
-    assert.deepEqual(JSON.parse(request.data), { confirmed: true });
+    assert.deepEqual(JSON.parse(request.data), { confirmed: true, revision: 'a'.repeat(64) });
   };
   menu.list();
   menu.clearAll(); assert.equal(sent, 0);
@@ -53,7 +55,7 @@ test('cancel sends nothing; confirmed clear submits once, refreshes, and failure
   PosnicPro.get = (_, done) => done({ data: 0 });
   success({ type: 'success', data: { cleared: 25 } });
   assert.equal(menu.clearing, false);
-  assert.match($('#parked_sales_table').text(), /Nothing parked/);
+  assert.match($('#parked_sales_table').text(), /No parked sales/);
   assert.equal($('#clear_all_parked_sales').prop('disabled'), true);
 });
 
@@ -102,4 +104,25 @@ test('parked completion invokes the receipt printer only when the saved print op
       response: { data: { print } }, saleId: 'saved-sale' });
   }
   assert.deepEqual(calls, [['saved-sale', 'sale'], ['saved-sale', 'sale']]);
+});
+
+test('Classic confirms the reviewed branch only and ignores stale or malformed reviews', () => {
+  for (const cause of ['branch','cashier','view','invalid','denied','empty']) {
+    const { menu, PosnicPro } = boot(false, () => assert.fail('unexpected confirmation'));
+    menu.list();
+    let complete;
+    PosnicPro.get = (params, done, failed) => {
+      if (params.url === 'sales/parked/review') complete = cause === 'denied' ? failed : done;
+      else done({ data: 0 });
+    };
+    PosnicPro.post = () => assert.fail('unexpected write');
+    menu.clearAll();
+    const get = PosnicPro.local.get;
+    if (cause === 'branch' || cause === 'cashier')
+      PosnicPro.local.get = key => key === (cause === 'branch' ? 'branch_id_set' : 'userid') ? 'changed' : get(key);
+    if (cause === 'view') menu.list();
+    complete({ type:'success', data:{ branch:'east', count:cause === 'empty' ? 0 : 25,
+      revision:cause === 'invalid' ? '' : 'a'.repeat(64) } });
+    assert.equal(menu.clearing, false);
+  }
 });

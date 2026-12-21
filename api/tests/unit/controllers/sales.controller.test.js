@@ -1140,6 +1140,11 @@ describe('SalesController', () => {
   });
 
   // ── getLatestSales ───────────────────────────────────────────────────────────
+  test('parked list review requires sales write access', async () => {
+    const res = mockRes();
+    await ctrl.reviewParkedSales(mockReq({ user: restrictedUser() }), res, jest.fn());
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
   describe('clearParkedSales', () => {
     test('requires sales write permission', async () => {
       const res = mockRes();

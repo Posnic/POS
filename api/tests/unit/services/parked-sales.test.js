@@ -13,9 +13,9 @@ test('uses the BSON tenant id supplied by authenticated Core requests', async ()
     collection: (name) =>
       name === 'sales'
         ? {
-            find: (filter) => {
-              query = filter;
-              return { project: () => ({ toArray: async () => [{ _id: saleId }] }) };
+            aggregate: (pipeline) => {
+              query = pipeline[0].$match;
+              return { toArray: async () => [{ _id: saleId }] };
             },
           }
         : {
@@ -25,7 +25,9 @@ test('uses the BSON tenant id supplied by authenticated Core requests', async ()
             },
           },
   };
-  expect(await clearAll(db, { branchId, licenseId, userId: new ObjectId() })).toEqual({
+  const cashier = { branchId, licenseId, userId: new ObjectId() };
+  const review = await reviewClear(db, cashier);
+  expect(await clearAll(db, { ...cashier, revision: review.revision })).toEqual({
     cleared: 1,
   });
   expect(query.license).toEqual(licenseId);
@@ -57,10 +59,9 @@ test('clears more than one page, isolates branch/tenant, preserves money and ret
     collection: (name) =>
       name === 'sales'
         ? {
-            find: (filter) => ({
-              project: () => ({
-                toArray: async () => rows.filter(sift(filter)).map((r) => ({ _id: r._id })),
-              }),
+            aggregate: (pipeline) => ({
+              toArray: async () => rows.filter(sift(pipeline[0].$match))
+                .filter(r => !markers.has('parked-clear:' + String(r._id))),
             }),
           }
         : {
@@ -76,8 +77,13 @@ test('clears more than one page, isolates branch/tenant, preserves money and ret
             },
           },
   };
-  expect(await clearAll(db, scope)).toEqual({ cleared: 25 });
-  expect(await clearAll(db, scope)).toEqual({ cleared: 0 });
+  const review = await reviewClear(db, scope);
+  const confirmed = { ...scope, revision: review.revision };
+  expect(await clearAll(db, scope)).toEqual({ changed: true });
+  expect(markers.size).toBe(0);
+  expect(await clearAll(db, confirmed)).toEqual({ cleared: 25 });
+  expect(await clearAll(db, confirmed)).toEqual({ changed: true });
+  expect(await clearAll(db, { ...scope, revision: (await reviewClear(db, scope)).revision })).toEqual({ cleared: 0 });
   expect(JSON.stringify(rows)).toBe(financialSnapshot);
   const marker = [...markers.values()][0];
   expect(marker).toMatchObject({

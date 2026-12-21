@@ -358,7 +358,7 @@ test(
       assert.deepEqual(await parked.clearAll(till, { ...scope, revision }), { cleared: 1 });
       assert.equal((await parked.reviewClear(till, scope)).count, 0);
       // Classic re-clearing the same hold must not duplicate the marker.
-      assert.deepEqual(await parked.clearAll(till, scope), { cleared: 0 });
+      assert.deepEqual(await parked.clearAll(till, scope), { changed: true });
       assert.equal(await pushCollection(b, sb, cfg('b'), 'settings'), 1);
       assert.equal(await pullCollection(a, sa, cfg('a'), 'settings'), 1);
       for (const database of [a, b, cloud]) {

@@ -31,24 +31,39 @@ exports.exercise=async ({page,db,holdCase,classicScan:classic,mobileScan:touch,c
         await page.waitForFunction(()=>document.querySelectorAll('#parked_sales_table a').length===20);
         assert.doesNotMatch(await page.$eval('#parked_sales_table',el=>el.textContent),/Counter 27/);
         await capture('list');
-        const click=async accept=>{
+        const click=async (accept,interrupt=false)=>{
             const shown=new Promise(resolve=>page.once('dialog',async dialog=>{
                 const text=dialog.message();
+                if(interrupt)await sales.insertOne(make(30));
                 if(accept)await dialog.accept();else await dialog.dismiss();
                 resolve(text);
             }));
             await page.click('#clear_all_parked_sales');
-            assert.match(await shown,/beyond the rows shown/);
+            return shown;
         };
         await click(false);
         assert.equal(writes.length,0);
+        const changed=response();
+        const prompt=await click(true,true);
+        const rejected=await changed;
+        console.log('Classic after new hold',rejected.status(),'markers',(await markers()).length,'confirmation',prompt);
+        assert.equal(rejected.status(),409);
+        assert.deepEqual(await markers(),[]);
+        assert.ok(prompt.includes('25'));
+        await sales.deleteOne({sales_id:'TEST-30',branch_id,license});
+        await page.waitForFunction(()=>!document.querySelector('#clear_all_parked_sales').disabled && !window.jQuery.active);
+        await capture('changed');
         const done=response();
         await click(true);
         const result=await done;
         assert.equal((await result.json()).data.cleared,25);
         await page.waitForFunction(()=>document.querySelector('#clear_all_parked_sales').disabled &&
             document.querySelectorAll('#parked_sales_table a').length===0 && !window.jQuery.active);
-        assert.deepEqual(writes,[{confirmed:true}]);
+        assert.equal(writes.length,2);
+        for(const data of writes){
+            assert.equal(data.confirmed,true);
+            assert.match(data.revision,/^[a-f0-9]{64}$/);
+        }
     }else{
         await modern({page,holdCase,touch,capture,key,writes,response,markers,sales,make});
     }

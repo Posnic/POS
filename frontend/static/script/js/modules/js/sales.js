@@ -9499,20 +9499,56 @@ PosnicPro.sales.parkedMenu = {
     clearing: false,
     clearAll: function () {
         var menu = PosnicPro.sales.parkedMenu;
-        if (menu.clearing || !window.confirm('Clear all parked sales in this branch? This includes parked sales beyond the rows shown. They will be removed from the parked and recent lists. Sale records, payments and stock will not be deleted.')) return;
-        menu.clearing = true;
-        $('#clear_all_parked_sales').prop('disabled', true);
-        var failed = function (message) {
+        if (menu.clearing) return;
+        var button = $('#clear_all_parked_sales');
+        var branch = PosnicPro.local.get('branch_id_set');
+        var cashier = PosnicPro.local.get('userid');
+        function current() {
+            return branch === PosnicPro.local.get('branch_id_set') && cashier === PosnicPro.local.get('userid') &&
+                button[0] === $('#clear_all_parked_sales')[0];
+        }
+        function finish() {
             menu.clearing = false;
-            $('#clear_all_parked_sales').prop('disabled', false);
-            PosnicPro.alert('error', message || 'Could not clear parked sales. Please try again.');
-        };
-        PosnicPro.post({ url: 'sales/parked/clear', data: JSON.stringify({ confirmed: true }) }, function (response) {
-            if (response.type !== 'success') { failed(response.message); return; }
-            menu.clearing = false;
-            PosnicPro.alert('success', Number(response.data && response.data.cleared || 0) + ' parked sales cleared.');
+            button.prop('disabled', false);
+            if (!current()) {
+                if ($('#parked_sales_table a').length) $('#clear_all_parked_sales').prop('disabled', false);
+                return false;
+            }
+            return true;
+        }
+        function failed(xhr) {
+            if (!finish()) return;
+            var message = xhr && xhr.status === 409
+                ? PosnicPro.i18n.t('lang_hold_clear_changed', 'The list changed. Review it again.')
+                : PosnicPro.i18n.t('lang_hold_clear_unknown', 'Could not confirm the change. Check the refreshed list before trying again.');
+            PosnicPro.alert('warning', message);
             menu.list();
-        }, function () { failed(); });
+        }
+        function unavailable() {
+            if (finish()) PosnicPro.alert('error', PosnicPro.i18n.t('lang_hold_load_failed', 'Unable to load parked sales. Try Refresh.'));
+        }
+        menu.clearing = true;
+        button.prop('disabled', true);
+        PosnicPro.get({ url: 'sales/parked/review' }, function (response) {
+            var review = response && response.data;
+            if (!current() || !response || response.type !== 'success' || !review || review.branch !== branch ||
+                !Number.isSafeInteger(review.count) || review.count < 0 ||
+                typeof review.revision !== 'string' || !/^[a-f0-9]{64}$/.test(review.revision)) return unavailable();
+            if (!review.count) {
+                if (finish()) menu.list();
+                return;
+            }
+            var prompt = PosnicPro.i18n.t('lang_hold_clear_title', 'Clear parked list?') + '\n' +
+                PosnicPro.i18n.t('lang_hold_clear_count', 'Parked sales') + ' · ' + review.count + '\n\n' +
+                PosnicPro.i18n.t('lang_hold_clear_effect', 'This hides all holds in this branch from Parked and Recent sales, including those beyond the visible list. Stock stays reserved. Sale records and payments stay unchanged.');
+            if (!window.confirm(prompt) || !current()) return finish();
+            PosnicPro.post({ url: 'sales/parked/clear', data: JSON.stringify({ confirmed: true, revision: review.revision }) }, function (result) {
+                if (result.type !== 'success' || !Number.isSafeInteger(result.data?.cleared)) return failed();
+                if (!finish()) return;
+                PosnicPro.alert('success', PosnicPro.i18n.t('lang_hold_clear_hidden', 'Parked sales hidden') + ' · ' + result.data.cleared);
+                menu.list();
+            }, failed);
+        }, unavailable);
     },
     paidOnResume: function (sale, previousToggle) {
         // Ordinary drafts resume ready to collect. KOT and completed bills
@@ -9528,10 +9564,11 @@ PosnicPro.sales.parkedMenu = {
         $('#item-lists').remove();
         $('#sales_new_productList').append(' <div id="item-lists" style="margin-left: 7px;"/>');
         $('#item-lists').append(
-            "<div class='m-b-30'><div class='d-flex justify-content-end mb-2'><button type='button' id='clear_all_parked_sales' class='btn btn-outline-danger btn-sm' data-module='sales' data-access='write' disabled>Clear all parked sales</button></div><div class='wishlist-box'><div class='table-responsive'><table id='parked_sales_table' class='table table-borderless' cellpadding='1'>" +
+            "<div class='m-b-30'><div class='d-flex justify-content-end mb-2'><button type='button' id='clear_all_parked_sales' class='btn btn-outline-danger btn-sm' data-module='sales' data-access='write' disabled></button></div><div class='wishlist-box'><div class='table-responsive'><table id='parked_sales_table' class='table table-borderless' cellpadding='1'>" +
             "<thead><tr><th scope='col'>Customer</th><th scope='col' class='text-center'>Items</th><th scope='col' class='text-center'>Total</th><th scope='col' class='text-center'>Parked</th><th scope='col' class='text-center'>Resume</th></tr></thead>" +
             "<tbody></tbody></table></div></div></div>");
-        $('#clear_all_parked_sales').on('click', PosnicPro.sales.parkedMenu.clearAll);
+        $('#clear_all_parked_sales').text(PosnicPro.i18n.t('lang_hold_clear_action', 'Clear list') + '…')
+            .on('click', PosnicPro.sales.parkedMenu.clearAll);
         PosnicPro.get('sales/getLatestSales?type=hold', function (response) {
             if (!request.finish()) return;
             var rows = [];
@@ -9540,7 +9577,7 @@ PosnicPro.sales.parkedMenu = {
             var esc = function (v) { return $('<i>').text(v == null ? '' : v).html(); };
             if (!rows.length) {
                 $('#parked_sales_table tbody').html(
-                    "<tr><td colspan='5' class='text-center text-muted p-t-20'>Nothing parked - press Hold on a sale and it waits here.</td></tr>");
+                    "<tr><td colspan='5' class='text-center text-muted p-t-20'>" + esc(PosnicPro.i18n.t('lang_hold_empty', 'No parked sales.')) + "</td></tr>");
                 return;
             }
             $('#clear_all_parked_sales').prop('disabled', PosnicPro.sales.parkedMenu.clearing);
