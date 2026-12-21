@@ -51,6 +51,27 @@ scenario flags above. Use a fresh evidence directory and isolated shop.
    balances, empty stock ledger, no review requests and zero completed actions.
    Remove the test port mapping when finished.
 
+## Named basket replacements and cash checkout
+
+Use `ASSIST_ANDROID_NAMED_BASKET=1` in a separate process with a fresh
+evidence directory. Leave the other scenario flags unset. The checkout
+fixture supplies an isolated register with a ₹100 opening float.
+
+1. Ask the availability question from `ready.json`. Send “Use Apple Fizz
+   instead”. Capture the clarification. Two different lines can use Apple
+   Fizz, so the assistant must ask which one to replace.
+2. Send “Replace Plum Fizz with Apple Fizz”. Check that Pear Fizz is still
+   short by one. Then send “Use Lime Fizz instead of Pear Fizz”. Capture
+   both results. The final quantities are 2 Lime Fizz, 5 Apple Fizz and 1 Bread.
+3. Send “Sell them for cash”. Enter 200 and verify ₹187 total and ₹13 change.
+   Capture the review and create `review`. Wait for `reviewed.json`. Verify
+   it matches `before.json` before confirming once.
+4. Capture the saved receipt and create `finish`. Check the test exit and
+   `verified.json`. Expect one paid invoice, one ₹187 register payment, ₹287
+   expected till cash, three stock movements and one matching checkout audit.
+   In Pear, Apple, Lime, Bread, Plum order, expect 1, 1, 2, 9 and 0 units.
+   Remove only this fixture's reverse mapping.
+
 ## Cash checkout
 
 Ask “Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.” Create `review` and wait for reviewed.json before touching payment. Compare with before.json. Confirm cash twice in quick succession, wait for the receipt and create `finish`. Inspect after.json and trace.jsonl. The expected net payment is 301.50 and change is 198.50. Check the stock, register and operator audit assertions.

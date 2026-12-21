@@ -58081,7 +58081,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,intermediate,retained:retained?.po_id,after,actual,calls,evidence},null,2));
     return;
   }
-  if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
+  if(process.env.ASSIST_ANDROID_CHECKOUT==='1' || process.env.ASSIST_ANDROID_NAMED_BASKET==='1')return androidCheckout(dir);
   const categoryUnits=process.env.ASSIST_ANDROID_CATEGORY==='1';
   const {question,expected,change,verify}=categoryUnits
     ? await rankedFixture('categoryUnits') : await breakdownFixture('payments');
@@ -58169,6 +58169,8 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
 
 async function androidCheckout(dir){
   const tamil=process.env.ASSIST_ANDROID_TAMIL_CASH==='1';
+  const named=process.env.ASSIST_ANDROID_NAMED_BASKET==='1';
+  assert.ok(!(named && tamil),'Choose one cash scenario');
   if(tamil)await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
     {$set:{response_language:'ta'}},{upsert:true});
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
@@ -58178,7 +58180,9 @@ async function androidCheckout(dir){
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,
     cash_register_enable:true,register:[{register_id:register}]}});
   const repo=new (require('../../src/repositories/register.repository'))();
-  const ids=[await item('PEP',{name:'Pepsi',selling_price:40,available_quantity:100}),await item('COK',{name:'Coke',selling_price:45,available_quantity:80})];
+  const basket=named ? await competingBasket() : null;
+  const ids=named ? [basket.a,basket.b,basket.c,basket.d,basket.plum] :
+    [await item('PEP',{name:'Pepsi',selling_price:40,available_quantity:100}),await item('COK',{name:'Coke',selling_price:45,available_quantity:80})];
   const capture=async name=>{
     const session=await tills.findOne({_id:till});
     const state={
@@ -58192,7 +58196,7 @@ async function androidCheckout(dir){
     return state;
   };
   const before=await capture('before');
-  const question='Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.';
+  const question=named ? basket.prompt : 'Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.';
   fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
   const until=Date.now()+1200000;
   let review,cancelled;
@@ -58203,6 +58207,37 @@ async function androidCheckout(dir){
   }
   const after=await capture('after');
   assert.deepEqual(review,before);
+  if(named){
+    const total=2*30+5*23+12;
+    assert.deepEqual(before,{counts:[1,6,4,10,0],expected:100,bills:[],payments:[],movements:[],audit:[]});
+    assert.deepEqual(after.counts,[1,1,2,9,0]);
+    assert.equal(after.expected,100+total);
+    assert.deepEqual([after.bills.length,after.payments.length,after.movements.length,after.audit.length],[1,1,3,1]);
+    const [bill]=after.bills,[payment]=after.payments,[audit]=after.audit;
+    assert.deepEqual([bill.sales_sub_total,bill.sales_total,bill.cash_received,bill.change_due,bill.payment_pending,bill.payment_status],
+      [total,total,200,200-total,0,'Paid']);
+    assert.deepEqual([String(payment.sales_id),payment.register_amount],[String(bill._id),total]);
+    for(const i of [1,2,3]){
+      const move=after.movements.find(row=>String(row.view_item_id)===String(ids[i]));
+      assert.deepEqual([move.opening_balance,move.closing_balance],[before.counts[i],after.counts[i]]);
+    }
+    const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const turns=trace.filter(r=>r.route==='/ask-posnic/ask');
+    assert.deepEqual(turns.map(r=>r.question),[question,'Use Apple Fizz instead','Replace Plum Fizz with Apple Fizz',
+      'Use Lime Fizz instead of Pear Fizz','Sell them for cash']);
+    assert.ok(turns.every(r=>r.status===200));
+    assert.match(turns[1].response.answer,/Which item should I replace/);
+    assert.deepEqual(turns[2].response.presentation.rows,[['Pear Fizz',2,1,'Short by 1'],['Apple Fizz',5,6,'Available'],['Bread',1,10,'Available']]);
+    assert.deepEqual(turns[3].response.presentation.rows,[['Lime Fizz',2,4,'Available'],['Apple Fizz',5,6,'Available'],['Bread',1,10,'Available']]);
+    const paid=turns[4].response.cash_review;
+    assert.deepEqual([audit.event,String(audit.actor_user_id),audit.entity_id,audit.amount,String(audit.details.checkout_review_id)],
+      ['assist_checkout',String(owner),String(bill._id),total,paid]);
+    assert.equal(bill.billing_transaction_id,'assist-cash-'+paid);
+    const decisions=trace.filter(r=>r.route.endsWith('/confirm')).map(r=>[r.route,r.status]);
+    assert.deepEqual(decisions,[['/ask-posnic/cash-sales/'+paid+'/confirm',200]]);
+    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({turns,decisions,total},null,2));
+    return;
+  }
   assert.deepEqual([before.counts,before.expected,before.bills.length,before.payments.length],[[100,80],100,0,0]);
   assert.deepEqual([after.counts,after.expected,after.bills.length,after.payments.length,after.movements.length],[[95,77],401.5,1,1,2]);
   const bill=after.bills[0];
