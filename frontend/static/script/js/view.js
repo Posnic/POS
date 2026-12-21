@@ -187,7 +187,8 @@ $(document).on('click', '[data-toggle="tooltip"]', function () {
 });
 
 function setLocalValue() {
-    __posnicDashboardSelects();
+    // The legacy item form mounts its own widgets alongside its data loaders.
+    __posnicDashboardSelects($('select.select2').not('#items_new select'));
     /*
      * The header showed a literal "null null".
      *

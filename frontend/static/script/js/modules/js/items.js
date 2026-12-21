@@ -5410,6 +5410,15 @@ $(document).ready(function () {
     function prepareItemPickers() {
         if (inCheckout()) return;
         window.removeEventListener('hashchange', prepareItemPickers);
+        // F6 uses items_v2. Build the legacy form only when its lookups are
+        // needed, without mounting and immediately replacing three adapters.
+        var fields = $('#items_new select.select2');
+        __posnicDashboardSelects(fields.not('#items_category,#items_variant,#items_tax'));
+        fields.filter('#items_category').select2({ placeholder: 'Choose a Category' })
+            .val('').trigger('change.select2');
+        fields.filter('#items_variant').val(1).select2({ placeholder: 'Choose a Variant' });
+        fields.filter('#items_tax').select2({ placeholder: 'Choose a Tax' });
+        PosnicPro.items.drawIconChoices();
         PosnicPro.items.loadSelectCategory();
         PosnicPro.items.loadSelectSupplier();
         PosnicPro.items.loadSelectVariant();
@@ -5428,10 +5437,6 @@ $(document).ready(function () {
         $('#items_supplier_id').val(defaultsupplier.supplier_id);
         $('#items_supplier').val(defaultsupplier.supplier_name);
     }
-    $(".items_category").select2({
-        placeholder: "Choose a Category"
-    });
-    $(".items_category").val('').trigger('change.select2');
     // Typing in either discount field marks the pair as the user's - a
     // category pick then leaves them alone (applyCategoryDiscount).
     $(document).on('change', '#item_is_service', function () {
@@ -5441,7 +5446,6 @@ $(document).ready(function () {
         PosnicPro.items.refreshTilePreview();
         PosnicPro.items.suggestIcon();
     });
-    PosnicPro.items.drawIconChoices();
     $(document).on('click', '#item_icon_choices .icon-choice', function () {
         var icon = $(this).text() || '';
         /* Tap the picked one again to go back to the suggestion, the same way
@@ -5537,13 +5541,6 @@ $(document).ready(function () {
     $(document).on('click', '.adj-remove', function () {
         delete PosnicPro.items._adjRows[$(this).data('id')];
         PosnicPro.items.renderAdjRows();
-    });
-    $("#items_variant").val(1).trigger('change.select2');
-    $("#items_variant").select2({
-        placeholder: "Choose a Variant"
-    });
-    $("#items_tax").select2({
-        placeholder: "Choose a Tax"
     });
     $("#load_price_fields").html('');
 });

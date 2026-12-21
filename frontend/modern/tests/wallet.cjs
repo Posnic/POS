@@ -10,7 +10,8 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     if (process.env.CHECK_HANDOFF_ITEMS) {
         await db.collection('users').updateOne({username:'bakery'},{$set:{
-            'access.item':{read:true,write:process.env.CHECK_HANDOFF_ITEMS==='1'}
+            'access.item':{read:true,write:process.env.CHECK_HANDOFF_ITEMS==='1'},
+            ...(process.env.CHECK_HANDOFF_RECEIVING==='1'?{'access.receiving':{read:true,write:true}}:{})
         }});
     }
     const customer=await db.collection('customers').findOne({name:'Test customer'});
@@ -1032,7 +1033,16 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     .map(entry=>new URL(entry.name).pathname.split('/').pop())
                     .filter(name=>['getCategoryAjaxList','getSuppliersAjaxList','getVariantsAjaxList',
                         'getTaxAjaxList','getUnitAjaxList'].includes(name)));
+                const legacyControls=()=>page.evaluate(()=>({
+                    selects:document.querySelectorAll('#items_new select.select2-hidden-accessible').length,
+                    icons:document.querySelectorAll('#item_icon_choices .icon-choice').length
+                }));
                 const firstReads=await pickerReads();
+                if (process.env.CHECK_HANDOFF_ITEMS) {
+                    const initial=await legacyControls();
+                    console.log('Legacy item controls during checkout',JSON.stringify(initial));
+                    assert.deepEqual(initial,{selects:0,icons:0});
+                }
                 console.log('Checkout item reference requests',JSON.stringify(firstReads));
                 if (process.env.CHECK_HANDOFF_ITEMS==='restricted') {
                     assert.equal(await page.evaluate(()=>PosnicPro.userACL.item.write),false);
@@ -1049,6 +1059,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     await page.waitForFunction(()=>jQuery.active===0);
                     await capture('item-entry');
                     assert.equal(await page.evaluate(()=>location.hash),'#/items/new/sale');
+                    assert.deepEqual(await legacyControls(),{selects:0,icons:0});
                     const reads=(await pickerReads()).slice(firstReads.length);
                     console.log('Add item reference requests',JSON.stringify(reads));
                     assert.deepEqual(reads.sort(),['getCategoryAjaxList','getSuppliersAjaxList','getUnitAjaxList']);
@@ -1277,7 +1288,14 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         if (checkPickers) {
             await page.waitForFunction(()=>!jQuery.active);
             assert.deepEqual(await page.evaluate(()=>window.itemPickerCalls),['Category','Supplier','Variant','Tax','Unit']);
-            console.log('PASS five deferred item pickers initialized once on leaving checkout');
+            const ready=await page.evaluate(()=>{
+                const fields=[...document.querySelectorAll('#items_new select.select2')];
+                return {count:fields.length,ready:fields.every(el=>!!$(el).data('select2') &&
+                    el.nextElementSibling?.classList.contains('select2-container')),
+                    icons:document.querySelectorAll('#item_icon_choices .icon-choice').length};
+            });
+            assert.ok(ready.count>=11 && ready.ready && ready.icons>0,JSON.stringify(ready));
+            console.log('PASS five deferred item pickers initialized once on leaving checkout',JSON.stringify(ready));
         }
         await page.click(pay);
         await page.waitForSelector('#tendered_amount',{visible:true,timeout:10000});
@@ -1388,6 +1406,41 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(ledger[0].pending,0);
         assert.equal(stock,9);
         assert.equal(movements,1);
+        if (checkPickers && process.env.CHECK_HANDOFF_RECEIVING==='1') {
+            const counts=async()=>Promise.all(['receivings','items','stocklogs'].map(name=>db.collection(name).countDocuments()));
+            const before=await counts();
+            const supplier=await db.collection('suppliers').insertOne({
+                branch_id:sale.branch_id,license:sale.license,name:'Practice Mill',email:'mill@example.test'
+            });
+            const input='#receiving_add_item_name';
+            await page.evaluate(()=>{location.hash='#/receivings/new';});
+            await page.waitForSelector(input,{visible:true,timeout:10000});
+            await page.reload();
+            await page.waitForSelector(input,{visible:true,timeout:15000});
+            await page.waitForFunction(()=>!jQuery.active);
+            assert.equal(await page.evaluate(()=>location.hash),'#/receivings/new');
+            assert.equal(await page.evaluate(()=>PosnicPro.userACL.receiving.write),true);
+            const mounted=await page.evaluate(()=>[...document.querySelectorAll('#items_new select.select2')].map(el=>
+                !!$(el).data('select2') && el.nextElementSibling?.classList.contains('select2-container')));
+            assert.ok(mounted.length>=11 && mounted.every(Boolean),JSON.stringify(mounted));
+            const supplierInput='#receiving_add_supplier_name';
+            await page.click(supplierInput,{count:3});
+            await page.keyboard.type('Practice',{delay:100});
+            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                .some(el=>el.offsetWidth && el.classList.contains('autocomplete-selected') &&
+                    el.textContent.includes('Practice Mill')),{timeout:6000});
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(id=>document.querySelector('#receiving_add_supplier_id').value===id,{},String(supplier.insertedId));
+            await page.focus(input);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'receiving_add_item_name');
+            await page.keyboard.type('Croiss',{delay:100});
+            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                .some(el=>el.offsetWidth && el.textContent.includes('Croissant')),{timeout:6000});
+            await capture('receiving');
+            await page.keyboard.press('Escape');
+            assert.deepEqual(await counts(),before);
+            console.log('PASS fresh receiving route, legacy controls and product lookup without saving');
+        }
         if(process.env.CHECK_DAY_END==='1')
             await require('./first-report.cjs')({page,capture,sale,db});
     }

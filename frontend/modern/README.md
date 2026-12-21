@@ -315,6 +315,14 @@ focus, look up Croissant and clear the lookup before collecting payment.
 Click-to-result includes six simulated keystrokes at 100 ms intervals.
 Use the same profiling and typing options for baseline and retest.
 
+With CHECK_HANDOFF_WIDGETS=1 and CHECK_HANDOFF_ITEMS=1, also verify
+that checkout leaves the legacy item dropdowns and icon palette unmounted.
+F6 uses the current Add Item editor. The legacy form owns its Select2
+controls and initializes them with the existing lookup loaders on leaving
+checkout. CHECK_HANDOFF_ITEMS=restricted checks F6 denial. Add
+CHECK_HANDOFF_RECEIVING=1 to the writer case to reload Receive stock
+after collection, check the controls and look up a product without saving.
+
 With CHECK_SHELF_RACE=1 the same fixture scans an item and holds the
 Categories response until Parked renders. It then releases the response,
 checks for leftover spinners, returns to Items, verifies the original line
