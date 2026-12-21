@@ -5058,6 +5058,33 @@ async function excelPreview(book, status=200){
   const data=Buffer.from(await book.xlsx.writeBuffer()).toString('base64');
   return post('files/preview',{extension:'xlsx',data},{status});
 }
+test('price CSV rejects an unquoted decimal separator before review',async()=>{
+  await item('A');await item('B');
+  await upload('itemid,selling_price\nA,60\nB,65,50',{status:400});
+  assert.equal(await db.collection('assist_file_reviews').countDocuments(),0);
+  assert.equal(await db.collection('items').countDocuments({...scope,selling_price:50}),2);
+  const review=await upload('itemid,selling_price\nA,60\nB,65.50');
+  await confirm(review.review);
+  const saved=await db.collection('items').find(scope).sort({itemid:1}).toArray();
+  assert.deepEqual(saved.map(x=>[x.itemid,Number(x.selling_price)]),[['A',60],['B',65.50]]);
+});
+
+test('Excel price rows reject data outside the headers even after blank cells',async()=>{
+  await item('A');
+  const book=new (require('exceljs').Workbook)(), sheet=book.addWorksheet('Prices');
+  sheet.addRow(['selling_price','itemid']);sheet.addRow([65,'A']);
+  sheet.getCell('E2').value=0;
+  await excelPreview(book,400);
+  sheet.getCell('E2').value={formula:'30+30',result:60};
+  await excelPreview(book,400);
+  assert.equal(await db.collection('assist_file_reviews').countDocuments(),0);
+  assert.equal((await db.collection('items').findOne(scope)).selling_price,50);
+  sheet.getCell('E2').value=null;
+  const review=await excelPreview(book);
+  await confirm(review.review);
+  assert.equal((await db.collection('items').findOne(scope)).selling_price,65);
+});
+
 test('Excel identifiers cannot lose displayed zeros or precision and target another SKU',async()=>{
   await item('003');await item('3');
   const book=new (require('exceljs').Workbook)(), sheet=book.addWorksheet('Prices');

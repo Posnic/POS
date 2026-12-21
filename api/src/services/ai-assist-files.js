@@ -70,6 +70,11 @@ async function workbookRows(buffer, extension) {
     sourceRows = [];
   sheet.eachRow({ includeEmpty: extension === 'csv' }, (source, i) => {
     if (i === 1) return;
+    // A split decimal such as 65,50 must never become a review for 65.
+    source.eachCell((cell, col) => {
+      if (col > headers.length && String(cell.value).trim())
+        catalog.fail('Row ' + i + ' has data beyond the headers. Check the column separators.');
+    });
     const row = {};
     headers.forEach((key, col) => {
       const cell = sheet.getCell(i, col + 1);
