@@ -60,6 +60,8 @@
     "check:advisories": "node scripts/check-advisories.js",
     "release:sbom": "node scripts/generate-release-sboms.js",
     "art": "node scripts/make-installer-art.js",
+    "setup": "node scripts/setup-server.js",
+    "setup:shop": "node scripts/setup-shop.js",
     "recover": "node scripts/recover-access.js"
   },
   "lint-staged": {
