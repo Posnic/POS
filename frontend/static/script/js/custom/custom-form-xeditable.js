@@ -25,6 +25,10 @@ $(document).ready(function () {
         var $a = $('#' + clickId);
         if (!$a.length) { return; }
         var label = $a.data('label') || '';
+        if (PosnicPro.i18n && PosnicPro.i18n.t) {
+            if (clickId === 'click_sales_description') label = PosnicPro.i18n.t('lang_saledescription_title', label);
+            if (clickId === 'click_payment_description') label = PosnicPro.i18n.t('lang_paymentnote_title', label);
+        }
         var esc = function (v) { return $('<div>').text(v == null ? '' : v).html(); };
         var t = (text == null) ? '' : String(text).trim();
         if (t.length > 0) {
@@ -35,7 +39,7 @@ $(document).ready(function () {
                     + (label ? esc(label) + ' ' : '')
                     + '<span class="note-set-flag">' + esc(preview) + '</span>');
         } else {
-            $a.attr('title', label ? 'Add a ' + label.toLowerCase() : '')
+            $a.attr('title', label || '')
                 .removeClass('is-set')
                 .html('<i class="' + iconClass + '"></i> ' + esc(label));
         }
