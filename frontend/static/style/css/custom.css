@@ -5286,7 +5286,9 @@ dialog.tender-sheet::backdrop { background: rgb(0 0 0 / 55%); }
     .tender-sheet [data-sheet="close"] { grid-column: 2; grid-row: 1; }
     .tender-sheet button { padding-inline: 6px; }
 }
-.tender-receipt-paper { margin: 0 auto; background: #fff; }
+/* Preview scaling uses the physical top-left origin. Let the receipt
+   document set its own language without shifting its frame in RTL. */
+.tender-receipt-paper { margin: 0 auto; background: #fff; direction: ltr; }
 .tender-receipt-frame { display: block; border: 0; transform-origin: top left; background: #fff; }
 .tender-receipt-thermal { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 
@@ -8712,6 +8714,213 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_produc
     #sales_new:has(#sales_new_items_table) #items_view_hide .sale-tile-grid {
         grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
     }
+}
+
+/* Classic phone checkout uses the live sale rows and their original controls.
+   Keep hidden business fields out of the grid and leave returns independent. */
+@media (max-width: 767px) {
+    #sales_new:has(#sales_table #sales_new_items_table) .contentbar { padding-inline: 15px; }
+    #sales_new #instance-view, #sales_new #sales_table { scroll-margin-block-start: calc(76px + var(--titlebar-h, 0px)); }
+    #sales_new #items_view_hide .sales-search-toolbar #sales_customer_btn { flex: 0 0 44px; }
+    #sales_new:has(#sales_table #sales_new_items_table) :is(#items_view_hide, #instance-view) {
+        min-width: 0;
+        max-width: 100%;
+        flex: 0 0 100%;
+    }
+    #sales_new #items_view_hide .sales-search-toolbar { flex-wrap: wrap; gap: 8px; }
+    #sales_new #items_view_hide .sales-search-toolbar :is(#sales_new_item_name,.sales-customer-entry) {
+        flex: 1 1 100%;
+        min-width: 0;
+        margin: 0;
+    }
+    #sales_new #items_view_hide .sales-search-toolbar :is(input,.btn) { min-height: 44px; }
+    #sales_new #defaultTabJustified { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding-inline: 0; }
+    #sales_new #defaultTabJustified .nav-link { padding: 8px 4px; min-height: 44px; overflow-wrap: anywhere; }
+    #sales_new #items_view_hide :is(#sales_new_productList,#sales_new_categoryList) {
+        height: auto !important;
+        max-height: clamp(150px,32dvh,260px) !important;
+    }
+    #sales_new #items_view_hide .sale-tile-grid {
+        grid-template-columns: repeat(auto-fill,minmax(122px,1fr));
+        padding: 6px;
+        gap: 6px;
+    }
+    #sales_new #sales_table #sales_new_items_table,
+    #sales_new #sales_table #sales_new_items_tbody { display: block; width: 100%; min-width: 0; }
+    #sales_table #sales_new_items_table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    #sales_table #sales_new_items_tbody .sales_new_tablerow_content_area,
+    #sales_table #sales_new_items_tbody .sales_new_tablerow_content_area td { display: block; width: 100%; }
+    #sales_table .table_cart_content {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        margin: 8px 0;
+    }
+    #sales_new #paymentdisplay .sale-chip {
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.35;
+    }
+    #sales_new #paymentdisplay a.sale-chip { min-height: 44px; }
+    #sales_new #paymentdisplay .sale-actionbar { flex-wrap: wrap; }
+    #sales_table .sales-cart-image { display: block; max-height: 96px; object-fit: contain; }
+    #sales_table #sales_new_items_tbody tr[id^="touch_row_"] {
+        display: grid;
+        grid-template-columns: minmax(0,3fr) minmax(104px,2fr);
+        gap: 6px 8px;
+        padding: 10px !important;
+        background: var(--theme-card-bg);
+        color: var(--theme-text-primary);
+        border-bottom: 1px solid var(--theme-border-color);
+        align-items: center;
+    }
+    #sales_new #sales_table #sales_new_items_table tr[id^="touch_row_"] td {
+        min-width: 0;
+        width: auto !important;
+        padding: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: start !important;
+    }
+    #sales_table #sales_new_items_tbody td[data-cart-label]::before {
+        content: attr(data-cart-label);
+        display: block;
+        color: var(--theme-text-secondary);
+        font-size: .875rem;
+        font-weight: 400;
+    }
+    #sales_table #sales_new_items_tbody td:is([id^="addSalesLineItemName_"],[name="addSalesLineTotal"]) {
+        font-size: 1rem;
+        font-weight: 600;
+    }
+    #sales_table #sales_new_items_tbody td[id^="addSalesRemoveLineItem_"] {
+        grid-area: 1 / 2;
+        justify-self: end;
+    }
+    #sales_table #sales_new_items_tbody .sale-line-act { margin: 0; }
+    #sales_table #sales_new_items_tbody :is(.button_qty_check,.cart-qty) {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        padding: 0;
+        height: 44px;
+    }
+    #sales_table #sales_new_items_tbody .button_qty_check i { margin: 0 !important; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay, #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay > tbody { display: block; width: 100%; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay > tbody > tr {
+        display: grid;
+        grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+        align-items: center;
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay > tbody > tr > td {
+        width: auto !important;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding: 6px;
+        height: auto;
+        line-height: 1.45;
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button { flex-wrap: wrap; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button > span { min-width: 44px; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button > :is(.salesBalanceAmount,#sales_save_button) { flex-basis: 100%; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .btn { white-space: normal; overflow-wrap: anywhere; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay :is(#payment_note,#edit_style_button) { grid-column: 1 / -1; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button { order: 1; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay .change-pay-text { min-height: 44px; width: 100%; }
+}
+
+.sale-phone-label { display: none; }
+@media (max-width: 767px) {
+    #sales_new .sale-phone-label {
+        display: block;
+        flex: 1 1 100%;
+        margin: 0;
+        font-size: .875rem;
+        color: var(--theme-text-primary);
+        overflow-wrap: anywhere;
+    }
+    #sales_new :is(#sales_new_item_name,#sales_coupon_code)::placeholder { opacity: 0; }
+    #sales_new #sales_coupon_row :is(.sales-coupon-box,.sales-coupon-apply) { height: auto !important; min-height: 44px; }
+    #sales_new #sales_coupon_row .sales-coupon-apply { color: var(--theme-text-primary); background: var(--theme-body-bg); }
+    #sales_new #sales_table .button_qty_check,
+    #sales_new #sales_table .sale-line-act,
+    #sales_new #sales_table .cart-qty,
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .btn,
+    #infobar-settings-sidebar-tender-details .cancel-save-hide-show button {
+        color: var(--theme-text-primary) !important;
+        background: var(--theme-card-bg) !important;
+        border: 1px solid var(--theme-border-color);
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .change-pay-text,
+    #infobar-settings-sidebar-tender-details #save_btn:enabled {
+        background: var(--theme-text-primary) !important;
+        color: var(--theme-card-bg) !important;
+        font-weight: 600;
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .change-pay-text lang,
+    #infobar-settings-sidebar-tender-details #save_btn:enabled span { color: inherit !important; }
+    #sales_new :is(.button_qty_check,.cart-qty,.sale-line-act,.change-pay-text):focus-visible,
+    #infobar-settings-sidebar-tender-details :is(input,button):focus-visible {
+        outline: 2px solid var(--theme-text-primary);
+        outline-offset: 2px;
+    }
+    html.is-electron #infobar-settings-sidebar-tender-details.sidebarview {
+        top: var(--titlebar-h, 44px);
+        height: calc(100% - var(--titlebar-h, 44px));
+    }
+    #infobar-settings-sidebar-tender-details .infobar-settings-sidebar-head {
+        /* The transformed drawer scrolls a fixed child out of reach. */
+        position: sticky !important;
+        top: 0;
+        justify-content: flex-end;
+        z-index: 2;
+        background: var(--theme-card-bg, #fff);
+        padding: 6px;
+    }
+    #infobar-settings-sidebar-tender-details .tender-close-button {
+        width: 44px;
+        height: 44px;
+    }
+    body:has(#infobar-settings-sidebar-tender-details.sidebarview) .jq-toast-wrap:is(.top-left,.top-right) {
+        top: calc(var(--titlebar-h, 0px) + 62px);
+    }
+    /* Keep one scroll area for receipt, tender and Save, including Electron. */
+    #infobar-settings-sidebar-tender-details { scroll-padding-top: 56px; }
+    #infobar-settings-sidebar-tender-details .slider-modal-body {
+        height: auto;
+        min-height: 0;
+        overflow: visible;
+        padding: 8px 8px 16px;
+    }
+    #infobar-settings-sidebar-tender-details .card-header { padding-inline: 12px; }
+    #infobar-settings-sidebar-tender-details .cancel-save-hide-show button,
+    #infobar-settings-sidebar-tender-details :is(#Partial_amount,#tendered_amount,.btn-payment-mode) {
+        min-height: 44px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        height: auto;
+    }
+    #infobar-settings-sidebar-tender-details .cancel-save-hide-show button {
+        width: 46%;
+        max-width: 46%;
+    }
+    #tenderpage .card-header { flex-wrap: wrap; gap: 6px; }
+    #tenderpage :is(#payment_status_label,.badge-success-inverse) { color: var(--theme-text-primary) !important; }
+    #tenderpage .card-header > div { flex-wrap: wrap; gap: 6px; }
+    #tenderpage .input-group-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: var(--theme-text-primary);
+    }
+    #tenderpage .card-header .switch { flex: none; }
+    #tenderpage .input-group:has(#Partial_amount) > * { flex-basis: 100%; }
 }
 
 /* Sales Team uses the full Manage content width. */

@@ -82,10 +82,20 @@ async function run() {
             await visible('.search input');
             switchMs = now()-switchStart;
         }
+        const phone=!modern && mode==='smoke' && process.env.POSNIC_TEST_PHONE_CART;
+        if(phone){
+            await page.evaluate(code=>PosnicPro.i18n.change(code),phone);
+            await page.waitForFunction(()=>window.jQuery.active===0);
+            await page.setViewport({width:320,height:640});
+            await page.evaluate(()=>document.fonts.ready.then(()=>true));
+            await shot('empty');
+            await require('./phone-cart.cjs').cart(page,shot,false);
+        }
         const row = modern ? '.lines > div' : '#sales_new_items_tbody tr[id^=touch_row_]';
         async function sale() {
             const start = now(), before = calls.length;
             const search = modern ? '.search input' : '#sales_new_item_name';
+            if (phone) await page.$eval(search,el=>el.scrollIntoView({block:'center'}));
             await page.click(search);
             await page.waitForFunction(s => document.activeElement === document.querySelector(s),{},search);
             await page.keyboard.type('cro',{delay:140});
@@ -100,7 +110,26 @@ async function run() {
             assert.match(await page.$eval(row, el => el.innerText),/Croissant/i);
             if (modern) await visible('#review:enabled');
             if (phase === 'warmup') await shot('cart');
-            if (!modern && mode === 'smoke' && phase === 'warmup') {
+            if(phone && phase==='warmup'){
+                await require('./phone-cart.cjs').cart(page,shot,true);
+                const change=async (action,qty)=>{
+                    const button='#sales_new_items_table '+action+' .button_qty_check';
+                    if(qty===2)await page.tap(button);
+                    else {
+                        await page.focus(button);
+                        await key('Space');
+                    }
+                    await page.waitForFunction(n=>Number(document.querySelector('#sales_new_items_table .cart-qty').value)===n &&
+                        Number(document.querySelector('#sales_new_grand_total').textContent)===n*40,{timeout:5000},qty);
+                };
+                await change('.input-group-append',2);
+                await shot('double');
+                await change('.input-group-prepend',1);
+                console.log('PASS tap plus and keyboard minus, amount 40 to 80 to 40');
+                await page.$eval('#paymentdisplay',el=>el.scrollIntoView({block:'center'}));
+                await shot('totals');
+            }
+            if (!phone && !modern && mode === 'smoke' && phase === 'warmup') {
                 const failures = [];
                 for (const width of [992,1024,1152,1280,1299,1300,1366,1499,1500]) {
                     await page.setViewport({width,height:768});
@@ -123,9 +152,34 @@ async function run() {
                 await page.setViewport({width:Number(size),height:768});
                 assert.deepEqual(failures, [], 'Classic cart geometry '+JSON.stringify(failures));
             }
-            await key('F9');
+            if (phone && phase==='warmup') await page.click('#sales_new .change-pay-text');
+            else await key('F9');
             await visible(modern ? '#cash[open] #confirm' : '#infobar-settings-sidebar-tender-details.sidebarview #save_btn');
             if (!modern) {
+                if(phone){
+                    await page.waitForFunction(()=>!document.querySelector('#infobar-settings-sidebar-tender-details').getAnimations().some(a=>a.playState==='running'));
+                    await require('./phone-cart.cjs').receipt(page);
+                    const titleTop=await page.$eval('#infobar-settings-sidebar-tender-details',panel=>{
+                        panel.scrollTo({top:0,behavior:'instant'});
+                        return panel.querySelector('.card-header').getBoundingClientRect().top-
+                            panel.querySelector('.infobar-settings-sidebar-head').getBoundingClientRect().bottom;
+                    });
+                    assert.ok(titleTop>=0,'Cash denominations hidden behind drawer header '+titleTop);
+                    await shot(phase+'-tender');
+                    const receiptVisible=await page.$eval('#tender_receipt_preview',preview=>{
+                        const card=preview.closest('.card');
+                        card.scrollIntoView({block:'start',behavior:'instant'});
+                        const head=preview.closest('.infobar-settings-sidebar').querySelector('.infobar-settings-sidebar-head');
+                        return card.querySelector('.card-header').getBoundingClientRect().top>=head.getBoundingClientRect().bottom-1 &&
+                            preview.querySelector('iframe').getBoundingClientRect().bottom<=innerHeight+1;
+                    });
+                    assert.ok(receiptVisible,'Receipt title and paper fit below the drawer header');
+                    await shot(phase+'-receipt');
+                    const tender=await page.evaluate(require('./checkout-bounds.cjs'),true);
+                    fs.writeFileSync(proof('-'+phase+'-tender.json'),JSON.stringify(tender,null,2));
+                    await page.$eval('#save_btn',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                    await require('./phone-cart.cjs').receipt(page);
+                }
                 // The sidebar can be visible while still sliding into place.
                 await page.waitForFunction(() => {
                     const panel = document.querySelector('#infobar-settings-sidebar-tender-details');
@@ -134,7 +188,7 @@ async function run() {
                     return !save.disabled && !panel.getAnimations().some(a=>a.playState==='running') &&
                         save.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
                 });
-                if (mode === 'smoke') {
+                if (!phone && mode === 'smoke') {
                     const tender = await page.evaluate(require('./checkout-bounds.cjs'),true);
                     fs.writeFileSync(proof('-'+phase+'-tender.json'),JSON.stringify(tender,null,2));
                     for (const selector of ['#Partial_amount','#payment_id .btn-payment-mode','#save_btn']) {

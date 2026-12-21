@@ -141,9 +141,10 @@
                             </div>
                         </div>
 
-                        <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6 mobile-hide" id="items_view_hide">
+                        <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6" id="items_view_hide">
                             <div class="row">
                                 <div class="col-12 input-group bootstrap-touchspin sales-search-toolbar" style="padding-right: 18px;">
+                                    <label class="sale-phone-label" for="sales_new_item_name" data-t="lang_find_item_name_sku_or_barcode_2">Find item name, sku or barcode</label>
                                     <input type="text" placeholder="Find item name, sku or barcode" data-t-placeholder="lang_find_item_name_sku_or_barcode_2"
                                         name="sales_new_item_name" id="sales_new_item_name"
                                         class="form-control border-control osk-trigger">
@@ -349,6 +350,7 @@
                             <div class="row kot-hide" id="sales_coupon_row">
                                 <div class="col-12 mb-2 d-flex flex-column align-items-end">
                                     <div id="sales_coupon_panel">
+                                        <label class="sale-phone-label" for="sales_coupon_code" data-t="lang_coupon_code">Coupon code</label>
                                         <div class="sales-coupon-box">
                                             <i class="feather icon-tag sales-coupon-icon"></i>
                                             <input type="text" id="sales_coupon_code"
@@ -550,7 +552,7 @@
                                                         data-original-title="Park Sale">
                                                         <button type="button"
                                                             class="col-xs-12 col-md-12 col-lg-2 btn btn-warning-rgba"
-                                                            id="holdSaleButton"
+                                                            id="holdSaleButton" aria-label="Hold Sale" data-t-aria-label="lang_hold_sale"
                                                             onclick="return PosnicPro.sales.holdSale.holdOrderSubmit();">
                                                             <span class="feather icon-pause"
                                                                 style="margin-left:-5px;"></span>
@@ -560,7 +562,7 @@
                                                         data-original-title="Save as quote">
                                                         <button type="button"
                                                             class="col-xs-12 col-md-12 col-lg-2 btn btn-info-rgba"
-                                                            id="saveQuoteButton"
+                                                            id="saveQuoteButton" aria-label="Save quotation" data-t-aria-label="lang_save_quotation"
                                                             onclick="return PosnicPro.quotes.saveFromSale();">
                                                             <span class="feather icon-file-text"
                                                                 style="margin-left:-5px;"></span>
@@ -570,7 +572,7 @@
                                                         data-original-title="Save as invoice">
                                                         <button type="button"
                                                             class="col-xs-12 col-md-12 col-lg-2 btn btn-info-rgba"
-                                                            id="saveInvoiceButton"
+                                                            id="saveInvoiceButton" aria-label="Save invoice" data-t-aria-label="lang_save_invoice"
                                                             onclick="return PosnicPro.invoices.saveFromSale();">
                                                             <span class="feather icon-file"
                                                                 style="margin-left:-5px;"></span>

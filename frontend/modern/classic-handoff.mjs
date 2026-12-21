@@ -64,11 +64,13 @@ export async function install(client) {
     header.append(group);
     modern.id = 'modern-checkout';
     modern.dataset.searchAliases = 'new look|checkout layout|modern checkout';
+    later.dataset.t = 'lang_layout_later';
     later.textContent = t('lang_layout_later', 'Maybe later');
     function refresh() {
         group.hidden = !eligible();
         const state = preference.read();
         later.hidden = !state.offer;
+        modern.dataset.t = state.offer ? 'lang_try_new_layout' : 'lang_modern_checkout';
         modern.textContent = state.offer ? t('lang_try_new_layout', 'Try the new look') :
             t('lang_modern_checkout', 'Modern checkout');
     }

@@ -154,7 +154,7 @@ PosnicPro.sales = {
            still depend on the language. */
         $("#sales-text-change").attr('data-t', 'lang_new_sale').text(PosnicPro.i18n.t('lang_new_sale', 'New Sale'))
             .next('.sale-title-suffix').prop('hidden', true);
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+        $('.changeSalesBtnText').attr('data-t', 'lang_save_title').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
         if (PosnicPro.i18n.is('ta')) {
             $('.payment_detail').addClass('tm_payment');
             $('.sales_new_class th').addClass('tm_fontsize');
@@ -1646,7 +1646,7 @@ PosnicPro.sales = {
             var return_line_total = updateReturnLineTotal + addSalesReturnTaxValue;
             //            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_return_title', 'Return'));
             $('.salesBalanceAmount').hide();
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_action_return_sale_btn', 'Return'));
+            $('.changeSalesBtnText').attr('data-t', 'lang_action_return_sale_btn').text(PosnicPro.i18n.t('lang_action_return_sale_btn', 'Return'));
             $('#closeSaleButton').show();
             $("#return_disc").css("display", "none");
             $('#sales_new_customer_name').val(PosnicPro.sales.EditRecentSaleParams.customer_name);
@@ -1666,11 +1666,11 @@ PosnicPro.sales = {
         } else {
             var addLineItemQty = '<div class="input-group">' +
                 '<div class="input-group-prepend">' +
-                '<span class="btn btn-secondary-rgba button_qty_check" id = ' + id + '  onclick="PosnicPro.sales.quantity.qtyIncreaseDecrease(this.id,0,\'' + params.track_inventory + '\',\'' + params.negative_stock + '\');" style="width:45px;"><i class="feather icon-minus custom_minus" style="margin-left:-7px;"></i></span>' +
+                '<button type="button" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" class="btn btn-secondary-rgba button_qty_check" data-item-id="' + PosnicPro.escapeHtml(String(id)) + '" onclick="PosnicPro.sales.quantity.qtyIncreaseDecrease(this.dataset.itemId,0,\'' + params.track_inventory + '\',\'' + params.negative_stock + '\');" style="width:45px;"><i class="feather icon-minus custom_minus" style="margin-left:-7px;"></i></button>' +
                 '</div>' +
-                '<input type="text" class="form-control cart-qty font_size14 rec_sale_inp_val" minlength="1" maxlength="7" size="4" min="0" max="100000" inputmode="decimal" name="addSalesLineItemQty" id="touchsale_item_qty' + id + '" value=' + item_quantity + ' oninput="this.value = PosnicPro.minmax(this.value, 0, 100000); PosnicPro.sales.quantity.textOnChange(\'' + id + '\',\'' + params.track_inventory + '\',\'' + params.negative_stock + '\');" onfocusout="PosnicPro.sales.quantity.normalizeInput(\'' + id + '\');" onkeypress="PosnicPro.validate(event)" style="text-align:center;background-color:#fff;width:140px;text-align: center; max-width:120px !important;">' +
+                '<input type="text" class="form-control cart-qty font_size14 rec_sale_inp_val" aria-label="Quantity" data-t-aria-label="lang_quantity" minlength="1" maxlength="7" size="4" min="0" max="100000" inputmode="decimal" name="addSalesLineItemQty" id="touchsale_item_qty' + id + '" value=' + item_quantity + ' oninput="this.value = PosnicPro.minmax(this.value, 0, 100000); PosnicPro.sales.quantity.textOnChange(\'' + id + '\',\'' + params.track_inventory + '\',\'' + params.negative_stock + '\');" onfocusout="PosnicPro.sales.quantity.normalizeInput(\'' + id + '\');" onkeypress="PosnicPro.validate(event)" style="text-align:center;background-color:#fff;width:140px;text-align: center; max-width:120px !important;">' +
                 '<div class="input-group-append">' +
-                '<span class="btn btn-success-rgba button_qty_check" id = ' + id + '  onclick="PosnicPro.sales.quantity.qtyIncreaseDecrease(this.id,1,\'' + params.track_inventory + '\',\'' + params.negative_stock + '\');" style="width:45px;"><i class="feather icon-plus custom_plus" style="margin-left:-7px;"></i></span>' +
+                '<button type="button" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" class="btn btn-success-rgba button_qty_check" data-item-id="' + PosnicPro.escapeHtml(String(id)) + '" onclick="PosnicPro.sales.quantity.qtyIncreaseDecrease(this.dataset.itemId,1,\'' + params.track_inventory + '\',\'' + params.negative_stock + '\');" style="width:45px;"><i class="feather icon-plus custom_plus" style="margin-left:-7px;"></i></button>' +
                 '</div>' +
                 '</div>';
             // matches the edit pencil beside it: same size, same hover plate
@@ -1878,6 +1878,15 @@ PosnicPro.sales = {
             db.customerDisplay.add({ id: id, 'clear': 'yes', 'get': 'yes', items: itemRecord });
         }
         var row = "touch_row_" + id;
+        // Keep labels outside cell text. Checkout reads numeric values from
+        // those cells, and the same row can move between desktop and phone.
+        var cartLine = document.getElementById(row);
+        if (cartLine && cartLine.closest('#sales_new #sales_table')) {
+            var headings = cartLine.closest('table').tHead.rows[0].cells;
+            for (var column = 1; column <= 6; column++) {
+                cartLine.cells[column].dataset.cartLabel = headings[column].textContent.trim();
+            }
+        }
         $("#" + row + '').addClass('table-highlight-row');
         setTimeout(function () {
             $("#" + row + '').removeClass('table-highlight-row');
@@ -2183,7 +2192,7 @@ PosnicPro.sales = {
 
         // In payment-only flow (from unpaid payment toggle), label the main action as 'Pay'
         if (PosnicPro.sales.paymentOnlyMode === true) {
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_pay_2', 'Pay'));
+            $('.changeSalesBtnText').attr('data-t', 'lang_pay_2').text(PosnicPro.i18n.t('lang_pay_2', 'Pay'));
         }
 
         var isKotPaymentOnlyFlow = (PosnicPro.sales.kotPaymentMode === true &&
@@ -5419,7 +5428,7 @@ PosnicPro.sales.editSale = {
                     }
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
                     PosnicPro.sales.salesId = '';
-                    $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+                    $('.changeSalesBtnText').attr('data-t', 'lang_updatebtn_title').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
 
     
                     // Cache proceeded KOT sale ids locally so Sales History can
@@ -7786,9 +7795,9 @@ PosnicPro.sales.setSaleDefaults = function () {
     }
 
     if (isKotEditFlow) {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+        $('.changeSalesBtnText').attr('data-t', 'lang_updatebtn_title').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
     } else {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+        $('.changeSalesBtnText').attr('data-t', 'lang_save_title').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
     }
 
     $('#sales_new_item_name').focus();
@@ -7864,9 +7873,9 @@ PosnicPro.sales.setDefaults = function () {
     }
 
     if (isKotEditFlow) {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+        $('.changeSalesBtnText').attr('data-t', 'lang_updatebtn_title').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
     } else {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+        $('.changeSalesBtnText').attr('data-t', 'lang_save_title').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
     }
 
     $('#discount_sale_amount,#tax').text('0.00');
@@ -9427,7 +9436,7 @@ PosnicPro.sales.recentMenu = {
             // For all KOT edit screens (including kotorder/{id}/edit and
             // kotsales/{id}/edit), always show "Update" as the primary
             // action label.
-                $(".changeSalesBtnText").text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+                $(".changeSalesBtnText").attr('data-t', 'lang_updatebtn_title').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
 
             // And use the *current* date/time as the updated date instead of
             // the original sale date when we are in a KOT edit flow.
@@ -9461,7 +9470,7 @@ PosnicPro.sales.recentMenu = {
                 }
             });
 
-                $(".changeSalesBtnText").text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+                $(".changeSalesBtnText").attr('data-t', 'lang_save_title').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
 
             $('#closeSaleButton').hide();
             PosnicPro.collapseMenuForWorkspace();
@@ -13535,23 +13544,15 @@ function updatePaymentStatusLabel() {
     const isPaid = $('#unpaid_payment_toggle').is(':checked');
     const customerPartialBalance = $('#sales_new_customer_partial_balance').val();
     
-    let statusText = 'Unpaid';
-    let statusClass = 'text-warning';
-    
-    if (isPaid) {
-        if (customerPartialBalance === 'Partial') {
-            statusText = 'Partially Paid';
-            statusClass = 'text-info';
-        } else {
-            statusText = 'Paid';
-            statusClass = 'text-success';
-        }
-    }
-    
+    const partial = isPaid && customerPartialBalance === 'Partial';
+    const statusKey = !isPaid ? 'lang_unpaid' : partial ? 'lang_partially_paid_2' : 'lang_paid';
+    const statusText = !isPaid ? PosnicPro.i18n.t('lang_unpaid', 'Unpaid') :
+        partial ? PosnicPro.i18n.t('lang_partially_paid_2', 'Partially paid') : PosnicPro.i18n.t('lang_paid', 'Paid');
     $('#payment_status_label')
+        .attr('data-t', statusKey)
         .text(statusText)
         .removeClass('text-success text-warning text-info')
-        .addClass(statusClass);
+        .addClass(!isPaid ? 'text-warning' : partial ? 'text-info' : 'text-success');
 }
 
 $(".table-selection-close").on("click", function (e) {
@@ -13614,7 +13615,7 @@ PosnicPro.kotsales.showEdit = function (id) {
     // primary action button label is shown as "Update" instead of "Save".
     // This keeps the UI consistent with other edit flows.
     if (typeof $ !== 'undefined') {
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+            $('.changeSalesBtnText').attr('data-t', 'lang_updatebtn_title').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
     }
 
     // Now close any open sidebars/overlays (such as the KOT table
@@ -13643,7 +13644,7 @@ PosnicPro.sales.ensureKotEditButtonLabel = function () {
 
     /* No branch: t() already answers "Update" in English, so asking the
        language first only gave two ways to say the same thing. */
-    $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+    $('.changeSalesBtnText').attr('data-t', 'lang_updatebtn_title').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
 };
 
 // Run the KOT edit label helper on page load and whenever

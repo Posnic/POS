@@ -3023,6 +3023,13 @@ html:not([data-theme]) .card-body {
 #infobar-settings-sidebar-tender-details .infobar-settings-sidebar-head {
     display: none !important;
 }
+/* The narrow layout reserves a sticky row inside the scrolling drawer. */
+@media (max-width: 767px) {
+    #infobar-settings-sidebar-tender-details.sidebarview .infobar-settings-sidebar-head {
+        display: flex !important;
+    }
+}
+@media (width > 767px) {
 #infobar-settings-sidebar-tender-details.sidebarview .infobar-settings-sidebar-head {
     display: block !important;
     position: fixed !important;
@@ -3033,6 +3040,7 @@ html:not([data-theme]) .card-body {
     padding: 0 !important;
     z-index: 1060 !important;
     background: transparent !important;
+}
 }
 
 /* Default theme: crisp inputs - a clear border so fields read as distinct
