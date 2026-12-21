@@ -93,7 +93,7 @@ function relativeFollowup(question) {
   return ['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
 }
 
-const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
+const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{M}\p{N}._+’-]+@[\p{L}\p{M}\p{N}.-]+?)[?!]?$/iu;
 const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?: from sales)? before (?:(?:paying|covering|subtracting) )?(?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
 // "Made before costs" leaves the treatment of cost of goods open. Only
 // normalize a complete earnings request, without dropping filters or dates.

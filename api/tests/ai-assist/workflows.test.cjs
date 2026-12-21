@@ -55084,7 +55084,7 @@ async function assistAccessibility(page,dir,width,{requireContrast=false}={}) {
         review:scan.incomplete.flatMap(x=>x.nodes.map(n=>({rule:x.id,target:n.target,reason:n.failureSummary}))),
         violations:scan.violations.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))};
     });
-    const verifyContrast=requireContrast || Boolean(process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_RECEIVING_LOCALE);
+    const verifyContrast=requireContrast || Boolean(process.env.ASSIST_CASHIER_PICKER || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_RECEIVING_LOCALE);
     if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST || verifyContrast)
       await resolveContrast(page,result,{render:verifyContrast});
     fs.writeFileSync(path.join(dir,'Audit-'+width+'-'+name+'.json'),JSON.stringify(result,null,2));
@@ -60077,6 +60077,95 @@ if(process.env.ASSIST_CONTACT_TRIAL)test('sealed customer trial verifies same-na
       first:first.answer,wrong:wrong?.answer,answer:review.answer,proposal:review.proposal,details:review.review_details,
       rows:review.presentation.rows,pending,saved,after,replay,final,audits:audits.map(a=>a.detail)})+'\n');
   }
+});
+
+test('cashier choices retain combining marks and report scope during keyboard selection', async t => {
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const staff=['north','south','elsewhere'].map((site,i)=>({
+    _id:new ObjectId(), license, username:'அருண்@'+site+'.example',
+    branch_access:[{branch_id:i===2?otherBranch:branch}]
+  }));
+  await users.insertMany(staff);
+  t.after(()=>users.deleteMany({_id:{$in:staff.map(row=>row._id)}}));
+  const date=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const bill={...scope,date,sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',user_id:staff[1]._id,items_total:42};
+  const sales=db.collection('sales');
+  await sales.insertMany([bill,{...bill,_id:new ObjectId(),user_id:staff[0]._id,items_total:333},
+    {...bill,_id:new ObjectId(),payment_mode:'Card',items_total:101},{...bill,_id:new ObjectId(),date:new Date(),items_total:444}]);
+  const snapshot=()=>sales.find(scope).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const question='நேற்று அருண் cash sales எவ்வளவு?';
+  const first=await ask(question);
+  const names=staff.slice(0,2).map(row=>row.username);
+  assert.deepEqual(first.suggestions?.slice().sort(),names,first.answer);
+  const reply=await post('ask',{question:names[1],conversation_id:first.conversation_id});
+  assert.equal(reply.employee_id,String(staff[1]._id));
+  assert.equal(reply.metrics[0].value,'INR 42.00');
+  const dir=process.env.ASSIST_CASHIER_PICKER;
+  if(dir){
+    const browser=await require('puppeteer').launch({pipe:true,headless:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const width of [320,390,768,1440]){
+      const context=await browser.createBrowserContext();
+      const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,800,null,context);
+      await page.click('#ai-assist-launch');
+      await page.focus('#ai-assist-chat textarea');
+      await page.keyboard.sendCharacter(question);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Which cashier'));
+      const capture=async stage=>{
+        await panel.screenshot({path:path.join(dir,stage+'-'+width+'.png')});
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await audit(stage);
+      };
+      await capture('Choose');
+      const buttons=await page.$$eval('#ai-assist-chat [role="group"][aria-label="Choose a cashier"] button',
+        els=>els.map(el=>el.innerText));
+      assert.deepEqual([...buttons].sort(),names);
+      const active=()=>page.evaluate(()=>document.activeElement.innerText);
+      assert.equal(await active(),buttons[0]);
+      if(buttons[0]!==names[1])await page.keyboard.press('Tab');
+      assert.equal(await active(),names[1]);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('INR 42.00'));
+      await capture('Report');
+      const requests=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask')
+        .map(e=>({question:e.question,answer:e.response.answer,tender:e.response.scope?.tender,period:e.response.period,status:e.status})));
+      assert.deepEqual(requests.map(r=>r.question),[question,names[1]]);
+      assert.ok(requests.every(r=>r.status===200 && r.period==='yesterday' && r.tender==='cash'));
+      assert.equal(requests[1].answer,reply.answer);
+      await page.focus('#ai-assist-chat textarea');
+      await page.keyboard.sendCharacter(question);
+      await page.keyboard.press('Enter');
+      const picker='#ai-assist-chat [aria-label="Choose a cashier"] button';
+      await page.waitForSelector(picker,{visible:true});
+      const draft='What about last week?';
+      await page.focus('#ai-assist-chat textarea');
+      await page.keyboard.sendCharacter(draft);
+      await users.updateOne({_id:staff[1]._id},{$set:{branch_access:[{branch_id:otherBranch}]}});
+      try {
+        const choices=await page.$$(picker);
+        const labels=await Promise.all(choices.map(el=>el.evaluate(button=>button.innerText)));
+        assert.deepEqual([...labels].sort(),names);
+        await choices[labels.indexOf(names[1])].click();
+        await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('employee assignment has changed'));
+        await capture('Reassigned');
+        const stale=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask')
+          .slice(2).map(e=>({question:e.question,answer:e.response.answer,status:e.status,
+            hasSales:Boolean(e.response.employee_id || e.response.metrics || e.response.presentation)})));
+        assert.deepEqual(stale.map(e=>e.question),[question,names[1]]);
+        assert.equal(stale[1].hasSales,false);
+        assert.equal(await page.$eval('#ai-assist-chat textarea',el=>el.value),draft);
+        fs.writeFileSync(path.join(dir,'Requests-'+width+'.json'),JSON.stringify({buttons,requests,stale,draft},null,2));
+      } finally {
+        await users.updateOne({_id:staff[1]._id},{$set:{branch_access:staff[1].branch_access}});
+      }
+      await context.close();
+    }
+  }
+  assert.deepEqual(await snapshot(),before);
 });
 
 test('cashier clarification retains tender and period and verifies the selected account',async()=>{

@@ -684,7 +684,7 @@ async function read(
     if (hits.length > 1) {
       const options = hits.map(row => ({name:row.username,id:String(row._id)}));
       const distinct = new Set(options.map(o=>o.name.toLowerCase())).size === options.length;
-      if (options.length > 3 || !options.every(o=>/^[\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+$/iu.test(o.name)))
+      if (options.length > 3 || !options.every(o=>/^[\p{L}\p{M}\p{N}._+’-]+@[\p{L}\p{M}\p{N}.-]+$/iu.test(o.name)))
         return {answer:'More than one employee matches that name. Ask again with the full username from Employees.'};
       if (!distinct) return {answer:'More than one employee uses that username. Check Employees before running the report.'};
       return {

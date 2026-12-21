@@ -10704,6 +10704,9 @@ $(function () {
                 },'reports/item-options').trigger('focus').trigger('select');
             }else if(r.suggestions?.length){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
+                const cashierPicker=r.intent==='employee_sales' && r.employee_options?.length &&
+                    r.suggestions.every(prompt=>r.employee_options.some(o=>o.name===prompt));
+                if(cashierPicker)choices.attr({role:'group','aria-label':'Choose a cashier'});
                 const receiptDay=r.intent==='receipt_help' && r.mode==='clarification' && r.pending_receipt_window;
                 if(receiptDay)choices.addClass('assist-receipt-day');
                 const profileSwitch=['recommend','history'].includes(r.customer_profile);
@@ -10740,8 +10743,6 @@ $(function () {
                     const buyerFilter=['customer_segments','repeat_buyers','returning_customers'].includes(r.intent) &&
                         ['All repeat buyers','Bought on separate days','Same day only'].includes(prompt);
                     const repeatList=r.intent==='customer_segments' && /^List repeat buyers (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(prompt);
-                    const cashierChoice=r.intent==='employee_sales' && /^[\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+$/iu.test(prompt) &&
-                        Array.isArray(r.employee_options) && r.employee_options.some(o=>o.name===prompt);
                     const mergeChoice=r.intent==='duplicate_products' && /^Keep SKU [\w.-]+$/.test(prompt);
                     const catalogFilter=r.intent==='incomplete_catalog' && r.gaps?.fields?.length>1 &&
                         /^Show products missing (?:product name|sku|selling price|purchase cost|product image)(?: (?:or|and) (?:product name|sku|selling price|purchase cost|product image))+$/.test(prompt);
@@ -10749,9 +10750,13 @@ $(function () {
                     $('<button type="button">').text(catalogFilter?filterLabel:label).appendTo(choices).on('click',()=>{
                         if(revision!==turn||conversation!==r.conversation_id||sending)return;
                         if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
-                        if((profileSwitch||contact||cashierChoice) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
-                        if(profileSwitch){
+                        if((profileSwitch||contact||cashierPicker) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if(profileSwitch || cashierPicker){
                             if(queue.length)return;
+                            if(cashierPicker){
+                                choices.remove();
+                                input.trigger('focus');
+                            }
                             enqueue({text:prompt});renderQueue();drain();return;
                         }
                         const returnChoice=r.intent==='clarification' && r.return_choice_branch &&
@@ -10769,9 +10774,12 @@ $(function () {
                             (r.supplier_return_source && prompt==='Return all delivered items to supplier'));
                         if(returnStep && (r.pending_supplier_receipt || r.supplier_return_source.branch)!==String(PosnicPro.local.get('branch_id_set')))return;
                         input.val(prompt).trigger('input').trigger('focus');
-                        if(returnChoice || returnStep || cashierChoice || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
+                        if(returnChoice || returnStep || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
                     });
                 }
+                if(cashierPicker && keyboardChoice && !input.val() && !queue.length && !panel.prop('hidden') &&
+                    (document.activeElement===input[0] || document.activeElement===pending[0]))
+                    choices.find('button').first().trigger('focus');
             }
             if(r.discount_choices){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
