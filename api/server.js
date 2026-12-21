@@ -112,6 +112,8 @@ const startServer = async () => {
     // Recover schedules owned by this installation before accepting sales.
     await require('./src/db/tenant-context').runWithTenant({ db: mongoose.connection.db },
       () => require('./src/services/price-schedule-worker').drain(mongoose.connection.db, { startup: true }));
+    const managed = process.platform === 'linux' && process.env.INVOCATION_ID &&
+      process.env.POSNIC_DESKTOP !== '1' && !require('./src/db/tenant-context').isMultiTenant();
     const server = app.listen(PORT, HOST, () => {
       server.once('close', require('./src/services/catalogue-sharing').start({ tenants: () => [{ db: mongoose.connection.db }] }));
       server.once('close', require('./src/services/price-schedule-worker').start({
@@ -122,7 +124,8 @@ const startServer = async () => {
           tenants: () => [{ db: mongoose.connection.db }],
         });
       server.once('close', stopNotifications);
-      require('./src/services/ask-posnic-runner.service').start();
+      const stopRunner = require('./src/services/ask-posnic-runner.service').start();
+      if (managed) server.once('close', stopRunner);
       console.log('🚀 =====================================');
       console.log(`🚀 Server running on http://localhost:${PORT}`);
       console.log(`🚀 Environment: ${process.env.NODE_ENV || 'development'}`);
@@ -139,6 +142,7 @@ const startServer = async () => {
        */
       try {
         require('./src/services/unanswered-orders').start();
+        if (managed) server.once('close', require('./src/services/unanswered-orders').stop);
         console.log('✅ Unanswered-order rule running');
       } catch (e) {
         /* A shop still takes orders without it. Never fatal at boot. */
@@ -157,7 +161,24 @@ const startServer = async () => {
     });
 
     // Graceful shutdown
-    process.on('SIGTERM', () => {
+    if (managed) {
+      const { shutdownHandler } = require('./src/utils/service-shutdown');
+      const base = require('./src/models/base.model');
+      const stop = shutdownHandler(server, [
+        () => app.closeStandaloneSessionStore(),
+        () => app.locals.releaseExtensionRuntime?.(),
+        () => mongoClient.close(),
+        () => base.closeConnection(),
+        () => mongoose.disconnect(),
+      ], ok => {
+        if (ok) console.log('Posnic service connections closed.');
+        else {
+          process.exitCode = 1;
+          console.error('Posnic service shutdown incomplete.');
+        }
+      }, require('./src/realtime/event-bus').beginDrain);
+      process.on('SIGTERM', stop);
+    } else process.on('SIGTERM', () => {
       console.log('👋 SIGTERM RECEIVED. Shutting down gracefully...');
       server.close(() => {
         console.log('💥 Process terminated!');

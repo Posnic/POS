@@ -10,7 +10,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
-const session = require('express-session');
+const browserSessions = require('./src/session/browser-sessions');
 /* A session store that follows the shop. It extends session.Store, lives in its
    own file, and is tested there - see src/session/tenant-session-store.js for
    why each of those three things matters. */
@@ -170,13 +170,9 @@ const cspDirectives = {
 };
 
 /*
- * upgrade-insecure-requests comes in with helmet's default directives. On
- * the https production origin it is right; on a plain-http origin it
- * rewrites every asset fetch to https://<same-host> and the page loads
- * nothing. localhost is exempt (browsers treat it as trustworthy), which is
- * why this only ever bites when the local copy is opened from another
- * device - the owner's phone on the LAN (http://192.168.1.11:5055) got raw
- * HTML with every script and stylesheet red in the network tab.
+ * Keep production HTTPS upgrades by default. A browser on the server
+ * itself may load the initial login over plain loopback HTTP. WebKit
+ * otherwise upgrades even relative scripts to an unavailable TLS port.
  */
 if (process.env.NODE_ENV !== 'production') {
   /* null, not delete: helmet merges these onto its defaults (useDefaults),
@@ -209,10 +205,22 @@ const helmetOptions = (directives) => ({
 });
 const helmetBase = helmet(helmetOptions(cspDirectives));
 const helmetGa = helmet(helmetOptions(gaCspDirectives));
+const localHeaders = (directives) =>
+  helmet(helmetOptions({ ...directives, 'upgrade-insecure-requests': null }));
+const localBase = localHeaders(cspDirectives);
+const localGa = localHeaders(gaCspDirectives);
+const directLocal = require('./src/middleware/direct-local');
 app.use((req, res, next) => {
+  const local = directLocal(req) && /^(GET|HEAD)$/.test(req.method) &&
+    /^\/public\/(?:[^/]+\.html)?$/.test(req.path);
   getAnalytics()
-    .then((a) => (a.enabled ? helmetGa : helmetBase)(req, res, next))
-    .catch(() => helmetBase(req, res, next));
+    .then((a) => {
+      const policy = local
+        ? (a.enabled ? localGa : localBase)
+        : (a.enabled ? helmetGa : helmetBase);
+      return policy(req, res, next);
+    })
+    .catch(() => (local ? localBase : helmetBase)(req, res, next));
 });
 
 /*
@@ -977,49 +985,46 @@ app.use('/uploads', require('./src/routes/uploads.route'));
 app.use(cookieParser());
 
 // Session configuration
-app.use(
-  session({
-    // Never a literal - see config/signing-secret for why.
-    /* Per shop where there is one. A single secret across a shard would let a
-       cookie minted for one customer be accepted for another. */
-    secret: [
-      process.env.SESSION_SECRET ||
-        require('./src/config/signing-secret').ephemeralSecret('SESSION_SECRET'),
-    ],
-    resave: false,
-    saveUninitialized: false,
-    proxy: isProduction(),
-    /*
-     * Sessions land in the shop's own database, not the process's.
-     *
-     * config.database.uri is the connection this process was started with. For
-     * a shop serving itself that is the shop; in a shard it is the control
-     * cluster, so every shop's sessions would share one collection - and the
-     * signing secret above is process-wide too, so a cookie minted for one shop
-     * would validate on another.
-     *
-     * The store is therefore resolved per request from the shop in context. The
-     * secret is handled the same way a few lines up.
-     */
-    store: tenantAwareSessionStore(),
-    /*
-     * Sliding expiry, not a fixed one. Without rolling, the 24h below counts
-     * from SIGN-IN, so a cashier who opened the till in the morning was thrown
-     * out mid-sale exactly 24 hours later, however busy the counter - the
-     * session died at its busiest. Rolling resets the window on every request
-     * (connect-mongo's touch keeps the store's TTL in step), so an active till
-     * stays signed in. Cloud browsers expire after 24h of inactivity; the
-     * embedded desktop uses a persistent rolling session across days off.
-     */
-    rolling: true,
-    cookie: {
-      secure: isProduction(),
-      sameSite: isProduction() ? 'none' : 'lax',
-      httpOnly: true,
-      maxAge: (process.env.POSNIC_DESKTOP === '1' ? 400 : 1) * 24 * 60 * 60 * 1000,
-    },
-  })
-);
+const sessionOptions = {
+  // Never a literal - see config/signing-secret for why.
+  /* Per shop where there is one. A single secret across a shard would let a
+     cookie minted for one customer be accepted for another. */
+  secret: [
+    process.env.SESSION_SECRET ||
+      require('./src/config/signing-secret').ephemeralSecret('SESSION_SECRET'),
+  ],
+  resave: false,
+  saveUninitialized: false,
+  proxy: isProduction(),
+  /*
+   * Sessions land in the shop's own database, not the process's.
+   *
+   * config.database.uri is the connection this process was started with. For
+   * a shop serving itself that is the shop; in a shard it is the control
+   * cluster, so every shop's sessions would share one collection - and the
+   * signing secret above is process-wide too, so a cookie minted for one shop
+   * would validate on another.
+   *
+   * The store is therefore resolved per request from the shop in context. The
+   * secret is handled the same way a few lines up.
+   */
+  /*
+   * Sliding expiry, not a fixed one. Without rolling, the 24h below counts
+   * from SIGN-IN, so a cashier who opened the till in the morning was thrown
+   * out mid-sale exactly 24 hours later, however busy the counter - the
+   * session died at its busiest. Rolling resets the window on every request
+   * (connect-mongo's touch keeps the store's TTL in step), so an active till
+   * stays signed in. Cloud browsers expire after 24h of inactivity; the
+   * embedded desktop uses a persistent rolling session across days off.
+   */
+  rolling: true,
+  cookie: {
+    maxAge: (process.env.POSNIC_DESKTOP === '1' ? 400 : 1) * 24 * 60 * 60 * 1000,
+  },
+};
+const sessions = browserSessions(sessionOptions, tenantAwareSessionStore);
+app.closeStandaloneSessionStore = sessions.close;
+app.use(sessions.middleware);
 
 /* Cookie-backed writes need a token that another site cannot read. The
    frontend learns it from the CORS-exposed response header and reflects it on
@@ -1180,10 +1185,13 @@ const sseEvents = (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders();
-
   const sub = sseSubscribe(req.db.databaseName, res);
+  res.flushHeaders();
   if (!sub.ok) {
+    if (sub.reason === 'draining') {
+      res.end('retry: 3000\n\n');
+      return;
+    }
     /* Over the per-shop cap: tell the browser to retry much later rather
        than hammering; the poll fallbacks keep the till usable meanwhile. */
     res.write('retry: 60000\n\n');
@@ -1192,7 +1200,6 @@ const sseEvents = (req, res) => {
   }
   res.write('retry: 3000\n\n');
   res.write(`data: ${JSON.stringify({ type: 'hello' })}\n\n`);
-  req.on('close', () => sub.unsubscribe());
 };
 app.get('/api/events', sseProtect, sseEvents);
 app.get('/events', sseProtect, sseEvents);

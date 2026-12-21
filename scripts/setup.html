@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" /><title>Set up Posnic</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f4f7fb;
+      color: #162c46;
+      font:
+        16px/1.48 'Segoe UI',
+        system-ui,
+        sans-serif;
+    }
+    header,
+    main,
+    footer {
+      width: min(100% - 36px, 1000px);
+      margin: auto;
+    }
+    header,
+    footer,
+    .actions,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      padding: 32px 0;
+    }
+    header img {
+      width: 124px;
+    }
+    header span {
+      font-weight: 600;
+      color: #446077;
+      font-size: 14px;
+    }
+    main {
+      background: white;
+      border-radius: 22px;
+      box-shadow: 0 14px 44px #173c6b0c;
+      border: 1px solid #dce5ef;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 29% 1fr;
+      min-height: 570px;
+    }
+    aside {
+      display: flex;
+      flex-direction: column;
+      background: #eaf2ff;
+      padding: 38px 30px 0;
+      justify-content: space-between;
+    }
+    ol {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      position: relative;
+      gap: 14px;
+      padding: 11px 0;
+      color: #486079;
+      font-weight: 500;
+    }
+    li:before {
+      content: '';
+      position: absolute;
+      top: 70%;
+      height: 75%;
+      inset-inline-start: 16px;
+      border-inline-start: 1px solid #adbfda;
+    }
+    li:last-child:before {
+      display: none;
+    }
+    li b {
+      z-index: 1;
+      background: #f8fbff;
+      border: 1px solid #adc0d9;
+      display: grid;
+      place-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 14px;
+    }
+    li[aria-current] {
+      color: #114eab;
+      font-weight: 700;
+    }
+    li[aria-current] b {
+      background: #155bbc;
+      color: white;
+      border-color: #155bbc;
+      box-shadow: 0 0 0 5px #d6e6ff;
+    }
+    .done b,
+    .check {
+      color: #096149;
+      background: #dbf5eb;
+      border-color: #b4e3d3;
+    }
+    aside svg {
+      width: calc(100% + 36px);
+      margin: 26px -18px 0;
+    }
+    section {
+      padding: 52px 58px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    h1 {
+      font-size: clamp(27px, 3.1vw, 36px);
+      letter-spacing: -0.035em;
+      line-height: 1.15;
+      margin: 10px 0 15px;
+    }
+    h1:focus {
+      outline: none;
+    }
+    p {
+      color: #50637b;
+      margin: 0 0 24px;
+    }
+    .step {
+      font-size: 13px;
+      font-weight: 700;
+      color: #155bbc;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border: 1px solid #a6b8cb;
+      border-radius: 9px;
+      padding: 11px 14px;
+      color: inherit;
+      background: white;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      min-height: 45px;
+    }
+    button:hover {
+      background: #eff5ff;
+    }
+    button:disabled {
+      opacity: 0.62;
+      cursor: wait;
+    }
+    .primary {
+      background: #135abe;
+      color: white;
+      border-color: #135abe;
+      padding-inline: 22px;
+      margin-inline-start: auto;
+    }
+    .primary:hover {
+      background: #0d489e;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid #247cc4;
+      outline-offset: 3px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      font-size: 15px;
+      margin: 0 0 15px;
+    }
+    input:not([type='checkbox'], [type='radio']),
+    select {
+      display: block;
+      width: 100%;
+      font-weight: 400;
+      margin-top: 6px;
+      font-size: 16px;
+    }
+    input[type='checkbox'],
+    input[type='radio'] {
+      accent-color: #135abe;
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      margin: 3px 10px 0 0;
+    }
+    .option {
+      cursor: pointer;
+      display: flex;
+      border-radius: 12px;
+      border: 1px solid #c4d1e0;
+      padding: 15px;
+      margin-bottom: 10px;
+    }
+    .option:has(:checked) {
+      background: #f4f8ff;
+      border-color: #246bc6;
+    }
+    small {
+      display: block;
+      font-size: 14px;
+      color: #50637b;
+      font-weight: 400;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 16px;
+    }
+    .grid > * {
+      min-width: 0;
+    }
+    .actions {
+      margin-top: auto;
+      padding-top: 28px;
+    }
+    .box {
+      border-radius: 14px;
+      border: 1px solid #d5dfed;
+      padding: 4px 19px;
+    }
+    .row {
+      padding: 15px 0;
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+    .row + .row {
+      border-top: 1px solid #e3ebf4;
+    }
+    .row strong {
+      text-align: end;
+    }
+    .check {
+      border-radius: 50%;
+      width: 26px;
+      height: 26px;
+      display: grid;
+      place-content: center;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .row span:nth-child(2) {
+      flex: 1;
+    }
+    .note,
+    #error:not(:empty) {
+      font-size: 14px;
+      background: #f2f6fc;
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin-top: 18px;
+      color: #405671;
+    }
+    #error:not(:empty) {
+      color: #912d25;
+      background: #fff0ec;
+    }
+    footer {
+      font-size: 13px;
+      padding: 20px 0;
+      color: #4d6279;
+    }
+    footer button {
+      font-size: 13px;
+      padding: 6px 12px;
+      min-height: 34px;
+    }
+    summary {
+      color: #1455a6;
+      font-weight: 600;
+      cursor: pointer;
+      margin: 16px 0;
+    }
+    progress {
+      width: 100%;
+    }
+    a {
+      color: #1256ae;
+    }
+    @media (max-width: 720px) {
+      main {
+        display: block;
+        min-height: 0;
+      }
+      header {
+        padding: 18px 0;
+      }
+      header img {
+        width: 100px;
+      }
+      header span {
+        font-size: 12px;
+      }
+      aside {
+        padding: 17px 20px;
+      }
+      aside svg,
+      li span {
+        display: none;
+      }
+      ol {
+        display: flex;
+        justify-content: space-between;
+      }
+      li {
+        padding: 0;
+      }
+      li:not(:last-child) {
+        flex: 1;
+      }
+      li:before {
+        height: 0;
+        width: 100%;
+        top: 50%;
+        border-top: 1px solid #abbfda;
+      }
+      section {
+        padding: 26px 20px;
+      }
+      p {
+        font-size: 15px;
+      }
+      .grid {
+        display: block;
+      }
+      .row {
+        font-size: 14px;
+        gap: 9px;
+      }
+      .box {
+        padding: 2px 12px;
+      }
+      footer {
+        flex-wrap: wrap;
+      }
+      .primary {
+        padding-inline: 16px;
+      }
+      body {
+        padding-bottom: 10px;
+      }
+    }
+  </style>
+  <header>
+    <img
+      src="data:image/svg+xml;base64,PHN2ZyB2ZXJzaW9uPSIxLjEiIGlkPSJMYXllcl8xIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB4PSIwcHgiIHk9IjBweCIKCSB3aWR0aD0iMTA1LjI1cHgiIGhlaWdodD0iMzQuNXB4IiB2aWV3Qm94PSIwIDAgMTA1LjI1IDM0LjUiIGVuYWJsZS1iYWNrZ3JvdW5kPSJuZXcgMCAwIDEwNS4yNSAzNC41IiB4bWw6c3BhY2U9InByZXNlcnZlIj4KPGc+Cgk8cGF0aCBmaWxsPSIjMzU3NkJDIiBkPSJNNDUuOTA0LDIxLjc5MmMwLDIuMDE2LTAuNDU4LDMuNjI5LTEuMzczLDQuODQyYy0wLjkxNSwxLjIxNS0yLjE1LDEuODIxLTMuNzA3LDEuODIxCgkJYy0xLjMyMywwLTIuMzkxLTAuNDYxLTMuMjA1LTEuMzh2Ni4xN2gtMy40OTVWMTUuMTI4aDMuMjQxbDAuMTIxLDEuMjgyYzAuODQ3LTEuMDE3LDEuOTUyLTEuNTIzLDMuMzEzLTEuNTIzCgkJYzEuNjEzLDAsMi44NjcsMC41OTcsMy43NjIsMS43OWMwLjg5NiwxLjE5MywxLjM0MywyLjgzOCwxLjM0Myw0LjkzNlYyMS43OTJ6IE00Mi40MDksMjEuNTM4YzAtMS4yMTctMC4yMTUtMi4xNTYtMC42NDYtMi44MTgKCQljLTAuNDMyLTAuNjYtMS4wNTgtMC45OS0xLjg4MS0wLjk5Yy0xLjA5NywwLTEuODUsMC40Mi0yLjI2MiwxLjI1OHY1LjM1N2MwLjQyNywwLjg2MywxLjE4OSwxLjI5MywyLjI4NywxLjI5MwoJCUM0MS41NzUsMjUuNjM4LDQyLjQwOSwyNC4yNzEsNDIuNDA5LDIxLjUzOHoiLz4KCTxwYXRoIGZpbGw9IiMzNTc2QkMiIGQ9Ik00Ni4yODYsMjEuNTUyYzAtMS4yOTksMC4yNS0yLjQ1NywwLjc1LTMuNDczczEuMjItMS44MDIsMi4xNTktMi4zNTdjMC45MzktMC41NTcsMi4wMzEtMC44MzQsMy4yNzItMC44MzQKCQljMS43NjYsMCwzLjIwNywwLjU0Miw0LjMyMywxLjYyYzEuMTE2LDEuMDgxLDEuNzM5LDIuNTQ5LDEuODY4LDQuNDAybDAuMDIzLDAuODk1YzAsMi4wMDgtMC41NjEsMy42MTgtMS42ODIsNC44MzIKCQljLTEuMTIxLDEuMjEzLTIuNjIzLDEuODItNC41MSwxLjgyYy0xLjg4NywwLTMuMzkzLTAuNjA1LTQuNTE4LTEuODE0Yy0xLjEyNS0xLjIxMS0xLjY4Ny0yLjg1NC0xLjY4Ny00LjkzNUw0Ni4yODYsMjEuNTUyCgkJTDQ2LjI4NiwyMS41NTJ6IE00OS43ODIsMjEuOGMwLDEuMjQxLDAuMjMzLDIuMTkyLDAuNzAxLDIuODUzYzAuNDY3LDAuNjU3LDEuMTM3LDAuOTg1LDIuMDA4LDAuOTg1CgkJYzAuODQ2LDAsMS41MDctMC4zMjQsMS45ODMtMC45NzVjMC40NzctMC42NDgsMC43MTMtMS42ODksMC43MTMtMy4xMThjMC0xLjIyLTAuMjM3LTIuMTY1LTAuNzEzLTIuODM0CgkJYy0wLjQ3Ny0wLjY3LTEuMTQ2LTEuMDA1LTIuMDA4LTEuMDA1Yy0wLjg1NiwwLTEuNTE3LDAuMzMzLTEuOTg0LDAuOTk5QzUwLjAxNSwxOS4zNyw0OS43ODIsMjAuNDAxLDQ5Ljc4MiwyMS44eiIvPgoJPHBhdGggZmlsbD0iIzM1NzZCQyIgZD0iTTY2LjY4NCwyNC41OTljMC0wLjQyOC0wLjIxMS0wLjc2NS0wLjYzNS0xLjAxMWMtMC40MjQtMC4yNDUtMS4xMDQtMC40NjYtMi4wMzctMC42NTkKCQljLTMuMTEzLTAuNjUyLTQuNjctMS45NzUtNC42Ny0zLjk2N2MwLTEuMTYsMC40OC0yLjEzMSwxLjQ0Ni0yLjkwOGMwLjk2My0wLjc3NywyLjIyMi0xLjE2NywzLjc3OC0xLjE2NwoJCWMxLjY2LDAsMi45OSwwLjM5MiwzLjk4NCwxLjE3M2MwLjk5NiwwLjc4MSwxLjQ5NCwxLjc5NywxLjQ5NCwzLjA0N0g2Ni41NWMwLTAuNS0wLjE2MS0wLjkxMy0wLjQ4My0xLjIzOQoJCWMtMC4zMjEtMC4zMjctMC44MjYtMC40OS0xLjUxMi0wLjQ5Yy0wLjU4OCwwLTEuMDQzLDAuMTM0LTEuMzY3LDAuMzk5Yy0wLjMyMSwwLjI2NS0wLjQ4MiwwLjYwNC0wLjQ4MiwxLjAxNwoJCWMwLDAuMzg4LDAuMTgyLDAuNjk5LDAuNTQ5LDAuOTM3YzAuMzY4LDAuMjM4LDAuOTg2LDAuNDQ1LDEuODU3LDAuNjE3YzAuODcxLDAuMTc0LDEuNjA0LDAuMzY5LDIuMjAxLDAuNTg2CgkJYzEuODQ3LDAuNjgsMi43NzEsMS44NTMsMi43NzEsMy41MjFjMCwxLjE5NC0wLjUxMywyLjE1OS0xLjUzNywyLjg5N2MtMS4wMjIsMC43MzUtMi4zNDYsMS4xMDUtMy45NjYsMS4xMDUKCQljLTEuMDk4LDAtMi4wNzEtMC4xOTUtMi45MjItMC41ODdjLTAuODUtMC4zOS0xLjUxOC0wLjkyNy0yLjAwMi0xLjYwOGMtMC40ODMtMC42OC0wLjcyNS0xLjQxNi0wLjcyNS0yLjIwNWgzLjMxMwoJCWMwLjAzMywwLjYyMSwwLjI2MywxLjA5NiwwLjY4OSwxLjQyNmMwLjQyOCwwLjMzLDEsMC40OTYsMS43MTksMC40OTZjMC42NjgsMCwxLjE3NS0wLjEyNywxLjUxOS0wLjM3OQoJCUM2Ni41MTQsMjUuMzQxLDY2LjY4NCwyNS4wMDksNjYuNjg0LDI0LjU5OXoiLz4KCTxwYXRoIGZpbGw9IiMzNTc2QkMiIGQ9Ik03NC4zMTEsMTUuMTI4bDAuMTA4LDEuNTEyYzAuOTM1LTEuMTY4LDIuMTg4LTEuNzUyLDMuNzYzLTEuNzUyYzEuMzg1LDAsMi40MTgsMC40MDcsMy4wOTQsMS4yMjEKCQljMC42NzgsMC44MTQsMS4wMjMsMi4wMzEsMS4wNDEsMy42NTJ2OC40NTRoLTMuNDk0di04LjM3YzAtMC43NC0wLjE2MS0xLjI3OS0wLjQ4NC0xLjYxM2MtMC4zMjItMC4zMzQtMC44NTctMC41MDItMS42MDctMC41MDIKCQljLTAuOTg0LDAtMS43MjMsMC40MjEtMi4yMTMsMS4yNTl2OS4yMjhINzEuMDJWMTUuMTI4SDc0LjMxMXoiLz4KCTxwYXRoIGZpbGw9IiMzNTc2QkMiIGQ9Ik04My43MDIsMTEuNzQyYzAtMC41MjQsMC4xNzYtMC45NTYsMC41MjYtMS4yOTRjMC4zNS0wLjMzOSwwLjgyNi0wLjUwOCwxLjQzNC0wLjUwOAoJCWMwLjU5NiwwLDEuMDcsMC4xNjksMS40MjYsMC41MDhjMC4zNTQsMC4zMzgsMC41MzIsMC43NywwLjUzMiwxLjI5NGMwLDAuNTMyLTAuMTc5LDAuOTY4LTAuNTM4LDEuMzA2CgkJYy0wLjM1OSwwLjMzOS0wLjgzMywwLjUwOC0xLjQyLDAuNTA4Yy0wLjU4OCwwLTEuMDYzLTAuMTY5LTEuNDIyLTAuNTA4QzgzLjg4MiwxMi43MSw4My43MDIsMTIuMjc0LDgzLjcwMiwxMS43NDJ6IE04Ny40MTUsMjguMjE0CgkJaC0zLjUwOFYxNS4xMjhoMy41MDhWMjguMjE0eiIvPgoJPHBhdGggZmlsbD0iIzM1NzZCQyIgZD0iTTk0LjQ5NiwyNS42MzhjMC42NDYsMCwxLjE3LTAuMTc2LDEuNTc0LTAuNTMzYzAuNDAyLTAuMzU0LDAuNjExLTAuODI1LDAuNjI5LTEuNDE0aDMuMjc3CgkJYy0wLjAwOSwwLjg4Ny0wLjI1LDEuNjk5LTAuNzI3LDIuNDM3Yy0wLjQ3NywwLjczOC0xLjEyNywxLjMxLTEuOTU0LDEuNzE4Yy0wLjgyNSwwLjQwNi0xLjczOSwwLjYxMS0yLjczOSwwLjYxMQoJCWMtMS44NzEsMC0zLjM0Ni0wLjU5NS00LjQyNy0xLjc4NGMtMS4wOC0xLjE4OC0xLjYyLTIuODMzLTEuNjItNC45Mjh2LTAuMjI5YzAtMi4wMTcsMC41MzUtMy42MjUsMS42MDgtNC44MjYKCQljMS4wNzEtMS4yMDEsMi41NDMtMS44MDIsNC40MTQtMS44MDJjMS42MzcsMCwyLjk1LDAuNDY2LDMuOTM4LDEuMzk3YzAuOTg2LDAuOTMxLDEuNDg4LDIuMTcxLDEuNTA2LDMuNzE5aC0zLjI3OQoJCWMtMC4wMTgtMC42ODItMC4yMjUtMS4yMzMtMC42MjktMS42NTljLTAuNDAzLTAuNDI2LTAuOTM3LTAuNjM5LTEuNTk2LTAuNjM5Yy0wLjgxNCwwLTEuNDMxLDAuMjk2LTEuODQ2LDAuODkxCgkJYy0wLjQxNSwwLjU5NC0wLjYyMiwxLjU1Ny0wLjYyMiwyLjg4N3YwLjM2M2MwLDEuMzUsMC4yMDYsMi4zMTksMC42MTcsMi45MDdDOTMuMDM0LDI1LjM0Myw5My42NTgsMjUuNjM4LDk0LjQ5NiwyNS42Mzh6Ii8+CjwvZz4KPGc+Cgk8cGF0aCBmaWxsPSIjMzU3NkJDIiBkPSJNMTAxLjU0LDEzLjI3NWgtMC42MTZ2MS42NzFoLTAuNDEydi0xLjY3MWgtMC42MDd2LTAuMzM0aDEuNjM1TDEwMS41NCwxMy4yNzVMMTAxLjU0LDEzLjI3NXoiLz4KCTxwYXRoIGZpbGw9IiMzNTc2QkMiIGQ9Ik0xMDIuMzE0LDEyLjk0MWwwLjUxNiwxLjQ1NWwwLjUxMy0xLjQ1NWgwLjU0MnYyLjAwNWgtMC40MTR2LTAuNTQ4bDAuMDQxLTAuOTQ2bC0wLjU0MSwxLjQ5NGgtMC4yODUKCQlsLTAuNTM5LTEuNDkzbDAuMDQxLDAuOTQ1djAuNTQ4aC0wLjQxNHYtMi4wMDVIMTAyLjMxNHoiLz4KPC9nPgo8Zz4KCTxjaXJjbGUgZmlsbD0iIzM1NzZCQyIgY3g9IjE2LjkwNiIgY3k9IjE2LjU0IiByPSIxLjM2MiIvPgoJPGNpcmNsZSBmaWxsPSIjMzU3NkJDIiBjeD0iMjIuMTExIiBjeT0iMTYuNTQiIHI9IjEuMzYyIi8+Cgk8Zz4KCQk8Zz4KCQkJPHBhdGggZmlsbD0iIzM1NzZCQyIgZD0iTTE5LjU0MSwyNS45NjZjLTIuNjA0LDAtNC43MjMtMi4xMTktNC43MjMtNC43MjRoMC44MjVjMCwyLjE0OSwxLjc0OCwzLjg5NywzLjg5NywzLjg5NwoJCQkJczMuODk4LTEuNzQ4LDMuODk4LTMuODk3aDAuODI1QzI0LjI2NCwyMy44NDcsMjIuMTQ1LDI1Ljk2NiwxOS41NDEsMjUuOTY2eiIvPgoJCTwvZz4KCQk8Zz4KCQkJPHJlY3QgeD0iMjIuOTM2IiB5PSIyMS4wMzciIGZpbGw9IiMzNTc2QkMiIHdpZHRoPSIxLjcwMSIgaGVpZ2h0PSIwLjQxMiIvPgoJCTwvZz4KCQk8Zz4KCQkJPHJlY3QgeD0iMTQuMzc5IiB5PSIyMS4wMzciIGZpbGw9IiMzNTc2QkMiIHdpZHRoPSIxLjcwMiIgaGVpZ2h0PSIwLjQxMiIvPgoJCTwvZz4KCTwvZz4KCTxnPgoJCTxsaW5lIGZpbGw9IiMzNTc2QkMiIHgxPSIyNi44NjIiIHkxPSI2Ljk2NyIgeDI9IjI5LjgzNiIgeTI9IjYuOTY3Ii8+CgkJPHJlY3QgeD0iMjYuODYyIiB5PSI2LjU1NSIgZmlsbD0iIzM1NzZCQyIgd2lkdGg9IjIuOTc0IiBoZWlnaHQ9IjAuODI1Ii8+Cgk8L2c+Cgk8Zz4KCQk8bGluZSBmaWxsPSIjMzU3NkJDIiB4MT0iMjcuMzciIHkxPSI4Ljg0OSIgeDI9IjMyLjI5NCIgeTI9IjguODQ5Ii8+CgkJPHJlY3QgeD0iMjcuMzciIHk9IjguNDM3IiBmaWxsPSIjMzU3NkJDIiB3aWR0aD0iNC45MjQiIGhlaWdodD0iMC44MjUiLz4KCTwvZz4KCTxwYXRoIGZpbGw9IiMzNTc2QkMiIGQ9Ik0zNC44OTEsNS43MTRjLTEuMzQtMi4xMjMtMy43MDEtMy42MS02LjIzMS0zLjcxYy0zLjI3MS0wLjAwMi02LjU0LDAtOS44MTEsMAoJCWMtMS4yNzYsMC4wMTItMi41NjctMC4wNzktMy44MjEsMC4yMThjLTIuNjcsMC41OTItNC45NCwyLjY1OC01LjgwMyw1LjI0OWMtMC42OTcsMi4xMzMtMC4zOTUsNC40MTUtMC4zNzgsNi42MTQKCQljMC4wMTcsMy40OTctMC4wMzIsNy4wMiwwLjAyNywxMC40OThjLTEuNzQ1LTAuMDA0LTMuNDg5LDAtNS4yMzctMC4wMDRjLTAuNTg2LDAuMDIxLTEuMjI5LDAuMTYzLTEuNjAzLDAuNjYxCgkJYy0wLjY2LDAuNzcxLTAuNDgzLDEuODU4LTAuNDY5LDIuNzk0YzAuMTg3LDIuMTI0LDEuOTQxLDMuOTQ1LDQuMDM0LDQuMjc1YzAuOTc3LDAuMTYyLDEuOTU4LTAuMTEzLDIuOTQsMC4wMzcKCQljMS40MzEsMC4wNiwyLjg2MywwLjAwMiw0LjI5NywwLjAzMWw4LjQ3My0wLjAwOGMxLjM4NC0wLjA1OSwyLjg0NiwwLjIyMSw0LjE0Ny0wLjM5NmMxLjk1Ny0wLjc4MSwzLjM3Ny0yLjc1NCwzLjQ1MS00Ljg2NAoJCWMwLjEzLTQuNjE5LDAuMDI2LTkuMjQ3LDAuMDU5LTEzLjg3YzEuNjItMC4wMiwzLjI0MSwwLDQuODYxLTAuMDA3YzEuMTQ4LTAuMDMxLDIuMzMxLTAuODQyLDIuNDM5LTIuMDQ5CgkJQzM2LjMzNCw5LjI4NywzNS45NjMsNy4zMDgsMzQuODkxLDUuNzE0eiBNOC42MjYsMjguNzYzYy0wLjgzNywxLjgwMy0zLjgwNCwxLjcwOS00LjU2Mi0wLjExNwoJCUMzLjg2MiwyOC4xNzksMy43LDI2Ljk3LDQuODYxLDI2LjkzM2MtMC4wMDMtMC4wMDQtMC4wMTMtMC4wMTItMC4wMTMtMC4wMTJsMy45NTctMC4wMTNjMC4wNDgtMC4wMDEsMC4wOTUsMCwwLjE0Mi0wLjAwMQoJCUM4LjkyMywyNy41NDIsOC45MjUsMjguMTgzLDguNjI2LDI4Ljc2M3ogTTI2LjYzOCwyNy4xMjFjLTAuMTEzLDEuNzg3LTEuODUzLDMuMTI2LTMuNTkzLDMuMDY1bC0xMS44NywwLjA0NQoJCWMtMC4xMDgtNC41NzktMC4wMDItMTIuNzk1LTAuMTEzLTE3LjM3N2MwLjA2Ni0xLjY5NS0wLjIzOC0zLjQ4MiwwLjQ2Ni01LjA4NGMwLjUzLTEuMjcsMS41NTgtMi4yNDksMi43MjctMi45MzNsMC4wNjEsMC4wMDIKCQljMS41NTYtMC43MDcsMy40MDktMC43NjgsNC45NTktMC4wMTdjMi4xMjcsMC45NDIsMy41MjQsMy4yODEsMy4zMTMsNS42MDNjMC4wNTIsMC44ODEtMC4yOCwyLjE4MiwwLjc2NiwyLjYwOQoJCWMxLjA3MiwwLjI4NywyLjIyMywwLjA2NywzLjMzLDAuMTI3QzI2LjY3NywxNy44MTMsMjYuNzU2LDIyLjQ3MiwyNi42MzgsMjcuMTIxeiBNMzMuODM3LDEwLjczNwoJCWMtMC4yNDgsMC4xMjMtMC41MzMsMC4xMTMtMC43OTcsMC4xMmMtMi41NzUsMC4wMDUtNS4xNDktMC4wMDUtNy43MjEsMC4wMDVjMC4wMDUtMS45MzgtMC4zNjMtMy45Ni0xLjU1Ny01LjU1MQoJCWMtMC4yMzItMC40LTAuNjMtMC42NzctMC44MjYtMS4wOTJsNy4yMDMsMC4xMDRjMi4yNTMsMC42MDYsMy45MTksMi43MTksNC4yMTMsNS4wMDFDMzQuNDksOS44NTEsMzQuMywxMC40MywzMy44MzcsMTAuNzM3eiIvPgo8L2c+Cjwvc3ZnPg=="
+      alt="Posnic"
+    /><span id="tag"></span>
+  </header>
+  <main>
+    <aside>
+      <ol aria-label="Setup progress"></ol>
+      <svg viewBox="0 0 260 170" aria-hidden="true">
+        <circle cx="140" cy="95" r="83" fill="#d5e6ff" />
+        <path d="M10 150h240" stroke="#90afd9" stroke-width="2" />
+        <path d="M24 149V85h29v64m153 0V62h27v87" fill="#bed6fb" />
+        <rect
+          x="55"
+          y="48"
+          width="150"
+          height="100"
+          rx="4"
+          fill="#fff"
+          stroke="#224c83"
+          stroke-width="3"
+        />
+        <path d="M66 24h128l18 33H48Z" fill="#226cca" stroke="#224c83" stroke-width="3" />
+        <path d="M85 25h19l-6 32H74zm36 0h18l3 32h-24zm35 0h19l11 32h-23z" fill="#f8fcff" />
+        <path
+          d="M48 57h164v6q-10 19-23 0-12 19-24 0-12 19-24 0-12 19-24 0-12 19-24 0-12 19-23 0-12 19-22 0Z"
+          fill="#367cdc"
+          stroke="#224c83"
+          stroke-width="2"
+        />
+        <g stroke="#224c83" stroke-width="3" fill="#dff5ff">
+          <rect x="68" y="82" width="70" height="49" rx="3" />
+          <path d="M152 148V82h39v66" />
+        </g>
+        <path d="M76 111l21-21m-9 23 23-23m49 17 14-16" stroke="white" stroke-width="5" />
+        <path d="M159 118v9" stroke="#224c83" stroke-width="3" />
+        <path d="M76 130v-13h18v13m12 0v-21h19v21" fill="#f2ad57" />
+        <path
+          d="M39 133q-25-13-17-32 16 4 18 24 5-26 20-21-1 21-21 29M219 131q-16-19-7-28 9 2 9 18 6-24 16-21 3 17-18 31"
+          fill="#248378"
+        />
+        <path
+          d="M27 130h24l-4 19H31zm182 0h22l-4 19h-14z"
+          fill="#ffad66"
+          stroke="#224c83"
+          stroke-width="2"
+        />
+      </svg>
+    </aside>
+    <section>
+      <div class="step"></div>
+      <h1 tabindex="-1"></h1>
+      <div id="body"></div>
+      <div id="error" role="alert"></div>
+      <div class="actions">
+        <button id="back">Back</button><button id="next" class="primary"></button>
+      </div>
+    </section>
+  </main>
+  <footer><span id="privacy"></span><button id="restart">Restart preview</button></footer>
+  <script>
+    'use strict';
+    const preview = location.protocol === 'file:';
+    const $ = (s) => document.querySelector(s),
+      esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    const names = ['Welcome', 'Database', 'Shop details', 'Owner', 'Review', 'Finish'];
+    const data = {
+      mode: 'new',
+      host: '127.0.0.1',
+      port: '27017',
+      db: 'posnic',
+      country: 'India',
+      lang: 'English',
+      currency: 'INR',
+      zone: 'Asia/Kolkata',
+      ...(preview
+        ? { shop: 'Juniper Market', name: 'Casey Reed', email: 'owner@example.test' }
+        : {}),
+    };
+    let login = '',
+      started = true;
+    let page = 0,
+      existing = false,
+      session = '',
+      target = '',
+      busy = false,
+      config = {},
+      progress;
+    const field = (id, title, type = 'text', optional = false) =>
+      `<label>${title}<input id="${id}" type="${type}" autocomplete="off" ${optional ? '' : 'required'} value="${type === 'password' ? '' : esc(data[id])}"></label>`;
+    const opt = (id, label, help) =>
+      `<label class="option"><input type="radio" name="mode" value="${id}" ${data.mode === id ? 'checked' : ''}><span>${label}<small>${help}</small></span></label>`;
+    const box = (rows) =>
+      '<div class="box">' +
+      rows
+        .map(
+          ([key, value]) =>
+            '<div class="row"><span>' +
+            esc(key) +
+            '</span><strong>' +
+            esc(value) +
+            '</strong></div>',
+        )
+        .join('') +
+      '</div>';
+    function capture() {
+      document
+        .querySelectorAll('#body input:not([type=password],[type=radio]),#body select')
+        .forEach((e) => (data[e.id] = e.type === 'checkbox' ? e.checked : e.value.trim()));
+    }
+    function view(title, intro, html, button) {
+      $('h1').textContent = title;
+      $('#body').innerHTML = '<p>' + esc(intro) + '</p>' + html;
+      $('#next').textContent = button;
+    }
+    function paint() {
+      if (existing) names.splice(2, 2, 'Administrator', 'Connection');
+      else names.splice(2, 2, 'Shop details', 'Owner');
+      $('ol').innerHTML = names
+        .map(
+          (n, i) =>
+            `<li class="${i < page ? 'done' : ''}" ${i === page ? 'aria-current="step"' : ''}><b>${i < page ? '✓' : i + 1}</b><span>${n}</span></li>`,
+        )
+        .join('');
+      $('.step').textContent = 'Step ' + (page + 1) + ' of 6';
+      $('#back').hidden = page === 0 || page === 5;
+      $('#error').textContent = '';
+      if (!page)
+        view(
+          'Welcome to Posnic',
+          'Set up your point of sale on this server. We’ll check the database, then help you open your shop.',
+          (preview || session
+            ? '<div class="box">' +
+              [
+                ['Setup service', 'Ready'],
+                ['Configuration folder', 'Writable'],
+                ['Database', 'Checked next'],
+              ]
+                .map(
+                  ([k, v], i) =>
+                    '<div class="row"><b class="check">' +
+                    (i === 2 ? '→' : '✓') +
+                    '</b><span>' +
+                    k +
+                    '</span><small>' +
+                    v +
+                    '</small></div>',
+                )
+                .join('') +
+              '</div>'
+            : field('access', 'Setup code from your terminal', 'password')) +
+            '<div class="note">' +
+            (preview
+              ? 'Interactive preview · Use fictional details only. Nothing is saved or sent.'
+              : 'Only the server operator can continue. Keep your setup code private.') +
+            '</div>',
+          !session && !preview ? 'Check setup' : 'Get started →',
+        );
+      if (page === 1) {
+        const prior = data.mode === 'saved';
+        view(
+          'Choose your database',
+          'Test the connection before making changes.',
+          (config.saved
+            ? opt('saved', 'Use current configuration', config.saved)
+            : opt('new', 'Create a new database', 'Use the local MongoDB service on this server.') +
+              opt(
+                'existing',
+                'Connect to an existing database',
+                'Use an empty database or reconnect a Posnic shop.',
+              )) +
+            (prior
+              ? ''
+              : (data.mode === 'existing'
+                  ? '<div class="grid">' +
+                    field('host', 'Server') +
+                    field('port', 'Port', 'number') +
+                    '</div>'
+                  : '') +
+                field('db', 'Database name') +
+                '<details><summary>Advanced connection</summary>' +
+                field('uri', 'MongoDB connection string', 'password', true) +
+                '<small>Leave blank for the address above. Include the same database name.</small></details>') +
+            (preview
+              ? '<label>Simulate<select id="scenario">' +
+                [
+                  'Normal',
+                  'Empty database',
+                  'Server unavailable',
+                  'Database missing',
+                  'Foreign data',
+                  'Interrupted setup',
+                  'Version mismatch',
+                ]
+                  .map(
+                    (n) =>
+                      '<option ' + (data.scenario === n ? 'selected' : '') + '>' + n + '</option>',
+                  )
+                  .join('') +
+                '</select></label>'
+              : ''),
+          'Test connection →',
+        );
+        document.querySelectorAll('[name=mode]').forEach(
+          (e) =>
+            (e.onchange = () => {
+              capture();
+              data.mode = e.value;
+              paint();
+            }),
+        );
+      }
+      if (page === 2 && !existing)
+        view(
+          'Tell us about your shop',
+          'You can change these details later in Settings.',
+          field('shop', 'Shop name') +
+            '<div class="grid">' +
+            field('country', 'Country') +
+            '<label>Language<select id="lang">' +
+            (config.languages || ['English', 'Français', 'Español', 'العربية', 'हिन्दी', 'தமிழ்'])
+              .map(
+                (l) =>
+                  '<option ' + (data.lang === l ? 'selected' : '') + '>' + esc(l) + '</option>',
+              )
+              .join('') +
+            '</select></label>' +
+            field('currency', 'Currency code') +
+            field('zone', 'Time zone') +
+            '</div><label class="option"><input type="checkbox" id="demo" ' +
+            (data.demo ? 'checked' : '') +
+            '><span>Explore with sample products<small>Optional. No sales or payments are created.</small></span></label>',
+          'Continue →',
+        );
+      if (page === 2 && existing)
+        view(
+          'Confirm ownership',
+          'Use the existing shop administrator’s sign-in. Your accounts and business data will stay unchanged.',
+          field('email', 'Administrator email', 'email') +
+            field('password', 'Password', 'password') +
+            (preview
+              ? '<small>For this preview, use any fictional password except “wrong”.</small>'
+              : ''),
+          'Verify administrator →',
+        );
+      if (page === 3 && existing)
+        view(
+          'Shop verified',
+          'This server will use the existing shop.',
+          box([
+            ['Database', target],
+            ['Accounts', 'Keep existing'],
+            ['Business records', 'Keep existing'],
+          ]),
+          'Review →',
+        );
+      if (page === 3 && !existing)
+        view(
+          'Create your owner account',
+          'This account will have full shop administrator access.',
+          field('name', 'Full name') +
+            field('email', 'Email', 'email') +
+            field('password', 'Password · 12–20 characters', 'password') +
+            field('confirm', 'Confirm password', 'password') +
+            (preview ? '<button id="fake">Fill fictional passwords</button>' : ''),
+          'Review →',
+        );
+      if ($('#lang'))
+        $('#lang').onchange = () => {
+          document.documentElement.dir = $('#lang').value === 'العربية' ? 'rtl' : 'ltr';
+        };
+      if ($('#fake'))
+        $('#fake').onclick = () => {
+          $('#confirm').value = $('#password').value = crypto
+            .getRandomValues(new Uint32Array(2))
+            .join('')
+            .slice(0, 16)
+            .padEnd(16, 'x');
+        };
+      if (page === 4)
+        view(
+          'Review your setup',
+          'Check the details before you continue.',
+          box([
+            ['Database', target],
+            ...(existing
+              ? [['Shop', 'Existing records preserved']]
+              : [
+                  ['Shop', data.shop],
+                  ['Region', data.country + ' · ' + data.currency],
+                  ['Language', data.lang],
+                  ['Time zone', data.zone],
+                  ['Owner', data.email],
+                  ['Sample products', data.demo ? 'Yes' : 'No'],
+                ]),
+          ]),
+          existing ? 'Connect shop' : 'Install Posnic',
+        );
+      if (page === 5)
+        view(
+          preview || started === true ? 'Your shop is ready' : 'Configuration saved',
+          started === 'managed'
+            ? 'Wait for the installer terminal to confirm the service is ready before signing in.'
+            : 'Sign in with your owner account to open the dashboard.',
+          box([
+            ['Database', target],
+            ['Setup', 'Complete'],
+          ]) + (preview ? '<div class="note">Preview complete. No shop was created.</div>' : ''),
+          'Go to sign in →',
+        );
+      if (page === 5 && !preview && !started) {
+        $('#body').textContent =
+          'Your configuration is saved. Start the API service and check its status before signing in.';
+        $('#next').hidden = true;
+      }
+      $('h1').focus();
+    }
+    async function send(action, payload = {}) {
+      if (preview) {
+        if (action === 'test') {
+          const err = {
+            'Server unavailable': 'MongoDB is unavailable. Start the service and test again.',
+            'Database missing': 'Database not found. Check its name or choose Create new.',
+            'Foreign data': 'This database contains unrelated records. Choose another database.',
+            'Interrupted setup': 'Setup is incomplete. Keep the database and request a review.',
+            'Version mismatch': 'This shop needs a compatible Posnic version.',
+          };
+          if (err[data.scenario]) throw Error(err[data.scenario]);
+          return {
+            target:
+              (data.mode === 'new' ? '127.0.0.1' : data.host) + ':' + data.port + '/' + data.db,
+            existing: data.mode === 'existing' && data.scenario !== 'Empty database',
+          };
+        }
+        if (action === 'owner' && payload.password === 'wrong')
+          throw Error('Administrator sign-in failed. Check your details.');
+        if (action === 'install') await new Promise((r) => setTimeout(r, 650));
+        return {};
+      }
+      const res = await fetch('/setup/' + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Setup': session },
+        body: JSON.stringify(payload),
+      });
+      const result = await res.json();
+      if (!res.ok) throw Error(result.message || 'Setup stopped. Check your terminal.');
+      return result;
+    }
+    async function next() {
+      if (busy) return;
+      const bad = [...document.querySelectorAll('#body input')].find((e) => !e.reportValidity());
+      if (bad) return;
+      capture();
+      busy = true;
+      $('#next').disabled = $('#back').disabled = true;
+      $('#error').textContent = '';
+      try {
+        if (!page && !preview && !session) {
+          config = await send('unlock', { code: $('#access').value });
+          session = config.session;
+          data.mode = config.saved ? 'saved' : 'new';
+          paint();
+          return;
+        }
+        if (page === 1) {
+          if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(data.db) && data.mode !== 'saved')
+            throw Error(
+              'Use a database name starting with a letter, followed by letters, numbers, underscores or dashes.',
+            );
+          const result = await send('test', {
+            mode: data.mode,
+            db: data.db,
+            host: data.host,
+            port: data.port,
+            uri: $('#uri')?.value,
+          });
+          target = result.target;
+          existing = result.existing;
+        }
+        if (page === 2 && !existing) {
+          data.currency = data.currency.toUpperCase();
+          if (data.shop.length < 3)
+            throw Error('Enter at least three characters for the shop name.');
+          if (!Intl.supportedValuesOf('currency').includes(data.currency))
+            throw Error('Enter a three-letter currency such as USD.');
+          try {
+            new Intl.DateTimeFormat('en', { timeZone: data.zone });
+          } catch {
+            throw Error('Use a time zone such as Asia/Kolkata.');
+          }
+        }
+        if (page === (existing ? 2 : 3)) {
+          const password = $('#password').value;
+          if (
+            !existing &&
+            (password.length < 12 || password.length > 20 || password !== $('#confirm').value)
+          )
+            throw Error('Use 12–20 characters and enter the same password twice.');
+          await send('owner', { email: data.email, name: data.name, password });
+        }
+        if (page === 4) {
+          $('#body').innerHTML =
+            '<p role="status">Preparing your shop…</p><progress aria-label="Installation in progress"></progress>';
+          if (!preview)
+            progress = setInterval(async () => {
+              try {
+                const r = await send('progress');
+                const el = $('[role=status]');
+                if (el) el.textContent = r.phase;
+              } catch {}
+            }, 500);
+          try {
+            const result = await send(
+              'install',
+              existing
+                ? {}
+                : {
+                    shop: data.shop,
+                    country: data.country,
+                    lang: data.lang,
+                    zone: data.zone,
+                    currency: data.currency,
+                    demo: data.demo,
+                  },
+            );
+            login = 'http://127.0.0.1:' + result.port + '/public/login.html';
+            started = result.ready;
+            session = '';
+            config = {};
+          } catch (e) {
+            paint();
+            throw e;
+          } finally {
+            clearInterval(progress);
+          }
+        }
+        if (page === 5) {
+          if (preview) {
+            $('#body').innerHTML =
+              '<p>Sign-in preview · No credentials are needed.</p>' +
+              box([['Status', 'Ready for sign-in']]);
+            $('#next').hidden = true;
+          } else location.replace(login);
+          return;
+        }
+        page++;
+        paint();
+      } catch (e) {
+        $('#error').textContent =
+          e instanceof TypeError
+            ? 'Connection interrupted. Check the terminal before retrying.'
+            : e.message;
+      } finally {
+        document.querySelectorAll('input[type=password]').forEach((e) => (e.value = ''));
+        busy = false;
+        $('#next').disabled = $('#back').disabled = false;
+      }
+    }
+    $('#tag').textContent = preview ? 'Setup preview' : 'Self-hosted setup';
+    $('#privacy').textContent = preview
+      ? 'Offline demo · Fictional data only'
+      : 'Private setup · Local connection';
+    $('#restart').hidden = !preview;
+    $('#restart').onclick = () => location.reload();
+    $('#back').onclick = () => {
+      capture();
+      page--;
+      paint();
+    };
+    $('#next').onclick = next;
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox],[type=radio])')) {
+        e.preventDefault();
+        next();
+      }
+    });
+    paint();
+  </script>
+</html>
