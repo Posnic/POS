@@ -5030,6 +5030,46 @@ test('invalid prices, duplicate SKUs, unknown items and stale reviews produce no
   assert.match((await confirm(fresh.review)).answer,/updated: 2/);
 });
 
+test('selling price guidance respects current financial access for single and spreadsheet edits',async()=>{
+  const id=await item('0007',{company_price:37.42});
+  const rights=financials=>db.collection('users').updateOne({_id:owner},{$set:{
+    usertype:'staff',role:'staff','access.dashboard.financials':financials
+  }});
+  await rights(true);
+  await setMode('ask');
+  const opts={status:400,envelope:true};
+  const sheet=()=>upload('itemid,selling_price\n0007,30',opts);
+  const edit=()=>post('ask',{question:'Edit SKU 0007 to Rs30'},opts);
+  for(const request of [sheet,edit])assert.match((await request()).message,/37\.42/);
+  const review=await upload('itemid,selling_price\n0007,42');
+  await db.collection('items').updateOne({_id:id},{$set:{company_price:44.87}});
+  const stale=await confirm(review.review,opts);
+  assert.equal(stale.code,'stale_price_review');
+  assert.match(stale.message,/44\.87/);
+  await rights(false);
+  const retry=await confirm(review.review,opts);
+  assert.equal(retry.code,'stale_price_review');
+  assert.match(retry.message,/Review the file again/);
+  assert.doesNotMatch(JSON.stringify(retry),/44\.87|37\.42/);
+  for(const request of [sheet,edit]){
+    const response=await request();
+    assert.doesNotMatch(JSON.stringify(response),/44\.87|37\.42/);
+    assert.match(response.message,/selling price/i);
+    if(request===sheet)assert.match(response.message,/Row 2 · SKU 0007/);
+  }
+  const high=await upload('itemid,selling_price\n0007,105',opts);
+  assert.match(high.message,/exceeds MRP \(100\)/);
+  const saved=await db.collection('items').findOne({_id:id});
+  assert.deepEqual([saved.selling_price,saved.company_price,saved.available_quantity],[50,44.87,10]);
+  assert.equal(await db.collection('price_history').countDocuments({item_id:id}),0);
+  assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'assist_file_applied','detail.review':review.review}),0);
+  const correction=await upload('itemid,selling_price\n0007,60');
+  await confirm(correction.review);await confirm(correction.review);
+  assert.equal((await db.collection('items').findOne({_id:id})).selling_price,60);
+  assert.equal(await db.collection('price_history').countDocuments({item_id:id}),1);
+  assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'assist_file_applied','detail.review':correction.review}),1);
+});
+
 test('one price preview identifies catalog conflicts by original worksheet row',async()=>{
   await item('HIGH');await item('LOW');await item('DUP');await item('DUP');await item('OK');
   const csv='itemid,selling_price\nHIGH,105\nUNKNOWN,50\nLOW,20\nDUP,75\nOK,60';

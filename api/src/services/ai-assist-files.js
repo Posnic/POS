@@ -462,7 +462,11 @@ async function confirm(req, res) {
     res.status(400).json({
       type: 'error',
       code: row.kind === 'import' ? 'stale_catalog_review' : 'stale_price_review',
-      message,
+      // An earlier attempt may have stored a financial limit under a prior grant.
+      message:
+        row.kind === 'prices' && !catalog.canReadCost(req)
+          ? 'No prices were updated. Review the file again against the current catalog.'
+          : message,
     });
   if (row.state === 'stale') return staleReview(row.answer);
   if (row.state === 'done') return res.json({ type: 'success', data: { answer: row.answer } });

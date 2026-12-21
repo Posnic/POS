@@ -3,7 +3,7 @@
 const {randomUUID}=require('node:crypto');
 const ItemRepository = require('../repositories/item.repository');
 const { activeCatalog } = require('./ask-posnic-catalog');
-const { fail, outlet } = require('./ai-assist-catalog');
+const { fail, outlet, priceRuleMessage } = require('./ai-assist-catalog');
 
 function reportErrors(errors) {
   if (!errors.length) return;
@@ -74,14 +74,7 @@ async function preview(req, db, rows, rowNumbers, options={}) {
     }
     const violation = repository._priceRuleViolation(item, 'selling_price', after);
     if (violation) {
-      errors.push(
-        label +
-          ' selling price ' +
-          (violation.rule === 'exceeds_mrp' ? 'exceeds MRP' : 'is below cost') +
-          ' (' +
-          violation.limit +
-          ').'
-      );
+      errors.push(label + ' selling price ' + priceRuleMessage(req, violation));
       continue;
     }
     changes.push({

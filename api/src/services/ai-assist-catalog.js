@@ -173,6 +173,13 @@ function right(req, module, verb) {
 function canReadCost(req) {
   return hasRight(req,'item','read') && require('../controllers/dashboard.controller').canSeeFinancials(req.user);
 }
+function priceRuleMessage(req, violation, currency) {
+  const mrp = violation.rule === 'exceeds_mrp';
+  if (!mrp && !canReadCost(req))
+    return 'does not meet the pricing rules. Ask a manager to review it.';
+  const amount = currency ? currency + ' ' + violation.limit : violation.limit;
+  return (mrp ? 'exceeds MRP' : 'is below cost') + ' (' + amount + ').';
+}
 function priceField(op) {
   return op.kind === 'cost' ? 'company_price' : 'selling_price';
 }
@@ -382,16 +389,7 @@ async function lookup(db, req, op, allowChoice = false) {
       priceField(op),
       op.amount
     );
-    if (violation)
-      fail(
-        'The selling price ' +
-          (violation.rule === 'exceeds_mrp' ? 'exceeds MRP' : 'is below cost') +
-          ' (' +
-          currency +
-          ' ' +
-          violation.limit +
-          ').'
-      );
+    if (violation) fail('The selling price ' + priceRuleMessage(req, violation, currency));
   }
   const item = matches[0];
   if (op.kind === 'create' && item) {
@@ -1474,6 +1472,8 @@ module.exports = {
   details,
   taxDetails,
   authorize,
+  canReadCost,
+  priceRuleMessage,
   right,
   outlet,
   fail,
