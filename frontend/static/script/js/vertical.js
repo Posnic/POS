@@ -53,12 +53,23 @@ $(document).ready(function() {
     });
     /* -- Bootstrap Popover -- */
     $('[data-toggle="popover"]').popover();
-    // Bootstrap sanitizes the template for every instance. Initialize only
-    // the requested hint, before its normal hover or focus handler runs.
-    function prepareTooltip(event) {
-        var hint = event.target.closest && event.target.closest('[data-toggle="tooltip"]');
-        if (hint && !$(hint).data('bs.tooltip')) $(hint).tooltip();
-    }
-    document.addEventListener('mouseover', prepareTooltip, true);
-    document.addEventListener('focusin', prepareTooltip, true);
+    // Bootstrap delegates both events, including the first focus on a child
+    // of a hint and controls inserted after startup. Keep one shared handler.
+    // Synchronous dismissal keeps a refocusing dropdown from leaving a
+    // transparent tooltip over the next control while Bootstrap fades out.
+    body.tooltip({selector: '[data-toggle="tooltip"]', container: 'body', animation: false,
+        placement: 'top', trigger: 'hover focus', delay: {show: 250, hide: 0}});
+    body.on('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        $('[data-toggle="tooltip"][aria-describedby]').each(function () {
+            if ($(this).data('bs.tooltip')) $(this).tooltip('hide');
+        });
+        // Bootstrap 4.3 dispatches a click even on a closed dropdown when
+        // Escape reaches its document handler. Only open menus need that click.
+        var toggle = $(event.target).closest('.topbar [data-toggle="dropdown"]');
+        if (toggle.length && toggle.attr('aria-expanded') !== 'true' && !toggle.parent().hasClass('show')) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    });
 });

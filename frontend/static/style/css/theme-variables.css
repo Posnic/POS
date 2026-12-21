@@ -1294,6 +1294,31 @@ table.dataTable thead th,
 /* Item-name link in tables was blue (.table_model_item has color:#506fe4 !important). */
 [data-theme="comfort"] .table_model_item { color: #4F7A69 !important; }
 
+/* Dashboard hints share the active palette, including custom and dark themes. */
+.vertical-layout .topbar .infobar-icon:focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: 2px;
+}
+.vertical-layout > .tooltip.show { opacity: 1; }
+.vertical-layout > .tooltip .tooltip-inner {
+    background-color: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+    font-family: var(--theme-font-family);
+    font-size: var(--theme-font-size-small);
+    overflow-wrap: anywhere;
+}
+.vertical-layout > .bs-tooltip-top .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="top"] .arrow::before { border-top-color: var(--theme-text-primary); }
+.vertical-layout > .bs-tooltip-bottom .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="bottom"] .arrow::before { border-bottom-color: var(--theme-text-primary); }
+.vertical-layout > .bs-tooltip-left .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="left"] .arrow::before { border-left-color: var(--theme-text-primary); }
+.vertical-layout > .bs-tooltip-right .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="right"] .arrow::before { border-right-color: var(--theme-text-primary); }
+@media (prefers-reduced-motion: reduce) {
+    .vertical-layout > .tooltip.fade { transition: none; }
+}
+
 /* Icon tooltips: dark sage instead of pure black, to sit with the theme. */
 [data-theme="comfort"] .tooltip-inner { background-color: #3E6153 !important; color: #FBF6EA !important; }
 [data-theme="comfort"] .bs-tooltip-top .arrow::before,

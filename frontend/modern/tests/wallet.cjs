@@ -868,6 +868,12 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         const storage = process.env.CHECK_TOUCH_STORAGE === '1' && require('./checkout-storage.cjs');
         const session = storage && await storage.seed(page);
         const profile=process.env.PROFILE_HANDOFF==='1' && await require('./handoff-profile.cjs')(page);
+        const checkWidgets=process.env.CHECK_HANDOFF_WIDGETS==='1';
+        const tableReads=[];
+        const trackTables=request=>{
+            if (new URL(request.url()).pathname==='/setting/getTableOrderAll') tableReads.push(request.method());
+        };
+        if (checkWidgets) page.on('request',trackTables);
         const clickStart=Date.now();
         await page.click('#classic');
         const handoff=Date.now();
@@ -891,11 +897,31 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             } else {
                 assert.equal(focused,true,'cashier should be able to type without a click');
             }
+            // A delayed key can make the scanner flush a prefix. "C" also
+            // matches Croissant, so measure only the completed query's result.
+            await page.$eval(input,el=>{
+                const widget=$(el).autocomplete();
+                const original=widget.options.onSearchComplete;
+                widget.setOptions({onSearchComplete:function(query,rows){
+                    el.dataset.lookupLength=String(query.length);
+                    if (query==='Croiss') {
+                        el.dataset.completeLookup='true';
+                        widget.setOptions({onSearchComplete:original});
+                    }
+                    return original.call(this,query,rows);
+                }});
+            });
             const typingStart=Date.now();
-            await page.keyboard.type('Croiss',{delay:100});
+            if (process.env.CHECK_HANDOFF_PAUSE==='1') {
+                await page.keyboard.type('C');
+                await page.waitForSelector('#sales_new_item_name[data-lookup-length="1"]');
+                console.log('PASS partial query returned before the suffix');
+                await page.keyboard.type('roiss',{delay:100});
+            } else await page.keyboard.type('Croiss',{delay:100});
             const typed=Date.now();
-            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
-                .some(el=>el.getClientRects().length && el.textContent.includes('Croissant')));
+            await page.waitForFunction(()=>document.querySelector('#sales_new_item_name[data-complete-lookup="true"]') &&
+                [...document.querySelectorAll('.autocomplete-suggestion')]
+                    .some(el=>el.getClientRects().length && el.textContent.includes('Croissant')));
             const resultAt=Date.now();
             if(profile) await profile();
             console.log('Classic click to product result ms',resultAt-clickStart);
@@ -945,7 +971,21 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await capture('escape-lookup');
             assert.equal(reopened,false);
             await page.keyboard.press('Backspace');
-            if(process.env.CHECK_HANDOFF_WIDGETS==='1'){
+            if(checkWidgets){
+                await page.waitForFunction(()=>jQuery.active===0);
+                page.off('request',trackTables);
+                assert.deepEqual(tableReads,[],'No restaurant settings read during retail checkout');
+                console.log('PASS no restaurant table lookup during retail startup');
+                const hints=await page.evaluate(()=>{
+                    const nodes=[...document.querySelectorAll('[data-toggle="tooltip"]')];
+                    const count=()=>nodes.filter(el=>!!jQuery.data(el,'bs.tooltip')).length;
+                    const ready=count();
+                    PosnicPro.tableOrders.renderPage();
+                    return {total:nodes.length,ready,after:count()};
+                });
+                console.log('Checkout tooltip instances',JSON.stringify(hints));
+                assert.ok(hints.total>20 && hints.ready<10,'Only requested hints should have Bootstrap instances');
+                assert.equal(hints.after,hints.ready,'Table pagination must not initialize unrelated controls');
                 const icon='#dropdown-theme a.infobar-icon';
                 const hint='li[data-toggle="tooltip"]:has(#dropdown-theme)';
                 await page.focus(icon);
@@ -955,7 +995,26 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     return text && text===el.dataset.originalTitle;
                 });
                 assert.ok(tip,'Translated Bootstrap hint on first keyboard focus');
+                await page.waitForFunction(()=>getComputedStyle(document.querySelector('.tooltip.show')).opacity==='1');
                 await capture('theme-hint');
+                if (process.env.CHECK_DRAWER_THEMES==='1') await require('./checkout-hints.cjs')(page,capture);
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
+                const expanded=()=>page.$eval(icon,el=>el.getAttribute('aria-expanded'));
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'themelink');
+                assert.equal(await expanded(),'false','Escape must not open a closed dropdown');
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#dropdown-theme .dropdown-menu.show',{visible:true});
+                assert.equal(await expanded(),'true');
+                await capture('theme-menu');
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('#dropdown-theme .dropdown-menu',{hidden:true});
+                assert.equal(await expanded(),'false');
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'themelink');
+                console.log('PASS Escape leaves closed theme menu closed and dismisses open menu');
+                await page.focus(input);
+                await page.focus(icon);
+                await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
                 await page.focus(input);
                 await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
                 await page.hover(icon);
@@ -995,6 +1054,19 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     PosnicPro.customers.customer_phone===intlTelInputGlobals.getInstance(el)&&
                     el.closest('.iti').querySelectorAll('.iti__country').length>200&&
                     document.querySelectorAll('#customer_add_form .iti').length===1));
+                // Replay both settings refreshes after the operator opened a drawer.
+                // Use the real isolated APIs, including the optional restaurant list.
+                const refreshed=['/setting/getDenomAll','/setting/getTableOrderAll'].map(path=>
+                    page.waitForResponse(response=>new URL(response.url()).pathname===path));
+                await page.evaluate(()=>{
+                    PosnicPro.denom.denomTable('startup');
+                    PosnicPro.tableOrders.tableOrdersTable('startup');
+                });
+                for (const response of await Promise.all(refreshed)) assert.ok([200,304].includes(response.status()));
+                await page.waitForFunction(()=>jQuery.active===0);
+                assert.ok(await page.$eval('#customer_phone',el=>document.activeElement===el &&
+                    el.getBoundingClientRect().width>0 && getComputedStyle(el.closest('.infobar-settings-sidebar')).contentVisibility==='visible'));
+                console.log('PASS background settings kept customer drawer and phone focus');
                 await capture('customer-phone');
                 if(process.env.CHECK_DRAWER_THEMES==='1') await require('./checkout-drawers.cjs')(page,capture);
                 console.log('PASS customer phone and country picker on demand');

@@ -1623,8 +1623,11 @@ if ($wrapper.length) {
                 });
                 PosnicPro.stocklogs.viewLowStockDashboard();
                 PosnicPro.getBranchDropdownOption(reason);
-                PosnicPro.denom.denomTable();
-                PosnicPro.tableOrders.tableOrdersTable();
+                PosnicPro.denom.denomTable(reason);
+                // Restaurant settings load on entry. Retail checkout has no table picker.
+                if (reason !== 'startup' || data.table_options === true) {
+                    PosnicPro.tableOrders.tableOrdersTable(reason);
+                }
                 /* Razorpay can only be offered once the shop's key is stored.
                    The switch was simply greyed out, which tells a shopkeeper
                    nothing about why or where to fix it - so the reason shows
@@ -3396,10 +3399,10 @@ PosnicPro.denom = {
     triggerTaxDelete: function (id) {
         PosnicPro.denom.deleteDenomField(id);
     },
-    denomTable: function () {
+    denomTable: function (reason) {
         var loader = $(".loader-table-tax");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
-        PosnicPro.HideSideBarModal();
+        if (reason !== 'startup') PosnicPro.HideSideBarModal();
         var table = $('#view_denom');
         var params = {
             url: 'setting/getDenomAll'
@@ -3425,7 +3428,7 @@ PosnicPro.denom = {
                     };
 
                 }
-                $('span.number').number(true, 2);
+                table.find('span.number').number(true, 2);
                 loader.find(".loadingSpinner:first").remove();
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -3581,10 +3584,10 @@ PosnicPro.tableOrders = {
     triggerTaxDelete: function (id) {
         PosnicPro.tableOrders.deleteTableOrderField(id);
     },
-    tableOrdersTable: function () {
+    tableOrdersTable: function (reason) {
         var loader = $(".loader-table-tableorder");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
-        PosnicPro.HideSideBarModal();
+        if (reason !== 'startup') PosnicPro.HideSideBarModal();
         var table = $('#view_tableorder');
         var params = {
             url: 'setting/getTableOrderAll'
@@ -3628,15 +3631,31 @@ PosnicPro.tableOrders = {
         $('#view_tableorder_showing_to').text(endIndex);
         $('#view_tableorder_total').text(totalItems);
         
-        // Render table rows for current page
+        // This list also loads in the background during New Sale. Build only
+        // this page's rows. vertical.js delegates tooltips for dynamic controls.
+        const body = table.children('tbody');
+        const canEdit = PosnicPro.aclLoaded() && PosnicPro.checkAccess('branch', 'write');
+        const canDelete = PosnicPro.aclLoaded() && PosnicPro.checkAccess('branch', 'delete');
         for (var i = startIndex; i < endIndex; i++) {
-            let row = data[i];
-            let edit = '<a href="#/settings/tableorder/' + row.tableorder_id + '/edit" id="setting_tableorder_edit_' + row.tableorder_id + '" data-toggle="tooltip" title="Edit Table Order" data-t-title="lang_edit_table_order" class="btn btn-primary-rgba mobile_tooltip mb-1 mr-1" data-module="branch" data-access="write" data-tableordervalue="' + row.tableorder_value + '" ><i class="feather icon-edit"></i></a>';
-            let deleted = '<a href="#/settings/tableorder/' + row.tableorder_id + '/delete" id="setting_tableorder_delete_' + row.tableorder_id + '" data-toggle="tooltip" title="Delete Table Order" data-t-title="lang_delete_table_order" class="btn btn-danger-rgba mobile_tooltip mb-1 mr-1" data-module="branch" data-access="delete" data-tableordervalue="' + row.tableorder_value + '" ><i class="feather icon-trash"></i></a>';
-            let trow = '<tr><td scope="row" width="10%">' + (i + 1) + '</td><td width="10%" class="text-right">' + row.tableorder_value + '</td><td width="40%" class="text-center">' + edit + ' ' + deleted + '</td></tr>';
-            table.children('tbody').append(trow);
+            const row = data[i];
+            const tr = $('<tr>').appendTo(body);
+            $('<td scope="row" width="10%">').text(i + 1).appendTo(tr);
+            $('<td width="10%" class="text-right">').text(row.tableorder_value).appendTo(tr);
+            const actions = $('<td width="40%" class="text-center">').appendTo(tr);
+            const action = function (verb, access, color, icon, title) {
+                const link = $('<a>').attr({
+                    href: '#/settings/tableorder/' + encodeURIComponent(row.tableorder_id) + '/' + verb,
+                    id: 'setting_tableorder_' + verb + '_' + row.tableorder_id,
+                    'data-module': 'branch', 'data-access': access, 'data-tableordervalue': row.tableorder_value,
+                    'data-toggle': 'tooltip', 'data-t-title': 'lang_' + verb + '_table_order',
+                    title: title, 'aria-label': title + ' ' + row.tableorder_value
+                }).addClass('btn mobile_tooltip mb-1 mr-1 btn-' + color + '-rgba').appendTo(actions);
+                $('<i aria-hidden="true">').addClass('feather icon-' + icon).appendTo(link);
+            };
+            if (canEdit) action('edit', 'write', 'primary', 'edit', PosnicPro.i18n.t('lang_edit_table_order', 'Edit Table Order'));
+            if (canDelete) action('delete', 'delete', 'danger', 'trash', PosnicPro.i18n.t('lang_delete_table_order', 'Delete Table Order'));
         }
-        
+
         // Store tables list for sales module
         PosnicPro.sales.tablesList = data.map(function(row) {
             return {
@@ -3647,12 +3666,8 @@ PosnicPro.tableOrders = {
         
         // Update pagination buttons
         PosnicPro.tableOrders.updatePaginationButtons();
-        
-        // Initialize tooltips
-        $('[data-toggle="tooltip"]').tooltip();
-        $('span.number').number(true, 2);
     },
-    
+
     updatePaginationButtons: function() {
         var currentPage = PosnicPro.tableOrders.currentPage;
         var totalPages = PosnicPro.tableOrders.totalPages;

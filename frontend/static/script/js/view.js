@@ -182,12 +182,11 @@ $(".click-action-button").click(function () {
     $(this).attr('aria-expanded', String(expanded)).toggleClass('click-action-buttons', expanded);
 
 });
-$('[data-toggle="tooltip"]').on('click', function () {
-    $(this).tooltip('hide');
+$(document).on('click', '[data-toggle="tooltip"]', function () {
+    if ($(this).data('bs.tooltip')) $(this).tooltip('hide');
 });
 
 function setLocalValue() {
-    $("body").tooltip({'delay': {show: 250, hide: 0}, selector: '[data-toggle="tooltip"]', container: 'body', placement: "top", trigger: 'hover'});
     __posnicDashboardSelects();
     /*
      * The header showed a literal "null null".
