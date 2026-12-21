@@ -4703,9 +4703,8 @@ PosnicPro = {
  * so `PosnicPro.customers.customer_phone.isValidNumber()` still works and
  * simply builds the widget at that moment. Three triggers, whichever comes
  * first: the user focusing the field, any code touching the property, or -
- * on desktop only - an idle callback, so the flag appears without anyone
- * noticing a change. Phones skip the idle build on purpose: there the whole
- * point is that those nodes never exist unless the field is used.
+ * on desktop only - the field coming into view. Hidden forms and offscreen
+ * drawers should not construct country lists while a cashier types.
  */
 /*
  * "Collapse the menu so this screen gets the room" - what the sale, item
@@ -4735,23 +4734,42 @@ PosnicPro.renderNoRecords = function (selector, message) {
 
 PosnicPro.lazyPhoneInput = function (selector, target, prop, opts) {
     var made = null;
+    var observer;
+    // A settings read can supply these defaults before the form opens.
+    // Leave the current input value authoritative for keyboard/autofill edits.
+    var options = Object.assign({}, opts);
     function build() {
         if (made) { return made; }
         var el = document.querySelector(selector);
         if (!el) { return null; }
         try {
             var existing = window.intlTelInputGlobals && window.intlTelInputGlobals.getInstance(el);
-            made = existing || window.intlTelInput(el, opts || {});
+            made = existing || window.intlTelInput(el, options);
+            if (made && observer) observer.disconnect();
         } catch (e) { return null; }
         return made;
     }
     try {
         Object.defineProperty(target, prop, { configurable: true, get: build });
     } catch (e) { target[prop] = build(); }
+    build.setNumber = function (value) {
+        if (made) return made.setNumber(value);
+        var field = document.querySelector(selector);
+        if (field) field.value = value;
+    };
+    build.setCountry = function (code) {
+        if (made) return made.setCountry(code);
+        if (code) options.initialCountry = code;
+    };
     $(document).on('focusin', selector, build);
     if (!window.__mobileSafeMode) {
-        var idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 4000); };
-        idle(function () { build(); });
+        var field = document.querySelector(selector);
+        if (!made && field && window.IntersectionObserver) {
+            observer = new window.IntersectionObserver(function (entries) {
+                if (entries.some(function (entry) { return entry.intersectionRatio > 0; })) build();
+            }, { threshold: 0.01 });
+            observer.observe(field);
+        }
     }
     return build;
 };

@@ -897,7 +897,6 @@ PosnicPro.settings = {
                 let country_id = data.country_id;
                 PosnicPro.local.set('countryid', country_id);
                 var shopState = data.state && data.state !== 'null' && data.state !== 'undefined' ? data.state : '';
-                PosnicPro.settings.loadSelectSettingState(country_id, shopState);
                 PosnicPro.record_id = id;
                 PosnicPro.roundoff = data.roundOff;
                 // Hidden when the module is off OR nothing is configured.
@@ -914,7 +913,8 @@ PosnicPro.settings = {
                 $('#store_address').val(data.store_address);
                 $('#address').val(data.address);
                 $('#store_email').val(data.store_email);
-                PosnicPro.settings.store_telephone.setNumber(data.store_telephone || '');
+                (PosnicPro.settings.storePhoneDefaults || PosnicPro.settings.store_telephone).setNumber(data.store_telephone || '');
+                PosnicPro.settings.loadSelectSettingState(country_id, shopState, data.store_telephone);
                 $('#store_alternativephone').val(data.store_alternativephone);
                 $('#place').val(data.place);
                 $('#city').val(data.city);
@@ -3012,7 +3012,13 @@ loadSelectSettingCountry: function (force) {
         });
         return ready.promise();
     },
-    loadSelectSettingState: function (id, selectedState) {
+    loadSelectSettingState: function (id, selectedState, savedPhone) {
+        // A branch address supplies a default, never a replacement for an
+        // international number or a prefix the operator chose while loading.
+        var phone = document.getElementById('store_telephone');
+        var initialPhone = phone && phone.value;
+        var picker = phone && window.intlTelInputGlobals && window.intlTelInputGlobals.getInstance(phone);
+        var initialCountry = picker && picker.getSelectedCountryData().iso2;
         var request = (this.stateRequest || 0) + 1; this.stateRequest = request;
         if (selectedState === undefined) selectedState = $('#setting_country').val() === PosnicPro.local.get('country_setting') ? PosnicPro.local.get('state_setting') : '';
         var stateSelect = $('#setting_state');
@@ -3033,7 +3039,13 @@ loadSelectSettingCountry: function (force) {
             var match = Array.from(stateSelect[0].options).find(function (option) { return option.value.trim().toLowerCase() === String(selectedState || '').trim().toLowerCase(); });
             if (!match && selectedState) stateSelect.append(new Option(selectedState, selectedState));
             stateSelect.val(match ? match.value : (selectedState || '')).trigger('change.select2');
-            (PosnicPro.settings.store_telephone || { setCountry: function () {} }).setCountry(response.data['countrySortName']);
+            var national = savedPhone && !/^\s*\+/.test(savedPhone);
+            var current = phone && window.intlTelInputGlobals && window.intlTelInputGlobals.getInstance(phone);
+            if (phone && (!initialPhone || national) && initialPhone === phone.value &&
+                (!current || current.getSelectedCountryData().iso2 === initialCountry)) {
+                var defaults = PosnicPro.settings.storePhoneDefaults || PosnicPro.settings.store_telephone;
+                if (defaults && response.data.countrySortName) defaults.setCountry(response.data.countrySortName);
+            }
         }, function (xhr) {
             var response = jQuery.parseJSON(xhr.responseText);
             PosnicPro.alert(response.type, response.message);
@@ -5428,7 +5440,7 @@ PosnicPro.settings.initPrintEditors = function () {
 
 
 $(function () {
-    PosnicPro.lazyPhoneInput('#store_telephone', PosnicPro.settings, 'store_telephone', {
+    PosnicPro.settings.storePhoneDefaults = PosnicPro.lazyPhoneInput('#store_telephone', PosnicPro.settings, 'store_telephone', {
         separateDialCode: true,
         initialCountry: 'in',
         preferredCountries: ['in'],

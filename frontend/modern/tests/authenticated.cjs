@@ -291,7 +291,9 @@ async function run() {
                 branch_id,license,name:'General Supplier',email:'general@example.test'
             });
             await db.collection('branches').updateOne({_id:branch_id},{$set:{
-                default_supplier:supplier.insertedId,
+                default_supplier:supplier.insertedId,store_telephone:'+442079460123',
+                client_dateformat:'dd/mm/yyyy',store_email:'bakery@example.test',
+                store_address:'10 Bakery Lane',printing_address:'10 Bakery Lane',
                 country:'India',country_id:'101',state:'Tamil Nadu',currency_text:'India Rupee / INR or ₹',
                 currency_type:'INR',currency_value:[{currency_text:'INR',currency_sign:'Rs'}],time_zone:'Asia/Calcutta'
             }});
@@ -420,6 +422,32 @@ async function run() {
             await page.waitForSelector('#setting_add button[type=submit]:enabled',{visible:true});
             await page.waitForFunction(()=>!window.jQuery.active && document.querySelector('#store_name').value==='Test Bakery');
             await capture('shop');
+            await page.waitForFunction(()=>window.intlTelInputUtils && document.querySelector('#store_telephone[data-intl-tel-input-id]'));
+            const savedPhone=await page.evaluate(()=>{
+                const field=document.querySelector('#store_telephone');
+                const widget=intlTelInputGlobals.getInstance(field);
+                return [widget.getSelectedCountryData().iso2,widget.getNumber(),widget===PosnicPro.settings.store_telephone];
+            });
+            assert.deepEqual(savedPhone,['gb',branch.store_telephone,true],'State refresh must not replace the saved phone prefix');
+            console.log('PASS saved international shop telephone and widget identity');
+            const originalViewport=page.viewport();
+            for(const width of [1024,1366,390]){
+                await page.setViewport({...originalViewport,width});
+                await page.evaluate(()=>document.fonts.ready.then(()=>true));
+                const metrics=await page.evaluate(()=>{
+                    const tel=document.querySelector('#store_telephone');
+                    const search=document.querySelector('#posnic-header-search');
+                    const text=search.querySelector('span');
+                    return {numberOverflow:tel.scrollWidth-tel.clientWidth,
+                        columns:getComputedStyle(tel.closest('.record-grid')).gridTemplateColumns,
+                        headerOverflow:Math.max(search.scrollWidth-search.clientWidth,text.scrollWidth-text.clientWidth)};
+                });
+                console.log('Branch geometry',width,JSON.stringify(metrics));
+                await page.$eval('#store_telephone',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture('phone-'+width);
+                assert.ok(metrics.numberOverflow<=1 && metrics.headerOverflow<=1,'Complete phone and search text at '+width);
+            }
+            await page.setViewport(originalViewport);
             for(const id of ['setting_country','currency_setting','time_zone']){
                 const tab=await page.$eval('#'+id,el=>el.closest('[role=tabpanel]').getAttribute('aria-labelledby'));
                 await page.click('#'+tab);
@@ -473,6 +501,25 @@ async function run() {
             assert.deepEqual(await db.collection('branches').findOne({_id:branch._id}),branch);
             assert.equal(writes,0);
             console.log('PASS branch references and keyboard report filter');
+            if(process.env.CHECK_BRANCH_PHONE_SAVE==='1'){
+                await page.click('#setting_add-section-0-tab');
+                await page.focus('#store_name');
+                await page.keyboard.down('Control');
+                await page.keyboard.press('a');
+                await page.keyboard.up('Control');
+                await page.keyboard.type('Updated Bakery');
+                assert.equal(await page.$eval('#store_name',field=>field.value),'Updated Bakery');
+                const saved=page.waitForResponse(r=>new URL(r.url()).pathname==='/setting/updateGeneralSetting'&&r.request().method()==='PUT',{timeout:12000});
+                await page.click('#setting_add button[type=submit]');
+                const response=await saved;
+                assert.equal(response.status(),200);
+                assert.equal(JSON.parse(response.request().postData()).store_telephone,branch.store_telephone);
+                const updated=await db.collection('branches').findOne({_id:branch._id});
+                assert.equal(updated.branch_name,'Updated Bakery');
+                assert.equal(updated.store_telephone,branch.store_telephone);
+                assert.equal(writes,0);
+                console.log('PASS branch name edit preserves saved international phone through PUT and database');
+            }
             return;
         }
         if (manageEmail) {

@@ -120,6 +120,11 @@
 #user_form_upload:has(#apiMethod:checked) .profilebox { display: none; }
 .record-grid > .form-group > label { display: block; }
 .record-grid .iti { display: block; width: 100%; }
+/* The branch rail and logo leave much less space than the viewport suggests.
+   Fit at most two columns and reserve room for the separate dial code. */
+#setting_add-section-0 .record-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17rem, 50% - 11px)), 1fr));
+}
 #customer_add_form .record-grid > .form-group:has(#customer_name),
 #supplier_add .record-grid > .form-group:has(#supplier_name) { grid-column: auto; }
 #user_form_upload .record-grid > .form-group:has(#users_email) { grid-column: 1 / -1; }

@@ -53,6 +53,12 @@ $(document).ready(function() {
     });
     /* -- Bootstrap Popover -- */
     $('[data-toggle="popover"]').popover();
-    /* -- Bootstrap Tooltip -- */
-    $('[data-toggle="tooltip"]').tooltip();
+    // Bootstrap sanitizes the template for every instance. Initialize only
+    // the requested hint, before its normal hover or focus handler runs.
+    function prepareTooltip(event) {
+        var hint = event.target.closest && event.target.closest('[data-toggle="tooltip"]');
+        if (hint && !$(hint).data('bs.tooltip')) $(hint).tooltip();
+    }
+    document.addEventListener('mouseover', prepareTooltip, true);
+    document.addEventListener('focusin', prepareTooltip, true);
 });

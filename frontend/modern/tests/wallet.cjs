@@ -889,6 +889,11 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             console.log('Classic click to product result ms',resultAt-clickStart);
             console.log('Classic search ms',JSON.stringify({typing:typed-typingStart,afterTyping:resultAt-typed}));
             assert.equal(await page.$eval(input,el=>el.value),'Croiss');
+            const phoneWidgets=await page.evaluate(()=>[...document.querySelectorAll('[data-intl-tel-input-id]')].map(el=>({
+                id:el.id,visible:!!el.getClientRects().length,options:el.closest('.iti')?.querySelectorAll('.iti__country').length
+            })));
+            console.log('Classic phone widgets at first result',JSON.stringify(phoneWidgets));
+            assert.deepEqual(phoneWidgets,[],'Closed contact forms should not build country lists during checkout');
             await capture('first-search');
             await page.keyboard.press('Escape');
             await page.keyboard.down('Control');
@@ -921,6 +926,26 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await capture('escape-lookup');
             assert.equal(reopened,false);
             await page.keyboard.press('Backspace');
+            if(process.env.CHECK_HANDOFF_WIDGETS==='1'){
+                const icon='#dropdown-theme a.infobar-icon';
+                const hint='li[data-toggle="tooltip"]:has(#dropdown-theme)';
+                await page.focus(icon);
+                await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
+                const tip=await page.$eval(hint,el=>{
+                    const text=document.getElementById(el.getAttribute('aria-describedby'))?.querySelector('.tooltip-inner')?.textContent;
+                    return text && text===el.dataset.originalTitle;
+                });
+                assert.ok(tip,'Translated Bootstrap hint on first keyboard focus');
+                await capture('theme-hint');
+                await page.focus(input);
+                await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
+                await page.hover(icon);
+                await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
+                assert.equal(await page.$$eval('.tooltip.show',els=>els.length),1);
+                await page.hover(input);
+                await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
+                console.log('PASS first hint on focus, blur, hover and leave');
+            }
         }
         if(large){
             await page.waitForFunction(()=>document.querySelector('#customer_category')?.options.length>=120);
@@ -942,6 +967,16 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             const categorySection='#customer_add_form details.record-details:has(#customer_category)';
             await page.waitForFunction(async()=>{await Promise.all(document.querySelector('#infobar-settings-sidebar-customer')
                 .getAnimations().map(a=>a.finished.catch(()=>{})));return true;});
+            if(process.env.CHECK_HANDOFF_WIDGETS==='1'){
+                await page.focus('#customer_phone');
+                await page.waitForSelector('#customer_phone[data-intl-tel-input-id]',{visible:true,timeout:5000});
+                assert.ok(await page.$eval('#customer_phone',el=>
+                    PosnicPro.customers.customer_phone===intlTelInputGlobals.getInstance(el)&&
+                    el.closest('.iti').querySelectorAll('.iti__country').length>200&&
+                    document.querySelectorAll('#customer_add_form .iti').length===1));
+                await capture('customer-phone');
+                console.log('PASS customer phone and country picker on demand');
+            }
             if(!await page.$eval(categorySection,el=>el.open))await page.click(categorySection+' summary');
             await page.waitForSelector(selection,{visible:true});
             await page.waitForFunction(selector=>{

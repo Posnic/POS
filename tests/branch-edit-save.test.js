@@ -119,6 +119,72 @@ test('slow reference lists complete before branch hydration; earlier branch resp
   dom.window.close();
 });
 
+test('hidden shop phone waits for use and preserves numbers across refresh and focus', () => {
+  const { dom, w, $ } = fixture();
+  try {
+    w.eval(read('frontend/static/script/js/utils.js'));
+    w.eval(read('frontend/static/script/js/intlTelInput.min.js'));
+    const core = read('frontend/static/script/js/core/PosnicPro.js');
+    w.eval(core.slice(core.indexOf('PosnicPro.lazyPhoneInput ='), core.indexOf('// Outlet windows own')));
+    let observe, disconnected = 0;
+    w.IntersectionObserver = class {
+      constructor(cb) { observe = cb; }
+      observe(el) { assert.equal(el.id, 'store_telephone'); }
+      disconnect() { disconnected++; }
+    };
+    const s = w.PosnicPro.settings;
+    const field = $('#store_telephone')[0];
+    const defaults = w.PosnicPro.lazyPhoneInput('#store_telephone', s, 'store_telephone',
+      {initialCountry:'in',separateDialCode:true});
+    defaults.setNumber('+919008427482');
+    defaults.setNumber('+447400123456');
+    defaults.setCountry('in');
+    observe([{intersectionRatio:0}]);
+    assert.equal(w.document.querySelectorAll('.iti').length, 0);
+    field.focus();
+    assert.equal(disconnected, 1);
+    const phone = s.store_telephone;
+    assert.equal(phone.getNumber(), '+447400123456');
+    assert.equal(phone.getSelectedCountryData().iso2, 'gb');
+    observe([{intersectionRatio:1}]);
+    defaults.setCountry('in');
+    defaults.setNumber('9008427482');
+    assert.equal(phone.getNumber(), '+919008427482');
+    assert.equal(w.document.querySelectorAll('.iti').length, 1);
+    assert.equal(s.store_telephone, phone);
+  } finally { dom.window.close(); }
+});
+
+test('an address refresh cannot rewrite a saved or newly selected calling code on Save', async () => {
+  const { dom, w, $, calls } = fixture();
+  try {
+    w.eval(read('frontend/static/script/js/utils.js'));
+    w.eval(read('frontend/static/script/js/intlTelInput.min.js'));
+    const s = w.PosnicPro.settings;
+    const phone = s.store_telephone = w.intlTelInput($('#store_telephone')[0], {initialCountry:'in',separateDialCode:true});
+    phone.setNumber('+447400123456');
+    let reply;
+    w.PosnicPro.get = (params, done) => { reply = done; };
+    s.loadSelectSettingState = method(w, settings, 'loadSelectSettingState', 'loadSelectSettingCurrency');
+    const data = { stateJsonArray:['Tamil Nadu'], countrySortName:'in' };
+    s.loadSelectSettingState('101','Tamil Nadu','+447400123456');
+    reply({ data });
+    assert.equal(phone.getNumber(), '+447400123456');
+    $('#setting_add button[type=submit]')[0].click();
+    await tick();
+    assert.equal(calls.length, 1);
+    assert.equal(JSON.parse(calls[0].data).store_telephone, '+447400123456');
+    phone.setNumber('');
+    s.loadSelectSettingState('101','Tamil Nadu','');
+    phone.setCountry('fr');
+    reply({ data });
+    assert.equal(phone.getSelectedCountryData().iso2, 'fr');
+    s.loadSelectSettingState('101','Tamil Nadu','');
+    reply({ data });
+    assert.equal(phone.getSelectedCountryData().iso2, 'in');
+  } finally { dom.window.close(); }
+});
+
 test('state option refresh preserves the saved phone with the real phone widget', () => {
   const { dom, w, $ } = fixture();
   w.eval(read('frontend/static/script/js/utils.js'));

@@ -2507,7 +2507,8 @@ input:checked + .slider:before {
     cursor: pointer;
 }
 .global-search-trigger:hover, .global-search-trigger:focus-visible { border-color: var(--theme-primary-color, #506fe4); }
-.global-search-trigger kbd { margin-left: auto; background: transparent; color: inherit; opacity: .75; }
+.global-search-trigger span { overflow: hidden; text-overflow: ellipsis; }
+.global-search-trigger kbd { margin-inline-start: auto; background: transparent; color: inherit; opacity: .75; }
 @container (max-width: 200px) { .global-search-trigger kbd { display: none; } }
 @container (max-width: 135px) {
     .global-search-trigger span { display: none; }

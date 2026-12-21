@@ -187,6 +187,7 @@ test(
               country: 'IN',
               branch_fssai_number: '01234567890123',
               printall: false,
+              store_telephone: '+442079460123',
               receipt_designs: {
                 quoteFooter: {
                   source: 'thirukkural',
@@ -205,6 +206,7 @@ test(
         );
       await pullCollection(a, sa, cfg('a'), 'branches');
       assert.equal((await a.collection('branches').findOne({ _id: branch })).printall, false);
+      assert.equal((await a.collection('branches').findOne({ _id: branch })).store_telephone, '+442079460123');
       const receiptSettings = require('../src/services/receipt-layout');
       const retailScope = { branchId: String(branch), licenseId: String(license) };
       const localShop = apiClient.db('till_a');
@@ -232,6 +234,7 @@ test(
             $set: {
               'receipt_designs.quoteFooter.qrSizeMm': 26,
               printall: true,
+              store_telephone: '+442079460456',
               updated_date: new Date(Date.now() + 1000),
             },
           }
@@ -258,6 +261,8 @@ test(
       assert.equal(await b.collection('branches').countDocuments({ _id: branch }), 1);
       for (const target of [cloud, b]) {
         assert.equal((await target.collection('branches').findOne({ _id: branch })).printall, true);
+        assert.equal((await target.collection('branches').findOne({ _id: branch })).store_telephone, '+442079460456');
+        assert.equal(await target.collection('branches').countDocuments({ _id: otherBranch, store_telephone: { $exists: true } }), 0);
         assert.equal((await target.collection('branches').findOne({ _id: branch })).branch_fssai_number, '00123456789012');
         assert.equal(await target.collection('branches').countDocuments({ _id: otherBranch, branch_fssai_number: { $exists: true } }), 0);
         assert.equal(await target.collection('branches').countDocuments({ _id: otherBranch, printall: true }), 0);

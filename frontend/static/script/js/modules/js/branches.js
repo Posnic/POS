@@ -146,7 +146,7 @@ PosnicPro.branches = {
                 $('#branch_gstin_number').val(d.branch_gstin_number);
                 // All reference lists are ready before selecting saved values.
                 $('#setting_country').val(d.country).trigger('change.select2');
-                PosnicPro.settings.loadSelectSettingState(d.country_id, d.state || '');
+                PosnicPro.settings.loadSelectSettingState(d.country_id, d.state || '', d.store_telephone);
                 PosnicPro.settings.applyTaxProfile(d.country || '');
                 $('#currency_setting').val(d.currency_text).trigger('change.select2');
                 var cv = (d.currency_value && d.currency_value[0]) || { currency_text: 'INR', currency_sign: '₹' };
