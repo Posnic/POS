@@ -59654,6 +59654,54 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     write('before',receipts(before));
     write('ready',{url,question});
     const until=Date.now()+1200000;
+    if(process.env.ASSIST_ANDROID_MARGIN_CSV==='1'){
+      const wait=async marker=>{
+        while(!fs.existsSync(path.join(dir,marker))){
+          assert.ok(Date.now()<until,'Android did not reach '+marker);
+          await new Promise(resolve=>setTimeout(resolve,300));
+        }
+      };
+      const trace=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+      const downloads=()=>trace().filter(e=>e.route==='/ask-posnic/reports/product-ranking');
+      await wait('change');
+      const turns=trace().filter(e=>e.route==='/ask-posnic/ask');
+      assert.deepEqual(turns.map(e=>[e.question,e.status]),[[question,200],['Download it as CSV',200]]);
+      const [first,replay]=turns.map(e=>e.response);
+      assert.equal(first.intent,'product_margin');
+      assert.equal(replay.intent,first.intent);
+      assert.deepEqual(replay.scope,first.scope);
+      assert.deepEqual(replay.ranking_export,first.ranking_export);
+      assert.deepEqual(replay.presentations,first.presentations);
+      const expected=marginComparisons(cases,first).flatMap(({code,expected,actual})=>{
+        assert.deepEqual(actual,expected);
+        return expected.map(row=>[code,...row]);
+      });
+      assert.equal(expected.length,6);
+      const columns=['Currency','Product','Units','Revenue before tax','Recorded cost','Gross margin (%)'];
+      const csv='\uFEFF'+[columns,...expected].map(row=>row.map(cell=>'"'+cell+'"').join(',')).join('\r\n');
+      for(const file of ['original.csv','repeat.csv'])
+        assert.deepEqual(fs.readFileSync(path.join(dir,file)),Buffer.from(csv));
+      assert.deepEqual(downloads().map(e=>e.status),[200,200,200,200,200]);
+      for(const e of downloads())assert.deepEqual(e.rows,expected);
+      assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+      // Simulate a correction by another operator after both files are saved.
+      const changed=await sales.updateOne({currencyCode:'JPY'},{$inc:{'items.0.company_price_total':1}});
+      assert.equal(changed.modifiedCount,1);
+      const corrected=await sales.find({}).sort({_id:1}).toArray();
+      write('changed',receipts(corrected));
+      await wait('finish');
+      const files=JSON.parse(fs.readFileSync(path.join(dir,'counts.json'),'utf8'));
+      assert.deepEqual(files,[0,1,1,2,2]);
+      const statuses=downloads().map(e=>e.status);
+      assert.deepEqual(statuses,[200,200,200,200,200,409]);
+      assert.equal(downloads().at(-1).rows,undefined);
+      const after=await sales.find({}).sort({_id:1}).toArray();
+      assert.deepEqual(after,corrected);
+      write('after',receipts(after));
+      write('verified',{turns:turns.map(({question,status,ms,response})=>({question,status,ms,
+        intent:response.intent,answer:response.answer})),columns,expected,statuses,files});
+      return;
+    }
     while(!fs.existsSync(path.join(dir,'finish'))){
       assert.ok(Date.now()<until,'Android did not finish margin review');
       await new Promise(resolve=>setTimeout(resolve,300));

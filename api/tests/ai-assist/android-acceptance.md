@@ -32,6 +32,29 @@ unchanged sales documents. Keep the UI evidence alongside `verified.json`,
 `before.json` and `after.json`. The export count alone does not verify a
 native file download.
 
+### Android folder picker and CSV follow-up
+
+For a separate run set both `ASSIST_ANDROID_MARGIN=1` and
+`ASSIST_ANDROID_MARGIN_CSV=1`. Start with an empty local folder on the
+test emulator. Keep the same conversation throughout.
+
+1. Ask the question in `ready.json`. Save the full report to that folder,
+   then copy its unmodified bytes into the evidence directory as `original.csv`.
+2. Send `Download it as CSV`. From the new report, open the folder picker
+   and cancel. Verify the original remains the only file. Retry and save
+   to the same folder. Copy the second file as `repeat.csv`.
+3. Create `change`. The test checks both files and all six reported rows
+   before it increases the recorded cost on the isolated JPY receipt by
+   one yen. Wait for `changed.json` before retrying the second report.
+4. Check the changed-figures notice and verify that the folder still
+   contains the same two files with unchanged bytes. Write `counts.json`
+   with the observed file counts in order, starting before the first save
+   and including cancellation, retry and stale attempt. Create `finish`.
+
+The fixture checks the CSV header, byte order mark, line endings, values,
+export request statuses and stored receipts. The folder picker test covers
+local storage only. Do not send the files to a recipient.
+
 ## Cashier report after an outlet transfer
 
 Use only the scenario flag `ASSIST_ANDROID_CASHIER=1`. The fixture grants
