@@ -95,6 +95,7 @@ jest.mock('fs', () => ({
 
 // utils/demoData is inline-required inside _insertBusinessTypeDemoData
 jest.mock('../../../utils/demoData', () => ({
+  DEMO_PACK_LABELS: { cafe: 'Cafe', restaurant: 'Restaurant' },
   getDemoDataByType: jest.fn(),
 }));
 
@@ -146,6 +147,7 @@ function validInstallData(overrides = {}) {
 
 function makeRepoMethods(overrides = {}) {
   return {
+    getCollection: jest.fn().mockResolvedValue({ findOne: async () => null, insertOne: jest.fn() }),
     findExistingUser: jest.fn(),
     cleanupByLicense: jest.fn(),
     insertUser: jest.fn(),
@@ -239,6 +241,7 @@ describe('InstallService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    ObjectId.isValid = jest.requireActual('mongodb').ObjectId.isValid;
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     const repoMethods = makeRepoMethods();
@@ -342,6 +345,37 @@ describe('InstallService', () => {
         gate.mockRestore();
       }
     });
+
+    test.each([
+      [{ businessType: 'Cafe', register_demo: false }, 'cafe', false],
+      [
+        { businessType: undefined, business: 'restaurant', register_demo: 'yes' },
+        'restaurant',
+        true,
+      ],
+    ])(
+      'installs trade labels independently of the sample switch %j',
+      async (input, trade, demo) => {
+        spyAllPrivateMethods(service);
+        repo.findExistingUser.mockResolvedValue(null);
+        const settings = { findOne: async () => null, insertOne: jest.fn() };
+        repo.getCollection.mockResolvedValue(settings);
+        await service.processInstallation(validInstallData({ ...input, register_city: 'Nice' }));
+        expect(repo.getCollection).toHaveBeenCalledWith('settings');
+        expect(settings.insertOne).toHaveBeenCalledTimes(1);
+        const state = settings.insertOne.mock.calls[0][0];
+        expect(state.assignments[String(BRANCH_ID)].en.profileId).toBe(state.profiles[0].id);
+        expect(state.profiles[0].draft.overrides['posnic.lang_new_sale']).toBe('New order');
+        if (demo)
+          expect(service._insertBusinessTypeDemoData).toHaveBeenCalledWith(
+            expect.objectContaining({
+              businessType: trade,
+              location: expect.objectContaining({ city: 'Nice' }),
+            })
+          );
+        else expect(service._insertBusinessTypeDemoData).not.toHaveBeenCalled();
+      }
+    );
 
     test('does not seed products when register_demo is false', async () => {
       spyAllPrivateMethods(service);
