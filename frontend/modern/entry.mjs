@@ -2,12 +2,13 @@ import { language, direction, checkoutText } from './language.mjs';
 import { mountSale } from './new-sale.mjs';
 import { layoutPreference, resumableExchange } from './layout.mjs';
 import { checkout } from './checkout.mjs';
-import { mountDesktop } from './desktop.mjs';
+import { mountDesktop, mountBranchTray } from './desktop.mjs';
 
 const root = document.querySelector('main');
 const releaseDesktop = mountDesktop(root);
+let releaseBranches;
 window.addEventListener('pagehide', event => {
-    if (!event.persisted) releaseDesktop();
+    if (!event.persisted) { releaseBranches?.(); releaseDesktop(); }
 });
 const client = window.PosnicPro;
 const goClassic = () => location.replace('dashboard.html#/sales/new');
@@ -71,6 +72,12 @@ async function start() {
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();
             }
+        });
+        releaseBranches = mountBranchTray(root, client, session, id => {
+            if (!dispose()) return false;
+            releaseBranches?.();
+            location.replace('dashboard.html?fromModern=1#/branches/' + encodeURIComponent(id) + '/change');
+            return true;
         });
     }
     open();

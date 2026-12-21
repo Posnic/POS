@@ -94,6 +94,7 @@
       "src/diagnostics.html",
       "src/diagnostics-ui.js",
       "src/billing-windows.js",
+      "src/branch-tray.js",
       "src/ipc-guard.js",
       "src/order-alert.js",
       "src/kitchen-call.js",

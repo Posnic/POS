@@ -1519,15 +1519,23 @@ PosnicPro.users = {
             PosnicPro.get('users/userBranchSelection', function (response) {
                 PosnicPro.useBranchList = true;
                 var data = response.data;
-                var i;
-                $('.multi_branch_selection').html('');
-                for (i = 0; i < data.branch_id.length; ++i) {
-                    var row = data.branch_id[i];
-                    var image_path = (row.branch_image !== "store.png") ? row.branch_image : 'static/images/default/' + row.branch_image;
-                    var details = '<div class="col-6"><span id="' + row.branch_access + '" data-print="' + row.printing_design + '" data-printmaxchr="' + row.printing_max_char + '" data-printsize="' + row.printing_size + '" onclick="PosnicPro.users.userAccessBranch(this);" style="cursor:pointer;"><div class="account-box" style="height:266px;"><img loading="lazy" decoding="async" class="img-fluid" style="height:184px;" src="' + image_path + '">' +
-                            '<h5>' + row.branch_name + '</h5></div></span></div>';
-                    $('.multi_branch_selection').append(details);
-                }
+                var choices = $('.multi_branch_selection').empty();
+                data.branch_id.forEach(function (row) {
+                    var fallback = 'static/images/default/store.png';
+                    var image = row.branch_image && row.branch_image !== 'store.png' ? row.branch_image : fallback;
+                    var button = $('<button type="button" class="branch-choice">').attr({
+                        id: row.branch_access,
+                        'data-print': row.printing_design,
+                        'data-printmaxchr': row.printing_max_char,
+                        'data-printsize': row.printing_size
+                    }).on('click', function () { PosnicPro.users.userAccessBranch(this); });
+                    $('<img alt="" loading="lazy" decoding="async">').one('error', function () {
+                        if (image !== fallback) this.src = fallback;
+                    }).attr('src', image).appendTo(button);
+                    $('<bdi>').text(row.branch_name).appendTo(button);
+                    $('<span class="feather icon-chevron-right" aria-hidden="true">').appendTo(button);
+                    choices.append(button);
+                });
             });
         }
     },

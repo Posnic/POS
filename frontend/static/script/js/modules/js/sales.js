@@ -11543,7 +11543,6 @@ $(document).ready(function () {
     // local blob) and on cross-tab storage writes, so no refresh needed.
     PosnicPro.sales.applyQuickSaleGate();
     $(window).on('hashchange storage', PosnicPro.sales.applyQuickSaleGate);
-    PosnicPro.sales.loadCatTiles();
 });
 /* LS2 (Lightspeed study): cash counting offers the till's real notes and
    coins by currency. Shop-defined denominations in Settings always win;
@@ -11974,10 +11973,21 @@ PosnicPro.autoTile = function (name) {
    which beats the category's, which beats the name-hash dressing. */
 PosnicPro.sales._catTiles = {};
 PosnicPro.sales.loadCatTiles = function () {
+    var empty = PosnicPro.sales._catTiles = {};
+    var branch = PosnicPro.local.get('branch_id_set');
+    var user = PosnicPro.local.get('userid');
+    function allowed() {
+        return branch && user && branch === PosnicPro.local.get('branch_id_set') &&
+            user === PosnicPro.local.get('userid') &&
+            (PosnicPro.authority.moduleAdmin(PosnicPro.local.get('usertype')) ||
+                PosnicPro.userACL?.category?.read === true);
+    }
+    if (!allowed()) return;
     PosnicPro.get({
         url: 'categories',
-        data: { page: 1, limit: 200, branch_id: PosnicPro.local.get('branch_id_set') }
+        data: { page: 1, limit: 200, branch_id: branch }
     }, function (r) {
+        if (!allowed() || PosnicPro.sales._catTiles !== empty) return;
         var rows = (r && r.data && (r.data.list || r.data)) || [];
         if (!rows.forEach) { rows = []; }
         var map = {};

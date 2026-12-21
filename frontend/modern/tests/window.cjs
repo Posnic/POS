@@ -92,7 +92,24 @@ app.whenReady().then(() => {
         });
         let maximized = false;
         const preferences = new Map();
-        ipcMain.handle('preferences:set',(_,key,value) => { preferences.set(key,value); });
+        if (process.argv.includes('--drawer-case=branch-tray')) {
+            // Build a real Electron Menu in memory. No system tray or desktop input.
+            const { Menu } = require('electron');
+            const host = {webContents:window.webContents, isDestroyed:()=>window.isDestroyed(),
+                show(){}, focus(){}};
+            let menu;
+            const branches = require('../../../src/branch-tray').createBranchTray(()=>host,()=>{
+                menu = Menu.buildFromTemplate(branches.items());
+                const current = menu.items[0];
+                preferences.set('test-branches',current ? [current.label,...current.submenu.items.map(b=>b.label)] : []);
+            });
+            branches.watch(window.webContents);
+            ipcMain.handle('tray:set-branches',branches.receive);
+            ipcMain.handle('preferences:set',(_,key,value)=>{
+                if (key==='test-switch') menu.items[0].submenu.items[value].click();
+                else preferences.set(key,value);
+            });
+        } else ipcMain.handle('preferences:set',(_,key,value) => { preferences.set(key,value); });
         ipcMain.handle('preferences:get',(_,key) => key==='test-drawer-events'?drawerEvents:key==='test-print-jobs'?jobs:preferences.get(key));
         ipcMain.handle('theme:chrome',(_,theme) => { preferences.set('chrome',theme); });
         ipcMain.handle('window:is-maximized',() => maximized);

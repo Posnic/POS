@@ -64,3 +64,67 @@ export function mountDesktop(root, bridge = window.electronAPI) {
         bar.remove();
     };
 }
+
+// The native menu only offers outlets. The existing branch route owns
+// register checks, confirmation and the actual switch.
+export function mountBranchTray(root, client, session, leave, bridge = window.electronAPI) {
+    const tray = bridge?.tray;
+    if (!tray) return () => {};
+    const doc = root.ownerDocument;
+    const host = doc.defaultView;
+    const button = root.querySelector('#classic');
+    const currentId = session.branch;
+    let live = true, version = 0, rows = [], busy = false;
+    const sameSession = () => currentId === client.local.get('branch_id_set') &&
+        session.user === client.local.get('userid');
+    const ready = () => live && button.isConnected && !button.disabled && sameSession() &&
+        !doc.querySelector('dialog[open], #posnic-lock.is-open');
+    let last;
+    function sync() {
+        const branches = ready() && !busy ? rows : null;
+        if (last === branches) return;
+        last = branches;
+        tray.setBranches({currentId, branches: branches || []}).catch(() => {});
+    }
+    function refresh(target) {
+        if (!live) return;
+        const ticket = ++version;
+        busy = !!target;
+        rows = [];
+        sync();
+        if (!sameSession()) return;
+        function complete(response) {
+            if (!live || version !== ticket) return;
+            busy = false;
+            if (sameSession() && response?.type === 'success' && Array.isArray(response.data)) {
+                rows = response.data.map(row => ({id:String(row.id), name:row.branch_name}));
+            }
+            if (target && ready() && rows.some(row => row.id === currentId) &&
+                rows.some(row => row.id === target) && leave(target)) return;
+            sync();
+        }
+        client.get({url:'branches/getBranchList', timeout:10000, quietStatuses:[401,403,500]},
+            complete, () => complete(null));
+    }
+    const observer = new host.MutationObserver(sync);
+    observer.observe(button, {attributes:true, attributeFilter:['disabled']});
+    observer.observe(doc.body, {subtree:true, attributes:true, attributeFilter:['open']});
+    const off = tray.onSwitchBranch(id => {
+        if (!busy && ready() && id !== currentId && rows.some(row => row.id === id)) refresh(id);
+    });
+    const restore = event => { if (event.persisted) refresh(); };
+    const changed = event => {
+        if (!event.key || ['branch_id_set','userid'].includes(event.key)) refresh();
+    };
+    host.addEventListener('pageshow', restore);
+    host.addEventListener('storage', changed);
+    refresh();
+    return () => {
+        live = false;
+        observer.disconnect();
+        off?.();
+        host.removeEventListener('pageshow', restore);
+        host.removeEventListener('storage', changed);
+        sync();
+    };
+}

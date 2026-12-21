@@ -2162,6 +2162,8 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
     mainWindow.webContents.on('dom-ready', applyMacChrome);
   }
 
+  branchTray.watch(mainWindow.webContents);
+
   // Prevent "Not Responding" by responding to system events
   mainWindow.webContents.on('did-start-loading', () => {
     console.log('[Renderer] Main window started loading:', mainWindow.webContents.getURL());
@@ -4183,7 +4185,9 @@ ipcMain.handle('backup:get-history', (event) => {
 
 // Open backup manager window
 let tray = null;
-let trayBranches = { branches: [], currentName: null };
+const branchTray = require('./branch-tray').createBranchTray(
+  () => mainWindow, () => tray?.rebuildMenu?.()
+);
 let closeToTrayHintShown = false;
 global.__posnicStartHidden = process.argv.includes('--hidden');
 
@@ -4239,16 +4243,7 @@ function showMainWindowIfAllowed() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
 }
 
-// The web UI reports the logged-in user's branch list (and reacts to switch
-// requests) so the tray can offer one-click branch switching.
-ipcMain.handle('tray:set-branches', (_event, data) => {
-  trayBranches = {
-    branches: Array.isArray(data?.branches) ? data.branches.slice(0, 20) : [],
-    currentName: data?.currentName || null
-  };
-  if (tray && tray.rebuildMenu) tray.rebuildMenu();
-  return true;
-});
+ipcMain.handle('tray:set-branches', branchTray.receive);
 
 /*
  * The application icon, in a format this operating system can read.
@@ -4286,28 +4281,7 @@ function createTray() {
     tray.setToolTip('Posnic');
 
     const rebuild = () => {
-      const branchItems = trayBranches.branches.length
-        ? [
-            {
-              label: trayBranches.currentName
-                ? `Branch: ${trayBranches.currentName}`
-                : 'Switch Branch',
-              submenu: trayBranches.branches.map((b) => ({
-                label: b.name,
-                type: 'radio',
-                checked: !!b.current,
-                click: () => {
-                  if (mainWindow) {
-                    mainWindow.show();
-                    mainWindow.focus();
-                    mainWindow.webContents.send('tray:switch-branch', b.id);
-                  }
-                }
-              }))
-            },
-            { type: 'separator' }
-          ]
-        : [];
+      const branchItems = branchTray.items();
 
       tray.setContextMenu(Menu.buildFromTemplate([
         {

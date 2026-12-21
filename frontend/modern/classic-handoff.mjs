@@ -40,6 +40,22 @@ export function emptyRegister(client, doc = document, recoverySession) {
 
 export async function install(client) {
     if (client.modernLayout || !client.local?.get('userid')) return;
+    // A native tray selection has no underlying Classic page to return to.
+    const route = location.hash;
+    if (location.search === '?fromModern=1' && /^#\/branches\/[a-f0-9]{24}\/change$/i.test(route)) {
+        history.replaceState(history.state, '', location.pathname + route);
+        const user = client.local.get('userid');
+        const shop = client.local.get('branch_id_set');
+        const cancel = event => {
+            if (location.hash !== route || !event.target.closest('#branch_register_swipe .infobar-settings-close') ||
+                user !== client.local.get('userid') || shop !== client.local.get('branch_id_set')) return;
+            if (!layoutPreference(localStorage, {shop, user, device:client.requestDeviceId()}).read().modern) return;
+            event.stopPropagation();
+            location.replace('modern.html');
+        };
+        document.addEventListener('click', cancel, true);
+        window.addEventListener('hashchange', () => document.removeEventListener('click', cancel, true), {once:true});
+    }
     const session = await new Promise(resolve => client.get({
         url: 'sales/modern/context', data:{register_id:client.sales.saleRegisterId()}, quietStatuses: [403, 404]
     }, resolve, () => resolve(null)));

@@ -118,7 +118,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   tray: {
     setBranches: (data) => ipcRenderer.invoke('tray:set-branches', data),
-    onSwitchBranch: (callback) => ipcRenderer.on('tray:switch-branch', (_e, id) => callback(id))
+    onSwitchBranch: (callback) => {
+      const handler = (_event, id) => callback(id);
+      ipcRenderer.on('tray:switch-branch', handler);
+      return () => ipcRenderer.removeListener('tray:switch-branch', handler);
+    }
   },
   hardware: {
     scanSerialPorts: (enableSimulation) => ipcRenderer.invoke('hardware:scan-ports', enableSimulation),
