@@ -9396,6 +9396,69 @@ test('concurrent managed receipt lookups bill only the signed-in outlet and retu
     JSON.stringify({question,provider:'simulated',peak,replies,ledger,shops:shops.map(({bearer,...shop})=>shop)},null,2),{flag:'wx'});
 });
 
+if(process.env.ASSIST_DISCONNECT_PROOF)test('disconnected receipt lookup counts a failed request and retains late model cost', {timeout:30000},async t=>{
+  const ai=require('../../src/services/ai.service');
+  const metrics=require('../../src/services/ask-posnic-metrics.service');
+  const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];
+  const saved=env.map(k=>process.env[k]);
+  t.after(()=>env.forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];}));
+  Object.assign(process.env,{POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',
+    POSNIC_MANAGED_AI_MODEL:'global.amazon.nova-2-lite-v1:0'});
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,sale_process:'Add',date:new Date(),sales_id:'LOOKUP',
+    items_total:14,items:[{item_name:'Tea',item_quantity:2,item_price:7}]});
+  const before=await sales.find(scope).toArray();
+  const question='Pull up whatever we just rang through';
+  const {EventEmitter,once}=require('node:events');
+  const gate=new EventEmitter();
+  const entered=once(gate,'entered'),closed=once(gate,'closed');
+  t.after(()=>gate.emit('release'));
+  let calls=0;
+  t.mock.method(ai.PROVIDERS,'bedrock',async()=>{
+    if(++calls===1){
+      gate.emit('entered');
+      await once(gate,'release');
+    }
+    return {tokensIn:100,tokensOut:20,text:JSON.stringify({toolUse:{name:'report',input:{report:'latest'}}})};
+  });
+  server.prependOnceListener('request',(_req,res)=>res.once('close',()=>gate.emit('closed',res.writableFinished)));
+  const abort=new AbortController();
+  const pending=nativeFetch(new URL(assistant+'ask',url),{method:'POST',signal:abort.signal,
+    headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+    body:JSON.stringify({question})});
+  await Promise.race([entered,pending.then(r=>assert.fail('Expected a paused provider, received '+r.status))]);
+  abort.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  assert.deepEqual(await closed,[false]);
+  gate.emit('release');
+  const retry=await ask(question);
+  assert.equal(retry.recent_sales.entries[0].receipt,'LOOKUP');
+  const query={license:String(license)};
+  let rows,request,provider,cost,usage;
+  for(let i=0;i<150;i++){
+    rows=await db.collection(metrics.COLLECTION).find(query,{projection:{_id:0,license:0}}).toArray();
+    [request,provider,cost]=['request','provider','cost'].map(kind=>rows.find(row=>row.kind===kind));
+    usage=await db.collection('ai_usage').find({...query,feature:'assist_report_routing'},
+      {projection:{_id:0,calls:1,tokens_in:1,tokens_out:1,managed_cost_microminor:1}}).toArray();
+    if(provider?.calls===2&&request?.requests===2&&cost?.calls===2&&usage[0]?.calls===2)break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  const after=await sales.find(scope).toArray();
+  assert.deepEqual(after,before);
+  assert.equal(calls,2);
+  const receipt=({sales_id,items_total})=>({sales_id,items_total});
+  fs.writeFileSync(process.env.ASSIST_DISCONNECT_PROOF,JSON.stringify({question,providerMode:'simulated',
+    before:before.map(receipt),after:after.map(receipt),retry:retry.recent_sales.entries[0],rows,usage},null,2),{flag:'wx'});
+  assert.deepEqual([request.requests,request.failed,request.answered],[2,1,1]);
+  assert.deepEqual([request.by_domain.Unclassified.failed,request.by_domain.Sales.answered],[1,1]);
+  assert.equal(metrics.latencySummary(rows,'request').sampled,2);
+  assert.deepEqual([provider.calls,provider.succeeded,cost.calls,cost.tokens_in,cost.tokens_out],[2,2,2,200,40]);
+  assert.deepEqual([cost.by_domain.Unclassified.calls,cost.by_domain.Sales.calls],[1,1]);
+  assert.ok(cost.cost_microminor>0);
+  assert.equal(usage[0].managed_cost_microminor,cost.cost_microminor);
+  assert.doesNotMatch(JSON.stringify(rows),/LOOKUP|Tea|rang through/);
+});
+
 if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile provider attempts, usage and empty replies',async t=>{
   const ai=require('../../src/services/ai.service');
   const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];

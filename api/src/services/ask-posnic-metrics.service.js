@@ -176,26 +176,40 @@ function observe(req, res, next) {
   };
   let resolve;
   const domain = new Promise(done => { resolve = done; });
-  const closed = () => resolve('Unclassified');
-  res.once?.('close', closed);
-  res.once?.('finish', closed);
   const json = res.json;
-  let sent = false;
+  let settled = false;
+  let outcome = 'failed';
+  let category = 'Unclassified';
+  // Preparing JSON does not mean the server finished writing it. A slow
+  // provider may return after the client has already disconnected.
+  function settle(result, group) {
+    if (settled) return;
+    settled = true;
+    res.off?.('close', closed);
+    res.off?.('finish', finished);
+    resolve(group);
+    void record(context, 'request', {
+      requests: 1,
+      [result]: 1,
+      duration_ms: Math.max(0, Math.round(performance.now() - start)),
+    }, { domain: group });
+  }
+  function closed() {
+    settle('failed', 'Unclassified');
+  }
+  function finished() {
+    if (res.statusCode >= 500) return closed();
+    if (res.statusCode >= 400) return settle('rejected', 'Unclassified');
+    settle(outcome, category);
+  }
+  res.once?.('close', closed);
+  res.once?.('finish', finished);
   res.json = function (body) {
-    if (!sent) {
-      sent = true;
-      const outcome =
-        res.statusCode >= 500
-          ? 'failed'
-          : res.statusCode >= 400
-            ? 'rejected'
-            : body?.type !== 'success'
-              ? 'failed'
-              : body?.data?.verified === false
-                ? 'unanswered'
-                : 'answered';
-      let category = 'Unclassified';
-      if (outcome === 'answered') {
+    if (!settled) {
+      outcome = body?.type !== 'success' ? 'failed'
+        : body?.data?.verified === false ? 'unanswered' : 'answered';
+      category = 'Unclassified';
+      if (outcome === 'answered' && res.statusCode < 400) {
         try {
           const name = require('./ai-assist-capability-contract').reportDomain(body?.data?.intent);
           if (domains.has(name)) category = name;
@@ -203,14 +217,6 @@ function observe(req, res, next) {
           // Catalog availability must not prevent delivering a response.
         }
       }
-      res.off?.('close', closed);
-      res.off?.('finish', closed);
-      resolve(category);
-      void record(context, 'request', {
-        requests: 1,
-        [outcome]: 1,
-        duration_ms: Math.max(0, Math.round(performance.now() - start)),
-      }, { domain: category });
     }
     return json.call(this, body);
   };

@@ -1,4 +1,5 @@
 'use strict';
+const { EventEmitter } = require('node:events');
 jest.mock('../../../src/models/base.model', () => ({ getDb: jest.fn() }));
 const BaseModel = require('../../../src/models/base.model');
 const budget = require('../../../src/services/ai-budget');
@@ -7,7 +8,6 @@ const metrics = require('../../../src/services/ask-posnic-metrics.service');
 beforeEach(() => jest.clearAllMocks());
 
 test('cost attribution follows the final report across overlapping requests and late writes', async () => {
-  const { EventEmitter } = require('node:events');
   const updateOne = jest.fn().mockResolvedValue({});
   BaseModel.getDb.mockResolvedValue({
     collection: () => ({ createIndex: jest.fn().mockResolvedValue('index'), updateOne }),
@@ -26,6 +26,7 @@ test('cost attribution follows the final report across overlapping requests and 
     pending.push(()=>{
       if (intent==='closed') res.emit('close');
       else res.json({type:'success',data:{intent,answer:'private'}});
+      res.emit('finish');
       res.emit('delayed');
     });
   }
@@ -55,7 +56,7 @@ test('response observer counts only the outcome and elapsed time, without retain
     [403, { type: 'error' }, 'rejected'],
     [500, { type: 'error' }, 'failed'],
   ]) {
-    const res = { statusCode, json: jest.fn() },
+    const res = Object.assign(new EventEmitter(), { statusCode, json: jest.fn() }),
       next = jest.fn();
     metrics.observe(
       { user: { license: 'shop', id: 'private-user' }, body: { question: 'private-question' } },
@@ -63,11 +64,39 @@ test('response observer counts only the outcome and elapsed time, without retain
       next
     );
     res.json(body);
+    res.emit('finish');
     await new Promise((resolve) => setImmediate(resolve));
     expect(next).toHaveBeenCalledTimes(1);
     expect(updateOne.mock.calls.at(-1)[1].$inc).toMatchObject({ requests: 1, [key]: 1 });
   }
   expect(JSON.stringify(updateOne.mock.calls)).not.toMatch(/private|question|answer"/);
+});
+
+test('only a finished response counts as delivered and each request settles once', async () => {
+  const updateOne = jest.fn().mockResolvedValue({});
+  BaseModel.getDb.mockResolvedValue({
+    collection: () => ({ createIndex: jest.fn().mockResolvedValue('index'), updateOne }),
+  });
+  const body = { type: 'success', data: { intent: 'recent_sales', answer: 'private' } };
+  for (const events of [
+    ['close', 'json', 'finish'], ['json', 'close', 'finish'], ['close'],
+    ['finish', 'close'], ['json', 'finish', 'close'],
+  ]) {
+    const res = Object.assign(new EventEmitter(), { statusCode: 200, json: jest.fn() });
+    metrics.observe({ user: { license: 'shop' } }, res, () => {});
+    for (const event of events) {
+      if (event === 'json') res.json(body);
+      else res.emit(event);
+    }
+    expect(res.listenerCount('finish') + res.listenerCount('close')).toBe(0);
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  const updates = updateOne.mock.calls.map(([, write]) => write.$inc);
+  expect(updates).toHaveLength(5);
+  for (const inc of updates.slice(0, 4))
+    expect(inc).toMatchObject({ requests: 1, failed: 1, 'by_domain.Unclassified.failed': 1 });
+  expect(updates[4]).toMatchObject({ requests: 1, answered: 1, 'by_domain.Sales.answered': 1 });
+  expect(JSON.stringify(updates)).not.toMatch(/private|recent_sales/);
 });
 
 test('provider failure keeps its original error and successful calls preserve their result', async () => {
