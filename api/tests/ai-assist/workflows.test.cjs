@@ -60617,6 +60617,50 @@ test('possessive sales periods retain financial scope without employee directory
   await post('ask',{question:"Show today's sales by admin"},{status:403});
 });
 
+test('earnings formulas preserve the direction of deductions, date and currency',async()=>{
+  await seedEarnings();
+  const results=[];
+  for(const [question,expected] of [
+    ['Show sales minus cost of goods sold last month','gross_profit'],
+    ['Last month, what was revenue less inventory costs?','gross_profit'],
+    ["What's last month’s turnover minus COGS minus operating expenses?",'profit'],
+    ['Calculate last month’s sales revenue less stock cost and overheads','profit'],
+    ['Deduct cost of goods sold from last month’s sales','gross_profit'],
+    ['Subtract COGS and business expenses from our sales last month','profit'],
+    ['Last month, show revenue minus product costs before operating expenses','gross_profit'],
+    ['Calculate sales minus COGS less running costs for last month','profit'],
+  ]){
+    const {intent,period,answer,metrics}=await ask(question);
+    const denied=await post('ask',{question},{bearer:staffToken});
+    assert.match(denied.answer,/permission/);
+    assert.ok(!denied.metrics?.length);
+    results.push({question,expected,intent,period,answer,metrics,restricted:denied.answer});
+  }
+  const unsupported=[];
+  for(const question of ['Subtract sales from COGS last month','Show sales minus COGS and rent last month',
+    'Calculate sales minus COGS and tax last month','Last month sales minus COGS today']){
+    const {intent,period,answer,metrics}=await ask(question);
+    unsupported.push({question,intent,period,answer,metrics});
+  }
+  if(process.env.ASSIST_FORMULAS)fs.writeFileSync(process.env.ASSIST_FORMULAS+'.unsupported.json',JSON.stringify(unsupported,null,2));
+  for(const row of unsupported){
+    assert.equal(row.intent,'clarification',row.question);
+    assert.ok(!row.metrics?.length,row.question+' '+row.answer);
+  }
+  if(process.env.ASSIST_FORMULAS)fs.writeFileSync(process.env.ASSIST_FORMULAS,JSON.stringify(results,null,2));
+  for(const r of results){
+    assert.equal(r.intent,r.expected,r.question+' '+r.answer);
+    assert.equal(r.period,'last_month');
+    assert.deepEqual(r.metrics.map(m=>m.value),r.expected==='gross_profit'?['57.00','1.222']:['48.25','0.900']);
+    assert.match(r.answer,/USD .*missing/i);
+  }
+  const {expenseBasis}=require('../../src/services/ai-assist-income-language');
+  for(const q of ['Subtract sales from COGS','Subtract COGS and expenses from sales for Ali',
+    'Sales minus COGS and rent','Sales minus stock cost for product Tea','Last month sales minus COGS today',
+    'Sales minus COGS as a percentage of revenue','Schedule revenue minus COGS','Sales minus COGS and tax'])
+    assert.equal(expenseBasis(q),undefined,q);
+});
+
 test('gross profit basis survives a trailing request for the margin',async()=>{
   await seedEarnings();
   const margin=await ask("What's last month's gross profit from all sales, not counting any operating costs, just the margin?");

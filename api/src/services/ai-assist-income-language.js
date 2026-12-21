@@ -19,6 +19,28 @@ function earningsRatio(text) {
 // Keep the modifier bound to its cost type. A request can mention both
 // "after product costs" and "before overheads" in either order.
 const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:(?:usual |regular |routine )?(?:operating|business|shop|store|running|day to day|cash book|cashbook)|usual|regular|routine|other)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
+const revenue = '(?:(?:our|the) )?(?:sales revenue|sales|revenue|turnover)';
+const goods = '(?:the )?(?:cogs|product costs?)';
+const expenses = '(?:the )?(?:(?:operating|business|running|shop|store) (?:costs?|expenses?|overheads?)|expenses?|overheads?)';
+const directDeduction = new RegExp('^'+revenue+' (?:minus|less) '+goods+'(?:,? (minus|less|and|before) '+expenses+')?$');
+const reverseDeduction = new RegExp('^(?:subtract|deduct) '+goods+'(?: (and) '+expenses+')? from '+revenue+'$');
+
+// Parse a complete outlet expression in either direction. The report
+// service owns the date range and arithmetic. Only one period may modify
+// the expression, so a comparison never collapses into a single total.
+function salesDeductions(text) {
+  if (!/\b(?:minus|less|subtract|deduct)\b/.test(text)) return;
+  let periods = 0;
+  const expression = text.replace(/\b(?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year))(?:'s)?,?(?=\s|[.?!]*$)/g,()=>{
+    periods++;
+    return '';
+  }).replace(/[.?!]+$/,'').trim().replace(/ +/g,' ')
+    .replace(/^(?:what(?:'s| is| was)|show(?: me)?|calculate) /,'');
+  if (periods > 1) return;
+  const match = directDeduction.exec(expression) || reverseDeduction.exec(expression);
+  if (match) return match[1] && match[1] !== 'before' ? 'profit' : 'gross_profit';
+}
+
 function expenseBasis(question) {
   const salesProfit=/^(?:कोई |सभी )?(?:ऑपरेटिंग |परिचालन |दुकान के )?खर्च(?:े|ों)? (?:घटाए|निकाले|काटे) बिना,? (?:आज|कल) (?:की )?(?:सेल्स|बिक्री) (?:पर|में) (?:कुल )?(?:मुनाफ़?ा|लाभ) कितना (?:रहा|हुआ|है)[?!.।]*$/u;
   if (salesProfit.test(question.normalize('NFC').trim().replace(/\s+/gu,' '))) return 'gross_profit';
@@ -45,12 +67,10 @@ function expenseBasis(question) {
   // A trailing request for a ratio changes the unit, not the accounting
   // basis. Do not infer gross earnings for a net or filtered measure.
   if (/^(?:(?:what(?:'s| is| was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?gross profit(?: from all sales)?(?:,? (?:not counting|before|excluding) (?:any |the )?(?:operating |running )?(?:costs|expenses|overheads))?,? (?:just |only |as )?(?:the |a )?(?:margin|profit margin)[.?!]*$/.test(text)) return 'gross_profit';
-  // Revenue less cost of goods is an amount, even without the word profit.
-  // Only accept a complete expression, without margin or additional deductions.
-  if (/^(?:(?:what (?:is|was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?(?:sales revenue|revenue|sales|turnover) (?:minus|less) (?:the )?cogs(?:,? before (?:operating )?(?:expenses|costs|overheads))?[.?!]*$/.test(text)) return 'gross_profit';
-  const subtractExpenses=/\b(?:subtract|deduct) (?:the )?cogs and (?:operating |shop )?(?:expenses|overheads) from (?:our |the )?(?:revenue|sales|turnover)\b/.test(text);
+  const formula=salesDeductions(text);
+  if (formula) return formula;
   if (!/\b(?:earn(?:ed|ings)?|made|how much did (?:we|i|the shop) make|profit|left|keep|kept|remain(?:ed|s)?|munafa|laabh)\b|मुनाफा|लाभ|कमाई|லாபம்|இலாபம்/u.test(text) &&
-      !earningsRatio(text) && !subtractExpenses)return;
+      !earningsRatio(text))return;
   // A combined amount across every item is an outlet measure, not a product ranking.
   if (/^(?:batao,? )?(?:aaj|kal) (?:ke|ki) sales (?:pe|par) (?:chhote bade )?(?:sab|sabhi|saare) (?:items|products) (?:mein|me) (?:mila kar|milakar|mila ke) (?:operating )?kharch[ae] se p[ae]hle kitna (?:gross profit|munafa) (?:hua|hai)[?.!]*$/.test(text))return 'gross_profit';
   // A shop total cannot answer a filtered, hypothetical or scheduled request.
@@ -63,7 +83,6 @@ function expenseBasis(question) {
   if ((before && after) || /\b(?:before and after|after and before) (?:operating |shop )?(?:expenses?|overheads?)\b/.test(text))return 'financial_summary';
   if (before)return 'gross_profit';
   if (after)return 'profit';
-  if (subtractExpenses)return 'profit';
   if (earningsRatio(text) && /\bafter (?:the )?cogs\b/.test(text) &&
       !/\b(?:expenses?|overheads?|costs?|and|plus|minus|less)\b/.test(text))return 'gross_profit';
 }
