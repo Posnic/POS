@@ -49,6 +49,12 @@
 
   var ACTIONS = [
     {
+      name: 'Layout', nameKey: 'lang_layout', group: 'Settings',
+      keywords: 'switch interface workspace design appearance classic modern layout new look',
+      visible: () => !!PosnicPro.workspaceLayout?.available(),
+      run: () => PosnicPro.workspaceLayout.focus(),
+    },
+    {
       name: 'Modern checkout', nameKey: 'lang_modern_checkout', group: 'Sales',
       keywords: 'new look layout appearance classic modern sale',
       visible: () => aclCan('sales', 'write') && !!PosnicPro.modernLayout?.available(),

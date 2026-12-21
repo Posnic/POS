@@ -1,4 +1,20 @@
-# Modern checkout experiment
+# Modern workspace preview
+
+In the enabled review environment, choose **Themes → Layout → Modern** in the header
+or Settings → Themes. Ctrl+K and Layout focuses the picker. Classic remains the default.
+The choice stays local to this user, branch and device. It is independent of saved colours,
+server theme settings and the separate checkout trial. Select Classic to undo it.
+
+The shared signed-in route host uses one visible navigation tree and the original
+authorized forms. The adapter changes their layout in place, retaining the live draft.
+Payment, modal and scan activity can defer a change. Standalone documents and individual
+page workflows still need separate review. No new runtime dependency or remote asset is required.
+
+For a synthetic tour set POSNIC_WORKSPACE_PREVIEW=1 and run
+`node frontend/modern/tests/authenticated.cjs --preview-check` with built local assets.
+The preview exercises the header, navigation, Features filters, theme settings and rollback.
+
+## Modern checkout experiment
 
 Classic stays the default. Modern loads as a separate document from a clear New Sale screen.
 The host owns permitted page data, shortcut resolution, pricing preview, commit and safe navigation.

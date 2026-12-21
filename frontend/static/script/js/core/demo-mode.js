@@ -23,6 +23,9 @@
             try {
                 var info = JSON.parse(x.responseText || '{}');
                 if (info.features?.modernSaleReview && window.PosnicPro?.sales) {
+                    import(new URL('script/modern/workspace.mjs', document.baseURI).href)
+                        .then(module => module.installWorkspace(window.PosnicPro))
+                        .catch(() => console.warn('Workspace unavailable. Keeping Classic.'));
                     import(new URL('script/modern/classic-handoff.mjs', document.baseURI).href)
                         .then(module => module.install(window.PosnicPro))
                         .catch(() => console.warn('Modern checkout unavailable. Keeping Classic.'));

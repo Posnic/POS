@@ -1,7 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { navigation } from '../navigation.mjs';
-import { layoutPreference } from '../layout.mjs';
+import { layoutPreference, workspacePreference } from '../layout.mjs';
+
+test('workspace is opt-in even after a checkout trial, local to one user, branch and device',()=>{
+    const values=new Map([['posnic_theme_settings','custom']]);
+    const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+    const scope={shop:'A',user:'B',device:'C'};
+    layoutPreference(storage,scope).choose('modern',()=>true);
+    const choice=workspacePreference(storage,scope);
+    assert.equal(choice.read().modern,false);
+    assert.equal(choice.choose('modern',()=>false),false);
+    assert.equal(choice.choose('modern',()=>true),true);
+    for(const key of Object.keys(scope))
+        assert.equal(workspacePreference(storage,{...scope,[key]:'other'}).read().modern,false);
+    assert.equal(workspacePreference(storage,scope).read().modern,true);
+    assert.equal(choice.choose('classic',()=>true),true);
+    assert.equal(layoutPreference(storage,scope).read().modern,true);
+    assert.equal(values.get('posnic_theme_settings'),'custom');
+    assert.equal(workspacePreference({getItem(){throw Error();}},scope).read().modern,false);
+});
 
 test('Classic is the default and layout never overwrites theme or another scope', () => {
     const values = new Map([['posnic_theme_settings', 'saved']]);

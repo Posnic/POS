@@ -1,0 +1,269 @@
+/* The picker is the only shared control. Every other rule is scoped to
+   the active workspace and screen media so receipts stay untouched. */
+@media screen {
+.workspace-picker:not([hidden]) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
+    padding:10px; border-bottom:1px solid var(--theme-border-color);
+    color:var(--theme-text-primary);
+}
+.workspace-picker strong { grid-column:1/-1; font-size:14px; }
+.workspace-picker button {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:6px; position:relative; padding:10px 6px 6px; font:inherit; font-size:13px;
+    color:inherit; background:var(--theme-card-bg); border:1px solid var(--theme-border-color);
+    border-radius:10px; min-height:44px; cursor:pointer;
+}
+.workspace-picker button[aria-pressed=true] {
+    box-shadow:inset 0 0 0 2px var(--theme-primary-color);
+    background:color-mix(in srgb,var(--theme-primary-color) 9%,var(--theme-card-bg));
+    font-weight:700;
+}
+.workspace-picker button[aria-pressed=true]::after {
+    content:"✓";position:absolute;inset-inline-end:5px;top:1px;
+    font-weight:bold; color:var(--theme-text-primary);
+}
+.workspace-picker button:focus-visible,.posnic-workspace .leftbar a:focus-visible {
+    outline:2px solid var(--theme-text-primary)!important;outline-offset:-3px;
+}
+.workspace-sample {
+    --accent:var(--theme-primary-color);
+    --line:color-mix(in srgb,currentColor 23%,var(--theme-card-bg));
+    display:block; width:58px;height:34px;border-radius:4px;overflow:hidden;
+    border:1px solid var(--line);
+    background:linear-gradient(90deg,var(--accent) 10%,var(--line) 10% 35%,transparent 35%),
+        repeating-linear-gradient(var(--line) 0 2px,transparent 2px 7px);
+}
+button[value=modern] .workspace-sample {
+    background:linear-gradient(90deg,var(--accent) 28%,transparent 28%),
+        linear-gradient(var(--line) 20%,transparent 20%) top/100% 100%,
+        linear-gradient(var(--line),var(--line)) 65% 70% / 25% 50% no-repeat,
+        linear-gradient(var(--line),var(--line)) 94% 70% / 20% 50% no-repeat;
+}
+#settings-workspace-layout {max-width:480px;padding:0 0 20px;margin-bottom:20px;}
+#settings-workspace-layout .workspace-sample {width:90px;height:48px;}
+body.posnic-workspace {
+    --ws-accent:var(--theme-primary-color);
+    --ws-ink:var(--theme-text-primary);
+    --ws-surface:var(--theme-card-bg);
+    --ws-line:var(--theme-border-color);
+    --ws-wash:color-mix(in srgb,var(--ws-accent) 10%,var(--ws-surface));
+    --ws-panel:clamp(246px,21vw,284px);
+}
+.posnic-workspace #containerbar>.leftbar {
+    background:var(--ws-surface)!important; border-inline-end:1px solid var(--ws-line);
+}
+.posnic-workspace .leftbar .navigationbar {
+    display:flex; flex-direction:column; padding:12px; gap:14px; overflow-y:auto;
+    align-items:stretch; scrollbar-width:thin;
+}
+.posnic-workspace .leftbar .vertical-menu-icon {
+    width:100%;height:auto;overflow:visible;float:none;flex:none;
+    background:transparent!important;
+}
+.posnic-workspace .leftbar #v-pills-tab {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px;
+    width:100%; padding:0;
+}
+.posnic-workspace .leftbar .vertical-menu-detail {
+    min-width:0;width:100%;border:0;flex:0 0 auto;
+    background:transparent!important;overflow:visible;
+}
+.posnic-workspace .leftbar .vertical-menu-detail>.logobar {display:none}
+.posnic-workspace .leftbar #v-pills-tab>.logobar {
+    grid-column:1/-1;margin:0 0 6px; width:auto;height:48px;
+    display:flex;align-items:center;justify-content:flex-start;
+    padding-inline:6px;gap:10px;background:transparent;border:0;
+}
+.posnic-workspace .leftbar #v-pills-tab>.logobar::after {
+    content:attr(data-workspace-brand);font-size:23px;font-weight:750;letter-spacing:-.04em;color:var(--ws-ink);
+}
+.posnic-workspace .leftbar #v-pills-tab>.logobar .logo-small {
+    background:var(--ws-accent);border-radius:11px;display:grid;place-items:center;
+    width:36px;height:36px;padding:6px;
+}
+.posnic-workspace .leftbar #v-pills-tab>.logobar img {width:24px;height:24px}
+.posnic-workspace .leftbar #v-pills-tab>a.nav-link {
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-height:60px;gap:5px;min-width:0;margin:0;padding:7px 2px;
+    border:1px solid transparent;border-radius:10px;
+    background:var(--theme-body-bg)!important;color:var(--ws-ink)!important;
+    font-size:12px;line-height:1.22;font-weight:500;overflow-wrap:anywhere;
+}
+.posnic-workspace .leftbar #v-pills-tab>a img {width:20px;height:20px;opacity:0}
+.posnic-workspace .leftbar #v-pills-tab>a .workspace-module {max-width:100%}
+.posnic-workspace .leftbar #v-pills-tab>a.nav-link:is(:hover,.active) {
+    border-color:var(--ws-accent);background:var(--ws-wash)!important;font-weight:700;
+}
+.posnic-workspace .leftbar .vertical-menu {height:auto!important;max-height:none!important;padding:0;margin:0;overflow:visible}
+.posnic-workspace .leftbar .vertical-menu .menu-title {
+    padding:13px 9px 8px;margin:0 0 5px;font-size:14px;font-weight:700;
+    color:var(--ws-ink);border-block-start:1px solid var(--ws-line);border-bottom:none;
+}
+.posnic-workspace .leftbar .vertical-menu>li>a {
+    min-height:42px;line-height:1.4;padding:11px 10px;white-space:normal;overflow-wrap:anywhere;
+    height:auto;margin-block:2px;border-radius:9px;font-size:14px;color:var(--ws-ink)!important;
+}
+.posnic-workspace .leftbar .vertical-menu>li>a img {width:18px;height:18px;margin-inline:0 9px}
+.posnic-workspace .leftbar .vertical-menu>li>a:is(.active,:hover) {
+    background:var(--ws-wash)!important;font-weight:650;
+}
+.posnic-workspace .leftbar .vertical-menu>li>a.active {border-inline-start:3px solid var(--ws-accent)}
+.posnic-workspace .rightbar .topbar {
+    box-shadow:none!important;border-bottom:1px solid var(--ws-line);
+}
+.posnic-workspace .rightbar #posnic-header-search {border-radius:12px;background:var(--theme-body-bg);color:var(--ws-ink)}
+.posnic-workspace .rightbar :is(.page-title,.page-title-box h4,.card-title) {
+    font-weight:650;letter-spacing:-.015em;
+}
+.posnic-workspace .rightbar .card:not(.theme-preset-card) {
+    border:1px solid var(--ws-line);border-radius:14px;box-shadow:none;
+}
+.posnic-workspace .rightbar .card>.card-header {border-start-start-radius:14px;border-start-end-radius:14px}
+.posnic-workspace .rightbar :is(.btn,.form-control):not(.input-group *) {border-radius:9px}
+.posnic-workspace .rightbar .table:not(.table-borderless) thead th {
+    background-color:var(--ws-wash);color:var(--ws-ink);font-weight:650;border-bottom:1px solid var(--ws-line);
+}
+.posnic-workspace .rightbar .table td {font-variant-numeric:tabular-nums}
+.posnic-workspace .rightbar .modal-content {border-radius:16px;}
+.posnic-workspace #v-pills-theme .theme-section-title + .row:has(.theme-preset-card) {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));
+    gap:10px;margin:0;
+}
+.posnic-workspace #v-pills-theme .row>div:has(>.theme-preset-card) {max-width:none;padding:0;margin:0!important}
+.posnic-workspace #v-pills-theme .theme-preset-card {
+    border-radius:12px;min-height:106px;height:100%;margin:0;
+    background:var(--ws-surface)!important;border:1px solid var(--ws-line)!important;
+}
+.posnic-workspace #v-pills-theme .theme-preset-card small {color:var(--ws-ink)!important;font-size:14px!important}
+.posnic-workspace #v-pills-theme .theme-preset-card.active {box-shadow:inset 0 0 0 2px var(--ws-accent)}
+}
+@media screen and (min-width:768px) {
+    .posnic-workspace.toggle-menu {--ws-panel:60px}
+    .posnic-workspace #containerbar>.leftbar {width:var(--ws-panel)!important;}
+    .posnic-workspace #containerbar>.rightbar {margin-inline:var(--ws-panel) 0!important}
+    .posnic-workspace #containerbar>.rightbar>.topbar {inset-inline:var(--ws-panel) 0!important;}
+    .posnic-workspace.toggle-menu .leftbar .vertical-menu-detail {display:none}
+    .posnic-workspace.toggle-menu .leftbar .navigationbar {padding:7px}
+    .posnic-workspace.toggle-menu .leftbar #v-pills-tab>.logobar {padding:4px}
+    .posnic-workspace.toggle-menu .leftbar #v-pills-tab {grid-template-columns:1fr}
+    .posnic-workspace.toggle-menu .leftbar .workspace-module {display:none}
+    .posnic-workspace.toggle-menu .leftbar #v-pills-tab>a.nav-link {min-height:50px}
+    .posnic-workspace.toggle-menu .leftbar #v-pills-tab>.logobar::after {display:none}
+}
+@media screen and (pointer:coarse) {
+    .posnic-workspace .leftbar .vertical-menu>li>a {min-height:46px}
+}
+@media screen and (prefers-reduced-motion:reduce) {
+    .posnic-workspace #containerbar :is(.leftbar,.rightbar,.topbar,.nav-link,.tab-pane) {transition:none!important}
+}
+
+@media screen {
+    .posnic-workspace .leftbar #v-pills-tab>a.nav-link img {position:absolute;pointer-events:none}
+    .posnic-workspace .leftbar #v-pills-tab .workspace-symbol {
+        width:20px;height:20px;background:currentColor;mask-position:center;mask-size:contain;mask-repeat:no-repeat;
+    }
+    .posnic-workspace .leftbar #v-pills-tab .workspace-module {
+        font-size:13px!important;line-height:1.3;text-transform:capitalize;
+    }
+    .posnic-workspace .leftbar #v-pills-tab>a.nav-link {min-height:58px}
+    .posnic-workspace .leftbar .navigationbar {border:0!important}
+    .posnic-workspace #sales_new #sales_new_item_name {
+        border:1px solid var(--ws-line)!important;border-radius:10px!important;
+        min-height:46px;background:var(--ws-surface);color:var(--ws-ink);
+    }
+    .posnic-workspace #sales_new #sales_new_item_name:focus {
+        outline:2px solid var(--ws-accent)!important;outline-offset:-2px;
+    }
+    .posnic-workspace #sales_new #items_view_hide .sale-tile-grid {
+        grid-template-columns:repeat(auto-fill,minmax(min(124px,100%),1fr));
+        padding:8px 0;gap:10px;
+    }
+    .posnic-workspace #sales_new .wsk-cp .wsk-cp-product {
+        border-radius:14px;background:var(--ws-surface);border-color:var(--ws-line);
+    }
+    .posnic-workspace #sales_new .wsk-cp .wsk-cp-img {order:-1;padding:6px;background:var(--ws-surface)}
+    .posnic-workspace #sales_new .wsk-cp .description-prod {padding:4px 6px 0;border:0}
+    .posnic-workspace #sales_new .wsk-cp .description-prod p {font-size:14px;color:var(--ws-ink)}
+    .posnic-workspace #sales_new .wsk-cp .price-text-color {font-size:17px;font-weight:700;color:var(--ws-ink)}
+    .posnic-workspace #sales_new .wsk-cp .wsk-cp-stock {font-size:12px;padding-bottom:9px}
+    .posnic-workspace #sales_new #sales_table>.table-responsive {
+        background:var(--ws-surface);border-radius:14px;border:1px solid var(--ws-line);
+    }
+    .posnic-workspace #sales_new #sales_table thead th {
+        background:var(--ws-wash)!important;color:var(--ws-ink)!important;
+    }
+    .posnic-workspace #sales_new #paymentdisplay {
+        background:var(--ws-surface);border-radius:14px;border-collapse:separate;
+    }
+    .posnic-workspace #sales_new #paymentdisplay :is(#pay_hide,#pay_total_hide) {
+        background:var(--ws-wash);color:var(--ws-ink)!important;
+    }
+    .posnic-workspace #sales_new #paymentdisplay #sales_new_grand_total {
+        font-weight:750;font-size:1.4rem;color:var(--ws-ink)!important;
+    }
+    .posnic-workspace .rightbar .lf-search-bar {padding-block:8px;gap:8px}
+    .posnic-workspace .rightbar .lf-search-bar .lf-q {border-radius:12px}
+    .posnic-workspace .rightbar :is(.table-responsive,.table-wrap) .table:not(.table-borderless) tbody tr:hover {
+        background:var(--ws-wash);
+    }
+}
+
+@media screen {
+    .posnic-workspace #v-pills-modules .module-grid {
+        grid-template-columns:minmax(0,1fr);gap:0;
+        border:1px solid var(--ws-line);border-radius:14px;
+    }
+    .posnic-workspace #v-pills-modules .module-card {
+        padding:13px 16px;min-height:72px;opacity:1;background:var(--ws-surface);
+        border:0;border-bottom:1px solid var(--ws-line);border-radius:0;
+        box-shadow:none;transform:none;color:var(--ws-ink);transition:none;
+    }
+    .posnic-workspace #v-pills-modules .module-card:first-child {border-radius:14px 14px 0 0}
+    .posnic-workspace #v-pills-modules .module-card:last-child {border-radius:0 0 14px 14px;border:0}
+    .posnic-workspace #v-pills-modules .module-card:is(:hover,:focus-within) {background:var(--ws-wash)}
+    .posnic-workspace #v-pills-modules .module-card:focus-within {outline:2px solid var(--ws-accent);outline-offset:-3px}
+    .posnic-workspace #v-pills-modules .module-card::before,
+    .posnic-workspace #v-pills-modules .module-card::after {content:none}
+    .posnic-workspace #v-pills-modules .module-card-head {gap:10px}
+    .posnic-workspace #v-pills-modules .module-card .module-ico {
+        width:34px!important;height:34px!important;flex-basis:34px!important;margin:0;border-radius:10px;align-self:start;
+        position:absolute;inset-inline-start:13px;top:15px;
+    }
+    .posnic-workspace #v-pills-modules .module-ico :is(i,img) {font-size:17px;width:18px}
+    .posnic-workspace #v-pills-modules .module-title {
+        margin-inline-start:42px;color:var(--ws-ink);overflow-wrap:anywhere;
+    }
+    .posnic-workspace #v-pills-modules .module-desc {
+        margin:4px 0 0;padding:0;padding-inline:42px 48px;
+        font-size:13px;line-height:1.45;color:var(--ws-ink);
+    }
+    .posnic-workspace #v-pills-modules .module-switch {position:absolute;inset-inline-end:15px;top:calc(50% - 12px)}
+    .posnic-workspace #v-pills-modules .module-title {padding-inline-end:50px}
+    .posnic-workspace .rightbar .breadcrumbbar .page-title {
+        font-size:clamp(19px,1.7vw,26px);line-height:1.3;
+    }
+    .posnic-workspace .rightbar .lf-actions .widgetbar .btn:not(.dropdown-item) {
+        border:1px solid var(--ws-line);background:var(--ws-surface);
+        color:var(--ws-ink);border-radius:9px;min-height:38px;
+    }
+    .posnic-workspace .rightbar .lf-actions .widgetbar .btn:hover {background:var(--ws-wash)}
+    .posnic-workspace .rightbar .lf-quick {gap:12px}
+    .posnic-workspace .rightbar .lf-search-bar {min-height:40px;border-radius:10px}
+    .posnic-workspace .rightbar .card:has(.table-responsive) {border-radius:14px!important;}
+    .posnic-workspace .rightbar .table-responsive .table:not(.table-borderless) td {
+        border-block-end:1px solid var(--ws-line);vertical-align:middle;
+    }
+    .posnic-workspace .leftbar img[id^=image_sidebar_] {display:none!important}
+    .posnic-workspace #sales_new .sales_new_tablerow_content_area .table_cart_content {
+        min-height:110px;background-size:contain!important;max-height:180px;
+    }
+    .posnic-workspace #sales_new #paymentdisplay a.change-pay-text {
+        background:var(--ws-ink)!important;color:var(--ws-surface)!important;
+        border-radius:10px!important;min-height:44px;align-content:center;
+    }
+}
+@media screen and (max-width:480px) {
+    .posnic-workspace #v-pills-modules .module-desc {padding-inline:0 42px}
+    .posnic-workspace #v-pills-modules .module-title {min-height:38px}
+}
+@media print { .workspace-picker,.workspace-symbol,.workspace-module {display:none!important} }

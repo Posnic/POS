@@ -405,6 +405,13 @@ async function run() {
             await db.collection('branches').updateOne({},{$set:{module_demo_data_enable:true}});
             await db.collection('items').updateOne({name:'Sourdough'},{$set:{demo_pack:'bakery'}});
         }
+        const workspacePreview=practice && process.env.POSNIC_WORKSPACE_PREVIEW==='1';
+        if (workspacePreview) await db.collection('users').updateOne({username:'bakery'},{$set:{
+            'access.branch':{read:true,write:true},'access.item':{read:true,write:true},
+            'access.customer':{read:true,write:true},'access.extensions':{read:true},
+            'access.receiving':{read:true,write:true},'access.report':{read:true},
+            'access.supplier':{read:true,write:true}
+        }});
         await page.goto(origin+'/public/login.html');
         if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
         await page.waitForSelector('#username',{visible:true});
@@ -458,6 +465,15 @@ async function run() {
         }
         await page.waitForSelector('#modern-checkout',{visible:true});
         await page.waitForFunction(() => window.jQuery.active === 0);
+        if(workspacePreview){
+            await require('./workspace.cjs').preview(page,capture,interactive);
+            if(interactive) await new Promise(resolve=>{
+                browser.once('disconnected',resolve);
+                page.once('close',resolve);
+                if(page.isClosed() || !browser.connected)resolve();
+            });
+            return;
+        }
         if (modes.includes('--branch-reference')) {
             if(process.env.CHECK_METHOD_REMOVAL)
                 return await require('./payment-removal.cjs').exercise({page,db,capture,key,limited:process.env.CHECK_METHOD_REMOVAL==='limited'});

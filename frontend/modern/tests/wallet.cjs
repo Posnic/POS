@@ -1068,7 +1068,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             // must dismiss the request even before suggestions are drawn.
             await holdLookup(page,'C');
             await page.keyboard.press('Escape');
-            const checkPick=process.env.CHECK_HANDOFF_PICK==='1';
+            const checkPick=process.env.CHECK_HANDOFF_PICK==='1' || process.env.CHECK_WORKSPACE==='1';
             if(checkPick){
                 await page.keyboard.press('Backspace');
                 await page.keyboard.type('Sourd',{delay:95});
@@ -1078,6 +1078,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 await page.keyboard.press('Enter');
                 await page.waitForSelector('#sales_new_items_table .cart-qty',{visible:true,timeout:5000});
                 await capture('picked');
+                if(process.env.CHECK_WORKSPACE==='1') await require('./workspace.cjs').switchDraft(page,capture);
             }
             const reopened=await page.evaluate(()=>{
                 window.resumeLookup();
@@ -1699,6 +1700,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             console.log('PASS print editor and printer deep links without a branch write');
         }
         if(process.env.CHECK_THEME_KEYS) await require('./checkout-theme-keys.cjs').search(page,capture,db,sale);
+        if(process.env.CHECK_WORKSPACE==='1') await require('./workspace.cjs').pages(page,capture);
         if(process.env.CHECK_DAY_END==='1')
             await require('./first-report.cjs')({page,capture,sale,db});
     }

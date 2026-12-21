@@ -7,10 +7,19 @@ export function resumableExchange(pending,session){
 }
 
 // Storage is local to the browser profile. Include device for shared profiles.
-export function layoutPreference(storage, { shop, user, device }) {
+export function layoutPreference(storage, scope) {
+    return preference(storage, scope, 'posnic.layout.v1.');
+}
+
+// A past checkout-only trial is not opt-in to changing every page.
+export function workspacePreference(storage, scope) {
+    return preference(storage, scope, 'posnic.workspace.v1.');
+}
+
+function preference(storage, { shop, user, device }, prefix) {
     const scope = [shop, user, device];
     if (!scope.every(id => typeof id === 'string' && id.trim())) throw Error('Missing layout scope');
-    const key = 'posnic.layout.v1.' + JSON.stringify(scope);
+    const key = prefix + JSON.stringify(scope);
     return {
         read() {
             try {

@@ -85,9 +85,10 @@ export async function install(client) {
     function refresh() {
         group.hidden = !eligible();
         const state = preference.read();
-        later.hidden = !state.offer;
-        modern.dataset.t = state.offer ? 'lang_try_new_layout' : 'lang_modern_checkout';
-        modern.textContent = state.offer ? t('lang_try_new_layout', 'Try the new look') :
+        const offer = state.offer && !document.body.classList.contains('posnic-workspace');
+        later.hidden = !offer;
+        modern.dataset.t = offer ? 'lang_try_new_layout' : 'lang_modern_checkout';
+        modern.textContent = offer ? t('lang_try_new_layout', 'Try the new look') :
             t('lang_modern_checkout', 'Modern checkout');
     }
     later.onclick = () => {
@@ -130,6 +131,7 @@ export async function install(client) {
     client.modernLayout = { available:eligible, focus() { refresh(); if (eligible()) modern.focus(); } };
     window.addEventListener('hashchange',refresh);
     const observer = new MutationObserver(refresh);
+    observer.observe(document.body, {attributes:true,attributeFilter:['class']});
     observer.observe(document.getElementById('sales_new'), {attributes:true,attributeFilter:['style','class']});
     refresh();
 }
