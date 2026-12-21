@@ -971,7 +971,60 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             await page.reload();
             await page.waitForSelector('#desktop-pending-orders:not([hidden]), #receipt-status',{timeout:60000});
             assert.equal(await page.evaluate(()=>!!document.querySelector('#desktop-pending-orders:not([hidden])')),true,'Lost payment recovery must be visible');
-            await page.click('#desktop-pending-orders');
+            if(language){
+                const viewport=page.viewport();
+                try{
+                    const menu='.topbar-mobile .menu-hamburger';
+                    await page.evaluate(()=>PosnicPro.i18n.ready);
+                    for(const width of [767,390,320]){
+                        await page.setViewport({...viewport,width,height:640});
+                        await page.waitForFunction(()=>!document.body.classList.contains('toggle-menu'));
+                        await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{}))));
+                        await capture('navigation-'+width);
+                        const errors=await page.evaluate(()=>{
+                            const bad=[];
+                            const get=q=>document.querySelector(q);
+                            if(get('.rightbar').clientWidth!==innerWidth)bad.push('page width');
+                            if(getComputedStyle(get('.leftbar')).visibility!=='hidden')bad.push('open drawer');
+                            for(const q of ['.mobile-logo','#desktop-pending-orders','#posnic-mobile-search','.topbar-mobile .menu-hamburger','.topbar-mobile .topbar-toggle-hamburger']){
+                                const el=get(q),r=el.getBoundingClientRect();
+                                if(r.left<0||r.right>innerWidth||r.bottom>innerHeight||!el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))bad.push(q);
+                                if(q!=='.mobile-logo'&&(r.height<44||r.width<44))bad.push(q+' size');
+                            }
+                            return bad;
+                        });
+                        assert.deepEqual(errors,[],'Classic mobile navigation '+width);
+                    }
+                    assert.ok((await page.$eval('#desktop-pending-orders',el=>el.textContent)).includes(labels.lang_pending_submissions));
+                    assert.equal(await page.$eval('#sales-text-change',el=>el.textContent),labels.lang_new_sale);
+                    await checkRecoveryButton(page,'#desktop-pending-orders');
+                    await page.focus(menu);
+                    await key('Enter');
+                    await page.waitForSelector(menu+'[aria-expanded=true]',{timeout:3000});
+                    await capture('drawer-320');
+                    assert.ok(await page.evaluate(()=>document.querySelector('.leftbar').getBoundingClientRect().top>=
+                        document.querySelector('.topbar-mobile').getBoundingClientRect().bottom));
+                    await key('Escape');
+                    await page.waitForSelector(menu+'[aria-expanded=false]',{timeout:3000});
+                    await page.click('.topbar-mobile .topbar-toggle-hamburger');
+                    await page.waitForSelector('.topbar-mobile .topbar-toggle-hamburger[aria-expanded=true]',{timeout:3000});
+                    await capture('options-320');
+                    assert.ok(await page.$eval('#profilelink',el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.height>=44 && r.x>=0 && r.right<=innerWidth &&
+                            el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                    }),'Profile reachable in mobile options');
+                    await key('Escape');
+                    await page.click('#posnic-mobile-search');
+                    await page.waitForSelector('#cmdk-overlay[open]',{timeout:3000});
+                    await capture('search-320');
+                    await key('Escape');
+                    await page.waitForFunction(()=>!document.querySelector('#cmdk-overlay[open]'),{timeout:3000});
+                    await page.click('#desktop-pending-orders');
+                    await page.waitForSelector('#desktop-order-recovery[open]',{timeout:3000});
+                    console.log('PASS localized recovery at 767, 390 and 320, drawer, options and search');
+                }finally{await page.setViewport(viewport);}
+            }else await page.click('#desktop-pending-orders');
             await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
             assert.equal(posted.length,index);
             const notice=await page.$eval('#desktop-order-recovery section',el=>el.innerText);

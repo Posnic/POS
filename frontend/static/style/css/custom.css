@@ -1537,6 +1537,13 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     -ms-filter: blur(4px);
     filter: blur(4px);
 }
+/* A fixed header can escape the zero-width drawer in RTL. Closed panels
+   must not paint over the logo or intercept the cashier's next click. */
+#infobar-settings-sidebar-table-selection:not(.sidebarview):not(.sidebarshow),
+#infobar-settings-sidebar-tender-details:not(.sidebarview):not(.sidebarshow) {
+    visibility: hidden;
+    transition-property: width;
+}
 .infobar-settings-sidebar.sidebarview {
     width: 97%;
 }
@@ -2507,6 +2514,100 @@ input:checked + .slider:before {
     .global-search-trigger { width: 36px; padding: 0; justify-content: center; }
 }
 #posnic-mobile-search { width: 36px; padding: 0; justify-content: center; }
+
+/* The phone drawer starts below the controls that close it. Keep the
+   title bar clear in Electron, even when the language changes in place. */
+@media (max-width: 767px) {
+    body.vertical-layout { --mobile-header-height: 64px; }
+    .vertical-layout .topbar-mobile {
+        top: var(--titlebar-h, 0px);
+        inset-inline: 0;
+        height: var(--mobile-header-height);
+        padding: 0 12px;
+    }
+    .topbar-mobile > .row { margin: 0; height: 100%; }
+    .topbar-mobile > .row > .col-md-12 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0;
+    }
+    .topbar-mobile .mobile-logobar { min-width: 0; }
+    .topbar-mobile .mobile-logobar h1 {
+        margin: 0;
+        font-size: clamp(20px, 7vw, 28px);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .vertical-layout .topbar-mobile .mobile-togglebar { margin: 0; flex: none; }
+    .topbar-mobile .mobile-togglebar ul { display: flex; gap: 6px; padding-inline: 0; }
+    .vertical-layout .topbar-mobile .mobile-togglebar .list-inline-item { margin: 0; }
+    .topbar-mobile .mobile-togglebar #posnic-mobile-search,
+    .topbar-mobile .mobile-togglebar .menubar .menu-hamburger,
+    .topbar-mobile .mobile-togglebar .topbar-toggle-icon .topbar-toggle-hamburger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        background: var(--theme-card-bg);
+        color: var(--theme-text-primary);
+        border: 1px solid var(--theme-border-color);
+        border-radius: 8px;
+    }
+    .topbar-mobile .mobile-togglebar button i { font-size: 20px; }
+    .topbar-mobile .mobile-togglebar :focus-visible {
+        outline: 2px solid var(--theme-text-primary);
+        outline-offset: 2px;
+    }
+    .vertical-layout.topbar-toggle-menu .topbar { margin-top: var(--mobile-header-height); }
+    /* Search already has a button in the phone header. Give the secondary
+       toolbar the full row and let a long branch or user name wrap. */
+    .topbar-toggle-menu .topbar > .row > .align-self-center { display: block; }
+    .topbar-toggle-menu .topbar .header-search-slot { display: none; }
+    .topbar-toggle-menu .topbar .infobar { float: none; display: block; }
+    .topbar-toggle-menu .topbar .infobar > ul {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding-inline: 0;
+    }
+    .topbar-toggle-menu .topbar .infobar > ul > li { margin: 0; max-width: 100%; }
+    .topbar-toggle-menu .topbar .infobar .infobar-icon { min-width: 44px; min-height: 44px; }
+    .topbar-toggle-menu .topbar #profilelink { display: flex; align-items: center; min-height: 44px; }
+    .topbar-toggle-menu .topbar #profilelink span { overflow-wrap: anywhere; white-space: normal; }
+    html .vertical-layout #containerbar > .leftbar {
+        top: calc(var(--titlebar-h, 0px) + var(--mobile-header-height));
+        height: calc(100dvh - var(--titlebar-h, 0px) - var(--mobile-header-height));
+        width: min(280px, 100vw);
+        margin: 0;
+        visibility: hidden;
+        /* Descendant transitions can otherwise leave a floating menu after
+           Escape. Retain dimensions for the existing boot check. */
+        opacity: 0;
+        pointer-events: none;
+    }
+    html .vertical-layout.toggle-menu #containerbar > .leftbar {
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .leftbar .vertical-menu > li > a { white-space: normal; overflow-wrap: anywhere; height: auto; }
+    .vertical-layout .leftbar .navigationbar { height: 100%; }
+    .vertical-layout .leftbar .sidebar { height: 100%; }
+    .leftbar .vertical-menu-icon { overflow-y: auto; }
+    .leftbar .vertical-menu-icon .nav-pills .logobar,
+    .leftbar .vertical-menu-detail > .logobar { display: none; }
+    #sales_new .contentbar:has(.sale-header) { padding-inline: 12px; }
+    #sales_new .contentbar > .breadcrumbbar:has(.sale-header) { padding-inline: 0; }
+    #sales_new .sale-header .page-title { width: auto; max-width: 100%; overflow-wrap: anywhere; }
+    #sales_new .sale-header-actions { max-width: 100%; }
+}
 #cmdk-input::placeholder { color: var(--theme-text-secondary, #53647a); opacity: 1; }
 #cmdk-overlay {position:fixed;inset:clamp(10px,6vh,56px) 0 auto;width:min(820px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - clamp(10px,6vh,56px) - 10px);margin:0 auto;padding:0;border:0;border-radius:10px;color:var(--theme-text-primary,#16203a);background:var(--theme-card-bg,#fff);box-shadow:0 0 0 2px var(--theme-primary-color,#506fe4),0 16px 48px #172a5145;}
 #cmdk-overlay::backdrop {background:rgba(20,31,56,.35);}

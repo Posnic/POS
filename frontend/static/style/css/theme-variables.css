@@ -3675,6 +3675,7 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 
 /* Payment recovery must stay legible inside the register picker too. */
 #desktop-order-recovery button,
+#desktop-pending-orders,
 #register-pending-orders {
     color: var(--theme-text-primary) !important;
     background: var(--theme-card-bg) !important;
@@ -3684,11 +3685,13 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     overflow-wrap: anywhere;
 }
 #desktop-order-recovery button:enabled:hover,
+#desktop-pending-orders:enabled:hover,
 #register-pending-orders:enabled:hover {
     color: var(--theme-card-bg) !important;
     background: var(--theme-text-primary) !important;
 }
 #desktop-order-recovery :focus-visible,
+#desktop-pending-orders:focus-visible,
 #register-pending-orders:focus-visible {
     outline: 2px solid var(--theme-text-primary) !important;
     outline-offset: 2px;

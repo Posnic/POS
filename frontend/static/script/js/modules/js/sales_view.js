@@ -637,7 +637,8 @@ PosnicPro.sales.view = {
         $('#sales_tax_return_value,.sales_discount_return_value').text("0.00");
 
         $('.return_sale_only_show').show();
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_action_return_sale', 'Return'));
+        $("#sales-text-change").attr('data-t', 'lang_action_return_sale').text(PosnicPro.i18n.t('lang_action_return_sale', 'Return'))
+            .next('.sale-title-suffix').prop('hidden', false);
         $(".return_table_head_hide").text(PosnicPro.i18n.t('lang_returning', 'Returning'));
         $(".sale_table_head_hide").text(PosnicPro.i18n.t('lang_sold', 'Sold'));
         $(".return_table_head_text").text(PosnicPro.i18n.t('lang_cancel_return', 'Cancel Return'));

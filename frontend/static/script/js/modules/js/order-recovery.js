@@ -183,6 +183,8 @@
         var actions=document.getElementById('sale-header-actions');
         if(actions)actions.insertBefore(button,actions.firstChild);else title.appendChild(button);
         refresh();
+        // The branch language may finish loading after the first row count.
+        if (PosnicPro.i18n && PosnicPro.i18n.ready) PosnicPro.i18n.ready.then(refresh);
     });
     window.addEventListener('storage',function(){refresh();if(dialog && dialog.open)render();});
     window.addEventListener('hashchange',function(){if(dialog && dialog.open)dialog.close();refresh();});

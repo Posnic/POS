@@ -152,7 +152,8 @@ PosnicPro.sales = {
         $('#image_sidebar_newsale').show();
         /* The words are the same call either way; only the type sizes below
            still depend on the language. */
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_addvariant_title', 'New'));
+        $("#sales-text-change").attr('data-t', 'lang_new_sale').text(PosnicPro.i18n.t('lang_new_sale', 'New Sale'))
+            .next('.sale-title-suffix').prop('hidden', true);
         $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
         if (PosnicPro.i18n.is('ta')) {
             $('.payment_detail').addClass('tm_payment');
@@ -244,7 +245,8 @@ PosnicPro.sales = {
 
         $('#time-format').removeClass('commonDate');
         $('#time-format').addClass('commonEditDate');
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_action_edit', 'Edit'));
+        $("#sales-text-change").attr('data-t', 'lang_action_edit').text(PosnicPro.i18n.t('lang_action_edit', 'Edit'))
+            .next('.sale-title-suffix').prop('hidden', false);
         $(".sale_table_head_hide").text('');
         $(".sale_table_head_text").text(PosnicPro.i18n.t('lang_action', 'Action'));
         $('.return_sale_only_show').hide();

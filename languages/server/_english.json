@@ -1176,6 +1176,12 @@
   "Finish linking both receipts.": [
     "src/services/exchange-settlement.js"
   ],
+  "Finish the pending hold edit on the original till.": [
+    "src/services/sale.service.js"
+  ],
+  "Finish the pending hold payment on the original till before deleting sales.": [
+    "src/services/parked-sales.js"
+  ],
   "Finish the pending payment correction before closing this register.": [
     "src/repositories/register.repository.js"
   ],
