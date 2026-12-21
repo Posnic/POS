@@ -57000,6 +57000,49 @@ test('checkout preview uses outlet calendar, precision and sales permissions',as
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+if(process.env.ASSIST_MOBILE_STOCK_LANG)for(const [index,width] of [320,390,667,768].entries())
+test('mobile multilingual stock picker keeps the selected size and refreshes its balance at '+width,async t=>{
+  const [lang,question,choose,empty]=stockChoiceCases[index];
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const {large}=await orangeSizes();
+  const trace=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    if(pathname.endsWith('/ask'))trace.push({question:body.question,selection:body.basket_selection,
+      status:res.status,answer:data?.answer,rows:data?.presentation?.rows,choices:data?.basket_picker?.choices});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const capture=async(stage,element)=>{
+    await element.evaluate(node=>node.scrollIntoView({block:'center'}));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  await login();
+  await page.getByTestId('assist-question').fill(question);
+  await btn('Send').click();
+  const target=page.getByRole('button',{name:/Orange 500 ml/});
+  assert.doesNotMatch(await target.innerText(),/\d+\s*×/);
+  await target.waitFor();
+  assert.ok(trace[0].answer.includes(choose));
+  assert.deepEqual(trace[0].choices.map(c=>c.code).sort(),['OR-1','OR-2']);
+  await capture('choices',target);
+  await db.collection('items').updateOne({_id:large},{$set:{available_quantity:0}});
+  await target.click();
+  const answer=page.getByText(empty,{exact:true}).last();
+  await answer.waitFor();
+  await capture('stock',answer);
+  assert.deepEqual(trace.map(r=>r.status),[200,200]);
+  assert.deepEqual(trace[1].selection,{enquiry:'stock',lines:'1 x @item:'+large});
+  assert.deepEqual(trace[1].rows,[['Orange 500 ml','0',empty]]);
+  const title={ta:'தற்போதைய கையிருப்பு',hi:'मौजूदा स्टॉक',es:'Existencias actuales',fr:'Stock actuel'}[lang];
+  assert.equal(trace[1].question,title+' · Orange 500 ml');
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:large}),0);
+  fs.writeFileSync(path.join(dir,width+'-picker.json'),JSON.stringify({width,lang,trace},null,2));
+});
+
 if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])
 test('mobile stock choices recheck alternatives and checkout at '+width,async t=>{
   const customer=new ObjectId(),shop=require('../../src/utils/mobile-shop-id')(license);
