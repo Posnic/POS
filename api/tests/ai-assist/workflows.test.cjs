@@ -39363,7 +39363,7 @@ test('supplier payment recovery only checks the original record after two lost r
  page.setDefaultTimeout(7500);
  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height,isMobile:touch,hasTouch:touch},
   {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
- const audit=await assistAccessibility(page,dir,width);
+ const audit=await assistAccessibility(page,dir,width,{requireContrast:true});
  await page.evaluate(()=>{
   window.attempts=[];
   const original=PosnicPro.request;
@@ -52686,7 +52686,7 @@ async function resolveContrast(page,result,{render=false,measureAll=false}={}){
 }
 
 // Optional local axe-core browser bundle. No CDN or customer data is used.
-async function assistAccessibility(page,dir,width) {
+async function assistAccessibility(page,dir,width,{requireContrast=false}={}) {
   if(!process.env.ASSIST_AXE_PATH)return async()=>{};
   await page.addScriptTag({path:process.env.ASSIST_AXE_PATH});
   return async name=>{
@@ -52699,7 +52699,7 @@ async function assistAccessibility(page,dir,width) {
         review:scan.incomplete.flatMap(x=>x.nodes.map(n=>({rule:x.id,target:n.target,reason:n.failureSummary}))),
         violations:scan.violations.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))};
     });
-    const verifyContrast=Boolean(process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_RECEIVING_LOCALE);
+    const verifyContrast=requireContrast || Boolean(process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_RECEIVING_LOCALE);
     if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST || verifyContrast)
       await resolveContrast(page,result,{render:verifyContrast});
     fs.writeFileSync(path.join(dir,'Audit-'+width+'-'+name+'.json'),JSON.stringify(result,null,2));
@@ -52708,7 +52708,8 @@ async function assistAccessibility(page,dir,width) {
       for(const entry of result.review){
         assert.equal(entry.target.length,1);
         const checked=result.inView.find(sample=>sample.selector===entry.target[0]);
-        assert.ok(checked && (checked.passed || result.rendered.some(sample=>sample.selector===checked.selector && sample.state==='pass')));
+        assert.ok(checked && ((checked.passed && !checked.unresolved.length) ||
+          result.rendered.some(sample=>sample.selector===checked.selector && sample.state==='pass')),name+' '+entry.target[0]);
       }
     }
     for(const check of result.rendered||[])assert.equal(check.state,'pass',name+' '+JSON.stringify(check));
