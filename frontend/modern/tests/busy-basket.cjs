@@ -1,0 +1,143 @@
+const assert=require('node:assert/strict');
+const names=['Butter croissant','Dinkelvollkornbrötchen · 500 g','Cinnamon roll','Café latte',
+    '抹茶あんぱん','பால் ரொட்டி','خبز القمح · BK-017','Rye loaf','Apple pie','Lemon tart',
+    'Banana bread','Almond biscuit'];
+const code=i=>String(5011397027400+i);
+exports.seed=async db=>{
+    const {_id,...source}=await db.collection('items').findOne({name:'Croissant'});
+    await db.collection('items').insertMany(names.map((name,i)=>({...source,
+        name,item_name:name,barcode_id:code(i),itemid:'BAKE-'+i,price:40+i,selling_price:40+i})));
+};
+exports.exercise=async({page,db,capture,key,errors,desktop,practice})=>{
+    const classic=process.env.CHECK_BASKET==='classic';
+    const baseline=process.env.CHECK_BASKET!=='modern';
+    if(!classic) await page.click('#modern-checkout');
+    const query=classic?'#sales_new_item_name':'#product-query';
+    const rows=classic?'#sales_new_items_table tr:has(.cart-qty)':'.lines > div';
+    await page.waitForSelector(query,{visible:true});
+    await page.focus(query);
+    async function scan(i,count){
+        if(classic && !await page.evaluate(q=>document.activeElement.matches(q),query)){
+            console.log('Manual refocus before scan',i);
+            await page.focus(query);
+        }
+        assert.equal(await page.evaluate(q=>document.activeElement.matches(q),query),true);
+        await page.keyboard.type(code(i),{delay:practice?0:65});
+        await key('Enter');
+        await page.waitForFunction((q,r,n)=>(q==='#sales_new_item_name' || document.activeElement.matches(q)) &&
+            document.querySelectorAll(r).length===n && !document.querySelector('[data-scanning]'),
+            {timeout:6000},query,rows,count).catch(async err=>{
+            console.log('Scan stopped',i,await page.evaluate(r=>[document.activeElement.id,document.querySelectorAll(r).length],rows));
+            await capture('stopped');
+            throw err;
+        });
+    }
+    const start=Date.now();
+    for(let i=0;i<names.length;i++) await scan(i,i+1);
+    console.log('Twelve scans ms',Date.now()-start);
+    async function measure(label,index){
+        const state=await page.evaluate((r,classic,index)=>{
+            const box=node=>node.getBoundingClientRect();
+            const group=document.querySelector(classic?'#sales_table .table-responsive':'.lines');
+            const area=box(group);
+            const nodes=Array.from(document.querySelectorAll(r));
+            const rects=nodes.map(box);
+            // Classic prepends products, Modern preserves scan order.
+            const latest=nodes.findIndex(node=>node.textContent.includes(index===11?'Almond biscuit':'Butter croissant'));
+            const shown=row=>row.top>=Math.max(0,area.top)-1 && row.bottom<=Math.min(innerHeight,area.bottom)+1;
+            const pay=box(document.querySelector(classic?'#paymentdisplay a.change-pay-text':'#review'));
+            return {width:innerWidth,height:innerHeight,visible:rects.filter(shown).length,
+                selected:latest>=0 && shown(rects[latest]),pay:pay.bottom<=innerHeight && pay.top>=0,
+                overflow:group.scrollWidth-group.clientWidth,scroll:Math.round(group.scrollTop)};
+        },rows,classic,index);
+        console.log(label,JSON.stringify(state));
+        await capture(label);
+        if(!baseline){
+            assert.equal(state.selected,true,label+' latest item');
+            assert.ok(state.pay && state.overflow<=1,label+' payment and width');
+            assert.ok(state.visible>=(state.width>=1300?5:4),label+' complete lines');
+        }
+    }
+    if(!classic) await page.waitForSelector('#review:enabled',{visible:true});
+    if(practice){
+        await capture('practice');
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await page.$$eval(rows,items=>items.length),12);
+        console.log('PASS practice loaded twelve lines without submitting a sale');
+        return;
+    }
+    await measure('till',11);
+    if(!desktop){
+        await page.setViewport({...page.viewport(),width:1366,height:768});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await measure('laptop',11);
+    }
+    if(baseline)return;
+    await scan(0,12);
+    await page.waitForFunction(()=>document.querySelector('.lines [role=spinbutton]').textContent==='2');
+    await page.waitForSelector('#review:enabled',{visible:true});
+    await measure('rescan',0);
+    const themes=await page.evaluate(()=>({names:Object.keys(PosnicPro.themeManager.presets),
+        original:PosnicPro.themeManager.getFromLocal()||{preset:document.documentElement.dataset.theme}}));
+    const apply=async settings=>page.evaluate(async value=>{
+        PosnicPro.themeManager.applyTheme(value);
+        await document.fonts.ready;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    },settings);
+    const contrast=require('./contrast.cjs');
+    try{
+        for(const preset of [...themes.names,'custom']){
+            await apply({preset,overrides:preset==='custom'?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+            const state=await page.evaluate(()=>{
+                const lines=document.querySelector('.lines');
+                const pay=document.querySelector('#review').getBoundingClientRect();
+                const button=lines.querySelector('[data-recent] > button').getBoundingClientRect();
+                return {fits:lines.scrollWidth<=lines.clientWidth+1 && pay.bottom<=innerHeight &&
+                    button.width>=44 && button.height>=44, total:document.querySelector('output').textContent};
+            });
+            const ratio=await contrast(page,'.lines > div:nth-child(2) b');
+            console.log('Busy theme',preset,ratio,state);
+            if(['dark','custom'].includes(preset))await capture('theme-'+preset);
+            assert.ok(state.fits && ratio>=4.5 && state.total.includes('586'),preset);
+        }
+    }finally{await apply(themes.original);}
+    if(!desktop){
+        const viewport=page.viewport();
+        const original=await page.evaluate(()=>document.documentElement.dir);
+        await page.evaluate(()=>{document.documentElement.dir='rtl';});
+        await measure('rtl',0);
+        const aligned=await page.$$eval('.lines > div',items=>items.every(item=>{
+            const bounds=Array.from(item.querySelectorAll('b bdi, span:not([role]) bdi'),
+                node=>node.getBoundingClientRect());
+            return bounds.length===2 && Math.abs(bounds[0].right-bounds[1].right)<=1;
+        }));
+        assert.ok(aligned,'RTL product and unit price share their inline start');
+        await page.evaluate(dir=>{document.documentElement.dir=dir;},original);
+        await page.setViewport({...viewport,width:390,height:844});
+        await page.waitForSelector('#open-cart',{visible:true});
+        await page.click('#open-cart');
+        await page.waitForSelector('.lines',{visible:true});
+        await capture('phone');
+        assert.ok(await page.$eval('.lines',el=>el.scrollWidth<=el.clientWidth+1));
+        await page.click('#back-products');
+        await page.setViewport(viewport);
+        await page.waitForSelector('#review',{visible:true});
+    }
+    await key('F9');
+    await page.waitForSelector('#confirm:enabled',{visible:true});
+    await key('Escape');
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    await key('F9');
+    await page.waitForSelector('#confirm:enabled',{visible:true});
+    await page.click('#confirm');
+    await page.waitForFunction(()=>!document.querySelector('.lines > div') && !document.querySelector('#cash[open]'));
+    const sales=await db.collection('sales').find().toArray();
+    assert.equal(sales.length,1);
+    assert.equal(Number(sales[0].sales_total),586);
+    assert.deepEqual(sales[0].multi_payment,{Cash:586});
+    const logs=await db.collection('stocklogs').find().toArray();
+    assert.equal(logs.length,12);
+    for(const [i,name] of names.entries())assert.equal(Number(logs.find(l=>l.item_name===name)?.closing_balance),i?99:98);
+    assert.deepEqual(errors,[]);
+    console.log('PASS 13 scans, 12 lines, one 586 sale, 12 stock movements');
+};

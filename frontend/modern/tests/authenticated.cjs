@@ -141,7 +141,7 @@ async function run() {
         }
         console.log(client, await browser.version());
         page.setDefaultTimeout(20000);
-        if(!practice)await page.setViewport({width:1024,height:768,hasTouch:modes[0]==='--branch-tray' ? process.env.CHECK_OUTLET_DESKTOP!=='1' : (!scan && !focusOff) || mobileScan});
+        if(!practice)await page.setViewport({width:1024,height:768,hasTouch:process.env.CHECK_BASKET ? false : modes[0]==='--branch-tray' ? process.env.CHECK_OUTLET_DESKTOP!=='1' : (!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         let dropCount=holdCase==='--hold-register-disconnect-classic';
         let decline = quoteTeam || approval || ['manager','card'].includes(process.env.POSNIC_TEST_RETURN);
@@ -405,6 +405,7 @@ async function run() {
             await db.collection('branches').updateOne({},{$set:{module_demo_data_enable:true}});
             await db.collection('items').updateOne({name:'Sourdough'},{$set:{demo_pack:'bakery'}});
         }
+        if(process.env.CHECK_BASKET) await require('./busy-basket.cjs').seed(db);
         const workspacePreview=practice && process.env.POSNIC_WORKSPACE_PREVIEW==='1';
         if (workspacePreview) await db.collection('users').updateOne({username:'bakery'},{$set:{
             'access.branch':{read:true,write:true},'access.item':{read:true,write:true},
@@ -465,8 +466,10 @@ async function run() {
         }
         await page.waitForSelector('#modern-checkout',{visible:true});
         await page.waitForFunction(() => window.jQuery.active === 0);
-        if(workspacePreview){
-            await require('./workspace.cjs').preview(page,capture,interactive);
+        if(process.env.CHECK_BASKET || workspacePreview){
+            if(process.env.CHECK_BASKET)
+                await require('./busy-basket.cjs').exercise({page,db,capture,key,errors,desktop,practice});
+            else await require('./workspace.cjs').preview(page,capture,interactive);
             if(interactive) await new Promise(resolve=>{
                 browser.once('disconnected',resolve);
                 page.once('close',resolve);

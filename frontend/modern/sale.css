@@ -815,6 +815,47 @@
     .modern-sale #sale-cart .lines > div { padding-block:6px; gap:6px; }
 }
 
+/* The desktop basket needs room for an uninterrupted product label and
+   one reachable row of quantity controls. Retain wrapping on smaller tills. */
+@media (min-width:960px) {
+    .modern-sale { grid-template-columns:minmax(0,1fr) clamp(470px,51vw,720px); }
+    .modern-sale .shelf {
+        grid-template-columns:repeat(auto-fill,minmax(min(136px,100%),1fr));
+        gap:10px;
+    }
+    .modern-sale .shelf img { height:clamp(86px,12vh,132px); }
+    .modern-sale .shelf button { gap:5px; padding-bottom:10px; text-wrap:balance; }
+    .modern-sale #sale-cart { padding:12px 14px; gap:8px; }
+    .modern-sale #sale-cart > .discount label {
+        grid-template-columns:fit-content(55%) minmax(0,1fr); align-items:center;
+    }
+    .modern-sale #sale-cart .cart-heading { gap:6px; justify-content:flex-start; }
+    .modern-sale #sale-cart .cart-heading button {
+        padding-inline:6px; font-size:max(14px,.9em); max-width:100%; white-space:normal;
+    }
+    .modern-sale #sale-cart > label:has(#choose-customer) {
+        grid-template-columns:auto minmax(0,1fr); align-items:center;
+    }
+    .modern-sale #sale-cart .lines { padding:2px; scrollbar-gutter:stable; }
+    .modern-sale #sale-cart .lines > div:has(> [role=spinbutton]) {
+        display:grid; grid-template-columns:minmax(0,1fr) fit-content(25%) auto auto auto;
+        grid-template-rows:auto auto; column-gap:6px; row-gap:0;
+        padding:4px 6px; align-items:center; font-variant-numeric:tabular-nums;
+        & .line-heading { display:contents; }
+        & .line-heading b { grid-area:1 / 1; text-align:start; text-wrap:balance; }
+        & .edit-discount { grid-area:1 / 2 / 3; max-width:100%; padding-inline:8px; }
+        & > span:not([role]) { grid-area:2 / 1; font-size:.9em; }
+        & > button { grid-row:1 / 3; min-width:46px; padding-inline:6px; }
+        & > button:first-of-type { grid-column:3; }
+        & > button:last-of-type { grid-column:5; }
+        & > [role=spinbutton] { grid-area:1 / 4 / 3; text-align:center; min-width:2em; }
+    }
+}
+.modern-sale .lines > [data-recent] {
+    background:color-mix(in srgb,var(--accent) 7%,var(--paper));
+    border-inline-start:3px solid var(--accent);
+}
+
 .modern-sale #saved-receipt .receipt-output:not([hidden]) {
     grid-column:1/-1; display:flex; flex-wrap:wrap; justify-content:end; gap:8px;
 }

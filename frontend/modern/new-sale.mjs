@@ -265,8 +265,17 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         // Closing nested pickers can restore DOM focus without a text caret.
         if (target === search && !search.value) search.setSelectionRange(0,0);
     }
+    // Reveal only inside the basket. Scanners must keep their caret and the
+    // page must not scroll away from the payment controls.
+    function revealLine(row) {
+        if (!row || !lines.clientHeight) return;
+        const viewport=lines.getBoundingClientRect(), box=row.getBoundingClientRect();
+        if (box.top<viewport.top || box.height>viewport.height) lines.scrollTop+=box.top-viewport.top;
+        else if (box.bottom>viewport.bottom) lines.scrollTop+=box.bottom-viewport.bottom;
+    }
     function showCart(active) {
         root.classList.toggle('show-cart',active);
+        if (active) revealLine(lines.querySelector('[data-recent]'));
     }
     on(openCart,'click',() => {
         showCart(true);
@@ -557,7 +566,10 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             line.row=row;
             const name = document.createElement('b');
             const label = item.selectedUnit && (!item.weighed || item.selectedUnit !== item.baseUnit) ? item.name + ' · ' + item.selectedUnit : item.name;
-            name.textContent = label;
+            const description=document.createElement('bdi');
+            description.textContent=label;
+            name.append(description);
+            if (line===cart.get(key)) row.dataset.recent='';
             const heading = document.createElement('div');
             heading.className = 'line-heading';
             heading.append(name);
@@ -581,10 +593,12 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 describeDiscount(line);
             }
             const amount = document.createElement('span');
+            const unitPrice=document.createElement('bdi');
+            amount.append(unitPrice);
             const unit = item.selectedUnit || item.baseUnit;
             line.showPrice=price=>{
                 line.price=price;
-                amount.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' ' + t('lang_each', 'each'));
+                unitPrice.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' ' + t('lang_each', 'each'));
             };
             line.showPrice(item.price);
             if (item.weighed) {
@@ -627,6 +641,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
         refreshQuantityKey();
+        if (scanning && qty) revealLine(cart.get(key)?.row);
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
         update();
