@@ -126,7 +126,9 @@ async function decide(ctx,id,cancel,snapshot,verify) {
     }
     const plan=await resolve(db,ctx,branches,draft.order,options);
     if (!isDeepStrictEqual(plan,draft.plan)) fail('The balances or products changed. Review the transfer again.');
-    await verifyDestination(db,ctx,plan,verify,draft.order);
+    // Check access now, but compare live balances only after claiming the
+    // review. A concurrent winner must trigger a transaction retry and replay.
+    await verifyDestination(db,ctx,plan,verify);
     const completed=new Date();
     const claim=await drafts.updateOne({...filter,completed:{$exists:false},expires:{$gt:completed}},{$set:{completed}},options);
     if (!claim.modifiedCount) fail('Transfer unavailable.');

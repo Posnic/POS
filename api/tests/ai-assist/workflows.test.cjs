@@ -67321,6 +67321,57 @@ if(process.env.ASSIST_CREATION_ACCESS_PROOF)for(const width of [320,768,1440])te
   await panel.screenshot({path:path.join(dir,'Restricted-create-'+width+'.png')});
 });
 
+if(process.env.ASSIST_REFUND_REPLICA==='1'){
+  test('transfer returns the receipt when another approval posts after the snapshot',async t=>{
+    const {read,summary,question}=await transferOutletFixture(t);
+    const review=await ask(question);
+    const send=()=>post('transfers/'+review.transfer_review+'/confirm',{transfer_snapshot:review.transfer_snapshot});
+    const proto=Object.getPrototypeOf(db.collection('stock_transfer_reviews')),original=proto.findOne;
+    let winner,snapshot=false;
+    const hook=t.mock.method(proto,'findOne',async function(...args){
+      const result=await original.apply(this,args);
+      if(this.collectionName==='stock_transfer_reviews'&&args[1]?.session&&result)snapshot=true;
+      if(snapshot&&this.collectionName==='users'&&!args[1]?.session){
+        hook.mock.restore();
+        winner=await send();
+      }
+      return result;
+    });
+    const retry=await send();
+    assert.equal(winner.replay,false);
+    assert.equal(retry.replay,true);
+    assert.deepEqual(retry.plan,winner.plan);
+    const saved=summary(await read());
+    assert.deepEqual(saved,{balances:[8,7],reviews:1,transfers:1,
+      logs:[['Transfer In','4','3','7'],['Transfer Out','11','-3','8']]});
+    if(process.env.TRANSFER_BOUNDARY_DIR)fs.writeFileSync(path.join(process.env.TRANSFER_BOUNDARY_DIR,
+      'concurrent.json'),JSON.stringify({question,winner,retry,saved},null,2));
+  });
+  for(const [words,allowed] of [['pieces SKU C12',false],['piece Coffee',false],['pieces of SKU C12',false],
+    ['packs SKU C12',true],['packs Coffee',true],['packs of Coffee',true],['units of SKU C12',true]]){
+    test('transfer respects the stated stock unit for '+words,async t=>{
+      const {read,summary}=await transferOutletFixture(t);
+      const question='Move 1 '+words+' from Test outlet to HBR.';
+      const before=await read(),reply=await ask(question),after=await read();
+      const plan=reply.transfer_snapshot?.plan;
+      if(process.env.TRANSFER_BOUNDARY_DIR)fs.writeFileSync(path.join(process.env.TRANSFER_BOUNDARY_DIR,
+        'unit-'+words.replaceAll(' ','-')+'.json'),JSON.stringify({question,answer:reply.answer,allowed,
+          reviewed:!!reply.transfer_review,plan,before:summary(before),after:summary(after)},null,2));
+      if(allowed){
+        assert.equal(plan?.unit,'packs',reply.answer);
+        assert.equal(plan.sku,'C12');
+        assert.equal(plan.quantity,1);
+        await post('transfers/'+reply.transfer_review+'/cancel');
+      }else{
+        assert.equal(reply.transfer_review,undefined);
+        assert.equal(reply.transfer_snapshot,undefined);
+        assert.match(reply.answer,/requested unit differs/i);
+      }
+      assert.deepEqual(await read(),before);
+    });
+  }
+}
+
 async function transferOutletFixture(t){
   const branches=db.collection('branches'),users=db.collection('users');
   const original=await branches.findOne({_id:branch}),destination=new ObjectId(),other=new ObjectId();

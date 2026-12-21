@@ -16,12 +16,15 @@ async function fromChat(req,text) {
   const m=/^(?:(?:please|can you|could you)\s+)*(?:transfer|move|shift)\s+(\d+)\s+(.+?)\s+from\s+(?:the\s+)?(.+?)\s+to\s+(?:the\s+)?(.+?)[.?!]?$/i.exec(text.trim());
   if (!m) return null;
   const {ctx,verify}=await context(req);
-  const unit=m[2].match(/^(packs?|pieces?|bottles?|bags?|cartons?)\s+of\s+/i)?.[1];
-  const product=m[2].replace(/^(?:packs?|bottles?|bags?|cartons?)\s+of\s+/i,'').replace(/^(?:units?|pieces?|items?|stock)\b(?:\s+of)?\s*/i,'').replace(/^sku\s+/i,'').trim();
+  const prefix=m[2].match(/^(?:(packs?|pieces?|bottles?|bags?|cartons?)|units?|items?|stock)(?:\s+of(?=\s|$))?(?:\s+|$)/i);
+  const unit=prefix?.[1];
+  const description=m[2].slice(prefix?.[0].length||0).trim();
+  const field=/^sku\s+/i.test(description)?'itemid':'name';
+  const product=description.replace(/^sku\s+/i,'').trim();
   const intent='stock_transfer';
   if (!product) return {intent,answer:'Which product should I transfer? Include the product name or SKU with the quantity and both branch names. No stock moved.'};
   try {
-    const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field:/\bsku\s+/i.test(m[2])?'itemid':'name',product,from:m[3],to:m[4]},verify);
+    const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field,product,from:m[3],to:m[4]},verify);
     return {intent,transfer_review:id,transfer_snapshot:{version:1,plan},answer:'Review this stock transfer before moving inventory.',
       presentation:{version:1,layout:'visitHistory',title:plan.name+' · '+plan.sku,
         columns:['Branch','On hand','Change','After'],rows:[plan.source,plan.destination].map(p=>
