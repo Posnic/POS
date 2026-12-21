@@ -59,6 +59,10 @@ async function confirm(req,review){
     const sale=await db.collection('sales').findOne({...filter,_id:new ObjectId(review.order)},options);
     if(!sale)fail('Review the order again.');
     const prior=await existing(db,wall,sale,options);
+    // Read current session dates outside the order transaction's snapshot.
+    // A shift can end while the order or its existing invoice is loading.
+    const window=await require('./ai-assist-recorded-sales').recoveryWindow(req,db,[sale.date]);
+    if(!window.allowed)fail('This order is outside your current outlet session.',403);
     await req.verifyAssistConversion();
     if(prior)return prior;
     if(version(sale)!==review.version)fail('The order changed. Review it again.');

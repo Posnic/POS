@@ -57976,6 +57976,74 @@ test('duplicate product consolidation preserves outlet balances and rejects stal
   if(process.env.MERGE_PROOF)require('node:fs').writeFileSync(process.env.MERGE_PROOF,JSON.stringify({question,before,preview:review.presentation.rows,result:result?.answer,after:await read(),movements:await logs(),audit},null,2));
 });
 
+if(process.env.ASSIST_REFUND_REPLICA==='1')for(const change of ['logout','window'])
+test('sales order invoicing rechecks cashier session after order lookup on '+change,async t=>{
+  const sales=db.collection('sales'),invoices=db.collection('invoices'),sessions=db.collection('user_sessions');
+  const sessionId=new ObjectId(),saleId=new ObjectId(),date=new Date(Date.now()-60000);
+  const session={...scope,_id:sessionId,user_id:cashier,is_active:true,logout_time:null,login_time:new Date(+date-10000)};
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,
+    'access.report.read':true,'access.sales.read':true,'access.sales.write':true,'access.sales.session_filter':true}});
+  await sessions.insertOne(session);
+  t.after(async()=>{
+    await sessions.deleteOne({_id:sessionId});
+    await invoices.deleteMany({...scope,sale_id:saleId});
+  });
+  const auth={bearer:staffToken};
+  await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
+  const id=await item('ORDER-SESSION',{name:'Tea',available_quantity:8});
+  await sales.insertOne({...scope,_id:saleId,sales_id:'ORD-SESSION',sale_process:'Add',payment_status:'Paid',
+    payment_mode:'Cash',sales_total:105,tax:5,date,items:[{item_id:String(id),item_name:'Tea',
+      item_quantity:2,item_price:50,tax:5,tax_type:'exclusive'}]});
+  const question='Convert sales order ORD-SESSION to invoice';
+  const review=await post('ask',{question},auth);
+  assert.equal(review.intent,'order_invoice_review',review.answer);
+  const records=()=>Promise.all(['sales','invoices','items','stocklogs','transaction'].map(
+    name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
+  const before=await records();
+  let changed=false;
+  const proto=Object.getPrototypeOf(sales),read=proto.findOne;
+  t.mock.method(proto,'findOne',async function(filter,options){
+    const doc=await read.call(this,filter,options);
+    if(!changed && this.collectionName==='sales' && saleId.equals(doc?._id) && options?.session){
+      changed=true;
+      await sessions.updateOne({_id:sessionId},{$set:change==='logout'
+        ? {is_active:false,logout_time:new Date()} : {login_time:new Date(+date+5000)}});
+    }
+    return doc;
+  });
+  const statuses=[],result={question,answer:review.answer,change,statuses};
+  const submit=status=>post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion},
+    {...auth,status,onStatus:code=>statuses.push(code)});
+  const save=()=>{if(process.env.ORDER_SESSION_PROOF)fs.writeFileSync(
+    require('path').join(process.env.ORDER_SESSION_PROOF,change+'.json'),JSON.stringify(result,null,2));};
+  try{
+    await submit(403);
+  }finally{
+    const after=await records();
+    Object.assign(result,{changed,unchanged:require('node:util').isDeepStrictEqual(before,after),
+      invoicesAdded:after[1].length-before[1].length});
+    save();
+  }
+  assert.ok(changed && result.unchanged);
+  await sessions.replaceOne({_id:sessionId},session);
+  const invoice=await submit(200);
+  const issued=await records();
+  changed=false;
+  await submit(403);
+  assert.ok(changed);
+  assert.deepEqual(await records(),issued);
+  await sessions.replaceOne({_id:sessionId},session);
+  assert.equal((await submit(200)).id,invoice.id);
+  const after=await records();
+  assert.deepEqual(after,issued);
+  assert.equal(after[1].length,before[1].length+1);
+  assert.deepEqual(after.slice(2),before.slice(2));
+  const doc=await invoices.findOne({_id:new ObjectId(invoice.id)});
+  assert.deepEqual([doc.total,doc.tax_total,doc.balance],[105,5,0]);
+  result.restored={total:doc.total,tax:doc.tax_total,balance:doc.balance,invoicesAdded:after[1].length-before[1].length};
+  save();
+});
+
 test('sales order invoicing reconciles recorded tax without rebooking cash or inventory',async()=>{
   const id=await item('ORDER-TEA',{name:'Tea',available_quantity:8});
   const sales=db.collection('sales'),invoices=db.collection('invoices');
