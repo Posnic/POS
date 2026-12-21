@@ -30678,6 +30678,9 @@ if(process.env.ASSIST_COLLECTION_WEB)for(const mode of ['cancel','wrong','lost']
 
 if(process.env.INVOICE_TENDER_DIR)for(const [width,method,question] of [
   [320,'UPI','Please log a payment of 75 received for invoice INV-237.'],
+  [360,'Cash','Please record seventy-five rupees against invoice INV-237.'],
+  [375,'UPI','ग्राहक इनवॉइस INV-237 के लिए ७५ रुपये भुगतान दर्ज करें।'],
+  [412,'Card','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு ௭௫ ரூபாய் பணம் பதிவு செய்யவும்.'],
   [390,'Card','yeah, so we got a payment—um—75 for invoice INV-237, can you record that?'],
   [768,'Cheque','Customer invoice INV-237 ke liye 75 received amount record karo.'],
   [1440,'Bank transfer','கஸ்டமர் இன்வாய்ஸ் INV-237-க்கு 75 ரசீது பதிவு செய்யவும்.'],
@@ -30897,6 +30900,74 @@ test('invoice collection settles the remaining balance across turns and tenders 
     },null,2));
   }
   assert.equal(closed.invoice_payment_review,undefined);
+});
+
+test('spoken invoice amounts keep paise, currency and tender through review without guessing',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Spoken payment'});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-SPEECH',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'SPEECH',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await db.collection('customers').deleteOne({_id:customer});
+  });
+  const turns=[];
+  async function speak(question,previous){
+    const reply=await post('ask',{question,conversation_id:previous?.conversation_id});
+    turns.push({question,answer:reply.answer,intent:reply.intent,method:reply.collection?.method,
+      amount:reply.collection?.amount,due:reply.collection?.due,review:!!reply.invoice_payment_review});
+    if(process.env.SPOKEN_INVOICE_PROOF)fs.writeFileSync(process.env.SPOKEN_INVOICE_PROOF,JSON.stringify(turns,null,2));
+    return reply;
+  }
+  for(const [text,amount,method] of [
+    ['Please record thirty-five rupees and seventy five paise by UPI against invoice INV-SPEECH.',3575,'UPI'],
+    ['The customer paid one hundred and five in cash towards invoice INV-SPEECH',10500,'Cash'],
+    ['We received a payment of fifty rupees and five paise by bank transfer for invoice INV-SPEECH, please record it.',5005,'Bank transfer'],
+    ['ग्राहक इनवॉइस INV-SPEECH के लिए ३५.७५ रुपये नकद भुगतान दर्ज करें।',3575,'Cash'],
+    ['கஸ்டமர் இன்வாய்ஸ் INV-SPEECH-க்கு ௩௫.௭௫ ரூபாய் கார்டு பணம் பதிவு செய்யவும்.',3575,'Card']
+  ]){
+    const reply=await speak(text);
+    assert.ok(reply.invoice_payment_review,reply.answer);
+    assert.equal(reply.collection.amount,amount);
+    assert.equal(reply.collection.method,method);
+    assert.equal(reply.collection.due,12000);
+    assert.equal(reply.presentation.rows[0][2],'INR '+((12000-amount)/100).toFixed(2));
+  }
+  for(const text of ['thirty five and seventy five','thirty five rupees and one hundred paise',
+    'twenty or fifty','fifty reference 123','not thirty five','minus thirty five','twenty dollars','a','one hundred and']){
+    const rejected=await speak('Collect '+text+' cash for invoice INV-SPEECH');
+    assert.equal(rejected.invoice_payment_review,undefined,text);
+    assert.equal(rejected.invoice_payment_draft,undefined,text);
+  }
+  await sales.updateOne({_id:saleId},{$set:{currencyCode:'USD'}});
+  const mismatch=await speak('Collect fifty rupees cash for invoice INV-SPEECH');
+  assert.equal(mismatch.invoice_payment_review,undefined);
+  assert.match(mismatch.answer,/currency/i);
+  await sales.updateOne({_id:saleId},{$set:{currencyCode:'INR'}});
+  const first=await speak('Record a payment against invoice INV-SPEECH');
+  const method=await speak('thirty five rupees and seventy five paise',first);
+  assert.match(method.answer,/35.75/);
+  assert.equal(method.invoice_payment_review,undefined);
+  assert.deepEqual(method.suggestions,['Cash','Card','UPI','Cheque','Bank transfer']);
+  const review=await speak('नकद',method);
+  assert.equal(review.collection?.method,'Cash',review.answer);
+  assert.equal(review.collection.amount,3575);
+  assert.equal((await invoices.findOne({_id:invoiceId})).balance,120);
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,120);
+  assert.equal(await ledger.countDocuments({}),0);
+  const confirm=()=>post('invoices/payment',{token:review.invoice_payment_review,collection:review.collection});
+  assert.equal((await confirm()).balance,84.25);
+  assert.equal((await confirm()).already,true);
+  const saved=await invoices.findOne({_id:invoiceId});
+  assert.equal(saved.payments.length,1);
+  assert.equal(saved.balance,84.25);
+  const rows=await ledger.find({customer_id:customer}).sort({type:1}).toArray();
+  assert.deepEqual(rows.map(r=>[r.type,r.amount]),[['in',35.75],['out',35.75]]);
+  if(process.env.SPOKEN_INVOICE_PROOF)fs.writeFileSync(process.env.SPOKEN_INVOICE_PROOF,JSON.stringify({
+    turns,before:120,balance:saved.balance,payments:saved.payments.length,ledger:rows.map(r=>[r.type,r.amount])
+  },null,2));
 });
 
 test('payment intake resolves outstanding invoices and customer payments before posting once',async()=>{

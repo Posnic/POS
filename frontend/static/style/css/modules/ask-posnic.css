@@ -2666,7 +2666,6 @@
   #ai-assist-chat .assist-collection dl {gap:4px}
 }
 #ai-assist-chat .assist-collection .assist-record-actions:empty {display:none}
-#ai-assist-chat .assist-collection .assist-record-actions > :is(button,a),
 #ai-assist-chat .assist-feed .assist-record-actions.assist-buyer-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(100%, 155px),1fr));
@@ -2699,6 +2698,7 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+#ai-assist-chat .assist-collection .assist-record-actions > :is(button,a),
 #ai-assist-chat .assist-record-actions.assist-payment-methods > button:not(.assist-inline-action) {
   display:inline-flex;
   justify-content:center;

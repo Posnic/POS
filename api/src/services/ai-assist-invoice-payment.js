@@ -10,24 +10,33 @@ const { currencyCode } = require('../utils/currency-label');
 const { receiptSessionDates } = require('./ai-assist-recorded-sales');
 const audience = 'posnic-assist-invoice-payment';
 const secret = () => currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
-const methods = {cash:'Cash', card:'Card', upi:'UPI', cheque:'Cheque', 'bank transfer':'Bank transfer'};
-const amountPattern = /^(?:(INR|₹)\s*)?(\d+(?:\.\d{1,2})?)(?:\s+(?:(?:by|in|via|using)\s+)?(cash|card|upi|cheque|bank transfer))?$/i;
+const { spokenAmount } = require('./ai-assist-spoken-amount');
+const methods = {
+  cash:'Cash', card:'Card', upi:'UPI', cheque:'Cheque', 'bank transfer':'Bank transfer',
+  'नकद':'Cash', 'कार्ड':'Card', 'यूपीआई':'UPI', 'चेक':'Cheque', 'बैंक ट्रांसफर':'Bank transfer',
+  'ரொக்கம்':'Cash', 'கார்டு':'Card', 'யுபிஐ':'UPI', 'காசோலை':'Cheque', 'வங்கி பரிமாற்றம்':'Bank transfer'
+};
+const tenderSuffix = new RegExp('(?:^| )(?:(?:by|in|via|using) )?('+Object.keys(methods).join('|')+')$','iu');
 const fail = (message, statusCode) => { throw Object.assign(new Error(message), { statusCode }); };
 
 function terms(text) {
   if (!text) return {};
-  const method = methods[text.toLowerCase()];
-  if (Object.hasOwn(methods,text.toLowerCase())) return { method };
+  // Normalize only the payment terms. Leave invoice identifiers untouched.
+  const normalized = text.trim().replace(/\s+/g,' ')
+    .replace(/[०-९]/gu,digit=>String(digit.codePointAt(0)-0x0966))
+    .replace(/[௦-௯]/gu,digit=>String(digit.codePointAt(0)-0x0be6));
+  const tender = tenderSuffix.exec(normalized);
+  const method = tender ? {method:methods[tender[1].toLowerCase()]} : {};
+  const value = tender ? normalized.slice(0,tender.index) : normalized;
+  if (!value) return method;
   // Resolve an explicit payoff against the scoped invoice, never its original total.
-  const payoff = /^(?:the\s+)?(?:(?:full|remaining|outstanding|entire)\s+(?:balance|amount due)|balance(?: due)?|rest|remainder)(?:\s+(?:(?:by|in|via|using)\s+)?(.+))?$/i.exec(text);
-  if (payoff) {
-    const tender = payoff[1]?.toLowerCase();
-    if (tender && !Object.hasOwn(methods,tender)) return null;
-    return { payoff:true, ...(tender && {method:methods[tender]}) };
-  }
-  const match = amountPattern.exec(text);
-  return match && { amount: Number(match[2]), ...(match[1] && { currency:'INR' }),
-    ...(match[3] && { method:methods[match[3].toLowerCase()] }) };
+  if (/^(?:the )?(?:(?:full|remaining|outstanding|entire) (?:balance|amount due)|balance(?: due)?|rest|remainder)$/i.test(value))
+    return {payoff:true,...method};
+  const numeric = /^(?:(INR|₹) *)?(\d+(?:\.\d{1,2})?)(?: (rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(value);
+  if (numeric) return {amount:Number(numeric[2]),...((numeric[1] || numeric[3]) && {currency:'INR'}),...method};
+  const spoken = spokenAmount(value);
+  if (!spoken) return null;
+  return {amount:Number(spoken.amount),...(spoken.rupees && {currency:'INR'}),...method};
 }
 
 function canCollect(req,prefs) {
@@ -202,7 +211,7 @@ async function prepare(req, question) {
   if (error) { delete draft.amount; return ask(error+'. What amount was received?'); }
   if (!draft.method) return {
     ...ask('How was the payment received for invoice '+number+'? Amount received · '+currency+' '+draft.amount.toFixed(2)),
-    suggestions:Object.values(methods),
+    suggestions:[...new Set(Object.values(methods))],
   };
   // Bind the visible invoice and amounts to the same signed decision on every retry.
   const collection = {
