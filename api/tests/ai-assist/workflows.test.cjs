@@ -22485,7 +22485,7 @@ if(process.env.ASSIST_CONVERSION_BROWSER)for(const [client,kind,scenario,width] 
 });
 
 if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
-  ['lost',320,'Cash'],['receipt',390,'UPI'],['balance',768,'Bank transfer'],['cancel',390,'Cheque'],
+  ['lost',320,'Cash'],['receipt',390,'UPI'],['balance',768,'Bank transfer'],['cancel',390,'Cheque'],['cancel-small',320,'Cash'],
   ['full',768,'Card'],['changed',390,'Cash'],['display',320,'Cash'],['invalid',390,'UPI']
 ])test('mobile invoice collection '+scenario,async t=>{
   await setMode('ask');
@@ -22506,6 +22506,7 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     other:(await invoices.findOne({_id:remote})).balance
   });
   const before=await snap(),trace=[],frames=[];
+  const cancel=scenario==='cancel' || scenario==='cancel-small';
   const retry=['lost','receipt','balance'].includes(scenario);
   const {page,btn,login,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
     const payment=pathname.endsWith('/invoices/payment');
@@ -22552,16 +22553,25 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     },{threshold:.99});
     const timer=setTimeout(()=>{ob.disconnect();reject(Error('Payment controls clipped'))},3500);
     ob.observe(el);
-  }));
+  })).catch(async error=>{
+    await page.screenshot({path:path.join(dir,'Collect-'+scenario+'-clipped.png')});
+    throw error;
+  });
   assert.ok((await control('review').innerText()).includes(number));
-  assert.ok(await control('confirm').evaluate(n=>n.getBoundingClientRect().height>=44));
+  for(const name of ['confirm','cancel']){
+    assert.ok(await control(name).evaluate(n=>{
+      const rect=n.getBoundingClientRect();
+      return rect.height>=44 && rect.width>=44 &&
+        n.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+    }),name+' must be reachable before scrolling');
+  }
   await capture('review',control('confirm'));
   assert.deepEqual(await snap(),before);
   if(scenario==='changed'){
     const another=await ask('Collect 15 UPI for invoice '+number);
     await post('invoices/payment',{token:another.invoice_payment_review});
   }
-  await control(scenario==='cancel'?'cancel':'confirm').tap();
+  await control(cancel?'cancel':'confirm').tap();
   await control('state').waitFor();
   const interim=await snap();
   if(retry){
@@ -22575,7 +22585,7 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
   const after=await snap(),requests=trace.filter(c=>c.payment);
   assert.deepEqual(after,interim);
   assert.equal(after.other,500);
-  const paid=scenario==='changed'?15:['cancel','display'].includes(scenario)?0:amount;
+  const paid=scenario==='changed'?15:(cancel || scenario==='display')?0:amount;
   if(!paid)assert.deepEqual(after,before);
   else{
     const due=(12000-Math.round(paid*100))/100;
@@ -22589,7 +22599,7 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method] of [
     assert.deepEqual(after.ledger[1].invoice_payment_ids,[entry.request_id]);
     assert.equal(after.ledger[1].pending,due);
   }
-  if(scenario==='cancel')assert.equal(requests.length,0);
+  if(cancel)assert.equal(requests.length,0);
   else if(scenario==='changed'||scenario==='display')assert.deepEqual(requests.map(r=>r.status),[scenario==='changed'?400:409]);
   else{
     assert.equal(requests.length,retry?2:1);
