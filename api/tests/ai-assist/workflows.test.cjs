@@ -384,6 +384,122 @@ test('action discovery applies each current module permission to full and select
     JSON.stringify(profiles,null,2),{flag:'wx'});
 });
 
+test('registered report visibility and saved answers follow current operator grants together',async t=>{
+  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
+  const names=Object.keys(reportCapabilities).sort();
+  const chats=db.collection('ask_posnic_conversations'),users=db.collection('users');
+  const auth={bearer:staffToken};
+  const messages=names.map(name=>{
+    const {intent,profile,sections}=reportCapabilities[name];
+    return {role:'assistant',at:new Date(),payload:{intent,answer:'Sample '+name,scope:{branch_id:String(branch)},
+      ...(profile?{customer_profile:profile}:{}),...(sections?{components:sections}:{})}};
+  });
+  const groups=[];
+  for(let i=0;i<messages.length;i+=80){
+    const id=new ObjectId();
+    await chats.insertOne({_id:id,license:String(license),branch_id:String(branch),user_id:String(cashier),messages:messages.slice(i,i+80)});
+    groups.push(id);
+    t.after(()=>chats.deleteOne({_id:id}));
+  }
+  const modules=['sales','receiving','customer','item','report','expense','register','user','supplier','setting','branch','category'];
+  // Independent examples from module access rules. Directory consistency alone
+  // would miss a grant that was accidentally omitted from both paths.
+  const required={
+    sales:['bill','cancelledInvoices','cashierComparison','teamSales'],
+    receiving:['inboundDeliveries','outstandingOrders','orderMatch','supplierPrices'],
+    customer:['customerPurchases','customerRanking','loyaltyPoints'],
+    item:['lowStock','stockCover','stockHealth','stockAgeing'],
+    report:['cashFlow','settlementReview','tax','tillBalance'],
+    expense:['expenseCategories','expenseComparison','expenseOutliers'],
+    register:['openTillReview','tillVariance','tillBalance'],
+    user:['staffSchedule','openTimecards','employeeLeader','staffAttendance'],
+    supplier:['supplierTerms'],branchWrite:['adjustmentOutliers'],
+    financials:['total','grossProfit','salesByTender','netProfit'],
+    session:['salesForecast','openTimecards','cashFlow']
+  };
+  const other=new ObjectId(),branches=db.collection('branches');
+  await branches.insertOne({_id:other,license,branch_name:'Second outlet',currency:'INR'});
+  t.after(()=>branches.deleteOne({_id:other}));
+  await users.updateOne({_id:cashier},{$push:{branch_access:{branch_id:other}}});
+  const company=new ObjectId(),outlet=new ObjectId(),actor=new ObjectId();
+  const template=await users.findOne({_id:owner});
+  await branches.insertOne({_id:outlet,license:company,branch_name:'Separate company',currency:'INR'});
+  t.after(()=>branches.deleteOne({_id:outlet}));
+  await users.insertOne({...template,_id:actor,license:company,username:'Separate operator',branch_access:[{branch_id:outlet}]});
+  t.after(()=>users.deleteOne({_id:actor}));
+  const foreign={outlet,bearer:jwt.sign({id:String(actor)},secret,{expiresIn:'1h'})};
+  // Prove each comparison session can actually reach history in its own scope.
+  const comparisons=[['other operator',{}],['other outlet',{...auth,outlet:other}],['other company',foreign]];
+  for(const [,options] of comparisons){
+    const answer=await post('ask',{question:'What reports are available to me?'},options);
+    const own=await call(assistant+'history/'+answer.conversation_id,options);
+    assert.ok(own.messages.some(m=>m.role==='assistant'));
+  }
+  const scenarios=[],boundaries=[];
+  const checkScope=async()=>{
+    for(const id of groups){
+      for(const [kind,options] of comparisons){
+        const denied=await call(assistant+'history/'+id,{...options,status:404,envelope:true});
+        assert.doesNotMatch(JSON.stringify(denied),/Sample /);
+        boundaries.push({kind,status:404});
+      }
+    }
+  };
+  const access=Object.fromEntries(modules.map(key=>[key,{read:true,write:true}]));
+  access.dashboard={financials:true};
+  const preferences=db.collection('ask_posnic_preferences');
+  for(const change of ['initial',...modules,'branchWrite','financials','session','insights','restored']){
+    const current=structuredClone(access);
+    if(modules.includes(change))current[change].read=false;
+    if(change==='branchWrite')current.branch.write=false;
+    if(change==='financials')current.dashboard.financials=false;
+    if(change==='session')current.sales.session_filter=true;
+    await users.updateOne({_id:cashier},{$set:{access:current}});
+    await preferences.updateOne({license:String(license)},{$set:{insights_enabled:change!=='insights'}},{upsert:true});
+    const directory=await call(assistant+'capabilities?version=3',auth);
+    const visible=directory.reports.map(r=>r.name).sort();
+    if(change==='initial'||change==='restored')await checkScope();
+    const history={messages:[]};
+    for(const id of groups)history.messages.push(...(await call(assistant+'history/'+id,auth)).messages);
+    assert.equal(history.messages.length,names.length);
+    const readable=[];
+    for(const [i,name] of names.entries()){
+      const {payload}=history.messages[i];
+      if(payload.intent==='restricted'){
+        assert.ok(!JSON.stringify(payload).includes('Sample '));
+      }else{
+        assert.equal(payload.intent,reportCapabilities[name].intent,name);
+        assert.equal(payload.answer,'Sample '+name,name);
+        readable.push(name);
+      }
+    }
+    scenarios.push({change,visible,readable});
+  }
+  if(process.env.ASSIST_REPORT_GRANTS)fs.writeFileSync(process.env.ASSIST_REPORT_GRANTS,JSON.stringify({names,required,scenarios,boundaries},null,2));
+  const [initial]=scenarios;
+  assert.deepEqual(initial.visible,names);
+  // Some reports also need the original customer, receipt or employee scope.
+  // Exercise positive history controls before counting any revoked access.
+  for(const key of ['inboundDeliveries','total','grossProfit','staffSchedule','supplierTerms','expenseCategories',
+    'stockHealth','tillBalance','loyaltyPoints','tax','adjustmentOutliers','salesForecast'])
+    assert.ok(initial.readable.includes(key),key);
+  assert.deepEqual((await chats.find({_id:{$in:groups}}).sort({_id:1}).toArray()).flatMap(row=>row.messages),messages);
+  const covered=new Set();
+  for(const {change,visible,readable} of scenarios){
+    for(const key of required[change]||[]){
+      assert.ok(names.includes(key),key);
+      assert.ok(!visible.includes(key),change+' must hide '+key);
+    }
+    if(change!=='insights')for(const key of names)if(!visible.includes(key))covered.add(key);
+    assert.deepEqual(readable.filter(key=>!visible.includes(key)),[],change);
+    if(change==='insights')assert.deepEqual(visible,[]);
+  }
+  // Require a specific module or session restriction for every new report.
+  assert.deepEqual(names.filter(key=>!covered.has(key)),[]);
+  assert.deepEqual(scenarios.at(-1).visible,initial.visible);
+  assert.deepEqual(scenarios.at(-1).readable,initial.readable);
+});
+
 test('cashier financial access refreshes report and action contracts in the current session',async()=>{
   const auth={bearer:staffToken};
   const access=async enabled=>db.collection('users').updateOne({_id:cashier},{$set:{
