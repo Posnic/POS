@@ -331,8 +331,10 @@ async function verifyStockMovementExport(req, res) {
       !require('../services/ai-assist-stock-movements').canRead(req) ||
       !await require('../services/ai-assist-stock-outliers').visibleActors(req, req.body))
     return res.status(403).json({ type: 'error', message: 'Run the stock report again with your current access.' });
+  const ledger = req.body.ledger_export === undefined ? {} :
+    await require('../services/ai-assist-stock-movements').exportLedger(req, prefs, req.body.ledger_export);
   await verify();
-  return res.json({ type: 'success', data: { branch_id, accessRevision: operatorRevision(req, prefs) } });
+  return res.json({ type: 'success', data: { branch_id, accessRevision: operatorRevision(req, prefs), ...ledger } });
 }
 router.post('/reports/stock-movements/verify', endpoint(verifyStockMovementExport));
 

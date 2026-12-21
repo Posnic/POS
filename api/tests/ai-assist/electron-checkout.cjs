@@ -51,7 +51,7 @@ if(process.versions.electron){
       return {electron:process.versions.electron,chromium:process.versions.chrome,platform:process.platform,
         arch:process.arch,isolated:win.webContents.getLastWebPreferences().contextIsolation};
     });
-    const assets=['frontend/static/script/js/jquery.min.js','frontend/static/style/css/modules/ask-posnic.css','frontend/static/script/js/core/ai-assist-widget.js','src/preload.js'];
+    const assets=['frontend/static/script/js/jquery.min.js','frontend/static/style/css/modules/ask-posnic.css','frontend/static/script/js/core/ai-assist-widget.js','src/preload.js','src/assist-download.js'];
     runtime.assets={};
     for(const name of assets)runtime.assets[name]=crypto.createHash('sha256').update(await fs.readFile(path.join(root,name))).digest('hex');
     assert.equal(runtime.isolated,true);
@@ -63,7 +63,7 @@ if(process.versions.electron){
       let drop=true;
       window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
         request:async(o,ok,fail)=>{
-          if(!['ask-posnic/access','ask-posnic/ask','ask-posnic/reports/product-ranking'].includes(o.url)&&!/^ask-posnic\/cash-sales\/[a-f0-9]{24}\/confirm$/.test(o.url))return ok({type:'success',data:{}});
+          if(!['ask-posnic/access','ask-posnic/ask','ask-posnic/reports/product-ranking','ask-posnic/reports/stock-movements/verify'].includes(o.url)&&!/^ask-posnic\/cash-sales\/[a-f0-9]{24}\/confirm$/.test(o.url))return ok({type:'success',data:{}});
           if(drop&&o.url.endsWith('/confirm')){
             await new Promise(resolve=>{window.releaseConfirmation=resolve;});
           }
@@ -99,12 +99,18 @@ if(process.versions.electron){
     if(ranking){
       const {question,verify,expected,change}=ranking;
       await say(question);
-      const actions=panel.locator('.assist-ranking-download');
+      const ledger=ranking.kind==='stockLedger';
+      const actions=panel.locator(ledger?'.assist-record-actions':'.assist-ranking-download').filter({hasText:'Download full CSV'});
       const save=actions.getByRole('button',{name:'Download full CSV'});
       const status=actions.locator('[role=status]');
       const check=async (phase,label)=>{
         await save.click();
-        await status.filter({hasText:label}).waitFor();
+        try{
+          await status.filter({hasText:label}).waitFor();
+        }catch(error){
+          await shot(phase+'-unexpected');
+          throw new Error('Expected '+label+' Saw '+await status.innerText(),{cause:error});
+        }
         assert.equal(await status.innerText(),label);
         assert.equal(await status.getAttribute('data-error'),phase==='stale'?'true':null);
         await actions.scrollIntoViewIfNeeded();
@@ -119,7 +125,7 @@ if(process.versions.electron){
       verify(contents);
       await fs.writeFile(path.join(dir,'verified.csv'),contents);
       await change();
-      await check('stale','Product ranking changed. Run the report again.');
+      await check('stale',ledger?'Stock movements changed. Run the report again.':'Product ranking changed. Run the report again.');
       assert.equal(await fs.readFile(env.ASSIST_TEST_CSV,'utf8'),contents);
       const requests=await trace();
       assert.deepEqual(requests.map(r=>r.status),[200,200,200,409]);

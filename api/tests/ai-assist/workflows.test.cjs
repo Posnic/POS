@@ -138,7 +138,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -27101,6 +27101,68 @@ test('one SKU reconciles delivered, transferred, lost, sold and returned units i
   }
   if(process.env.STOCK_CYCLE_PROOF)fs.writeFileSync(process.env.STOCK_CYCLE_PROOF,JSON.stringify({
     sku,checkpoints,delivery:delivery.receiving_id,sale:sale.sales_id,refund:refund.return_id,reports},null,2));
+});
+
+test('full stock ledger export checks movements outside the preview and never truncates a download',async t=>{
+  const sku=await item('FILE-TEA');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const journal=db.collection('stocklogs'),now=Date.now()-5000;
+  const entry=i=>({...scope,view_item_id:sku,item_name:'Tea',process:'Receive Purchase',
+    date:new Date(now+i),opening_balance:String(i),closing_balance:i+1,...(i===1?{note:'=test'}:{})});
+  const inserted=await journal.insertMany(Array.from({length:55},(_,i)=>entry(i)));
+  await journal.insertMany([{...entry(56),branch_id:otherBranch},{...entry(57),license:new ObjectId()},
+    {...entry(58),training:true},{...entry(59),deleted:true}]);
+  const question='Show stock movements for FILE-TEA all time';
+  const clean=await ask(question);
+  assert.equal(clean.presentation.rows.length,50);
+  assert.equal(clean.ledger_export.count,55);
+  const download=(ledger_export,opts)=>post('reports/stock-movements/verify',{report_branch:String(branch),ledger_export},opts);
+  const file=await download(clean.ledger_export);
+  const wanted=Array.from({length:55},(_,n)=>['Tea','Receive Purchase',54-n,55-n,1,n===53?'=test':'']);
+  assert.deepEqual(file.rows.map(row=>row.slice(1)),wanted);
+  assert.deepEqual(file.rows.slice(0,50),clean.presentation.rows);
+  assert.equal(file.columns.at(-1),'Note');
+  await download({...clean.ledger_export,direction:'incoming'},{status:409});
+  await download({...clean.ledger_export,count:50},{status:409});
+  await download(clean.ledger_export,{bearer:staffToken,status:403});
+  await post('reports/stock-movements/verify',{report_branch:String(otherBranch),ledger_export:clean.ledger_export},{status:403});
+  const change=()=>journal.updateOne({_id:inserted.insertedIds[1]},{$set:{note:'Revised note'}});
+  const verify=csv=>{
+    const lines=csv.trim().split(/\r?\n/);
+    assert.equal(lines.length,56);
+    assert.equal(lines[0],file.columns.map(c=>'"'+c+'"').join(','));
+    for(const [i,row] of file.rows.entries())
+      assert.equal(lines[i+1],row.map(c=>'"'+(c==='=test'?"'":'')+c+'"').join(','));
+  };
+  if(process.env.ASSIST_DESKTOP_DIR)
+    await require('./electron-checkout.cjs')({url,token,branch,ranking:{kind:'stockLedger',question,verify,expected:file.rows,change}});
+  else if(process.env.ASSIST_LEDGER_UI){
+    const restore=()=>journal.updateOne({_id:inserted.insertedIds[1]},{$set:{note:'=test'}});
+    await require('./stock-ledger-ui.cjs')(t,{url,token,branch,question,change,restore,verify,handsetFixture,nativeFetch});
+  }else await change();
+  await download(clean.ledger_export,{status:409});
+  const updated=await ask(question);
+  assert.equal((await download(updated.ledger_export)).rows[53].at(-1),'Revised note');
+  await journal.updateOne({_id:inserted.insertedIds[1]},{$set:{note:'a'.repeat(9000)}});
+  const bulky=await ask(question);
+  assert.equal(bulky.presentation.rows.length,50);
+  assert.equal(bulky.ledger_export,undefined);
+  assert.match(bulky.answer,/large entry/);
+  await change();
+  await journal.insertMany(Array.from({length:945},(_,i)=>entry(i+55)));
+  const large=await ask(question);
+  assert.equal(large.ledger_export.count,1000);
+  assert.equal((await download(large.ledger_export)).rows.length,1000);
+  await journal.insertOne(entry(1000));
+  await download(large.ledger_export,{status:409});
+  const capped=await ask(question);
+  assert.equal(capped.ledger_export,undefined);
+  assert.equal(capped.presentation.rows.length,50);
+  assert.match(capped.answer,/Narrow the period/);
+  assert.equal(capped.presentation.stats[1][1],1001);
+  if(process.env.ASSIST_LEDGER_FILE)fs.writeFileSync(process.env.ASSIST_LEDGER_FILE,
+    JSON.stringify({question,preview:clean.presentation,columns:file.columns,rows:file.rows,wanted,
+      stale:409,denied:403,updated:'Revised note',limit:large.ledger_export.count,over:capped.answer},null,2));
 });
 
 test('stock ledger reconciles all movements behind a 50-row preview and flags earlier gaps',async()=>{

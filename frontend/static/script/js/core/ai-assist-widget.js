@@ -423,7 +423,7 @@ $(function () {
         }
         const issuedScope=scopeRevision;
         const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -5090,7 +5090,7 @@ $(function () {
             const ageing=report.intent==='stock_ageing';
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,'#/stocklogs','View stock logs');
-            if((ageing || report.stock_direction==='outliers') && report.presentation?.rows?.length){
+            if((ageing || report.stock_direction==='outliers' || report.ledger_export) && report.presentation?.rows?.length){
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
                     const revision=displayedAccess,branch=report.scope.branch_id;
@@ -5099,10 +5099,21 @@ $(function () {
                         throw Error('Run the stock report again with your current access.');
                     const checked=ageing
                         ? await request('access?check=stock-ageing&branch='+encodeURIComponent(branch))
-                        : await request('reports/stock-movements/verify',{report_branch:branch,employee_ids,employee_revision});
+                        : await request('reports/stock-movements/verify',{report_branch:branch,employee_ids,employee_revision,ledger_export:report.ledger_export});
                     if(!current())return 0;
                     if(!revision || revision!==displayedAccess || checked?.accessRevision!==revision || checked.branch_id!==branch)
                         throw Error('Access could not be verified. Run the report again.');
+                    if(report.ledger_export){
+                        const {count,check,digest}=report.ledger_export;
+                        const bytes=new TextEncoder().encode(JSON.stringify([checked.columns,checked.rows]));
+                        const hash=await window.crypto.subtle.digest('SHA-256',bytes);
+                        if(checked.check!==check || checked.rows?.length!==count ||
+                            Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==digest)
+                            throw Error('Stock movements changed. Run the report again.');
+                        if(!current())return 0;
+                        await saveCsv(['\uFEFF',csvRow(checked.columns),...checked.rows.map(row=>csvRow(row))],'stock_movements');
+                        return count;
+                    }
                     const {columns,rows,currencyDigits}=report.presentation;
                     const data=ageing ? rows.map(([age,value,n])=>[age,value.toFixed(currencyDigits),n]) : rows;
                     await saveCsv(['\uFEFF',csvRow(columns),...data.map(row=>csvRow(row))],ageing?'stock_ageing':'stock_adjustment_review');

@@ -72,26 +72,40 @@ function ledgerQuantity(field) {
     ]},'$$qty',null]},
   }};
 }
+const exportLimit=1000;
+const digest=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
 async function readLedger(collection, filter, reconcile) {
   const latest={date:-1,_id:-1};
   const pipeline=[{$match:filter}];
-  // Transfers and multi-item views only need the preview. A single SKU
-  // needs the full period, including discontinuities beyond the first page.
-  if(!reconcile)pipeline.push({$sort:latest},{$limit:51});
+  // Fetch one extra entry to distinguish a complete export from a preview.
+  // A single SKU still reconciles the entire period, even above this cap.
+  if(!reconcile)pipeline.push({$sort:latest},{$limit:exportLimit+1});
   pipeline.push(
     {$project:{item_name:1,process:1,date:1,note:1,
       opening:ledgerQuantity('$opening_balance'),closing:ledgerQuantity('$closing_balance')}},
     {$set:{change:{$subtract:['$closing','$opening']}}},
   );
   const options={maxTimeMS:15000,allowDiskUse:true};
-  if(!reconcile)return {logs:await collection.aggregate(pipeline,options).toArray()};
+  // Retain the original 50-row preview even if a long imported note
+  // prevents collecting the rest of the file in a bounded result.
+  const pages={
+    head:[{$limit:50}],
+    tail:[{$skip:50},{$limit:exportLimit+1-50},{$replaceWith:{
+      $cond:[{$lte:[{$bsonSize:'$$ROOT'},8192]},'$$ROOT',{oversized:true}]
+    }}]
+  };
+  if(!reconcile){
+    const [page]=await collection.aggregate([...pipeline,{$facet:pages}],options).toArray();
+    return {logs:page.head.concat(page.tail)};
+  }
   const [page] = await collection.aggregate([
     ...pipeline,
     {$setWindowFields:{sortBy:latest,output:{
       newerOpening:{$shift:{output:'$opening',by:-1,default:null}},
     }}},
     {$facet:{
-      logs:[{$sort:latest},{$limit:51}],
+      head:[{$sort:latest},...pages.head],
+      tail:[{$sort:latest},...pages.tail],
       balances:[{$group:{
         _id:null,
         count:{$sum:1},
@@ -104,7 +118,7 @@ async function readLedger(collection, filter, reconcile) {
       }},{$set:{change:{$subtract:['$after','$before']}}}],
     }},
   ],options).toArray();
-  return {logs:page.logs,balances:page.balances[0]};
+  return {logs:page.head.concat(page.tail),balances:page.balances[0]};
 }
 
 // Keep the normal numeric table format, but retain a decimal string if
@@ -124,7 +138,7 @@ function balanceLabel(value) {
   return typeof value==='number' && Math.abs(value)<0.000001 && value!==0
     ? value.toFixed(9).replace(/0+$/,'') : value;
 }
-async function answer(req,question,preferences,item,itemId,direction,windowOverride) {
+async function answer(req,question,preferences,item,itemId,direction,windowOverride,exportData) {
   if (!canRead(req) || !platform.capabilityAllowed(preferences,'insights',req.user))
     throw Object.assign(new Error('Stock log access and AI Assist insights are required.'),{statusCode:403});
   const db=await Base.getDb();
@@ -157,6 +171,7 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
     subject=direction==='both'?'stock transfers':direction+' stock transfers';
   }
   if (range.start_date) filter.date.$gte=range.start_date;
+  let fallbackName;
   if (item) {
     const outletIds=[branchId,String(branchId)];
     const catalogue=db.collection('items');
@@ -186,6 +201,7 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
       if(choices.length) return {...result,answer:'Choose the item to view its '+subject+'.',stock_choices:choices};
       return {...result,answer:'No matching SKU in this outlet. Use the exact item name or SKU.'};
     }
+    fallbackName=matches[0].name || matches[0].itemid;
     result.stock_item_id=String(matches[0]._id);
     filter.view_item_id={$in:[matches[0]._id,String(matches[0]._id)]};
   }
@@ -196,15 +212,24 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
   const coverage=tracking?'':' Stock management or logging is off for this outlet. Some quantity changes may have no ledger entry.';
   if(!logs.length)return {...result,answer:'No recorded '+subject+' for '+(item?item+' during ':'')+range.label+'.'+coverage};
   const dates=new Intl.DateTimeFormat('en-GB',{timeZone:branchTimezone(branch),dateStyle:'short',timeStyle:'short'});
-  const visible=logs.slice(0,50);
+  const complete=logs.length<=exportLimit && !logs.some(log=>log.oversized);
+  const visible=complete?logs:logs.slice(0,50);
   const showNotes=visible.some(log=>typeof log.note==='string' && log.note.trim());
   const columns=['Outlet time','Item','Movement','Before','After','Change'];
   if(showNotes) columns.push('Note');
   const rows=visible.map(log=>[
-    dates.format(log.date),log.item_name||item||'Unnamed item',log.process||'Unspecified',
+    dates.format(log.date),log.item_name||fallbackName||'Unnamed item',log.process||'Unspecified',
     displayQuantity(log.opening),displayQuantity(log.closing),displayQuantity(log.change),
     ...(showNotes?[String(log.note||'')]:[]),
   ]);
+  if(complete){
+    const selection={when:result.stock_window,item:result.stock_item_id||null,direction:direction||null};
+    const hash=digest([columns,rows]);
+    const check=digest([require('./ai-assist-operator').operatorScope(req),selection,
+      logs.map(log=>[log._id,log.date]),hash]);
+    result.ledger_export={...selection,count:rows.length,check,digest:hash};
+    if(exportData)Object.assign(exportData,{check,columns,rows});
+  }
   let summary='Rows are newest first.';
   let stats;
   if (balances) {
@@ -216,8 +241,23 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
       summary='The recorded balances are incomplete or do not join between movements. Review the stock log. '+summary;
     }
   }
+  if(!complete)summary+=logs.length>exportLimit
+    ? ' Narrow the period or select a product to export up to 1,000 movements.'
+    : ' A large entry prevents export. Choose a shorter period or review the stock logs.';
   const title=subject[0].toUpperCase()+subject.slice(1);
   return {...result,answer:title+' for '+(item?item+' · ':'')+range.label+'. '+(logs.length>50?'Showing the latest 50'+(balances?' of '+balances.count:'')+'. ':'')+summary+coverage,
-    presentation:{version:1,title,columns,rows,...(stats?{stats}:{})}};
+    presentation:{version:1,title,columns,rows:rows.slice(0,50),...(stats?{stats}:{})}};
 }
-module.exports={query,refinement,refine,answer,canRead};
+async function exportLedger(req,preferences,ticket){
+  const {when,item,direction,check}=ticket||{};
+  const changed=()=>{throw Object.assign(new Error('Stock movements changed. Run the report again.'),{statusCode:409});};
+  if(typeof when!=='string' || !/^(?:today|yesterday|(?:last )?(?:week|month|year)|all time|\d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?)$/.test(when) ||
+     (item!==null && (typeof item!=='string' || !/^[a-f\d]{24}$/.test(item))) ||
+     ![null,'incoming','outgoing','both'].includes(direction) ||
+     typeof check!=='string' || !/^[a-f\d]{64}$/.test(check))changed();
+  const data={};
+  const report=await answer(req,'',preferences,item||'',item,direction,when,data);
+  if(data.check!==check || report.ledger_export?.count!==ticket.count || report.ledger_export.digest!==ticket.digest)changed();
+  return data;
+}
+module.exports={query,refinement,refine,answer,canRead,exportLedger};
