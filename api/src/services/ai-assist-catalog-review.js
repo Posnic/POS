@@ -86,6 +86,22 @@ async function depletedStock(items, match, exportPage, model, intent) {
   };
 }
 
+const nameReports = Object.freeze(['catalog_name_review','duplicate_products']);
+const namePreview = 'Showing the first 50 products. ';
+const nameReviewNote = 'Check the SKU. Distinct products can share a name.';
+
+function mayEditNames(req, preferences) {
+  return allowed(req.user,'item','write') && platform.capabilityAllowed(preferences,'actions',req.user);
+}
+
+function savedNameReview(payload, req, preferences, mode) {
+  if (!payload.presentation?.itemEditor || (mode && mode !== 'read' && mayEditNames(req, preferences))) return payload;
+  const presentation={...payload.presentation};
+  delete presentation.itemEditor;
+  presentation.note=(presentation.note?.startsWith(namePreview)?namePreview:'')+nameReviewNote;
+  return {...payload,presentation};
+}
+
 async function reviewNames(items, match, canEdit, exportPage, duplicates=false) {
   // Mongo's default PCRE whitespace classes miss non-ASCII separators.
   // Match the editor's JS trim and whitespace rules, including imported BOMs.
@@ -120,7 +136,7 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates=false) 
         }
         return [item.cleaned ? item.name : 'Unnamed product',item.itemid || item.sku || '\u2014',reasons.join('. ')];
       }),
-      note:(count>50?'Showing the first 50 products. ':'')+(duplicates && canEdit && count?'To review a merge, type “Merge SKU OLD into SKU KEEP” using the two codes.':'Check the SKU before editing. Distinct products can share a name.')}
+      note:(count>50?namePreview:'')+(duplicates && canEdit && count?'To review a merge, type “Merge SKU OLD into SKU KEEP” using the two codes.':nameReviewNote)}
   };
 }
 
@@ -264,9 +280,8 @@ async function readReport(req, preferences, intent, exportPage,category,bps,basi
   if (intent === valuation.intent) return valuation.read(req,items,match,exportPage,category,basis,locale);
   if (intent === 'below_purchase_cost') return belowCost(req,items,match,exportPage);
   if (Object.hasOwn(stockBalances,intent)) return depletedStock(items,match,exportPage,model,intent);
-  const names = ['catalog_name_review','duplicate_products'].includes(intent);
-  const canEditNames = names && allowed(req.user,'item','write') &&
-    platform.capabilityAllowed(preferences,'actions',req.user) && await require('./ai-assist-access').get(req) !== 'read';
+  const names = nameReports.includes(intent);
+  const canEditNames = names && mayEditNames(req,preferences) && await require('./ai-assist-access').get(req) !== 'read';
   return names ? reviewNames(items,{...match,...await require('./demo-data').filter(req.tenantContext)},canEditNames,exportPage,intent==='duplicate_products')
     : reviewFields(items, {...match,...await require('./demo-data').filter(req.tenantContext)}, intent, {gaps,combined, cost, images, financials:dashboard.canSeeFinancials(req.user),timeZone:model.timeZone},exportPage);
 }
@@ -399,4 +414,4 @@ async function reviewFields(items, match, intent, {gaps,combined,cost,images,fin
 
 }
 
-module.exports = { fromChat, exportRows, reportIntents };
+module.exports = { fromChat, exportRows, reportIntents, nameReports, savedNameReview };

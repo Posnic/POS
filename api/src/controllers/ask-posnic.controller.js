@@ -3138,7 +3138,9 @@ class AskPosnicController {
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
     const receipts = require('../services/ai-assist-receipts');
     const catalogHistory = require('../services/ai-assist-catalog');
-    const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' && m.payload?.action));
+    const catalogReports = require('../services/ai-assist-catalog-review');
+    const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' &&
+      (m.payload?.action || m.payload?.presentation?.itemEditor)));
     const [canOpenSavedReceipt, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
       receipts.savedReceiptAccess(req, rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
@@ -3171,7 +3173,8 @@ class AskPosnicController {
         const action = quotation || intent.endsWith('_action');
         // Legacy combined reviews did not record whether costs were checked.
         // Keep the financial requirement for them and for cost-bearing results.
-        const itemOnlyReport = ['missing_product_images','missing_selling_prices','out_of_stock','negative_stock','zero_stock'].includes(intent) ||
+        const nameReport = catalogReports.nameReports.includes(intent);
+        const itemOnlyReport = nameReport || ['missing_product_images','missing_selling_prices','out_of_stock','negative_stock','zero_stock'].includes(intent) ||
           (intent==='incomplete_catalog' && message.payload.checks_purchase_cost===false);
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
@@ -3195,7 +3198,7 @@ class AskPosnicController {
           (intent!=='expiry_pricing' || (canReadReorderReport(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (!['daily_refunds','daily_discounts'].includes(intent)||(financials && require('../services/ai-assist-operator').allowed(req.user,'sales','read') && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (intent!=='margin_review' || (financials && platform.capabilityAllowed(preferences,'insights',req.user))) &&
-          (!require('../services/ai-assist-catalog-review').reportIntents.includes(intent) || (message.payload.catalog_branch === String(req.tenantContext.branchId) &&
+          (!catalogReports.reportIntents.includes(intent) || (message.payload.catalog_branch === String(req.tenantContext.branchId) &&
             require('../services/ai-assist-operator').allowed(req.user,'item','read'))) &&
           (!branchStock.intents.includes(intent) || stockHistory.has(message.payload)) &&
           (!planningIntents.includes(intent) || canReadReorderReport(req,preferences)) &&
@@ -3339,6 +3342,7 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (nameReport) return {...message,payload:catalogReports.savedNameReview(message.payload,req,preferences,accessMode)};
         if (accessMode === 'read' && action && message.payload.action) {
           const { action: button, ...snapshot } = message.payload;
           return { ...message, payload: { ...snapshot,

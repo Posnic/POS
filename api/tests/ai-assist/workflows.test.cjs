@@ -31920,6 +31920,61 @@ test('catalog spacing in imported labels agrees across review, duplicate detecti
   if(process.env.CATALOG_SPACE_PROOF) fs.writeFileSync(process.env.CATALOG_SPACE_PROOF,JSON.stringify({labels,review,duplicates,exported},null,2));
 });
 
+test('saved product name reviews recheck read access and remove obsolete editing controls',async()=>{
+  const auth={bearer:staffToken},users=db.collection('users');
+  const mode=mode=>call(assistant+'access',{...auth,method:'PUT',body:{mode}});
+  const grant=(read,write,financials)=>users.updateOne({_id:cashier},{$set:{
+    'access.item.read':read,'access.item.write':write,'access.dashboard.financials':financials}});
+  await item('NAME-A',{name:' Green  Tea ',company_price:971});
+  await item('NAME-B',{name:'Green Tea',company_price:893});
+  await item('NAME-C',{name:'Green Tea',branch_id:otherBranch});
+  await grant(true,true,true);
+  await mode('ask');
+  const reports=[],states=[];
+  for(const question of ['List duplicate products','Identify inconsistent product names']){
+    const result=await post('ask',{question},auth);
+    assert.equal(result.presentation.itemEditor,true,question);
+    assert.deepEqual(result.presentation.rows.map(r=>r[1]).sort(),['NAME-A','NAME-B']);
+    reports.push({question,result});
+  }
+  const check=async(state,read,edit)=>{
+    const page=(await call(assistant+'history?page=1',auth)).chats;
+    for(const {question,result} of reports){
+      const id=result.conversation_id;
+      const detail=await call(assistant+'history/'+id,auth);
+      const views=[detail,page.find(c=>c._id===id)].map(c=>c.messages.find(m=>m.role==='assistant').payload);
+      for(const view of views){
+        if(!read){
+          assert.equal(view.intent,'restricted');
+          assert.equal(view.presentation,undefined);
+          continue;
+        }
+        assert.equal(view.intent,result.intent,state+' '+question);
+        assert.deepEqual(view.presentation.rows,result.presentation.rows);
+        assert.deepEqual(view.presentation.itemIds,result.presentation.itemIds);
+        assert.equal(view.presentation.itemEditor,edit?true:undefined,state);
+        assert.equal(view.presentation.note.includes('Merge SKU'),edit&&result.intent==='duplicate_products');
+        assert.doesNotMatch(JSON.stringify(view.presentation.rows),/971|893|NAME-C/);
+      }
+      states.push({state,question,intent:views[0].intent,editor:views[0].presentation?.itemEditor===true,
+        note:views[0].presentation?.note,rows:views[0].presentation?.rows});
+    }
+  };
+  await check('initial',true,true);
+  await grant(true,false,true);
+  await check('write removed',true,false);
+  await grant(true,true,false);
+  await check('financial access removed',true,true);
+  await mode('read');
+  await check('read-only mode',true,false);
+  await grant(false,false,false);
+  await check('item access removed',false,false);
+  await grant(true,true,true);
+  await mode('ask');
+  await check('restored',true,true);
+  if(process.env.ASSIST_NAME_HISTORY)fs.writeFileSync(process.env.ASSIST_NAME_HISTORY,JSON.stringify(states,null,2));
+});
+
 test('standardize names opens an editable review and persists through the native details API',async()=>{
   await setMode('ask');
   const id=await item('SOAP-22',{name:' Existing   soap ',barcode_id:'SOAP-B',available_quantity:17});
