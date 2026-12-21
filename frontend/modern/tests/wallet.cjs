@@ -979,7 +979,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
         console.log('Classic handoff ms',Date.now()-handoff);
         console.log('Classic click to visible ms',Date.now()-clickStart);
-        if (storage) await storage.verify(page, session);
+        if (storage) await storage.verify(page);
         const checkSearch=process.env.CHECK_HANDOFF_SEARCH==='1';
         if(profile && !checkSearch) await profile();
         if(checkSearch){
@@ -1153,15 +1153,33 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 const icon='#dropdown-theme a.infobar-icon';
                 const hint='li[data-toggle="tooltip"]:has(#dropdown-theme)';
                 await page.focus(icon);
-                await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
-                const tip=await page.$eval(hint,el=>{
-                    const text=document.getElementById(el.getAttribute('aria-describedby'))?.querySelector('.tooltip-inner')?.textContent;
-                    return text && text===el.dataset.originalTitle;
-                });
-                assert.ok(tip,'Translated Bootstrap hint on first keyboard focus');
-                await page.waitForFunction(()=>getComputedStyle(document.querySelector('.tooltip.show')).opacity==='1');
-                await capture('theme-hint');
-                if (process.env.CHECK_DRAWER_THEMES==='1') await require('./checkout-hints.cjs')(page,capture);
+                const coarse=await page.evaluate(()=>matchMedia('(pointer: coarse)').matches);
+                assert.equal(coarse,!!storage);
+                if(coarse){
+                    const reach=await page.evaluate(()=>{
+                        const hit=el=>{
+                            const r=el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                        };
+                        const button=document.querySelector('#themelink');
+                        return {theme:hit(button),label:button.getAttribute('aria-label'),
+                            search:hit(document.querySelector('#sales_new_item_name')),
+                            classes:document.body.className,bar:document.querySelector('.leftbar').className};
+                    });
+                    console.log('Touch control reach',JSON.stringify(reach));
+                    assert.ok(reach.theme && reach.search && reach.label?.trim());
+                    assert.equal(await page.$('.tooltip'),null);
+                } else {
+                    await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
+                    const tip=await page.$eval(hint,el=>{
+                        const text=document.getElementById(el.getAttribute('aria-describedby'))?.querySelector('.tooltip-inner')?.textContent;
+                        return text && text===el.dataset.originalTitle;
+                    });
+                    assert.ok(tip,'Translated Bootstrap hint on first keyboard focus');
+                    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.tooltip.show')).opacity==='1');
+                    await capture('theme-hint');
+                    if (process.env.CHECK_DRAWER_THEMES==='1') await require('./checkout-hints.cjs')(page,capture);
+                }
                 await page.keyboard.press('Escape');
                 await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
                 const expanded=()=>page.$eval(icon,el=>el.getAttribute('aria-expanded'));
@@ -1176,17 +1194,24 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 assert.equal(await expanded(),'false');
                 assert.equal(await page.evaluate(()=>document.activeElement.id),'themelink');
                 console.log('PASS Escape leaves closed theme menu closed and dismisses open menu');
-                await page.focus(input);
-                await page.focus(icon);
-                await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
-                await page.focus(input);
-                await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
-                await page.hover(icon);
-                await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
-                assert.equal(await page.$$eval('.tooltip.show',els=>els.length),1);
-                await page.hover(input);
-                await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
-                console.log('PASS first hint on focus, blur, hover and leave');
+                if(coarse){
+                    await require('./checkout-theme-touch.cjs')(page,capture,session);
+                    assert.equal(await page.$('.tooltip'),null);
+                    console.log('PASS touch theme toggled twice without hover or sticky tooltip');
+                    await page.focus(input);
+                } else {
+                    await page.focus(input);
+                    await page.focus(icon);
+                    await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
+                    await page.focus(input);
+                    await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
+                    await page.hover(icon);
+                    await page.waitForSelector('.tooltip.show',{visible:true,timeout:4000});
+                    assert.equal(await page.$$eval('.tooltip.show',els=>els.length),1);
+                    await page.hover(input);
+                    await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
+                    console.log('PASS first hint on focus, blur, hover and leave');
+                }
                 const pickerReads=()=>page.evaluate(()=>performance.getEntriesByType('resource')
                     .map(entry=>new URL(entry.name).pathname.split('/').pop())
                     .filter(name=>['getCategoryAjaxList','getSuppliersAjaxList','getVariantsAjaxList',

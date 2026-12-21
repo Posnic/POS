@@ -352,7 +352,12 @@ Add CHECK_HANDOFF_PICK=1 to CHECK_HANDOFF_SEARCH=1 to cancel a lookup,
 select Sourdough in each layout, then release the earlier response. Verify
 one line at 85, remove it and type Danish in Classic without another click.
 CHECK_TOUCH_STORAGE=1 exercises touch safe mode and F2 after removal.
-Run hover and desktop tooltip checks separately from touch emulation.
+Combine with CHECK_HANDOFF_WIDGETS=1 to keep coarse-pointer emulation
+active after startup. Check the accessible Theme control, keyboard dismissal,
+tap to open and close, and swipe to Custom colours at 1024 × 768 and 1024 × 600.
+The device suppresses hover tooltips. On fine pointers leave CHECK_TOUCH_STORAGE
+unset and add CHECK_DRAWER_THEMES=1 to verify focus and hover hints with
+every registered palette and a custom RTL theme.
 
 With CHECK_HANDOFF_WIDGETS=1 and CHECK_HANDOFF_ITEMS=1, also verify
 that checkout leaves the legacy item dropdowns and icon palette unmounted.

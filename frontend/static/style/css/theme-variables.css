@@ -3330,6 +3330,28 @@ html:not([data-theme]) .infobar-settings-sidebar-head {
    (which looked like a "dark blue" blob) on the blue rail. */
 [data-theme="github"] .vertical-menu-icon .nav-pills .nav-link.active { background-color: rgba(255, 255, 255, 0.20) !important; }
 
+/* Leave room for the checkout header and desktop window controls. Keep
+   the last preset and Custom colours reachable on short till screens. */
+#dropdown-theme .dropdown-menu {
+    max-height: calc(100vh - 96px - var(--titlebar-h, 0px));
+    max-height: calc(100dvh - 96px - var(--titlebar-h, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#dropdown-theme .dropdown-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+    #dropdown-theme #themelink {
+        min-width: 44px;
+        min-height: 44px;
+    }
+    #dropdown-theme .dropdown-item {
+        min-height: 44px;
+    }
+}
+
 /* Active theme in the picker menu: soft highlight + a check mark on the right. */
 #dropdown-theme .theme-item.theme-active {
     background-color: rgba(80, 111, 228, 0.10);

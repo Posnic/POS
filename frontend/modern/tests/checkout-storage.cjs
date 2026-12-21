@@ -19,10 +19,12 @@ exports.seed = async page => {
         width: 1024, height: 768, screenWidth: 1024, screenHeight: 768, deviceScaleFactor: 1, mobile: false
     });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    // The isolated page owns this session until it closes. Detaching at
+    // startup would silently revert to a fine pointer during checkout.
     return cdp;
 };
 
-exports.verify = async (page, cdp) => {
+exports.verify = async page => {
     const state = await page.evaluate(async () => {
         const cache = (await caches.match('/fixture-offline', { cacheName: 'checkout-fixture' }))?.text();
         const present = (await indexedDB.databases()).some(d => d.name === 'checkout-fixture');
@@ -39,7 +41,7 @@ exports.verify = async (page, cdp) => {
         });
         return { safeMode: !!window.__mobileSafeMode, draft: draft === 'kept', cache: await cache === 'kept' };
     });
-    await cdp.detach();
+    assert.ok(await page.evaluate(()=>matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints>0));
     console.log('Touch checkout storage', state);
     assert.deepEqual(state, { safeMode: true, draft: true, cache: true });
 };
