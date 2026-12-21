@@ -304,6 +304,53 @@ body.posnic-workspace {
         border-radius:10px!important;min-height:44px;align-content:center;
     }
 }
+@media screen and (min-width:960px) {
+    .posnic-workspace.ws-till #sales_new {
+        & #instance-view {padding-inline:4px}
+        & #sales_table>.table-responsive {
+            max-height:var(--ws-list-limit,none);
+            overflow:auto; overflow-anchor:none; scroll-padding-block-start:40px;
+        }
+        & #sales_table table {margin:0}
+        & #sales_table thead {position:sticky; top:0; z-index:3}
+        & #sales_table thead th {
+            padding:7px 3px!important; font-size:14px; line-height:1.35;
+            text-align:center; vertical-align:middle;
+        }
+        & #sales_table thead th:first-child {text-align:start}
+        & #sales_new_items_tbody tr[id^="touch_row_"] td {
+            padding:3px!important; vertical-align:middle; font-variant-numeric:tabular-nums;
+        }
+        & #sales_new_items_tbody td[id^="addSalesLineItemName_"] {
+            overflow-wrap:anywhere; text-wrap:balance; white-space:normal; font-weight:600;
+        }
+        & #sales_new_items_tbody .input-group {flex-wrap:nowrap}
+        & #sales_new_items_tbody :is(.cart-qty,.button_qty_check,.sale-line-act) {
+            min-height:44px!important; min-width:44px!important; padding-inline:4px!important;
+        }
+        & #sales_new_items_tbody .sale-line-act {margin:0!important}
+        & #sales_new_items_tbody .cart-qty {
+            width:54px!important; flex:none; font-weight:600;
+            color:var(--ws-ink)!important; background:var(--ws-surface)!important;
+        }
+        & #sales_new_items_tbody .button_qty_check:enabled {
+            color:var(--ws-ink)!important; background:var(--ws-wash)!important;
+        }
+        & #sales_new_items_tbody :is(button,input,a):focus-visible {
+            outline:2px solid var(--ws-ink)!important; outline-offset:-3px;
+        }
+        & #sales_new_item_name::placeholder {color:var(--ws-ink)!important;opacity:.8}
+        & #sales_table thead th+th {border-inline-start:1px solid var(--ws-line)}
+        & #sales_new_items_tbody tr.table-highlight-row td {
+            background:var(--ws-wash)!important; color:var(--ws-ink)!important;
+        }
+        & #sales_new_items_tbody tr.table-highlight-row td:first-child {
+            border-inline-start:3px solid var(--ws-accent);
+        }
+        & #sales_coupon_row {margin-block-start:6px}
+        & #paymentdisplay td {padding-block:5px!important}
+    }
+}
 @media screen and (max-width:480px) {
     .posnic-workspace #v-pills-modules .module-desc {padding-inline:0 42px}
     .posnic-workspace #v-pills-modules .module-title {min-height:38px}

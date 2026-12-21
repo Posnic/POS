@@ -1,3 +1,4 @@
+import {mountBasket} from './design/basket.mjs';
 import {mountRail} from './design/rail.mjs';
 import {workspacePreference} from './layout.mjs';
 
@@ -24,12 +25,31 @@ export async function installWorkspace(client) {
     const rail=host.querySelector('.leftbar .vertical-menu-icon');
     const tabs=rail?.querySelector('[role=tablist]');
     const desktop=matchMedia('(min-width:768px)');
-    let modules;
+    const wide=matchMedia('(min-width:960px)');
+    let modules, detachBasket;
+    function syncBasket(till){
+        if(!till){
+            detachBasket?.();
+            detachBasket=undefined;
+            return;
+        }
+        if(detachBasket)return;
+        const sale=document.querySelector('#sales_new');
+        const viewport=sale?.querySelector('#sales_table > .table-responsive');
+        const header=viewport?.querySelector('thead');
+        const rows=viewport?.querySelector('tbody');
+        const summary=sale?.querySelector('#paymentdisplay');
+        if(!header || !rows || !summary)return;
+        detachBasket=mountBasket({viewport,header,rows,summary,
+            changes:sale.querySelectorAll('.sale-header,#sales_coupon_row,#instance-view'),
+            highlighted:row=>row.classList.contains('table-highlight-row')});
+    }
     function syncRailLayout(){
         const till=!!modules && /^#\/sales\/new(?:$|\?)/.test(location.hash) &&
             desktop.matches && document.body.classList.contains('toggle-menu');
         tabs.classList.toggle('ws-rail-till',till);
         document.body.classList.toggle('ws-till',till);
+        syncBasket(till && wide.matches);
     }
     const watch=new MutationObserver(syncRailLayout);
     function updateRail(enabled){
@@ -157,6 +177,7 @@ export async function installWorkspace(client) {
     const settings=host.querySelector('#v-pills-theme .loader-view-theme');
     if(settings) mountPicker(settings,settings.firstChild,'settings-workspace-layout');
     on(desktop,'change',update);
+    if(tabs)on(wide,'change',syncRailLayout);
     if(rail) on(rail,'click',event=>{
         if(document.body.classList.contains('posnic-workspace') &&
             matchMedia('(min-width:768px)').matches && event.target.closest('a[role=tab]'))
