@@ -3,16 +3,7 @@
 const assistant = require('./ask-posnic.service');
 const { policy } = require('../utils/currency');
 const { reportPaymentEntries, postedSales } = require('../helpers/reportable-sales');
-const {receiptAmountExpression,receiptValueStages,invalidReceiptValue,receiptError} = require('./ai-assist-recorded-sales');
-
-function recordedCode(outletCode) {
-  const fallback = { $literal: outletCode };
-  const legacy = { $ifNull: ['$currency_code', ''] };
-  return { $cond: [
-    { $ne: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currencyCode',
-    { $cond: [{ $ne: [legacy, ''] }, legacy, fallback] },
-  ] };
-}
+const { recordedCode, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError } = require('./ai-assist-recorded-sales');
 
 function groupCurrency(code, digits, outlet) {
   return policy({ currency: code, currencyDigits: digits ??

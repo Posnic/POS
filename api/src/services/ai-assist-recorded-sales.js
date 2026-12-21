@@ -15,6 +15,15 @@ function recordedSales({ includeFullyReturned = false } = {}) {
 
 const {toMinor, fromMinor} = require('../utils/currency');
 
+function recordedCode(outletCode) {
+  const fallback = { $literal: outletCode };
+  const legacy = { $ifNull: ['$currency_code', ''] };
+  return { $cond: [
+    { $ne: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currencyCode',
+    { $cond: [{ $ne: [legacy, ''] }, legacy, fallback] },
+  ] };
+}
+
 // Preserve invalid receipts through outlet, date, tender and customer filtering.
 // An incomplete amount must invalidate the relevant report, never silently
 // reduce its bill count or fall back to the original price after a return.
@@ -114,4 +123,4 @@ async function recoveryWindow(req, db, timestamps) {
   return { allowed, dates };
 }
 
-module.exports = { recoveryWindow, recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
+module.exports = { recordedCode, recoveryWindow, recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };

@@ -1,6 +1,7 @@
 'use strict';
 const { canSeeFinancials } = require('../utils/access-resolver');
-const { postedSales, reportSaleValue } = require('../helpers/reportable-sales');
+const { postedSales } = require('../helpers/reportable-sales');
+const { recordedCode, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
 
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
@@ -104,7 +105,6 @@ async function read(req, range, timezone) {
     throw Object.assign(new Error('A valid report period of up to one year is required.'), {
       statusCode: 400,
     });
-  const value=reportSaleValue(null);
   const rows = await db
     .collection('sales')
     .aggregate(
@@ -123,25 +123,16 @@ async function read(req, range, timezone) {
           $project: {
             _id: 0, branch_id: 1, date: 1, currencyCode: 1, currency_code: 1,
             currencyDigits: 1, currency_digits: 1,
-            receiptAmount: { $let: {
-              vars: { payable: value },
-              in: { $cond: [
-                { $in: [{ $type: '$$payable' }, ['int','double','long','decimal','string']] },
-                { $convert: { input: '$$payable', to: 'decimal', onError: null, onNull: null } },
-                null,
-              ] },
-            } },
+            receiptAmount: receiptAmountExpression(),
           },
         },
         {
           $group: {
-            _id: { branch: { $toString: '$branch_id' }, currency: {
-              $cond:[{$ne:[{$ifNull:['$currencyCode','']},'']},'$currencyCode',{$ifNull:['$currency_code','']}]
-            } },
+            _id: { branch: { $toString: '$branch_id' }, currency: recordedCode('') },
             precisions: { $addToSet: {$ifNull:['$currencyDigits','$currency_digits']} },
             transactions: { $sum: 1 },
             amount: { $sum: '$receiptAmount' },
-            invalid: { $max: {$cond:[{$and:[{$gte:['$receiptAmount',0]},{$lte:['$receiptAmount',Number.MAX_SAFE_INTEGER]}]},0,1]} },
+            invalid: { $max: invalidReceiptValue() },
             latest_sale: { $max: '$date' },
           },
         },

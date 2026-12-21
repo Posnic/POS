@@ -16553,6 +16553,66 @@ test('bill averages reconcile half units across daily sales and weekly compariso
   assert.match(comparison.answer, /Average bill changed from 1\.01 to 2\.68/);
 });
 
+test('sales comparisons withhold both periods and branch totals until partial returns have a balance',async()=>{
+  const sales=db.collection('sales');
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const question='Compare sales this week with last week',outlets='Show sales by branch today';
+  const base={...scope,date:today.toDate(),payment_status:'Paid',sale_process:'PartialReturn',sales_total:100};
+  const prior={...base,date:today.clone().subtract(1,'week').toDate()};
+  const {insertedIds:ids}=await sales.insertMany([
+    {...prior,items_total:'80.00'},{...base},{...base,training:true},{...base,payment_status:'Cancelled'},
+    {...base,branch_id:otherBranch},{...base,date:today.clone().subtract(2,'weeks').toDate()}
+  ]);
+  const failures=[];
+  async function unavailable(prompt,reason){
+    const response=await post('ask',{question:prompt},{status:409,envelope:true});
+    assert.match(response.message,/receipt totals/i);
+    assert.ok(!response.data?.presentation && !response.data?.presentations);
+    failures.push({prompt,reason,message:response.message});
+  }
+  await unavailable(question,'missing current balance');
+  await unavailable(outlets,'missing outlet balance');
+  for(const value of [null,false,-1,'unreadable']){
+    await sales.updateOne({_id:ids[1]},{$set:{items_total:value}});
+    await unavailable(question,'current balance '+String(value));
+    await unavailable(outlets,'outlet balance '+String(value));
+  }
+  await sales.updateOne({_id:ids[1]},{$set:{items_total:0}});
+  await sales.updateOne({_id:ids[0]},{$unset:{items_total:1}});
+  await unavailable(question,'missing previous balance');
+  await sales.updateOne({_id:ids[0]},{$set:{items_total:80}});
+  const zero=await ask(question);
+  assert.deepEqual(zero.presentation.rows,[['Previous period',80],['Current period',0]]);
+  await sales.updateOne({_id:ids[1]},{$set:{items_total:'40.00'}});
+  const corrected=await ask(question);
+  assert.deepEqual(corrected.presentation.rows,[['Previous period',80],['Current period',40]]);
+  const branchReport=await ask(outlets);
+  assert.deepEqual(branchReport.presentations[0].rows,[['Test outlet','40.00',1,'40.00']]);
+  const {insertedId}=await sales.insertOne({...base,currency_code:'KWD',currency_digits:3,items_total:'1.005'});
+  const before=await sales.find().sort({_id:1}).toArray();
+  const mixed=await ask(question);
+  const views=Object.fromEntries(mixed.presentations.map(v=>[v.title.split(' · ').at(-1),v]));
+  assert.deepEqual(views.INR.rows,corrected.presentation.rows);
+  assert.equal(views.KWD.currencyDigits,3);
+  assert.deepEqual(views.KWD.rows,[['Previous period',0],['Current period',1.005]]);
+  assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+  await sales.updateOne({_id:insertedId},{$set:{currency_digits:5}});
+  await unavailable(question,'invalid currency precision');
+  await sales.updateOne({_id:insertedId},{$set:{currency_digits:3}});
+  const {insertedId:conflict}=await sales.insertOne({...prior,currencyCode:'KWD',currencyDigits:2,items_total:1});
+  await unavailable(question,'conflicting precision across periods');
+  await sales.updateOne({_id:conflict},{$set:{date:today.toDate()}});
+  await unavailable(question,'conflicting precision within one period');
+  await unavailable(outlets,'conflicting outlet precision');
+  await sales.updateOne({_id:conflict},{$set:{currencyDigits:3}});
+  const recovered=await ask(question);
+  assert.deepEqual(recovered.presentations.find(v=>v.title.endsWith('KWD')).rows,
+    [['Previous period',0],['Current period',2.005]]);
+  assert.match(corrected.answer,/decreased 50\.0%/);
+  if(process.env.COMPARISON_BALANCE_PROOF)fs.writeFileSync(process.env.COMPARISON_BALANCE_PROOF,
+    JSON.stringify({question,outlets,failures,zero,corrected,branchReport,before,mixed,recovered},null,2));
+});
+
 test('weekly comparison starts on the same local weekday and excludes the unused part of last week', async () => {
   const now = require('moment-timezone').tz('Asia/Kolkata');
   const start = now.clone().startOf('week'), previous = start.clone().subtract(1, 'week');

@@ -917,28 +917,44 @@ async function collectedTax(model, dates, period) {
   };
 }
 
+function comparisonCurrencyError() {
+  return Object.assign(new Error('Check receipt totals, currency codes and decimal precision for both periods before comparing sales.'), { statusCode: 409 });
+}
+
 async function compareReceiptSales(model, currentRange, previousRange, explainChange) {
-  const { postedSales, reportSaleTotal } = require('../helpers/reportable-sales');
+  const { postedSales } = require('../helpers/reportable-sales');
+  const { recordedCode, receiptValueStages, invalidReceiptValue, checkedAmount, receiptError } = require('./ai-assist-recorded-sales');
   const { policy } = require('../utils/currency');
   const outlet = await reportCurrency(model);
   const defaultCode = outlet.currencyCode || outlet.currencySymbol;
   const sales = await model.getCollection('sales');
   const rows = await sales.aggregate([
     { $match: model.getContextMatch({ ...postedSales(), $or: [{ date: currentRange }, { date: previousRange }] }) },
-    { $group: { _id: {
-      code: { $cond: [{ $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, { $literal: defaultCode }, '$currencyCode'] },
-      period: { $cond: [{ $gte: ['$date', currentRange.$gte] }, 'current', 'previous'] },
-    }, amount: { $sum: reportSaleTotal() }, bills: { $sum: 1 }, digits: { $max: '$currencyDigits' } } },
+    ...receiptValueStages(),
+    { $group: {
+      _id: {
+        code: recordedCode(defaultCode),
+        period: { $cond: [{ $gte: ['$date', currentRange.$gte] }, 'current', 'previous'] },
+      },
+      amount: { $sum: '$receiptAmount' }, bills: { $sum: 1 },
+      invalid: { $max: invalidReceiptValue() },
+      precisions: { $addToSet: { $ifNull: ['$currencyDigits', '$currency_digits'] } },
+    } },
     { $sort: { '_id.code': 1 } },
   ], { maxTimeMS: 15000 }).toArray();
   const byCurrency = new Map();
   for (const row of rows) {
     const code = row._id.code;
+    const precisions = row.precisions.filter(d => d != null);
+    if (row.invalid) throw receiptError();
     const group = byCurrency.get(code) || {};
-    group[row._id.period] = { totals: { sales_amount: row.amount, sales_count: row.bills } };
+    if (typeof code !== 'string' || !code.trim() || precisions.length > 1 ||
+        precisions.some(d => !Number.isInteger(d) || d < 0 || d > 4)) throw comparisonCurrencyError();
     const fallback = code === defaultCode ? outlet.currencyDigits : policy(code).currencyDigits;
-    const digits = policy({ currencyCode: code, currencyDigits: row.digits ?? fallback }).currencyDigits;
-    group.digits = Math.max(group.digits ?? 0, digits);
+    const digits = precisions[0] ?? fallback;
+    if (group.digits != null && group.digits !== digits) throw comparisonCurrencyError();
+    group[row._id.period] = { totals: { sales_amount: checkedAmount(row.amount, digits), sales_count: row.bills } };
+    group.digits = digits;
     byCurrency.set(code, group);
   }
   if (!byCurrency.size) byCurrency.set(defaultCode, { digits: outlet.currencyDigits });
