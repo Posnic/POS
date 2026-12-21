@@ -22579,6 +22579,8 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method,language=
         n.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
     }),name+' must be reachable before scrolling');
   }
+  assert.equal(trace[1].question,methods[canonical.indexOf(method)]);
+  assert.equal(trace[1].response.collection.method,method);
   assert.equal(await control('confirm').innerText(),confirmLabel);
   assert.ok((await control('review').innerText()).includes(methods[canonical.indexOf(method)]));
   await capture('review',control('confirm'));
