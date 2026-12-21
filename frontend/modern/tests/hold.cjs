@@ -611,6 +611,12 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                     .filter(el=>el.getClientRects().length && (el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>320 ||
                         el.getBoundingClientRect().left<0)).map(el=>el.id || el.tagName));
             assert.deepEqual(overflow,[],step);
+            if(step==='restored'){
+                assert.ok(await page.$eval('#desktop-order-recovery section button',button=>{
+                    const rect=button.getBoundingClientRect(),dialog=button.closest('dialog').getBoundingClientRect();
+                    return rect.height>=44 && rect.top>=dialog.top && rect.bottom<=dialog.bottom;
+                }),'Retry visible at 320');
+            }
             if(step==='review' || step==='revised' || step==='retry'){
                 assert.ok(await page.$eval('#collect-held',button=>{
                     const rect=button.getBoundingClientRect(),dialog=button.closest('dialog').getBoundingClientRect();
@@ -946,6 +952,48 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(posted.length,1);
         }
         const lostEdit=process.env.POSNIC_TEST_EDIT_ACK;
+        async function restorePayment(){
+            const index=posted.length;
+            const {pendingRequests}=require('../../../api/src/services/held-payment-completion');
+            const {ObjectId}=require('node:module').createRequire(require.resolve('../../../api/package.json'))('mongodb');
+            const bill=await db.collection('sales').findOne({_id:sale._id});
+            const job=bill.hold_edit_pending||await db.collection('sale_hold_commands').findOne({state:'unlocking'});
+            const scope={userId:job.recovery.actor,deviceId:job.recovery.device,licenseId:bill.license,branchId:bill.branch_id};
+            assert.equal((await pendingRequests(db,scope)).length,1);
+            for(const field of ['branchId','licenseId','userId','deviceId'])
+                assert.deepEqual(await pendingRequests(db,{...scope,[field]:String(new ObjectId())}),[]);
+            console.log('PASS missing journal scope excludes other branch, license, cashier and device');
+            await page.evaluate(id=>{
+                const saved=Object.keys(localStorage).filter(k=>k.startsWith('posnic.order-journal.v1:')&&k.endsWith(':'+encodeURIComponent(id)));
+                if(saved.length!==1)throw Error('Expected one journal entry');
+                localStorage.removeItem(saved[0]);
+            },posted[0].idempotencyKey);
+            await page.reload();
+            await page.waitForSelector('#desktop-pending-orders:not([hidden]), #receipt-status',{timeout:60000});
+            assert.equal(await page.evaluate(()=>!!document.querySelector('#desktop-pending-orders:not([hidden])')),true,'Lost payment recovery must be visible');
+            await page.click('#desktop-pending-orders');
+            await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
+            assert.equal(posted.length,index);
+            const notice=await page.$eval('#desktop-order-recovery section',el=>el.innerText);
+            assert.ok(notice.includes(sale.sales_id));
+            assert.ok(notice.includes(labels.lang_modern_sale_unknown));
+            await checkRecoveryButton(page,'#desktop-order-recovery section button');
+            await capture('restored');
+            await checkNarrow('restored','#desktop-order-recovery');
+            const recovered=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-settle');
+            await page.click('#desktop-order-recovery section button');
+            const reply=await recovered;
+            settlement=(await reply.json()).data;
+            const status=reply.status();
+            await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
+            console.log('Recovered missing journal',lostEdit,status);
+            const {items,...original}=posted[0];
+            assert.ok(Number.isFinite(posted[index].attemptedAt));
+            assert.deepEqual(posted[index],{...original,sale_number:sale.sales_id,attemptedAt:job.recovery.request.attemptedAt,items:items.map(({item_name,item_quantity})=>({item_name,item_quantity}))});
+            assert.deepEqual(await pendingRequests(db,scope),[]);
+            return status;
+        }
+        const lostJournal=process.env.POSNIC_TEST_LOST_HOLD==='1';
         const committed=['afterSale','afterLog','afterDrawer','afterUnlock'].includes(lostEdit);
         const syncEdit=(lostEdit==='crash'||committed) && process.env.POSNIC_GATEWAY_ROOT && require('./held-edit-sync.cjs');
         if(syncEdit)await syncEdit('held',sale);
@@ -998,8 +1046,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 await page.waitForFunction(text=>document.querySelector('#collect-held').textContent===text,{},labels.lang_modern_retry_sale);
                 await capture('retry-edit');
                 if(syncEdit)await syncEdit(lostEdit==='afterUnlock'?'publishing':'pending',sale);
-                http=await confirm();
-                assert.deepEqual(posted[1],posted[0]);
+                if(lostJournal)http=await restorePayment();
+                else {
+                    http=await confirm();
+                    assert.deepEqual(posted[1],posted[0]);
+                }
                 assert.equal(settlement?.duplicate,true);
             }
             if(lostEdit==='reserve'||lostEdit==='crash'){
@@ -1025,8 +1076,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                     if(interrupted.docs[0].captain_edit_until)expired.captain_edit_until=new Date(0);
                     await db.collection('sales').updateOne({_id:sale._id},{$set:expired});
                 }
-                http=await confirm();
-                assert.deepEqual(posted[2],posted[0]);
+                if(lostJournal)http=await restorePayment();
+                else {
+                    http=await confirm();
+                    assert.deepEqual(posted[2],posted[0]);
+                }
             }
         }
         if(tracking){
@@ -1117,7 +1171,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 }else assert.equal(await confirm(),200);
                 assert.deepEqual(posted[1],posted[0]);
             }else assert.equal(http,200);
-            if(!mode.endsWith('-reload'))await page.waitForFunction((number,paid)=>{
+            if(!lostJournal&&!mode.endsWith('-reload'))await page.waitForFunction((number,paid)=>{
                 const text=document.querySelector('#receipt-status').textContent;
                 return text.includes(paid) && text.includes(number);
             },{},sale.sales_id,labels.lang_paid);

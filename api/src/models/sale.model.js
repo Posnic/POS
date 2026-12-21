@@ -1194,6 +1194,10 @@ saleSchema.index(
   { license: 1, branch_id: 1, 'salesperson_credit.at': 1 },
   { partialFilterExpression: { 'salesperson_credit.at': { $exists: true } } }
 );
+saleSchema.index(
+  { license: 1, branch_id: 1, 'hold_edit_pending.recovery.actor': 1, 'hold_edit_pending.recovery.device': 1 },
+  { partialFilterExpression: { 'hold_edit_pending.recovery.actor': { $exists: true } } }
+);
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });

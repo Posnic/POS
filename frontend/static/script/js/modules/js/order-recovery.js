@@ -115,12 +115,25 @@
                 notice.messages.forEach(function (text) { result.appendChild(node('p',text)); });
                 dialog.appendChild(result);
             });
-            if (saved.length) dialog.appendChild(node('p',t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.'),'text-muted'));
-            else if (!notices.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
+            if (saved.some(function(entry){return !entry.payload.settle_hold;})) dialog.appendChild(node('p',t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.'),'text-muted'));
+            else if (!saved.length && !notices.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
-                section.appendChild(node('h5',entry.payload.exchangeReturn ? t('lang_exchange_items','Exchange items')+' #'+entry.payload.originalNumber : entry.payload.settle_balance ? t('lang_payment','Payment')+' #'+entry.payload.sale_number : entry.payload.settle_hold ? t('lang_payment','Payment') : entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
-                section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
+                var title=node('h5',entry.payload.exchangeReturn ? t('lang_exchange_items','Exchange items')+' #'+entry.payload.originalNumber : entry.payload.settle_balance ? t('lang_payment','Payment')+' #'+entry.payload.sale_number : entry.payload.settle_hold ? t('lang_payment','Payment') : entry.payload.hold_request === true ? t('lang_hold_sale','Hold sale') : entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale'));
+                if (entry.payload.settle_hold && entry.payload.sale_number) {
+                    title.appendChild(document.createTextNode(' '));
+                    title.appendChild(node('bdi','#'+entry.payload.sale_number));
+                }
+                section.appendChild(title);
+                var attempted=entry.payload.settle_hold && entry.payload.attemptedAt;
+                var date=new Date(attempted || entry.createdAt);
+                var stamp=node('p');
+                try { stamp.textContent=date.toLocaleString(document.documentElement.lang || undefined); }
+                catch (invalidLocale) { stamp.textContent=date.toLocaleString(); }
+                stamp.dir='auto';
+                section.appendChild(stamp);
+                if (entry.payload.settle_hold)
+                    section.appendChild(node('p',t('lang_modern_sale_unknown','Sale status unknown. Do not collect payment again. Retry the same sale.')));
                 if (entry.payload.exchangeSplit && entry.payload.exchangeSplit.wallet) {
                     section.appendChild(node('p',t('lang_exchange_wallet_check','Check cash and the original wallet. Do not repeat the exchange.')));
                 } else if (entry.payload.exchangeSplit) {
@@ -143,7 +156,7 @@
     function show(event) {
         if(!dialog){
             dialog=node('dialog');dialog.id='desktop-order-recovery';dialog.setAttribute('aria-labelledby','desktop-recovery-title');
-            dialog.style.cssText='width: min(600px, calc(100% - 32px));max-height:85vh;overflow:auto;border:1px solid var(--theme-border-color,#adb5bd);color:var(--theme-text-primary,#222);background:var(--theme-card-bg,#fff);border-radius:12px;padding:24px;';
+            dialog.style.cssText='width: min(600px, calc(100% - 32px));max-height:85vh;overflow:auto;border:1px solid var(--theme-border-color,#adb5bd);color:var(--theme-text-primary,#222);background:var(--theme-card-bg,#fff);border-radius:12px;padding:clamp(12px,4vw,24px);overflow-wrap:anywhere;';
             dialog.addEventListener('close',function(){
                 if (dialog.open) return;
                 notices=[];

@@ -7,14 +7,14 @@ const { HeldStockShortage, HeldTrackingChanged } = require('./held-stock');
 // The sale carries a local fence while its reviewed quantities are being
 // reserved. The item receipt is written atomically with the deduction. Only
 // the original settlement can resume the work after an interrupted reply.
-async function claim(db, doc, expected, receipt, movements) {
+async function claim(db, doc, expected, receipt, movements, recovery) {
   const sales = db.collection('sales');
   const previous = expected.hold_edit_pending;
   if (previous && (previous.receipt !== receipt || previous.until > new Date()))
     throw new Error('Check the pending hold edit');
   const scope = { _id: expected._id, branch_id: expected.branch_id, license: expected.license };
   const owner = new ObjectId();
-  const marker = { receipt, owner, until: new Date(Date.now() + 5 * 60000) };
+  const marker = { receipt, owner, ...(recovery ? { recovery } : {}), until: new Date(Date.now() + 5 * 60000) };
   const acquired = await sales.updateOne({ ...scope, $expr: doc.$where.$expr },
     { $set: { hold_edit_pending: marker } });
   if (!acquired.matchedCount) throw new Error('Hold changed during review');

@@ -2512,12 +2512,12 @@ const processSale = async (
         doc.set(updateData);
       }
       heldRecovery = heldCash?.pricing && heldMovements?.length
-        ? await require('./held-edit-reservation').claim(await BaseModel.getDb(), doc, reviewedHold, heldCash.receipt, heldMovements)
+        ? await require('./held-edit-reservation').claim(await BaseModel.getDb(), doc, reviewedHold, heldCash.receipt, heldMovements, heldCash.recovery)
         : null;
       const saveEdit = () => {
         if (heldCash) {
           doc.set('hold_edit_pending', heldPayment.prepare({
-            movements: heldMovements, receipt: heldCash.receipt, shift,
+            movements: heldMovements, receipt: heldCash.receipt, recovery: heldCash.recovery, shift,
             registerData: data.register_id && drawerEntry(doc._id, existingSale.sales_id),
             first: firstRegisterEntry, expectedRow: expectedRegisterRow, at: mongo_date,
             userName, reference: data.alternative_id || existingSale.sales_id || id, log: context.stockManagement,

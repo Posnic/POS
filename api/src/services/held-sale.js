@@ -177,8 +177,21 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   }
   const total = input.sales_total;
   Object.assign(payload, { sales_total: total, payment_mode: 'Cash', multi_payment: { Cash: total } });
+  // Preserve only the fields used by the signed-in cashier's retry.
+  // Never retain arbitrary client fields or approval credentials.
+  const recovery = scope.deviceId && {
+    actor: String(scope.userId), device: scope.deviceId,
+    request: { settle_hold: id, revision, idempotencyKey: key, sales_total: total,
+      sale_number: sale.sales_id, attemptedAt: sale.hold_edit_pending?.recovery?.request?.attemptedAt || Date.now(),
+      ...(editing ? { quantities, pricing: input.pricing } : {}),
+      ...(scope.register ? { register_id: scope.register.id } : {}),
+      items: sale.items.map((line, i) => ({
+        item_name: line.item_name, item_quantity: editing ? quantities[i] : line.item_quantity,
+      })),
+    },
+  };
   const result = await processSale(payload, id, 'Edit', scope, {
-    heldCash: { total, receipt, snapshot: sale, pricing: editing ? input.pricing : undefined },
+    heldCash: { total, receipt, recovery, snapshot: sale, pricing: editing ? input.pricing : undefined },
   });
   if (result.status) return success(result.data?.register_review_required);
   // A competing confirmation can win after the first read. Resolve by the

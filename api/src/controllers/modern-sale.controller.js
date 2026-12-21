@@ -130,6 +130,9 @@ async function open(req, res, next) {
       currency: money.currencyCode,
       digits: money.currencyDigits,
       canHold: true,
+      ...(sales.checkPermission('sales', 'read', req.user) ? {
+        pendingHolds: await require('../services/held-payment-completion').pendingRequests(await BaseModel.getDb(), scope),
+      } : {}),
       ...(canInvoice(scope, req.user) ? {
         ...(documentEmail.canEmail(req.user) && sales.checkPermission('customer', 'read', req.user)
           ? { canEmailInvoice: true } : {}),

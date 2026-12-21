@@ -148,9 +148,13 @@ test('parked cart recovery keeps its original route and request identity',()=>{
 test('settlement recovery never creates a new sale or parks another cart',()=>{
  const a=app();
  const payment=a.journal.save({settle_hold:'64f8f2f4c2b9c0a1e4b55555',revision:'review',
-  idempotencyKey:'payment-1',items:[],sales_total:40});
+  idempotencyKey:'payment-1',items:[],sales_total:40,sale_number:'H-734',attemptedAt:1704096000000});
  a.recovery.show();
- assert.match(a.w.document.querySelector('dialog').textContent,/Payment/);
+ const dialog=a.w.document.querySelector('dialog').textContent;
+ assert.match(dialog,/Payment #H-734/);
+ assert.match(dialog,/Do not collect payment again/);
+ assert.ok(dialog.includes(new Date(payment.payload.attemptedAt).toLocaleString()));
+ assert.equal(a.calls.length,0);
  a.recovery.retry(payment);
  assert.equal(a.calls[0][0].url,'sales/modern/hold-settle');
  assert.deepEqual(JSON.parse(a.calls[0][0].data),payment.payload);

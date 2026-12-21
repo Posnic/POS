@@ -7,7 +7,7 @@ const saleRegisterReview = require('./sale-register-review');
 
 // Persist only the outstanding effects, in the same atomic write as the
 // payment. No client-supplied movement, drawer row or recovery plan is used.
-function prepare({ movements = [], receipt, shift, registerData, first, expectedRow, at, userName, reference, log }) {
+function prepare({ movements = [], receipt, recovery, shift, registerData, first, expectedRow, at, userName, reference, log }) {
   const effects = movements.filter(change => tracked(change.stockItem)).map(change => ({
     item: change.stockItem._id, name: change.item_name || '', barcode: change.stockItem.barcode_id || '',
     delta: change.process === 'add' ? -change.stock_quantity : change.stock_quantity,
@@ -15,7 +15,7 @@ function prepare({ movements = [], receipt, shift, registerData, first, expected
     ...(log ? { operationId: new ObjectId() } : {}),
   }));
   return {
-    stage: 'paid', receipt, actor: shift.userId, at, userName, reference, effects,
+    stage: 'paid', receipt, ...(recovery ? { recovery } : {}), actor: shift.userId, at, userName, reference, effects,
     // Mongoose minimizes empty objects in mixed fields. Preserve the exact
     // BSON row (including an empty multi_payment) for the conditional update.
     ...(registerData ? { drawer: { registerData, first, device: shift.deviceId,
@@ -84,6 +84,7 @@ async function finish(db, context, id, receipt) {
   // evidence to unlock only its own register and log rows on replay.
   const commands = db.collection('sale_hold_commands');
   await commands.updateOne(cleanupKey(sale, receipt), { $setOnInsert: {
+    ...(job.recovery ? { recovery: job.recovery } : {}),
     logs: job.effects.map(effect => effect.operationId).filter(Boolean),
     drawer: job.drawer && sale.cashregister_id ? new ObjectId(String(sale.cashregister_id)) : null,
   } }, { upsert: true });
@@ -121,4 +122,25 @@ async function release(db, sale, receipt) {
   await commands.deleteOne(key);
 }
 
-module.exports = { prepare, finish, release };
+// A lost browser journal must not turn a payment into an empty checkout.
+// Read the sale before the unlock queue so a concurrent handoff cannot
+// fall between the two reads. Discovery never submits or unlocks anything.
+async function pendingRequests(db, scope) {
+  if (!scope.userId || !scope.deviceId) return [];
+  const where = { branch_id: new ObjectId(String(scope.branchId)), license: new ObjectId(String(scope.licenseId)) };
+  const owner = prefix => ({ [prefix + 'actor']: String(scope.userId), [prefix + 'device']: scope.deviceId });
+  const sales = await db.collection('sales').find({
+    ...where, ...owner('hold_edit_pending.recovery.'), is_deleted: { $ne: true },
+  }, { projection: { 'hold_edit_pending.recovery.request': 1 } }).limit(20).toArray();
+  const jobs = await db.collection('sale_hold_commands').find({
+    ...where, ...owner('recovery.'), state: 'unlocking', _id: /^held-payment:/,
+  }, { projection: { 'recovery.request': 1 } }).limit(20).toArray();
+  const requests = new Map();
+  for (const row of [...sales, ...jobs]) {
+    const request = (row.hold_edit_pending || row).recovery.request;
+    requests.set(request.idempotencyKey, request);
+  }
+  return [...requests.values()];
+}
+
+module.exports = { prepare, finish, release, pendingRequests };

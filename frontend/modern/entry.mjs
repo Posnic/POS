@@ -32,6 +32,17 @@ async function start() {
     });
     const [t, session] = await Promise.all([labels, new Promise((resolve,reject) =>
         client.get({url:'sales/modern/context',data:{register_id:client.local.get('cash_register_id') || ''}},resolve,() => reject(Error('Unable to open this register.'))))]);
+    if (session.pendingHolds?.length) {
+        if (session.user !== client.local.get('userid') || session.branch !== client.local.get('branch_id_set'))
+            return goClassic();
+        // Another tab may already have the full display snapshot. Never
+        // replace its payload, submit automatically or reconstruct a cart.
+        const existing = new Set(journal.pending().map(entry => entry.id));
+        for (const request of session.pendingHolds) {
+            if (!existing.has(request.idempotencyKey)) journal.save(request);
+        }
+        return goClassic();
+    }
     const choice = layoutPreference(localStorage, {
         shop:session.branch, user:session.user, device:client.requestDeviceId()
     });

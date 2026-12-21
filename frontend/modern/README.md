@@ -3620,6 +3620,27 @@ lanes carry outcomes. Switching layouts does not resolve a pending edit.
 Finish the original attempt before rolling back. Do not remove receipts
 or locks as a cleanup step. A missing journal, simultaneous disconnected
 payments or loss of the originating till still need reconciliation.
+If only the browser entry is missing, a new Modern checkout can recover
+the minimal retry request from an unfinished hold on the original API.
+This requires the same signed-in cashier, device, license and outlet,
+read and write access and an available checkout context. It does not
+recover an erased device identity or a completed and cleared command.
+Older interrupted requests without recovery metadata need manual review.
+
+The server keeps the request ID, sale and shift references, reviewed
+revision, pricing fingerprint and quantities, total, attempt time and
+item labels only during the local operation. Neither approval secrets
+nor a full client cart are copied. Opening checkout never sends payment.
+Modern restores absent journal entries and opens Classic for Pending
+submissions. Review the sale number and amount and retry without taking
+cash again. The payment service still verifies the original request.
+The local pending field and cleanup record remain excluded from sync.
+A partial index limits discovery to unfinished operations.
+
+To exercise lost local storage set POSNIC_TEST_LOST_HOLD=1 with crash,
+afterSale, afterLog, afterDrawer or afterUnlock in the shift fixture.
+The test removes just the synthetic submission, keeps the device identity
+and verifies that discovery cannot cross the cashier or branch boundary.
 
 Run the authenticated --hold-settle-edit-shift fixture with
 POSNIC_TEST_EDIT_ACK set to reserve, save, crash, afterSale, afterLog,
