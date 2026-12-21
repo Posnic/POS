@@ -240,6 +240,13 @@ test('support requires a confirmed ticket, rejects demo sends and scopes diagnos
   process.env.DEMO_MODE='1';
   try{await submit('demo',success,403,false);}finally{restoreDemo();}
   await submit('empty transcript',success,400,false,{...body,transcript:'  '});
+  const plain={email:body.email,detail:body.detail,include_chat:false};
+  await submit('no attachment',success,200,true,plain);
+  assert.deepEqual(requests.at(-1).attachments,[]);
+  assert.deepEqual(requests.at(-1).logTail,[]);
+  assert.equal(requests.at(-1).assistExchange,undefined);
+  await submit('conflicting attachment',success,400,false,{...body,include_chat:false});
+  await submit('invalid consent',success,400,false,{...body,include_chat:'false'});
   await submit('empty acknowledgement',()=>new Response(null,{status:204}),502);
   await submit('unconfirmed reference',()=>Response.json({reference:'SUP-230'}),502);
   await submit('explicit refusal',()=>Response.json({ok:false,reference:'SUP-230'}),502);
@@ -263,6 +270,28 @@ test('support requires a confirmed ticket, rejects demo sends and scopes diagnos
   await feedback.updateOne({_id:exchange},{$set:{expires:new Date(Date.now()+60000),user_id:String(cashier)}});
   await submit('another operator exchange',success,200);
   assert.equal(requests.at(-1).assistExchange,undefined);
+  const foreign=new ObjectId();
+  const chats=db.collection('ask_posnic_conversations');
+  await chats.insertOne({...local,_id:foreign,user_id:String(cashier),messages:[{at:new Date()}]});
+  t.after(()=>chats.deleteOne({_id:foreign}));
+  await submit('another operator chat',success,200,true,{...body,conversation_id:String(foreign)});
+  assert.ok(requests.at(-1).logTail.includes('Conversation: New chat'));
+  let changed=false;
+  const proto=Object.getPrototypeOf(chats),findOne=proto.findOne;
+  t.mock.method(proto,'findOne',async function(...args){
+    const result=await findOne.apply(this,args);
+    if(!changed && this.collectionName==='ask_posnic_conversations' && String(result?._id)===body.conversation_id){
+      changed=true;
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.read':false}});
+    }
+    return result;
+  });
+  try{
+    await submit('access changed during preview',success,403,false);
+    assert.ok(changed);
+  }finally{
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.read':true}});
+  }
   cloud=false;
   await submit('community support',success,200);
   assert.ok(requests.at(-1).logTail.includes('Edition: Community'));

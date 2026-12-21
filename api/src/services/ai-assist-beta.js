@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs/promises');
+const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const { currentTenant } = require('../db/tenant-context');
 const platform = require('./ask-posnic-platform.service');
@@ -184,25 +185,8 @@ async function guard(req, res, next) {
     next(error);
   }
 }
-async function support(req, res) {
-  const s = platform.scope(req);
-  const { email, detail, transcript, conversation_id } = req.body || {};
-  if (
-    typeof email !== 'string' ||
-    email.length > 180 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-    typeof detail !== 'string' ||
-    !detail.trim() ||
-    detail.length > 6500
-  )
-    return res.status(400).json({
-      type: 'error',
-      message: 'Enter a reply email and a description (up to 6,500 characters).',
-    });
-  if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000)
-    return res
-      .status(400)
-      .json({ type: 'error', message: 'Include the displayed conversation with your request.' });
+async function supportContext(req, s, preferences) {
+  const { transcript, conversation_id } = req.body;
   const db = await BaseModel.getDb();
   const audit = await db
     .collection('ask_posnic_audit')
@@ -217,6 +201,12 @@ async function support(req, res) {
     (await db
       .collection('ai_assist_feedback_receipts')
       .findOne({ ...s, _id: exchangeId, expires: { $gt: new Date() } }, { projection: { _id: 1 } }));
+  const chat = typeof conversation_id === 'string' && /^[a-f0-9]{24}$/i.test(conversation_id) &&
+    await db.collection('ask_posnic_conversations').findOne({
+      ...s,
+      _id: new ObjectId(conversation_id),
+      messages: { $elemMatch: { at: { $type: 'date', $gte: require('./ask-posnic-retention.service').cutoffFor(preferences) } } },
+    }, { projection: { _id: 1 } });
   const edition = req.assistAccess.cloud
     ? 'Cloud'
     : { expired: 'Expired Cloud', community: 'Community' }[req.assistAccess.state] || 'Unknown';
@@ -225,21 +215,55 @@ async function support(req, res) {
     'Outlet: ' + s.branch_id,
     'Operator: ' + s.user_id,
     'Edition: ' + edition,
-    'Conversation: ' + (/^[a-f0-9]{24}$/i.test(conversation_id) ? conversation_id : 'New chat'),
+    'Conversation: ' + (chat ? String(chat._id) : 'New chat'),
     'Server: ' + process.platform,
     'Client: ' + String(req.headers['user-agent'] || 'unknown').slice(0, 280),
     'Time: ' + new Date().toISOString(),
     ...audit.reverse().map((entry) => new Date(entry.at).toISOString() + ' ' + entry.event),
   ];
+  return {
+    ...(receipt ? { assistExchange: receipt._id } : {}),
+    logTail,
+    attachments: [{ name: 'conversation.txt', data: transcript }],
+  };
+}
+
+async function support(req, res) {
+  const s = platform.scope(req);
+  const { email, detail, transcript, include_chat = true } = req.body || {};
+  if (
+    typeof email !== 'string' ||
+    email.length > 180 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    typeof detail !== 'string' ||
+    !detail.trim() ||
+    detail.length > 6500
+  )
+    return res.status(400).json({
+      type: 'error',
+      message: 'Enter a reply email and a description (up to 6,500 characters).',
+    });
+  // Existing clients always include a transcript. An explicit opt-out must
+  // contain neither attachment text nor references to archived exchanges.
+  if (typeof include_chat !== 'boolean' ||
+      (!include_chat && ['transcript', 'conversation_id', 'exchange_id'].some(key => Object.hasOwn(req.body, key))))
+    return res.status(400).json({ type: 'error', message: 'Check the selected support attachment.' });
+  if (include_chat && (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000))
+    return res
+      .status(400)
+      .json({ type: 'error', message: 'Include the displayed conversation with your request.' });
+  const preferences = await platform.getPreferences(req);
+  const verify = require('./ai-assist-verified-read').begin(req, preferences);
+  const context = include_chat ? await supportContext(req, s, preferences) : { logTail: [], attachments: [] };
+  // Contacting support is also available in read mode and Community.
+  await verify();
   const result = await website('support', {
     kind: 'ai-assist',
     email,
     subject: 'AI Assist support',
     name: String(req.user.username || s.user_id),
     detail: detail.trim(),
-    ...(receipt ? { assistExchange: receipt._id } : {}),
-    logTail,
-    attachments: [{ name: 'conversation.txt', data: transcript }],
+    ...context,
   }).catch(() => ({
     status: 503,
     message: 'Could not confirm your support request. Check your connection before retrying.',
