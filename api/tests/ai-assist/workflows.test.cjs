@@ -99,6 +99,7 @@ before(async()=>{
         if(route==='/ask-posnic/ask'){
           log.question=req.body.question;
           log.response=body.data;
+          if(process.env.ASSIST_ANDROID_STOCK_PICKER==='1')log.selection=req.body.basket_selection;
         }
         if(process.env.ASSIST_ANDROID_TIMED_RETURN==='1' && /\/refund-(preview|confirm)$/.test(route)){
           log.quantity=req.body.selection?.[0]?.quantity;
@@ -57844,6 +57845,56 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_STOCK_PICKER==='1'){
+    await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+      {$set:{response_language:'ta'}},{upsert:true});
+    const {small,large}=await orangeSizes();
+    const items=db.collection('items');
+    const wait=async marker=>{
+      const until=Date.now()+1200000;
+      while(!fs.existsSync(path.join(dir,marker))){
+        assert.ok(Date.now()<until,'Android did not reach '+marker);
+        await new Promise(resolve=>setTimeout(resolve,300));
+      }
+    };
+    const capture=async(stage,expected)=>{
+      const counts=await Promise.all([small,large].map(async _id=>(await items.findOne({_id})).available_quantity));
+      const sales=await db.collection('sales').countDocuments({});
+      const movements=await db.collection('stocklogs').countDocuments({view_item_id:{$in:[small,large]}});
+      assert.deepEqual({counts,sales,movements},{counts:[3,expected],sales:0,movements:0});
+      fs.writeFileSync(path.join(dir,stage+'.json'),JSON.stringify({counts,sales,movements}),{flag:'wx'});
+    };
+    const turns=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
+      .filter(e=>e.route==='/ask-posnic/ask');
+    const question='Check stock for Orange',follow='How much is left?';
+    await capture('before',8);
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question,follow}));
+    await wait('deplete');
+    const [first]=turns();
+    assert.equal(first.question,question);
+    assert.deepEqual(first.response.basket_picker.choices.map(c=>c.code).sort(),['OR-1','OR-2']);
+    assert.match(first.response.answer,/எந்தப் பொருளின்/);
+    assert.equal((await items.updateOne({_id:large,available_quantity:8},{$set:{available_quantity:0}})).modifiedCount,1);
+    await capture('depleted',0);
+    await wait('restock');
+    const selected=turns()[1];
+    assert.deepEqual(selected.selection,{enquiry:'stock',lines:'1 x @item:'+large});
+    assert.equal(selected.question,'தற்போதைய கையிருப்பு · Orange 500 ml');
+    assert.deepEqual(selected.response.presentation.rows,[['Orange 500 ml','0','கையிருப்பில் இல்லை']]);
+    await capture('selected',0);
+    assert.equal((await items.updateOne({_id:large,available_quantity:0},{$set:{available_quantity:4}})).modifiedCount,1);
+    await capture('restocked',4);
+    await wait('finish');
+    const trace=turns();
+    assert.equal(trace.length,3);
+    assert.ok(trace.every(r=>r.status===200 && r.response.conversation_id===first.response.conversation_id &&
+      !r.response.cash_review && !r.response.proposal));
+    assert.equal(trace[2].question,follow);
+    assert.deepEqual(trace[2].response.presentation.rows,[['Orange 500 ml','4','கையிருப்பில் உள்ளது']]);
+    await capture('after',4);
+    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify(trace,null,2));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_DUPLICATES==='1'){
     assert.equal(process.env.ASSIST_REFUND_REPLICA,'1');
     await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true}});

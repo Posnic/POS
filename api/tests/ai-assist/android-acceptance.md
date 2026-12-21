@@ -51,6 +51,23 @@ scenario flags above. Use a fresh evidence directory and isolated shop.
    balances, empty stock ledger, no review requests and zero completed actions.
    Remove the test port mapping when finished.
 
+## Stock picker in the shop's reply language
+
+Set `ASSIST_ANDROID_STOCK_PICKER=1` in a separate process with checkout off.
+Use the isolated fixture and a fresh evidence folder. The Tamil reply
+preference applies even when the operator enters an English question.
+
+1. Ask “Check stock for Orange”. Capture the Tamil prompt and the two
+   outlet sizes. The picker must show 250 ml and 500 ml without a sale
+   quantity. The 750 ml size belongs to another outlet.
+2. Create `deplete`. Wait for `depleted.json` before selecting 500 ml.
+   Confirm that the reply shows zero stock in Tamil and capture the result.
+3. Create `restock`. Wait for `restocked.json`, then ask “How much is left?”
+   in the same chat. Capture the updated 500 ml result with four units.
+4. Create `finish` and check the test exit, `verified.json` and snapshots.
+   The fixture changes only 500 ml stock. The 250 ml count must stay at
+   three, with no sale or ledger movement. Remove the test port mapping.
+
 ## Named basket replacements and cash checkout
 
 Use `ASSIST_ANDROID_NAMED_BASKET=1` in a separate process with a fresh
