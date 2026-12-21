@@ -2811,88 +2811,87 @@ html:not([data-theme]) .card-body {
     padding: 8px 18px !important;
 }
 
-/* Sales till: coupon control as a single clean pill - icon, input and a
-   borderless Apply share one 34px height (the old input-group had a separate
-   icon box whose height never matched the input). Theme-agnostic: transparent
-   fill + inherited text so it reads on light and dark alike. */
+/* The cashier checks a code and its saving against the same till palette. */
 #sales_coupon_panel {
     width: 300px;
     max-width: 100%;
+    min-width: 0;
 }
 #sales_coupon_panel .sales-coupon-box {
     display: flex;
     align-items: center;
-    height: 34px;
-    padding: 0 4px 0 12px;
-    border: 1px solid rgba(128, 128, 128, 0.35);
-    border-radius: 8px;
-    background: transparent;
+    gap: 8px;
+    padding: 3px;
+    padding-inline-start: 10px;
+    border: 1px solid var(--theme-text-muted);
+    border-radius: 9px;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
 }
 #sales_coupon_panel .sales-coupon-icon {
-    flex: 0 0 auto;
-    margin-right: 8px;
-    font-size: 14px;
-    color: #8a94a6;
+    flex: none;
+    font-size: var(--theme-font-size-base);
 }
-#sales_coupon_panel .sales-coupon-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: inherit;
-    font-size: 13px;
-}
-#sales_coupon_panel .sales-coupon-input::placeholder {
-    color: #8a94a6;
-}
-#sales_coupon_panel .sales-coupon-apply {
-    flex: 0 0 auto;
-    margin-left: 4px;
-    padding: 0 16px;
-    height: 26px;
-    border: 0;
-    border-radius: 6px;
-    background: rgba(67, 209, 135, 0.16);
-    color: #2ca77b;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-}
-#sales_coupon_panel .sales-coupon-apply:hover {
-    background: #43d187;
-    color: #ffffff;
-}
-#sales_coupon_panel .sales-coupon-clear {
-    flex: 0 0 auto;
-    padding: 0 6px;
-    border: 0;
-    background: transparent;
-    color: #8a94a6;
-    font-size: 18px;
-    line-height: 1;
-    cursor: pointer;
-}
-#sales_coupon_panel .sales-coupon-clear:hover {
-    color: #f9616d;
-}
-/* Applied state: the input + Apply collapse into this inline green summary
-   chip ("check −₹10 with DOIT"); it grows to fill and ellipsises if long. */
+#sales_coupon_panel .sales-coupon-input,
 #sales_coupon_panel .sales-coupon-applied {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #2ca77b;
-    font-size: 13px;
-    font-weight: 600;
+    overflow-wrap: anywhere;
+    font-size: var(--theme-font-size-base);
+    color: var(--theme-text-primary) !important;
 }
-#sales_coupon_panel .sales-coupon-applied .feather {
-    font-size: 13px;
-    vertical-align: middle;
+#sales_coupon_panel .sales-coupon-input {
+    min-height: 36px;
+    padding: 0 4px;
+    background: var(--theme-card-bg) !important;
+    border: 0;
+    border-radius: 4px;
+}
+#sales_coupon_panel .sales-coupon-input::placeholder {
+    color: var(--theme-text-secondary) !important;
+    opacity: 1;
+    text-transform: none;
+}
+#sales_coupon_panel .sales-coupon-apply,
+#sales_coupon_panel .sales-coupon-clear {
+    flex: none;
+    border: 0;
+    min-width: 44px;
+    min-height: 36px;
+    border-radius: 6px;
+    font-size: var(--theme-font-size-small);
+    font-weight: 600;
+    padding: 4px 12px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    max-width: 50%;
+    background: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+}
+#sales_coupon_panel .sales-coupon-clear {
+    background: var(--theme-body-bg);
+    color: var(--theme-text-primary);
+    font-size: 20px;
+    line-height: 1;
+}
+#sales_coupon_panel .sales-coupon-apply:hover { text-decoration: underline; }
+#sales_coupon_panel .sales-coupon-clear:hover { box-shadow: inset 0 0 0 1px currentColor; }
+#sales_coupon_panel :is(input,button):focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: 1px;
+}
+#sales_coupon_panel [aria-disabled="true"] { cursor: progress; }
+#sales_coupon_panel .sales-coupon-applied { font-weight: 600; }
+#sales_coupon_panel #sales_coupon_status:not(:empty) {
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    border-inline-start: 3px solid var(--theme-text-primary);
+    padding: 5px 8px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 767px), (pointer: coarse) {
+    #sales_coupon_panel :is(.sales-coupon-input,.sales-coupon-apply,.sales-coupon-clear) { min-height: 44px; }
 }
 
 /* Sales customer button: shows who the sale is for. Neutral/muted "Walk-in"

@@ -393,7 +393,7 @@ $(document).ready(function () {
         'Alt+L': saleControl('Focus cart row · Enter to edit', 'tr[data-sale-edit]', true),
         'Alt+5': saleControl('Add discount', '#sale_add_discount'),
         'Alt+6': saleControl('Add charge', '#sale_add_charge'),
-        'Alt+7': saleControl('Coupon code', '#sales_coupon_code', true),
+        'Alt+7': saleControl('Coupon code', '#sales_coupon_code, #sales_coupon_clear', true),
         'Alt+8': saleControl('Sale note', '#click_sales_description'),
         'Alt+9': saleControl('Payment note', '#click_payment_description'),
         'Alt+R': saleControl('Focus return', '#check_button', true),

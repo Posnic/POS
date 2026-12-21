@@ -352,18 +352,20 @@
                                     <div id="sales_coupon_panel">
                                         <label class="sale-phone-label" for="sales_coupon_code" data-t="lang_coupon_code">Coupon code</label>
                                         <div class="sales-coupon-box">
-                                            <i class="feather icon-tag sales-coupon-icon"></i>
+                                            <i class="feather icon-tag sales-coupon-icon" aria-hidden="true"></i>
                                             <input type="text" id="sales_coupon_code"
-                                                class="text-uppercase sales-coupon-input" placeholder="Coupon code" data-t-placeholder="lang_coupon_code">
-                                            <span class="sales-coupon-applied" id="sales_coupon_applied"
+                                                aria-label="Coupon code" data-t-aria-label="lang_coupon_code" aria-describedby="sales_coupon_status"
+                                                autocomplete="off" spellcheck="false" dir="auto" class="text-uppercase sales-coupon-input" placeholder="Coupon code" data-t-placeholder="lang_coupon_code">
+                                            <span class="sales-coupon-applied" id="sales_coupon_applied" role="status"
                                                 style="display:none;"></span>
                                             <button type="button" class="sales-coupon-apply"
                                                 id="sales_coupon_apply"><lang class="lang_filter_title">Apply</lang></button>
                                             <button type="button" class="sales-coupon-clear"
-                                                id="sales_coupon_clear" title="Remove coupon" data-t-title="lang_remove_coupon"
+                                                id="sales_coupon_clear" aria-label="Remove coupon" data-t-aria-label="lang_remove_coupon"
+                                                aria-describedby="sales_coupon_applied" title="Remove coupon" data-t-title="lang_remove_coupon"
                                                 style="display:none;"><lang class="lang_text">&times;</lang></button>
                                         </div>
-                                        <div id="sales_coupon_status" class="small mt-1 text-right"></div>
+                                        <div id="sales_coupon_status" role="status" class="small mt-1"></div>
                                     </div>
                                     <!-- Tip beside the coupon (owner ask); the Workforce tips
                                          switch decides whether it shows at all. -->

@@ -31,6 +31,65 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
     await key('Enter');
     await page.waitForFunction(()=>Number(document.querySelector('#sales_new_items_table .cart-qty')?.value)===1);
     await page.waitForSelector('#sales_coupon_code',{visible:true});
+    if (process.env.CHECK_COUPON_THEMES) {
+        const shortcut=async id=>{
+            const viewport=page.viewport();
+            if (process.env.CHECK_COUPON_NARROW) await page.setViewport({...viewport,width:360,height:740});
+            await page.focus('#sales_new_item_name');
+            await page.keyboard.down('Alt');
+            try { await key('7'); } finally { await page.keyboard.up('Alt'); }
+            await page.waitForFunction(id=>{
+                const el=document.activeElement,r=el.getBoundingClientRect();
+                return el.id===id && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+            },{},id);
+            if (process.env.CHECK_COUPON_NARROW) await page.setViewport(viewport);
+        };
+        await shortcut('sales_coupon_code');
+        const check=require('./coupon-themes.cjs');
+        await check(page,capture,'classic','entry');
+        await page.type('#sales_coupon_code','NOTVALID');
+        await key('Enter');
+        await page.waitForSelector('#sales_coupon_code[aria-invalid=true]');
+        await check(page,capture,'classic','invalid');
+        await page.$eval('#sales_coupon_code',el=>el.select());
+        await page.keyboard.type('BAKE10');
+        // Hold the real preview response while the cashier corrects a code.
+        await page.evaluate(()=>{
+            const post=PosnicPro.post;
+            window.checks=0;
+            PosnicPro.post=function(params,done,fail){
+                if (params.url!=='coupons/validate') return post.apply(this,arguments);
+                window.checks++;
+                return post.call(this,params,value=>{
+                    window.finishCoupon=()=>{PosnicPro.post=post; done(value);};
+                },fail);
+            };
+        });
+        await key('Enter');
+        await key('Enter');
+        await page.waitForFunction(()=>typeof window.finishCoupon==='function');
+        assert.equal(await page.evaluate(()=>window.checks),1);
+        assert.ok(await page.$eval('#sales_coupon_status',el=>el.textContent.trim()));
+        await page.keyboard.press('Backspace');
+        assert.deepEqual(await page.evaluate(()=>{
+            window.finishCoupon();
+            return [PosnicPro.coupons.codeForPayload(),document.querySelector('#sales_coupon_code').value,
+                Number(document.querySelector('#sales_new_grand_total').textContent)];
+        }),['','BAKE1',40]);
+        await page.keyboard.type('0');
+        await key('Enter');
+        await page.waitForSelector('#sales_coupon_clear',{visible:true});
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'sales_coupon_clear');
+        await shortcut('sales_coupon_clear');
+        assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),36);
+        await check(page,capture,'classic','applied');
+        await key('Enter');
+        await page.waitForSelector('#sales_coupon_code',{visible:true});
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'sales_coupon_code');
+        assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+        assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+        console.log('PASS Classic keyboard retry, duplicate and late validation, remove and restore 40');
+    }
     await page.type('#sales_coupon_code','BAKE10');
     const limited=buyerCase(couponCase);
     const zero=fullyDiscounted(couponCase);
@@ -286,14 +345,25 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon-code');
     };
     await open();
+    if (process.env.CHECK_COUPON_THEMES) await require('./coupon-themes.cjs')(page,capture,'modern','entry');
     await page.type('#coupon-code','NOTVALID');
     await activate('#sale-coupon .primary');
     await page.waitForSelector('#coupon-code[aria-invalid=true]');
+    if (process.env.CHECK_COUPON_THEMES) await require('./coupon-themes.cjs')(page,capture,'modern','invalid');
     await capture('invalid');
     await key('Escape');
     await page.waitForSelector('#sale-coupon:not([open])');
     await total(40);
     await open();
+    if (mode==='--coupon-modern') await page.evaluate(()=>{
+        const alert=PosnicPro.alert;
+        window.couponAlerts=0;
+        PosnicPro.alert=function(type,message){
+            if (message==='Coupon check unavailable.') window.couponAlerts++;
+            return alert.apply(this,arguments);
+        };
+        window.restoreCouponAlert=()=>{PosnicPro.alert=alert;};
+    });
     await page.type('#coupon-code','bake10');
     await activate('#sale-coupon .primary');
     const limited=buyerCase(mode);
@@ -327,6 +397,10 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     if (mode==='--coupon-modern') {
         await page.waitForFunction(()=>document.querySelector('#coupon-result').textContent.includes('unavailable'));
         await capture('retry');
+        assert.equal(await page.evaluate(()=>{
+            window.restoreCouponAlert();
+            return window.couponAlerts;
+        }),0,'The dialog handles preview errors without a duplicate global alert');
         assert.equal(writes(),0);
         await activate('#sale-coupon .primary');
     }
@@ -337,6 +411,20 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
     await total(zero?0:36);
     await page.waitForSelector('#review:enabled');
     await capture('applied');
+    if (process.env.CHECK_COUPON_THEMES) {
+        await require('./coupon-themes.cjs')(page,capture,'modern','applied');
+        await open();
+        await activate('#remove-coupon');
+        await total(40);
+        assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+        await open();
+        await page.type('#coupon-code','bake10');
+        await activate('#sale-coupon .primary');
+        await page.waitForFunction(()=>document.querySelector('#coupon-result').textContent.includes('36.00'));
+        await activate('#sale-coupon .primary');
+        await total(36);
+        console.log('PASS Modern removal and reapplication');
+    }
     if (limited) {
         for (const [name,reason] of [['Mira Patel','coupon limit'],['Walk-in','saved customer']]) {
             await activate('#choose-customer');

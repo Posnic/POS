@@ -14,9 +14,12 @@ export function checkout(client, session) {
     function request(method, url, data, key) {
         verifyScope();
         return new Promise((resolve, reject) => {
+            const quietStatuses=[400, 402, 403, 404, 409, 422, 424, 428, 500];
+            // Coupon previews show retry feedback in the dialog, which clears on success.
+            if (url===session.previewRoute && data?.coupon_code) quietStatuses.push(503);
             client[method]({
                 url, data: method === 'post' ? JSON.stringify(data) : data,
-                idempotencyKey: key, timeout: 20000, quietStatuses: [400, 402, 403, 404, 409, 422, 424, 428, 500]
+                idempotencyKey: key, timeout: 20000, quietStatuses
             }, response => {
                 if (response?.type === 'error' || response?.status === false)
                     reject(Error(response.message || 'Unable to complete the request.'));
