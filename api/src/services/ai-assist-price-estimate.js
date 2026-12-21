@@ -256,7 +256,11 @@ async function followUp(req,text,subject,local) {
   if (!['price_estimate','item_availability'].includes(prior?.intent) ||
       prior.scope?.branch_id!==String(req.tenantContext.branchId)) return null;
   if (revision && !counted && !ordinal) return null;
-  if (prior.presentations?.length>1 && !(subject && /\brequested (?:items|products)\b/.test(input)))
+  // A conditional request refers to shortages in the requested basket.
+  // The alternatives table only lists possible swaps. Re-read stock before
+  // deciding which original lines still need a replacement.
+  const shortagesOnly=subject==='alternatives' && /\b(?:when|if)\b/.test(input);
+  if (prior.presentations?.length>1 && !shortagesOnly && !(subject && /\brequested (?:items|products)\b/.test(input)))
     return {clarify:'Do you mean the requested product or an alternative? Give the item name or code.'};
   let selected=prior.basket_context;
   if (!Array.isArray(selected) || !selected.length || selected.length>30 ||
@@ -281,7 +285,7 @@ async function followUp(req,text,subject,local) {
   const lines=selected.map(row=>[row.id,local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
   if (lines.some(([,qty])=>!validQuantity(qty)))
     return {invalidQuantity:true,clarify:'Enter a positive quantity with up to three decimal places.'};
-  return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),kind,
+  return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),kind,shortagesOnly,
     chooseQuantity:choose ? counted?.quantity ?? 1 : undefined};
 }
 
@@ -416,7 +420,7 @@ async function fromChat(req,question,prefs,selected) {
         presentation:{version:1,title:'Stock availability',layout:'basketCheck',columns:['Item','Requested','On hand','Availability'],rows}};
       if(local?.quantity!==undefined && items.length===1)
         inventoryLanguage.quantityReport(response,items[0].item,req,prefs,stockLanguage);
-      const options=await stockAlternatives(model,items,wantsAlternatives,today,unknown ? 0 : held+short);
+      const options=await stockAlternatives(model,items,wantsAlternatives && !follow?.shortagesOnly,today,unknown ? 0 : held+short);
       if (options.length) {
         for(const row of context){
           const alternatives=options.filter(option=>option.original===row.id).map(option=>option.id);
@@ -429,7 +433,7 @@ async function fromChat(req,question,prefs,selected) {
         response.presentations=[response.presentation,{version:1,title:'In-stock alternatives',layout:'basketCheck',
           columns:['Requested item','Alternative','On hand','Unit price'],rows:options.map(({from,to,stock,price})=>
             [from,to,stock,require('../utils/currency').format(price,branch)]),note:'Catalog prices exclude any checkout adjustments. Each option covers one requested line at the original count. Pack sizes may differ. To change the count, say “Use 4 of alternative 1”. Stock is shared across lines and is not reserved.'}];
-      } else if (wantsAlternatives) {
+      } else if (wantsAlternatives && (!follow?.shortagesOnly || short || held)) {
         response.presentation.note=
           'No in-stock variant from the same product family could be recommended for this quantity.';
       }

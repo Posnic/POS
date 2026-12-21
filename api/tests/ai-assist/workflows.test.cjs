@@ -31029,6 +31029,76 @@ test('basket availability resolves duplicate lines, scoped variants, untracked a
   await verifyStockValues();
   if(process.env.BASKET_STOCK_REPORT) fs.writeFileSync(process.env.BASKET_STOCK_REPORT,JSON.stringify({q,reply,one,pick,selected,alternate,inStockAlternates},null,2));
 });
+for(const width of process.env.BASKET_SEQUENCE_DIR?[0,320,768,1440]:[0])
+test('tax estimate to stock and conditional alternatives refresh only shortages · '+(width||'API'),async t=>{
+  const dir=process.env.BASKET_SEQUENCE_DIR;
+  const report=width?path.join(dir,width+'.json'):process.env.BASKET_SEQUENCE_REPORT;
+  await setMode('read');
+  const family={variant_parent_name:'Juice',track_inventory:true,negative_stock:false,selling_price:100,tax:10,tax_type:'exclusive'};
+  const juice=await item('Q-J',{...family,name:'Pear juice',available_quantity:1});
+  await item('Q-L',{...family,name:'Lime juice',available_quantity:5});
+  const tea={variant_parent_name:'Tea',track_inventory:true,negative_stock:false,selling_price:120,tax:20,tax_type:'inclusive'};
+  await item('Q-T',{...tea,name:'Black tea',available_quantity:6});
+  await item('Q-G',{...tea,name:'Green tea',available_quantity:8});
+  const before=await db.collection('items').find(scope).sort({_id:1}).toArray();
+  const rows=[],sales=db.collection('sales'),reviews=db.collection('assist_cash_reviews');
+  const counts=()=>Promise.all([sales.countDocuments(scope),reviews.countDocuments({})]);
+  const prior=await counts();
+  let conversation_id;
+  let widget;
+  async function browserTurn(question){
+    if(!widget)widget=await openReviewWidget(t,width,dir,question,false,width===320?680:900);
+    else {
+      await widget.page.waitForSelector('#ai-assist-chat textarea:enabled');
+      await widget.page.type('#ai-assist-chat textarea',question);
+      await widget.page.keyboard.press('Enter');
+    }
+    const {page,panel}=widget;
+    const index=rows.length;
+    await page.waitForFunction(i=>window.events.filter(e=>e.question).length>i,{},index);
+    const event=await page.evaluate(i=>window.events.filter(e=>e.question)[i],index);
+    assert.equal(event.question,question);
+    assert.equal(event.status,200);
+    await page.waitForSelector('#ai-assist-chat textarea:enabled');
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    if([1,2,3,4,6].includes(index)){
+      await page.evaluate(()=>document.querySelector('.assist-feed').lastElementChild.scrollIntoView({block:'end',behavior:'instant'}));
+      await panel.screenshot({path:path.join(dir,width+'-'+index+'.png')});
+    }
+    return event.response;
+  }
+  async function turn(question){
+    const reply=width?await browserTurn(question):await post('ask',{question,conversation_id});
+    conversation_id??=reply.conversation_id;
+    assert.equal(reply.conversation_id,conversation_id);
+    assert.equal(reply.cash_review,undefined);
+    rows.push({question,intent:reply.intent,answer:reply.answer,report:reply.presentation,alternatives:reply.presentations?.[1]});
+    if(report)fs.writeFileSync(report,JSON.stringify({rows,prior,after:await counts()},null,2));
+    return reply;
+  }
+  await turn('Check availability for 2 Pear juice and 1 Black tea');
+  const total='Calculate the total including applicable taxes.';
+  const check='Identify whether the requested products are available.';
+  const suggest='Recommend alternative products when stock is unavailable.';
+  const stock=await turn(check);
+  assert.deepEqual(stock.presentation.rows,[['Pear juice',2,1,'Short by 1'],['Black tea',1,6,'Available']]);
+  const short=await turn(suggest);
+  assert.deepEqual(short.replacements?.options.map(o=>[o.from,o.to]),[['Pear juice','Lime juice']],short.answer);
+  const selected=await turn('Use three of the first alternative');
+  assert.deepEqual(selected.presentation.rows,[['Lime juice',3,5,'Available'],['Black tea',1,6,'Available']]);
+  const estimate=await turn(total);
+  assert.deepEqual(estimate.presentation.stats,[['Tax included','INR 50.00'],['Estimated total','INR 450.00']]);
+  assert.deepEqual(await db.collection('items').find(scope).sort({_id:1}).toArray(),before);
+  await turn('Check availability for 2 Pear juice and 1 Black tea');
+  await db.collection('items').updateOne({_id:juice},{$set:{available_quantity:4}});
+  const restocked=await turn(suggest);
+  assert.deepEqual(restocked.presentation?.rows,[['Pear juice',2,4,'Available'],['Black tea',1,6,'Available']]);
+  assert.equal(restocked.replacements,undefined);
+  assert.equal(restocked.presentation.note,undefined);
+  assert.deepEqual(await counts(),prior);
+  await setMode('ask');
+});
+
 test('read-only estimates reconcile inclusive and exclusive catalog taxes with checkout', async () => {
   await setMode('read');
   const first=await item('PRICE-A',{name:'Estimate Soda',selling_price:100,tax:10,tax_type:'exclusive',discount_percentage:10});
