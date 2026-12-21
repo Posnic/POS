@@ -1,3 +1,20 @@
+import { decimalValue } from './weight.mjs';
+
+// Accept pasted percentages, including the trailing Arabic letter mark
+// produced by Intl. A suffix is distinct from an explicit mode selection.
+const suffix=/[%٪％]\u061c?$/u;
+export function hasPercent(text) {
+    return suffix.test(text.trim());
+}
+export function withoutPercent(text) {
+    return text.trim().replace(suffix,'').trim();
+}
+export function discountAmount(text,locale,digits,percentage) {
+    if (!percentage && hasPercent(text)) return null;
+    const amount=decimalValue(withoutPercent(text),locale,percentage?2:digits);
+    return Number.isFinite(amount) && (!percentage || amount<=100) ? amount : null;
+}
+
 // An omitted pair restores the catalog. Explicit zero removes the discount for this sale.
 export function lineFields(value) {
     return value ? {
@@ -31,20 +48,16 @@ export function mountLineDiscount(root,{on,money,currency,locale,digits,signal})
     fixed.textContent=currency;
     const input=get('input'), result=get('#line-result');
     const decimal=new Intl.NumberFormat(locale).formatToParts(1.1).find(p=>p.type==='decimal').value;
-    let version=0, timer, current, percentage, candidate;
+    let version=0, timer, current, selectedPercent, candidate;
     function refresh(mode, catalog=false) {
         const id=++version;
         clearTimeout(timer);
-        percentage=mode;
         fixed.setAttribute('aria-pressed',!mode);
         percent.setAttribute('aria-pressed',mode);
         save.disabled=true;
         input.removeAttribute('aria-invalid');
-        const raw=input.value.trim().replace(/%$/,'').replace(decimal,'.');
-        const amount=Number(raw);
-        const limit=mode?2:digits??2;
-        if (!catalog && (!/^\d+(?:\.\d+)?$/.test(raw) || (raw.split('.')[1]?.length||0)>limit ||
-            !Number.isFinite(amount) || (mode && amount>100))) {
+        const amount=discountAmount(input.value,locale,digits??2,mode);
+        if (!catalog && amount===null) {
             result.textContent=mode?'Enter a percentage from 0 to 100.':'Enter an amount per unit.';
             input.setAttribute('aria-invalid','true');
             return;
@@ -74,10 +87,13 @@ export function mountLineDiscount(root,{on,money,currency,locale,digits,signal})
     signal.addEventListener('abort',close,{once:true});
     on(dialog,'cancel',close);
     on(cancel,'click',close);
-    on(fixed,'click',()=>{ input.value=input.value.trim().replace(/%$/,''); refresh(false); });
-    on(percent,'click',()=>refresh(true));
-    on(input,'input',()=>refresh(input.value.trim().endsWith('%') || (!!input.value && percentage)));
-    on(restore,'click',()=>{ input.value=''; refresh(false,true); });
+    on(fixed,'click',()=>{ selectedPercent=false; input.value=withoutPercent(input.value); refresh(false); });
+    on(percent,'click',()=>{ selectedPercent=true; refresh(true); });
+    on(input,'input',()=>{
+        if (!input.value) selectedPercent=false;
+        refresh(selectedPercent || hasPercent(input.value));
+    });
+    on(restore,'click',()=>{ selectedPercent=false; input.value=''; refresh(false,true); });
     on(get('form'),'submit',e=>{
         e.preventDefault();
         if (save.disabled || !current) return;
@@ -91,6 +107,7 @@ export function mountLineDiscount(root,{on,money,currency,locale,digits,signal})
         input.value=options.value ? String(options.value.amount).replace('.',decimal) : '';
         dialog.showModal();
         input.select();
-        refresh(!!options.value?.percent,!options.value);
+        selectedPercent=!!options.value?.percent;
+        refresh(selectedPercent,!options.value);
     };
 }

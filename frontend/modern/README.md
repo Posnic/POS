@@ -515,7 +515,17 @@ Repeat with --electron for the disposable desktop host.
 ## Order discounts and local manager approval
 
 New Sale keeps the discount with the cart. Enter an amount or use the percent
-button or suffix. The optional discount note uses the same discount_description
+button or suffix. Removing a typed percent sign returns to an amount unless
+the cashier explicitly selected percentage mode. Clearing the field resets
+the mode. Item and order discounts accept local decimal digits and separators.
+The order total becomes unavailable immediately during an edit. A 160 ms
+pause before pricing numeric input lets a cashier finish typing a percentage.
+A longer pause may still preview the intermediate amount. A percent suffix
+or a mode button requests pricing immediately. Only the latest server reply
+can enable review. Run authenticated.cjs --tip-zero to test a delayed reply,
+F9 during recalculation and a fully discounted sale with a collected tip.
+
+The optional discount note uses the same discount_description
 as Classic. Clearing the discount clears the note. The cash review displays it
 separately from the amount due. This follows the existing Classic note behavior.
 There is no new required-reason preference.

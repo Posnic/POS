@@ -8,7 +8,7 @@ import { mountTip, quotedDue } from './tips.mjs';
 import { mountLoyalty, outcome } from './loyalty.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
-import { lineFields, mountLineDiscount } from './line-discount.mjs';
+import { lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
 import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
@@ -26,7 +26,6 @@ import { mountShortcuts } from './shortcuts.mjs';
 export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
-    const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
     const life = new AbortController();
     const on = (node, event, fn) => node.addEventListener(event, fn, { signal: life.signal });
     root.classList.add('modern-sale');
@@ -749,8 +748,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             (line.item.selectedUnit?' · '+line.item.selectedUnit:''));
     }
     function orderDiscount() {
-        const raw = discount.value.trim().replace(/%$/, '').replace(decimal, '.');
-        return raw && !/^\d+(?:\.\d{1,2})?$/.test(raw) ? null : Number(raw);
+        if (!discount.value.trim()) return 0;
+        return discountAmount(discount.value,locale,Math.min(precision,2),percentage);
     }
     function saleDraft(target,replacement) {
         const raw = orderDiscount();
@@ -782,7 +781,9 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             extra_discount_type: percentage ? 'percent' : 'price'
         };
     }
-    async function update() {
+    let discountTimer, selectedPercent=false;
+    async function update(typing=false) {
+        clearTimeout(discountTimer);
         const version = ++revision;
         quote = null;
         review.textContent = t('lang_modern_review_cash', 'Review cash payment');
@@ -814,13 +815,23 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         if (raw===null) {
             amountDue('—');
             discount.setAttribute('aria-invalid','true');
-            policy.textContent = 'Enter a valid discount';
+            policy.textContent = t('lang_invoice_money_invalid','Check the price or discount. Use up to two decimal places and percentages from 0 to 100.');
             return;
         }
         const discounted = Number(raw)>0 || [...cart.values()].some(line=>line.adjustment?.amount>0);
         if (!discounted) note.value = '';
         get('#discount-reason').hidden = !discounted;
+        // Invalidate the old quote immediately, but let a trailing percent
+        // sign arrive before sending a fixed-amount preview for each digit.
         const draft = saleDraft();
+        if (typing===true) {
+            discountTimer=setTimeout(()=>priceCart(version,draft,discounted),160);
+            return;
+        }
+        return priceCart(version,draft,discounted);
+    }
+    async function priceCart(version,draft,discounted) {
+        if (version!==revision || life.signal.aborted) return;
         try {
             const pricing = await preview(draft);
             if (version !== revision || life.signal.aborted) return;
@@ -868,7 +879,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             quote = { draft, pricing, total, key: crypto.randomUUID() };
             controls();
         } catch (error) {
-            if (version === revision) {
+            if (version === revision && !life.signal.aborted) {
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
                 status.textContent = error.message;
@@ -877,18 +888,18 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
         }
     }
-    function mode(value) {
-        percentage = value;
-        fixed.setAttribute('aria-pressed', !value);
-        percent.setAttribute('aria-pressed', value);
-        update();
+    function mode(value, typing=false) {
+        selectedPercent=value;
+        percentage = selectedPercent || hasPercent(discount.value);
+        fixed.setAttribute('aria-pressed', !percentage);
+        percent.setAttribute('aria-pressed', percentage);
+        update(typing);
     }
-    on(fixed, 'click', () => { discount.value = discount.value.replace(/%$/, ''); mode(false); });
+    on(fixed, 'click', () => { discount.value = withoutPercent(discount.value); mode(false); });
     on(percent, 'click', () => mode(true));
     on(discount, 'input', () => {
-        if (discount.value.endsWith('%')) mode(true);
-        else if (!discount.value) mode(false);
-        else update();
+        const text=discount.value.trim();
+        mode(!!text && selectedPercent, !!text && !hasPercent(text));
     });
     on(customer, 'change', ()=>{points=undefined;update();});
     const barcode = lookup && mountBarcode(root, {
@@ -1100,7 +1111,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
                 line.name+' × '+line.quantity+' · '+discountText(line));
             if (quote.draft.extra_discount) summary.push('Order discount · '+
-                (percentage ? discount.value.replace(/%$/, '') + '% · ' : '')+money(quote.pricing.header.salesExtraDiscount));
+                (percentage ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(quote.draft.extra_discount/100) + ' · ' : '')+money(quote.pricing.header.salesExtraDiscount));
             if (quote.pricing.tip) summary.push((quote.pricing.tip.collect?'Tip on bill ':'Separate tip ')+money(quote.pricing.tip.amount));
             summary.push('Total '+money(quote.total));
             requestApproval(summary.join(' · '), token=>{
@@ -1367,6 +1378,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     return () => {
         if (quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
+        clearTimeout(discountTimer);
         sellerMount.replaceChildren();
         clearTimeout(searchTimer);
         root.replaceChildren();

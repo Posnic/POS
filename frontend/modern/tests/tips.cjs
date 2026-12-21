@@ -230,8 +230,73 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
         await total(41);
     }
     if (zero) {
+        const field='.discount input';
+        const select=()=>page.$eval(field,el=>{el.focus();el.select();});
+        await select();
+        await page.keyboard.type('10%');
+        await total(41);
+        await key('Backspace');
+        await total(35);
+        assert.equal(await page.$eval('.discount button',el=>el.getAttribute('aria-pressed')),'true');
+        await capture('fixed');
+        await page.click('.discount button:last-child');
+        await total(41);
+        await capture('percent');
+        await select();
+        await page.keyboard.type('101');
+        await page.waitForSelector('.discount input[aria-invalid=true]');
+        assert.equal(await page.$eval('#review',el=>el.disabled),true);
+        await capture('over');
+        await select();
+        await page.keyboard.type('15');
+        await total(39);
+        assert.equal(await page.$eval('.discount button:last-child',el=>el.getAttribute('aria-pressed')),'true');
+        // Delay delivery of one real quote while the operator corrects it.
+        await page.evaluate(()=>{
+            const post=PosnicPro.post;
+            PosnicPro.post=function(params,done,fail) {
+                if(params.url!=='sales/modern/total' || JSON.parse(params.data).extra_discount!==20)
+                    return post.apply(this,arguments);
+                PosnicPro.post=post;
+                return post.call(this,params,res=>{ window.finishEarlierDiscount=()=>done(res); },fail);
+            };
+        });
+        await select();
+        await page.keyboard.type('20');
+        await page.waitForFunction(()=>typeof window.finishEarlierDiscount==='function',{timeout:5000});
+        await key('F9');
+        assert.deepEqual(await page.evaluate(()=>[
+            document.querySelector('#review').disabled,document.querySelector('#cash').open,
+            document.querySelector('output').textContent
+        ]),[true,false,'…']);
+        await capture('pending');
+        await select();
+        await page.keyboard.type('25');
+        await total(35);
+        await page.evaluate(async()=>{
+            window.finishEarlierDiscount();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        });
+        assert.equal(await page.$eval('output',el=>el.textContent),'₹35.00');
+        assert.equal(writes(),0);
+        await capture('corrected');
+        await select();
+        await key('Backspace');
+        await total(45);
+        console.log('PASS suffix removal, explicit percentage, invalid entry, payment guard, stale response and clearing');
+        const previews=[];
+        const track=request=>{
+            if (request.method()!=='POST' || new URL(request.url()).pathname!=='/sales/modern/total') return;
+            const {extra_discount,extra_discount_type}=JSON.parse(request.postData());
+            previews.push([extra_discount,extra_discount_type]);
+        };
+        page.on('request',track);
         await page.type('.discount input','100%');
         await total(5);
+        page.off('request',track);
+        console.log('Full discount previews',JSON.stringify(previews));
+        assert.deepEqual(previews,[[100,'percent']]);
+        assert.equal(writes(),0);
     }
     if (tax) {
         await activate('#charges');
