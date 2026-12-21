@@ -44,11 +44,11 @@ function receiptValueStages() {
   return [{ $set: { receiptAmount: receiptAmountExpression() } }];
 }
 
-function invalidReceiptValue() {
+function invalidReceiptValue(field = '$receiptAmount') {
   return { $or: [
-    { $eq: ['$receiptAmount', null] },
-    { $lt: ['$receiptAmount', 0] },
-    { $gt: ['$receiptAmount', Number.MAX_SAFE_INTEGER] },
+    { $eq: [field, null] },
+    { $lt: [field, 0] },
+    { $gt: [field, Number.MAX_SAFE_INTEGER] },
   ] };
 }
 

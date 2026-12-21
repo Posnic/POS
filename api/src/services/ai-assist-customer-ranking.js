@@ -1,7 +1,7 @@
 'use strict';
 
 const { postedSales } = require('../helpers/reportable-sales');
-const { reportSaleValue } = require('../helpers/reportable-sales');
+const { recordedCode, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 
 function matches(question) {
@@ -44,7 +44,10 @@ async function read(req, question, zone, requestedPeriod, priorLimit, breakdown 
         ...(breakdown ? [] : [{$match:{rank:{$lte:limit}}}]),{$sort:{'_id.currency':1,rank:1,'account.name':1,'_id.person':1}},{$limit:501}]
     }}
   ],{allowDiskUse:true,maxTimeMS:15000}).toArray();
-  if (data.invalid.length) return {answer:'Some customer receipts have invalid totals. Check Sales History before ranking customers.',metrics:[]};
+  if (data.invalid.length) return {
+    answer:'Some customer receipts have invalid totals. Check receipt amounts and remaining balances after returns in Sales History.',
+    metrics:[],
+  };
   if (data.rows.length>500 && breakdown) return {answer:'More than 500 customer and currency groups. Choose a shorter period to see the full breakdown.',metrics:[]};
   if (data.rows.length>500) return {answer:'More than 500 results including ties. Try a smaller top list or a shorter period.',metrics:[]};
   const rows = data.rows.map(r=>{
@@ -77,13 +80,11 @@ function customerTotals({licenseId,branchId,date,home,filter,windows,breakdown},
   return [
     {$match:{license:licenseId,branch_id:branchId,date,...postedSales(),...(windows ? {$or:windows} : {})}},
     {$project:{date:1,person:{$convert:{input:'$customer_id',to:'objectId',onError:'invalid',onNull:null}},
-      total:reportSaleValue(null),currencyDigits:1,
-      currency:{$cond:[{$eq:[{$ifNull:['$currencyCode','']},'']},{$literal:home.currencyCode || home.currencySymbol || 'Local'},'$currencyCode']}}},
+      amount:receiptAmountExpression(),currencyDigits:{$ifNull:['$currencyDigits','$currency_digits']},
+      currency:recordedCode(home.currencyCode || home.currencySymbol || 'Local')}},
     {$match:{person:breakdown ? {$ne:'invalid'} : {$type:'objectId'}}},
-    {$set:{amount:{$convert:{input:'$total',to:'decimal',onError:null,onNull:null}}}},
     {$group:{_id:{person:'$person',currency:'$currency'},...measures,digits:{$max:'$currencyDigits'},
-      invalid:{$sum:{$cond:[{$and:[{$in:[{$type:'$total'},['string','int','long','double','decimal']]},
-        {$gte:['$amount',0]},{$lte:['$amount',Number.MAX_SAFE_INTEGER]}]},0,1]}}}},
+      invalid:{$sum:{$cond:[invalidReceiptValue('$amount'),1,0]}}}},
     {$lookup:{from:'customers',localField:'_id.person',foreignField:'_id',
       pipeline:[{$match:filter},{$project:{name:1}}],as:'account'}},
     ...(breakdown ? [

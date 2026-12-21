@@ -1,7 +1,7 @@
 'use strict';
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
-const { reportSaleValue } = require('../helpers/reportable-sales');
+const { recordedCode, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
 
 // Repeat purchases include same-day bills. Visit history measures different
 // shopping days. Keep those concepts separate even when both counts agree.
@@ -76,23 +76,10 @@ async function read(model, sales, match) {
         {
           $project: {
             person: buyer(),
-            code: {
-              $ifNull: [
-                { $cond: [{ $eq: ['$currencyCode', ''] }, null, '$currencyCode'] },
-                '$currency_code',
-                { $literal: fallback },
-              ],
-            },
+            code: recordedCode(fallback),
             digits: { $ifNull: ['$currencyDigits', '$currency_digits', null] },
             date: 1,
-            amount: {
-              $convert: {
-                input: reportSaleValue(null),
-                to: 'decimal',
-                onError: null,
-                onNull: null,
-              },
-            },
+            amount: receiptAmountExpression(),
           },
         },
         // Compact each shopper's history before classifying them. Currency
@@ -104,7 +91,7 @@ async function read(model, sales, match) {
             first: { $min: '$date' },
             last: { $max: '$date' },
             amount: { $sum: '$amount' },
-            missing: { $sum: { $cond: [{ $eq: ['$amount', null] }, 1, 0] } },
+            missing: { $sum: { $cond: [invalidReceiptValue('$amount'), 1, 0] } },
           },
         },
         {

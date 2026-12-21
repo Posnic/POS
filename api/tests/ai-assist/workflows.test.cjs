@@ -60923,6 +60923,80 @@ test('customer purchase denominator preserves supplier and named buyer filters',
   assert.equal(averageIntent('Average spend per customer today'),'customer_average');
 });
 
+test('customer reports preserve counts and withhold unverified spend after partial returns',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+  const sales=db.collection('sales'),day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const accounts=['Rina','Dev'].map(name=>({...scope,name,_id:new ObjectId()}));
+  await db.collection('customers').insertMany(accounts);
+  const row=(i,sales_total)=>({...scope,date:day.toDate(),customer_id:accounts[i]._id,
+    customer_name:accounts[i].name,sale_process:'Add',payment_status:'Paid',sales_total});
+  const partial={...row(0,100),sale_process:'PartialReturn'};
+  const {insertedIds:ids}=await sales.insertMany([{...partial},row(0,10),row(1,60),
+    {...partial,branch_id:otherBranch},{...partial,training:true},{...partial,payment_status:'Cancelled'}]);
+  const prompts=['Top customers today','Show sales by customer today','Average spend per customer today','Repeat customers today'];
+  const snapshot=()=>sales.find().sort({_id:1}).toArray();
+  const check=async()=>{
+    const before=await snapshot();
+    const replies=[];
+    for(const question of prompts)replies.push(await ask(question));
+    assert.deepEqual(await snapshot(),before);
+    return {before,replies};
+  };
+  const invalid=[];
+  for(const value of [undefined,null,false,-1,'bad']){
+    if(value!==undefined)await sales.updateOne({_id:ids[0]},{$set:{items_total:value}});
+    const trial=await check();
+    const [rank,breakdown,average,repeat]=trial.replies;
+    assert.match(rank.answer,/invalid totals/);
+    assert.match(breakdown.answer,/invalid totals/);
+    assert.match(average.answer,/incomplete/);
+    assert.ok(!rank.presentation && !breakdown.presentation && !average.metrics.length);
+    assert.ok(repeat.presentation.rows.some(r=>r[1]===1 && r[2]===2 && r[3]==='INR unavailable'));
+    assert.ok(repeat.presentation.rows.some(r=>r[2]===1 && r[3]==='INR 60.00'));
+    invalid.push(trial);
+  }
+  await sales.updateOne({_id:ids[0]},{$set:{items_total:'40.00'}});
+  const valid=await check();
+  const [rank,breakdown,average,repeat]=valid.replies;
+  assert.deepEqual(rank.presentation.rows,[['Dev',1,'INR 60.00',1],['Rina',2,'INR 50.00',2]]);
+  assert.deepEqual(breakdown.presentation.rows,[['Dev','INR 60.00',1],['Rina','INR 50.00',2]]);
+  assert.equal(average.metrics[0].value,'INR 55.00');
+  assert.ok(repeat.presentation.rows.some(r=>r[2]===2 && r[3]==='INR 50.00'));
+  await sales.updateOne({_id:ids[0]},{$set:{items_total:0}});
+  const zero=await check();
+  assert.equal(zero.replies[2].metrics[0].value,'INR 35.00');
+  await sales.updateOne({_id:ids[0]},{$set:{items_total:'1.005',currency_code:'KWD',currency_digits:3}});
+  const mixed=await check();
+  assert.deepEqual(mixed.replies[0].presentation.rows,[['Dev',1,'INR 60.00',1],['Rina',2,'INR 10.00',1],['Rina',1,'KWD 1.005',1]]);
+  assert.match(mixed.replies[2].answer,/different currencies/);
+  const start=day.clone().startOf('month');
+  const {insertedIds:history}=await sales.insertMany([
+    {...row(0,80),date:start.clone().subtract(2,'months').toDate()},
+    {...partial,date:start.clone().subtract(1,'month').toDate()}
+  ]);
+  const trends=['Identify customers whose spending has decreased',
+    'Create customer segments based on purchasing behaviour','Identify opportunities to improve customer retention'];
+  const compare=async()=>{
+    const before=await snapshot();
+    const replies=[];
+    for(const question of trends)replies.push(await ask(question));
+    assert.deepEqual(await snapshot(),before);
+    return {before,replies};
+  };
+  const held=await compare();
+  for(const reply of held.replies){
+    assert.match(reply.answer,/invalid customer receipt totals/);
+    assert.ok(!reply.presentation && !reply.proposal);
+  }
+  await sales.updateOne({_id:history[1]},{$set:{items_total:40}});
+  const recovered=await compare();
+  for(const reply of recovered.replies)
+    assert.deepEqual(reply.presentation.rows.map(r=>r.slice(0,6)),[['Rina','INR','80.00','40.00','-40.00','Lower']]);
+  assert.deepEqual(recovered.replies[2].presentation.rows[0].slice(6),['Review basket size','1 → 1']);
+  if(process.env.CUSTOMER_BALANCE_PROOF)fs.writeFileSync(process.env.CUSTOMER_BALANCE_PROOF,
+    JSON.stringify({prompts,invalid,valid,zero,mixed,trends,held,recovered},null,2));
+});
+
 test('distinct customer spending separates receipt value, guest sales and calendar windows',async t=>{
   const ai=require('../../src/services/ai.service');
   const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
