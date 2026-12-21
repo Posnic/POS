@@ -27,6 +27,10 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     const dom = new JSDOM(read('modules/sales_write.html') + read('modals/customer.html'),
         { runScripts: 'outside-only', url: 'https://example.test/#/sales/customers/new' });
     const w = dom.window, $ = w.$ = jquery(w);
+    w.eval(read('static/script/js/moment.js'));
+    w.jQuery = $;
+    w.eval(read('static/style/plugins/datepicker/datepicker.js'));
+    w.eval(read('static/style/plugins/datepicker/i18n/datepicker.en.js'));
     const calls = [];
     w.PosnicPro = {
         checkoutCustomerFields: () => ['phone', 'date_of_birth:required'],
@@ -62,7 +66,12 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     assert.equal($('#customer_date_of_birth').prop('required'), true);
     assert.equal(c.customer(), false);
     assert.equal(calls.length, 0);
-    $('#customer_date_of_birth').val('1995-11-18');
+    const dob = $('#customer_date_of_birth');
+    assert.equal(dob.attr('placeholder'), 'DD/MM/YYYY');
+    dob.val('29/02/2023');
+    assert.equal(c.customer(), false);
+    assert.equal(calls.length, 0);
+    dob.val('18/11/1995').trigger('input');
     c.customer();
     assert.equal(calls[0].date_of_birth, '1995-11-18');
     assert.equal('email' in calls[0], false);
@@ -75,6 +84,34 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     assert.equal($('#customer_add_form #customer_address').length, 1);
     assert.equal($('#customer_email').prop('disabled'), false);
     assert.equal($('#customer_date_of_birth').prop('required'), false);
+    w.location.hash = '#/customers';
+    for (const [format, shown] of [
+        ['dd/mm/yyyy', '04/03/2000'], ['yyyy/mm/dd', '2000/03/04'],
+        ['mm/dd/yyyy', '03/04/2000'], ['D mm/dd', 'Sat 03/04/2000'],
+        ['MM dd yyyy', 'March 04 2000'], ['d MM yy', '4 March 2000'],
+        ['D d MM yy', 'Sat 4 March 2000']
+    ]) {
+        w.PosnicPro.local = {get: key => key === 'dateformatset' ? format : ''};
+        c.saleFields(false);
+        c.displayBirthday('2000-03-04');
+        assert.equal(dob.val(), shown);
+        c.customer();
+        assert.equal(calls.at(-1).date_of_birth, '2000-03-04');
+        assert.equal(dob.data('datepicker').selectedDates[0].getDate(), 4);
+        c.displayBirthday('');
+        assert.equal(dob.data('datepicker').selectedDates.length, 0);
+        assert.equal(dob.val(), '');
+        dob.data('datepicker').selectDate(new w.Date(2000, 2, 4));
+        assert.equal(dob.val(), shown);
+    }
+    w.PosnicPro.local = {get: () => 'dd/mm/yyyy'};
+    c.saleFields(false);
+    dob.val('29/02/2000');
+    c.customer();
+    assert.equal(calls.at(-1).date_of_birth, '2000-02-29');
+    dob.val('');
+    c.customer();
+    assert.equal(calls.at(-1).date_of_birth, '');
     dom.window.close();
 });
 
