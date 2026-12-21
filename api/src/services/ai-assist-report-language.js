@@ -444,6 +444,23 @@ function combinedSales(question) {
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover|take|takings|cash in)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }
 
+// An amount, a share of total profit and a return on cost can all rank
+// different products first. Only revenue-based ratios use the margin report.
+function productProfitRatio(question) {
+  const text=question.toLowerCase().replace(/\s+/g,' ').replace(/\bproduct costs?\b/g,'cogs');
+  if (!/\b(?:products?|items?|skus?)\b/.test(text) ||
+      !/\b(?:margins?|profits?|profitability)\b/.test(text) ||
+      !/%|\b(?:margins?|percent(?:age)?s?|ratios?|rates?|divided by|profit to (?:revenue|sales))\b/.test(text) ||
+      !/\b(?:highest|largest|best|top|lowest|least|worst|rank(?:ed|ing)?|sort|by|per|each)\b/.test(text) ||
+      /\b(?:how to|why|forecast|increase|decrease|adjust|change|set|target|pricing|prices?|reprice|charge|raise|lower|recommend|schedule|send|email)\b/.test(text)) return;
+  if (/\b(?:costs?|cogs|markup|mark-up|net|share|contribut\w*|lowest|least|worst|excluding|except|categories|category|suppliers?|employees?|customers?|discounts?|compare|versus|vs)\b/.test(text) ||
+      /(?:%|\bpercent(?:age)?|\bratio) (?:of|to|on) (?!(?:(?:its|their|each product's) )?(?:sales|revenue|turnover)\b)/.test(text) ||
+      /\b(?:above|below|over|under|greater than|less than|at least)\s*\d/.test(text)) return 'clarify';
+  if (/\bmargins?\b|\b(?:gross )?profits?\s*(?:as\s+)?(?:a\s+)?(?:%|percent(?:age)?s?\b|ratios?\b|rates?\b)|\b(?:gross )?profit\s+(?:to|divided by)\s+(?:sales|revenue)\b/.test(text))
+    return 'product_margin';
+  return 'clarify';
+}
+
 // Match the complete subject and measure. Stock below reorder and stocked
 // products without sales require different data and permissions.
 // Require a product as the subject and units as the ranking measure.
@@ -589,7 +606,7 @@ const { conversational } = require('./ai-assist-request-prefix');
 module.exports={
   reportCurrencies,
   salesHours,receiptHours,rankingHours,clockFilter,validRankingCategory,quantityLeaderScope,
-  revenueRanking,tradingWindow,periods,standalone,openEndedSales,recordedRegisterTotal,
+  productProfitRatio,revenueRanking,tradingWindow,periods,standalone,openEndedSales,recordedRegisterTotal,
   receiptAverage:conversational(receiptAverage,{report:true}),averageIntent:conversational(averageIntent,{report:true}),
   conflictsWithRanking,unitsLeader:conversational(unitsLeader,{report:true}),inventoryIntent:conversational(inventoryIntent,{report:true}),
   combinedSales:conversational(combinedSales,{report:true}),

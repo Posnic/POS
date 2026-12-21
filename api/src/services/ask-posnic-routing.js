@@ -943,6 +943,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     /\b(?:profits?|profitability|margins?|more per (?:product|item))\b/i.test(question) &&
     /\b(?:could|would|should|better|raise|recommend|improve|suggest|opportunities|higher)\b/i.test(question) &&
     !/\b(?:did|was|were|earned|sold|recorded|lost|paid|last|yesterday|sales|actual)\b/i.test(question);
+  const productRatio=require('./ai-assist-report-language').productProfitRatio(question);
   const merchandiseEarnings = /\b(?:merchandise|products?|items?|skus?)\b/i.test(financeSubject) &&
     /\b(?:earn\w*|profits?|profitability|margin\w*)\b/i.test(question) && !/\b(?:employees?|customers?|categories|branches)\b/i.test(question);
   const surplusTopic = surplusPromotion(question);
@@ -984,7 +985,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     : moneyMovement ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='cashFlow'))
     : pricePlanning ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='marginReview'))
     : merchandiseEarnings ? Object.fromEntries(Object.entries(available).filter(([key])=>
-      (reportCapabilities[key].intent==='product_profit' ||
+      (productRatio ? reportCapabilities[key].intent===productRatio :
+       reportCapabilities[key].intent==='product_profit' ||
        (reportCapabilities[key].intent==='product_margin' && /%|\b(?:margins?|percent\w*|ratios?|rates?)\b/i.test(question)) ||
        (reportCapabilities[key].intent==='product_loss' && /\b(?:loss\w*|lost|negative|below|losing)\b/i.test(question)))))
     : settlementTopic(question)

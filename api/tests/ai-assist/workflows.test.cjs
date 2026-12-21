@@ -37826,6 +37826,71 @@ test('product loss uses posted tax and historical cost after a catalog price rev
   assert.deepEqual(margins.presentations.find(v=>v.title.includes('INR')).rows.find(row=>row[0]==='Jasmine tea'),['Jasmine tea',2,100,110,-10]);
 });
 
+test('product gross profit as a percentage of revenue ranks by margin instead of absolute earnings',async()=>{
+  const sales=db.collection('sales');
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};
+  const line=(name,revenue,cost)=>({item_id:name,item_name:name,item_quantity:1,total_amount:revenue,company_price_total:cost,tax_amount:0});
+  await sales.insertOne({...bill,items:[line('Volume',1000,800),line('Specialty',100,40)]});
+  const before=await sales.find({}).toArray();
+  const questions=[
+    'Which products have the highest gross profit as a percentage of revenue?',
+    'Which items have the highest gross profit percentage?',
+    'Rank products by gross margin today',
+    'Show gross margin by SKU today',
+    'Which products have the highest gross profit?',
+    'Which products have the highest gross profit as a percentage of cost?',
+    'Which products have the highest net profit percentage?',
+    'Which products have the highest gross profit as a percentage of total revenue?',
+    'Which products contribute the highest percentage of total gross profit?'
+  ];
+  const margin=[['Specialty',1,100,40,60],['Volume',1,1000,800,20]];
+  const profit=[['Volume',1,1000,800,200],['Specialty',1,100,40,60]];
+  const results=[];
+  for(const [index,question] of questions.entries()){
+    const reply=await ask(question);
+    const {answer,intent,presentations,ranking_export}=reply;
+    const record={question,intent,answer,rows:presentations?.[0]?.rows};
+    results.push(record);
+    if(index>=5){
+      assert.equal(intent,'clarification',question);
+      assert.match(answer,/divided by revenue before tax/);
+      assert.equal(ranking_export,undefined);
+      assert.equal(presentations,undefined);
+      continue;
+    }
+    const ratio=index<4;
+    const expected=ratio?margin:profit;
+    assert.equal(intent,ratio?'product_margin':'product_profit',question);
+    assert.deepEqual(record.rows,expected);
+    assert.match(answer,ratio?/Specialty.*60\.00%/:/Volume.*200\.00/);
+    const saved=(await call(assistant+'history/'+reply.conversation_id)).messages.at(-1).payload;
+    assert.equal(saved.intent,intent);
+    assert.deepEqual(saved.presentations[0].rows,expected);
+    const download=await post('reports/product-ranking',{intent,report_branch:String(branch),
+      from:reply.scope.from,to:reply.scope.to,check:ranking_export.check});
+    assert.deepEqual(download.rows,expected.map(row=>['INR',...row]));
+    record.exported=download.rows;
+    record.saved=saved.presentations[0].rows;
+  }
+  await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
+  assert.deepEqual(await sales.find({}).toArray(),before);
+  if(process.env.METRIC_PROOF)fs.writeFileSync(process.env.METRIC_PROOF,JSON.stringify(results,null,2));
+});
+
+test('product margin planner offers only the requested measure and respects item access',async()=>{
+  const routing=require('../../src/services/ask-posnic-routing');
+  for(const [catalogReportAllowed,choice] of [[true,'productMargin'],[true,'productProfit'],[false,'productMargin']]){
+    let options=[];
+    const result=await routing.clarify('Which products have the highest gross profit percentage?','interpret',
+      {reportAllowed:true,rankingSalesAllowed:true,catalogReportAllowed},async request=>{
+        options=request.tools.find(t=>t.toolSpec.name==='report')?.toolSpec.inputSchema.json.properties.report.enum||[];
+        return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:choice,period:'today'}}})}};
+      });
+    assert.deepEqual(options,catalogReportAllowed?['productMargin']:[]);
+    assert.equal(result?.tool?.intent,catalogReportAllowed && choice==='productMargin'?'product_margin':undefined);
+  }
+});
+
 test('product margins and losses aggregate receipts before ranking and exclude incomplete allocations',async()=>{
   const sales=db.collection('sales');
   const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};

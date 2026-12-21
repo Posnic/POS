@@ -330,6 +330,8 @@ function intentFrom(question) {
   if(timedMeasure)return timedMeasure.intent;
   if (reportLanguage.receiptHours(question)) return 'receipt_average';
   if (require('./ai-assist-stock-window').parse(question)) return 'no_sale_items';
+  const ratio=reportLanguage.productProfitRatio(question);
+  if (ratio) return ratio==='clarify' ? 'unknown' : ratio;
   if (reportLanguage.revenueRanking(question)) return 'product_revenue';
   if (reportLanguage.rankingHours(question) || reportLanguage.unitsLeader(question)) return 'top_items';
   const inventory=reportLanguage.inventoryIntent(question);
