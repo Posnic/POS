@@ -31098,6 +31098,97 @@ test('invoice collection history and approval recheck the signed-in cashier and 
   },null,2));
 });
 
+test('invoice debit belongs to exactly one customer through confirmation and retry', async t => {
+  const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
+  const customers=db.collection('customers'), customer=new ObjectId(), other=new ObjectId();
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),debitId=new ObjectId();
+  await customers.insertMany([customer,other].map((_id,i)=>({...scope,_id,name:'Ledger test '+i})));
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-LEDGER-1',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'LEDGER-1',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await customers.deleteMany({_id:{$in:[customer,other]}});
+    await invoices.deleteOne({_id:invoiceId});
+  });
+  const prompt='Collect 35.75 cash for invoice INV-LEDGER-1';
+  const review=await ask(prompt);
+  assert.ok(review.invoice_payment_review,review.answer);
+  const body={token:review.invoice_payment_review,collection:review.collection};
+  const debit={...scope,_id:debitId,sale_id:saleId,customer_id:customer,type:'out',amount:0,pending:120};
+  const snapshot=async()=>({
+    sale:await sales.findOne({_id:saleId}),invoice:await invoices.findOne({_id:invoiceId}),
+    accounts:await customers.find({_id:{$in:[customer,other]}}).sort({_id:1}).toArray(),
+    rows:await ledger.find({$or:[{sale_id:saleId},{invoice_id:invoiceId}]}).sort({_id:1}).toArray()
+  });
+  const summary=({sale,invoice,rows})=>({
+    outstanding:sale.payment_pending,invoiceBalance:invoice.balance,awaitingRecovery:!!sale.invoice_payment_pending,
+    receipts:sale.invoice_payment_receipts?.length||0,
+    ledger:rows.map(row=>({customer:customer.equals(row.customer_id)?'buyer':'other',type:row.type,
+      amount:row.amount,pending:row.pending,applications:row.invoice_payment_ids?.length||0}))
+  });
+  const evidence=[];
+  async function confirm(scenario,status){
+    const before=await snapshot();
+    let http;
+    try{
+      await post('invoices/payment',body,{status,envelope:true,onStatus:value=>{http=value;}});
+    }finally{
+      const after=await snapshot();
+      evidence.push({scenario,http,before:summary(before),after:summary(after)});
+      if(process.env.INVOICE_DEBIT_PROOF)fs.writeFileSync(process.env.INVOICE_DEBIT_PROOF,
+        JSON.stringify({prompt,answer:review.answer,evidence},null,2));
+    }
+    return {before,after:await snapshot()};
+  }
+  for(const [scenario,rows] of [
+    ['wrong customer',[{...debit,customer_id:other}]],
+    ['wrong direction',[{...debit,type:'in'}]],
+    ['duplicate debit',[debit,{...debit,_id:new ObjectId()}]]
+  ]){
+    await ledger.insertMany(rows);
+    const {before,after}=await confirm(scenario,409);
+    assert.deepEqual(after,before);
+    await ledger.deleteMany({sale_id:saleId});
+  }
+  await ledger.insertOne(debit);
+  const proto=Object.getPrototypeOf(ledger),update=proto.updateOne;
+  let changed=false;
+  t.mock.method(proto,'updateOne',async function(filter,patch,...options){
+    if(!changed && this.collectionName==='transaction' && patch.$push?.invoice_payment_ids){
+      changed=true;
+      await update.call(ledger,{_id:debitId},{$set:{customer_id:other}});
+    }
+    return update.call(this,filter,patch,...options);
+  });
+  const interrupted=await confirm('owner changed during debit write',409);
+  assert.ok(changed && interrupted.after.sale.invoice_payment_pending);
+  assert.deepEqual(interrupted.after.invoice,interrupted.before.invoice);
+  assert.deepEqual(interrupted.after.accounts,interrupted.before.accounts);
+  assert.deepEqual(await ledger.findOne({_id:debitId}),{...debit,customer_id:other});
+  assert.equal(interrupted.after.rows.length,1);
+  await ledger.deleteOne({_id:debitId});
+  const missing=await confirm('original debit missing',409);
+  assert.deepEqual(missing.after,missing.before);
+  const replacement={...debit,_id:new ObjectId()};
+  await ledger.insertOne(replacement);
+  const replaced=await confirm('different debit for same buyer',409);
+  assert.deepEqual(replaced.after,replaced.before);
+  await ledger.deleteOne({_id:replacement._id});
+  await ledger.insertOne(debit);
+  const {after}=await confirm('retry after repair',200);
+  assert.equal(after.invoice.balance,84.25);
+  assert.equal(after.sale.payment_pending,84.25);
+  assert.equal(after.sale.invoice_payment_receipts.length,1);
+  assert.ok(!after.sale.invoice_payment_pending);
+  assert.equal(after.rows.length,2);
+  const applied=after.rows.find(row=>debitId.equals(row._id));
+  assert.equal(applied.amount,35.75);
+  assert.equal(applied.pending,84.25);
+  assert.equal(applied.invoice_payment_ids.length,1);
+  assert.equal(after.rows.find(row=>row.type==='in').amount,35.75);
+  assert.deepEqual((await confirm('repeat',200)).after,after);
+});
+
 test('chat collects a reviewed payment against the selected outstanding invoice', async () => {
   const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
   const customer=new ObjectId(), invoiceId=new ObjectId(), saleId=new ObjectId();
