@@ -2813,7 +2813,7 @@ $(function () {
                         });
                         if(!valid())throw Error('The filter or sort order changed. Download the new selection.');
                         if(checked!==catalog.count || wanted.size)throw Error('Run the report again.');
-                        await saveCsv(parts,intent+'_filtered');
+                        await active.saveCsv(parts,intent+'_filtered');
                         return selection.length;
                     },'Download filtered CSV');
                     updateSelection=(show,sorted)=>{
@@ -2988,7 +2988,7 @@ $(function () {
                     !data.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
                         row.every(x=>typeof x==='string' || Number.isFinite(x))))
                     throw new Error('Stock or sales changed. Run the report again before exporting.');
-                await saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],intent+'-'+reportPeriod(scope));
+                await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],intent+'-'+reportPeriod(scope));
                 return data.rows.length;
             });
         }
@@ -2999,7 +2999,7 @@ $(function () {
                 const details=checkoutDetails(view);
                 const zone=scope.timezone||'local time';
                 const heading=['Local hour ('+zone+')',...checkoutColumns.slice(1)];
-                await saveCsv(['\uFEFF',csvRow(heading),...details.map(csvRow)],'checkouts-by-weekday-'+reportPeriod(scope));
+                await current.saveCsv(['\uFEFF',csvRow(heading),...details.map(csvRow)],'checkouts-by-weekday-'+reportPeriod(scope));
                 return details.length;
             },'Download weekday CSV');
         }
@@ -3008,7 +3008,7 @@ $(function () {
             downloadButton(actions,scope.branch_id,async current=>{
                 if(!current())return 0;
                 const lines=view.rows.map(row=>csvRow(row));
-                await saveCsv(['\uFEFF',csvRow(view.columns),...lines],view.title+'-'+view.calendar.from+'-'+view.calendar.to);
+                await current.saveCsv(['\uFEFF',csvRow(view.columns),...lines],view.title+'-'+view.calendar.from+'-'+view.calendar.to);
                 return lines.length;
             },'Download daily CSV');
         }
@@ -4407,7 +4407,7 @@ $(function () {
             }while(after);
         }
         if(!count)return 0;
-        await saveCsv(parts,[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-'));
+        await current.saveCsv(parts,[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-'));
         return count;
     }
     async function exportOutstandingOrders(branch,current,window){
@@ -4426,7 +4426,7 @@ $(function () {
             });
             if(seen.size>=total)break;
         }
-        if(seen.size)await saveCsv(parts,'outstanding-purchase-orders');
+        if(seen.size)await current.saveCsv(parts,'outstanding-purchase-orders');
         return seen.size;
     }
     function catalogSnapshot(report) {
@@ -4485,7 +4485,7 @@ $(function () {
             count+=page.rows.length;
             after=page.after;
         }while(after);
-        if(count && !collect)await saveCsv(parts,report.intent);
+        if(count && !collect)await current.saveCsv(parts,report.intent);
         return count;
     }
     async function saveCsv(parts,name){
@@ -4749,7 +4749,7 @@ $(function () {
                     throw Error('Run the expense report again.');
                 const dates=[scope.from,scope.to,scope.previous_from||'',scope.previous_to||'',scope.timezone];
                 const lines=view.rows.map(row=>csvRow([...row.map((v,i)=>i===4 && /^-\d+(\.\d+)?$/.test(v)?Number(v):v),...dates]));
-                await saveCsv(['\uFEFF',csvRow([...view.columns,'From UTC','To UTC','Previous from UTC','Previous to UTC','Outlet time zone']),
+                await current.saveCsv(['\uFEFF',csvRow([...view.columns,'From UTC','To UTC','Previous from UTC','Previous to UTC','Outlet time zone']),
                     ...lines,'\r\n',csvRow(['Summary',summary]),csvRow(['Note',view.note])],report.intent);
                 return lines.length;
             });
@@ -4765,7 +4765,7 @@ $(function () {
                 const view=verified?.view;
                 if(verified?.check!==report.accounts_export || !Array.isArray(view?.rows) || !view.rows.length)throw Error('Run the balance report again.');
                 const lines=view.rows.map(row=>csvRow([...row,verified.asOf,verified.timezone]));
-                await saveCsv(['\uFEFF',csvRow([...view.columns,'Verified UTC','Outlet time zone']),...lines,'\r\n',
+                await current.saveCsv(['\uFEFF',csvRow([...view.columns,'Verified UTC','Outlet time zone']),...lines,'\r\n',
                     csvRow(['Coverage',verified.coverage]),csvRow(['Note',view.note])],report.intent);
                 return lines.length;
             });
@@ -4778,7 +4778,7 @@ $(function () {
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature});
                     if(!current() || !data.rows.length)return 0;
-                    await saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
+                    await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
                     return data.rows.length;
                 });
             return;
@@ -4791,7 +4791,7 @@ $(function () {
                     const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,
                         intent:report.intent,period:report.period,signature:report.scope.signature,monthly});
                     if(!current() || !data.rows.length)return 0;
-                    await saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],monthly?'monthly-prices':'supplier-prices');
+                    await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],monthly?'monthly-prices':'supplier-prices');
                     return data.rows.length;
                 };
                 downloadButton(actions,report.scope.branch_id,download(false));
@@ -4813,7 +4813,7 @@ $(function () {
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
                     const rows=await verifiedPurchaseRows(report,i,filter,current);
-                    if(rows.length)await saveCsv(['\uFEFF',csvRow(['Due period',...view.columns]),...rows.map(row=>csvRow([report.period,...row]))],
+                    if(rows.length)await current.saveCsv(['\uFEFF',csvRow(['Due period',...view.columns]),...rows.map(row=>csvRow([report.period,...row]))],
                         i?'delivery_records':'supplier_performance');
                     return rows.length;
                 },label);
@@ -4842,7 +4842,7 @@ $(function () {
                     if(!current())return 0;
                     const {columns}=report.presentation;
                     const selected=await verifiedPurchaseRows(report,0,filter,current);
-                    if(selected.length)await saveCsv(['\uFEFF',csvRow(columns),...selected.map(row=>csvRow(row))],'purchase_order_checks');
+                    if(selected.length)await current.saveCsv(['\uFEFF',csvRow(columns),...selected.map(row=>csvRow(row))],'purchase_order_checks');
                     return selected.length;
                 },'Download review CSV');
                 const button=actions.find('button').last();
@@ -4879,7 +4879,7 @@ $(function () {
                     !Array.isArray(view.stats) || verified.scope?.branch_id!==branch_id)throw Error('Run the tax report again.');
                 const lines=view.rows.map(row=>csvRow([...row,view.currency,from,to,verified.scope.timezone]));
                 const totals=view.stats.map(([name,value])=>csvRow([name,value,view.currency]));
-                await saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone']),
+                await current.saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone']),
                     ...lines,'\r\n',csvRow(['Report total','Amount','Currency']),...totals,csvRow([view.note])],'tax-payable');
                 return lines.length;
             });
@@ -4895,7 +4895,7 @@ $(function () {
                 if(verified?.check!==report.flow_export || !Array.isArray(verified.rows) || !verified.rows.length ||
                     !verified.rows.every(row=>Array.isArray(row) && row.length===headings.length))throw Error('Run the cash flow report again.');
                 const lines=verified.rows.map(row=>csvRow([...row.map((v,i)=>i===7 && /^-\d+(?:\.\d+)?$/.test(v)?Number(v):v),from,to,timezone]));
-                await saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'cash-flow');
+                await current.saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'cash-flow');
                 return lines.length;
             });
             return;
@@ -4910,12 +4910,12 @@ $(function () {
                 const view=verified?.view;
                 if(verified?.check!==report.register_export || !Array.isArray(view?.rows)||!view.rows.length)throw Error('Run the register report again.');
                 if(report.intent==='stale_registers'){
-                    await saveCsv(['\uFEFF',csvRow([...view.columns,'Checked UTC','Coverage']),
+                    await current.saveCsv(['\uFEFF',csvRow([...view.columns,'Checked UTC','Coverage']),
                         ...view.rows.map(row=>csvRow([...row,asOf,view.note]))],'open-tills');
                     return view.rows.length;
                 }
                 const lines=view.rows.map(row=>csvRow([...row.map((v,i)=>i && /^-\d+(\.\d+)?$/.test(v)?Number(v):v),view.currency,asOf||from,asOf||to,timezone,view.note]));
-                await saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone','Coverage']),...lines],'registers');
+                await current.saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone','Coverage']),...lines],'registers');
                 return lines.length;
             });
             return;
@@ -4952,7 +4952,7 @@ $(function () {
                     throw Error('Report figures changed. Run the report again.');
                 if(!current())return 0;
                 const amounts=['payment_mix','category_performance'].includes(report.intent)?new Set([2]):undefined;
-                await saveCsv(['\uFEFF',csvRow(result.columns),...result.rows.map(row=>csvRow(row,amounts))],report.intent);
+                await current.saveCsv(['\uFEFF',csvRow(result.columns),...result.rows.map(row=>csvRow(row,amounts))],report.intent);
                 return count;
             });
             if(report.intent==='payment_mix'){
@@ -4976,7 +4976,7 @@ $(function () {
                 if(!current())return 0;
                 const signed=new Set([6,headings.length-1]);
                 const lines=verified.rows.map(row=>csvRow([...row,from,to,timezone],signed));
-                await saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'earnings');
+                await current.saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'earnings');
                 return lines.length;
             });
             return;
@@ -5041,7 +5041,7 @@ $(function () {
                             }else lines.push(csvRow([view.title,period,'',row[0],'','',row[1],'',context]));
                         }
                     }
-                    if(lines.length)await saveCsv(['\uFEFF',csvRow(['Section','Period or verification time','Currency','Measure','Age','Previous','Current','Change','Coverage']),...lines],'business_health');
+                    if(lines.length)await current.saveCsv(['\uFEFF',csvRow(['Section','Period or verification time','Currency','Measure','Age','Previous','Current','Change','Coverage']),...lines],'business_health');
                     return lines.length;
                 });
                 return;
@@ -5052,7 +5052,7 @@ $(function () {
                     const numeric=v=>typeof v==='string' && /^[+-]?\d+(?:\.\d+)?$/.test(v)?Number(v):v;
                     const lines=views.flatMap(v=>v.rows.map(([label,...values])=>
                         csvRow([v.currency,label,...values.map(numeric),v.note,v.warning||''])));
-                    await saveCsv(['\uFEFF',csvRow(['Currency','Measure','Previous','Current','Change','Periods','Coverage']),...lines],'business_review');
+                    await current.saveCsv(['\uFEFF',csvRow(['Currency','Measure','Previous','Current','Change','Periods','Coverage']),...lines],'business_review');
                     return lines.length;
                 });
             return;
@@ -5066,7 +5066,7 @@ $(function () {
                     if(!current())return 0;
                     const {previous_from,previous_to,from,to}=report.scope;
                     const lines=tables.flatMap(v=>v.rows.map(row=>csvRow([v.currency,...row,previous_from,previous_to,from,to])));
-                    await saveCsv(['\uFEFF',csvRow(['Currency','Component','Previous','Current','Impact',
+                    await current.saveCsv(['\uFEFF',csvRow(['Currency','Component','Previous','Current','Impact',
                         'Previous start UTC','Previous end UTC','Current start UTC','Current end UTC']),...lines],'profit_change');
                     return lines.length;
                 });
@@ -5080,7 +5080,7 @@ $(function () {
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
                     const {columns,rows}=report.presentation;
-                    await saveCsv(['\uFEFF',csvRow(columns),...rows.map(row=>csvRow(row))],'quote_conversion');
+                    await current.saveCsv(['\uFEFF',csvRow(columns),...rows.map(row=>csvRow(row))],'quote_conversion');
                     return rows.length;
                 });
             }
@@ -5111,12 +5111,12 @@ $(function () {
                             Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==digest)
                             throw Error('Stock movements changed. Run the report again.');
                         if(!current())return 0;
-                        await saveCsv(['\uFEFF',csvRow(checked.columns),...checked.rows.map(row=>csvRow(row))],'stock_movements');
+                        await current.saveCsv(['\uFEFF',csvRow(checked.columns),...checked.rows.map(row=>csvRow(row))],'stock_movements');
                         return count;
                     }
                     const {columns,rows,currencyDigits}=report.presentation;
                     const data=ageing ? rows.map(([age,value,n])=>[age,value.toFixed(currencyDigits),n]) : rows;
-                    await saveCsv(['\uFEFF',csvRow(columns),...data.map(row=>csvRow(row))],ageing?'stock_ageing':'stock_adjustment_review');
+                    await current.saveCsv(['\uFEFF',csvRow(columns),...data.map(row=>csvRow(row))],ageing?'stock_ageing':'stock_adjustment_review');
                     return rows.length;
                 });
             }
@@ -5149,7 +5149,7 @@ $(function () {
                     period:report.period,from:report.scope.from,to:report.scope.to,check:report.profile_check
                 });
                 if(!current())return 0;
-                await saveCsv(['\uFEFF',csvRow(['Customer','Period',...columns]),...rows.map(row=>csvRow([name,period,...row]))],report.customer_profile==='statement'?'customer_statement':'customer_products');
+                await current.saveCsv(['\uFEFF',csvRow(['Customer','Period',...columns]),...rows.map(row=>csvRow([name,period,...row]))],report.customer_profile==='statement'?'customer_statement':'customer_products');
                 return rows.length;
             },report.customer_profile==='statement'?'Download full statement CSV':'Download product CSV');
             return;
@@ -5180,7 +5180,7 @@ $(function () {
                         }
                         return history;
                     });
-                    await saveCsv(['\uFEFF',csvRow(['Currency',...breakdown.fields,...(ranges?['Historical error range low','Historical error range high']:[]),...(warnings?['Coverage']:[])]),...lines],breakdown.file);
+                    await current.saveCsv(['\uFEFF',csvRow(['Currency',...breakdown.fields,...(ranges?['Historical error range low','Historical error range high']:[]),...(warnings?['Coverage']:[])]),...lines],breakdown.file);
                     return lines.length;
                 },report.intent==='profit_opportunities'?'Download displayed CSV':undefined);
                 if(report.intent==='payment_mix')
@@ -5251,6 +5251,13 @@ $(function () {
             if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
             if(sharedStatus)setDownloadBusy(actions,true);
             else button.attr({'aria-disabled':'true','aria-busy':'true'});
+            // Bind progress to this button. Two different reports may have
+            // open save dialogs, and a dismissed report must stay dismissed.
+            current.saveCsv=(parts,name)=>{
+                if(!current())throw Error('The session or outlet changed. Run the report again.');
+                if(window.electronAPI?.watchCsv)status.text('CSV · '+i18n.t('lang_saving','Saving ...'));
+                return saveCsv(parts,name);
+            };
             status.removeAttr('data-error').text('Preparing report…');
             try{
                 const count=await download(current);
@@ -5412,7 +5419,7 @@ $(function () {
                fresh.scope.timezone!==timezone || fresh.scope.tender!==tender || !Array.isArray(fresh.rows) ||
                fresh.rows.some(row=>!row) || JSON.stringify(project(fresh.rows))!==shown)
                 throw Error('The receipts or report scope changed. Run the sales report again.');
-            await saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...fresh.rows.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+fresh.rows[0].date.slice(0,10));
+            await current.saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...fresh.rows.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+fresh.rows[0].date.slice(0,10));
             return fresh.rows.length;
         },i18n.t('lang_download_csv','Download CSV'));
     }

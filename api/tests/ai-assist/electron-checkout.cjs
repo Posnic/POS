@@ -20,12 +20,33 @@ if(process.versions.electron){
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',e=>e.preventDefault());
     if(process.env.ASSIST_TEST_CSV){
+      // Keep the real disk operation and preload. Hold only the completion
+      // notification so the renderer can be inspected without a timing race.
+      const events=app.csvEvents=[];
+      const mark=(phase,attempt)=>events.push({phase,attempt,at:Date.now()});
+      if(process.env.ASSIST_HOLD_CSV==='1'){
+        const send=win.webContents.send.bind(win.webContents);
+        win.webContents.send=(channel,...args)=>{
+          if(channel==='assist:csv-result' && args[1]==='completed' && !app.releaseCsv){
+            mark('held',2);
+            app.releaseCsv=()=>{
+              mark('released',2);
+              send(channel,...args);
+            };
+            return;
+          }
+          return send(channel,...args);
+        };
+      }
       let attempt=0;
       win.webContents.session.on('will-download',(_,item,sender)=>{
         assert.equal(sender,win.webContents);
+        const number=++attempt;
+        mark('started',number);
+        item.once('done',(_,state)=>mark(state,number));
         require(path.join(root,'src/assist-download.js'))(item,sender);
         item.setSavePath(process.env.ASSIST_TEST_CSV);
-        if(++attempt===1)item.cancel();
+        if(number===1)item.cancel();
       });
     }
     await win.loadURL(url.href);
@@ -37,6 +58,8 @@ if(process.versions.electron){
   const env={ASSIST_TEST_PROFILE:profile,ASSIST_DESKTOP_TILL:url+'/_till'};
   for(const key of ['PATH','SystemRoot','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','COMSPEC'])
     if(process.env[key])env[key]=process.env[key];
+  const hold=process.env.ASSIST_HOLD_CSV==='1';
+  if(hold)env.ASSIST_HOLD_CSV='1';
   if(ranking)env.ASSIST_TEST_CSV=path.join(profile,"report.csv");
   let app;
   try{
@@ -103,14 +126,40 @@ if(process.versions.electron){
       const actions=panel.locator(ledger?'.assist-record-actions':'.assist-ranking-download').filter({hasText:'Download full CSV'});
       const save=actions.getByRole('button',{name:'Download full CSV'});
       const status=actions.locator('[role=status]');
+      const phases=[];
+      const record=async (phase,clicked)=>{
+        const result={phase,clicked,at:Date.now(),status:await status.innerText(),
+          attempts:await app.evaluate(({app})=>app.csvEvents),
+          requests:(await trace()).map(({status})=>status)};
+        phases.push(result);
+        await fs.writeFile(path.join(dir,'timing.json'),JSON.stringify(phases,null,2));
+      };
       const check=async (phase,label)=>{
+        const clicked=Date.now();
         await save.click();
         try{
+          if(hold && phase==='saved'){
+            const deadline=Date.now()+10000;
+            while(!await app.evaluate(({app})=>!!app.releaseCsv)){
+              assert.ok(Date.now()<deadline,'Electron did not complete the CSV on disk');
+              await new Promise(resolve=>setTimeout(resolve,40));
+            }
+            await record('pending',clicked);
+            await shot('pending');
+            assert.equal(await status.innerText(),'CSV · Saving ...');
+            assert.equal(await save.getAttribute('aria-disabled'),'true');
+            assert.equal(await save.getAttribute('aria-busy'),'true');
+            await save.evaluate(button=>button.click());
+            assert.equal((await trace()).length,3);
+            await app.evaluate(({app})=>app.releaseCsv());
+          }
           await status.filter({hasText:label}).waitFor();
         }catch(error){
+          await record(phase+'-unexpected',clicked);
           await shot(phase+'-unexpected');
           throw new Error('Expected '+label+' Saw '+await status.innerText(),{cause:error});
         }
+        await record(phase,clicked);
         assert.equal(await status.innerText(),label);
         assert.equal(await status.getAttribute('data-error'),phase==='stale'?'true':null);
         await actions.scrollIntoViewIfNeeded();
@@ -129,6 +178,10 @@ if(process.versions.electron){
       assert.equal(await fs.readFile(env.ASSIST_TEST_CSV,'utf8'),contents);
       const requests=await trace();
       assert.deepEqual(requests.map(r=>r.status),[200,200,200,409]);
+      assert.deepEqual(phases.at(-1).attempts.map(e=>e.phase),
+        ['started','cancelled','started','completed',...(hold?['held','released']:[])]);
+      assert.equal(await save.getAttribute('aria-disabled'),null);
+      assert.equal(await save.getAttribute('aria-busy'),null);
       assert.equal(requests[0].body.client.surface,'desktop');
       assert.deepEqual(requests[2].reply.rows,expected);
       assert.deepEqual(errors,[]);
