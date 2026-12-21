@@ -68,6 +68,27 @@ app.whenReady().then(() => {
             });
         }
         ipcMain.handle('printer:print',async(_,html,options)=>{
+            if(scenario==='units-touch' && process.env.CHECK_DECIMAL_PACK==='return'){
+                // Use the actual hidden Electron renderer. Replace only the save
+                // dialog and never accept a printer, driver or direct queue.
+                if(options.outputMethod!=='save-pdf'||options.thermalRaster||options.printerName||
+                    !['58mm','80mm','a4'].includes(options.pageSize))throw Error('Unexpected receipt destination');
+                const pdf=require('../../../src/print-pdf');
+                const save=pdf.printPdfDocument;
+                const {HardwareManager}=require('../../../src/hardware-manager');
+                const hardware=new HardwareManager();
+                pdf.printPdfDocument=async(bytes,job)=>{
+                    if(job.method!=='save-pdf'||bytes.subarray(0,5).toString()!=='%PDF-')throw Error('Unexpected PDF');
+                    if(process.env.PROOF)require('node:fs').writeFileSync(
+                        path.join(process.env.PROOF,'returns-'+options.pageSize+'.pdf'),bytes);
+                    jobs.push({paper:options.pageSize,bytes:bytes.length});
+                    return {success:true,saved:true};
+                };
+                try {
+                    return await hardware.printHTML(html,{pageSize:options.pageSize,fitReceipt:options.fitReceipt,
+                        outputMethod:'save-pdf',copies:1});
+                } finally { pdf.printPdfDocument=save; }
+            }
             if(scenario==='receipt-editor'){
                 jobs.push({options,sample:html.includes('SAMPLE-001') && html.includes('SAMPLE - Not a sale'),
                     draft:html.includes('Test sample heading'),items:html.includes('Everyday notebook')});

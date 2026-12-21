@@ -414,7 +414,16 @@ Set CHECK_DECIMAL_PACK=return with either Modern runner to change the catalog
 after checkout and refund one original pack at a time. Confirm the unit on
 each quantity control and at review. Reject half a pack, go back and check
 the selection, then verify stock movements from zero to 0.1 to 0.3 kg and
-the two refunds in all three receipt previews. Fractional restocks use the
+the two refunds in all three receipt previews. Set PROOF to a fresh local
+evidence directory. The browser runner intercepts the print dialog. The
+offscreen Electron runner renders the real Save PDF path, replacing the
+destination with a test sink. It checks one page, four product references,
+the refund amounts and the final zero balance. The 58 mm and 80 mm paper
+settings use 48 mm and 72 mm print heads. A4 retains its sheet dimensions.
+These checks do not confirm physical output. Run each client with
+POSNIC_TEST_UNIT_LANG=ta and ar to check the quantity heading in both scripts.
+
+Fractional restocks use the
 same nine-decimal stock precision as deductions. The atomic item update,
 inventory outbox and branch stock history use the existing sync paths.
 Other tills receive the saved sale and must never replay the refund.

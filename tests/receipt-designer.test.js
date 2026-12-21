@@ -2052,6 +2052,34 @@ test('receipt names restore encoded angle brackets once as printable text', () =
     } finally { dom.window.close(); }
 });
 
+test('wide receipt headings keep prices aligned and allow product names to wrap', () => {
+    const { dom, w, engine, design, sale, $ } = setup();
+    try {
+        w.eval(read('frontend/static/script/js/core/receipt-design-labels.js'));
+        for (const format of ['58','80']) {
+            const items = design.layouts[format].blocks.find(b => b.type === 'items');
+            Object.assign(items,{itemLayout:'columns',heading:'Custom item',showRowNumbers:false,showUnit:false});
+            const render = () => $('<div>').html(engine.render(sale,format,false));
+            const widths = output => output.find('col').toArray().map(col => parseInt(col.style.width,10));
+            w.PosnicPro.i18n.t = (key, fallback) => fallback;
+            const original = widths(render());
+            w.PosnicPro.i18n.t = (key, fallback) => key === 'lang_qty_title' ? 'அளவு' : fallback;
+            const localized = render();
+            const columns = widths(localized);
+            assert.equal(columns.reduce((a,b)=>a+b),100);
+            assert.equal(columns.at(-1),original.at(-1));
+            assert.equal(columns.at(-3),original.at(-3));
+            assert.ok(columns.at(-2)>original.at(-2));
+            assert.equal(localized.find('.rd-item-fixed').length,0);
+            assert.equal(localized.find('thead th').first().text(),'Custom item');
+            Object.assign(items,{showRowNumbers:true,showUnit:true});
+            const crowded = widths(render());
+            assert.equal(crowded.reduce((a,b)=>a+b),100);
+            assert.ok(crowded.every(width=>width>0));
+        }
+    } finally { dom.window.close(); }
+});
+
 test('large thermal type keeps the dollar tight and reserves separate rate and quantity columns', () => {
     const { dom, engine, design, sale, $ } = setup();
     try {

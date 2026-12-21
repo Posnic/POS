@@ -96,10 +96,29 @@ module.exports=async({page,db,sale,activate,capture,touch,key,pack,errors})=>{
     await page.waitForSelector('#refund .return-reprint button',{visible:true,timeout:5000});
     await activate('#refund .return-reprint button');
     await page.waitForSelector('#saved-receipt iframe',{timeout:5000});
+    const desktop=await page.evaluate(()=>!!window.electronAPI);
+    if(!desktop)await page.evaluate(()=>{
+        window.testReceiptDialogs=[];
+        document.addEventListener('load',event=>{
+            const frame=event.target;
+            if(!frame.matches?.('iframe[data-t-title="lang_receipt_print"]'))return;
+            frame.contentWindow.print=()=>{
+                window.testReceiptDialogs.push(frame.contentDocument.body.innerText);
+                frame.contentWindow.dispatchEvent(new Event('afterprint'));
+            };
+        },true);
+    });
     for(const size of ['58','80','a4']){
         await page.select('#saved-receipt label select',size);
         const frame=await (await page.$('#saved-receipt iframe')).contentFrame();
         await frame.waitForSelector('[data-receipt-design="'+size+'"] .rd-returns',{timeout:4000});
+        const heading=await frame.$eval('th.rd-quantity',el=>{
+            const range=document.createRange();
+            range.selectNodeContents(el);
+            return new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size;
+        });
+        console.log('Quantity heading lines',size,heading);
+        if(['ar','ta'].includes(process.env.POSNIC_TEST_UNIT_LANG))assert.equal(heading,1);
         const summary=await frame.$eval('.rd-returns',el=>{
             el.scrollIntoView({block:'end'});
             return {text:el.innerText,total:el.querySelector('.rd-grand-total').innerText,
@@ -113,7 +132,48 @@ module.exports=async({page,db,sale,activate,capture,touch,key,pack,errors})=>{
             if(label)assert.ok(summary.text.replace(/\s+/gu,' ').includes(label),key);
         }
         await capture('paper-'+size);
+        const output='#saved-receipt .receipt-output';
+        if(desktop){
+            assert.deepEqual(await page.select(output+' select',pack.lang_print_route_pdf_file||'PDF · save to file'),
+                [pack.lang_print_route_pdf_file||'PDF · save to file']);
+        }
+        await page.click(output+' button');
+        const message=desktop?(pack.lang_pdf_saved||'PDF saved.'):(pack.lang_rd_print_dialog_closed||'Print dialog closed');
+        await page.waitForFunction(()=>!document.querySelector('#saved-receipt .receipt-output button').disabled &&
+            document.querySelector('#saved-receipt [role=alert]').innerText.trim(),{timeout:12000});
+        const feedback=await page.$eval('#saved-receipt [role=alert]',el=>el.innerText.trim());
+        assert.equal(feedback,message);
+        if(!desktop){
+            const printed=await page.evaluate(()=>window.testReceiptDialogs.at(-1));
+            for(const value of ['100 g','200 g','12.00','0.00',pack.lang_after_returns||'Total after returns'])
+                assert.ok(printed?.replace(/\s+/gu,' ').includes(value),value);
+        }
+        console.log('Output',size,feedback);
     }
+    if(desktop){
+        const jobs=await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs'));
+        console.log('Saved jobs',jobs);
+        assert.deepEqual(jobs.map(job=>job.paper),['58mm','80mm','a4']);
+        if(process.env.PROOF){
+            const {PDFParse}=require('../../../api/node_modules/pdf-parse');
+            for(const {paper} of jobs){
+                const path=require('node:path').join(process.env.PROOF,'returns-'+paper+'.pdf');
+                const pdf=new PDFParse({data:require('node:fs').readFileSync(path)});
+                try{
+                    const info=await pdf.getInfo({parsePageInfo:true});
+                    assert.equal(info.total,1);
+                    const width=info.pages[0].width*25.4/72;
+                    console.log('Rendered width',paper,width);
+                    assert.ok(Math.abs(width-({'58mm':48,'80mm':72,a4:210})[paper])<1);
+                    const {text}=await pdf.getText();
+                    assert.equal(text.replace(/\s+/gu,'').match(/Croissant/g)?.length,4);
+                    const amounts=text.match(/\d+\.00/g);
+                    assert.deepEqual(amounts.slice(-6),['4.00','4.00','8.00','8.00','12.00','0.00']);
+                }finally{ await pdf.destroy(); }
+            }
+        }
+    }else assert.equal(await page.evaluate(()=>window.testReceiptDialogs.length),3);
+    assert.deepEqual(await bill(),saved);
     assert.equal(await balance(),.3);
     assert.equal((await returns()).length,2);
     assert.deepEqual(errors,[]);
