@@ -1002,17 +1002,20 @@
                                                             <a href="javascript:void(0)" class="btn btn-outline-primary sale-done-paper" id="print_receipt_a4"
                                                                title="Print a full A4 invoice" data-t-title="lang_print_a_full_a4_invoice">A4</a>
                                                         </div>
+                                                        <div class="sale-done-send" role="group" aria-label="Send receipt">
+                                                            <button type="button" class="btn btn-outline-primary" data-receipt-channel="whatsapp">
+                                                                <i class="feather icon-message-circle mr-1"></i><lang class="lang_whatsapp">WhatsApp</lang>
+                                                            </button>
+                                                            <button type="button" class="btn btn-outline-primary" data-receipt-channel="sms">
+                                                                <i class="feather icon-message-square mr-1"></i><lang class="lang_sms">SMS</lang>
+                                                            </button>
+                                                            <button type="button" class="btn btn-outline-primary" data-receipt-channel="email">
+                                                                <i class="feather icon-mail mr-1"></i><lang class="lang_email">Email</lang>
+                                                            </button>
+                                                        </div>
                                                         <button type="button" class="btn btn-outline-secondary btn-block infobar-tender-close sale-done-close">
                                                             <lang class="lang_close_title">Close</lang>
                                                         </button>
-                                                        <div class="sale-done-send">
-                                                            <a href="javascript:void(0)" class="smsSalesReceipt btn btn-light">
-                                                                <i class="feather icon-message-square mr-2"></i><span><lang class="lang_sms">SMS</lang></span>
-                                                            </a>
-                                                            <a href="javascript:void(0)" class="printSalesWhatsAppReceipt btn btn-light">
-                                                                <i class="feather icon-message-circle mr-2"></i><span><lang class="lang_whatsapp">WhatsApp</lang></span>
-                                                            </a>
-                                                        </div>
                                                     </div>
                                                     <p class="sale-done-hint"><lang class="lang_staying_open_close_it_when_you_are_ready">Staying open. Close it when you are ready.</lang></p>
                                                 </div>
@@ -1150,7 +1153,7 @@
                                 <label class="form-control-placeholder" for="customer_sms_phone"><lang class="lang_customer_phone_2">Customer phone</lang> <span
                                         class="text-danger">*</span></label>
                                 <input type="tel" id="customer_sms_phone" name="customer_sms_phone"
-                                    class="form-control border-control def-txt-input" minlength="3" maxlength="20"
+                                    class="form-control border-control" minlength="3" maxlength="20"
                                     placeholder="Enter a Customer Phone" data-t-placeholder="lang_enter_a_customer_phone" autocomplete="off" required="">
                                 <input type="hidden" id="customer_sms_fullphone" name="customer_sms_fullphone">
                             </div>
