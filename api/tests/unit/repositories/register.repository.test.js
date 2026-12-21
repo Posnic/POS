@@ -499,6 +499,30 @@ describe('RegisterRepository', () => {
       expect(r.data.over_short).toBe(-10);
     });
 
+    test('legacy sessions retain hundredths and custom tender labels remain distinct', async () => {
+      const session = {
+        register_status: 'Opened',
+        register_sales: [
+          { register_paymentmode: 'Cash', register_amount: '1.005' },
+          { register_paymentmode: 'Cash', register_amount: '-0.005' },
+          { register_paymentmode: 'Gift card', register_amount: 7 },
+          { register_paymentmode: 'Giftcard', register_amount: 8 },
+        ],
+      };
+      col.findOne.mockResolvedValue(session);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const opened = await repo.cashRegisterOpenManualModel(FAKE_ID);
+      expect(opened.data.paymentTally).toEqual({ Cash: 1, 'Gift card': 7, Giftcard: 8 });
+      expect(repo._expectedCashAtClose(session)).toBe(1);
+    });
+
+    test('a register cannot report a total from entries with a different currency precision', () => {
+      expect(() => repo._expectedCashAtClose({
+        currencyCode: 'KWD', currencyDigits: 3,
+        register_sales: [{ register_paymentmode: 'Cash', register_amount: 3, currencyDigits: 2 }],
+      })).toThrow('Precision mismatch');
+    });
+
     test('a blind close (nothing counted) stores expected with null counted', async () => {
       col.findOne.mockResolvedValue({
         _id: FAKE_ID,

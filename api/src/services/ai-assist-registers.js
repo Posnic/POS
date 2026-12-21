@@ -1,5 +1,6 @@
 'use strict';
 
+const {tender,tally} = require('../helpers/register-tally');
 const moment = require('moment-timezone');
 const {policy,toMinor,fromMinor} = require('../utils/currency');
 const {REGISTER_STATUS} = require('../constants/registers.constants');
@@ -91,47 +92,6 @@ function intentFrom(text) {
       /\b(?:reconcil\w*|discrepanc\w*|mismatch\w*|variances?|short(?:ages?)?|overages?|differences?|out of balance)\b/i.test(text))
     return /\b(?:payments?|tenders?|card|upi)\b/i.test(text) ? 'tender_reconciliation' : 'register_variance';
   if (/\bcash (?:balance|on hand|in (?:the |our |my )?(?:till|drawer|register))\b|\b(?:drawer|till|register) balance\b/i.test(text)) return 'cash_balance';
-}
-
-function tender(value) {
-  const key=String(value||'').trim().toLowerCase().replace(/[ -]/g,'');
-  if (!key) throw Error('Missing tender');
-  return ['creditcard','debitcard'].includes(key)?'card':key;
-}
-
-function tally(session,amount) {
-  const totals=new Map();
-  function add(key,value) {
-    const sum=(totals.get(key)||0)+value;
-    if (!Number.isSafeInteger(sum)) throw Error('Overflow');
-    totals.set(key,sum);
-  }
-  for (const entry of session.register_sales||[]) {
-    let split=entry.multi_payment;
-    if (typeof split==='string' && split) split=JSON.parse(split);
-    if (entry.currencyCode && session.currencyCode && entry.currencyCode!==session.currencyCode) throw Error('Currency mismatch');
-    if (Array.isArray(split) && !split.length) split=null;
-    if (split && (typeof split!=='object'||Array.isArray(split))) throw Error('Invalid split');
-    if (split && Object.keys(split).length) {
-      let sum=0n;
-      for (const [method,value] of Object.entries(split)){
-        const units=amount(value);
-        sum+=BigInt(units);
-        add(tender(method),units);
-      }
-      if(entry.register_amount!=null && sum!==BigInt(amount(entry.register_amount)))throw Error('Split mismatch');
-    } else {
-      const key=tender(entry.register_paymentmode);
-      if(['multi','multipayment','split'].includes(key))throw Error('Missing split');
-      add(key,amount(entry.register_amount));
-    }
-  }
-  add('cash',amount(session.opening_float??0));
-  for (const move of session.cashInOutDetail||[]) {
-    add('cash',amount(move.cashin_amount??0));
-    add('cash',-amount(move.cashout_amount??0));
-  }
-  return totals;
 }
 
 // An inconsistent close must not suppress an alert or enter the historical
@@ -262,7 +222,7 @@ async function read(req,model,intent,period,range,hours=24) {
     const lines=[];
     try {
       checkSession(s,money);
-      const totals=all||live?tally({...s,currencyCode:money.currencyCode},amount):new Map();
+      const totals=all||live?tally(s,money):new Map();
       if (live) {
         const expected=totals.get('cash');
         if (!Number.isSafeInteger(total+expected)) throw Error('Overflow');

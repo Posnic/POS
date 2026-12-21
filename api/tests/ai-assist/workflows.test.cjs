@@ -44235,6 +44235,86 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   if(process.env.GST_PROOF)fs.writeFileSync(process.env.GST_PROOF,JSON.stringify({scope,sales,purchases,question,reply,plain,empty,rounded,persisted,denied,deniedExport,restrictedHistory},null,2));
 });
 
+test('register currency follows the session from live cash through close and variance',async t=>{
+  const Register=require('../../src/repositories/register.repository');
+  const Model=require('../../src/models/register.model');
+  const Base=require('../../src/models/base.model');
+  const registers=db.collection('cashregister'),branches=db.collection('branches');
+  // Opening a real register creates an index. Restore only the index and
+  // currency fields introduced by this test in the disposable workflow DB.
+  const index='one_open_session_per_register';
+  const exists=await db.listCollections({name:'cashregister'}).hasNext();
+  const indexed=exists && await registers.indexExists(index);
+  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1}});
+  t.after(async()=>{
+    if(!indexed && await registers.indexExists(index))await registers.dropIndex(index);
+    const restore={$set:{},$unset:{}};
+    for(const key of ['currency','currencyCode','currencyDigits']){
+      if(Object.hasOwn(original,key))restore.$set[key]=original[key];
+      else restore.$unset[key]='';
+    }
+    await branches.updateOne({_id:branch},restore);
+  });
+  const repo=new Register({getCollection:name=>db.collection(name),branchId:branch,licenseId:license,
+    user:{_id:owner,role:'admin'},fields:new Model().fields,getSelectFields:Base.getSelectFields});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,
+    'access.register.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false}});
+  const cases=[
+    ['KWD',3,[10.123,2.345,-0.125,0.444,0.002,0.003],12.785,12.786,-0.001],
+    ['JPY',0,[100,25,-3,4,1,2],126,125,1],
+    ['INR',2,[0.1,0.2,-0.05,0.15,0.02,0.01],0.41,0.41,0],
+  ];
+  const records=[];
+  for(const [currency,currencyDigits,parts,count,expected,delta] of cases){
+    await registers.deleteMany(scope);
+    await branches.updateOne({_id:branch},{$set:{currency,currencyCode:currency,currencyDigits}});
+    const [opening_float,cash,refund,split,cashin_amount,cashout_amount]=parts;
+    const register_Id=String(new ObjectId());
+    const opened=await repo.registeraddInsert({register_Id,register_name:'Main',opening_float});
+    assert.equal(opened.status,true);
+    const _id=new ObjectId(opened.data);
+    for(const entry of [
+      {register_paymentmode:'Cash',register_amount:cash},
+      {register_paymentmode:'Cash',register_amount:refund},
+      {register_paymentmode:'Multi',register_amount:split+1,multi_payment:JSON.stringify({Cash:split,Card:1})},
+    ])await repo.addSaleRegisterEntry({registerId:opened.data,licenseId:license,registerData:entry});
+    for(const move of [{in_amount:cashin_amount},{out_amount:cashout_amount}]){
+      const result=await repo.registerInOutDetail({cash_register_id:opened.data,...move});
+      assert.equal(result.status,true);
+    }
+    await repo.registerCountedAmount({register_row_Id:opened.data,payment_Type:'Cash',countedAmount:count});
+    const live=await ask("Show today's cash balance.");
+    const manual=await repo.cashRegisterOpenManualModel(register_Id);
+    // An outlet setting change must not change the units of this open session.
+    await branches.updateOne({_id:branch},{$set:{currencyCode:'USD',currency:'USD',currencyDigits:2}});
+    const mismatched=await ask("Show today's cash balance.");
+    assert.equal(mismatched.presentation.rows[0][1],'Check records');
+    const closed=await repo.registercloseUpdate({cash_register_id:opened.data});
+    assert.equal(closed.status,true);
+    const saved=await registers.findOne({_id});
+    await branches.updateOne({_id:branch},{$set:{currencyCode:currency,currency,currencyDigits}});
+    const report=await ask('Find discrepancies in the cash register today');
+    assert.equal(repo._expectedCashAtClose(saved),expected);
+    const displayed=process.env.ASSIST_CLOSE_UI
+      ? await require('./register-currency.cjs')(t,manual.data,currency) : undefined;
+    records.push({displayed,currency,currencyDigits,parts,count,expected,delta,live:live.presentation.rows[0][1],
+      manual:manual.data.paymentTally,stored:[saved.closing_expected,saved.closing_counted,saved.over_short],
+      policy:[saved.currencyCode,saved.currencyDigits],report:report.presentation.rows[0].slice(1)});
+  }
+  if(process.env.ASSIST_CLOSE_MONEY)fs.writeFileSync(process.env.ASSIST_CLOSE_MONEY,JSON.stringify(records,null,2));
+  for(const r of records){
+    const format=value=>value.toFixed(r.currencyDigits);
+    assert.equal(r.live,format(r.expected));
+    assert.equal(r.manual.Cash,r.expected);
+    assert.equal(r.manual.Card,1);
+    if (r.displayed) assert.deepEqual(r.displayed,[format(r.parts[0]),format(r.expected),format(r.count),format(r.delta)]);
+    assert.deepEqual(r.stored,[r.expected,r.count,r.delta]);
+    assert.deepEqual(r.policy,[r.currency,r.currencyDigits]);
+    assert.deepEqual(r.report,[format(r.expected),format(r.count),
+      r.delta===0?'Balanced':(r.delta>0?'Over ':'Short ')+format(Math.abs(r.delta))]);
+  }
+});
+
 test('cash register alerts flag contradictory counts and exclude disputed closes from history',async t=>{
   const registers=db.collection('cashregister'),schedules=db.collection('ask_posnic_schedules');
   const zone='Asia/Kolkata',day=require('moment-timezone').tz(zone).startOf('day').subtract(1,'day').hour(12);

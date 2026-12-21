@@ -1,3 +1,5 @@
+const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
+const { tally, tender } = require('../helpers/register-tally');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
 const baseRepository = require('../repositories/base.repository');
@@ -625,7 +627,18 @@ class RegisterRepository {
         };
       }
 
+      // Freeze the outlet scale when opening. Resuming or closing a till
+      // must not reinterpret the journal using a later currency setting.
+      const branches = await this.model.getCollection('branches');
+      const branch = await branches.findOne(
+        { _id: branchIdToSave, license: licenseToSave },
+        { projection: { currency: 1, currencyCode: 1, currency_code: 1, currencyDigits: 1,
+          currency_digits: 1, currency_text: 1, currency_type: 1 } }
+      );
+      const { currencyCode, currencyDigits } = policy(branch || {});
       const registerCollectionData = {
+        currencyCode,
+        currencyDigits,
         register_name: (data.register_name || '').trim(),
         register_id: registerId,
         date: new Date(),
@@ -864,43 +877,9 @@ class RegisterRepository {
     }
   }
 
-  /*
-   * Expected CASH in the drawer for a session document, by the one agreed
-   * formula: opening float + cash takings (single-mode cash sales and the
-   * cash slice of multi-payments) + Σ cash-in − Σ cash-out. Mirrors the tally
-   * cashRegisterOpenManualModel shows live.
-   */
   _expectedCashAtClose(document) {
-    let cashSales = 0;
-    for (const regSale of document.register_sales || []) {
-      let multiPayment = regSale.multi_payment;
-      if (typeof multiPayment === 'string') {
-        try {
-          multiPayment = JSON.parse(multiPayment);
-        } catch (e) {
-          multiPayment = {};
-        }
-      }
-      if (
-        multiPayment &&
-        typeof multiPayment === 'object' &&
-        Object.keys(multiPayment).length > 0
-      ) {
-        for (const [method, amount] of Object.entries(multiPayment)) {
-          if (String(method).toLowerCase() === 'cash') cashSales += parseFloat(amount) || 0;
-        }
-      } else if (String(regSale.register_paymentmode || '').toLowerCase() === 'cash') {
-        cashSales += parseFloat(regSale.register_amount) || 0;
-      }
-    }
-    let cashIn = 0;
-    let cashOut = 0;
-    for (const entry of document.cashInOutDetail || []) {
-      cashIn += parseFloat(entry.cashin_amount) || 0;
-      cashOut += parseFloat(entry.cashout_amount) || 0;
-    }
-    const openingFloat = parseFloat(document.opening_float) || 0;
-    return Math.round((openingFloat + cashSales + cashIn - cashOut) * 100) / 100;
+    const money = snapshot(document);
+    return fromMinor(tally(document, money).get('cash'), money);
   }
 
   async registercloseUpdate(data) {
@@ -955,15 +934,17 @@ class RegisterRepository {
               message: 'Finish the pending payment correction before closing this register.',
             };
           correctionRevision = session.payment_correction_revision;
-          const expected = this._expectedCashAtClose(session);
-          const countedEntry = (session.countedAmount || []).find(
-            (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
-          );
-          const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
-          registerCollectionData.closing_expected = expected;
-          registerCollectionData.closing_counted = counted;
-          registerCollectionData.over_short =
-            counted === null ? null : Math.round((counted - expected) * 100) / 100;
+          const money = snapshot(session);
+          const expected = tally(session, money).get('cash');
+          const counts = (session.countedAmount || []).filter(c => tender(c.paymenttype) === 'cash');
+          if (counts.length > 1 || (counts.length && counts[0].value == null))
+            throw Error('Invalid cash count');
+          const counted = counts.length ? toMinor(counts[0].value, money) : null;
+          Object.assign(registerCollectionData, {
+            closing_expected: fromMinor(expected, money),
+            closing_counted: counted === null ? null : fromMinor(counted, money),
+            over_short: counted === null ? null : fromMinor(counted - expected, money),
+          });
         }
       } catch (varianceErr) {
         console.error('close variance not persisted:', varianceErr.message);
@@ -1048,80 +1029,13 @@ class RegisterRepository {
         throw new Error(ERROR_MESSAGES.REGISTER_NOT_OPENED);
       }
 
-      // Calculate payment tally dynamically for all payment methods
-      const paymentTally = {};
-
-      if (document.register_sales && Array.isArray(document.register_sales)) {
-        for (const regSale of document.register_sales) {
-          let hasMultiPayment = false;
-
-          if (regSale.multi_payment) {
-            let multiPayment = regSale.multi_payment;
-
-            // Parse if string
-            if (typeof multiPayment === 'string') {
-              try {
-                multiPayment = JSON.parse(multiPayment);
-              } catch (e) {
-                multiPayment = {};
-              }
-            }
-
-            // Check if multi_payment has any keys (not empty object)
-            if (
-              typeof multiPayment === 'object' &&
-              multiPayment !== null &&
-              Object.keys(multiPayment).length > 0
-            ) {
-              hasMultiPayment = true;
-              for (const [method, amount] of Object.entries(multiPayment)) {
-                const amt = parseFloat(amount) || 0;
-                if (amt > 0) {
-                  const methodKey = method.charAt(0).toUpperCase() + method.slice(1).toLowerCase();
-                  paymentTally[methodKey] = (paymentTally[methodKey] || 0) + amt;
-                }
-              }
-            }
-          }
-
-          // Use single payment mode if no multi_payment
-          if (!hasMultiPayment) {
-            const paymentMode = regSale.register_paymentmode || '';
-            const amount = parseFloat(regSale.register_amount) || 0;
-
-            if (amount > 0 && paymentMode) {
-              let methodKey =
-                paymentMode.charAt(0).toUpperCase() + paymentMode.slice(1).toLowerCase();
-              if (methodKey === 'Creditcard') {
-                methodKey = 'Card';
-              }
-              paymentTally[methodKey] = (paymentTally[methodKey] || 0) + amount;
-            }
-          }
-        }
-      }
-
-      // Add cash in/out to Cash expected (PHP lines 246-260)
-      let cashInAmount = 0;
-      let cashOutAmount = 0;
-      if (document.cashInOutDetail && Array.isArray(document.cashInOutDetail)) {
-        for (const cashInOut of document.cashInOutDetail) {
-          cashInAmount += parseFloat(cashInOut.cashin_amount) || 0;
-          cashOutAmount += parseFloat(cashInOut.cashout_amount) || 0;
-        }
-      }
-
-      const openingFloat = parseFloat(document.opening_float) || 0;
-      if (paymentTally['Cash']) {
-        paymentTally['Cash'] = openingFloat + paymentTally['Cash'] + cashInAmount - cashOutAmount;
-      } else if (openingFloat > 0 || cashInAmount > 0 || cashOutAmount > 0) {
-        paymentTally['Cash'] = openingFloat + cashInAmount - cashOutAmount;
-      }
-
-      // Round all values
-      for (const method in paymentTally) {
-        paymentTally[method] = Math.round(paymentTally[method] * 100) / 100;
-      }
+      const money = snapshot(document);
+      const paymentTally = Object.fromEntries(
+        [...tally(document, money)].map(([method, units]) => [
+          method.charAt(0).toUpperCase() + method.slice(1),
+          fromMinor(units, money),
+        ])
+      );
 
       const simplifiedDoc = BaseModel.simplifyFields(document);
       simplifiedDoc.paymentTally = paymentTally;
