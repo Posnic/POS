@@ -3141,8 +3141,9 @@ class AskPosnicController {
     const catalogReports = require('../services/ai-assist-catalog-review');
     const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' &&
       (m.payload?.action || m.payload?.presentation?.itemEditor)));
-    const [canOpenSavedReceipt, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
+    const [canOpenSavedReceipt, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
       receipts.savedReceiptAccess(req, rows),
+      require('../services/ai-assist-invoice-payment').savedPaymentAccess(req,preferences,rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
       catalogHistory.historyDestinations(req,rows),
@@ -3183,7 +3184,7 @@ class AskPosnicController {
         const isEarnings=earnings.intents.includes(metric);
         const canReadEarnings=isEarnings && earnings.permitted(req.user,metric,message.payload.includes_cash_book!==false);
         const allowed =
-          canOpenSavedReceipt(message.payload) &&
+          canOpenSavedReceipt(message.payload) && canOpenSavedPayment(message.payload) &&
           (!isEarnings || canReadEarnings) &&
           reportHistoryAllowed(isEarnings ? {...historyGrants,netEarningsAllowed:canReadEarnings} : historyGrants,message.payload) &&
           (!ranking.covers(intent) || (req.assistAccess.cloud &&

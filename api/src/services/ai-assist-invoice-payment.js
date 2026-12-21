@@ -29,27 +29,65 @@ function terms(text) {
     ...(match[3] && { method:methods[match[3].toLowerCase()] }) };
 }
 
+function canCollect(req,prefs) {
+  return require('./ai-assist-invoice-list').canRead(req) &&
+    require('./ai-assist-operator').allowed(req.user,'sales','write') &&
+    platform.capabilityAllowed(prefs,'actions',req.user) && prefs.allowed_actions.includes('sale_checkout');
+}
+
+function invoicesEnabled(req) {
+  return !['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase());
+}
+
 async function authorize(req) {
   await require('./ai-assist-access').requireMode(req, 'write');
   const prefs = await platform.getPreferences(req);
-  if (!require('./ai-assist-invoice-list').canRead(req) ||
-      !require('./ai-assist-operator').allowed(req.user, 'sales', 'write') ||
-      !platform.capabilityAllowed(prefs, 'actions', req.user) || !prefs.allowed_actions.includes('sale_checkout'))
-    fail('You need sales checkout permission to collect an invoice payment.', 403);
-  if (['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase()))
-    fail('Invoices are disabled for this outlet.', 403);
+  if (!canCollect(req,prefs)) fail('You need sales checkout permission to collect an invoice payment.',403);
+  if (!invoicesEnabled(req)) fail('Invoices are disabled for this outlet.',403);
   return prefs;
 }
 
-async function findInvoice(req, draft) {
+// History stores the question prompts and reviewed balance, never the approval token.
+// Resolve all referenced invoices in one outlet-scoped query for both lists and detail.
+async function savedPaymentAccess(req,prefs,rows) {
+  const payments=new Set(), ids=new Map(), permitted=new Set();
+  for(const row of rows) for(const {role,payload} of row.messages || []) {
+    if(role!=='assistant' || !['invoice_payment_details','invoice_payment_review','invoice_lookup'].includes(payload?.intent)) continue;
+    payments.add(payload);
+    const draft=payload.invoice_payment_draft;
+    const id=payload.intent==='invoice_payment_details' ? draft?.id : payload.invoice_id;
+    if(typeof id==='string' && /^[a-f0-9]{24}$/i.test(id)) ids.set(payload,id.toLowerCase());
+    else if(payload.intent==='invoice_payment_details' && draft && !draft.id && !draft.number)
+      permitted.add(payload); // No invoice selected yet.
+  }
+  if (!payments.size || !req.assistAccess.cloud || !canCollect(req,prefs) || !invoicesEnabled(req))
+    return payload=>!payments.has(payload);
+  if(ids.size){
+    const filter=await invoiceScope(req);
+    if(!filter)return payload=>!payments.has(payload);
+    filter._id={$in:[...new Set(ids.values())].map(id=>new ObjectId(id))};
+    const found=await req.db.collection('invoices').find(filter,{projection:{_id:1}}).toArray();
+    const visible=new Set(found.map(row=>String(row._id)));
+    for(const [payload,id] of ids) if(visible.has(id)) permitted.add(payload);
+  }
+  return payload=>!payments.has(payload) || permitted.has(payload);
+}
+
+async function invoiceScope(req) {
   const { branchId, licenseId } = req.tenantContext;
   const filter = { branch_id:branchId, license:licenseId };
-  if (draft.id) filter._id = new ObjectId(draft.id);
-  else filter.invoice_id = draft.number;
   if (req.user.access?.sales?.session_filter === true) {
     filter.created_date = await receiptSessionDates(req, req.db);
-    if (!filter.created_date) fail('Open an outlet session to collect invoice payments.', 403);
+    if (!filter.created_date) return null;
   }
+  return filter;
+}
+
+async function findInvoice(req, draft) {
+  const filter = await invoiceScope(req);
+  if (!filter) fail('Open an outlet session to collect invoice payments.', 403);
+  if (draft.id) filter._id = new ObjectId(draft.id);
+  else filter.invoice_id = draft.number;
   const docs = await req.db.collection('invoices').find(filter).limit(2).toArray();
   return docs.length === 1 ? docs[0] : null;
 }
@@ -213,4 +251,4 @@ async function proposal(req, command, question = command) {
   return {...message,invoice_payment_review,collection,conversation_id};
 }
 
-module.exports = { proposal, confirm };
+module.exports = { proposal, confirm, savedPaymentAccess };

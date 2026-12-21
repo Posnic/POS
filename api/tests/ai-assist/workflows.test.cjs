@@ -29666,6 +29666,120 @@ test('money authorization during '+flow+' after '+change+' changes',async t=>{
       restored:restored.map(x=>x.length),deniedUnchanged:true,replayUnchanged:true}));
 });
 
+test('invoice collection history and approval recheck the signed-in cashier and invoice window',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
+  const sessions=db.collection('user_sessions'),users=db.collection('users'),auth={bearer:staffToken};
+  const customer=new ObjectId(),invoiceId=new ObjectId(),saleId=new ObjectId(),sessionId=new ObjectId();
+  const created=new Date(Date.now()-120000);
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Collection buyer'});
+  t.after(()=>db.collection('customers').deleteOne({_id:customer}));
+  const invoice={...scope,_id:invoiceId,invoice_id:'INV-SCOPE-8',sale_id:saleId,status:'unpaid',balance:120,total:120,created_date:created};
+  const sale={...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'CASH-SCOPE-8',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120};
+  await invoices.insertOne(invoice);
+  await sales.insertOne(sale);
+  const grant=async(read,write,session=false)=>users.updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':true,'access.sales.read':read,'access.sales.write':write,
+    'access.report.read':true,'access.sales.session_filter':session}});
+  await grant(true,true);
+  await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
+  const questions=['Record payment against invoice INV-SCOPE-8','35.75','cash'];
+  const first=await post('ask',{question:questions[0]},auth);
+  const id=first.conversation_id;
+  const follow=question=>post('ask',{question,conversation_id:id},auth);
+  const method=await follow(questions[1]),review=await follow(questions[2]);
+  assert.match(first.answer,/120.00/);
+  assert.match(method.answer,/35.75/);
+  assert.match(review.answer,/84.25/);
+  assert.ok(review.invoice_payment_review);
+  const body={token:review.invoice_payment_review,collection:review.collection};
+  const states=[];
+  const history=async(state,visible)=>{
+    const detail=await call(assistant+'history/'+id,auth);
+    const lists=[await call(assistant+'history',auth),(await call(assistant+'history?page=1',auth)).chats];
+    for(const view of [detail,...lists.map(r=>r.find(c=>c._id===id))]){
+      const replies=view.messages.filter(m=>m.role==='assistant').map(m=>m.payload);
+      assert.equal(replies.length,3);
+      for(const [i,result] of [first,method,review].entries()){
+        const reply=replies[i];
+        if(visible){
+          assert.equal(reply.intent,result.intent,state);
+          assert.equal(reply.answer,result.answer);
+          assert.equal(reply.invoice_payment_review,undefined);
+          assert.equal(reply.collection,undefined);
+        }else{
+          assert.equal(reply.intent,'restricted',state);
+          assert.deepEqual(Object.keys(reply).sort(),['answer','intent','metrics','mode']);
+          assert.deepEqual(reply.metrics,[]);
+          assert.doesNotMatch(reply.answer,/INV-SCOPE|35\.75|84\.25|120\.00/);
+        }
+      }
+    }
+    states.push({state,visible});
+  };
+  const unchanged=async()=>{
+    assert.deepEqual(await sales.findOne({_id:saleId}),sale);
+    assert.deepEqual(await invoices.findOne({_id:invoiceId}),invoice);
+    assert.equal(await ledger.countDocuments({invoice_id:invoiceId}),0);
+  };
+  await history('initial',true);
+  await unchanged();
+  for(const [state,read,write] of [['sales read removed',false,true],['sales write removed',true,false]]){
+    await grant(read,write);
+    await post('invoices/payment',body,{...auth,status:403});
+    await unchanged();
+    await history(state,false);
+  }
+  await grant(true,true,true);
+  await history('no active session',false);
+  await post('invoices/payment',body,{...auth,status:403});
+  await sessions.insertOne({...scope,_id:sessionId,user_id:cashier,is_active:true,logout_time:null,login_time:new Date(Date.now()-30000)});
+  t.after(()=>sessions.deleteOne({_id:sessionId}));
+  await history('invoice predates session',false);
+  await post('invoices/payment',body,{...auth,status:409});
+  await unchanged();
+  await sessions.updateOne({_id:sessionId},{$set:{login_time:new Date(+created-1000)}});
+  await history('session covers invoice',true);
+  await grant(true,true);
+  for(const [state,patch] of [['other outlet',{branch_id:otherBranch}],['other company',{license:new ObjectId()}]]){
+    await invoices.updateOne({_id:invoiceId},{$set:patch});
+    try{
+      await history(state,false);
+      await post('invoices/payment',body,{...auth,status:409});
+      assert.deepEqual(await invoices.findOne({_id:invoiceId}),{...invoice,...patch});
+    }finally{
+      await invoices.updateOne({_id:invoiceId},{$set:{branch_id:branch,license}});
+    }
+    await unchanged();
+  }
+  const prefs=db.collection('ask_posnic_preferences'),company={license:String(license)};
+  const previous=await prefs.findOne(company);
+  await prefs.updateOne(company,{$set:{allowed_actions:['sale_draft']}},{upsert:true});
+  try{
+    await history('checkout disabled',false);
+    await post('invoices/payment',body,{...auth,status:403});
+    await unchanged();
+  }finally{
+    if(previous)await prefs.replaceOne(company,previous);
+    else await prefs.deleteOne(company);
+  }
+  await history('restored',true);
+  const paid=await post('invoices/payment',body,auth);
+  assert.equal(paid.balance,84.25);
+  assert.equal((await post('invoices/payment',body,auth)).already,true);
+  const updated=await invoices.findOne({_id:invoiceId});
+  assert.equal(updated.payments.length,1);
+  assert.equal(updated.balance,84.25);
+  const received=await ledger.find({invoice_id:invoiceId}).toArray();
+  assert.equal(received.length,1);
+  const credited=(await sales.findOne({_id:saleId})).wallet_amount;
+  assert.equal(credited,35.75);
+  if(process.env.ASSIST_COLLECTION_ACCESS)fs.writeFileSync(process.env.ASSIST_COLLECTION_ACCESS,JSON.stringify({
+    questions,answers:[first.answer,method.answer,review.answer],states,before:invoice.balance,after:updated.balance,
+    credited,payments:updated.payments.length,ledgerEntries:received.length
+  },null,2));
+});
+
 test('chat collects a reviewed payment against the selected outstanding invoice', async () => {
   const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
   const customer=new ObjectId(), invoiceId=new ObjectId(), saleId=new ObjectId();
