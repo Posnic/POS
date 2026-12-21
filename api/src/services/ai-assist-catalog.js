@@ -1022,7 +1022,8 @@ async function applyReview(req, id, automatic) {
   if (row.state === 'cancelled') fail('This review was cancelled. Ask again to start a new review.', 409);
   const op = row.op;
   if (op.kind === 'bundle' && op.discountPercent) await authorize(req,'discount');
-  await authorize(req, op.kind);
+  const preferences = await authorize(req, op.kind);
+  const verify = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   if (op.kind === 'bundle' && !automatic) {
     if (req.body?.review_id !== id || req.body?.catalog_branch !== String(req.tenantContext.branchId) ||
         !require('node:util').isDeepStrictEqual(req.body?.bundle_review, bundlePreview(op, row.components)))
@@ -1055,9 +1056,11 @@ async function applyReview(req, id, automatic) {
   }
   if (row.state === 'done') {
     if (row.result?.intent === 'catalog_existing') right(req,op.kind==='category'?'category':'item','read');
+    await verify();
     return completedReview(req, row);
   }
   const scope = outlet(req);
+  if (row.state === 'executing' || Object.hasOwn(batches, op.kind)) await verify();
   if (op.kind === 'customer' && row.state === 'executing' && row.customerWrite)
     return finishCustomer(req, rows, filter, row, scope);
   if (row.state === 'executing' && row.priceWrite && ['price','cost'].includes(op.kind))
@@ -1114,6 +1117,9 @@ async function applyReview(req, id, automatic) {
     );
   }
   const customerWrite = op.kind === 'customer' ? { id: new ObjectId(), automatic: !!automatic } : null;
+  // Index preparation can outlive a change of operator permissions or approval mode.
+  await verify();
+  if (automatic && (await access.get(req)) !== 'auto') return null;
   let claim;
   try {
     claim = await rows.updateOne(

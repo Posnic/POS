@@ -5148,6 +5148,37 @@ test('Community sale requests offer signup, expired shops get renewal, unverifie
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('catalog automatic item creation respects a change to ask during preparation',async t=>{
+  await setMode('auto');
+  const items=db.collection('items');
+  const proto=Object.getPrototypeOf(items), original=proto.createIndex;
+  let changed=false;
+  const stub=t.mock.method(proto,'createIndex',async function(...args){
+    const value=await original.apply(this,args);
+    if(!changed && this.collectionName==='assist_proposals' && args[1]?.name==='assist_item_creation_in_progress'){
+      changed=true;
+      await setMode('ask');
+    }
+    return value;
+  });
+  let review;
+  try { review=await ask('Add Diet Coke Rs70'); }
+  finally { stub.mock.restore(); await setMode('ask'); }
+  assert.equal(changed,true);
+  assert.ok(review.proposal,review.answer);
+  assert.equal(review.itemId,undefined);
+  const match={...scope,name:'Diet Coke'};
+  const pending=await items.countDocuments(match);
+  assert.equal(pending,0);
+  const route='reviews/'+review.proposal+'/confirm';
+  const saved=await post(route);
+  assert.ok(saved.itemId);
+  assert.equal((await post(route)).itemId,saved.itemId);
+  const confirmed=await items.countDocuments(match);
+  assert.equal(confirmed,1);
+  t.diagnostic(JSON.stringify({phase:'auto to ask',pending,confirmed}));
+});
+
 test('approval modes gate writes and only auto-create an authorized single item',async()=>{
   const actor=new ObjectId();
   await db.collection('users').insertOne({...await db.collection('users').findOne({_id:owner}),_id:actor,username:'approval-test'});
@@ -44168,6 +44199,60 @@ if(process.env.CATALOG_DECISION_DIR)for(const width of [320,390,768,1440])test('
   assert.equal(String(saved[0]._id),confirmed[1].response.categoryId);
   assert.equal(await db.collection('categories').countDocuments({...scope,name:{$in:['Household','Household Goods']}}),0);
   fs.writeFileSync(path.join(dir,'Decision-'+width+'.json'),JSON.stringify({trace,states,count,confirmed,saved},null,2));
+});
+
+for (const phase of ['approval','replay','read-only']) test('catalog category rechecks access during '+phase,async t=>{
+  const users=db.collection('users'), proposals=db.collection('assist_proposals');
+  const categories=db.collection('categories'), name='Garden Supplies';
+  const staff={bearer:staffToken};
+  const rights=write=>users.updateOne({_id:cashier},{$set:{'access.category':{read:true,write}}});
+  const previous=(await users.findOne({_id:cashier})).access?.category;
+  t.after(()=>users.updateOne({_id:cashier},previous===undefined?
+    {$unset:{'access.category':''}}:{$set:{'access.category':previous}}));
+  await rights(true);
+  const operator=phase==='read-only'?{}:staff;
+  const review=await post('ask',{question:'Add category '+name},operator);
+  assert.ok(review.proposal,review.answer);
+  const route='reviews/'+review.proposal+'/confirm';
+  const key={_id:new ObjectId(review.proposal)};
+  const first=phase==='replay'?await post(route,{},operator):null;
+  const before=await proposals.findOne(key);
+  const count=()=>categories.countDocuments({...scope,name});
+  const initial=await count();
+  let status,blocked;
+  const method=phase==='read-only'?'createIndex':'findOne';
+  const proto=Object.getPrototypeOf(proposals), original=proto[method];
+  let changed=false;
+  const stub=t.mock.method(proto,method,async function(...args){
+    const value=await original.apply(this,args);
+    if(!changed && this.collectionName==='assist_proposals' &&
+        (method==='createIndex'?args[1]?.name==='assist_category_in_progress':key._id.equals(value?._id))){
+      changed=true;
+      if(phase==='read-only') await setMode('read');
+      else await rights(false);
+    }
+    return value;
+  });
+  try {
+    const response=await post(route,{},{...operator,status:403,envelope:true,onStatus:value=>status=value});
+    assert.equal(changed,true);
+    assert.equal(response.data,undefined);
+    assert.deepEqual(await proposals.findOne(key),before);
+    blocked=await count();
+    assert.equal(blocked,initial);
+    assert.equal(blocked,first?1:0);
+  } finally {
+    stub.mock.restore();
+    if(phase==='read-only') await setMode('ask');
+    else await rights(true);
+  }
+  const result=await post(route,{},operator);
+  assert.deepEqual(first||await post(route,{},operator),result);
+  const final=await count();
+  const audits=await db.collection('ask_posnic_audit').countDocuments({'detail.categoryId':result.categoryId});
+  assert.equal(final,1);
+  assert.equal(audits,1);
+  t.diagnostic(JSON.stringify({phase,status,initial,blocked,final,audits}));
 });
 
 test('product category creation resolves a follow-up and verifies a single outlet category through POS',async()=>{
