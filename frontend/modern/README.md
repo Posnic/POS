@@ -853,6 +853,15 @@ stay unchanged. The branch must allow shifts and explicitly enable tips.
 Tab to the button, type a local amount or choose a preset. Escape cancels.
 A direct tip is the default. Only **Add to bill** changes the cash due.
 F9 opens review. A direct tip appears outside the bill arithmetic.
+The cart and approval summary distinguish an already paid tip from a tip
+still to collect. Before review and again before a new payment, Modern
+checks the server's payable against the merchandise total and collection
+choice in exact cents. An inconsistent amount cannot enable a payment.
+A lost payment response still uses the original journal entry.
+
+Set POSNIC_TEST_TIP_LANG to ar or ta for --tip-touch or --tip-record.
+The --tip-collect test exercises inconsistent quotes at both review and
+confirmation and verifies that correction results in one paid sale.
 
 Deploy the matching quote and sale service before enabling this client.
 Both paths use the same calculation after pricing. An incompatible quote

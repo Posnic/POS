@@ -25,6 +25,20 @@ test('staff tip requires the matching quote and explicit collection choice',()=>
         assert.throws(()=>quotedDue({header,tip:incompatible},draft),/staff tip/);
 });
 
+test('tip quote reconciles exact cents and rejects inconsistent or unsafe totals',()=>{
+    function due(base,amount,quoted,collect=true) {
+        return quotedDue({header:{salesTotalForDoc:base},tip:{amount,collect,due:quoted}},
+            {tip_amount:amount,tip_in_total:collect});
+    }
+    assert.equal(due(0.1,0.2,0.3),0.3);
+    assert.equal(due(0,5,5),5);
+    assert.equal(due(40,5,40,false),40);
+    for (const values of [[40,5,41],[40,5,46],[40,5,45.001],[40,5.001,45],[40,5,45,false],
+        [40,0,40,false],[40,5,40,'false'],[40,1e16,1e16],[40.005,5,45.01]]) {
+        assert.throws(()=>due(...values),/staff tip/,JSON.stringify(values));
+    }
+});
+
 test('a collected tip can be the only cash due and never becomes product revenue',async()=>{
     let recorded, submitted;
     const client={local:{get:key=>key==='userid'?'user':'branch'},post(params,done){

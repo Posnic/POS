@@ -466,18 +466,35 @@ describe('verified register preview', () => {
   const userId = new ObjectId();
   const id = new ObjectId();
   const findOne = jest.fn();
+  const limit = jest.fn(() => ({ toArray: async () => [] }));
+  const pendingSales = jest.fn(() => ({ limit }));
+  const unlocking = jest.fn(() => ({ limit }));
   beforeEach(() => {
     sales.buildSaleContext.mockImplementation(async () => ({
       branchId: branch, licenseId: license, userId, deviceId: 'device',
       branchSettings: { _id: branch, license, cash_register_enable: true },
     }));
-    base.getDb.mockResolvedValue({ collection: name => name === 'cashregister' ? { findOne } : { find } });
+    base.getDb.mockResolvedValue({ collection(name) {
+      if (name === 'cashregister') return { findOne };
+      if (name === 'sales') return { find: pendingSales };
+      if (name === 'sale_hold_commands') return { find: unlocking };
+      return { find };
+    } });
   });
   test('only opens a matching active session and never updates a lock', async () => {
     findOne.mockResolvedValue({ _id: id, register_name: 'Bakery till' });
     const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
     await open({ query: { register_id: String(id) } }, res, err => { throw err; });
     expect(res.json.mock.calls[0][0].register).toEqual({ id: String(id), name: 'Bakery till' });
+    expect(res.json.mock.calls[0][0].pendingHolds).toEqual([]);
+    expect(pendingSales.mock.calls[0][0]).toMatchObject({
+      branch_id: branch, license, 'hold_edit_pending.recovery.actor': String(userId),
+      'hold_edit_pending.recovery.device': 'device', is_deleted: { $ne: true },
+    });
+    expect(unlocking.mock.calls[0][0]).toMatchObject({
+      branch_id: branch, license, 'recovery.actor': String(userId), 'recovery.device': 'device', state: 'unlocking',
+    });
+    expect(limit.mock.calls).toEqual([[20], [20]]);
     expect(findOne).toHaveBeenCalledWith({
       _id: id, branch_id: branch, license, lock_device_id: 'device', register_status: 'Opened',
       current_user_id: { $in: [userId, String(userId)] },

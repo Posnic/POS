@@ -499,7 +499,14 @@
 .modern-sale #tip-collect { width:22px; height:22px; min-height:22px; accent-color:var(--accent); }
 .modern-sale #tip-error:empty { display:none; }
 .modern-sale #tip-amount[aria-invalid=true] { border:2px solid currentColor; }
-.modern-sale #sale-tip :is(button,div,span) { overflow-wrap:anywhere; }
+.modern-sale #sale-tip :is(button,div,span,h2) { overflow-wrap:anywhere; }
+.modern-sale #sale-tip footer button { flex:1 1 auto; max-inline-size:100%; }
+.modern-sale #tip-collect { flex:none; }
+@media (max-width:480px) {
+    .modern-sale #sale-tip { padding:14px; }
+    .modern-sale #sale-tip h2 { margin:0; font-size:1.2em; }
+    .modern-sale #sale-tip :is(form,footer) { gap:8px; }
+}
 
 .modern-sale #sale-points { width: min(400px,95vw); }
 .modern-sale #sale-points form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }

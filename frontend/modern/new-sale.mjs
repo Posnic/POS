@@ -4,7 +4,7 @@ import { mountBalance } from './balance.mjs';
 import { mountDocumentBrowser } from './quote-browser.mjs';
 import { mountQuotation } from './quotation.mjs';
 import { mountHolds } from './holds.mjs';
-import { mountTip, quotedDue } from './tips.mjs';
+import { mountTip, quotedDue, tipLabel } from './tips.mjs';
 import { mountLoyalty, outcome } from './loyalty.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
@@ -233,7 +233,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         async price(used) {
             const draft={...saleDraft(),redeem_points:used};
             const pricing=await preview(draft);
-            return {loyalty:pricing.loyalty,due:quotedDue(pricing,draft)};
+            return {loyalty:pricing.loyalty,due:quotedDue(pricing,draft,t)};
         },
         apply:offer=>{points=offer;update();}
     });
@@ -246,7 +246,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     }) : undefined;
     let tip;
     const renderTip = tipsEnabled ? mountTip(root, {
-        on, money, currency, digits, locale,
+        on, t, money, currency, digits, locale,
         apply(value) { tip=value; update(); }
     }) : undefined;
     const compact = window.matchMedia('(max-width: 760px)');
@@ -835,7 +835,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         try {
             const pricing = await preview(draft);
             if (version !== revision || life.signal.aborted) return;
-            const total = quotedDue(pricing,draft);
+            const total = quotedDue(pricing,draft,t);
             if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
             if (pricing.header.salesTotalForDoc===0) {
                 if (!pricing.zeroDueReview) throw Error('Reopen the register to check this zero total.');
@@ -1112,7 +1112,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 line.name+' × '+line.quantity+' · '+discountText(line));
             if (quote.draft.extra_discount) summary.push('Order discount · '+
                 (percentage ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(quote.draft.extra_discount/100) + ' · ' : '')+money(quote.pricing.header.salesExtraDiscount));
-            if (quote.pricing.tip) summary.push((quote.pricing.tip.collect?'Tip on bill ':'Separate tip ')+money(quote.pricing.tip.amount));
+            if (quote.pricing.tip) summary.push(tipLabel(t,quote.pricing.tip.collect)+' '+money(quote.pricing.tip.amount));
             summary.push('Total '+money(quote.total));
             requestApproval(summary.join(' · '), token=>{
                 if (!token || current !== quote || life.signal.aborted) return;
@@ -1155,10 +1155,10 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         }
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
         const staffTip=quote.pricing.tip;
-        if (staffTip?.collect) row('Staff tip',staffTip.amount);
+        if (staffTip?.collect) row(t('lang_tip_title','Staff tip'),staffTip.amount);
         const separate=get('#separate-tip');
         separate.hidden=!staffTip || staffTip.collect;
-        separate.textContent=separate.hidden?'':'Staff already received '+money(staffTip.amount)+' separately.';
+        separate.textContent=separate.hidden?'':tipLabel(t,false)+' '+money(staffTip.amount);
         creditPanel.hidden=true;
         quote.creditCap=undefined;
         received.value='';
@@ -1242,7 +1242,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                     review.focus();
                     return;
                 }
-                if (quotedDue(fresh,draft)!==total ||
+                if (quotedDue(fresh,draft,t)!==total ||
                     fresh.header.salesTotalForDoc!==quote.pricing.header.salesTotalForDoc ||
                     fresh.zeroDueReview!==draft.zero_due_review ||
                     fresh.loyalty?.discount!==draft.loyalty_expected_value ||

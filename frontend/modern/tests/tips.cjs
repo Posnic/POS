@@ -153,7 +153,21 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
     const touch=tipCase==='--tip-touch', retry=tipCase==='--tip-retry';
     const collect=tipCase!=='--tip-record';
     const zero=tipCase==='--tip-zero', tax=tipCase==='--tip-tax';
-    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent==='₹'+value,{},n+'.00');
+    const locale=process.env.POSNIC_TEST_TIP_LANG;
+    const pack=locale && require('../../../languages/'+locale+'.json');
+    const money=n=>new Intl.NumberFormat(locale||'en-IN',{style:'currency',currency:'INR'}).format(n);
+    const total=n=>page.waitForFunction(value=>document.querySelector('output').textContent===value,{},money(n));
+    const wrongDue=due=>page.evaluate(value=>{
+        const post=PosnicPro.post;
+        PosnicPro.post=function(params,done,fail) {
+            if(params.url!=='sales/modern/total') return post.apply(this,arguments);
+            PosnicPro.post=post;
+            return post.call(this,params,result=>{
+                result.tip.due=value;
+                done(result);
+            },fail);
+        };
+    },due);
     const activate=async selector=>{
         if (touch) return page.tap(selector);
         for (let i=0;i<55;i++) {
@@ -174,12 +188,22 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
         return;
     }
     if (touch) {
-        await page.setViewport({width:390,height:768,hasTouch:true});
+        await page.setViewport({width:pack?320:390,height:768,hasTouch:true});
         await page.tap('#open-cart');
     }
     await activate('#staff-tip');
     await page.waitForSelector('#sale-tip[open]');
     assert.equal(await page.$eval('#tip-collect',el=>el.checked),false);
+    if(pack) {
+        assert.equal(await page.$eval('#tip-title',el=>el.textContent),pack.lang_tip_title);
+        assert.equal(await page.$eval('#tip-hint',el=>el.textContent),pack.lang_unticked_the_tip_is_recorded_for_staff_but);
+        if(touch && process.env.PROOF)await new Promise(resolve=>setTimeout(resolve,350));
+        await capture('default');
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sale-tip,#sale-tip button,#tip-hint,#tip-amount')].every(el=>{
+            const r=el.getBoundingClientRect();
+            return r.left>=0 && r.right<=innerWidth+1 && el.scrollWidth<=el.clientWidth+1;
+        })));
+    }
     if (!touch) {
         await key('F1');
         await page.waitForSelector('#sale-tip .sale-keytip');
@@ -199,15 +223,27 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
     await activate('#staff-tip');
     await page.waitForSelector('#sale-tip[open]');
     assert.equal(await page.$eval('#tip-amount',el=>el.value),'');
-    await page.type('#tip-amount','5');
+    await page.type('#tip-amount',locale==='ar'?'٥':'5');
     if (collect) {
         if (touch) await page.tap('#tip-collect');
         else { await activateTab('#tip-collect'); await key('Space'); }
     }
+    if(pack && collect)assert.equal(await page.$eval('#tip-hint',el=>el.textContent),pack.lang_tip_for_staff_tick_add_to_bill_to_collect);
     await capture('edit');
+    if(tipCase==='--tip-collect')await wrongDue(41);
     await activate('#sale-tip .primary');
+    if(tipCase==='--tip-collect'){
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Check the staff tip'));
+        assert.ok(await page.$eval('#review',el=>el.disabled));
+        await key('F9');
+        assert.equal(await page.$('#cash[open]'),null);
+        assert.equal(writes(),0);
+        await capture('under');
+        await activate('#staff-tip');
+        await activate('#sale-tip .primary');
+    }
     await total(collect?45:40);
-    await page.waitForFunction(()=>document.querySelector('#staff-tip').textContent.includes('5.00'));
+    await page.waitForFunction(v=>document.querySelector('#staff-tip').textContent.includes(v),{},money(5));
     if (tipCase==='--tip-collect') {
         await activate('#staff-tip');
         assert.equal(await page.$eval('#tip-amount',el=>el.value),'5');
@@ -309,6 +345,13 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
         await activate('#sale-charges .primary');
         await total(56);
     }
+    if(touch && pack) {
+        await page.$eval('#review',el=>el.scrollIntoView({block:'end'}));
+        assert.ok(await page.$eval('#review',el=>{
+            const r=el.getBoundingClientRect();
+            return r.bottom<=innerHeight+1 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        }));
+    }
     await capture('cart');
     const review=async()=>{
         if (touch) await page.tap('#review'); else await key('F9');
@@ -316,12 +359,22 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
     };
     await review();
     const breakdown=await page.$eval('#cash dl',el=>el.textContent);
-    if (collect) assert.match(breakdown,/Staff tip₹5/);
+    const title=pack?.lang_tip_title||'Staff tip';
+    if (collect) assert.ok(breakdown.includes(title+money(5)),breakdown);
     else {
-        assert.doesNotMatch(breakdown,/Staff tip/);
-        assert.match(await page.$eval('#separate-tip',el=>el.innerText),/₹5.00 separately/);
+        assert.ok(!breakdown.includes(title));
+        assert.equal(await page.$eval('#separate-tip',el=>el.innerText),title+' · '+(pack?.lang_already_paid||'Already paid')+' '+money(5));
     }
     await capture('payment');
+    if(tipCase==='--tip-collect'){
+        await wrongDue(46);
+        await activate('#confirm');
+        await page.waitForFunction(()=>document.querySelector('#cash [role=alert]').textContent.includes('Check the staff tip'));
+        assert.equal(writes(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        await capture('over');
+        console.log('PASS mismatched due 41 before review and 46 on confirmation blocked before writes');
+    }
     assert.equal(writes(),0);
     if (tipCase==='--tip-offline') {
         await page.setOfflineMode(true);
@@ -373,7 +426,7 @@ async function modern({page,db,tipCase,key,capture,writes,errors}) {
     if (tax) assert.equal(sale.tax,1);
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
-    assert.equal(await page.$eval('#staff-tip',el=>el.hidden && el.textContent==='Add tip'),true);
+    assert.equal(await page.$eval('#staff-tip',(el,label)=>el.hidden && el.textContent===label,pack?.lang_tip_title||'Add tip'),true);
     assert.deepEqual(errors,[]);
     console.log('PASS',tipCase,'sale',base,'tip',sale.tip_amount,'cash',sale.multi_payment.Cash,'stock 10 to 9');
     async function activateTab(selector) {
