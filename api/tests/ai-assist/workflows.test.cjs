@@ -30111,6 +30111,38 @@ test('basket substitution preserves original recommendation order and verifies c
   await setMode('ask');
 });
 
+test('counted replacements change only the chosen line and recheck actual availability',async()=>{
+  await setMode('read');
+  const {prompt,balances,c}=await replacementBasket();
+  const first=await ask(prompt);
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  const results=[];
+  async function check(question,qty){
+    const reply=await follow(question);
+    results.push({question,answer:reply.answer,rows:reply.presentation?.rows});
+    if(process.env.REPLACEMENT_COUNT_REPORT)fs.writeFileSync(process.env.REPLACEMENT_COUNT_REPORT,JSON.stringify(results,null,2));
+    assert.equal(reply.cash_review,undefined);
+    if(!qty)return assert.match(reply.answer,/quantity|which replacement/i);
+    assert.deepEqual(reply.presentation?.rows,[['Lime Fizz',qty,3,'Short by '+(qty-3)],['Bread',1,10,'Available']],reply.answer);
+  }
+  await db.collection('items').updateOne({_id:c},{$set:{available_quantity:3,selling_price:25}});
+  await check('Use zero of the second alternative');
+  await check('Try 3.1234 of alternative 2');
+  await check('Check 100001 of the last replacement');
+  await check('Use two of the alternatives');
+  await check('Use four of the second alternative',4);
+  for(const [question,qty] of [['Use 4 of alternative 1',4],['Try 1.25 of the first replacement',1.25]]){
+    const start=await ask(prompt);
+    const reply=await post('ask',{conversation_id:start.conversation_id,question});
+    assert.equal(start.replacements.options[0].to,'Lime Fizz');
+    assert.deepEqual(reply.presentation.rows,[['Lime Fizz',qty,3,qty>3?'Short by 1':'Available'],['Bread',1,10,'Available']]);
+    assert.equal(reply.cash_review,undefined);
+  }
+  assert.deepEqual(await balances(),[1,6,3,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await setMode('ask');
+});
+
 async function competingBasket(){
   const base=await replacementBasket();
   const family={variant_parent_name:'Fizz'};
@@ -30268,13 +30300,14 @@ test('basket plan combines shared replacement stock exactly and rechecks after a
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
-for(const [plan,output,named] of [
+for(const [plan,output,named,counted] of [
   [false,process.env.ASSIST_REPLACEMENT_DIR],
+  [false,process.env.ASSIST_COUNTED_REPLACEMENT_DIR,false,true],
   [true,process.env.ASSIST_PLAN_DIR],
   [true,process.env.ASSIST_NAMED_PLAN_DIR,true]
 ])
 if(output)for(const width of [320,390,768,1440])
-test('basket substitution widget carries '+(named?'named choices':plan?'a complete plan':'an alternative')+' to payment at '+width,async t=>{
+test('basket substitution widget carries '+(counted?'a counted alternative':named?'named choices':plan?'a complete plan':'an alternative')+' to payment at '+width,async t=>{
   const dir=output;
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -30299,7 +30332,10 @@ test('basket substitution widget carries '+(named?'named choices':plan?'a comple
     });
   },{},options);
   await capture('options');
-  if(named){
+  if(counted){
+    await page.type('#ai-assist-chat textarea','Use four of the second alternative');
+    await page.keyboard.press('Enter');
+  }else if(named){
     const send=async question=>{
       await page.waitForSelector('#ai-assist-chat textarea:enabled');
       await page.type('#ai-assist-chat textarea',question);
@@ -30320,8 +30356,8 @@ test('basket substitution widget carries '+(named?'named choices':plan?'a comple
   await page.type('#ai-assist-chat textarea','Sell them for cash');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.assist-cash-tender input',{visible:true});
-  await page.type('.assist-cash-tender input',plan?'200':'100');
-  await waitText('.assist-cash-tender',plan?'13.00':'28.00');
+  await page.type('.assist-cash-tender input',counted?'150':plan?'200':'100');
+  await waitText('.assist-cash-tender',counted?'18.00':plan?'13.00':'28.00');
   await capture('payment');
   const reviewId=await page.$eval('.assist-sale-review',el=>window.jQuery(el).data('review'));
   assert.deepEqual(await balances(),before);
@@ -30342,8 +30378,9 @@ test('basket substitution widget carries '+(named?'named choices':plan?'a comple
   assert.equal(calls.length,intents.length+1);
   assert.ok(calls.every(e=>e.status===200));
   const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
-  const total=2*30+12+(plan?5*23:0);
-  const tender=plan?200:100;
+  if(counted)assert.deepEqual(calls[1].rows,[['Lime Fizz',4,4,'Available'],['Bread',1,10,'Available']]);
+  const total=(counted?4:2)*30+12+(plan?5*23:0);
+  const tender=counted?150:plan?200:100;
   const replay=await post('cash-sales/'+reviewId+'/confirm',{revision:0,cash_received:String(tender)});
   assert.equal(replay.sales_id,String(bills[0]._id));
   assert.equal(replay.sale_number,bills[0].sales_id);
@@ -30357,9 +30394,9 @@ test('basket substitution widget carries '+(named?'named choices':plan?'a comple
   assert.equal(recorded.payment_mode,'Cash');
   assert.deepEqual(bills.map(b=>[b.sales_total,b.payment_status,b.cash_received,b.change_due]),[[total,'Paid',tender,tender-total]]);
   const after=await balances();
-  assert.deepEqual(after,[1,plan?1:6,2,9]);
+  assert.deepEqual(after,[1,plan?1:6,counted?0:2,9]);
   const movements=await db.collection('stocklogs').find({view_item_id:{$in:[a,b,c,d]}},{projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray();
-  assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[[String(c),4,2],[String(d),10,9],...(plan?[[String(b),6,1]]:[])].sort());
+  assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[[String(c),4,counted?0:2],[String(d),10,9],...(plan?[[String(b),6,1]]:[])].sort());
   fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,recorded,review,replay:replay.sales_id,products:{pear:a,apple:b,lime:c,bread:d}}));
 });
 

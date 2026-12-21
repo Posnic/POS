@@ -193,13 +193,26 @@ async function replacement(req,match) {
     }
     chosen=candidates[0];
   } else {
-    const index=({first:1,second:2,third:3,last:options.length})[match[1]] ||
-      Number(match[2]) || (options.length===1 ? 1 : 0);
+    const index=({first:1,second:2,third:3,last:options.length})[match.ordinal] ||
+      Number(match.position) || (options.length===1 ? 1 : 0);
     chosen=options[index-1];
   }
   if (!chosen) return {kind:'availability',clarify:'Which replacement should I check? Choose an alternative from the list by number.'};
-  return {kind:'availability',lines:rows.map(row=>row.qty+' x @item:'+
-    (row===chosen.row ? chosen.id : row.id)).join('\n')};
+  let qty=chosen.row.qty;
+  if (match.quantityText!==undefined) {
+    // An explicit count applies only to the selected line. Never derive
+    // equivalent pack sizes from a product label or reuse an old price.
+    const count=countedItem(match.quantityText+' them');
+    if (count?.name!=='them' || !validQuantity(count.quantity))
+      return {kind:'availability',clarify:'Enter a positive replacement quantity up to 100000 with at most three decimal places.'};
+    qty=count.quantity;
+  }
+  return {kind:'availability',lines:rows.map(row=>row===chosen.row
+    ? qty+' x @item:'+chosen.id : row.qty+' x @item:'+row.id).join('\n')};
+}
+
+function validQuantity(qty) {
+  return Number.isFinite(qty) && qty>0 && qty<=100000 && /^\d+(?:\.\d{1,3})?$/.test(String(qty));
 }
 
 // Resolve only an explicit reference to the immediately preceding result.
@@ -218,8 +231,8 @@ async function followUp(req,text,subject,local) {
   const input=text.toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/\s+/g,' ');
   if (/^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(input))
     return replacement(req,'all');
-  const swap=/^(?:use|take|try|choose|check|pick|go with) (?:the )?(?:(first|second|third|last) )?(?:alternative|substitute|replacement)(?: (?:number |#)?([1-9]\d?))?(?: instead)?$/.exec(input);
-  if (swap && !(swap[1] && swap[2])) return replacement(req,swap);
+  const swap=/^(?:use|take|try|choose|check|pick|go with) (?:(.+?) of )?(?:the )?(?:(first|second|third|last) )?(?:alternatives?|substitutes?|replacements?)(?: (?:number |#)?([1-9]\d?))?(?: instead)?$/.exec(input);
+  if (swap && !(swap[2] && swap[3])) return replacement(req,{quantityText:swap[1],ordinal:swap[2],position:swap[3]});
   const pair=/^(replace|swap) (.+ (?:with|for) .+)$/.exec(input);
   if (pair) return replacement(req,{kind:pair[1],text:pair[2]});
   const named=/^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
@@ -266,7 +279,7 @@ async function followUp(req,text,subject,local) {
   if (sale && !counted && selected.some(row=>!row.qty))
     return {clarify:'How many should I sell? Include the quantity and payment method, for example “Sell two of them for cash”.'};
   const lines=selected.map(row=>[row.id,local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
-  if (lines.some(([,qty])=>!Number.isFinite(qty) || qty<=0 || qty>100000 || !/^\d+(?:\.\d{1,3})?$/.test(String(qty))))
+  if (lines.some(([,qty])=>!validQuantity(qty)))
     return {invalidQuantity:true,clarify:'Enter a positive quantity with up to three decimal places.'};
   return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),kind,
     chooseQuantity:choose ? counted?.quantity ?? 1 : undefined};
@@ -415,7 +428,7 @@ async function fromChat(req,question,prefs,selected) {
           options:options.map(({original,id,from,to,qty,recommended})=>({original,id,from,to,qty,recommended}))};
         response.presentations=[response.presentation,{version:1,title:'In-stock alternatives',layout:'basketCheck',
           columns:['Requested item','Alternative','On hand','Unit price'],rows:options.map(({from,to,stock,price})=>
-            [from,to,stock,require('../utils/currency').format(price,branch)]),note:'Catalog prices exclude any checkout adjustments. Each option covers one requested line. Stock is shared across lines and is not reserved.'}];
+            [from,to,stock,require('../utils/currency').format(price,branch)]),note:'Catalog prices exclude any checkout adjustments. Each option covers one requested line at the original count. Pack sizes may differ. To change the count, say “Use 4 of alternative 1”. Stock is shared across lines and is not reserved.'}];
       } else if (wantsAlternatives) {
         response.presentation.note=
           'No in-stock variant from the same product family could be recommended for this quantity.';
