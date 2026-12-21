@@ -59021,7 +59021,9 @@ async function rankedFixture(kind){
     margin?products.map((p,i)=>['INR',p.name,i+1,1000,i+1,(999-i)/10]):
     best?products.slice(0,14).map((p,i)=>[p.name,i+1]).reverse():
     [['Product 14',0,10,'pack'],...products.slice(0,14).map((p,i)=>[p.name,i+1,10,'pack'])];
-  const change=()=>db.collection('sales').updateOne({_id:insertedId},{$set:margin?{'items.502.company_price_total':505}:
+  const change=()=>unsold
+    ? db.collection('items').updateOne({_id:products[14]._id},{$set:{available_quantity:8}})
+    : db.collection('sales').updateOne({_id:insertedId},{$set:margin?{'items.502.company_price_total':505}:
     best?{'items.0.item_quantity':0.5}:{'items.13.item_quantity':15}});
   const verify=csv=>{
     const rows=csv.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
@@ -59394,7 +59396,7 @@ test('ranked CSV checks scoped totals before and after changes',async()=>{
   }
 });
 
-if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin','revenue','payments','categories','categoryUnits'])for(const width of [320,390,667,768])
+if(process.env.ASSIST_HANDSET_ROOT)for(const kind of [...Object.keys(rankingAccessCases),'categoryUnits'])for(const width of [320,390,667,768])
 test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const shop=require('../../src/utils/mobile-shop-id')(license);
@@ -59424,15 +59426,30 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
     await (await pending).saveAs(base+'.csv');
     verify(fs.readFileSync(base+'.csv','utf8'));
     await capture('saved',save);
+    await page.getByTestId('assist-question').fill('Download it as CSV');
+    await btn('Send').click();
+    const replay=save.nth(1);
+    await replay.waitFor();
+    assert.deepEqual(trace[2].data.ranking_export,trace[0].data.ranking_export);
+    assert.deepEqual(trace[2].data.scope,trace[0].data.scope);
+    assert.equal(trace[2].data.ranking_category,trace[0].data.ranking_category);
+    await capture('follow-up',replay);
+    const repeated=page.waitForEvent('download');
+    await replay.click();
+    await (await repeated).saveAs(base+'-follow-up.csv');
+    assert.deepEqual(fs.readFileSync(base+'-follow-up.csv'),fs.readFileSync(base+'.csv'));
     await change();
-    let second=false;
-    page.on('download',()=>{second=true});
-    await save.click();
-    const message=page.getByText(/figures changed/).last();
-    await message.waitFor();
-    await capture('changed',message);
-    assert.equal(second,false);
-    assert.deepEqual(trace.slice(1).map(x=>x.status),[200,409]);
+    let staleDownload=false;
+    page.on('download',()=>{staleDownload=true});
+    const message=page.getByText(/figures changed/);
+    await replay.click();
+    await message.first().waitFor();
+    await capture('changed',message.first());
+    await save.first().click();
+    await message.nth(1).waitFor();
+    assert.equal(staleDownload,false);
+    assert.deepEqual(trace.map(x=>x.status),[200,200,200,200,409,409]);
+    assert.deepEqual(trace[3].data.rows,expected);
     fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
   }catch(err){
     console.log('RANKING',trace.map(e=>e.pathname), (await page.locator('body').innerText()).slice(-460));
