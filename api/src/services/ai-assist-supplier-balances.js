@@ -643,7 +643,7 @@ async function review(req, res) {
 }
 
 async function checkedReview(req) {
-  await authorize(req);
+  const prefs = await authorize(req);
   let claim;
   try {
     claim = jwt.verify(req.body.token, secret(), { algorithms: ['HS256'], audience });
@@ -653,7 +653,7 @@ async function checkedReview(req) {
   if (Object.entries(platform.scope(req)).some(([key, value]) => value !== claim[key]))
     fail('Use the original operator and outlet to confirm this payment.', 403);
   if (!claim.jti) fail('Review this supplier payment again.', 409);
-  return claim;
+  return {claim, verifyAccess: require('./ai-assist-verified-read').beforeWrite(req, prefs)};
 }
 
 // A payment reference can be typed on another till. Only the original event,
@@ -707,22 +707,24 @@ function settled(invoice, claim) {
 }
 
 async function status(req, res) {
-  const claim = await checkedReview(req);
+  const {claim, verifyAccess} = await checkedReview(req);
   const { branchId, licenseId } = req.tenantContext;
   const invoice = await (await Base.getDb()).collection('receivings').findOne({
     _id: new ObjectId(claim.id),
     branch_id: branchId,
     license: licenseId,
   });
+  await verifyAccess();
   if (!settled(invoice, claim))
     fail('Check the supplier payment in Purchases before recording another payment.', 409);
   return res.json({ type: 'success', data: { verified: true, paid: claim.paid, due: claim.due } });
 }
 
 async function confirm(req, res) {
-  const claim = await checkedReview(req);
+  const {claim, verifyAccess} = await checkedReview(req);
   req.params.id = claim.id;
   req.assistSupplierPayment = {
+    verifyAccess,
     fingerprint: claim.fingerprint,
     verify: fingerprint,
     creditedTotal: (doc) => creditedTotal(doc, money.snapshot(doc)),

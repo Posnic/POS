@@ -250,6 +250,7 @@ class ReceivingsController extends BaseController {
       const referenceText = reference.trim();
       const existing = prior.find(row => row.reference === referenceText);
       const review = req.assistSupplierPayment;
+      if (review) await review.verifyAccess();
       if (existing) {
         if (review && !review.settled(invoice)) return this.error(res, 'Check this payment reference in Purchases.', 409);
         if (existing.paid !== paid) return this.error(res, 'This reference already records another amount', 409);
@@ -290,6 +291,7 @@ class ReceivingsController extends BaseController {
       if (!result.modifiedCount) return this.error(res, 'Purchase changed. Refresh before recording payment.', 409);
       return this.success(res, { paid, due }, 'Supplier payment total recorded');
     } catch (error) {
+      if (error.statusCode === 403) return this.error(res, error.message, 403);
       return this.error(res, 'Could not record supplier payment', 500);
     }
   }

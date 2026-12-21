@@ -37554,7 +37554,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   };
   await all(reviewReturn);
   await all(s=>s.permit(false));
-  await all(s=>s.confirm(400));
+  await all(s=>s.confirm(403));
   assert.deepEqual(await capture(),paid);
   await all(s=>s.permit(true));
   await all(reviewReturn);
@@ -37723,6 +37723,76 @@ test('supplier payment follow-ups bind the displayed position and require a fres
   if(process.env.ASSIST_PAY_POSITION_PROOF)fs.writeFileSync(process.env.ASSIST_PAY_POSITION_PROOF,
     JSON.stringify({before,prompt,list,select,selected,again,history,ambiguous,absent,wrong,updated,stale,after,
       unclear,refreshed,request,ready,recorded,replayed,verified},null,2));
+});
+
+for(const flow of ['supplier','expense'])for(const change of ['shop','mode','employee'])
+test('payables authorization during '+flow+' after '+change+' changes',async t=>{
+  const supplier=flow==='supplier',users=db.collection('users');
+  const actions=supplier?['supplier_payment']:['expense_create'];
+  const policy=allowed_actions=>call(assistant+'preferences',{method:'PUT',body:{allowed_actions}});
+  const mode=value=>call(assistant+'access',{method:'PUT',body:{mode:value}});
+  const permission=supplier?'access.receiving.write':'access.expense.write';
+  const grant=value=>users.updateOne({_id:owner},{$set:{[permission]:value}});
+  await users.updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true},'access.report.read':true}});
+  await grant(true);
+  await policy(actions);
+  await mode('ask');
+  let endpoint,body,target;
+  if(supplier){
+    const {insertedId}=await db.collection('receivings').insertOne({...scope,receiving_id:'BILL-PAY',supplier_name:'Garden Supply',currencyCode:'INR',
+      receiving_status:'Received',date:new Date(),total_amount:170,items_total:170,paid_amount:20,balance:150,payment_status:'partial'});
+    const list=await ask('Show pending supplier payments');
+    const review=await post('supplier-payments/review',{id:String(insertedId),signature:list.scope.signature,amount:'45.50',reference:'TX-45'});
+    endpoint='supplier-payments/confirm';
+    body={token:review.token};
+    target=insertedId;
+  }else{
+    const draft=await ask('Record 95 for courier expense');
+    assert.ok(draft.expense_review,JSON.stringify(draft));
+    endpoint='expenses/decision';
+    body={review:draft.expense_review,decision:'approve',preview:draft.presentation};
+    target=draft.expense_review;
+  }
+  const records=['receivings','expenses','transaction','items','stocklogs','cashregister','assist_expense_reviews'];
+  const snapshot=()=>Promise.all(records.map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot(),collection=Object.getPrototypeOf(users),find=collection.findOne;
+  let changed=false;
+  t.mock.method(collection,'findOne',async function(...args){
+    const row=await find.apply(this,args);
+    if(!changed && this.collectionName===(supplier?'receivings':'assist_expense_reviews') && String(row?._id)===String(target)){
+      changed=true;
+      if(change==='shop')await policy([]);
+      if(change==='mode')await mode('read');
+      if(change==='employee')await grant(false);
+    }
+    return row;
+  });
+  const statuses=[];
+  const submit=status=>post(endpoint,body,{status,onStatus:code=>statuses.push(code)});
+  await submit(403);
+  assert.ok(changed);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(change==='employee')await grant(true);
+  if(change==='shop')await policy(actions);
+  if(change==='mode')await mode('ask');
+  const result=await submit(200);
+  const restored=await snapshot();
+  await submit(200);
+  assert.deepEqual(await snapshot(),restored);
+  const actual=supplier?restored[0][0].balance:restored[1][0].amount;
+  if(supplier){
+    assert.equal(restored[0][0].payment_history.length,1);
+    assert.equal(restored[0][0].paid_amount,65.5);
+    assert.equal(result.due,104.5);
+  }else{
+    assert.equal(restored[1].length,1);
+    assert.equal(restored[1][0].type,'debit');
+  }
+  assert.equal(actual,supplier?104.5:95);
+  if(process.env.ASSIST_PAYABLES_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_PAYABLES_POLICY,flow+'-'+change+'.json'),
+    JSON.stringify({flow,change,statuses,actual,records,before:before.map(x=>x.length),after:after.map(x=>x.length),
+      restored:restored.map(x=>x.length),deniedUnchanged:true,replayUnchanged:true}));
 });
 
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{

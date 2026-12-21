@@ -94,7 +94,9 @@ async function propose(req,question,prefs,command=question) {
 
 async function decide(req,res) {
   await require('./ai-assist-access').requireMode(req,'write');
-  if (!permitted(req,await platform.getPreferences(req))) fail(403,'Expense permission is required.');
+  const prefs=await platform.getPreferences(req);
+  if (!permitted(req,prefs)) fail(403,'Expense permission is required.');
+  const verifyAccess=require('./ai-assist-verified-read').beforeWrite(req,prefs);
   const {review,decision}=req.body||{};
   if (typeof review!=='string'||!/^[a-f\d]{24}$/.test(review)||!['approve','cancel','verify','revise'].includes(decision))
     fail(400,'Review the expense again.');
@@ -114,6 +116,7 @@ async function decide(req,res) {
   if(!pending)fail(409,'This review expired, was cancelled or the outlet changed. Check Cash Book.');
   if(!require('node:util').isDeepStrictEqual(req.body.preview,postingPreview(pending)))
     fail(409,'The displayed expense does not match this review. Request a new preview.');
+  await verifyAccess();
   if(decision==='revise'){
     const {amount,category}=req.body;
     if(typeof amount!=='string' || !/^\d{1,15}(?:\.\d{1,4})?$/.test(amount) ||
