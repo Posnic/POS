@@ -11,6 +11,7 @@
     "authority on what syncs; 'synced' here mirrors it and the build checks the mirror."
   ],
   "synced": {
+    "document_summaries": "branch",
     "spoilage_entries": "branch",
     "recycle_bin": "branch",
     "waitercalls": "branch",
@@ -42,6 +43,8 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "quotes": "The issuer owns the editable quotation, conversion reservation and private share links. Authorized tills receive read-only document_summaries.",
+    "invoices": "The issuer owns the invoice, pending receipts and sale reservation. Only read-only document_summaries travel alongside the existing sales lane.",
     "transaction": "The issuing API owns wallet movements and customer debit rows, including manual adjustments and deletions. Do not replay them on other tills. The branch sales lane supplies a read-only view of pending retail credit for limits and outstanding reports. Only the issuing API with its original debit can collect or remind. Independent wallet ledgers are not reconciled by this view.",
     "supplier_bills": "The cloud records supplier invoices and atomically applies payments. Staff consult the cloud purchase order for the authoritative balance. Payment commands must never replay from a till.",
     "spoilage_commands": "Authoritative approval/rejection and stock execution journal belongs to the originating installation. Read-only spoilage_entries snapshots sync for reports; another till must never execute their commands. Review actions direct users to the originating cloud or till.",
@@ -159,7 +162,6 @@
   },
   "undecided": {
     "_note": "Shop data that today stays where it was written. Each needs a decision and, if synced, a check that rows carry branch_id and license and that deletes leave a tombstone. Until decided, a till and the cloud can disagree on these exactly as they did on tables.",
-    "quotes": "a quote made on the till does not exist in the cloud, and the reverse",
     "loyalty_config": "loyalty rules set in one place do not reach the other",
     "customer_category": "customer groups created in one place do not reach the other",
     "denomination": "cash denominations set in one place do not reach the other",

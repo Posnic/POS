@@ -114,6 +114,7 @@ const startServer = async () => {
       () => require('./src/services/price-schedule-worker').drain(mongoose.connection.db, { startup: true }));
     const server = app.listen(PORT, HOST, () => {
       server.once('close', require('./src/services/catalogue-sharing').start({ tenants: () => [{ db: mongoose.connection.db }] }));
+      server.once('close', require('./src/services/document-summaries').start({ tenants: () => [{ db: mongoose.connection.db }] }));
       server.once('close', require('./src/services/price-schedule-worker').start({
         tenants: () => [{ db: mongoose.connection.db }],
       }));
