@@ -8,6 +8,11 @@ function languagePack(mode) {
 const opening=mode=>mode.includes('full')?60:15;
 exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
+    if (process.env.CHECK_HANDOFF_ITEMS) {
+        await db.collection('users').updateOne({username:'bakery'},{$set:{
+            'access.item':{read:true,write:process.env.CHECK_HANDOFF_ITEMS==='1'}
+        }});
+    }
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
     if(process.env.POSNIC_WALLET_POINTS){
@@ -1023,6 +1028,38 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 await page.hover(input);
                 await page.waitForSelector('.tooltip',{hidden:true,timeout:4000});
                 console.log('PASS first hint on focus, blur, hover and leave');
+                const pickerReads=()=>page.evaluate(()=>performance.getEntriesByType('resource')
+                    .map(entry=>new URL(entry.name).pathname.split('/').pop())
+                    .filter(name=>['getCategoryAjaxList','getSuppliersAjaxList','getVariantsAjaxList',
+                        'getTaxAjaxList','getUnitAjaxList'].includes(name)));
+                const firstReads=await pickerReads();
+                console.log('Checkout item reference requests',JSON.stringify(firstReads));
+                if (process.env.CHECK_HANDOFF_ITEMS==='restricted') {
+                    assert.equal(await page.evaluate(()=>PosnicPro.userACL.item.write),false);
+                    await page.keyboard.press('F6');
+                    assert.equal(await page.evaluate(()=>location.hash),'#/sales/new');
+                    assert.deepEqual(firstReads,[]);
+                    console.log('PASS restricted cashier stays in checkout on F6');
+                }
+                if (process.env.CHECK_HANDOFF_ITEMS==='1') {
+                    assert.equal(await page.evaluate(()=>PosnicPro.userACL.item.write),true);
+                    const count=await db.collection('items').countDocuments();
+                    await page.keyboard.press('F6');
+                    await page.waitForSelector('#iv2-name',{visible:true,timeout:6000});
+                    await page.waitForFunction(()=>jQuery.active===0);
+                    await capture('item-entry');
+                    assert.equal(await page.evaluate(()=>location.hash),'#/items/new/sale');
+                    const reads=(await pickerReads()).slice(firstReads.length);
+                    console.log('Add item reference requests',JSON.stringify(reads));
+                    assert.deepEqual(reads.sort(),['getCategoryAjaxList','getSuppliersAjaxList','getUnitAjaxList']);
+                    await page.click('#items_v2 .iv2-back');
+                    await page.waitForSelector(input,{visible:true,timeout:6000});
+                    assert.equal(await db.collection('items').countDocuments(),count);
+                    assert.equal(await page.evaluate(()=>location.hash),'#/sales/new');
+                    await capture('back-to-sale');
+                    assert.deepEqual(firstReads,[],'Closed item editor should not load pickers during checkout');
+                    console.log('PASS F6 opens Add Item and returns without saving');
+                }
             }
         }
         if(large){
@@ -1222,10 +1259,26 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 await capture('reset-date');
             }
         }
+        const checkPickers=checkWidgets && checkSearch && process.env.CHECK_HANDOFF_ITEMS;
+        if (checkPickers) await page.evaluate(()=>{
+            window.itemPickerCalls=[];
+            for (const name of ['Category','Supplier','Variant','Tax','Unit']) {
+                const method='loadSelect'+name, original=PosnicPro.items[method];
+                PosnicPro.items[method]=function(...args){
+                    window.itemPickerCalls.push(name);
+                    return original.apply(this,args);
+                };
+            }
+        });
         await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';
         await page.waitForSelector(pay,{visible:true,timeout:10000});
         await capture('history');
+        if (checkPickers) {
+            await page.waitForFunction(()=>!jQuery.active);
+            assert.deepEqual(await page.evaluate(()=>window.itemPickerCalls),['Category','Supplier','Variant','Tax','Unit']);
+            console.log('PASS five deferred item pickers initialized once on leaving checkout');
+        }
         await page.click(pay);
         await page.waitForSelector('#tendered_amount',{visible:true,timeout:10000});
         await page.waitForSelector('#collection-paid:not([hidden])',{visible:true,timeout:30000});

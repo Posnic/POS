@@ -5402,11 +5402,22 @@ $(document).ready(function () {
     $('#hsn_code_show').hide();
     $('#hsn_tax').hide();
     $('#default_tax').show();
-    PosnicPro.items.loadSelectCategory();
-    PosnicPro.items.loadSelectSupplier();
-    PosnicPro.items.loadSelectVariant();
-    PosnicPro.items.loadSelectTax();
-    PosnicPro.items.loadSelectUnit();
+    // Checkout and its F6 editor use their own lookup APIs. Keep the
+    // original picker setup for other routes, including receiving.
+    function inCheckout() {
+        return window.location.hash === '#/sales/new' || window.location.hash === '#/items/new/sale';
+    }
+    function prepareItemPickers() {
+        if (inCheckout()) return;
+        window.removeEventListener('hashchange', prepareItemPickers);
+        PosnicPro.items.loadSelectCategory();
+        PosnicPro.items.loadSelectSupplier();
+        PosnicPro.items.loadSelectVariant();
+        PosnicPro.items.loadSelectTax();
+        PosnicPro.items.loadSelectUnit();
+    }
+    if (inCheckout()) window.addEventListener('hashchange', prepareItemPickers);
+    else prepareItemPickers();
     var defaultsupplierData = PosnicPro.local.get('defaultsupplier');
     var defaultsupplier = defaultsupplierData ? JSON.parse(defaultsupplierData) : null;
 
