@@ -31,6 +31,10 @@ function receiptAmountExpression() {
   const value = { $cond: [
     { $eq: ['$sale_process', 'PartialReturn'] }, '$items_total', reportSaleValue(null),
   ] };
+  return recordedDecimal(value);
+}
+
+function recordedDecimal(value) {
   return { $let: {
     vars: { value },
     in: { $cond: [
@@ -123,4 +127,4 @@ async function recoveryWindow(req, db, timestamps) {
   return { allowed, dates };
 }
 
-module.exports = { recordedCode, recoveryWindow, recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
+module.exports = { recordedDecimal, recordedCode, recoveryWindow, recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };

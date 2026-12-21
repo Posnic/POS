@@ -52143,6 +52143,83 @@ test('busy outlet shows the latest denied requests with exact scoped totals and 
   }
 });
 
+test('receipt exceptions preserve after-hours evidence without reporting unreliable balances',async t=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.read':true}});
+  const sales=db.collection('sales');
+  const closing=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month').hour(18);
+  const receipt=(sales_id,extra={})=>({...scope,sales_id,date:closing.toDate(),sale_process:'PartialReturn',
+    payment_status:'Paid',sales_total:100,...extra});
+  await sales.insertMany([
+    receipt('absent'),receipt('null',{items_total:null}),receipt('negative',{items_total:-1}),
+    receipt('boolean',{items_total:true}),receipt('pending',{items_total:10,refund_reconciliation_pending:true}),
+    receipt('zero',{items_total:0}),receipt('valid',{items_total:'40.00'}),
+    receipt('legacy',{items_total:'1.005',currency_code:'KWD',currency_digits:3}),
+    receipt('precision',{items_total:20,currencyDigits:9}),receipt('original',{sale_process:'Add'}),
+    receipt('day',{date:closing.clone().subtract(1,'minute').toDate()}),
+    receipt('other',{branch_id:otherBranch}),receipt('training',{training:true}),receipt('void',{payment_status:'Cancelled'})
+  ]);
+  const question='Show after-hours sales last month 09:00 to 18:00';
+  const snapshot=()=>sales.find().sort({_id:1}).toArray();
+  const before=await snapshot(),report=await ask(question);
+  const amounts=r=>Object.fromEntries(r.presentation.rows.map(([,id,value])=>[id,value]));
+  if(process.env.EXCEPTION_PROOF)fs.writeFileSync(process.env.EXCEPTION_PROOF+'-hours.json',
+    JSON.stringify({question,before,report},null,2));
+  assert.deepEqual(await snapshot(),before);
+  assert.equal(report.presentation.rows.length,10);
+  assert.deepEqual(amounts(report),{absent:'Check receipt',null:'Check receipt',negative:'Check receipt',
+    boolean:'Check receipt',pending:'Check receipt',precision:'Check receipt',original:'INR 100.00',
+    zero:'INR 0.00',valid:'INR 40.00',legacy:'KWD 1.005'});
+  const saved=(await call(assistant+'history/'+report.conversation_id)).messages.at(-1).payload;
+  assert.deepEqual(amounts(saved),amounts(report));
+  assert.equal(report.presentation.warning,'6 sale values need review in Sales History.');
+  assert.equal(saved.presentation.warning,report.presentation.warning);
+  if(process.env.ASSIST_EXCEPTION_UI){
+    const dir=process.env.ASSIST_EXCEPTION_UI;
+    for(const width of [320,390,768,1440]){
+      const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,false,width<500?740:900);
+      await waitText('.assist-report-warning',report.presentation.warning);
+      await audit('receipt-exceptions');
+      assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+      const record=await page.evaluate(()=>window.events.find(e=>e.question));
+      assert.equal(record.status,200);
+      assert.deepEqual(amounts(record.response),amounts(report));
+      await page.$eval('.assist-report-warning',el=>el.scrollIntoView({block:'center'}));
+      await panel.screenshot({path:path.join(dir,width+'-hours.png')});
+      await page.close();
+    }
+  }
+  await sales.updateOne({sales_id:'absent'},{$set:{items_total:30}});
+  const repaired=await ask(question);
+  assert.equal(amounts(repaired).absent,'INR 30.00');
+  assert.match(repaired.presentation.warning,/^5 sale values/);
+});
+
+test('receipt exceptions exclude invalid category lines and withhold unverifiable bill adjustments',async()=>{
+  const sales=db.collection('sales');
+  const sale=(name,amount,extra={})=>({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
+    sales_total:amount,items:[{category_name:name,total_amount:amount,item_quantity:1}],...extra});
+  const partial={sale_process:'PartialReturn',sales_total:100,items_return_total:60};
+  await sales.insertMany([
+    sale('Tea',40,{...partial,items_total:40}),sale('Absent',40,partial),
+    sale('Boolean',1,{...partial,items_total:true,items_return_total:99}),
+    sale('Bad line',true),sale('Pending',40,{...partial,items_total:40,refund_reconciliation_pending:true}),
+    sale('Soap',20,{sales_total:-5})
+  ]);
+  const question='Sales by category today';
+  const before=await sales.find().sort({_id:1}).toArray();
+  const report=await ask(question);
+  if(process.env.EXCEPTION_PROOF)fs.writeFileSync(process.env.EXCEPTION_PROOF+'-category.json',
+    JSON.stringify({question,before,report},null,2));
+  assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+  assert.deepEqual(report.presentation.rows,[['Tea',40,66.67,1],['Soap',20,33.33,1]]);
+  assert.match(report.presentation.warning,/4 receipts excluded/);
+  assert.deepEqual(report.presentation.stats,[['Category sales','60.00'],['Categories',2]]);
+  assert.match(report.answer,/Only item amounts are available/);
+  await sales.updateOne({sales_total:-5},{$set:{sales_total:18}});
+  const corrected=await ask(question);
+  assert.deepEqual(corrected.presentation.stats.slice(-2),[['Bill adjustments','-2.00'],['Receipt total','58.00']]);
+});
+
 test('outlet exception reports check local windows and record only scoped denials',async()=>{
  const users=db.collection('users'),audit=db.collection('audit_log');
  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});

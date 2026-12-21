@@ -1,8 +1,9 @@
 'use strict';
 const moment=require('moment-timezone');
 const hours=require('../utils/online-ordering');
-const {postedSales,reportSaleValue}=require('../helpers/reportable-sales');
-const {policy,toMinor,fromMinor}=require('../utils/currency');
+const {postedSales}=require('../helpers/reportable-sales');
+const {policy}=require('../utils/currency');
+const {checkedAmount,receiptAmountExpression,recordedCode}=require('./ai-assist-recorded-sales');
 const clock=String.raw`(\d{1,2})(?::(\d{2}))?\s*(am|pm)?`;
 const interval=new RegExp(String.raw`(?:^|\s)${clock}\s*(?:to|until|[-\u2013])\s*${clock}(?=$|\s|[.!?])`,'i');
 const online=/\b(?:use |using |with |based on )?(?:the |our )?online (?:ordering |store )?(?:hours|schedule)\b/i;
@@ -64,7 +65,9 @@ async function read(req,scope,period,question,followup,branch){
  const date={...(scope.from?{$gte:new Date(scope.from)}:{}),$lte:new Date(Math.min(Date.now(),+new Date(scope.to)))};
  const sales=req.db.collection('sales').aggregate([
    {$match:{license,branch_id,date,...postedSales()}},
-   {$project:{date:1,sales_id:1,currencyCode:1,currencyDigits:1,amount:reportSaleValue(null),refund_reconciliation_pending:1}},
+   {$project:{date:1,sales_id:1,currencyCode:recordedCode(''),
+     currencyDigits:{$ifNull:['$currencyDigits','$currency_digits']},
+     amount:receiptAmountExpression(),refund_reconciliation_pending:1}},
  ],{maxTimeMS:15000});
  const rows=[];
  let scanned=0;
@@ -74,17 +77,21 @@ async function read(req,scope,period,question,followup,branch){
   const local=moment(sale.date).tz(scope.timezone);
   if(hours.isOpenAt(schedule,local.day(),local.hour()*60+local.minute()))continue;
   if(rows.length===500)return stop('More than 500 after-hours receipts. Choose a shorter period.');
-  const code=sale.currencyCode||home.currencyCode;
+  const code=sale.currencyCode===''?home.currencyCode:sale.currencyCode;
   let total='Check receipt';
-  if(/^[A-Z]{3}$/.test(code)&&sale.amount!=null&&!sale.refund_reconciliation_pending){
+  const digits=sale.currencyDigits;
+  if(typeof code==='string' && /^[A-Z]{3}$/.test(code) && sale.amount!=null && !sale.refund_reconciliation_pending &&
+     (digits==null || (Number.isInteger(digits) && digits>=0 && digits<=4))){
     const setting=policy({currencyCode:code,currencyDigits:sale.currencyDigits??(code===home.currencyCode?home.currencyDigits:undefined)});
-    try {total=code+' '+fromMinor(toMinor(sale.amount,setting),setting).toFixed(setting.currencyDigits);}catch{/* retain review flag */}
+    try {total=code+' '+checkedAmount(sale.amount,setting.currencyDigits).toFixed(setting.currencyDigits);}catch{/* retain review flag */}
   }
   rows.push([local.format('YYYY-MM-DD HH:mm Z'),String(sale.sales_id||sale._id),total,+sale.date]);
  }
+ const unresolved=rows.filter(row=>row[2]==='Check receipt').length;
  rows.sort((a,b)=>b[3]-a[3]||a[1].localeCompare(b[1]));
  return {...base,openingWindow:window,answer:rows.length+' of '+scanned+(scanned===1?' posted receipt':' posted receipts')+' fell outside '+label+' at '+scope.outlet+'.',
    presentation:{version:1,title:'After-hours sales · '+String(period).replace(/_/g,' '),layout:'visitHistory',compactPages:true,paginate:true,
+    ...(unresolved?{warning:unresolved+(unresolved===1?' sale value needs':' sale values need')+' review in Sales History.'}:{}),
     columns:['Local time','Receipt','Sale value'],rows:rows.map(row=>row.slice(0,3)),
     note:'Opening time counts as open. Closing time counts as closed. Times use '+scope.timezone+'. Review these receipts before drawing conclusions. This check does not establish misconduct.'}};
 }

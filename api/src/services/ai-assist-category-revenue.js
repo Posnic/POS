@@ -1,9 +1,8 @@
 'use strict';
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
-const { reportSaleValue } = require('../helpers/reportable-sales');
+const { recordedDecimal:decimal, recordedCode, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
 
-const decimal = input => ({$convert:{input,to:'decimal',onError:null,onNull:null}});
 const text = input => ({$convert:{input,to:'string',onError:'',onNull:''}});
 const amount = line => decimal({$ifNull:[line+'.total_amount',line+'.total']});
 const quantity = line => decimal({$ifNull:[line+'.item_quantity',line+'.quantity']});
@@ -30,10 +29,10 @@ async function read(model, sales, match) {
     {$match:{...match,deleted:{$ne:true},is_deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}}},
     {$project:{
       items:lines,
-      code:{$ifNull:[{$cond:[{$eq:['$currencyCode','']},null,'$currencyCode']},'$currency_code',{$literal:fallback}]},
+      code:recordedCode(fallback),
       digits:{$ifNull:['$currencyDigits','$currency_digits']},
-      bill:decimal(reportSaleValue(null)),
-      usable:{$and:[{$gt:[{$size:lines},0]},valid,
+      bill:receiptAmountExpression(),
+      usable:{$and:[{$gt:[{$size:lines},0]},valid,{$ne:['$refund_reconciliation_pending',true]},
         {$or:[{$ne:['$sale_process','PartialReturn']},matchesReturn]}]},
     }},
     {$unwind:{path:'$items',includeArrayIndex:'idx',preserveNullAndEmptyArrays:true}},
@@ -45,8 +44,8 @@ async function read(model, sales, match) {
       label:{$max:'$label'},digits:{$max:'$digits'},minDigits:{$min:'$digits'},
       units:{$sum:quantity('$items')},amount:{$sum:amount('$items')},
       bills:{$sum:{$cond:['$first',1,0]}},
-      payable:{$sum:{$cond:['$first','$bill',0]}},
-      missing:{$sum:{$cond:[{$and:['$first',{$eq:['$bill',null]}]},1,0]}},
+      payable:{$sum:{$cond:[{$and:['$first',{$not:[invalidReceiptValue('$bill')]}]},'$bill',0]}},
+      missing:{$sum:{$cond:[{$and:['$first',invalidReceiptValue('$bill')]},1,0]}},
     }},
     {$sort:{'_id.code':1,amount:-1,'_id.id':1}},
   ],{allowDiskUse:true,maxTimeMS:15000});
@@ -88,7 +87,7 @@ function answer({groups},period,preferPareto=false) {
     const stats=[['Category sales',total.toFixed(digits)],['Categories',rows.length]];
     if (payable!==null) {
       stats.push(['Bill adjustments',(payable-total).toFixed(digits)],['Receipt total',payable.toFixed(digits)]);
-    } else notes.push(code+' · Some receipts lack a bill total. Only item amounts are available.');
+    } else notes.push(code+' · Some receipt totals could not be verified. Only item amounts are available.');
     if (total>0) {
       const ties=rows.filter(r=>r.amount===rows[0].amount).length;
       notes.push(code+' · '+(ties>1?ties+' categories tied for first':display[0]+' led')+' with '+
