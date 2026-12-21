@@ -45750,16 +45750,18 @@ test('supplier purchase budget retains the selected supplier and rejects stale a
   await post('ask',{question},{bearer:staffToken,status:403});
 });
 
-if(process.env.ASSIST_SUPPLIER_BUDGET)for(const strict of [false,true])for(const width of [320,390,768,1440])
-test('supplier purchase budget widget verifies a single scoped draft at '+width+(strict?' strict':''),async t=>{
-  const dir=path.join(process.env.ASSIST_SUPPLIER_BUDGET,strict?'strict':'');
+if(process.env.ASSIST_SUPPLIER_BUDGET)for(const mode of ['','strict','scaled'])for(const width of [320,390,768,1440])
+test('supplier purchase budget widget verifies a single scoped draft at '+width+(mode?' '+mode:''),async t=>{
+  const strict=mode!=='';
+  const dir=path.join(process.env.ASSIST_SUPPLIER_BUDGET,mode);
   fs.mkdirSync(dir,{recursive:true});
   const {products}=await budgetFixture(t);
   const catalog=db.collection('items'),orders=db.collection('purchase_orders');
   const {supplier_id}=await catalog.findOne({_id:products[0]});
   await catalog.updateOne({_id:products[1]},{$set:{supplier_id,supplier_name:'Tea Supply'}});
   await item('Other outlet',{supplier_name:'Tea Supply',supplier_id:new ObjectId(),branch_id:otherBranch,reorder_point:6,available_quantity:0,company_price:1});
-  const question=strict?'Plan stock purchases under ₹380 from Tea Supply':'Plan stock purchases within ₹350 from Tea Supply';
+  const question=mode==='scaled'?'Plan stock purchases under ₹0.0038 lac from Tea Supply':
+    strict?'Plan stock purchases under ₹380 from Tea Supply':'Plan stock purchases within ₹350 from Tea Supply';
   const cap=strict?'379.99':'350.00';
   const snapshot=async()=>({orders:await orders.countDocuments(scope),
     stock:await Promise.all(products.map(async _id=>(await catalog.findOne({_id})).available_quantity))});
@@ -45806,6 +45808,107 @@ test('supplier purchase budget widget verifies a single scoped draft at '+width+
   assert.deepEqual(calls.map(c=>c.route),['ask-posnic/ask','ask-posnic/actions/draft','ask-posnic/actions/confirm']);
   assert.equal(calls[1].supplier,'Tea Supply');
   fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({question,calls,products,before,reviewed,after,actual}));
+});
+
+test('purchase budget uses the full stated amount for Indian scale words and supplier follow-ups',async t=>{
+  const {products}=await budgetFixture(t);
+  const orders=db.collection('purchase_orders');
+  const before=await orders.countDocuments(scope);
+  const response=await ask('Optimise purchasing within a budget of ₹2 lac.');
+  assert.equal(response.scope?.budget?.limit,20000000,response.answer);
+  const request=await ask('Restock from Tea Supply within a budget');
+  const results=[];
+  for(const [question,limit] of [['₹2 lacs',20000000],['under 1.25 lakh rupees',12499999],['What about ₹0.0035 lac?',35000]]){
+    const report=await post('ask',{question,conversation_id:request.conversation_id});
+    assert.equal(report.intent,'purchase_budget',report.answer);
+    assert.equal(report.scope.budget.limit,limit,question);
+    assert.equal(report.scope.budget.supplier,'Tea Supply');
+    assert.deepEqual(report.budget_review.products.map(p=>p.id),[String(products[0])]);
+    const [cap,spend,left]=report.presentation.stats.map(row=>Math.round(Number(row[1])*100));
+    assert.equal(cap,limit);
+    assert.equal(spend+left,cap);
+    results.push({question,limit,answer:report.answer,rows:report.presentation.rows,cap,spend,left});
+  }
+  const after=await orders.countDocuments(scope);
+  assert.equal(after,before);
+  if(process.env.ASSIST_CAP_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_CAP_PROOF,'scaled.json'),
+    JSON.stringify({before,after,answer:response.answer,limit:response.scope.budget.limit,results},null,2));
+});
+
+for(const [kind,amounts] of [
+  ['unit or recurring limits',['₹500 per item','₹500 each','₹500 per week','₹500 a day','₹500 for each SKU']],
+  ['lower bounds',['₹500 or more','₹500 minimum','₹500 and above','₹500 upwards']],
+  ['ambiguous amounts',['¥500','₱500','₹2 lac lakh','₹500k lakh','₹2 paise','₹3 mn']],
+])test('purchase budget requests clarification for '+kind,async t=>{
+  await budgetFixture(t);
+  const orders=db.collection('purchase_orders');
+  const before=await orders.countDocuments(scope);
+  const results=[];
+  for(const amount of amounts){
+    const question='Optimise purchasing within a budget of '+amount+'.';
+    const report=await ask(question);
+    assert.equal(report.intent,'clarification',question+' '+report.answer);
+    assert.equal(report.budget_review,undefined);
+    assert.equal(report.scope?.budget,undefined);
+    assert.equal(report.action,undefined);
+    results.push({question,intent:report.intent,answer:report.answer});
+  }
+  const after=await orders.countDocuments(scope);
+  assert.equal(after,before);
+  if(process.env.ASSIST_CAP_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_CAP_PROOF,kind+'.json'),
+    JSON.stringify({before,after,results},null,2));
+});
+
+test('purchase budget carries scaled strict limits through approval without moving inventory',async t=>{
+  const {products}=await budgetFixture(t);
+  const orders=db.collection('purchase_orders');
+  const stock=()=>db.collection('items').findOne({_id:products[0]});
+  const product=await stock();
+  const question='Restock from Tea Supply under ₹0.002 lac';
+  const report=await ask(question);
+  assert.equal(report.scope?.budget?.limit,19999,report.answer);
+  const budget={...report.scope.budget,version:1,snapshot:report.budget_review.snapshot};
+  const statuses=[];
+  const draft=(amount,status)=>post('actions/draft',{type:'purchase_order',payload:{source:'demand',
+    budget:{...budget,quantities:[amount]}}},{status,onStatus:n=>statuses.push(n)});
+  await draft(5,400);
+  const preview=await draft(4,201);
+  const before=await orders.countDocuments(scope);
+  assert.equal(before,0);
+  const confirm=status=>post('actions/confirm',{token:preview.token},{status,onStatus:n=>statuses.push(n)});
+  await confirm(200);
+  await confirm(400);
+  const saved=await orders.find(scope).toArray();
+  assert.equal(saved.length,1);
+  const [order]=saved;
+  assert.equal(order.status,'draft');
+  assert.equal(order.items.length,1);
+  assert.equal(String(order.items[0].item_id),String(products[0]));
+  assert.equal(order.items[0].qty_ordered,4);
+  assert.equal(order.grand_total,160);
+  const current=await stock();
+  assert.equal(current.available_quantity,product.available_quantity);
+  if(process.env.ASSIST_CAP_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_CAP_PROOF,'draft.json'),
+    JSON.stringify({question,answer:report.answer,rows:report.presentation.rows,limit:budget.limit,statuses,
+      before,after:saved.length,state:order.status,qty:order.items[0].qty_ordered,total:order.grand_total,
+      stock:[product.available_quantity,current.available_quantity]},null,2));
+});
+
+test('purchase budget scales exactly before applying each currency precision',()=>{
+  const {parse}=require('../../src/services/ai-assist-purchase-budget');
+  const {policy}=require('../../src/utils/currency');
+  for(const code of ['JPY','INR','KWD']){
+    const currency=policy(code);
+    for(const [label,digits] of [['k',3],['lakh',5],['lac',5]]){
+      const coefficient='0.'+'0'.repeat(currency.currencyDigits+digits-1);
+      for(const [op,limit] of [['under',6],['within',7]]){
+        const result=parse('Purchase budget '+op+' '+code+' '+coefficient+'7 '+label,currency);
+        assert.equal(result.limit,limit,code+' '+label+' '+op);
+      }
+      assert.ok(parse('Purchase budget '+coefficient+'07 '+label,currency).error);
+    }
+    assert.ok(parse('Purchase budget 99999999999999 lakh',currency).error);
+  }
 });
 
 test('purchase budget edits bind tied leaders by unit and reject stale or excessive quantities',async t=>{

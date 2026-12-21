@@ -7,7 +7,7 @@ function moneyMention(text){
   return /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rupees?|dollars?|euros?)\b/i.test(text)
     || (text.match(/\b[A-Za-z]{3}(?=\s*\d)/g)||[]).some(word=>currencies.has(word.toUpperCase()));
 }
-const follow=/^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakh|rupees?|inr)?[?!]*$/i;
+const follow=/^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakhs?|lacs?)?\s*(?:rupees?|inr)?[?!.]*$/i;
 // Money and a replenishment goal disambiguate an allocation from a stock count.
 function allocationTopic(text){
   return /\b(?:stock|inventory|restock\w*|reorder\w*|replenish\w*|procurement|shelves|shortages?)\b/i.test(text)
@@ -43,12 +43,26 @@ function parse(text,currency,previous){
   if(Object.entries(labels).some(([key,re])=>key!==code&&re.test(clean)))return invalid;
   const codes=clean.match(/\b[A-Za-z]{3}(?=\d|\b)/g)||[];
   if(codes.some(c=>(c.toLowerCase()!=='all' || c==='ALL') && c.toUpperCase()!==code && currencies.has(c.toUpperCase())))return invalid;
+  // A purchase review has one outlet-wide cap for this order window. Never
+  // reinterpret a minimum, recurring allowance or unit price as that cap.
+  if (/\b(?:each|per|apiece|daily|weekly|monthly|yearly|every|a (?:day|week|month|year|piece|unit)|annually)\b/i.test(clean))
+    return {error:'Enter one total budget in '+code+' for this purchase plan, across all selected products.'};
+  if (/\b(?:(?:or|and) (?:more|higher|above|greater|over)|upwards?|at (?:a )?minimum|minimum spend|starting (?:at|from)|(?:more|greater) than or equal to)\b/i.test(clean))
+    return {error:'What is the maximum total you can spend in '+code+'? A minimum is not a spending limit.'};
+  if (/\p{Sc}/u.test(clean.replace(/[₹€£$]/g,'')))return invalid;
   const suffix=clean.slice(clean.indexOf(amount)+amount.length);
-  if(/^[a-z]/i.test(suffix)&&!/^(?:k|lakhs?|inr|rs|rupees?)\b/i.test(suffix))return invalid;
-  const scale=/^\s*k\b/i.test(suffix)?1000:/^\s*lakhs?\b/i.test(suffix)?100000:1;
+  const scale=/^\s*(k|lakhs?|lacs?)\b/i.exec(suffix);
+  const rest=suffix.slice(scale?.[0].length||0);
+  if (/^[a-z]/i.test(rest)&&!/^(?:inr|rs|rupees?)\b/i.test(rest))return invalid;
+  if (/\b(?:k|lakhs?|lacs?|crore|cr|mn|bn|paise?|paisa|cents?|minimum|exclusive)\b/i.test(rest))return invalid;
+  // Shift the decimal before converting to minor units. For example, 0.0035
+  // lakh is 350 rupees, even though the coefficient has four decimal places.
+  const power=scale?(scale[1].toLowerCase()==='k'?3:5):0;
   const n=amount.replace(/,/g,'');
-  if(n.length>16 || (n.split('.')[1]||'').length>currency.currencyDigits)return invalid;
-  if(Number(n)*scale*currency.factor>Number.MAX_SAFE_INTEGER)return invalid;
+  if(n.length>16 || (n.split('.')[1]||'').length>currency.currencyDigits+power)return invalid;
+  let cap;
+  try { cap=toMinor(n+'e'+power,currency); }
+  catch { return invalid; }
   // The signed review and edited draft both use an inclusive minor-unit cap.
   // Bind the comparison to the money amount, not a stock threshold elsewhere.
   const prefix=clean.slice(0,clean.indexOf(amount)).replace(/\s+/g,' ').replace(/(?:[₹€£$]|\b(?:rs\.?|[A-Za-z]{3}))\s*$/i,'').trim();
@@ -56,7 +70,7 @@ function parse(text,currency,previous){
   if(/\b(?:no|not)\s+(?:less than|under|below)$|\b(?:over|above|at least|more than|greater than)$/i.test(prefix)
       && !/\b(?:no|not)\s+(?:more than|over|above)$/i.test(prefix))return invalid;
   const strict=/\b(?:under|below|less than)$/i.test(prefix) && !/\b(?:at|equal to)\s+or\s+(?:under|below)$/i.test(prefix);
-  const limit=toMinor(n,currency)*scale-(strict?1:0);
+  const limit=cap-(strict?1:0);
   return Number.isSafeInteger(limit)&&limit>0?{limit,strict}:invalid;
 }
 
