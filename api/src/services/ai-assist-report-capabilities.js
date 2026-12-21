@@ -238,6 +238,11 @@ for(const [name,entry] of Object.entries(require('./ai-assist-outlet-reports').m
 const receivableIntents = Object.values(reportCapabilities).filter(r=>['receivableReportAllowed','openAccountsAllowed'].includes(r.permission)).map(r=>r.intent);
 const employeeReportIntents = Object.values(reportCapabilities)
   .filter(report=>report.permission==='employeeReportAllowed').map(report=>report.intent);
+// These views contain points, contact matches or visit counts. Revenue and
+// spending views use customerRankingAllowed and still require financial access.
+const nonfinancialCustomerIntents = Object.freeze(Object.values(reportCapabilities)
+  .filter(report=>['loyaltyReportAllowed','visitReportAllowed'].includes(report.permission))
+  .map(report=>report.intent));
 const customerReportIntents = Object.values(reportCapabilities)
   .filter(report=>['visitReportAllowed','customerRankingAllowed'].includes(report.permission))
   .map(report=>report.intent);
@@ -482,4 +487,4 @@ function salesGrouping(question) {
   return 'outlet_comparison';
 }
 
-module.exports = { reportGuidance, reportHistoryAllowed, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };
+module.exports = { nonfinancialCustomerIntents, reportGuidance, reportHistoryAllowed, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };

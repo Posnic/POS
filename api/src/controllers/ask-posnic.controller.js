@@ -24,7 +24,7 @@ const earnings = require('../services/ai-assist-earnings');
 const cashFlow = require('../services/ai-assist-cash-flow');
 const registers = require('../services/ai-assist-registers');
 const spending = require('../services/ai-assist-spending');
-const {employeeReportIntents,receivableIntents,customerTrendIntents,customerReportIntents:visitReports} = require('../services/ai-assist-report-capabilities');
+const {employeeReportIntents,receivableIntents,customerTrendIntents,nonfinancialCustomerIntents,customerReportIntents:visitReports} = require('../services/ai-assist-report-capabilities');
 const branchStock = require('../services/ai-assist-branch-stock');
 const outletInsights = require('../services/ask-posnic-outlet-insights.service');
 const openAccounts = require('../services/ai-assist-open-accounts');
@@ -3326,7 +3326,8 @@ class AskPosnicController {
                       : intent === 'employee_list'
                         ? currentDirectory &&
                           message.payload.scope?.branch_id === platform.scope(req).branch_id
-                        : Boolean(outletReport) || intent === 'item_availability' || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || itemOnlyReport || financials));
+                        : Boolean(outletReport) || intent === 'item_availability' || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || itemOnlyReport ||
+                          nonfinancialCustomerIntents.includes(intent) || financials));
         if (!allowed)
           return {
             role: message.role,

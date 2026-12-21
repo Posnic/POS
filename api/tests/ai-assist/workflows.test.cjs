@@ -40582,6 +40582,86 @@ test('shopping days reconcile inactive and frequent customers with outlet access
   if(process.env.VISITS_PROOF)fs.writeFileSync(process.env.VISITS_PROOF,JSON.stringify({accounts,receipts,runs,follow},null,2));
 });
 
+test('nonfinancial customer history follows live wallet and visit permissions independently of revenue',async t=>{
+  const auth={bearer:staffToken},users=db.collection('users'),customers=db.collection('customers');
+  const now=require('moment-timezone').tz('Asia/Kolkata');
+  const member=new ObjectId(),twin=new ObjectId(),old=new ObjectId();
+  const accounts=[{...scope,_id:member,name:'Nila Rao',phone:'+12025550148',loyalty:{points:34,pointsEarned:56}},
+    {...scope,_id:twin,name:'Nila Ray',phone:'+12025550148'},{...scope,_id:old,name:'Past buyer'}];
+  await customers.insertMany(accounts);
+  t.after(()=>customers.deleteMany({_id:{$in:[member,twin,old]}}));
+  const lastMonth=now.clone().startOf('month');
+  const bill=(id,days)=>({...scope,customer_id:id,date:lastMonth.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',sales_total:217,items_total:217});
+  await db.collection('sales').insertMany([bill(member,1),bill(member,2),bill(old,160)]);
+  const access=async(financials,customer=true,sales=true)=>users.updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':financials,'access.customer.read':customer,'access.sales.read':sales,'access.report.read':true}});
+  const saved=[],states=[];
+  const query=async(intent,question)=>{
+    const result=await post('ask',{question},auth);
+    assert.equal(result.intent,intent,result.answer);
+    assert.ok(result.presentation,result.answer);
+    saved.push({intent,question,result});
+  };
+  await access(true);
+  await query('customer_ranking','Top customers last month');
+  await access(false);
+  await query('loyalty_points','Show loyalty points for Nila Rao');
+  await query('customer_matches','Find duplicate customer accounts');
+  await query('lapsed_customers','Show inactive customers with a 90-day gap');
+  await query('repeat_buyers','List repeat buyers last month');
+  await query('returning_customers','Identify frequently returning customers');
+  assert.equal(saved[1].result.presentation.stats[0][1],34);
+  for(const [i,id] of [[2,member],[2,twin],[3,old],[4,member],[5,member]])
+    assert.ok(saved[i].result.customer_ids.includes(String(id)),saved[i].intent);
+  const check=async(state,indices)=>{
+    const visible=[];
+    const lists=[await call(assistant+'history',auth),(await call(assistant+'history?page=1',auth)).chats];
+    for(const [i,{intent,result}] of saved.entries()){
+      const history=await call(assistant+'history/'+result.conversation_id,auth);
+      const payload=history.messages.find(m=>m.role==='assistant').payload;
+      for(const list of lists){
+        const row=list.find(chat=>String(chat._id)===result.conversation_id);
+        const listed=row?.messages.find(m=>m.role==='assistant')?.payload;
+        // Only chat detail loads the operator's feedback state.
+        const expected={...payload};
+        delete expected.feedback_state;
+        assert.deepEqual(listed,expected,state+' list '+intent);
+      }
+      if(indices.includes(i)){
+        assert.equal(payload.intent,intent,state+' '+intent);
+        assert.equal(payload.answer,result.answer);
+        assert.deepEqual(payload.presentation,result.presentation);
+        visible.push(intent);
+      }else{
+        assert.equal(payload.intent,'restricted',state+' '+intent);
+        assert.deepEqual(Object.keys(payload).sort(),['answer','intent','metrics','mode']);
+        assert.deepEqual(payload.metrics,[]);
+        assert.ok(!payload.presentation&&!payload.customer_id&&!payload.customer_ids);
+        assert.doesNotMatch(JSON.stringify(payload),/Nila|Past buyer|217|434/);
+      }
+    }
+    states.push({state,visible});
+  };
+  await check('no financial access',[1,2,3,4,5]);
+  await access(false,true,false);
+  await check('no sales access',[1]);
+  await access(false);
+  await users.updateOne({_id:cashier},{$set:{'access.report.read':false}});
+  await check('no report access',[1]);
+  await access(false,false);
+  await check('no customer access',[]);
+  await access(false);
+  await customers.updateOne({_id:member},{$set:{is_deleted:true}});
+  await check('member deleted',[3]);
+  await customers.updateOne({_id:member},{$unset:{is_deleted:1}});
+  await access(true);
+  await check('restored',[0,1,2,3,4,5]);
+  if(process.env.ASSIST_VISIT_HISTORY)fs.writeFileSync(process.env.ASSIST_VISIT_HISTORY,JSON.stringify({
+    reports:saved.map(({intent,question,result})=>({intent,question,answer:result.answer,columns:result.presentation.columns})),states
+  },null,2));
+});
+
 test('wallet lookup disambiguates names and rechecks access on every turn',async t=>{
   const customers=db.collection('customers'),users=db.collection('users');
   const id=new ObjectId();
