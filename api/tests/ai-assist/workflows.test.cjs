@@ -48914,6 +48914,138 @@ test('stock decisions recheck current policy before changing inventory or cancel
     JSON.stringify({question,states,results},null,2));
 });
 
+for(const [kind,question,expected] of [
+  ['balance','Record damage 8 SKU MILK',/Only 4\.1 on hand/],
+  ['unit','Record damage 1 kg of SKU MILK',/stocked in litres/]
+])test('stock review hides '+kind+' after outlet item access changes',async t=>{
+  const id=await item('MILK',{name:'Milk',unit:'litres',available_quantity:4.1,item_weight_machine_based:true});
+  const users=db.collection('users'),auth={bearer:staffToken};
+  const grant=read=>users.updateOne({_id:cashier},{$set:{'access.item.write':true,'access.item.read':read}});
+  await grant(true);
+  const initial=await post('ask',{question},auth);
+  assert.match(initial.answer,expected);
+  const cursor=Object.getPrototypeOf(db.collection('items').find({}));
+  const read=cursor.toArray;
+  let changed=false;
+  t.mock.method(cursor,'toArray',async function(...args){
+    const rows=await read.apply(this,args);
+    if(!changed && this.namespace?.collection==='items' && rows.some(r=>id.equals(r._id))){
+      changed=true;
+      await grant(false);
+    }
+    return rows;
+  });
+  const response=await nativeFetch(url+assistant+'ask',{method:'POST',redirect:'error',
+    headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'},
+    body:JSON.stringify({question})});
+  const reply=await response.json();
+  assert.equal(changed,true);
+  const result={question,status:response.status,exposed:expected.test(JSON.stringify(reply))};
+  await grant(true);
+  assert.match((await post('ask',{question},auth)).answer,expected);
+  assert.equal(await db.collection('inventory_operations').countDocuments(scope),0);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,4.1);
+  if(process.env.STOCK_ACCESS_DIR)fs.writeFileSync(path.join(process.env.STOCK_ACCESS_DIR,kind+'.json'),JSON.stringify(result,null,2));
+  assert.equal(response.status,403);
+  assert.equal(result.exposed,false);
+  assert.ok(reply.data==null);
+});
+
+// Wait for real inventory reads to finish, then change access before the
+// pending review can be stored, claimed or returned to its operator.
+for(const step of ['prepare','confirm','cancel','confirmed','cancelled']){
+  const changes=['mode','role'];
+  if(step==='confirm'||step==='prepare')changes.push('manager');
+  for(const change of changes)test('stock review access during '+step+' after '+change+' change',async t=>{
+    const {isDeepStrictEqual}=require('node:util');
+    const branches=db.collection('branches'),users=db.collection('users');
+    const previous=await branches.findOne({_id:branch});
+    t.after(()=>branches.replaceOne({_id:branch},previous));
+    const policy=required=>branches.updateOne({_id:branch},{$set:{'inventory_policy.approvalActions':required?['damage']:[]}});
+    const grant=write=>users.updateOne({_id:cashier},{$set:{'access.item.write':write}});
+    const auth={bearer:staffToken};
+    const toggle=restricted=>change==='manager'?policy(restricted):change==='role'?grant(!restricted):
+      call(assistant+'access',{...auth,method:'PUT',body:{mode:restricted?'read':'ask'}});
+    await policy(false);
+    await grant(true);
+    const id=await item('MILK',{name:'Milk',unit:'litres',available_quantity:4.1,item_weight_machine_based:true});
+    const question='Record damage 0.2 SKU MILK';
+    const prepare=()=>post('ask',{question},auth);
+    let review=step==='prepare'?null:await prepare();
+    const action=step.startsWith('cancel')?'cancel':'confirm';
+    const decide=()=>post('physical-stock/'+review.stock_review+'/'+action,{stock_snapshot:review.stock_snapshot},auth);
+    if(step==='confirmed'||step==='cancelled')await decide();
+    const snapshot=async()=>({
+      product:await db.collection('items').findOne({_id:id}),
+      reviews:await db.collection('inventory_operations').find({...scope,'lines.itemId':String(id)}).toArray(),
+      logs:await db.collection('stocklogs').find({...scope,view_item_id:id}).toArray()
+    });
+    const before=await snapshot();
+    const collection=Object.getPrototypeOf(db.collection('inventory_operations'));
+    const find=collection.findOne;
+    let changed=false;
+    const hook=t.mock.method(collection,'findOne',async function(filter,options){
+      const row=await find.call(this,filter,options);
+      if(!changed && this.collectionName==='inventory_operations' &&
+         (step==='prepare'?filter.state==='applying'&&filter['lines.itemId']===String(id):
+           filter._id===review.stock_review && !filter['assistReview.session'])){
+        changed=true;
+        await toggle(true);
+      }
+      return row;
+    });
+    const endpoint=step==='prepare'?'ask':'physical-stock/'+review.stock_review+'/'+action;
+    const body=step==='prepare'?{question}:{stock_snapshot:review.stock_snapshot};
+    const response=await nativeFetch(url+assistant+endpoint,{method:'POST',redirect:'error',headers:{
+      authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify(body)});
+    hook.mock.restore();
+    assert.equal(changed,true);
+    const reply=await response.json();
+    const after=await snapshot();
+    const summary=s=>({balance:s.product.available_quantity,states:s.reviews.map(r=>r.state),logs:s.logs.length});
+    const result={step,change,question,status:response.status,returned:reply.data!=null,manager:reply.data?.manager,
+      before:summary(before),after:summary(after),unchanged:isDeepStrictEqual(before,after)};
+    const save=()=>{
+      if(process.env.STOCK_ACCESS_DIR)fs.writeFileSync(path.join(process.env.STOCK_ACCESS_DIR,step+'-'+change+'.json'),JSON.stringify(result,null,2));
+    };
+    save();
+    if(change==='manager'&&step==='prepare'){
+      assert.equal(response.status,200);
+      assert.equal(reply.data.manager,true);
+      assert.equal(after.reviews[0].approvalRequired,true);
+      assert.deepEqual(after.product,before.product);
+      assert.deepEqual(after.logs,[]);
+      review=reply.data;
+      await toggle(false);
+      await post('physical-stock/'+review.stock_review+'/confirm',{stock_snapshot:review.stock_snapshot},{...auth,status:403});
+      assert.deepEqual(await snapshot(),after);
+      result.approvalRetained=true;
+    }else{
+      assert.equal(response.status,403);
+      assert.ok(reply.data==null);
+      assert.doesNotMatch(JSON.stringify(reply),/stock_snapshot|stock_review|MILK|4[.]1|3[.]9/i);
+      assert.deepEqual(after,before);
+      await toggle(false);
+      if(!review)review=await prepare();
+      const restored=await decide();
+      const final=await snapshot();
+      assert.deepEqual(await decide(),restored);
+      assert.deepEqual(await snapshot(),final);
+      const applied=action==='confirm';
+      assert.deepEqual(summary(final),{balance:applied?3.9:4.1,states:[applied?'complete':'cancelled'],logs:applied?1:0});
+      if(applied){
+        const [log]=final.logs;
+        assert.equal(log.reference,review.stock_review);
+        assert.deepEqual([log.opening_balance,log.closing_balance,log.count],[4.1,3.9,'-0.2']);
+      }
+      result.restored=summary(final);
+      result.replayUnchanged=true;
+    }
+    save();
+  });
+}
+
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
   const items=db.collection('items'),logs=db.collection('stocklogs');
   const a=await item('TEA',{name:'Green tea',unit:'packs'});

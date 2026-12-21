@@ -174,6 +174,11 @@ async function fromChat(req,text,prefs){
   const {mode,value,goods}=order;
   const intent='physical_stock';
   const prompt=answer=>({intent,answer,stock_form:mode});
+  const verifyAccess=require('./ai-assist-verified-read').beforeWrite(req,prefs);
+  const detail=async answer=>{
+    await verifyAccess();
+    return prompt(answer);
+  };
   if (!goods) return prompt('Which product and quantity should I record? '+(mode==='count'?'Enter the total you counted.':'Enter how many units to remove.'));
   const quantity=Math.round(Number(value)*1000);
   if(!Number.isSafeInteger(quantity)||quantity>999999999||(mode!=='count'&&!quantity))
@@ -197,19 +202,20 @@ async function fromChat(req,text,prefs){
   if(rows.length!==1||!p.name||p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
     return prompt('Choose a single tracked product at this outlet by exact name or SKU.');
   if(unit && unit.toLowerCase()!==String(p.unit||'units').trim().toLowerCase())
-    return prompt('This item is stocked in '+(p.unit||'units')+'. Enter the quantity in that unit.');
+    return detail('This item is stocked in '+(p.unit||'units')+'. Enter the quantity in that unit.');
   const before=Math.round(Number(p.available_quantity)*1000);
   if (p.available_quantity==null||String(p.available_quantity).trim()===''||!Number.isSafeInteger(before))
     return prompt('Check this product’s current balance in Items first.');
   const after=mode==='count'?quantity:before-quantity;
-  if(after<0)return prompt('Only '+before/1000+' on hand. Check the quantity before removing stock.');
+  if(after<0)return detail('Only '+before/1000+' on hand. Check the quantity before removing stock.');
   const id=String(p._id),revision=inventory.revision(p);
   const line={itemId:id,quantity,revision};
   let review;
   try {
     review=await inventory.prepare({...req,body:{id:randomUUID(),mode,lines:[line],reason:reasons[mode]}},
-      {review:{itemId:id,revision,session:access.session(req)}});
+      {review:{itemId:id,revision,session:access.session(req)},verifyAccess});
   } catch(e){
+    if([400,409].includes(e.status))await verifyAccess();
     if(e.status===409 && /unfinished/.test(e.message))return {intent,answer:e.message,open_counts:true};
     if([400,409].includes(e.status))return prompt(e.message);
     throw e;

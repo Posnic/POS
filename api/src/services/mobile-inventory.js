@@ -240,6 +240,20 @@ function result(doc) {
     cancellation: doc.cancellation || null,
   };
 }
+// Assist can spend time resolving an item or revalidating the operator.
+// Keep stricter approvals from either end of that interval.
+async function needsApproval(req, c, mode, assistReview) {
+  const original = permissions(req, c).approvalActions.includes(mode);
+  if (!assistReview) return original;
+  const branch = await req.db.collection('branches').findOne(
+    { _id: c.branchId, license: c.license },
+    { projection: { inventory_policy: 1, isActive: 1, status: 1 } }
+  );
+  if (!branch || branch.isActive === false || ['inactive', 'deleted', 'suspended'].includes(branch.status))
+    mobile.fail('Current branch unavailable.', 403);
+  return original || permissions(req, { branch }).approvalActions.includes(mode);
+}
+
 async function prepare(req, deps = {}) {
   const c = await access(req, true);
   const body = validate(req.body);
@@ -251,6 +265,7 @@ async function prepare(req, deps = {}) {
   if (old) {
     if (old.payloadHash !== payloadHash)
       mobile.fail('This operation identity already has different contents.', 409);
+    await deps.verifyAccess?.();
     return result(old);
   }
   const lines = [];
@@ -289,6 +304,8 @@ async function prepare(req, deps = {}) {
       stockRevision: row.inventory_revision ?? null,
     });
   }
+  await deps.verifyAccess?.();
+  const approval = await needsApproval(req, c, body.mode, deps.review);
   const doc = {
     _id,
     ...wall(c),
@@ -300,8 +317,7 @@ async function prepare(req, deps = {}) {
     actor: String(req.user.username || ''),
     createdAt: new Date(),
     lines,
-    approvalRequired:
-      deps.requireApproval === true || permissions(req, c).approvalActions.includes(body.mode),
+    approvalRequired: deps.requireApproval === true || approval,
     ...(deps.review ? {assistReview:{session:deps.review.session,expires:new Date(Date.now()+600000)}} : {}),
     ...(deps.spoilageReference ? { spoilageReference: deps.spoilageReference } : {}),
     state: 'prepared',
@@ -414,7 +430,11 @@ async function cancel(req, deps = {}) {
   );
   if (String(doc.userId) !== String(c.userId) && !manager)
     mobile.fail('Only the author or an administrator can cancel remaining changes.', 403);
-  if (doc.state === 'cancelled') return get(req);
+  if (doc.state === 'cancelled') {
+    const saved = await get(req);
+    await deps.verifyAccess?.();
+    return saved;
+  }
   if (!['prepared', 'conflict'].includes(doc.state))
     mobile.fail('This operation is processing or completed. Refresh its status.', 409);
   const reason = String(req.body?.reason || '').trim();
@@ -445,7 +465,10 @@ async function confirm(req, deps = {}) {
   if (doc.spoilageReference && !deps.spoilageApproval)
     mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const operations = req.db.collection('inventory_operations');
-  if (['complete', 'cancelled'].includes(doc.state)) return result(doc);
+  if (['complete', 'cancelled'].includes(doc.state)) {
+    await deps.verifyAccess?.();
+    return result(doc);
+  }
   if (doc.assistReview && !['owner','admin','super_admin'].includes(String(req.user.usertype||req.user.role).toLowerCase()) &&
       String(doc.userId)!==String(c.userId))
     mobile.fail('Only the operator or an administrator can confirm this review.',403);
@@ -454,10 +477,9 @@ async function confirm(req, deps = {}) {
   await deps.verifyAccess?.();
   if (doc.assistReview && doc.state==='prepared' && doc.assistReview.expires <= new Date())
     mobile.fail('This inventory review expired. Request a fresh balance.',409);
-  const requiresApproval =
-    doc.approvalRequired || permissions(req, c).approvalActions.includes(doc.mode);
+  const requiresApproval = await needsApproval(req, c, doc.mode, doc.assistReview);
   if (
-    requiresApproval &&
+    (doc.approvalRequired || requiresApproval) &&
     !deps.spoilageApproval &&
     !['owner', 'admin', 'super_admin'].includes(
       String(req.user.usertype || req.user.role).toLowerCase()
