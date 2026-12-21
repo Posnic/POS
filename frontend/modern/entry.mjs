@@ -26,7 +26,7 @@ async function start() {
     const saved=journal.pending();
     if (saved.length && !(saved.length===1 && saved[0].payload.exchangeReturn)) return goClassic();
     const labels = checkoutText(locale, client.local, API_URL).then(t => {
-        client.i18n={t,code:()=>locale};
+        client.i18n={t,code:()=>locale,_dict:t.dictionary};
         document.title = 'Posnic · ' + t('lang_new_sale', 'New sale');
         if (root.firstElementChild) root.firstElementChild.textContent = t('lang_loading_3', 'Loading…');
         return t;

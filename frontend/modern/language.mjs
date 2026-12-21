@@ -45,10 +45,18 @@ export async function checkoutText(locale, local, server, request = fetch, timeo
         } catch { /* Offline or incomplete install. Keep the locale for numbers. */ }
         finally { clearTimeout(timer); }
     }
-    return (key, english) => {
-        for (const value of [wording?.[key], pack?.[key]]) {
+    // Reprints use the sale's saved wording, then the shipped language.
+    // Never substitute the current cashier's profile for historical labels.
+    const dictionary=Object.create(null);
+    for (const [key,value] of Object.entries(pack || {})) {
+        if (typeof value === 'string' && value.trim()) dictionary[key]=value;
+    }
+    const translate = (key, english) => {
+        for (const value of [wording?.[key], dictionary[key]]) {
             if (typeof value === 'string' && value.trim()) return value;
         }
         return english;
     };
+    translate.dictionary=Object.freeze(dictionary);
+    return translate;
 }

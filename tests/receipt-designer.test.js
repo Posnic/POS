@@ -166,6 +166,24 @@ test('reprints use frozen wording while design previews use current wording', ()
     dom.window.close();
 });
 
+test('built-in tenders follow document wording without modifying custom names or references', () => {
+    const { dom, w, engine, sale, $ } = setup();
+    w.PosnicPro.i18n.t = (key, fallback) => key === 'lang_cash' ? 'Today' : fallback;
+    sale.wording_snapshot = { schemaVersion: 1, locales: { en: { values: {
+        lang_cash: 'Original cash', lang_card: 'Original card', lang_wallet: 'Original wallet :'
+    } } } };
+    sale.multi_payment = { Cash: 10, Card: 8, Wallet: 4, 'Cash voucher': 4 };
+    for (const format of ['58','80','a4']) {
+        const output = $('<div>').html(engine.render(sale, format, false));
+        const methods = output.find('.rd-total-row span:first-child').toArray().map(el => el.textContent);
+        for (const label of ['Original cash','Original card','Original wallet','Cash voucher'])
+            assert.ok(methods.includes(label), methods.join(', '));
+    }
+    sale.captain_payments = [{ method: 'Card', printReference: true, reference: 'TX-991' }];
+    assert.match(engine.render(sale, '58', false), /Card · TX-991/);
+    dom.window.close();
+});
+
 test('room charge rate and saved amount print on thermal and A4 designs', () => {
     const { dom, engine, sale } = setup();
     sale.charges = [{ name: 'Room service charge', source: 'room', percent: 5, amount: 50, tax_amount: 2.5 }];

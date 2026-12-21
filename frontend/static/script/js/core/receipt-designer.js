@@ -294,6 +294,14 @@
         };
         var tightDollar = !sheet && currency.trim().endsWith('$');
         var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits })); };
+        // Only exact built-in tenders are labels. Keep merchant-defined
+        // names and rows containing a printed reference intact.
+        var tenderLabel = function (method) {
+            if (method === 'Cash') return text('lang_cash', 'Cash');
+            if (method === 'Card') return text('lang_card', 'Card');
+            if (method === 'Wallet') return text('lang_wallet', 'Wallet :').replace(/\s*[:：]\s*$/, '');
+            return method;
+        };
         var pair = function (name, value, total) { return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"><span>' + esc(label(name)) + '</span><span>' + value + '</span></div>'; };
         var items = data.items || [];
         // Saved/reprinted receipts can supply canonical lines without legacy items.
@@ -454,8 +462,8 @@
                 content += pair('Total', money(data.items_total), true);
                 if (!beforePayment && data.sales_id) {
                     var paymentRows = PosnicSalePayments.receiptRows(data);
-                    if (b.showPaymentMethod !== false && paymentRows.length) paymentRows.forEach(function (row) { content += pair(row.method, money(row.amount)); });
-                    else if (b.showPaymentMethod !== false && data.payment_mode) content += pair('Payment', esc(data.payment_mode));
+                    if (b.showPaymentMethod !== false && paymentRows.length) paymentRows.forEach(function (row) { content += pair(tenderLabel(row.method), money(row.amount)); });
+                    else if (b.showPaymentMethod !== false && data.payment_mode) content += pair('Payment', esc(tenderLabel(data.payment_mode)));
                     // Issuing an invoice sets partial_check to false even while money is owed.
                     var invoiceDue = (data.invoice_sale === true || data.source_invoice_id) &&
                         /^(unpaid|partial(?:l?y)? paid)$/i.test(data.payment_status) &&
@@ -473,7 +481,7 @@
                             content += '<div>' + esc(line.quantity + (line.unit ? ' ' + line.unit : '') + ' × ' + line.name) + '</div>';
                         });
                         if (b.showPaymentMethod !== false) entry.methods.forEach(function (row) {
-                            content += pair(row.method, money(row.amount));
+                            content += pair(tenderLabel(row.method), money(row.amount));
                         });
                         if (entry.review) content += '<strong>' + esc(text('lang_return_pending_review', 'Check refund status')) + '</strong>';
                     });

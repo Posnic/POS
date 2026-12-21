@@ -26,6 +26,18 @@ test('regional numbers can use a base pack, incomplete translations retain Engli
     for(const key of ['b','c','d'])assert.equal(t(key,'Hello'),'Hello');
 });
 
+test('receipt dictionary keeps the shipped translation separate from a later profile',async()=>{
+    const profile={schemaVersion:1,branchId:1,locale:'ar',values:{a:'New name',b:'Profile only'}};
+    const settings={branch_id_set:'1',username:'cashier','posnic.wording.v1:/|1|cashier|ar':JSON.stringify(profile)};
+    const t=await checkoutText('ar',local(settings),'/',async file=>response(
+        file.endsWith('index.json')?[{code:'ar'}]:{a:'اسم',empty:' ',bad:3}));
+    assert.equal(t('a','Name'),'New name');
+    assert.equal(t('b','Default'),'Profile only');
+    assert.deepEqual({...t.dictionary},{a:'اسم'});
+    assert.equal(t.dictionary.toString,undefined);
+    assert.ok(Object.isFrozen(t.dictionary));
+});
+
 test('only matching profile and branch wording takes precedence, including offline English',async()=>{
     const key='posnic.wording.v1:/|1|cashier|en';
     const profile={schemaVersion:1,branchId:1,locale:'en',values:{a:'Coffee & <tea>'}};

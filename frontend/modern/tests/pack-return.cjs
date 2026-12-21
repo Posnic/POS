@@ -108,6 +108,10 @@ module.exports=async({page,db,sale,activate,capture,touch,key,pack,errors})=>{
         console.log(size,summary);
         assert.ok(summary.fits&&summary.total.includes('0.00'));
         for(const unit of ['100 g','200 g'])assert.ok(summary.text.includes(unit));
+        for(const key of ['lang_cash','lang_refund','lang_modern_total_refunded','lang_after_returns']){
+            const label=saved.wording_snapshot?.locales?.[process.env.POSNIC_TEST_UNIT_LANG]?.values?.[key]||pack[key];
+            if(label)assert.ok(summary.text.replace(/\s+/gu,' ').includes(label),key);
+        }
         await capture('paper-'+size);
     }
     assert.equal(await balance(),.3);

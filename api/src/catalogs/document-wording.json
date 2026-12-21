@@ -19,6 +19,8 @@
       "lang_bill_print_total_qty": "إجمالي الكمية",
       "lang_bill_to": "الفاتورة إلى",
       "lang_cancel": "إلغاء",
+      "lang_card": "بطاقة",
+      "lang_cash": "نقدًا",
       "lang_center": "وسط",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "اسم العميل",
@@ -235,7 +237,8 @@
       "lang_total": "الإجمالي",
       "lang_totals": "الإجماليات",
       "lang_type": "النوع",
-      "lang_unit_price": "سعر الوحدة"
+      "lang_unit_price": "سعر الوحدة",
+      "lang_wallet": "المحفظة :"
     },
     "bg": {
       "lang_address_title": "Адрес",
@@ -255,6 +258,8 @@
       "lang_bill_print_total_qty": "Общо количество",
       "lang_bill_to": "Бил към",
       "lang_cancel": "Отказ",
+      "lang_card": "Карта",
+      "lang_cash": "В брой",
       "lang_center": "Център",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Име на клиента",
@@ -471,7 +476,8 @@
       "lang_total": "Общо",
       "lang_totals": "Общи суми",
       "lang_type": "Тип",
-      "lang_unit_price": "Единична цена"
+      "lang_unit_price": "Единична цена",
+      "lang_wallet": "Портфейл:"
     },
     "bn": {
       "lang_address_title": "ঠিকানা",
@@ -491,6 +497,8 @@
       "lang_bill_print_total_qty": "মোট পরিমাণ",
       "lang_bill_to": "বিল টু",
       "lang_cancel": "বাতিল করুন",
+      "lang_card": "কার্ড",
+      "lang_cash": "নগদ",
       "lang_center": "কেন্দ্র",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "গ্রাহকের নাম",
@@ -707,7 +715,8 @@
       "lang_total": "মোট",
       "lang_totals": "মোট",
       "lang_type": "টাইপ",
-      "lang_unit_price": "ইউনিট মূল্য"
+      "lang_unit_price": "ইউনিট মূল্য",
+      "lang_wallet": "ওয়ালেট:"
     },
     "bs": {
       "lang_address_title": "Adresa",
@@ -727,6 +736,8 @@
       "lang_bill_print_total_qty": "Ukupna količina",
       "lang_bill_to": "Račun do",
       "lang_cancel": "Odustani",
+      "lang_card": "Kartica",
+      "lang_cash": "Gotovina",
       "lang_center": "Centar",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ime kupca",
@@ -943,7 +954,8 @@
       "lang_total": "Ukupno",
       "lang_totals": "Ukupni iznos",
       "lang_type": "Tip",
-      "lang_unit_price": "Jedinična cijena"
+      "lang_unit_price": "Jedinična cijena",
+      "lang_wallet": "Novčanik:"
     },
     "cs": {
       "lang_address_title": "Adresa",
@@ -963,6 +975,8 @@
       "lang_bill_print_total_qty": "Celkové množství",
       "lang_bill_to": "Vyúčtovat na",
       "lang_cancel": "Zrušit",
+      "lang_card": "Pohled",
+      "lang_cash": "Hotovost",
       "lang_center": "Centrum",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Jméno zákazníka",
@@ -1179,7 +1193,8 @@
       "lang_total": "Celkem",
       "lang_totals": "Součty",
       "lang_type": "Typ",
-      "lang_unit_price": "Jednotková cena"
+      "lang_unit_price": "Jednotková cena",
+      "lang_wallet": "Peněženka:"
     },
     "da": {
       "lang_address_title": "Adresse",
@@ -1199,6 +1214,8 @@
       "lang_bill_print_total_qty": "Samlet mængde",
       "lang_bill_to": "Fakturér til",
       "lang_cancel": "Annuller",
+      "lang_card": "Kort",
+      "lang_cash": "Kontant",
       "lang_center": "Center",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Kundenavn",
@@ -1415,7 +1432,8 @@
       "lang_total": "I alt",
       "lang_totals": "Totaler",
       "lang_type": "Type",
-      "lang_unit_price": "Enhedspris"
+      "lang_unit_price": "Enhedspris",
+      "lang_wallet": "tegnebog:"
     },
     "de": {
       "lang_address_title": "Adresse",
@@ -1435,6 +1453,8 @@
       "lang_bill_print_total_qty": "Gesamtmenge",
       "lang_bill_to": "Rechnung an",
       "lang_cancel": "Abbrechen",
+      "lang_card": "Karte",
+      "lang_cash": "Bargeld",
       "lang_center": "Zentriert",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Kundenname",
@@ -1651,7 +1671,8 @@
       "lang_total": "GESAMT",
       "lang_totals": "Summen",
       "lang_type": "Typ",
-      "lang_unit_price": "Einzelpreis"
+      "lang_unit_price": "Einzelpreis",
+      "lang_wallet": "Wallet-Guthaben :"
     },
     "el": {
       "lang_address_title": "Διεύθυνση",
@@ -1671,6 +1692,8 @@
       "lang_bill_print_total_qty": "Συνολική ποσότητα",
       "lang_bill_to": "Λογαριασμός προς",
       "lang_cancel": "Ακύρωση",
+      "lang_card": "Κάρτα",
+      "lang_cash": "Μετρητά",
       "lang_center": "Κέντρο",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Όνομα πελάτη",
@@ -1887,7 +1910,8 @@
       "lang_total": "Σύνολο",
       "lang_totals": "Σύνολα",
       "lang_type": "Τύπος",
-      "lang_unit_price": "Τιμή μονάδας"
+      "lang_unit_price": "Τιμή μονάδας",
+      "lang_wallet": "Πορτοφόλι:"
     },
     "en": {
       "lang_address_title": "Address",
@@ -1907,6 +1931,8 @@
       "lang_bill_print_total_qty": "Total quantity",
       "lang_bill_to": "Bill to",
       "lang_cancel": "Cancel",
+      "lang_card": "Card",
+      "lang_cash": "Cash",
       "lang_center": "Center",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Customer name",
@@ -2123,7 +2149,8 @@
       "lang_total": "TOTAL",
       "lang_totals": "Totals",
       "lang_type": "Type",
-      "lang_unit_price": "Unit price"
+      "lang_unit_price": "Unit price",
+      "lang_wallet": "Wallet :"
     },
     "es": {
       "lang_address_title": "Dirección",
@@ -2143,6 +2170,8 @@
       "lang_bill_print_total_qty": "Cantidad total",
       "lang_bill_to": "Facturar a",
       "lang_cancel": "Cancelar",
+      "lang_card": "Tarjeta",
+      "lang_cash": "Efectivo",
       "lang_center": "Centro",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nombre del cliente",
@@ -2359,7 +2388,8 @@
       "lang_total": "TOTAL",
       "lang_totals": "Totales",
       "lang_type": "Tipo",
-      "lang_unit_price": "Precio unitario"
+      "lang_unit_price": "Precio unitario",
+      "lang_wallet": "Monedero :"
     },
     "et": {
       "lang_address_title": "Aadress",
@@ -2379,6 +2409,8 @@
       "lang_bill_print_total_qty": "Kogukogus",
       "lang_bill_to": "Arve",
       "lang_cancel": "Tühista",
+      "lang_card": "Kaart",
+      "lang_cash": "Sularaha",
       "lang_center": "Keskus",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Kliendi nimi",
@@ -2595,7 +2627,8 @@
       "lang_total": "Kokku",
       "lang_totals": "Summad",
       "lang_type": "Tüüp",
-      "lang_unit_price": "Ühikuhind"
+      "lang_unit_price": "Ühikuhind",
+      "lang_wallet": "Rahakott:"
     },
     "fa": {
       "lang_address_title": "نشانی",
@@ -2615,6 +2648,8 @@
       "lang_bill_print_total_qty": "مقدار کل",
       "lang_bill_to": "بیل به",
       "lang_cancel": "لغو",
+      "lang_card": "کارت",
+      "lang_cash": "نقد",
       "lang_center": "مرکز",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "نام مشتری",
@@ -2831,7 +2866,8 @@
       "lang_total": "جمع کل",
       "lang_totals": "مجموع",
       "lang_type": "نوع",
-      "lang_unit_price": "قیمت واحد"
+      "lang_unit_price": "قیمت واحد",
+      "lang_wallet": "کیف پول:"
     },
     "fi": {
       "lang_address_title": "Osoite",
@@ -2851,6 +2887,8 @@
       "lang_bill_print_total_qty": "Kokonaismäärä",
       "lang_bill_to": "Laskuttaa",
       "lang_cancel": "Peruuta",
+      "lang_card": "Kortti",
+      "lang_cash": "Käteinen",
       "lang_center": "Keskus",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Asiakkaan nimi",
@@ -3067,7 +3105,8 @@
       "lang_total": "Yhteensä",
       "lang_totals": "Yhteensä",
       "lang_type": "Tyyppi",
-      "lang_unit_price": "Yksikköhinta"
+      "lang_unit_price": "Yksikköhinta",
+      "lang_wallet": "Lompakko:"
     },
     "fr": {
       "lang_address_title": "Adresse",
@@ -3087,6 +3126,8 @@
       "lang_bill_print_total_qty": "Quantité totale",
       "lang_bill_to": "Facturer à",
       "lang_cancel": "Annuler",
+      "lang_card": "Carte",
+      "lang_cash": "Espèces",
       "lang_center": "Centre",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nom du client",
@@ -3303,7 +3344,8 @@
       "lang_total": "TOTAL",
       "lang_totals": "Totaux",
       "lang_type": "Type",
-      "lang_unit_price": "Prix unitaire"
+      "lang_unit_price": "Prix unitaire",
+      "lang_wallet": "Portefeuille :"
     },
     "ga": {
       "lang_address_title": "Seoladh",
@@ -3323,6 +3365,8 @@
       "lang_bill_print_total_qty": "Cainníocht iomlán",
       "lang_bill_to": "Bille go",
       "lang_cancel": "Cealaigh",
+      "lang_card": "Cárta",
+      "lang_cash": "Airgead tirim",
       "lang_center": "Ionad",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ainm custaiméara",
@@ -3539,7 +3583,8 @@
       "lang_total": "Iomlán",
       "lang_totals": "Iomlána",
       "lang_type": "Cineál",
-      "lang_unit_price": "Praghas aonaid"
+      "lang_unit_price": "Praghas aonaid",
+      "lang_wallet": "Sparán:"
     },
     "gu": {
       "lang_address_title": "સરનામું",
@@ -3559,6 +3604,8 @@
       "lang_bill_print_total_qty": "કુલ જથ્થો",
       "lang_bill_to": "બિલ ટુ",
       "lang_cancel": "રદ કરો",
+      "lang_card": "કાર્ડ",
+      "lang_cash": "રોકડ",
       "lang_center": "કેન્દ્ર",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ગ્રાહકનું નામ",
@@ -3775,7 +3822,8 @@
       "lang_total": "કુલ",
       "lang_totals": "કુલ",
       "lang_type": "પ્રકાર",
-      "lang_unit_price": "એકમ ભાવ"
+      "lang_unit_price": "એકમ ભાવ",
+      "lang_wallet": "વૉલેટ:"
     },
     "he": {
       "lang_address_title": "כתובת",
@@ -3795,6 +3843,8 @@
       "lang_bill_print_total_qty": "כמות כוללת",
       "lang_bill_to": "הצעת מחיר ל",
       "lang_cancel": "ביטול",
+      "lang_card": "כרטיס",
+      "lang_cash": "מזומן",
       "lang_center": "מרכז",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "שם לקוח",
@@ -4011,7 +4061,8 @@
       "lang_total": "סך הכול",
       "lang_totals": "סיכומים",
       "lang_type": "סוג",
-      "lang_unit_price": "מחיר יחידה"
+      "lang_unit_price": "מחיר יחידה",
+      "lang_wallet": "ארנק:"
     },
     "hi": {
       "lang_address_title": "पता",
@@ -4031,6 +4082,8 @@
       "lang_bill_print_total_qty": "कुल मात्रा",
       "lang_bill_to": "बिल प्राप्तकर्ता",
       "lang_cancel": "रद्द करें",
+      "lang_card": "कार्ड",
+      "lang_cash": "नकद",
       "lang_center": "मध्य",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ग्राहक का नाम",
@@ -4247,7 +4300,8 @@
       "lang_total": "कुल",
       "lang_totals": "कुल योग",
       "lang_type": "प्रकार",
-      "lang_unit_price": "प्रति इकाई कीमत"
+      "lang_unit_price": "प्रति इकाई कीमत",
+      "lang_wallet": "वॉलेट :"
     },
     "hr": {
       "lang_address_title": "Adresa",
@@ -4267,6 +4321,8 @@
       "lang_bill_print_total_qty": "Ukupna količina",
       "lang_bill_to": "Račun za",
       "lang_cancel": "Odustani",
+      "lang_card": "Kartica",
+      "lang_cash": "Gotovina",
       "lang_center": "Centar",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ime kupca",
@@ -4483,7 +4539,8 @@
       "lang_total": "Ukupno",
       "lang_totals": "Ukupni",
       "lang_type": "Vrsta",
-      "lang_unit_price": "Jedinična cijena"
+      "lang_unit_price": "Jedinična cijena",
+      "lang_wallet": "Novčanik:"
     },
     "hu": {
       "lang_address_title": "Cím",
@@ -4503,6 +4560,8 @@
       "lang_bill_print_total_qty": "Teljes mennyiség",
       "lang_bill_to": "Számla",
       "lang_cancel": "Mégse",
+      "lang_card": "Kártya",
+      "lang_cash": "Készpénz",
       "lang_center": "Központ",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ügyfél neve",
@@ -4719,7 +4778,8 @@
       "lang_total": "Összesen",
       "lang_totals": "Összesített összeg",
       "lang_type": "Típus",
-      "lang_unit_price": "Egységár"
+      "lang_unit_price": "Egységár",
+      "lang_wallet": "Pénztárca:"
     },
     "id": {
       "lang_address_title": "Alamat",
@@ -4739,6 +4799,8 @@
       "lang_bill_print_total_qty": "Jumlah Total",
       "lang_bill_to": "Ditagihkan kepada",
       "lang_cancel": "Batal",
+      "lang_card": "Kartu",
+      "lang_cash": "Tunai",
       "lang_center": "Tengah",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nama pelanggan",
@@ -4955,7 +5017,8 @@
       "lang_total": "TOTAL",
       "lang_totals": "Total",
       "lang_type": "Tipe",
-      "lang_unit_price": "Harga satuan"
+      "lang_unit_price": "Harga satuan",
+      "lang_wallet": "Dompet :"
     },
     "is": {
       "lang_address_title": "Heimilisfang",
@@ -4975,6 +5038,8 @@
       "lang_bill_print_total_qty": "Heildarmagn",
       "lang_bill_to": "Frumvarp til",
       "lang_cancel": "Hætta við",
+      "lang_card": "Spil",
+      "lang_cash": "Reiðufé",
       "lang_center": "Miðstöð",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nafn viðskiptavinar",
@@ -5191,7 +5256,8 @@
       "lang_total": "Samtals",
       "lang_totals": "Heildartölur",
       "lang_type": "Tegund",
-      "lang_unit_price": "Einingarverð"
+      "lang_unit_price": "Einingarverð",
+      "lang_wallet": "Veski:"
     },
     "it": {
       "lang_address_title": "Indirizzo",
@@ -5211,6 +5277,8 @@
       "lang_bill_print_total_qty": "Quantità totale",
       "lang_bill_to": "Fatturare a",
       "lang_cancel": "Annulla",
+      "lang_card": "Carta",
+      "lang_cash": "Contanti",
       "lang_center": "Centro",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nome cliente",
@@ -5427,7 +5495,8 @@
       "lang_total": "TOTALE",
       "lang_totals": "Totali",
       "lang_type": "Tipo",
-      "lang_unit_price": "Prezzo unitario"
+      "lang_unit_price": "Prezzo unitario",
+      "lang_wallet": "Portafoglio :"
     },
     "ja": {
       "lang_address_title": "住所",
@@ -5447,6 +5516,8 @@
       "lang_bill_print_total_qty": "合計数量",
       "lang_bill_to": "ビル・トー",
       "lang_cancel": "キャンセル",
+      "lang_card": "カード",
+      "lang_cash": "現金",
       "lang_center": "センター",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "顧客名",
@@ -5663,7 +5734,8 @@
       "lang_total": "合計",
       "lang_totals": "合計",
       "lang_type": "次のように入力します。",
-      "lang_unit_price": "単価"
+      "lang_unit_price": "単価",
+      "lang_wallet": "ウォレット:"
     },
     "kn": {
       "lang_address_title": "ವಿಳಾಸ",
@@ -5683,6 +5755,8 @@
       "lang_bill_print_total_qty": "ಒಟ್ಟು ಪ್ರಮಾಣ",
       "lang_bill_to": "ಬಿಲ್ ಯಾರಿಗೆ",
       "lang_cancel": "ರದ್ದುಮಾಡಿ",
+      "lang_card": "ಕಾರ್ಡ್",
+      "lang_cash": "ನಗದು",
       "lang_center": "ಮಧ್ಯ",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ಗ್ರಾಹಕರ ಹೆಸರು",
@@ -5899,7 +5973,8 @@
       "lang_total": "ಒಟ್ಟು",
       "lang_totals": "ಒಟ್ಟುಗಳು",
       "lang_type": "ಪ್ರಕಾರ",
-      "lang_unit_price": "ಘಟಕ ಬೆಲೆ"
+      "lang_unit_price": "ಘಟಕ ಬೆಲೆ",
+      "lang_wallet": "ವ್ಯಾಲೆಟ್ :"
     },
     "ko": {
       "lang_address_title": "주소",
@@ -5919,6 +5994,8 @@
       "lang_bill_print_total_qty": "총 수량",
       "lang_bill_to": "빌 투",
       "lang_cancel": "취소",
+      "lang_card": "카드",
+      "lang_cash": "현금",
       "lang_center": "센터",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "고객 이름",
@@ -6135,7 +6212,8 @@
       "lang_total": "합계",
       "lang_totals": "총계",
       "lang_type": "를 입력합니다.",
-      "lang_unit_price": "단가"
+      "lang_unit_price": "단가",
+      "lang_wallet": "지갑:"
     },
     "lt": {
       "lang_address_title": "Adresas",
@@ -6155,6 +6233,8 @@
       "lang_bill_print_total_qty": "Bendras kiekis",
       "lang_bill_to": "Sąskaita į",
       "lang_cancel": "Atšaukti",
+      "lang_card": "Kortelė",
+      "lang_cash": "Grynieji",
       "lang_center": "Centras",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Kliento vardas",
@@ -6371,7 +6451,8 @@
       "lang_total": "Iš viso",
       "lang_totals": "Iš viso",
       "lang_type": "Tipas",
-      "lang_unit_price": "Vieneto kaina"
+      "lang_unit_price": "Vieneto kaina",
+      "lang_wallet": "Piniginė:"
     },
     "lv": {
       "lang_address_title": "Adrese",
@@ -6391,6 +6472,8 @@
       "lang_bill_print_total_qty": "Kopējais daudzums",
       "lang_bill_to": "Rēķins uz",
       "lang_cancel": "Atcelt",
+      "lang_card": "Karte",
+      "lang_cash": "Skaidra nauda",
       "lang_center": "Centrs",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Klienta vārds",
@@ -6607,7 +6690,8 @@
       "lang_total": "Kopā",
       "lang_totals": "Kopējās summas",
       "lang_type": "Veids",
-      "lang_unit_price": "Vienības cena"
+      "lang_unit_price": "Vienības cena",
+      "lang_wallet": "Seifs:"
     },
     "mk": {
       "lang_address_title": "Адреса",
@@ -6627,6 +6711,8 @@
       "lang_bill_print_total_qty": "Вкупна количина",
       "lang_bill_to": "Бил до",
       "lang_cancel": "Откажи",
+      "lang_card": "Картичка",
+      "lang_cash": "Готовина",
       "lang_center": "Центар",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Име на клиентот",
@@ -6843,7 +6929,8 @@
       "lang_total": "Вкупно",
       "lang_totals": "Вкупно",
       "lang_type": "Тип",
-      "lang_unit_price": "Единечна цена"
+      "lang_unit_price": "Единечна цена",
+      "lang_wallet": "Паричник:"
     },
     "ml": {
       "lang_address_title": "വിലാസം",
@@ -6863,6 +6950,8 @@
       "lang_bill_print_total_qty": "ആകെ അളവ്",
       "lang_bill_to": "ബിൽ ചെയ്യുന്നത്",
       "lang_cancel": "റദ്ദാക്കുക",
+      "lang_card": "കാർഡ്",
+      "lang_cash": "പണം",
       "lang_center": "മധ്യം",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ഉപഭോക്താവിന്റെ പേര്",
@@ -7079,7 +7168,8 @@
       "lang_total": "ആകെ",
       "lang_totals": "ആകെത്തുകകൾ",
       "lang_type": "തരം",
-      "lang_unit_price": "യൂണിറ്റ് വില"
+      "lang_unit_price": "യൂണിറ്റ് വില",
+      "lang_wallet": "വാലറ്റ് :"
     },
     "mr": {
       "lang_address_title": "पत्ता",
@@ -7099,6 +7189,8 @@
       "lang_bill_print_total_qty": "एकूण प्रमाण",
       "lang_bill_to": "बिल टू",
       "lang_cancel": "रद्द करा",
+      "lang_card": "कार्ड",
+      "lang_cash": "रोख",
       "lang_center": "केंद्र",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ग्राहकाचे नाव",
@@ -7315,7 +7407,8 @@
       "lang_total": "एकूण",
       "lang_totals": "एकूण",
       "lang_type": "प्रकार",
-      "lang_unit_price": "युनिट किंमत"
+      "lang_unit_price": "युनिट किंमत",
+      "lang_wallet": "वॉलेट:"
     },
     "ms": {
       "lang_address_title": "Alamat",
@@ -7335,6 +7428,8 @@
       "lang_bill_print_total_qty": "Jumlah kuantiti",
       "lang_bill_to": "Rang undang-undang kepada",
       "lang_cancel": "Batal",
+      "lang_card": "Kad",
+      "lang_cash": "Tunai",
       "lang_center": "Pusat",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nama pelanggan",
@@ -7551,7 +7646,8 @@
       "lang_total": "Jumlah",
       "lang_totals": "Jumlah",
       "lang_type": "Taipkan",
-      "lang_unit_price": "Harga seunit"
+      "lang_unit_price": "Harga seunit",
+      "lang_wallet": "Dompet:"
     },
     "mt": {
       "lang_address_title": "Indirizz",
@@ -7571,6 +7667,8 @@
       "lang_bill_print_total_qty": "Kwantità totali",
       "lang_bill_to": "Abbozz ta' Liġi għal",
       "lang_cancel": "Ikkanċella",
+      "lang_card": "Karta",
+      "lang_cash": "Flus kontanti",
       "lang_center": "Ċentru",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Isem tal-klijent",
@@ -7787,7 +7885,8 @@
       "lang_total": "Total",
       "lang_totals": "Totali",
       "lang_type": "Tip",
-      "lang_unit_price": "Prezz unitarju"
+      "lang_unit_price": "Prezz unitarju",
+      "lang_wallet": "Kartiera:"
     },
     "nb": {
       "lang_address_title": "Adresse",
@@ -7807,6 +7906,8 @@
       "lang_bill_print_total_qty": "Totalt antall",
       "lang_bill_to": "Fakturere til",
       "lang_cancel": "Avbryt",
+      "lang_card": "Kort",
+      "lang_cash": "Kontant",
       "lang_center": "Senter",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Kundenavn",
@@ -8023,7 +8124,8 @@
       "lang_total": "Totalt",
       "lang_totals": "Totaler",
       "lang_type": "Type",
-      "lang_unit_price": "Enhetspris"
+      "lang_unit_price": "Enhetspris",
+      "lang_wallet": "lommebok:"
     },
     "ne": {
       "lang_address_title": "ठेगाना",
@@ -8043,6 +8145,8 @@
       "lang_bill_print_total_qty": "कुल मात्रा",
       "lang_bill_to": "बिल पाउने",
       "lang_cancel": "रद्द गर्नुहोस्",
+      "lang_card": "कार्ड",
+      "lang_cash": "नगद",
       "lang_center": "केन्द्र",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ग्राहकको नाम",
@@ -8259,7 +8363,8 @@
       "lang_total": "जम्मा",
       "lang_totals": "जम्मा",
       "lang_type": "प्रकार",
-      "lang_unit_price": "प्रति एकाइ मूल्य"
+      "lang_unit_price": "प्रति एकाइ मूल्य",
+      "lang_wallet": "वालेट :"
     },
     "nl": {
       "lang_address_title": "Adres",
@@ -8279,6 +8384,8 @@
       "lang_bill_print_total_qty": "Totaal aantal",
       "lang_bill_to": "Factureren aan",
       "lang_cancel": "Annuleren",
+      "lang_card": "Kaart",
+      "lang_cash": "Contant",
       "lang_center": "Midden",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Klantnaam",
@@ -8495,7 +8602,8 @@
       "lang_total": "TOTAAL",
       "lang_totals": "Totalen",
       "lang_type": "Type",
-      "lang_unit_price": "Stuksprijs"
+      "lang_unit_price": "Stuksprijs",
+      "lang_wallet": "Portemonnee :"
     },
     "pa": {
       "lang_address_title": "ਪਤਾ",
@@ -8515,6 +8623,8 @@
       "lang_bill_print_total_qty": "ਕੁੱਲ ਮਾਤਰਾ",
       "lang_bill_to": "ਬਿੱਲ ਟੂ",
       "lang_cancel": "ਰੱਦ ਕਰੋ",
+      "lang_card": "ਕਾਰਡ",
+      "lang_cash": "ਨਕਦ",
       "lang_center": "ਕੇਂਦਰ",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ਗਾਹਕ ਦਾ ਨਾਮ",
@@ -8731,7 +8841,8 @@
       "lang_total": "ਕੁੱਲ",
       "lang_totals": "ਕੁੱਲ",
       "lang_type": "ਕਿਸਮ",
-      "lang_unit_price": "ਯੂਨਿਟ ਕੀਮਤ"
+      "lang_unit_price": "ਯੂਨਿਟ ਕੀਮਤ",
+      "lang_wallet": "ਵਾਲਿਟ:"
     },
     "pl": {
       "lang_address_title": "Adres",
@@ -8751,6 +8862,8 @@
       "lang_bill_print_total_qty": "Całkowita ilość",
       "lang_bill_to": "Rachunek do",
       "lang_cancel": "Anuluj",
+      "lang_card": "Karta",
+      "lang_cash": "Gotówka",
       "lang_center": "Centrum",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nazwa klienta",
@@ -8967,7 +9080,8 @@
       "lang_total": "Razem",
       "lang_totals": "Suma",
       "lang_type": "Typ",
-      "lang_unit_price": "Cena jednostkowa"
+      "lang_unit_price": "Cena jednostkowa",
+      "lang_wallet": "Portfel:"
     },
     "pt": {
       "lang_address_title": "Endereço",
@@ -8987,6 +9101,8 @@
       "lang_bill_print_total_qty": "Quantidade total",
       "lang_bill_to": "Faturar para",
       "lang_cancel": "Cancelar",
+      "lang_card": "Cartão",
+      "lang_cash": "Numerário",
       "lang_center": "Centralizado",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Nome do cliente",
@@ -9203,7 +9319,8 @@
       "lang_total": "TOTAL",
       "lang_totals": "Totais",
       "lang_type": "Tipo",
-      "lang_unit_price": "Preço unitário"
+      "lang_unit_price": "Preço unitário",
+      "lang_wallet": "Carteira :"
     },
     "ro": {
       "lang_address_title": "Adresă",
@@ -9223,6 +9340,8 @@
       "lang_bill_print_total_qty": "Cantitate totală",
       "lang_bill_to": "Factură către",
       "lang_cancel": "Anulează",
+      "lang_card": "Carte",
+      "lang_cash": "Numerar",
       "lang_center": "Centru",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Numele clientului",
@@ -9439,7 +9558,8 @@
       "lang_total": "Total",
       "lang_totals": "Totaluri",
       "lang_type": "Tip",
-      "lang_unit_price": "Preț unitar"
+      "lang_unit_price": "Preț unitar",
+      "lang_wallet": "Portofel:"
     },
     "ru": {
       "lang_address_title": "Адрес",
@@ -9459,6 +9579,8 @@
       "lang_bill_print_total_qty": "Общее количество",
       "lang_bill_to": "Билл Тому",
       "lang_cancel": "Отмена",
+      "lang_card": "Карточка",
+      "lang_cash": "Наличные",
       "lang_center": "Центр",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Имя клиента",
@@ -9675,7 +9797,8 @@
       "lang_total": "Итого",
       "lang_totals": "Всего",
       "lang_type": "Введите",
-      "lang_unit_price": "Цена за единицу"
+      "lang_unit_price": "Цена за единицу",
+      "lang_wallet": "Кошелек:"
     },
     "si": {
       "lang_address_title": "ලිපිනය",
@@ -9695,6 +9818,8 @@
       "lang_bill_print_total_qty": "මුළු ප්‍රමාණය",
       "lang_bill_to": "බිල් කරන්නේ",
       "lang_cancel": "අවලංගු කරන්න",
+      "lang_card": "කාඩ්පත",
+      "lang_cash": "මුදල්",
       "lang_center": "මැද",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "පාරිභෝගිකයාගේ නම",
@@ -9911,7 +10036,8 @@
       "lang_total": "එකතුව",
       "lang_totals": "එකතුව",
       "lang_type": "වර්ගය",
-      "lang_unit_price": "ඒකක මිල"
+      "lang_unit_price": "ඒකක මිල",
+      "lang_wallet": "පසුම්බිය :"
     },
     "sk": {
       "lang_address_title": "Adresa",
@@ -9931,6 +10057,8 @@
       "lang_bill_print_total_qty": "Celkové množstvo",
       "lang_bill_to": "Vyúčtovanie na",
       "lang_cancel": "Zrušiť",
+      "lang_card": "Karta",
+      "lang_cash": "Hotovosť",
       "lang_center": "Centrum",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Meno zákazníka",
@@ -10147,7 +10275,8 @@
       "lang_total": "Spolu",
       "lang_totals": "Súčty",
       "lang_type": "Typ",
-      "lang_unit_price": "Jednotková cena"
+      "lang_unit_price": "Jednotková cena",
+      "lang_wallet": "Peňaženka:"
     },
     "sl": {
       "lang_address_title": "Naslov",
@@ -10167,6 +10296,8 @@
       "lang_bill_print_total_qty": "Skupna količina",
       "lang_bill_to": "Račun za",
       "lang_cancel": "Prekliči",
+      "lang_card": "Kartica",
+      "lang_cash": "Gotovina",
       "lang_center": "Center",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ime stranke",
@@ -10383,7 +10514,8 @@
       "lang_total": "Skupaj",
       "lang_totals": "Vsote",
       "lang_type": "Vrsta",
-      "lang_unit_price": "Cena na enoto"
+      "lang_unit_price": "Cena na enoto",
+      "lang_wallet": "Denarnica:"
     },
     "sq": {
       "lang_address_title": "Adresa",
@@ -10403,6 +10535,8 @@
       "lang_bill_print_total_qty": "Sasia totale",
       "lang_bill_to": "Projektligji për",
       "lang_cancel": "Anulo",
+      "lang_card": "Kartë",
+      "lang_cash": "Para në dorë",
       "lang_center": "Qendra",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Emri i klientit",
@@ -10619,7 +10753,8 @@
       "lang_total": "Gjithsej",
       "lang_totals": "Totalet",
       "lang_type": "Lloji",
-      "lang_unit_price": "Çmimi i njësisë"
+      "lang_unit_price": "Çmimi i njësisë",
+      "lang_wallet": "Portofoli:"
     },
     "sr": {
       "lang_address_title": "Адреса",
@@ -10639,6 +10774,8 @@
       "lang_bill_print_total_qty": "Ukupna količina",
       "lang_bill_to": "Bill to",
       "lang_cancel": "Откажи",
+      "lang_card": "Kartica",
+      "lang_cash": "Готовина",
       "lang_center": "Centar",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ime kupca",
@@ -10855,7 +10992,8 @@
       "lang_total": "Укупно",
       "lang_totals": "Ukupni",
       "lang_type": "Tip",
-      "lang_unit_price": "Jedinična cena"
+      "lang_unit_price": "Jedinična cena",
+      "lang_wallet": "Novčanik:"
     },
     "sv": {
       "lang_address_title": "Adress",
@@ -10875,6 +11013,8 @@
       "lang_bill_print_total_qty": "Total kvantitet",
       "lang_bill_to": "Fakturera till",
       "lang_cancel": "Avbryt",
+      "lang_card": "Kortet",
+      "lang_cash": "Kontant",
       "lang_center": "Centrum",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Kundens namn",
@@ -11091,7 +11231,8 @@
       "lang_total": "Totalt",
       "lang_totals": "Totalsummor",
       "lang_type": "Typ",
-      "lang_unit_price": "Enhetspris"
+      "lang_unit_price": "Enhetspris",
+      "lang_wallet": "Plånbok:"
     },
     "sw": {
       "lang_address_title": "Anwani",
@@ -11111,6 +11252,8 @@
       "lang_bill_print_total_qty": "Jumla ya Idadi",
       "lang_bill_to": "Bili kwa",
       "lang_cancel": "Ghairi",
+      "lang_card": "Kadi",
+      "lang_cash": "Taslimu",
       "lang_center": "Katikati",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Jina la mteja",
@@ -11327,7 +11470,8 @@
       "lang_total": "JUMLA",
       "lang_totals": "Majumla",
       "lang_type": "Aina",
-      "lang_unit_price": "Bei kwa kipimo"
+      "lang_unit_price": "Bei kwa kipimo",
+      "lang_wallet": "Pochi :"
     },
     "ta": {
       "lang_address_title": "முகவரி",
@@ -11347,6 +11491,8 @@
       "lang_bill_print_total_qty": "மொத்த அளவு",
       "lang_bill_to": "பில் பெறுநர்",
       "lang_cancel": "ரத்துசெய்",
+      "lang_card": "அட்டை",
+      "lang_cash": "ரொக்கம்",
       "lang_center": "நடுவில்",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "வாடிக்கையாளர் பெயர்",
@@ -11563,7 +11709,8 @@
       "lang_total": "மொத்தம்",
       "lang_totals": "மொத்தங்கள்",
       "lang_type": "வகை",
-      "lang_unit_price": "ஓர் அலகு விலை"
+      "lang_unit_price": "ஓர் அலகு விலை",
+      "lang_wallet": "வாலட் :"
     },
     "te": {
       "lang_address_title": "చిరునామా",
@@ -11583,6 +11730,8 @@
       "lang_bill_print_total_qty": "మొత్తం పరిమాణం",
       "lang_bill_to": "బిల్లు ఎవరికి",
       "lang_cancel": "రద్దు చేయి",
+      "lang_card": "కార్డ్",
+      "lang_cash": "నగదు",
       "lang_center": "మధ్య",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "కస్టమర్ పేరు",
@@ -11799,7 +11948,8 @@
       "lang_total": "మొత్తం",
       "lang_totals": "మొత్తాలు",
       "lang_type": "రకం",
-      "lang_unit_price": "యూనిట్ ధర"
+      "lang_unit_price": "యూనిట్ ధర",
+      "lang_wallet": "వాలెట్ :"
     },
     "th": {
       "lang_address_title": "ที่อยู่",
@@ -11819,6 +11969,8 @@
       "lang_bill_print_total_qty": "จำนวนรวม",
       "lang_bill_to": "ผู้รับบิล",
       "lang_cancel": "ยกเลิก",
+      "lang_card": "บัตร",
+      "lang_cash": "เงินสด",
       "lang_center": "กึ่งกลาง",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "ชื่อลูกค้า",
@@ -12035,7 +12187,8 @@
       "lang_total": "รวมทั้งสิ้น",
       "lang_totals": "ยอดรวม",
       "lang_type": "ประเภท",
-      "lang_unit_price": "ราคาต่อหน่วย"
+      "lang_unit_price": "ราคาต่อหน่วย",
+      "lang_wallet": "กระเป๋าเงิน :"
     },
     "tl": {
       "lang_address_title": "Address",
@@ -12055,6 +12208,8 @@
       "lang_bill_print_total_qty": "Kabuuang dami",
       "lang_bill_to": "Bill sa",
       "lang_cancel": "Kanselahin",
+      "lang_card": "Kard",
+      "lang_cash": "Cash",
       "lang_center": "sentro",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Pangalan ng customer",
@@ -12271,7 +12426,8 @@
       "lang_total": "Kabuuan",
       "lang_totals": "Kabuuan",
       "lang_type": "Uri",
-      "lang_unit_price": "Presyo ng yunit"
+      "lang_unit_price": "Presyo ng yunit",
+      "lang_wallet": "Wallet:"
     },
     "tr": {
       "lang_address_title": "Adres",
@@ -12291,6 +12447,8 @@
       "lang_bill_print_total_qty": "Toplam miktar",
       "lang_bill_to": "Faturalandırmak için",
       "lang_cancel": "İptal",
+      "lang_card": "Kartı",
+      "lang_cash": "Nakit",
       "lang_center": "Merkez",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Müşteri adı",
@@ -12507,7 +12665,8 @@
       "lang_total": "Toplam",
       "lang_totals": "Toplamlar",
       "lang_type": "Tür",
-      "lang_unit_price": "Birim fiyatı"
+      "lang_unit_price": "Birim fiyatı",
+      "lang_wallet": "Cüzdan:"
     },
     "uk": {
       "lang_address_title": "Адреса",
@@ -12527,6 +12686,8 @@
       "lang_bill_print_total_qty": "Загальна кількість",
       "lang_bill_to": "Оформити рахунок",
       "lang_cancel": "Скасувати",
+      "lang_card": "Картка",
+      "lang_cash": "Готівка",
       "lang_center": "Центр",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Ім'я клієнта",
@@ -12743,7 +12904,8 @@
       "lang_total": "Усього",
       "lang_totals": "Підсумки",
       "lang_type": "Тип",
-      "lang_unit_price": "Ціна за одиницю"
+      "lang_unit_price": "Ціна за одиницю",
+      "lang_wallet": "Гаманець:"
     },
     "ur": {
       "lang_address_title": "پتہ",
@@ -12763,6 +12925,8 @@
       "lang_bill_print_total_qty": "کل مقدار",
       "lang_bill_to": "بل ٹو",
       "lang_cancel": "منسوخ کریں",
+      "lang_card": "کارڈ",
+      "lang_cash": "نقد",
       "lang_center": "سینٹر",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "کسٹمر کا نام",
@@ -12979,7 +13143,8 @@
       "lang_total": "کل",
       "lang_totals": "مجموعی",
       "lang_type": "قسم",
-      "lang_unit_price": "یونٹ کی قیمت"
+      "lang_unit_price": "یونٹ کی قیمت",
+      "lang_wallet": "والیٹ:"
     },
     "vi": {
       "lang_address_title": "Địa chỉ",
@@ -12999,6 +13164,8 @@
       "lang_bill_print_total_qty": "Tổng số lượng",
       "lang_bill_to": "Hóa đơn cho",
       "lang_cancel": "Hủy",
+      "lang_card": "Thẻ",
+      "lang_cash": "Tiền mặt",
       "lang_center": "Trung tâm",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "Tên khách hàng",
@@ -13215,7 +13382,8 @@
       "lang_total": "Tổng cộng",
       "lang_totals": "Tổng số",
       "lang_type": "Kiểu",
-      "lang_unit_price": "Đơn giá"
+      "lang_unit_price": "Đơn giá",
+      "lang_wallet": "Ví:"
     },
     "zh-CN": {
       "lang_address_title": "地址",
@@ -13235,6 +13403,8 @@
       "lang_bill_print_total_qty": "总数量",
       "lang_bill_to": "Bill to",
       "lang_cancel": "取消",
+      "lang_card": "卡片",
+      "lang_cash": "现金",
       "lang_center": "中心",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "客户姓名",
@@ -13451,7 +13621,8 @@
       "lang_total": "合计",
       "lang_totals": "总计",
       "lang_type": "类型",
-      "lang_unit_price": "单价"
+      "lang_unit_price": "单价",
+      "lang_wallet": "钱包："
     },
     "zh-TW": {
       "lang_address_title": "地址",
@@ -13471,6 +13642,8 @@
       "lang_bill_print_total_qty": "總數量",
       "lang_bill_to": "計費至",
       "lang_cancel": "取消",
+      "lang_card": "卡",
+      "lang_cash": "現金",
       "lang_center": "中心",
       "lang_cgst_tax_receiving": "CGST",
       "lang_customer_name": "客戶名稱",
@@ -13687,7 +13860,8 @@
       "lang_total": "合計",
       "lang_totals": "總計",
       "lang_type": "類型",
-      "lang_unit_price": "單位價格"
+      "lang_unit_price": "單位價格",
+      "lang_wallet": "錢包:"
     }
   }
 }

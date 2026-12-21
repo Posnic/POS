@@ -269,6 +269,15 @@ giving current wording priority. Run node scripts/build-wording-catalog.js
 --check after extraction and regeneration. No extra sync collection is
 needed for bundled labels. Shop wording continues through existing APIs.
 
+A saved receipt uses the sale's original wording for the selected language.
+Missing labels use the installed language pack, then English. The current
+cashier's profile still applies to design previews and legacy receipts without
+snapshots. Cash, Card and Wallet are included in new document snapshots.
+Keep custom methods and rows with a printed reference verbatim. The existing
+sales sync path carries the snapshot. Never rewrite earlier sales or replay a
+refund to update its wording. Run CHECK_DECIMAL_PACK=return in Tamil and
+Arabic to verify the refund block at 58 mm, 80 mm and A4.
+
 For product search recovery, run authenticated.cjs with CHECK_SEARCH_GUIDE=1
 and --wallet-split for keyboard or --wallet-debt-balance-split-touch-ar
 or --wallet-debt-balance-split-touch-ta for narrow touch. The fixture
