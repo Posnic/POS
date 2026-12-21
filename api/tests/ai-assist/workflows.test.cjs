@@ -50809,8 +50809,8 @@ if(process.env.ASSIST_MOBILE_SCATTER)test('handset compares complete months by b
       const r=e.getBoundingClientRect();
       return [r.top+2,r.bottom-2].every(y=>e.contains(document.elementFromPoint(r.left+r.width/2,y)));
     });
-    assert.ok(visible,'Comparison axes and readout should fit '+width);
     await page.screenshot({path:base+'-plot.png'});
+    assert.ok(visible,'Comparison axes and readout should fit '+width);
     await btn('Table').tap();
     const selected=page.getByTestId('report-selected-row');
     await selected.getByText(rows[5][0],{exact:true}).waitFor();
@@ -50835,6 +50835,96 @@ if(process.env.ASSIST_MOBILE_SCATTER)test('handset compares complete months by b
     assert.deepEqual(after,before);
     fs.writeFileSync(base+'.json',JSON.stringify({before,after,calls,circles,box,readings,hover,visible,table,csv,errors},null,2));
     await page.close();
+  }
+});
+
+if(process.env.PERIOD_CHART_DIR)for(const mobile of [false,true])for(const width of (mobile?[320,390,667,768]:[320,390,768,1440]))
+test('partial sales months stay separate on '+(mobile?'mobile ':'web ')+width,async t=>{
+  const moment=require('moment-timezone'),now=moment.tz('Asia/Kolkata').startOf('month');
+  const question='Show monthly sales for the last six months including this month';
+  const dir=process.env.PERIOD_CHART_DIR,base=path.join(dir,(mobile?'Mobile':'Web')+width);
+  const amounts=[100,0,70,120,150,900];
+  const rows=amounts.map((value,i)=>[now.clone().subtract(5-i,'months').format('YYYY-MM'),value,Number(value>0),i===5?'Partial':'Full']);
+  const sales=db.collection('sales');
+  const source=rows.flatMap(([label,sales_total],i)=>sales_total?[{...scope,sales_total,
+    date:now.clone().subtract(5-i,'months').toDate(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2}]:[]);
+  const {insertedIds}=await sales.insertMany(source);
+  const filter={_id:{$in:Object.values(insertedIds)}};
+  t.after(()=>sales.deleteMany(filter));
+  const snapshot=()=>sales.find(filter).sort({_id:1}).toArray(),before=await snapshot();
+  let reply,points,reading,description,previous,restored;
+  if(mobile){
+    const {page,login,btn}=await handsetFixture(t,width,async(route,req,pathname)=>{
+      const res=await nativeFetch(url+pathname,{method:req.method(),body:req.postData()||undefined,
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+      const json=await res.json();
+      if(pathname.endsWith('/ask'))reply=json.data;
+      return route.fulfill({status:res.status,json});
+    },String(branch));
+    await login();
+    await page.getByTestId('assist-question').fill(question);
+    await btn('Send').click();
+    const plot=page.getByTestId('trend-plot'),output=page.getByTestId('trend-reading');
+    await plot.locator('svg path').first().waitFor();
+    const read=()=>plot.getAttribute('aria-valuetext');
+    await plot.focus();
+    await page.keyboard.press('End');
+    description=await read();
+    reading=await output.innerText();
+    points=await plot.locator('svg path').first().getAttribute('d');
+    await page.getByTestId('report-timeline').evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:base+'.png'});
+    assert.ok(await page.getByTestId('report-timeline').evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.scrollWidth<=el.clientWidth+1 && [r.top+2,r.bottom-2].every(y=>
+        el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+    }),'Month, scale and selected amount should fit together');
+    await page.keyboard.press('ArrowLeft');
+    previous=await read();
+    await page.keyboard.press('ArrowRight');
+    restored=await read();
+  }else{
+    const {page}=await openReviewWidget(t,width,dir,question,false);
+    await page.waitForSelector('.assist-trend-nav button',{visible:true});
+    reply=await page.evaluate(()=>window.events.find(e=>e.question)?.response);
+    const read=()=>page.$eval('.assist-trend-nav [role=status]',el=>el.innerText);
+    await page.focus('.assist-trend-nav button');
+    await page.keyboard.press('End');
+    reading=await read();
+    points=await page.$$eval('.assist-trend polyline',lines=>lines.map(line=>line.getAttribute('points')));
+    description=await page.$eval('.assist-trend circle.selected title',el=>el.textContent);
+    await page.$eval('.assist-trend',el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:base+'.png'});
+    await page.keyboard.press('ArrowLeft');
+    previous=await read();
+    await page.keyboard.press('ArrowRight');
+    restored=await read();
+    await page.evaluate(()=>[...document.querySelectorAll('.assist-business-report button')].find(b=>b.textContent==='Area').click());
+    await page.waitForSelector('.assist-trend polygon');
+    const area=await page.$eval('.assist-trend polygon',el=>el.getAttribute('points'));
+    assert.equal(area.split(' ').length,7,'Only five full months plus the two baseline vertices');
+    assert.ok(!area.includes('312,'),'Partial month must not extend the filled area');
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  const view=reply.presentation||reply.presentations[0];
+  fs.writeFileSync(base+'.json',JSON.stringify({question,width,mobile,source:source.map(r=>[r.date,r.sales_total]),intent:reply.intent,
+    answer:reply.answer,view,points,reading,description,previous,restored,unchanged:true},null,2));
+  assert.deepEqual(view.rows,rows);
+  assert.match(reply.answer,/up 50.00 \(50.0%\)/);
+  assert.equal(view.stats.at(-1)[1],'150.00');
+  assert.match(reading,/Partial/);
+  assert.match(description,/Partial/);
+  assert.match(previous,/Full/);
+  assert.match(previous,/150[.]00/);
+  assert.equal(restored,mobile?description:reading);
+  if(mobile){
+    assert.match(description,/Bills · 1/);
+    assert.equal((points.match(/L/g)||[]).length,4);
+    assert.equal((points.match(/M/g)||[]).length,2);
+  }else{
+    assert.equal(points.length,1);
+    assert.equal(points[0].split(' ').length,5);
   }
 });
 

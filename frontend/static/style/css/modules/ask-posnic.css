@@ -2558,6 +2558,7 @@
 .assist-trend .assist-axis-labels { grid-column:2; font-size:12px; gap:4px; flex-wrap:wrap; }
 .assist-data-pane .assist-trend svg { cursor:crosshair; border:0; align-self:center; }
 .assist-trend circle.selected { stroke:var(--bs-body-bg,#fff); stroke-width:2px; }
+.assist-trend circle.assist-partial-period { fill:var(--bs-body-bg,#fff); stroke:currentColor; stroke-width:2px; }
 .assist-overlap {
     display: grid;
     gap: 6px;

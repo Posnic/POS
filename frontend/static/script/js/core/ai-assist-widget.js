@@ -1066,10 +1066,12 @@ $(function () {
             const fraction=scatter ? row[xColumn]/xMax : (ticks[i]-ticks[0])/(endTick-ticks[0]);
             return [8 + 304 * fraction, y(row[index])];
         });
-        // Never interpolate across a missing local hour or calendar day.
+        // Partial weeks and months remain inspectable without implying a like-for-like change.
+        const hasPeriod=(timeAxis==='week'||timeAxis==='month') && columns[3]==='Period';
+        const partial=i=>hasPeriod && rows[i][3]==='Partial';
         let start = 0;
         for (let i = 1; !scatter && i <= ticks.length; i++) {
-            if (i < ticks.length && ticks[i] === ticks[i-1]+1) continue;
+            if (i < ticks.length && ticks[i] === ticks[i-1]+1 && !partial(i) && !partial(i-1)) continue;
             if (i-start > 1) {
                 const series = points.slice(start,i).join(' ');
                 if (mode==='area') {
@@ -1088,8 +1090,10 @@ $(function () {
         }
         const dots = points.map(([cx,cy],i) => {
             const dot = shape('circle',{cx,cy,r:3});
+            if(partial(i))dot.classList.add('assist-partial-period');
             const title = document.createElementNS(svg.namespaceURI,'title');
             title.textContent = rows[i][0] + ' · ' + format.format(rows[i][index]) +
+                (hasPeriod?' · '+rows[i][3]:'')+
                 (scatter?' · '+columns[xColumn]+' '+rows[i][xColumn]:'');
             dot.append(title);
             return dot;
