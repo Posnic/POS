@@ -505,6 +505,22 @@ async function test(shop, origin) {
                         getComputedStyle(el).whiteSpace==='nowrap';
                 })),preset+' header '+width);
                 if ([320,1024].includes(width)) {
+                    if (process.argv.includes('--notes')) {
+                        await page.tap('#sale-note');
+                        await page.waitForSelector('#note-editor[open]');
+                        assert.ok(await page.evaluate(()=>document.activeElement.matches('#note-editor textarea')));
+                        await page.keyboard.sendCharacter('Pickup · வாசல் ٣');
+                        for(const selector of ['#note-title','#note-editor textarea','#apply-note','#cancel-note'])
+                            assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#note-editor,#note-editor button,#note-editor textarea')]
+                            .filter(el=>el.offsetWidth).every(el=>el.scrollWidth<=el.clientWidth+1 &&
+                            el.getBoundingClientRect().right<=innerWidth+1 && el.getBoundingClientRect().left>=0 &&
+                            el.getBoundingClientRect().bottom<=innerHeight+1 && el.offsetHeight>=44)),preset+' notes bounds '+width);
+                        if(process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-notes-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await page.waitForSelector('#note-editor[open]',{hidden:true});
+                    }
                     if (tips) {
                         const rtl=width===320 && preset==='custom';
                         if (rtl) await page.$eval('#sale-tip',el=>el.dir='rtl');

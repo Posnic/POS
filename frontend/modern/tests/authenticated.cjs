@@ -83,7 +83,7 @@ async function run() {
         historyPeer:holdCase==='--hold-paid-history-peer',
         invoiceEmail:quoteDelivery || ['--invoices-paper','--document-issue-classic'].includes(modes[0]),
         invoiceCharges:['--invoices-issue','--invoices-issue-touch','--quotation-list','--quotation-list-touch','--quotation-list-invoice','--quotation-list-invoice-touch','--document-classic'].includes(modes[0]),
-        interruptBalanceSave:walletCase==='--wallet-debt-balance-save',deleteSales:(holdCase==='--hold-settle-edit-shift' && !!process.env.POSNIC_TEST_CANCEL_HOLD) || modes[0]?.startsWith('--quotation-list-delete') || modes[0]==='--document-classic' || holdCase==='--hold-delete-guard' || ['--invoices','--invoices-touch','--document-issue-classic','--invoices-issue','--invoices-issue-touch'].includes(modes[0]),discountCap:holdCase?.startsWith('--hold-paid-discount')?10:quoteTeam || modes[0]==='--invoices-issue-cap'?5:['--line-cap','--line-zero-cap'].includes(lineCase) ? 8 : capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',invoice:invoiceList || modes[0]?.startsWith('--quotation-list-invoice'),limitedQuotes:['--quotation-list-limited','--invoices-limited'].includes(modes[0]),quotation:quotation || modes[0]==='--invoices-cart-buyer',loseReply:holdCase==='--hold-paid-edit-lost'?'retail':quoteTeam?modes[0].endsWith('-touch'):modes[0]?.startsWith('--invoices-cart')?'invoice':modes[0]==='--quotation-list-invoice-touch'?'draft':quotation && ['--quotation-retry','--quotation-reload'].includes(modes[0])?'quotation':loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
+        interruptBalanceSave:walletCase==='--wallet-debt-balance-save',deleteSales:(holdCase==='--hold-settle-edit-shift' && !!process.env.POSNIC_TEST_CANCEL_HOLD) || modes[0]?.startsWith('--quotation-list-delete') || modes[0]==='--document-classic' || holdCase==='--hold-delete-guard' || ['--invoices','--invoices-touch','--document-issue-classic','--invoices-issue','--invoices-issue-touch'].includes(modes[0]),discountCap:holdCase?.startsWith('--hold-paid-discount')?10:quoteTeam || modes[0]==='--invoices-issue-cap'?5:['--line-cap','--line-zero-cap'].includes(lineCase) ? 8 : capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',invoice:process.env.CHECK_CART_NOTES==='documents' || invoiceList || modes[0]?.startsWith('--quotation-list-invoice'),limitedQuotes:['--quotation-list-limited','--invoices-limited'].includes(modes[0]),quotation:process.env.CHECK_CART_NOTES==='documents' || quotation || modes[0]==='--invoices-cart-buyer',loseReply:holdCase==='--hold-paid-edit-lost'?'retail':quoteTeam?modes[0].endsWith('-touch'):modes[0]?.startsWith('--invoices-cart')?'invoice':modes[0]==='--quotation-list-invoice-touch'?'draft':quotation && ['--quotation-retry','--quotation-reload'].includes(modes[0])?'quotation':loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -973,7 +973,39 @@ async function run() {
             assert.equal(await page.$eval('#cash', dialog => dialog.open),false);
         }
         const review = () => touch ? page.tap('#review') : key(profile ? 'F10' : 'F9');
+        const checkNotes=!!process.env.CHECK_CART_NOTES;
+        const saleText='Gate <B> & lobby\nவாசல் ٣', paymentText='Counter 4 & desk A';
+        const use=async selector=>{
+            if(touch)return page.tap(selector);
+            await tabTo(selector);
+            await key('Enter');
+        };
+        async function editNote(selector,value,action){
+            await use(selector);
+            await page.waitForSelector('#note-editor[open]');
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#note-editor textarea')),true);
+            if(value)await page.keyboard.sendCharacter(value);
+            if(action==='cancel'){
+                await key('F1');
+                await page.waitForSelector('#note-editor .sale-keytip');
+                await key('Escape');
+                await key('Escape');
+            }else await use(action);
+            await page.waitForSelector('#note-editor:not([open])');
+        }
+        if(checkNotes){
+            await editNote('#sale-note','Discard','cancel');
+            await editNote('#sale-note','Temporary','#apply-note');
+            await editNote('#sale-note','','#remove-note');
+            await editNote('#sale-note','  '+saleText+'  ','#apply-note');
+            await capture('noted');
+        }
         await review();
+        if(checkNotes){
+            await editNote('#payment-note',paymentText,'#apply-note');
+            assert.equal(writes,0);
+            await capture('payment-notes');
+        }
         if (profile) {
             await key('F1');
             assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(e=>e.textContent)),['Esc']);
@@ -985,8 +1017,27 @@ async function run() {
         else await key('Escape');
         await page.waitForSelector('#cash:not([open])');
         assert.equal(await db.collection('sales').countDocuments(),0);
+        if(checkNotes){
+            for(const [button,panel] of [['#save-quotation','#cart-quotation'],['#save-invoice','#cart-invoice'],['#hold-sale','#park-cart']]){
+                if(!await page.$(button+':enabled')){
+                    assert.notEqual(process.env.CHECK_CART_NOTES,'documents',button);
+                    continue;
+                }
+                await use(button);
+                await page.waitForSelector(panel+'[open]');
+                assert.match(await page.$eval(panel,el=>el.innerText),/Payment note/);
+                assert.equal(await page.$eval(panel+' .primary',el=>el.hidden),true);
+                await key('Escape');
+                await page.waitForSelector(panel+':not([open])');
+                console.log('PASS protected notes before',button);
+            }
+        }
         await review();
         await page.waitForSelector('#confirm',{visible:true});
+        if(checkNotes){
+            assert.deepEqual(await page.$$eval('#cash-notes div',els=>els.map(el=>el.textContent)),[saleText,paymentText]);
+            assert.equal(await page.$('#cash-notes :is(b,a)'),null);
+        }
         const breakdown = await page.$$eval('#cash dd', cells => cells.map(cell => cell.textContent));
         assert.deepEqual(breakdown,fixed ? ['₹80.00','-₹10.00','₹70.00'] : ['₹80.00','-₹8.00','₹72.00']);
         if (capped) assert.equal(await page.$eval('#cash-reason',el=>el.textContent),'Discount note · Damaged box');
@@ -1042,6 +1093,7 @@ async function run() {
         }
         if (loseReply) {
             await page.waitForFunction(() => document.querySelector('#confirm').textContent === 'Retry same sale');
+            if(checkNotes)assert.ok(await page.$eval('#payment-note',el=>el.disabled));
             assert.equal(await db.collection('sales').countDocuments(),1);
             await key('Escape');
             assert.equal(await page.$eval('#cash', dialog => dialog.open),true);
@@ -1059,6 +1111,14 @@ async function run() {
         if (!recovery) {
             await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
             const recorded=await db.collection('sales').findOne({});
+            if(checkNotes){
+                // Existing API sanitization normalizes tag names, while preview and print render plain text.
+                assert.equal(recorded.sales_description,saleText.replace('<B>','<b>'));
+                assert.equal(recorded.payment_description,paymentText);
+                assert.ok(await page.$eval('#cash-notes',el=>el.hidden && !el.textContent));
+                assert.ok(await page.$eval('#sale-note',el=>el.hidden && !el.classList.contains('has-note')));
+                console.log('PASS distinct plain text notes, Back, cancellation, remove and reset');
+            }
             await verifyReceipt?.(recorded);
             const confirmation=await page.$eval(compact?'#receipt-status':'#sale-cart > [role=status]',el=>{
                 const box=el.getBoundingClientRect();

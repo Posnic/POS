@@ -1,6 +1,6 @@
 // Never send a quote through the sale journal. Only opaque recovery IDs
 // survive a reload. Recovery checks the original document without selling.
-export function mountQuotation(root,{client,invoice=false,on,t,money,locale,current,customerLabel,ready,refresh,saved,view}) {
+export function mountQuotation(root,{notes,client,invoice=false,on,t,money,locale,current,customerLabel,ready,refresh,saved,view}) {
     const button=document.createElement('button');
     const kind=invoice?'invoice':'quotation';
     button.id='save-'+kind;
@@ -129,6 +129,12 @@ export function mountQuotation(root,{client,invoice=false,on,t,money,locale,curr
         const result=attempt.pricing[kind];
         open();
         active=attempt;
+        const conflict=notes?.conflict();
+        if(conflict){
+            alert.textContent=conflict;
+            back.focus();
+            return;
+        }
         if(!result?.revision || result.total!==attempt.total){
             const messages={
                 approval:t('lang_modern_quote_approval','Reduce or remove the discount that requires approval.'),

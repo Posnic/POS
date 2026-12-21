@@ -4,6 +4,7 @@ import { mountBalance } from './balance.mjs';
 import { mountDocumentBrowser } from './quote-browser.mjs';
 import { mountQuotation } from './quotation.mjs';
 import { mountHolds } from './holds.mjs';
+import { mountSaleNotes } from './sale-notes.mjs';
 import { mountTip, quotedDue, tipLabel } from './tips.mjs';
 import { mountLoyalty, outcome } from './loyalty.mjs';
 import { mountCoupon } from './coupon.mjs';
@@ -82,6 +83,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
       <aside id="sale-cart" aria-label="Cart">
         <div class="cart-heading">
           <h1>Cart</h1>
+          <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
           <button id="back-products" aria-controls="products">Back to products</button>
         </div>
         <label>Customer<select><option value="">Walk-in</option></select></label>
@@ -113,7 +115,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         <div class="total">Total <output></output></div>
         <button class="primary" id="review" disabled>Review cash payment</button>
       </aside>
-      <dialog id="cash" aria-labelledby="cash-title"><h2 id="cash-title">Cash payment</h2>
+      <dialog id="cash" aria-labelledby="cash-title"><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
+        <button type="button" id="payment-note" aria-haspopup="dialog"></button></div>
         <p></p><div class="tender-body"><div class="tender-methods"><button id="use-wallet" aria-pressed="false" hidden></button>
         <button id="split-toggle" aria-expanded="false" aria-controls="split-panel" hidden>Other payment methods</button>
         <div id="split-panel" hidden><div></div><small role="status" dir="auto" id="split-note"></small></div>
@@ -127,7 +130,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         <div id="change-panel" hidden>
           <label>Cash received<input id="cash-given" inputmode="decimal" autocomplete="off" aria-describedby="change-result"></label>
           <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
-        </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div role="alert"></div>
+        </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div id="cash-notes" hidden></div><div role="alert"></div>
         <button type="button" id="sale-time" aria-haspopup="dialog" hidden></button>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
@@ -167,6 +170,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
     const editLine = quickEdit && mountLineDiscount(root,{on,t,money,currency,locale,digits,signal:life.signal});
+    const notes=mountSaleNotes(root,{on,t});
+    get('#discount-reason').firstChild.nodeValue=t('lang_discountnote_title','Discount note (optional)');
     const note = get('#discount-note'), policy = get('#discount-policy');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const saleTime = mountSaleTime(root,{zone:saleTimeZone,locale,on,t,onCorrected(){
@@ -676,7 +681,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
         }
     }
-    const holdControls=hold && mountHolds(root,{t,
+    const holdControls=hold && mountHolds(root,{t,notes,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,
@@ -707,7 +712,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         client:quotationClient,on,t,money,locale,signal:life.signal,startSale:reviewQuotation
     });
     const cartDocument=(client,invoice=false)=>mountQuotation(root,{
-        client,invoice,on,t,money,locale,current:()=>quote,customerLabel,ready,
+        client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
         view:id=>{
             showCart(true);
             browseInvoices.show(id);
@@ -806,6 +811,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         renderPoints(points);
         coupon?.render(couponCode,!cart.size);
         renderCharges?.(charges,!cart.size);
+        notes.cart(!cart.size);
         renderTip?.(tip,!cart.size);
         if (!cart.size) {
             note.value = '';
@@ -1123,10 +1129,11 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             });
             return;
         }
+        notes.review(!!quote.fromQuotation);
         const reason = get('#discount-reason').hidden ? '' : note.value.trim();
         if (reason) quote.draft.discount_description = reason;
         else delete quote.draft.discount_description;
-        get('#cash-reason').textContent = reason ? 'Discount note · ' + reason : '';
+        get('#cash-reason').textContent = reason ? t('lang_discountnote_title','Discount note')+' · '+reason : '';
         get('#cash-reason').hidden = !reason;
         const details = get('#cash dl');
         details.replaceChildren();
@@ -1188,6 +1195,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         }
         const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
         let correctCredit=false, declined=false;
+        notes.lock(true);
         saleTime?.lock(true);
         pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
         try {
@@ -1264,7 +1272,8 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
             const quoteCustomer=quote.pricing.loyalty;
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
-            const saved=await pay(saleTime?.apply(attributed) ?? attributed,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
+            const documented=quote.fromQuotation?attributed:{...attributed,...notes.fields()};
+            const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             quote.done?.();
             drawer?.afterSale(saved);
             uncertain = false;
@@ -1350,6 +1359,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         } finally {
             pending = false;
             confirm.disabled = !!saleTime?.rejected;
+            notes.lock(uncertain);
             saleTime?.lock(uncertain);
             split.lock(uncertain);
             given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;

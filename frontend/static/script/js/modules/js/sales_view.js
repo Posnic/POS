@@ -2222,7 +2222,7 @@ PosnicPro.sales.view = {
                     let sales_description = data.sales_description;
                     if (data.print_sale_notes === true && $.trim(sales_description).length !== 0) {
                         $('.print-sale-notes-hide').show();
-                        $('.print-sale-notes').html(sales_description);
+                        $('.print-sale-notes').text(sales_description).css('white-space', 'pre-line');
                     } else {
                         $('.print-sale-notes-hide').hide();
                     }

@@ -2,7 +2,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -43,11 +43,11 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         const quote=current();
         if(!quote || saving || unknown || (seller && !seller.valid())) return;
         const {draft,total,pricing}=quote;
-        const issue=draft.create_customer_on_save?t('lang_hold_save_buyer','Save the customer separately before holding this cart.'):
+        const issue=notes?.conflict(true) || (draft.create_customer_on_save?t('lang_hold_save_buyer','Save the customer separately before holding this cart.'):
             draft.coupon_code || draft.redeem_points?t('lang_hold_remove_rewards','Remove coupons and points before holding. Apply them at payment.'):
             draft.tip_amount?t('lang_hold_remove_tip','Remove the staff tip before holding. Add it at payment.'):
             pricing.discountPolicy?.needsApproval?t('lang_hold_remove_discount','Remove the discount requiring approval before holding.'):
-            total===0?t('lang_hold_zero','Review this zero-total sale before completing it.'):'';
+            total===0?t('lang_hold_zero','Review this zero-total sale before completing it.'):'');
         get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
         help.hidden=false;
@@ -56,7 +56,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         confirm.textContent=holdLabel;
         error.textContent='';
         const note=get('#discount-note').value.trim();
-        attempt={quote,key:crypto.randomUUID(),draft:{...draft,...(seller?{salesperson_code:seller.value()}:{}),...(note?{discount_description:note}:{})}};
+        attempt={quote,key:crypto.randomUUID(),draft:{...draft,...notes?.fields(),...(seller?{salesperson_code:seller.value()}:{}),...(note?{discount_description:note}:{})}};
         panel.showModal();
         if(!issue)confirm.focus();
     });

@@ -520,6 +520,23 @@ An immediate customer save persists even when the sale is abandoned.
 
 Repeat with --electron for the disposable desktop host.
 
+## Sale and payment notes
+
+Open Sale note in the cart or Payment note in payment review. Use Save changes to
+apply a note, Escape to keep the previous value or Remove to discard it. The
+sale note can appear on receipts. Keep sensitive details out of both fields.
+
+Back retains both notes. Emptying the cart clears them. Holding an order retains
+the sale note. Remove the payment note before holding and both notes before
+saving an invoice or quotation. The cashier must choose what to discard.
+Existing sales_description and payment_description travel on the sale through
+the normal journal and branch sales sync. The API can normalize tag-like text.
+Preview and Classic sale note printing treat the text literally.
+
+Run tests/run.cjs with --notes for theme coverage. With CHECK_CART_NOTES=1,
+run tests/authenticated.cjs with --keyboard, --touch --electron, --retry or
+--hold-settle-touch --electron against the disposable shop.
+
 ## Order discounts and local manager approval
 
 New Sale keeps the discount with the cart. Enter an amount or use the percent

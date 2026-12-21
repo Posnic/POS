@@ -643,6 +643,13 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await key('Enter');
         await page.waitForFunction(()=>document.querySelector('#seller-selection select').value==='S014');
     }
+    const note=process.env.CHECK_CART_NOTES && 'Collect from desk B';
+    if(note){
+        await page.click('#sale-note');
+        await page.waitForSelector('#note-editor[open]');
+        await page.keyboard.sendCharacter(note);
+        await page.click('#apply-note');
+    }
     const park=()=>touch?page.tap('#hold-sale'):key('F4');
     await park();
     await page.waitForSelector('#park-cart[open]');
@@ -742,6 +749,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     const first=await state('Held');
     assert.equal(first.docs.length,1);
     const sale=first.docs[0];
+    if(note)assert.equal(sale.sales_description,note);
     if(seller){
         assert.equal(sale.salesperson_credit.name,'Meena');
         assert.equal(sale.salesperson_credit.via,'badge');
@@ -1236,6 +1244,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(final.docs.length,1);
             assert.equal(String(final.docs[0]._id),String(sale._id));
             assert.equal(final.docs[0].payment_status,'Paid');
+            if(note)assert.equal(final.docs[0].sales_description,note);
             assert.equal(final.docs[0].payment_pending,0);
             assert.equal(final.docs[0].partial_balance,target*40);
             assert.equal(final.docs[0].multi_payment.Cash,target*40);
