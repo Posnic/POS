@@ -59620,6 +59620,64 @@ test('mobile multilingual stock picker keeps the selected size and refreshes its
   fs.writeFileSync(path.join(dir,width+'-picker.json'),JSON.stringify({width,lang,trace},null,2));
 });
 
+if(process.env.ASSIST_MOBILE_REPLACEMENT_PLAN)for(const width of [320,390,667,768])
+test('mobile combined replacements refresh changed stock at '+width,async t=>{
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const {b,c,d,balances,prompt}=await competingBasket();
+  const trace=[],shared=width===390||width===667;
+  if(shared){
+    await db.collection('items').updateOne({_id:b},{$set:{available_quantity:7}});
+    await db.collection('items').updateOne({_id:c},{$set:{available_quantity:0}});
+  }
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    trace.push({pathname,status:res.status,body,answer:data?.answer||json.message,intent:data?.intent,
+      rows:data?.presentation?.rows,options:data?.replacements?.options,review:data?.cash_review,revision:data?.revision,total:data?.receipt_summary?.total,allocation:data?.receipt_summary?.allocation});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const plan=page.getByTestId('assist-replace-plan');
+  const base=path.join(dir,'Replacements-'+width);
+  const capture=async(stage,target)=>{
+    await target.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:base+'-'+stage+'.png'});
+  };
+  await login();
+  await page.getByTestId('assist-question').fill(prompt);
+  await btn('Send').click();
+  await plan.waitFor();
+  const label=await plan.innerText();
+  assert.match(label,/Check all replacements/);
+  assert.ok(label.includes('2 × Pear Fizz → '+(shared?'Apple':'Lime')+' Fizz'));
+  assert.ok(label.includes('5 × Plum Fizz → Apple Fizz'));
+  assert.ok(await plan.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().height>=44));
+  await capture('choices',plan);
+  const stock=shared?6:3;
+  await db.collection('items').updateOne({_id:b},{$set:{available_quantity:stock}});
+  const before=await balances();
+  await plan.click();
+  // The original table can already contain the same shortage label.
+  await page.getByText('1 item is short.',{exact:true}).waitFor();
+  const shortage=page.getByText(shared?'Short by 1':'Short by 2',{exact:true}).last();
+  await shortage.waitFor();
+  const turns=trace.filter(row=>row.pathname.endsWith('/ask'));
+  assert.equal(turns.length,2);
+  const result=turns[1];
+  assert.equal(result.body.basket_selection.enquiry,'availability');
+  assert.equal(result.body.basket_selection.lines,'2 x @item:'+(shared?b:c)+'\n5 x @item:'+b+'\n1 x @item:'+d);
+  assert.deepEqual(result.rows,shared?[['Apple Fizz',7,6,'Short by 1'],['Bread',1,10,'Available']]:
+    [['Lime Fizz',2,4,'Available'],['Apple Fizz',5,3,'Short by 2'],['Bread',1,10,'Available']]);
+  assert.equal(result.review,undefined);
+  assert.equal(await plan.count(),0);
+  await capture('recheck',shortage);
+  const after=await balances(),sales=await db.collection('sales').countDocuments(scope);
+  assert.deepEqual(after,before);
+  assert.equal(sales,0);
+  fs.writeFileSync(base+'.json',JSON.stringify({prompt,width,shared,label,before,after,sales,
+    turns:turns.map(({status,intent,answer,rows})=>({status,intent,answer,rows}))},null,2));
+});
+
 if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])
 test('mobile stock choices recheck alternatives and checkout at '+width,async t=>{
   const customer=new ObjectId(),shop=require('../../src/utils/mobile-shop-id')(license);
