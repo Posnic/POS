@@ -146,13 +146,57 @@ function restatedLevel(requested) {
   const clause=detail.replace(/^anything /,"what's ").replace(closing,'');
   return englishLevel(clause,clause);
 }
-// Exact zero is a different report from both negative and low stock.
+// Parse the whole request so a date, outlet, category or second condition
+// cannot silently disappear. "No stock" includes negative balances.
+function quantityPattern(subject, {zeroStock,negativeStock,depletedStock}, tail='') {
+  const parts=Object.entries({zeroStock,negativeStock,depletedStock})
+    .filter(([,pattern])=>pattern).map(([key,pattern])=>'(?<'+key+'>'+pattern+')');
+  return new RegExp('^'+subject+'(?:'+parts.join('|')+')'+tail+'$', 'u');
+}
+const tamilPresence=' (?:உள்ள|இருக்கிற|இருக்கும்|இருக்குற|இருக்கற)';
+const quantityPatterns=[
+  quantityPattern(
+    '(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?'+
+    '(?:இப்போதைக்கு |தற்போது |இப்போது |இப்போ )?(?:சரியாக )?(?:ஸ்டாக்|ஸ்டாக்கில்|ஸ்டாக்ல|ஹேண்ட்ல|கையிருப்பு|கையிருப்பில்|இருப்பில்) ', {
+      zeroStock:'(?:சரியா(?:க)? )?(?:பூஜ்யம்|பூஜ்ஜியம்|0)'+tamilPresence,
+      negativeStock:'(?:மைனஸில்|நெகட்டிவ்(?: குவாண்டிட்டி)?|(?:பூஜ்ய|பூஜ்ஜிய)த்துக்கு(?:க்)? கீழே)'+tamilPresence,
+      depletedStock:'இல்லாத',
+    }, ' (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்க|ஐட்டங்கள்) (?:எவை|என்ன|என்னென்ன)'),
+  ...[
+    ['(?:बताइए )?(?:अभी )?किन (?:उत्पादों|आइटम्स|प्रोडक्ट्स|वस्तुओं) का स्टॉक ', ' है'],
+    ['(?:अभी )?जिन(?:के|का) (?:हाथ में मात्रा|स्टॉक|स्टाक) ', ' है,? उन (?:आइटम्स|उत्पादों|वस्तुओं) की (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)'],
+  ].map(([subject,tail])=>quantityPattern(subject,{
+    zeroStock:'शून्य|जीरो|0',
+    negativeStock:'माइनस में|ऋणात्मक|(?:शून्य|जीरो|0) से कम',
+    depletedStock:'खत्म|ख़त्म',
+  },tail)),
+  quantityPattern('¿?qué (?:productos|artículos) ',{
+    zeroStock:'tienen (?:(?:exactamente )?(?:cero|0) unidades en stock|stock cero)',
+    negativeStock:'tienen (?:existencias negativas|stock negativo)',
+    depletedStock:'están (?:agotados|sin stock)',
+  }, '(?: ahora| actualmente)?'),
+  quantityPattern('quais (?:produtos|itens) ',{
+    zeroStock:'(?:estão com|têm) estoque (?:zerado|zero)',
+    negativeStock:'(?:estão com|têm) estoque negativo',
+    depletedStock:'estão (?:sem estoque|esgotados)',
+  }, '(?: agora| atualmente)?'),
+  quantityPattern('quels (?:produits|articles) ',{
+    zeroStock:'ont un stock (?:nul|de (?:zéro|0))',
+    negativeStock:'ont un stock négatif',
+    depletedStock:'sont en rupture de stock',
+  }, '(?: actuellement)?'),
+  quantityPattern('welche (?:artikel|produkte) ',{
+    zeroStock:'haben (?:aktuell )?einen bestand von (?:null|0)',
+    negativeStock:'haben (?:aktuell )?einen negativen bestand',
+    depletedStock:'sind (?:aktuell )?ausverkauft',
+  }),
+];
 function quantityReport(question) {
-  const text=question.normalize('NFC').trim().toLowerCase().replace(/[.!?]+$/u,'').replace(/\s+/gu,' ').trim();
-  const hindi=/^(?:अभी )?जिन(?:के|का) (?:हाथ में मात्रा|स्टॉक|स्टाक) (माइनस में|ऋणात्मक|शून्य|जीरो|0) है,? उन (?:आइटम्स|उत्पादों|वस्तुओं) की (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)$/u.exec(text);
-  if(hindi)return /माइनस|ऋणात्मक/u.test(hindi[1])?'negativeStock':'zeroStock';
-  const match=/^(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?(?:தற்போது |இப்போது )?(?:சரியாக )?(?:ஸ்டாக்கில்|ஸ்டாக்ல|ஹேண்ட்ல|கையிருப்பில்|இருப்பில்) ((?:சரியா(?:க)? )?(?:பூஜ்யம்|பூஜ்ஜியம்|0)|நெகட்டிவ்(?: குவாண்டிட்டி)?|பூஜ்யத்துக்கு கீழே) (?:உள்ள|இருக்கற|இருக்குற) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்க|ஐட்டங்கள்) (?:எவை|என்ன|என்னென்ன)$/u.exec(text);
-  if (match) return /நெகட்டிவ்|கீழே/u.test(match[1])?'negativeStock':'zeroStock';
+  const text=conversationalBody(question);
+  for(const pattern of quantityPatterns){
+    const match=pattern.exec(text);
+    if(match)return Object.keys(match.groups).find(key=>match.groups[key]!==undefined);
+  }
 }
 function zeroNow(question) {
   return quantityReport(question)==='zeroStock';
@@ -190,7 +234,7 @@ function snapshot(question) {
 }
 // The controller must resolve the same comparison as report routing,
 // including requests with a polite introduction.
-const {conversational}=require('./ai-assist-request-prefix');
+const {conversational,conversationalBody}=require('./ai-assist-request-prefix');
 const resolve=conversational(snapshot,{report:true});
 // If a scoped threshold could not be parsed, a generic watchlist would
 // silently drop filters or include products exactly at the reorder point.

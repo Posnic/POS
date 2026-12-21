@@ -58225,6 +58225,57 @@ test('Tamil profit questions distinguish overhead deductions using actual expens
     assert.equal(expenseBasis(q),undefined,q);
 });
 
+test('current stock quantity questions retain the sign across languages and spoken requests',async()=>{
+  const {quantityReport}=require('../../src/services/ai-assist-stock-snapshot');
+  const ids=[];
+  for(const [name,amount] of [['Oats',-0.25],['Tea',0],['Sugar',0.25]])
+    ids.push(await item(name.toUpperCase(),{name,available_quantity:amount,reorder_point:1}));
+  for(const [index,extra] of [{branch_id:otherBranch},{license:new ObjectId()},{track_inventory:false},{is_active:false}].entries())
+    await item('EXCLUDED'+index,{available_quantity:index%2?-1:0,...extra});
+  const records=()=>db.collection('items').find({_id:{$in:ids}}).sort({_id:1}).toArray();
+  const before=await records();
+  const groups=[
+    ["வணக்கம், இப்போதைக்கு ஸ்டாக் பூஜ்யம் உள்ள பொருட்கள் எவை?","இப்போது கையிருப்பு பூஜ்ஜியத்துக்குக் கீழே உள்ள தயாரிப்புகள் என்ன?","வணக்கம், இப்போதைக்கு ஸ்டாக் இல்லாத பொருட்கள் எவை?"],
+    ["தயவுசெய்து கையிருப்பு சரியாக பூஜ்ஜியம் உள்ள பொருட்கள் எவை?","இப்போ ஸ்டாக் மைனஸில் இருக்கிற ஐட்டங்க என்னென்ன?","இப்போ கையிருப்பு இல்லாத ஐட்டங்க என்னென்ன?"],
+    ["अभी किन उत्पादों का स्टॉक शून्य है?","कृपया बताइए किन आइटम्स का स्टॉक शून्य से कम है।","अभी किन उत्पादों का स्टॉक खत्म है?"],
+    ["¿Qué artículos tienen exactamente cero unidades en stock?","¿Qué productos tienen existencias negativas ahora?","¿Qué productos están agotados ahora?"],
+    ["Quais produtos estão com estoque zerado agora?","Por favor, quais itens estão com estoque negativo?","Quais itens estão sem estoque?"],
+    ["Quels produits ont un stock nul ?","Bonjour, quels articles ont un stock négatif actuellement ?","Quels produits sont en rupture de stock ?"],
+    ["Welche Artikel haben einen Bestand von null?","Welche Produkte haben aktuell einen negativen Bestand?","Welche Artikel sind ausverkauft?"],
+  ];
+  const results=[];
+  const zero=['Tea','TEA',0], negative=['Oats','OATS',-0.25];
+  const reports=[['zero_stock',[zero]],['negative_stock',[negative]],['out_of_stock',[negative,zero]]];
+  for(const group of groups)for(const [index,question] of group.entries()){
+    const [expected,rows]=reports[index];
+    const answer=await ask(question);
+    assert.equal(answer.intent,expected,question+' '+answer.answer);
+    assert.deepEqual(answer.presentation.rows,rows,question);
+    assert.equal(quantityReport(question+' yesterday'),undefined);
+    const exported=await post('reports/catalog',{intent:answer.intent,report_branch:answer.catalog_branch});
+    assert.deepEqual(exported.rows,rows,question);
+    assert.equal(exported.pageHash,answer.pageHashes[0]);
+    results.push({question,intent:answer.intent,answer:answer.answer,rows:answer.presentation.rows,exportRows:exported.rows});
+  }
+  const after=await records();
+  assert.equal(before.length,3);
+  assert.deepEqual(after,before);
+  const balances=rows=>rows.map(x=>[x.name,x.available_quantity]);
+  if(process.env.ASSIST_QUANTITY_PROOF)fs.writeFileSync(process.env.ASSIST_QUANTITY_PROOF,
+    JSON.stringify({before:balances(before),results,after:balances(after)},null,2));
+});
+
+test('current stock quantity parser leaves compound, dated and scoped questions unresolved',()=>{
+  const {quantityReport}=require('../../src/services/ai-assist-stock-snapshot');
+  for(const question of [
+    'நேற்று ஸ்டாக் இல்லாத பொருட்கள் எவை?', 'சென்னை கிளையில் ஸ்டாக் இல்லாத பொருட்கள் எவை?',
+    'ஸ்டாக் இல்லாத பொருட்களை ஆர்டர் செய்', 'ஸ்டாக் குறைவாக உள்ள பொருட்கள் எவை?',
+    'किन उत्पादों का स्टॉक शून्य या कम है?', 'कल किन उत्पादों का स्टॉक शून्य था?',
+    '¿Qué artículos tienen cero unidades en stock en Madrid?', 'Quais produtos estão com estoque negativo ou zerado?',
+    'Quels produits ont un stock nul hier ?', 'Welche Artikel haben einen Bestand von null in Berlin?',
+  ])assert.equal(quantityReport(question),undefined,question);
+});
+
 test('current quantity comparisons distinguish exact zero, negative and the inclusive reorder boundary',async()=>{
   for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
     await item(name.toUpperCase(),{name,available_quantity:n,reorder_point:4});
