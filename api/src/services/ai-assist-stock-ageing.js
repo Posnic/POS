@@ -208,8 +208,31 @@ async function answer(req, question, preferences, refinement) {
     broken = 0,
     included = 0,
     remaining = 50000;
-  for (let i = 0; i < items.length; i += 200) {
-    const batch = items.slice(i, i + 200);
+  // Only products with an attributable positive balance and a usable cost
+  // need FIFO layers. Keep the catalog cap independent of the movement cap.
+  const eligible = [];
+  for (const item of items) {
+    const q = quantity(item.available_quantity);
+    if (q === 0n) continue;
+    const cost = decimal(
+      [item.company_price, item.cost_price, item.purchase_price].find(
+        (v) => v != null && String(v).trim()
+      ),
+      10
+    );
+    if (
+      q === null ||
+      !cost ||
+      cost.units < 0n ||
+      new Set((item.branch_access || []).map((v) => String(v.branch_id))).size > 1
+    ) {
+      excluded++;
+      continue;
+    }
+    eligible.push({ _id: item._id, q, cost });
+  }
+  for (let i = 0; i < eligible.length; i += 200) {
+    const batch = eligible.slice(i, i + 200);
     const byId = new Map();
     const cursor = req.db
       .collection('stocklogs')
@@ -241,25 +264,8 @@ async function answer(req, question, preferences, refinement) {
       if (!byId.has(key)) byId.set(key, []);
       byId.get(key).push(log);
     }
-    for (const item of batch) {
-      const q = quantity(item.available_quantity);
-      if (q === 0n) continue;
-      const cost = decimal(
-        [item.company_price, item.cost_price, item.purchase_price].find(
-          (v) => v != null && String(v).trim()
-        ),
-        10
-      );
-      if (
-        q === null ||
-        !cost ||
-        cost.units < 0n ||
-        new Set((item.branch_access || []).map((v) => String(v.branch_id))).size > 1
-      ) {
-        excluded++;
-        continue;
-      }
-      let units = layers(q, byId.get(String(item._id)) || [], now, bands, ageLimit);
+    for (const { _id, q, cost } of batch) {
+      let units = layers(q, byId.get(String(_id)) || [], now, bands, ageLimit);
       if (!units) {
         broken++;
         units = bands.map(() => 0n);

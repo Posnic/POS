@@ -45146,6 +45146,65 @@ test('stock ageing reconciles a posted delivery, stock loss and receipt void aga
   if(process.env.ASSIST_AGE)require('node:fs').writeFileSync(process.env.ASSIST_AGE.replace('.json','-native.json'),JSON.stringify({question,stages}));
 });
 
+test('inventory ageing spends the movement limit only on stock that can be valued',async t=>{
+  const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
+  t.after(()=>branches.replaceOne({_id:branch},original));
+  await branches.updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true,time_zone:'Asia/Kolkata'}});
+  const items=db.collection('items'),logs=db.collection('stocklogs');
+  const empty=await item('SOLD-OUT',{available_quantity:'0.000'});
+  const live=await item('ON-HAND',{available_quantity:3,company_price:'2.335'});
+  await item('UNKNOWN-COST',{company_price:null});
+  await item('SHARED',{branch_access:[{branch_id:branch},{branch_id:otherBranch}]});
+  await items.insertMany(Array.from({length:401},(_,i)=>({...scope,itemid:'EMPTY-'+i,name:'Empty '+i,
+    available_quantity:0,company_price:5,track_inventory:true})));
+  const start=Date.now()-100*86400000;
+  for(let i=0;i<50000;i+=2500){
+    await logs.insertMany(Array.from({length:2500},(_,j)=>({...scope,view_item_id:empty,
+      date:new Date(start+i+j),opening_balance:j%2,closing_balance:1-j%2,process:j%2?'Sale':'Add Receiving'})));
+  }
+  await logs.insertOne({...scope,view_item_id:String(live),date:new Date(start),opening_balance:0,closing_balance:3,process:'Add Receiving'});
+  const prototype=Object.getPrototypeOf(logs),find=prototype.find;
+  const lookups=[];
+  t.mock.method(prototype,'find',function(filter,...args){
+    if(this.collectionName==='stocklogs' && filter?.view_item_id?.$in)
+      lookups.push([...new Set(filter.view_item_id.$in.map(String))]);
+    return find.call(this,filter,...args);
+  });
+  const question='What is the value of stock older than 90 days?';
+  const began=performance.now();
+  const result=await ask(question);
+  const durationMs=Math.round(performance.now()-began);
+  const evidence={question,durationMs,products:405,emptyMovements:50000,queries:lookups.length,
+    requestedProducts:lookups.reduce((n,list)=>n+list.length,0),answer:result.answer,view:result.presentation};
+  const save=()=>{if(process.env.ASSIST_AGE_WORKLOAD)fs.writeFileSync(process.env.ASSIST_AGE_WORKLOAD,JSON.stringify(evidence,null,2));};
+  save();
+  assert.equal(result.intent,'stock_ageing');
+  assert.deepEqual(result.presentation?.rows,[['Up to 90 days',0,0],['Over 90 days',7.01,1],['Unknown age',0,0]],result.answer);
+  assert.match(result.presentation.warning,/2 products excluded/);
+  assert.deepEqual(lookups,[[String(live)]]);
+  await items.updateOne({_id:empty},{$set:{available_quantity:1}});
+  await logs.insertOne({...scope,view_item_id:empty,date:new Date(),process:'Add Receiving',opening_balance:0,closing_balance:1});
+  const limited=await ask(question);
+  assert.equal(limited.presentation,undefined);
+  assert.match(limited.answer,/50,000 movements.*No partial total/);
+  evidence.afterRestock=limited.answer;
+  await items.updateMany({_id:{$in:[empty,live]}},{$set:{available_quantity:0}});
+  lookups.length=0;
+  const none=await ask(question);
+  assert.equal(none.presentation,undefined);
+  assert.match(none.answer,/No reliable cost total/);
+  assert.deepEqual(lookups,[]);
+  evidence.noEligibleQueries=lookups.length;
+  await items.updateMany({...scope,itemid:/^EMPTY-/},{$set:{available_quantity:1}});
+  const multiple=await ask(question);
+  assert.deepEqual(multiple.presentation.rows,[['Up to 90 days',0,0],['Over 90 days',0,0],['Unknown age',2005,401]]);
+  assert.deepEqual(lookups.map(batch=>batch.length),[200,200,1]);
+  assert.equal(new Set(lookups.flat()).size,401);
+  evidence.batches=lookups.map(batch=>batch.length);
+  evidence.undated=multiple.presentation.rows[2];
+  save();
+});
+
 test('inventory age thresholds value remaining receipt layers on the outlet calendar',async t=>{
   await setMode('read');
   const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
