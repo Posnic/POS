@@ -62754,7 +62754,7 @@ test('gross margin percentage ties round from decimals for both signs across cur
   }
   assert.equal(reply.answer.match(/1\.01%/g)?.length,3);
   assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
-  if(process.env.MARGIN_CHART_WEB)await require('./margin-chart-web.cjs')(t,{url,token,branch,question,results,download});
+  if(process.env.MARGIN_CHART_WEB)await require('./margin-chart-web.cjs')(t,{url,token,branch,question,results,download,resolveContrast});
   // Fractional quantities on legacy receipts can have unit costs only.
   const weighted=(name,qty,unitCost,amount)=>({item_id:name,item_name:name,item_quantity:qty,
     company_price:unitCost,total_amount:amount,tax_amount:0,item_unit:'kg'});

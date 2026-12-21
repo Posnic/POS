@@ -5,7 +5,7 @@ const path=require('node:path');
 const fs=require('node:fs');
 const {openTill}=require('./responsive-checkout.cjs');
 
-module.exports=async function checkMargins(t,{url,token,branch,question,results,download}){
+module.exports=async function checkMargins(t,{url,token,branch,question,results,download,resolveContrast}){
   const output=process.env.MARGIN_CHART_WEB;
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
   t.after(()=>browser.close());
@@ -39,14 +39,24 @@ module.exports=async function checkMargins(t,{url,token,branch,question,results,
           const tip=el.querySelector('.assist-bar-detail')?.getBoundingClientRect();
           return {focusFits:target.top>=feed.top-1 && target.bottom<=feed.bottom+1,
             detailFits:!tip || (tip.top>=feed.top-1 && tip.bottom<=feed.bottom+1),overflow:el.scrollWidth-el.clientWidth,
-          pane:el.querySelector('.assist-data-pane').scrollWidth-el.querySelector('.assist-data-pane').clientWidth};});
+            pane:el.querySelector('.assist-data-pane').scrollWidth-el.querySelector('.assist-data-pane').clientWidth};});
         const audit=process.env.AXE_CORE_PATH?await card.evaluate(async el=>{
           const scan=await axe.run(el,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
-          return {passed:scan.passes.length,violations:scan.violations.map(v=>v.id),incomplete:scan.incomplete.map(v=>v.id)};
+          return {version:scan.testEngine.version,passed:scan.passes.length,violations:scan.violations.map(v=>v.id),
+            incomplete:scan.incomplete.map(v=>v.id),
+            review:scan.incomplete.flatMap(rule=>rule.nodes.map(node=>({rule:rule.id,target:node.target})))};
         }):null;
+        if(audit)await resolveContrast(page,audit);
         screens.push({code,width,stage,image,...bounds,audit});
         fs.writeFileSync(path.join(output,'screens.json'),JSON.stringify(screens,null,2));
-        if(audit)assert.deepEqual(audit.violations,[]);
+        if(audit){
+          assert.deepEqual(audit.violations,[]);
+          assert.deepEqual(audit.incomplete.filter(rule=>rule!=='color-contrast'),[]);
+          for(const entry of audit.review){
+            const check=audit.inView.find(row=>row.selector===entry.target[0]);
+            assert.ok(check.passed && !check.unresolved.length && !check.violations.length,JSON.stringify(check));
+          }
+        }
         assert.ok(bounds.overflow<=1 && bounds.pane<=1 && bounds.focusFits && bounds.detailFits,JSON.stringify(bounds));
       };
       await card.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
