@@ -1818,6 +1818,66 @@ describe('SalesService', () => {
       );
     });
 
+    test.each(['initial','conditional'])('reports scoped stock on %s refusal before saving', async stage => {
+      BaseModel.getDb.mockResolvedValue({ collection: () => ({ findOne: async () => null }) });
+      try {
+        const key = 'stock-shortage-attempt';
+        let available = stage === 'initial' ? 0 : 10;
+        mockItemRepositoryInstance.findItemById.mockImplementation(async () =>
+          makeItemDoc({ available_quantity: available }));
+        mockItemRepositoryInstance.deductStockIfAvailable.mockImplementationOnce(async () => {
+          available = 0.5;
+          return null;
+        });
+        const result = await salesService.processSale(
+          makeSaleData({ idempotencyKey: key, modern_stock_review: true }), '', 'Add', makeContext()
+        );
+        expect(result.status).toBe(false);
+        expect(result.data).toEqual({
+          code: 'stock_shortage', submission_outcome: 'attempt_refused', request_id: key,
+          shortages: [{ item_id: ITEM_ID, available: stage === 'initial' ? 0 : 0.5 }],
+        });
+        expect(salesRepository.create).not.toHaveBeenCalled();
+        expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+      } finally {
+        mockItemRepositoryInstance.deductStockIfAvailable.mockReset();
+        BaseModel.getDb.mockReset();
+      }
+    });
+
+    test.each(['released', 'missing', 'interrupted'])('multi-line stock rollback is %s', async mode => {
+      BaseModel.getDb.mockResolvedValue({ collection: () => ({ findOne: async () => null }) });
+      const ids = [ITEM_ID, '64f8f2f4c2b9c0a1e4b11112', '64f8f2f4c2b9c0a1e4b11113'];
+      try {
+        mockItemRepositoryInstance.findItemById.mockImplementation(async id =>
+          makeItemDoc({ _id: id, available_quantity: id === ids[2] && sold ? 0 : 10 }));
+        let sold = false;
+        mockItemRepositoryInstance.deductStockIfAvailable.mockImplementation(async id => {
+          if (id !== ids[2]) return { available_quantity: 8 };
+          sold = true;
+          return null;
+        });
+        mockItemRepositoryInstance.updateStock.mockImplementation(async id => {
+          if (id === ITEM_ID && mode === 'interrupted') throw Error('offline');
+          return { modifiedCount: id === ITEM_ID && mode === 'missing' ? 0 : 1 };
+        });
+        const result = await salesService.processSale(makeSaleData({
+          idempotencyKey: 'multi-line-rollback', modern_stock_review: true, sales_total: '600',
+          items: ids.map(item_id => makeItemPayload({ item_id })),
+        }), '', 'Add', makeContext());
+        expect(result.status).toBe(false);
+        expect(mockItemRepositoryInstance.updateStock.mock.calls).toEqual([[ids[0], 2], [ids[1], 2]]);
+        if (mode === 'released') expect(result.data).toMatchObject({
+          code: 'stock_shortage', shortages: [{ item_id: ids[2], available: 0 }],
+        });
+        else expect(result.data).toBeNull();
+        expect(salesRepository.create).not.toHaveBeenCalled();
+        expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+      } finally {
+        BaseModel.getDb.mockReset();
+      }
+    });
+
     test('rejects a concurrent stock conflict before creating the sale', async () => {
       mockItemRepositoryInstance.deductStockIfAvailable.mockResolvedValue(null);
       mockItemRepositoryInstance.findItemById

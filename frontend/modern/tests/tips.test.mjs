@@ -51,5 +51,5 @@ test('a collected tip can be the only cash due and never becomes product revenue
     const draft={items:[],tip_amount:5,tip_in_total:true,zero_due_review:'review'};
     await api.pay(draft,5,'one-sale',[],undefined,0);
     assert.deepEqual(recorded,submitted);
-    assert.deepEqual(submitted,{...draft,sales_total:0,multi_payment:{Cash:5},payment_mode:'Cash',idempotencyKey:'one-sale'});
+    assert.deepEqual(submitted,{...draft,modern_stock_review:true,sales_total:0,multi_payment:{Cash:5},payment_mode:'Cash',idempotencyKey:'one-sale'});
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkout} from '../checkout.mjs';
+import {create} from '../../static/script/js/modules/js/order-journal.js';
 
 function setup() {
     const requests = [];
@@ -16,7 +17,7 @@ function setup() {
             available_quantity:stock,...fields
         }]});
     }
-    return {api,requests,respond,session};
+    return {api,requests,respond,session,client};
 }
 
 test('barcode requests retain punctuation, leading zeroes and exact matching without the normal shelf limit',async()=>{
@@ -42,6 +43,46 @@ test('older suggestions cannot replace a newer stock snapshot or restore a paid 
     assert.equal(line.available,0);
     assert.equal(tile.available,0);
 });
+
+for (const scenario of ['first','retry','wrong ID','wrong item','malformed','storage failed','legacy','server error']) {
+    test('stock refusal reconciles only a new, matching and durable attempt · '+scenario,async()=>{
+        const {api,respond,session,client}=setup();
+        const data=new Map();
+        const storage={
+            getItem:key=>data.get(key)??null,
+            setItem(key,value){
+                if(scenario==='storage failed' && data.size)throw Error('Storage full');
+                data.set(key,value);
+            }
+        };
+        const open=()=>create(storage,()=>({...session,server:'test'}));
+        session.journal=open();
+        const scan=api.lookup('0123');
+        respond(0,1);
+        const [line]=await scan;
+        const slow=api.products('Bread');
+        const draft={items:[{item_id:'id',item_quantity:1}]};
+        const pay=()=>api.pay(draft,9,'same-attempt');
+        if(scenario==='retry'){
+            client.post=(_,done,fail)=>fail({status:0});
+            await assert.rejects(pay(),{uncertain:true});
+            session.journal=open();
+        }
+        const outcome={
+            code:'stock_shortage',submission_outcome:'attempt_refused',
+            request_id:scenario==='wrong ID'?'other':'same-attempt',
+            shortages:[{item_id:scenario==='wrong item'?'other':'id',available:scenario==='malformed'?null:0}]
+        };
+        client.post=(_,done,fail)=>fail({status:scenario==='server error'?503:400,
+            responseJSON:{type:'error',data:scenario==='legacy'?[{item_id:'id',item_quantity:0}]:outcome}});
+        await assert.rejects(pay(),{uncertain:scenario!=='first'});
+        assert.equal(JSON.parse([...data.values()][0]).state,scenario==='first'?'rejected':'pending');
+        assert.equal(line.available,scenario==='first'?0:1);
+        respond(1,9);
+        await slow;
+        if(scenario==='first')assert.equal(line.available,0);
+    });
+}
 
 test('untracked goods and explicitly allowed negative stock have no local quantity ceiling',async()=>{
     for (const fields of [{track_inventory:false},{negative_stock:true}]) {

@@ -139,6 +139,69 @@ exports.exercise = async ({page,db,classicScan:classic,mobileScan:touch,capture,
         return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
     },{},save);
     await capture('review');
+    if(process.env.CHECK_VARIANT_STOCK){
+        const item=await db.collection('items').findOne({name:'T-shirt / Green / Large'});
+        const competitor=await page.evaluate(({id,name})=>new Promise(resolve=>{
+            const key=crypto.randomUUID();
+            PosnicPro.post({url:'sales',idempotencyKey:key,data:JSON.stringify({
+                idempotencyKey:key,dine_type:'',customer_id:'',customer_name:'Walk-In-Customer',
+                items:[{item_id:id,item_name:name,item_quantity:3}],extra_discount:0,
+                extra_discount_type:'price',sales_total:240,payment_mode:'Cash',multi_payment:{Cash:240}
+            })},answer=>resolve(answer.type),xhr=>resolve(xhr.responseJSON?.message));
+        }),{id:String(item._id),name:item.name});
+        assert.equal(competitor,'success');
+        const blocked=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
+        await activate(save);
+        const response=await blocked;
+        assert.equal(response.status(),400);
+        const refusal=await response.json();
+        await page.waitForFunction(()=>!document.querySelector('#cash').open ||
+            document.querySelector('#cash [role=alert]').textContent);
+        await capture('shortage');
+        console.log('Stock refusal',JSON.stringify(refusal.data),'cart locked',await page.$eval('#cash',d=>d.hasAttribute('data-retrying')));
+        assert.equal(refusal.data.code,'stock_shortage');
+        assert.equal(refusal.data.submission_outcome,'attempt_refused');
+        assert.deepEqual(refusal.data.shortages,[{item_id:String(item._id),available:0}]);
+        const savedState=await page.evaluate(id=>Object.keys(localStorage)
+            .filter(k=>k.startsWith('posnic.order-journal.v1:') && k.endsWith(':'+id))
+            .map(k=>JSON.parse(localStorage.getItem(k)).state),refusal.data.request_id);
+        assert.deepEqual(savedState,['rejected']);
+        assert.equal(refusal.data.request_id,JSON.parse(response.request().postData()).idempotencyKey);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        assert.equal((await db.collection('items').findOne({_id:item._id})).available_quantity,0);
+        assert.equal(await page.$eval('.lines b',b=>b.textContent),item.name);
+        assert.ok(await page.$eval('#review',b=>b.disabled));
+        assert.ok(await page.$eval('#stock-notice',el=>el.innerText.includes('Green / Large')));
+        const reduce='.lines > div > button:first-of-type';
+        assert.ok(await page.$eval(reduce,b=>document.activeElement===b));
+        await activate(reduce);
+        if(touch)await page.tap('#back-products');
+        await activate(tile);
+        await page.waitForSelector(pop,{visible:true});
+        await activate(await find(axis,'Green'));
+        assert.ok(await (await find(leaves,'Large')).evaluate(e=>e.disabled));
+        await capture('sold-out');
+        await activate(await find(axis,'Blue'));
+        await activate(await find(leaves,'Large'));
+        if(touch)await page.tap('#open-cart');
+        await page.waitForSelector('#review:enabled');
+        if(touch)await page.tap('#review');else await key('F9');
+        await page.waitForSelector('#cash[open] #confirm:enabled');
+        await activate(save);
+        await page.waitForSelector('#classic:enabled',{visible:true});
+        assert.equal(writes(),3);
+        const sales=await db.collection('sales').find().toArray();
+        assert.deepEqual(sales.map(s=>Number(s.sales_total)).sort((a,b)=>a-b),[70,240]);
+        assert.ok(sales.every(s=>s.payment_status==='Paid' && !('modern_stock_review' in s)));
+        assert.equal((await db.collection('items').findOne({_id:item._id})).available_quantity,0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),2);
+        assert.equal((await db.collection('items').findOne({name:'T-shirt / Blue / Large'})).available_quantity,2);
+        assert.deepEqual(errors,[]);
+        await capture('recovered');
+        console.log('PASS competing 240, rejected 80, replacement 70. Two sales and two stock changes.');
+        return;
+    }
     if (language || touch) await activate(save);
     else await page.click(save);
     await page.waitForSelector(classic?'.sale-done-primary':'#classic:enabled',{visible:true});

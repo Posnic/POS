@@ -25,7 +25,7 @@ test('approval is sent only with the sale and never added to the pending journal
     assert.equal(requests[0].url,'authorizations/verify-card');
     assert.deepEqual(JSON.parse(requests[0].data),{action:'discount_apply',card_uid:'synthetic',sale_id:null});
     assert.deepEqual(JSON.parse(requests[1].data),{...journaled,approval_token:'fixture'});
-    assert.deepEqual(journaled,{...draft,sales_total:70,payment_mode:'Cash',multi_payment:{Cash:70},idempotencyKey:'sale-key'});
+    assert.deepEqual(journaled,{...draft,modern_stock_review:true,sales_total:70,payment_mode:'Cash',multi_payment:{Cash:70},idempotencyKey:'sale-key'});
 });
 
 test('a branch change invalidates an outstanding manager response',async()=>{

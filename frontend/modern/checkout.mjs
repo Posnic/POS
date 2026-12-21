@@ -144,9 +144,22 @@ export function checkout(client, session) {
             // A transport failure must leave the same ID pending. Release the
             // controls only after the journal has persisted a matching refusal.
             let refused = false;
-            if (!error.uncertain) {
+            const result=error.response?.data;
+            const stock=result?.code==='stock_shortage';
+            // A refusal on retry cannot rule out an earlier, still-running attempt.
+            const shortage=stock && payload.modern_stock_review && error.status===400 &&
+                result.request_id===entry.id && result.submission_outcome==='attempt_refused' &&
+                Array.isArray(result.shortages) && result.shortages.length &&
+                result.shortages.every(row=>row && Number.isFinite(row.available) && row.available>=0 &&
+                    entry.payload.items.some(line=>line.item_id===row.item_id) && balances.has(row.item_id));
+            if (!error.uncertain && (!stock || shortage)) {
                 try { refused = session.journal.reject(entry, error.response); }
                 catch { /* Storage or scope changed. Keep the original attempt locked. */ }
+            }
+            if (refused && shortage) {
+                error.stockRefused=true;
+                for (const {item_id,available} of result.shortages)
+                    balances.set(item_id,{version:++generation,available});
             }
             error.uncertain = !refused;
             throw error;
@@ -493,7 +506,8 @@ export function checkout(client, session) {
         },
         async pay(draft, total, key, pricedLines = [], approval, merchandiseTotal = total, wallet, credit, allocation) {
             return commit({
-                ...draft, sales_total: merchandiseTotal, payment_mode: 'Cash', multi_payment: { Cash: total },
+                ...draft, ...(!draft.source_quote_id ? {modern_stock_review:true} : {}),
+                sales_total: merchandiseTotal, payment_mode: 'Cash', multi_payment: { Cash: total },
                 ...(wallet ? {
                     wallet_check:true, partial_check:true, partial_balance:total,
                     customer_current_balance:wallet.available, wallet_amount:wallet.amount,

@@ -1987,6 +1987,21 @@ const processSale = async (
     const keyedHold = id === '' && process === 'Hold' && data.hold_request === true &&
       submissionDb && !extensionStock && !finalSaleData._id;
     let holdCommand;
+    // Only an ordinary keyed retail checkout opts into a receipt for this
+    // failed attempt. Legacy clients still read the original quantity array.
+    const stockRefusal = (rows) => {
+      if (process !== 'Add' || !submissionDb || data.modern_stock_review !== true ||
+          useSeating || extensionStock || exchange || data.source_quote_id) return rows;
+      return {
+        // No write by this attempt. A concurrent retry may still own this key.
+        submission_outcome: 'attempt_refused',
+        request_id: data.idempotencyKey,
+        code: 'stock_shortage',
+        shortages: rows.map(({ item_id, item_quantity }) => ({
+          item_id, available: Math.max(0, Number(item_quantity)),
+        })),
+      };
+    };
     // Inventory Verification BEFORE Insert (PHP lines 653-690)
     if (id === '' && !extensionStock && !keyedHold) {
       const insufficientItems = [];
@@ -2008,7 +2023,7 @@ const processSale = async (
       if (insufficientItems.length > 0) {
         return {
           status: false,
-          data: insufficientItems,
+          data: stockRefusal(insufficientItems),
           message: 'Your sales item quantity is mismatched.',
         };
       }
@@ -2153,20 +2168,28 @@ const processSale = async (
         }
         if (!reserved) {
           if (holdCommand) return holdReservation.refused(data.idempotencyKey, 'shortage');
+          let releaseFailed = false;
           for (const reservation of stockReservations.values()) {
-            await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+            try {
+              const restored = await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+              if (restored?.modifiedCount !== 1) releaseFailed = true;
+            } catch {
+              // Still release the remaining lines. Never acknowledge an incomplete rollback.
+              releaseFailed = true;
+            }
           }
+          if (releaseFailed) throw new Error('Unable to verify stock restoration.');
           const latest = await itemRepository.findItemById(request.doc._id);
           return {
             status: false,
-            data: [
+            data: stockRefusal([
               {
                 item_id: String(request.doc._id),
                 item_name: request.itemName,
                 requested_quantity: request.quantity,
                 item_quantity: Number(latest?.available_quantity || 0),
               },
-            ],
+            ]),
             message:
               'Stock changed at another billing counter. Please refresh the item and try again.',
           };

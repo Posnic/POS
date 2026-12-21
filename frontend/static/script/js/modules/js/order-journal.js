@@ -35,6 +35,9 @@
             }
             return entry;
         }
+        // Only the object returned by the first save represents a new attempt.
+        // A replay, including recovery after restart, may have an earlier request in flight.
+        var firstAttempts = new WeakSet();
         function save(payload) {
             var scope = owner(), id = payload && payload.idempotencyKey;
             if (typeof id !== 'string' || !id.trim()) throw new Error(t('lang_submission_id_required', 'An order request ID is required.'));
@@ -43,10 +46,16 @@
                 if (JSON.stringify(canonical(existing.payload)) !== JSON.stringify(canonical(clean))) {
                     throw new Error(t('lang_submission_resolve_first', 'Resolve the previous submission before sending changes.'));
                 }
+                if (existing.state === 'pending' && clean.modern_stock_review === true && !existing.replayed) {
+                    // A delayed first response must also see that another tab started recovery.
+                    existing.replayed = true;
+                    storage.setItem(key(scope, id), JSON.stringify(existing));
+                }
                 return existing;
             }
             var entry = { version: 1, owner: scope, id: id, state: 'pending', createdAt: Date.now(), payload: clean };
             storage.setItem(key(scope, id), JSON.stringify(entry));
+            firstAttempts.add(entry);
             return entry;
         }
         function pending() {
@@ -73,12 +82,16 @@
         }
         function reject(entry, response) {
             var outcome = response && response.data;
-            if (!entry || !response || response.type !== 'error' || !outcome ||
-                outcome.submission_outcome !== 'not_saved' || outcome.request_id !== entry.id) return false;
+            if (!entry || !response || response.type !== 'error' || !outcome || outcome.request_id !== entry.id) return false;
+            if (outcome.code === 'stock_shortage') {
+                if (outcome.submission_outcome !== 'attempt_refused' || !firstAttempts.has(entry) ||
+                    entry.payload.modern_stock_review !== true) return false;
+            } else if (outcome.submission_outcome !== 'not_saved') return false;
             var scope = owner();
             if (scope !== entry.owner) throw new Error(t('lang_submission_sign_in', 'Sign in before saving an order.'));
             var saved = read(scope, entry.id);
             if (!saved || saved.state !== 'pending') return false;
+            if (outcome.code === 'stock_shortage' && saved.replayed) return false;
             // Retain the rejected payload for diagnosis; never call it a sale.
             saved.state = 'rejected'; saved.rejection = response.message;
             storage.setItem(key(scope, entry.id), JSON.stringify(saved));

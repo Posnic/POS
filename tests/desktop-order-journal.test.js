@@ -94,3 +94,21 @@ for(const tender of ['Wallet','Card']){
   assert.equal(journal.matchesExchange(request,reply),false);
  });
 }
+
+
+test('a stock refusal cannot release a retried or recovered payment',()=>{
+ const store=setup(),journal=store.open();
+ const request={...payload(),modern_stock_review:true};
+ const entry=journal.save(request);
+ const refusal={type:'error',data:{code:'stock_shortage',request_id:entry.id,submission_outcome:'attempt_refused'}};
+ assert.equal(journal.reject(journal.save(request),refusal),false);
+ const recovered=store.open();
+ assert.equal(recovered.reject(recovered.pending()[0],refusal),false);
+ assert.equal(recovered.pending().length,1);
+ assert.equal(journal.reject(entry,refusal),false);
+ assert.equal(recovered.pending().length,1);
+ assert.deepEqual(recovered.pending()[0].payload,request);
+ const fresh=setup().open();
+ assert.equal(fresh.reject(fresh.save(request),refusal),true);
+ assert.equal(fresh.pending().length,0);
+});

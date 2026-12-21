@@ -218,6 +218,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();
+    const shortages=new Set();
     let charges=[];
     const renderCharges = chargesEnabled ? mountCharges(root,{
         t,on,signal:life.signal,money,locale,currency,digits,
@@ -553,6 +554,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         for (const line of cart.values()) {
             const {item,count}=line;
             const row = document.createElement('div');
+            line.row=row;
             const name = document.createElement('b');
             const label = item.selectedUnit && (!item.weighed || item.selectedUnit !== item.baseUnit) ? item.name + ' · ' + item.selectedUnit : item.name;
             name.textContent = label;
@@ -633,6 +635,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     function resetCart() {
         seller?.reset();
         cart.clear();
+        shortages.clear();
         customerIssue=undefined;
         deferred=undefined;
         receiptPhone=undefined;
@@ -791,6 +794,20 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         };
     }
     let discountTimer, selectedPercent=false;
+    function stockCorrection() {
+        for(const id of shortages) {
+            const line=[...cart.values()].find(l=>l.item.id===id);
+            if(!line || remaining(line.item)>=0) {
+                shortages.delete(id);
+                continue;
+            }
+            const {item}=line;
+            get('#stock-notice').textContent=item.name+' · '+t('lang_available','Available')+' '+
+                number(item.available)+' '+(item.baseUnit||'')+' · '+
+                t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.');
+            return line.row.querySelector(':scope > button:not(.edit-weight)');
+        }
+    }
     async function update(typing=false) {
         clearTimeout(discountTimer);
         const version = ++revision;
@@ -807,6 +824,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         discount.removeAttribute('aria-invalid');
         get('#discount-reason').hidden = true;
         if (!cart.size) {
+            shortages.clear();
             charges=[];
             tip=undefined;
             couponCode='';
@@ -886,6 +904,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 review.textContent = 'Request manager approval';
             }
             if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
+            if (stockCorrection()) return;
             quote = { draft, pricing, total, key: crypto.randomUUID() };
             controls();
         } catch (error) {
@@ -1303,12 +1322,24 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             // A rejected journal entry cannot be reused. Keep this cart and
             // total visible, with a new request only after a definite refusal.
             const refusal=error.response?.data;
-            declined=!error.uncertain && refusal?.submission_outcome==='not_saved' &&
+            declined=!error.uncertain && (error.stockRefused || refusal?.submission_outcome==='not_saved') &&
                 refusal.request_id===quote.key;
             if (declined) {
                 uncertain=false;
                 quote.key=crypto.randomUUID();
                 confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
+            }
+            if (declined && error.stockRefused && !quote.fromQuotation) {
+                dialog.close();
+                for(const row of refusal.shortages) shortages.add(row.item_id);
+                quote=null;
+                controls();
+                const action=stockCorrection();
+                if(action) {
+                    action.setAttribute('aria-describedby','stock-notice');
+                    action.focus();
+                } else await update();
+                return;
             }
             if (declined && saleTime && ['sale_time_policy','sale_time_invalid'].includes(refusal.code)) {
                 const alert=get('#cash [role=alert]');

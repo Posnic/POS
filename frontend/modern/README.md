@@ -403,6 +403,32 @@ The first three also run with --electron. The scale case uses simulated
 events through the production preload in a disposable host. The retry case
 injects a single pricing failure before any cash is taken.
 
+## When stock changes during payment
+
+The sales service still owns stock checks and conditional deductions. Modern
+retail checkout requests a structured stock response with modern_stock_review.
+This flag belongs to the local submission payload. It is absent from the saved
+sale. Classic keeps the existing quantity array. Deploy the API before enabling
+the updated client. An older API leaves the request pending for reconciliation.
+
+Only a matching first attempt with a verified shortage can return to editing.
+The journal records the refusal before the cart can change. Recovery after a
+lost response must use the same key. A replay marker stays in the local
+journal across tabs and restarts. It describes a request in flight on this
+installation, so other tills must never receive or execute it. An older
+client cannot interpret attempt_refused as a definitive not_saved.
+
+The cashier sees the affected item, remaining base stock and a reminder to
+check any cash received. Focus returns to decrease or remove. Review stays
+unavailable until the shortage is resolved. Prices are reviewed again with
+a new request ID. Do not charge twice. If the outcome is uncertain, keep the
+original request and reconcile it before any further sale for that order.
+
+With CHECK_VARIANT_STOCK=1 run the signed-in variant tests below to use the
+last three units in a competing cash sale while review is open. Verify no
+intermediate payment or stock movement and complete the replacement sale.
+The existing branch sales, items and stocklogs lanes are unchanged.
+
 ## Product families in New Sale
 
 Browse the same 48 shelf positions per request as Classic. The existing
