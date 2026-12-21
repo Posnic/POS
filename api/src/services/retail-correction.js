@@ -36,7 +36,7 @@ async function offer(db, sale, scope) {
       sale.paid_amount || sale.payments?.length || sale.manual_card_amount || sale.denomination_values?.length ||
       !Number.isFinite(total) || total <= 0 || Money.fromMinor(Money.toMinor(total, scope.branchSettings), scope.branchSettings) !== total ||
       String(sale.cashregister_id || '') !== (scope.register?.id || '') ||
-      sale.table_id || sale.table_number || sale.captain_payment_plan || sale.payment_correction_pending ||
+      sale.table_id || sale.table_number || sale.captain_payment_plan || sale.hold_edit_pending || sale.payment_correction_pending ||
       sale.payment_corrections?.length || sale.paid_bill_corrections?.length || sale.hold_settlement_id ||
       sale.balance_collection_id || sale.kitchen_required || sale.extension_stock_operation ||
       sale.exchange_origin || sale.outlet_id || sale.source_quote_id || sale.source_invoice_id || sale.billing_transaction_id ||

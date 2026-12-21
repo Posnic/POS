@@ -4991,6 +4991,7 @@ class SalesRepository {
         ...licenseFilter,
         is_deleted: { $ne: true },
         payment_correction_pending: { $exists: false },
+        hold_edit_pending: { $exists: false },
       };
       for (const field of [
         'branch_id', 'updated_date', 'sale_process', 'payment_status', 'payment_pending',

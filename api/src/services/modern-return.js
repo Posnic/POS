@@ -13,7 +13,7 @@ const payments = require('../helpers/sale-payment-summary');
 // Only display an original payment split when the saved tenders reconcile.
 // Never send payment references, provider details or customer data to lookup.
 function paymentSummary(sale, policy) {
-  if (sale.items_return?.length || sale.payment_correction_pending || sale.register_review_required)
+  if (sale.items_return?.length || sale.hold_edit_pending || sale.payment_correction_pending || sale.register_review_required)
     return;
   const due = sale.payment_pending ?? 0;
   const total = sale.sales_total;
@@ -177,7 +177,7 @@ async function review(db, scope, input, record) {
     sale.payment_status !== 'Paid' ||
     Number(sale.payment_pending || 0) ||
     (sale.cashregister_id && !scope.register) ||
-    sale.payment_correction_pending ||
+    sale.hold_edit_pending || sale.payment_correction_pending ||
     sale.register_review_required ||
     (sale.wallet_amount > 0 && !wallet) ||
     (sale.loyalty_redeem_points > 0 && !sale.loyalty_award?.debit) ||

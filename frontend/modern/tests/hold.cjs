@@ -946,9 +946,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(posted.length,1);
         }
         const lostEdit=process.env.POSNIC_TEST_EDIT_ACK;
-        const syncEdit=lostEdit==='crash' && process.env.POSNIC_GATEWAY_ROOT && require('./held-edit-sync.cjs');
+        const committed=['afterSale','afterLog','afterDrawer','afterUnlock'].includes(lostEdit);
+        const syncEdit=(lostEdit==='crash'||committed) && process.env.POSNIC_GATEWAY_ROOT && require('./held-edit-sync.cjs');
         if(syncEdit)await syncEdit('held',sale);
-        if(lostEdit==='crash')require('./held-edit-crash.cjs')();
+        if(committed)require('./held-payment-crash.cjs')(lostEdit);
+        else if(lostEdit==='crash')require('./held-edit-crash.cjs')();
         else if(lostEdit==='release'){
             const collection=require('../../../api/node_modules/mongodb').Collection.prototype;
             const update=collection.findOneAndUpdate;
@@ -984,6 +986,21 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 const log=await db.collection('stocklogs').findOne({process:'Edit Sale'});
                 assert.equal(log?.opening_balance,7);
                 assert.equal(log?.closing_balance,9);
+            }
+            if(committed){
+                assert.equal(http,500);
+                assert.equal(interrupted.docs[0].payment_status,'Paid');
+                assert.equal(interrupted.logs,lostEdit==='afterSale'?1:2);
+                if(shift){
+                    const drawer=await db.collection('cashregister').findOne({});
+                    assert.equal(drawer.register_sales[0].register_amount,['afterDrawer','afterUnlock'].includes(lostEdit)?120:0);
+                }
+                await page.waitForFunction(text=>document.querySelector('#collect-held').textContent===text,{},labels.lang_modern_retry_sale);
+                await capture('retry-edit');
+                if(syncEdit)await syncEdit(lostEdit==='afterUnlock'?'publishing':'pending',sale);
+                http=await confirm();
+                assert.deepEqual(posted[1],posted[0]);
+                assert.equal(settlement?.duplicate,true);
             }
             if(lostEdit==='reserve'||lostEdit==='crash'){
                 assert.equal(interrupted.docs[0].payment_status,'Unpaid');
@@ -1117,6 +1134,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(final.docs[0].multi_payment.Cash,target*40);
             assert.ok(final.docs[0].hold_settlement_id);
             assert.equal(final.docs[0].hold_edit_pending,undefined);
+            if(committed){
+                assert.equal(await db.collection('sale_hold_commands').countDocuments({state:'unlocking'}),0);
+                for(const lane of ['cashregister','stocklogs'])
+                    assert.equal(await db.collection(lane).countDocuments({'hold_projection_locks.0':{$exists:true}}),0);
+            }
             if(syncEdit)await syncEdit('paid',sale);
             assert.deepEqual(final.docs[0].hold_initial_reservations,sale.hold_initial_reservations);
             assert.equal(final.docs[0].idempotency_key,sale.idempotency_key);

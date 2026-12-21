@@ -38,7 +38,7 @@ describe('sales stock moves on transitions (source contract)', () => {
 
   test('the edit applies signed deltas to stock, both directions logged', () => {
     const editBlock = serviceSrc.slice(
-      serviceSrc.indexOf('for (const change of changes_items)'),
+      serviceSrc.indexOf('for (const change of heldMovements || changes_items)'),
       serviceSrc.indexOf("process: 'Edit Sale'")
     );
     /* more sold -> stock down; fewer sold -> stock back */
@@ -56,7 +56,9 @@ describe('sales stock moves on transitions (source contract)', () => {
     expect(ret.slice(0, 4000)).toMatch(/process: 'Return Sale'/);
     expect(ret.slice(0, 4000)).toMatch(/action: 'Add'/);
     /* only tracked items move, same gate as every other door */
-    expect(ret).toMatch(/track_inventory === true \|\| itemDoc\.track_inventory === 'true'/);
+    expect(ret).toMatch(/itemsCollection\.findOneAndUpdate\(\s*\{ \.\.\.itemFilter, track_inventory: \{ \$in: \[true, 'true'\] \} \}/);
+    expect(ret).toMatch(/available_quantity: \{ \$add: \[.*itemQty\]/);
+    expect(ret).toMatch(/if \(itemDoc\) \{\s*const openingBalance = Number\(itemDoc\.available_quantity/);
   });
 
   test('quantities move even when detailed logging is off - only the LOG is optional', () => {

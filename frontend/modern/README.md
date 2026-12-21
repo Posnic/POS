@@ -3597,10 +3597,20 @@ proves whether the extra units were deducted. Only the original attempt
 can resume after a lost reply or expiry of the five-minute edit lease.
 A different request cannot settle, cancel or clear the pending sale.
 A confirmed rejection restores only the quantities with matching local
-receipts. The conditional sale write clears the pending field. After a
-lost acknowledgement the service checks the same paid settlement before
-continuing the stock log and drawer updates. A reduction returns units
+receipts. The conditional sale write replaces the reservation with the
+remaining paid work. A retry checks the original settlement, reuses its
+stock log IDs and compares the exact unpaid register row before updating
+it. A closed or changed drawer requires review. A reduction returns units
 after payment and records its opening quantity atomically on the item.
+
+The sale clears hold_edit_pending after processing the stock logs and
+drawer. Until then hold_projection_locks on these rows prevent a sync
+checkpoint from advancing past unfinished work. A small local record in
+sale_hold_commands lets the same request resume lock removal even if the
+writer exits after clearing the sale marker. Each shift releases only
+that sale's lock. Sync across collections is eventually consistent.
+A paid sale can arrive before its drawer and stock logs. Retry on the
+originating till to finish outstanding writes before reconciliation.
 
 Update the Gateway and installed agent before enabling this POS version.
 Both ends must defer pending sales and protect the local lock against
@@ -3609,10 +3619,12 @@ stay local, and the existing sales, items, stocklogs and cashregister
 lanes carry outcomes. Switching layouts does not resolve a pending edit.
 Finish the original attempt before rolling back. Do not remove receipts
 or locks as a cleanup step. A missing journal, simultaneous disconnected
-payments or process death after sale commit still need reconciliation.
+payments or loss of the originating till still need reconciliation.
 
 Run the authenticated --hold-settle-edit-shift fixture with
-POSNIC_TEST_EDIT_ACK set to reserve, save or crash. The crash case uses
+POSNIC_TEST_EDIT_ACK set to reserve, save, crash, afterSale, afterLog,
+afterDrawer or afterUnlock. The last four stop the payment writer after
+the named write and retry the original request. The crash case uses
 a disposable writer and advances its test lease after exit. Set
 POSNIC_GATEWAY_ROOT to a separate test checkout for the offline-peer
 checks. Use --hold-settle-edit-down with POSNIC_TEST_EDIT_ACK=release

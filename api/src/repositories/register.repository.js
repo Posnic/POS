@@ -1842,13 +1842,14 @@ class RegisterRepository {
     }
   }
 
-  async addSaleRegisterEntry({ registerData, ...session }) {
+  async addSaleRegisterEntry({ registerData, holdLock, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const link = saleLink(registerData.sales_id ?? registerData.sale_id);
       const result = await collection.updateOne(
         { ...openShift(session), register_sales: { $not: { $elemMatch: link } } },
-        { $push: { register_sales: registerData }, $set: { updated_date: new Date() } }
+        { $push: { register_sales: registerData }, $set: { updated_date: new Date() },
+          ...(holdLock ? { $addToSet: { hold_projection_locks: holdLock } } : {}) }
       );
       if (result.matchedCount !== 1)
         return { status: false, message: 'Check the register session and existing sale entry.' };
@@ -1859,6 +1860,7 @@ class RegisterRepository {
         message: SUCCESS_MESSAGES.CHANGES_RETRIEVED,
       };
     } catch (error) {
+      if (holdLock) throw error; // Let the original payment retry a transient failure.
       console.error('Error in RegisterRepository.addSaleRegisterEntry:', error);
       return {
         status: false,
@@ -1868,7 +1870,7 @@ class RegisterRepository {
     }
   }
 
-  async updateSaleRegisterEntry({ saleId, registerData, expectedRow, ...session }) {
+  async updateSaleRegisterEntry({ saleId, registerData, expectedRow, holdLock, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const saleObjectId = new ObjectId(saleId);
@@ -1894,6 +1896,7 @@ class RegisterRepository {
           },
         },
         {
+          ...(holdLock ? { $addToSet: { hold_projection_locks: holdLock } } : {}),
           $set: {
             updated_date: new Date(),
             'register_sales.$.sales_id': saleObjectId,
@@ -1915,6 +1918,7 @@ class RegisterRepository {
         message: SUCCESS_MESSAGES.CHANGES_RETRIEVED,
       };
     } catch (error) {
+      if (holdLock) throw error; // Let the original payment retry a transient failure.
       console.error('Error in RegisterRepository.updateSaleRegisterEntry:', error);
       return {
         status: false,

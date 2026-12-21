@@ -41,18 +41,21 @@ module.exports=async function syncEdit(phase,sale) {
         const lanes=['sales','items','stocklogs','cashregister'];
         for(const lane of lanes){
             await pushCollection(a,new SyncState(a),config(0),lane);
-            if(phase!=='pending')await pullCollection(b,new SyncState(b),config(1),lane);
+            if(phase!=='pending'&&phase!=='publishing')await pullCollection(b,new SyncState(b),config(1),lane);
             await pullCollection(other,new SyncState(other),config(2),lane);
         }
         assert.equal(await other.collection('sales').countDocuments({_id:id}),0);
         for(const db of [cloud,b]){
             const bill=await db.collection('sales').findOne({_id:id});
             assert.equal(bill.hold_edit_pending,undefined);
-            assert.equal(bill.payment_status,phase==='paid'?'Paid':'Unpaid');
+            assert.equal(bill.payment_status,phase==='paid'||(phase==='publishing'&&db===cloud)?'Paid':'Unpaid');
             const product=await db.collection('items').findOne({name:'Croissant'});
             assert.equal(product.extension_stock_effects,undefined);
-            assert.equal(product.available_quantity,phase==='paid'||(phase==='pending'&&db===cloud)?7:9);
+            assert.equal(product.available_quantity,phase==='paid'||(['pending','publishing'].includes(phase)&&db===cloud)?7:9);
             const drawer=await db.collection('cashregister').findOne({});
+            assert.equal(drawer.hold_projection_locks,undefined);
+            assert.equal(await db.collection('stocklogs').countDocuments({hold_projection_locks:{$exists:true}}),0);
+            assert.equal(await db.collection('sale_hold_commands').countDocuments(),0);
             assert.equal(drawer.register_sales.length,1);
             assert.equal(drawer.register_sales[0].register_amount,phase==='paid'?120:0);
             assert.equal(await db.collection('stocklogs').countDocuments(),phase==='paid'?2:1);

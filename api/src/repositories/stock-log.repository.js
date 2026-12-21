@@ -223,6 +223,7 @@ class StockLogsRepository extends BaseModel {
       // A stable operation id records its stock audit exactly once.
       if (logData.operationId && ObjectId.isValid(logData.operationId)) {
         const stableId = new ObjectId(logData.operationId);
+        if (logData.holdLock) newLog.hold_projection_locks = [logData.holdLock];
         await collection.updateOne({ _id: stableId }, { $setOnInsert: newLog }, { upsert: true });
         return {
           status: true,

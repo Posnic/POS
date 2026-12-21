@@ -1,5 +1,6 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
 const { saleInstant, reviewedSaleTime, editableZone } = require('../helpers/sale-instant');
+const heldPayment = require('./held-payment-completion');
 const heldStock = require('./held-stock');
 const holdReservation = require('./hold-reservation');
 const pricingAuthority = require('./pricing-authority');
@@ -422,7 +423,7 @@ const processSale = async (
     const registerRepository = new RegisterRepository();
 
     const shift = { registerId: data.register_id, branchId, licenseId, userId, deviceId: context.deviceId };
-    let registerSnapshot;
+    let registerSnapshot, expectedRegisterRow;
     let firstRegisterEntry = id === '';
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
@@ -515,6 +516,7 @@ const processSale = async (
           );
           // An unpaid order started without a drawer may first collect
           // payment here. Never move an existing link between shifts.
+          if (heldCash) expectedRegisterRow = links[0];
           firstRegisterEntry = !existingSale.cashregister_id && !links.length &&
             !existingSale.paid_amount && !existingSale.partial_balance &&
             ['Hold', 'KOT'].includes(existingSale.sale_process);
@@ -2191,6 +2193,22 @@ const processSale = async (
     // have been validated. Return the exact core document before any sale write.
     // The payment coordinator persists it before asking a terminal to charge.
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
+    const drawerEntry = (saleId, salePrefixedId) => ({
+      // Internal Mongo ObjectId reference for cleanup / linkage
+      sales_id: saleId,
+      // Human-readable sale number for UI (e.g. SDS000123)
+      sale_no: salePrefixedId,
+      date: mongo_date,
+      // Preserve the row identity without counting unpaid holds in the
+      // register overview. Settlement updates this same entry.
+      register_amount: process === 'Hold' ? 0 : parseFloat(finalSaleTotAmount),
+      register_discount: process === 'Hold' ? 0 : parseFloat(sale_discount_amount),
+      register_tax: process === 'Hold' ? 0 : parseFloat(sale_tax_amount),
+      registerItems_return_total: 0.0,
+      register_paymentmode: data.payment_mode,
+      multi_payment: data.multi_payment || [],
+    });
+
     let result;
     if (id === '') {
       let holdInsert;
@@ -2496,10 +2514,21 @@ const processSale = async (
       heldRecovery = heldCash?.pricing && heldMovements?.length
         ? await require('./held-edit-reservation').claim(await BaseModel.getDb(), doc, reviewedHold, heldCash.receipt, heldMovements)
         : null;
+      const saveEdit = () => {
+        if (heldCash) {
+          doc.set('hold_edit_pending', heldPayment.prepare({
+            movements: heldMovements, receipt: heldCash.receipt, shift,
+            registerData: data.register_id && drawerEntry(doc._id, existingSale.sales_id),
+            first: firstRegisterEntry, expectedRow: expectedRegisterRow, at: mongo_date,
+            userName, reference: data.alternative_id || existingSale.sales_id || id, log: context.stockManagement,
+          }));
+        }
+        return salesRepository.save(doc);
+      };
       result = heldMovements
-        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc),
+        ? await heldStock.saveWithStock(itemRepository, heldMovements, saveEdit,
           paidRetailEdit ? heldStock.trackingPolicy([...(existingSale.items || []), ...itemsale]) : originalPolicy, heldRecovery)
-        : await salesRepository.save(doc);
+        : await saveEdit();
     }
 
     const saleId = id === '' ? result._id : new ObjectId(id);
@@ -2524,8 +2553,10 @@ const processSale = async (
      */
     try {
       const { enqueue, REASONS } = require('../sync/outbox');
-      enqueue({ collection: 'sales', documentId: saleId, reason: REASONS.SALE });
-      require('../sync/nudge').nudgeSyncAgent();
+      if (!heldCash) {
+        enqueue({ collection: 'sales', documentId: saleId, reason: REASONS.SALE });
+        require('../sync/nudge').nudgeSyncAgent();
+      }
     } catch (e) {
       /* accelerator only - the periodic scan still delivers */
     }
@@ -2594,7 +2625,7 @@ const processSale = async (
           }
         }
       }
-    } else {
+    } else if (!heldCash) {
       // EDIT
       // PHP Logic: loop through new items, calculate diff against old items carried in logic?
       // Actually PHP loop says `foreach (($data['items']) as $items_update)`
@@ -2617,8 +2648,6 @@ const processSale = async (
         if (!isTracked) continue;
 
         const qtyChange = change.stock_quantity ?? change.item_quantity;
-        if (heldRecovery && !change.reservation)
-          change.reservation = await heldRecovery.applyAfter(doc._id, change.process === 'add' ? -qtyChange : qtyChange);
         const opening = change.reservation?.opening ?? doc.available_quantity;
         let newAvailable = opening;
         let action = '';
@@ -2666,25 +2695,12 @@ const processSale = async (
     }
     // A concurrent shift close can still win after the bill commits. Never
     // tell the caller to submit a second sale in that case.
-    let registerReview = false;
+    let registerReview = heldCash
+      ? await heldPayment.finish(await BaseModel.getDb(), context, saleId, heldCash.receipt)
+      : false;
     // Update Register (PHP lines 713 (Add), 781 (Edit))
-    if (data.register_id) {
-      const registerData = {
-        // Internal Mongo ObjectId reference for cleanup / linkage
-        sales_id: saleId,
-        // Human-readable sale number for UI (e.g. SDS000123)
-        sale_no: salePrefixedId,
-        date: mongo_date,
-        // Preserve the row identity without counting unpaid holds in the
-        // register overview. Settlement updates this same entry.
-        register_amount: process === 'Hold' ? 0 : parseFloat(finalSaleTotAmount),
-        register_discount: process === 'Hold' ? 0 : parseFloat(sale_discount_amount),
-        register_tax: process === 'Hold' ? 0 : parseFloat(sale_tax_amount),
-        registerItems_return_total: 0.0,
-        register_paymentmode: data.payment_mode,
-        multi_payment: data.multi_payment || [],
-      };
-
+    if (data.register_id && !heldCash) {
+      const registerData = drawerEntry(saleId, salePrefixedId);
       const projection = firstRegisterEntry
         ? await registerRepository.addSaleRegisterEntry({ ...shift, registerData })
         : await registerRepository.updateSaleRegisterEntry({ ...shift, saleId: id, registerData,

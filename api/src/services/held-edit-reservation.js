@@ -9,7 +9,6 @@ const { HeldStockShortage, HeldTrackingChanged } = require('./held-stock');
 // the original settlement can resume the work after an interrupted reply.
 async function claim(db, doc, expected, receipt, movements) {
   const sales = db.collection('sales');
-  const items = db.collection('items');
   const previous = expected.hold_edit_pending;
   if (previous && (previous.receipt !== receipt || previous.until > new Date()))
     throw new Error('Check the pending hold edit');
@@ -22,11 +21,47 @@ async function claim(db, doc, expected, receipt, movements) {
   const locked = { ...scope, 'hold_edit_pending.owner': owner };
   delete doc.$where.hold_edit_pending; // Included in the exact snapshot below.
   doc.$where.$expr = { $eq: ['$$ROOT', { $literal: { ...expected, hold_edit_pending: marker } }] };
-  // The document was hydrated before the claim. Explicitly mark the unset
-  // so completing the payment and dropping the fence are one sale write.
-  doc.set('hold_edit_pending', undefined);
-  doc.markModified('hold_edit_pending');
+  const { deduct, field, itemScope, items } = inventory(db, scope, receipt);
 
+  async function save(write) {
+    try {
+      return await write();
+    } catch (error) {
+      // A disconnected driver can report failure after the exact sale
+      // committed. Continue the existing stock log and drawer path once.
+      const paid = await sales.findOne({ ...scope, hold_settlement_id: receipt, payment_status: 'Paid' },
+        { projection: { _id: 1 } });
+      if (paid) return doc;
+      throw error;
+    }
+  }
+
+  async function failed(error) {
+    const rejected = error instanceof HeldStockShortage || error instanceof HeldTrackingChanged ||
+      ['ValidationError', 'DocumentNotFoundError', 'VersionError'].includes(error.name) || error.code === 11000;
+    if (!rejected) {
+      await sales.updateOne(locked, { $set: { 'hold_edit_pending.until': new Date(0) } });
+      return;
+    }
+    if (!await sales.findOne(locked, { projection: { _id: 1 } })) throw new Error('Check hold ownership');
+    for (const change of movements) {
+      if (change.process !== 'add') continue;
+      const item = itemScope(change.item_id);
+      const result = await items.updateOne({
+        ...item, [field + '.quantity']: change.stock_quantity, [field + '.released']: { $exists: false },
+      }, {
+        $inc: { available_quantity: change.stock_quantity },
+        $set: { [field + '.released']: true, updated_date: new Date() },
+      });
+      if (result.matchedCount) await enqueueInventory(item._id, 'sale_inventory');
+    }
+    await sales.updateOne(locked, { $unset: { hold_edit_pending: '' } });
+  }
+  return { deduct, save, failed };
+}
+
+function inventory(db, scope, receipt) {
+  const items = db.collection('items');
   const token = 'held_edit_' + receipt;
   const field = 'extension_stock_effects.' + token;
   const itemScope = id => ({
@@ -76,41 +111,7 @@ async function claim(db, doc, expected, receipt, movements) {
     return { opening };
   }
 
-  async function save(write) {
-    try {
-      return await write();
-    } catch (error) {
-      // A disconnected driver can report failure after the exact sale
-      // committed. Continue the existing stock log and drawer path once.
-      const paid = await sales.findOne({ ...scope, hold_settlement_id: receipt, payment_status: 'Paid' },
-        { projection: { _id: 1 } });
-      if (paid) return doc;
-      throw error;
-    }
-  }
-
-  async function failed(error) {
-    const rejected = error instanceof HeldStockShortage || error instanceof HeldTrackingChanged ||
-      ['ValidationError', 'DocumentNotFoundError', 'VersionError'].includes(error.name) || error.code === 11000;
-    if (!rejected) {
-      await sales.updateOne(locked, { $set: { 'hold_edit_pending.until': new Date(0) } });
-      return;
-    }
-    if (!await sales.findOne(locked, { projection: { _id: 1 } })) throw new Error('Check hold ownership');
-    for (const change of movements) {
-      if (change.process !== 'add') continue;
-      const item = itemScope(change.item_id);
-      const result = await items.updateOne({
-        ...item, [field + '.quantity']: change.stock_quantity, [field + '.released']: { $exists: false },
-      }, {
-        $inc: { available_quantity: change.stock_quantity },
-        $set: { [field + '.released']: true, updated_date: new Date() },
-      });
-      if (result.matchedCount) await enqueueInventory(item._id, 'sale_inventory');
-    }
-    await sales.updateOne(locked, { $unset: { hold_edit_pending: '' } });
-  }
-  return { deduct, save, failed, applyAfter };
+  return { deduct, applyAfter, itemScope, items, field };
 }
 
-module.exports = { claim };
+module.exports = { claim, inventory };

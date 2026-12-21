@@ -302,7 +302,7 @@ function modernOffer(sale, session, user) {
       String(sale.branch_id) !== String(session.branchId) || String(sale.license) !== String(session.licenseId) ||
       String(sale.cashregister_id || '') !== String(session.register?.id || '') ||
       sale.is_deleted || !['Add', 'Edit'].includes(sale.sale_process) || (sale.channel && sale.channel !== 'pos') ||
-      sale.payment_correction_pending || sale.register_review_required || sale.items_return?.length ||
+      sale.hold_edit_pending || sale.payment_correction_pending || sale.register_review_required || sale.items_return?.length ||
       sale.exchange_origin || sale.balance_collection_id || sale.partial_amounts?.length || sale.partial_check ||
       sale.wallet_amount || sale.denomination_values?.length || sale.payments?.length || sale.payment_reference ||
       sale.captain_payment_plan || sale.paid_bill_corrections?.length || sale.billing_transaction_id ||
@@ -495,7 +495,7 @@ async function save(req, session) {
   const claimed = await req.db
     .collection('sales')
     .updateOne(
-      { ...scope(c), _id: id, ...expected, payment_correction_pending: { $exists: false } },
+      { ...scope(c), _id: id, ...expected, hold_edit_pending: { $exists: false }, payment_correction_pending: { $exists: false } },
       { $set: { payment_correction_pending: pending } }
     );
   if (!claimed.matchedCount) fail('This sale changed. Reopen and review it.', 409);

@@ -63,6 +63,19 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     message: 'Sale paid.',
   } });
   const replay = async saved => {
+    if (saved.hold_edit_pending) {
+      try {
+        const review = await require('./held-payment-completion').finish(db, scope, id, receipt);
+        return success(review, true);
+      } catch {
+        return fail(503, 'Payment recorded. Retry the same sale to finish the stock and register updates.');
+      }
+    }
+    try {
+      await require('./held-payment-completion').release(db, saved, receipt);
+    } catch {
+      return fail(503, 'Payment recorded. Retry the same sale to finish synchronization.');
+    }
     const wrongDrawer = String(saved.cashregister_id || '') !== String(input.register_id || '');
     const review = wrongDrawer || await saleRegisterReview(saved, scope.branchId, scope.licenseId, {
       db, heldCash: input.sales_total,

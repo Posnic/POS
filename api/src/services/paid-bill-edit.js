@@ -222,6 +222,7 @@ async function amend(req, payload, saleContext, options = {}) {
   const previous = old.paid_bill_corrections?.find((row) => row.id === request.id);
   if (previous && previous.fingerprint !== fingerprint)
     fail('Reopen this bill before submitting a different correction.', 409);
+  if (old.hold_edit_pending) fail('Finish the pending hold payment on the original till.', 409);
   if (old.payment_correction_pending) {
     if (
       old.payment_correction_pending.id !== request.id ||
@@ -434,6 +435,7 @@ async function amend(req, payload, saleContext, options = {}) {
       payment_status: 'Paid',
       paid_amount: old.paid_amount,
       payment_correction_pending: { $exists: false },
+      hold_edit_pending: { $exists: false },
       return_refund_lock: { $exists: false },
       $or: [
         { captain_edit_until: { $exists: false } },

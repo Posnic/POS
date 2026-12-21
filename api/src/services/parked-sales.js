@@ -3,6 +3,10 @@ const { ObjectId } = require('mongodb');
 // Check the original selection as well as the repository snapshot. A
 // cashier reviewing a hold did not authorize deletion of a later payment.
 function deletionConflict(sales) {
+  if (sales.some(sale => sale?.hold_edit_pending)) return {
+    status: false, statusCode: 409, data: null,
+    message: 'Finish the pending hold payment on the original till before deleting sales.',
+  };
   if (!sales.some(sale => String(sale?.sale_process).toLowerCase() === 'hold')) return null;
   return {
     status: false,

@@ -1,8 +1,15 @@
 const { ObjectId } = require('mongodb');
 const sift = require('sift').default;
-const { clearAll, reviewClear } = require('../../../src/services/parked-sales');
+const { clearAll, reviewClear, deletionConflict } = require('../../../src/services/parked-sales');
 const branchId = '64f8f2f4c2b9c0a1e4b12345';
 const scope = { branchId, licenseId: 'tenant-a', userId: 'cashier' };
+
+test('a paid hold awaiting its drawer blocks the whole deletion selection', () => {
+  const paid = { sale_process: 'Edit', payment_status: 'Paid' };
+  expect(deletionConflict([paid])).toBeNull();
+  expect(deletionConflict([paid, { ...paid, hold_edit_pending: { stage: 'paid' } }]))
+    .toMatchObject({ status: false, statusCode: 409 });
+});
 
 test('uses the BSON tenant id supplied by authenticated Core requests', async () => {
   const licenseId = new ObjectId();
