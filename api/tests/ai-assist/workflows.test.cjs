@@ -45276,14 +45276,18 @@ test('inventory age thresholds value remaining receipt layers on the outlet cale
   if(process.env.ASSIST_AGE_MOBILE){
     const dir=process.env.ASSIST_HANDSET_PROOF;
     for(const width of [320,390,667,768]){
-      const calls=[];
+      const calls=[],checks=[];
+      let deny=false,downloads=0;
       const {page,login}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
-        const response=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
-          headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+        const target=new URL(request.url()),checking=target.searchParams.get('check')==='stock-ageing';
+        const response=await nativeFetch(url+pathname+target.search,{method:request.method(),body:request.postData()||undefined,
+          headers:{authorization:'Bearer '+(checking && deny?staffToken:token),'x-branch-id':String(branch),'content-type':'application/json'}});
+        if(checking)checks.push(response.status);
         const json=await response.json();
         if(pathname.endsWith('/ask'))calls.push({question:body.question,status:response.status,view:json.data?.presentation});
         await route.fulfill({status:response.status,json});
       },String(branch));
+      page.on('download',()=>downloads++);
       await login();
       const report=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
       const steps=[];
@@ -45335,7 +45339,13 @@ test('inventory age thresholds value remaining receipt layers on the outlet cale
         steps.push({question,chart,rows,csv,prefix});
       }
       assert.equal(calls.length,3);
-      fs.writeFileSync(path.join(dir,'mobile-age-'+width+'.json'),JSON.stringify({width,steps},null,2));
+      assert.deepEqual(checks,[200,200,200]);
+      deny=true;
+      await report.getByTestId('report-export').tap();
+      await report.getByRole('alert').waitFor({timeout:5000});
+      assert.deepEqual(checks,[200,200,200,403]);
+      assert.equal(downloads,3);
+      fs.writeFileSync(path.join(dir,'mobile-age-'+width+'.json'),JSON.stringify({width,steps,checks,downloads},null,2));
       await page.close();
     }
   }
