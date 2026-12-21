@@ -98,6 +98,55 @@ async function checkRefundSummary(page,db,sale,capture){
     console.log('PASS read-only return payment summary',text.replace(/\s+/g,' '));
 }
 
+async function holdLookup(page,term){
+    await page.evaluate(term=>{
+        const get=PosnicPro.get;
+        PosnicPro.get=function(params,done,fail){
+            if(params.url!=='items/getOnlineItemsAjaxList' || params.data.query!==term)
+                return get.apply(this,arguments);
+            PosnicPro.get=get;
+            return get.call(this,params,response=>{
+                window.resumeLookup=()=>{
+                    delete window.resumeLookup;
+                    done(response);
+                };
+            },fail);
+        };
+    },term);
+    await page.keyboard.type(term,{delay:95});
+    await page.waitForFunction(()=>typeof window.resumeLookup==='function',{timeout:6000});
+}
+
+async function interruptedPick(page,capture){
+    await page.focus('#product-query');
+    await holdLookup(page,'Croiss');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#product-query',el=>el.value),'');
+    await page.keyboard.type('Sourd',{delay:95});
+    await page.waitForFunction(()=>document.querySelector('.shelf button')?.innerText.includes('Sourdough'),{timeout:6000});
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('output').textContent.endsWith('85.00'),{timeout:6000});
+    await page.evaluate(()=>window.resumeLookup());
+    await capture('modern-picked');
+    const state=await page.evaluate(()=>({
+        names:[...document.querySelectorAll('.lines .line-heading b')].map(el=>el.textContent),
+        qty:document.querySelector('.lines [role=spinbutton]')?.getAttribute('aria-valuenow'),
+        total:document.querySelector('output').textContent.trim(),
+        focus:document.activeElement.id,query:document.querySelector('#product-query').value
+    }));
+    console.log('Modern interrupted pick',JSON.stringify(state));
+    assert.deepEqual(state.names,['Sourdough']);
+    assert.equal(state.qty,'1');
+    assert.match(state.total,/85\.00$/);
+    assert.equal(state.focus,'product-query');
+    assert.equal(state.query,'');
+    await page.click('.lines button[aria-label="Decrease Sourdough"]');
+    await page.waitForFunction(()=>!document.querySelector('.lines > div') &&
+        document.querySelector('output').textContent.endsWith('0.00'),{timeout:4000});
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query','Modern focus after removal');
+}
+
 exports.exercise=async options=>{
     const {page,db,walletCase,capture,writes,errors,classicScan}=options;
     const debt=['--wallet-credit-classic','--wallet-limit-classic'].includes(walletCase)?20:0;
@@ -155,6 +204,7 @@ exports.exercise=async options=>{
             assert.equal(response.status(),200);
             await page.waitForSelector('.sale-done-primary',{visible:true});
         } else {
+            if(process.env.CHECK_HANDOFF_PICK==='1') await interruptedPick(page,capture);
             await modern(options,wallet);
             if(walletCase.startsWith('--wallet-debt'))return;
             if(['--wallet-stale','--wallet-race'].includes(walletCase)) return;
@@ -1014,29 +1064,63 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             assert.equal(await page.$eval(input,el=>el.value),'');
             // Hold only the response from the real product search. Escape
             // must dismiss the request even before suggestions are drawn.
-            await page.evaluate(()=>{
-                const get=PosnicPro.get;
-                PosnicPro.get=function(params,done,fail){
-                    if(params.url!=='items/getOnlineItemsAjaxList' || params.data.query!=='C')
-                        return get.apply(this,arguments);
-                    PosnicPro.get=get;
-                    return get.call(this,params,response=>{
-                        window.resumeLookup=()=>done(response);
-                    },fail);
-                };
-            });
-            await page.keyboard.type('C');
-            await page.waitForFunction(()=>typeof window.resumeLookup==='function');
+            await holdLookup(page,'C');
             await page.keyboard.press('Escape');
+            const checkPick=process.env.CHECK_HANDOFF_PICK==='1';
+            if(checkPick){
+                await page.keyboard.press('Backspace');
+                await page.keyboard.type('Sourd',{delay:95});
+                await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                    .some(el=>el.getClientRects().length && el.textContent.includes('Sourdough')),{timeout:5000});
+                await page.keyboard.press('ArrowDown');
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#sales_new_items_table .cart-qty',{visible:true,timeout:5000});
+                await capture('picked');
+            }
             const reopened=await page.evaluate(()=>{
                 window.resumeLookup();
-                delete window.resumeLookup;
                 return $('#sales_new_item_name').autocomplete().visible;
             });
             console.log('Reopened after Escape',reopened);
             await capture('escape-lookup');
             assert.equal(reopened,false);
-            await page.keyboard.press('Backspace');
+            if(checkPick){
+                const bread=await db.collection('items').findOne({name:'Sourdough',branch_id:sale.branch_id});
+                const state=await page.evaluate(()=>({
+                    items:[...document.querySelectorAll('#sales_new_items_table .cart-qty')].map(el=>[el.id,el.value]),
+                    total:document.querySelector('#sales_new_grand_total').textContent.trim(),
+                    focus:document.activeElement.id,query:document.querySelector('#sales_new_item_name').value
+                }));
+                assert.deepEqual(state,{items:[['touchsale_item_qty'+bread._id,'1']],total:'85.00',
+                    focus:'sales_new_item_name',query:''});
+                if(storage) await page.evaluate(async()=>{
+                    const existing=await db.saleAutoFocus.get('1');
+                    await db.saleAutoFocus.put({...existing,id:'1',addSale:false});
+                });
+                console.log('Removal autofocus',await page.evaluate(async()=>(await db.saleAutoFocus.get('1'))?.addSale));
+                if(storage) await page.tap('#sales_new_items_table .sale-line-del');
+                else await page.click('#sales_new_items_table .sale-line-del');
+                await page.waitForFunction(()=>!document.querySelector('#sales_new_items_table .cart-qty') &&
+                    Number(document.querySelector('#sales_new_grand_total').textContent)===0,{timeout:4000});
+                assert.equal((await db.collection('items').findOne({_id:bread._id})).available_quantity,bread.available_quantity);
+                if(storage){
+                    await page.evaluate(()=>db.saleAutoFocus.get('1'));
+                    assert.notEqual(await page.evaluate(()=>document.activeElement.id),'sales_new_item_name');
+                    await page.keyboard.press('F2');
+                }
+                await page.waitForFunction(selector=>document.activeElement===document.querySelector(selector),
+                    {timeout:3000},input);
+                await page.keyboard.type('Danish',{delay:100});
+                await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                    .some(el=>el.getClientRects().length && el.textContent.includes('Danish Pastry')),{timeout:5000});
+                await capture('next-search');
+                await page.keyboard.press('Escape');
+                await page.keyboard.down('Control');
+                await page.keyboard.press('a');
+                await page.keyboard.up('Control');
+                await page.keyboard.press('Backspace');
+                console.log('PASS late lookup left one Sourdough, total 85, scan focus and no stock change on removal');
+            } else await page.keyboard.press('Backspace');
             if(checkWidgets){
                 await page.waitForFunction(()=>jQuery.active===0);
                 page.off('request',trackTables);

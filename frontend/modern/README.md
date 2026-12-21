@@ -348,6 +348,11 @@ Add CHECK_HANDOFF_BRANCH=1 to delay the real startup shop response until
 the first search matches. A second branch has a similarly named product.
 Check the selectable item ID before and after applying settings, the active
 shop, keyboard focus, and the query. Exclude this run from speed comparisons.
+Add CHECK_HANDOFF_PICK=1 to CHECK_HANDOFF_SEARCH=1 to cancel a lookup,
+select Sourdough in each layout, then release the earlier response. Verify
+one line at 85, remove it and type Danish in Classic without another click.
+CHECK_TOUCH_STORAGE=1 exercises touch safe mode and F2 after removal.
+Run hover and desktop tooltip checks separately from touch emulation.
 
 With CHECK_HANDOFF_WIDGETS=1 and CHECK_HANDOFF_ITEMS=1, also verify
 that checkout leaves the legacy item dropdowns and icon palette unmounted.

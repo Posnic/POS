@@ -2010,6 +2010,7 @@ PosnicPro.sales = {
 
                 });
             }
+            var removedControl = document.activeElement;
             $('#touch_row_' + id).remove();
             db.customerDisplay.where('id').equals(id).delete();
             delete PosnicPro.sales.SaleTableLineItems[id];
@@ -2019,6 +2020,17 @@ PosnicPro.sales = {
             if (lineItemLength === 0) {
                 $("#save_submit,#check_button").attr("disabled", true);
                 PosnicPro.sales.setDefaults();
+                // Deleting the last line removes the focused control. Respect
+                // this till's setting and never interrupt a subsequent action.
+                if (location.hash === '#/sales/new' && removedControl && !removedControl.isConnected &&
+                    removedControl.classList.contains('sale-line-del')) {
+                    db.saleAutoFocus.get('1').then(function (settings) {
+                        if (!settings || settings.addSale !== true || location.hash !== '#/sales/new' ||
+                            document.activeElement !== document.body || PosnicPro.sales.addLineTable.length ||
+                            $('.modal.show, .swal2-modal, .sidebarview').is(':visible')) return;
+                        $('#sales_new_item_name:visible:enabled').trigger('focus');
+                    }).catch(function () { /* Leave focus unchanged if device preferences are unavailable. */ });
+                }
             }
             PosnicPro.sales.deleteConfirmation = false;
         } else {
