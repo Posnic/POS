@@ -1472,6 +1472,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';
         await page.waitForSelector(pay,{visible:true,timeout:10000});
         await capture('history');
+        if(process.env.CHECK_HISTORY==='1') await require('./history.cjs').review(page,capture,sale);
         if (checkPickers) {
             await page.waitForFunction(()=>!jQuery.active);
             assert.deepEqual(await page.evaluate(()=>window.itemPickerCalls),['Category','Supplier','Variant','Tax','Unit']);
@@ -1611,6 +1612,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(ledger[0].pending,0);
         assert.equal(stock,9);
         assert.equal(movements,1);
+        if(process.env.CHECK_HISTORY==='1') await require('./history.cjs').paid(page,capture,sale);
         if (checkPickers && process.env.CHECK_HANDOFF_RECEIVING==='1') {
             const counts=async()=>Promise.all(['receivings','items','stocklogs'].map(name=>db.collection(name).countDocuments()));
             const before=await counts();

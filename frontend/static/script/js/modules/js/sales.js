@@ -864,7 +864,8 @@ PosnicPro.sales = {
         var chip = function (label, value) {
             $('<span class="sales-history-stat">').append($('<span>').text(label), $('<strong>').text(value)).appendTo(host);
         };
-        chip(t('lang_salecut_title', 'Sales'), summary.count);
+        // The API excludes partial, unpaid and cancelled bills from these metrics.
+        chip(t('lang_salecut_title', 'Sales') + ' · ' + t('lang_paid', 'Paid'), summary.count);
         (summary.currencies || []).forEach(function (group) {
             var money = function (amount) { return (group.currencyCode || group.currencySymbol || PosnicPro.local.get('currencySign') || '') + ' ' + Number(amount).toLocaleString(undefined, { minimumFractionDigits: group.currencyDigits, maximumFractionDigits: group.currencyDigits }); };
             chip(t('lang_total', 'Total'), money(group.total));
@@ -947,7 +948,7 @@ PosnicPro.sales = {
                         : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
                 html += '<tr class="md-row sales-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
                     + ' data-id="' + esc(r._id) + '" style="cursor:pointer;">'
-                    + '<td>' + esc(r.sales_id) + '</td>'
+                    + '<td><button type="button" class="history-open-bill">' + esc(r.sales_id) + '</button></td>'
                     + '<td>' + esc(r.customer_name || 'Walk-in') + '</td>'
                     + '<td>' + esc(r.sold_by || '—') + '</td>'
                     + '<td class="sl-col-date">' + esc(historyTime ? PosnicPro.convertDate(historyTime) : '-') + '</td>'
@@ -1043,6 +1044,9 @@ PosnicPro.sales = {
             PosnicPro.masterDetail.enter('#sales_split', 'saleshist-split');
             $('#sales_detail_card').show();
         }
+        // A slow response must never replace a newer receipt or its payment action.
+        // Use request identity too, since the same bill can reopen after a payment.
+        var request = self._openDocRequest = {};
         self._openDocId = String(id);
         $('#sales_list_rows tr.sales-row').removeClass('is-active');
         $('#sales_list_rows tr.sales-row[data-id="' + id + '"]').addClass('is-active');
@@ -1051,6 +1055,7 @@ PosnicPro.sales = {
         }
         $('#sales_doc').html('<div class="text-center text-muted" style="padding:60px;"><lang class="lang_loading_4">Loading ...</lang></div>');
         PosnicPro.get('sales/' + id, function (response) {
+            if (self._openDocRequest !== request) return;
             if (response.type !== 'success' || !response.data) {
                 $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
                 return;
@@ -1058,10 +1063,12 @@ PosnicPro.sales = {
             PosnicPro.sales.renderSaleDoc(response.data);
             PosnicPro.ACLForModule('sales');
         }, function () {
+            if (self._openDocRequest !== request) return;
             $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
         });
     },
     closeDoc: function () {
+        PosnicPro.sales._openDocRequest = null;
         PosnicPro.sales._openDocId = null;
         $('#sales_detail_card').hide();
         $('#sales_list_rows tr.sales-row').removeClass('is-active');
@@ -1207,9 +1214,18 @@ PosnicPro.sales = {
             ? '<span class="rs-pill hold">' + esc(proc) + '</span>'
             : partial ? '<span class="rs-pill unpaid"><lang class="lang_partial">Partial</lang></span>'
             : unpaid ? '<span class="rs-pill unpaid"><lang class="lang_unpaid">Unpaid</lang></span>' : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
+        var balance = '';
+        if (unpaid && !cancelled && Number.isFinite(Number(d.payment_pending)) && Number(d.payment_pending) > 0) {
+            var precision = Number.isInteger(d.currencyDigits) && d.currencyDigits >= 0 && d.currencyDigits <= 4 ? d.currencyDigits : 2;
+            var unit = d.currencyCode || d.currencySymbol || PosnicPro.local.get('currencySign') || '';
+            balance = '<span class="history-balance"><lang class="lang_balance_due_2">Balance due</lang> <bdi>'
+                + esc(unit) + '&nbsp;' + Number(d.payment_pending).toLocaleString(undefined, {
+                    minimumFractionDigits: precision, maximumFractionDigits: precision
+                }) + '</bdi></span>';
+        }
         var toolbar = '<div class="p-doc-toolbar">'
             + '<button type="button" class="btn btn-sm btn-light" title="Show or hide the list" data-t-title="lang_show_or_hide_the_list" aria-label="Show or hide the list" data-t-aria-label="lang_show_or_hide_the_list" onclick="PosnicPro.masterDetail.toggleRail(\'#sales_split\');"><i class="feather icon-sidebar"></i></button>'
-            + '<span class="p-doc-title">' + esc(d.sales_id) + '</span>' + pill
+            + '<span class="p-doc-title">' + esc(d.sales_id) + '</span>' + pill + balance
             + '<span class="ml-auto"></span>'
             + (unpaid && !cancelled
                 ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.sales.showPayment(\'' + esc(id) + '\');"><i class="feather icon-credit-card mr-1"></i><lang class="lang_settlement">Take Payment</lang></button>'

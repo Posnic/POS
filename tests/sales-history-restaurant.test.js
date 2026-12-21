@@ -25,6 +25,35 @@ function setup(enabled = true, rows = null) {
  w.eval(settings.slice(saveStart, settings.indexOf("$(document).on('click', '#v-pills-tableorder-tab, #manage_sec_tableorder'", saveStart)));
  return { w, $, requests, alerts, close: () => w.close() };
 }
+test('only the selected receipt can replace the payment action after overlapping loads', () => {
+ const x = setup();
+ try {
+  const app = x.w.PosnicPro;
+  const reads = [];
+  const renders = [];
+  x.w.hasher = { setHash() {} };
+  app.masterDetail = { inSplit: () => true, leave() {} };
+  app.get = (path, success, failure) => reads.push({path, success, failure});
+  app.ACLForModule = () => {};
+  const source = sales.slice(sales.indexOf('    openDoc: function (id)'), sales.indexOf('    buildSaleSheet: function'));
+  x.w.eval('Object.assign(PosnicPro.sales, {' + source + '});');
+  app.sales.renderSaleDoc = bill => {
+   renders.push(bill.id);
+   x.$('#sales_doc').text(bill.id);
+  };
+  for (const id of ['first','second','third']) app.sales.openDoc(id);
+  assert.deepEqual(reads.map(r => r.path), ['sales/first','sales/second','sales/third']);
+  reads[2].success({type:'success',data:{id:'third'}});
+  reads[0].success({type:'success',data:{id:'first'}});
+  reads[1].failure();
+  assert.equal(x.$('#sales_doc').text(), 'third');
+  app.sales.openDoc('fourth');
+  app.sales.closeDoc();
+  reads[3].success({type:'success',data:{id:'fourth'}});
+  assert.deepEqual(renders, ['third']);
+ } finally { x.close(); }
+});
+
 test('first history request is today, while explicit All time survives refresh and pagination', () => {
  const x = setup(false, []);
  try {
@@ -161,7 +190,7 @@ test('history totals use the full filtered response, show dynamic methods and sa
  const x=setup();const s=x.w.PosnicPro.sales;
  x.w.PosnicPro.listFilter.request=(key,p,cb)=>{x.requests.push(p.data);cb({data:{list:[],summary:{count:32,cancelled:1,currencies:[{currencyCode:'INR',currencyDigits:2,total:1250,payments:[{method:'Cash',amount:500},{method:'<img src=x>',amount:750}]}]}}});};
  s.loadHistory(2);assert.equal(x.requests.at(-1).include_summary,'true');
- const text=x.$('#sales_history_summary').text();assert.match(text,/Sales32/);assert.match(text,/1,250.00/);assert.match(text,/CashINR 500.00/);assert.match(text,/Cancelled1/);assert.equal(x.$('#sales_history_summary img').length,0);
+ const text=x.$('#sales_history_summary').text();assert.match(text,/Sales · Paid32/);assert.match(text,/1,250.00/);assert.match(text,/CashINR 500.00/);assert.match(text,/Cancelled1/);assert.equal(x.$('#sales_history_summary img').length,0);
  s.paintHistorySummary({count:0,cancelled:0,currencies:[]});assert.doesNotMatch(x.$('#sales_history_summary').text(),/1,250/);x.close();
 });
 
@@ -171,5 +200,5 @@ test('a slow previous filter response cannot replace the newest history totals',
  x.w.PosnicPro.sales.loadHistory(1);x.w.PosnicPro.sales.loadHistory(1);
  callbacks[1]({data:{list:[],summary:{count:2,cancelled:0,currencies:[]}}});
  callbacks[0]({data:{list:[],summary:{count:99,cancelled:0,currencies:[]}}});
- assert.match(x.$('#sales_history_summary').text(),/Sales2/);assert.doesNotMatch(x.$('#sales_history_summary').text(),/99/);x.close();
+ assert.match(x.$('#sales_history_summary').text(),/Sales · Paid2/);assert.doesNotMatch(x.$('#sales_history_summary').text(),/99/);x.close();
 });

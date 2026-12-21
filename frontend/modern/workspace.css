@@ -266,4 +266,128 @@ body.posnic-workspace {
     .posnic-workspace #v-pills-modules .module-desc {padding-inline:0 42px}
     .posnic-workspace #v-pills-modules .module-title {min-height:38px}
 }
+/* Sales history keeps a compact bill list alongside the selected receipt. */
+@media screen {
+    .posnic-workspace #sales_history_summary {
+        gap:8px 18px; align-items:center; font-variant-numeric:tabular-nums;
+    }
+    .posnic-workspace #sales_history_summary .sales-history-stat {
+        padding:6px 10px; border-radius:9px; background:var(--ws-surface);
+        border:1px solid var(--ws-line); white-space:normal; flex-wrap:wrap; overflow-wrap:anywhere;
+    }
+    .posnic-workspace #sales_split .history-open-bill {
+        min-height:44px; font-weight:650; color:var(--ws-ink); cursor:pointer;
+    }
+    .posnic-workspace #sales_split .sales-row:is(:focus-within,:hover,.is-active)>td {
+        background:var(--ws-wash)!important; color:var(--ws-ink)!important;
+    }
+    .posnic-workspace #sales_doc {
+        padding:12px; min-width:0; color:var(--ws-ink); background:var(--ws-surface);
+    }
+    .posnic-workspace #sales_doc .p-doc-toolbar {gap:8px;flex:none}
+    .posnic-workspace #sales_doc .p-doc-toolbar .btn {
+        min-height:44px; min-width:44px; border-radius:10px; white-space:normal;
+    }
+    .posnic-workspace #sales_doc .p-doc-toolbar .btn-light {
+        background:var(--ws-surface)!important; color:var(--ws-ink)!important; border:1px solid var(--ws-line)!important;
+    }
+    .posnic-workspace #sales_doc .p-doc-toolbar .btn-light:hover {background:var(--ws-wash)!important}
+    .posnic-workspace #sales_doc .p-doc-title {font-size:17px; overflow-wrap:anywhere}
+    .posnic-workspace #sales_doc .history-balance {
+        margin-inline-start:auto; display:flex; align-items:center; gap:10px;
+        flex-wrap:wrap; padding:5px 10px; border-radius:10px; background:var(--ws-wash);
+    }
+    .posnic-workspace #sales_doc .history-balance bdi {font-size:20px;overflow-wrap:anywhere}
+    .posnic-workspace #sales_doc .p-doc-toolbar:has(.history-balance)>.ml-auto {
+        flex-basis:100%; height:0; margin:0!important;
+    }
+    .posnic-workspace #sales_doc .p-doc-toolbar>.btn-primary {flex:1}
+    .posnic-workspace #sales_doc .q-sheet {padding:20px;border-radius:12px}
+    .posnic-workspace #sales_doc .btn:focus-visible,
+    .posnic-workspace #infobar-settings-sidebar-tender-details .btn:focus-visible {
+        outline:2px solid var(--ws-ink)!important; outline-offset:2px;
+    }
+    .posnic-workspace #infobar-settings-sidebar-tender-details:has(#collection-paid:not([hidden])) {
+        --bill-panel:color-mix(in srgb,var(--ws-accent) 6%,var(--ws-surface));
+    }
+    .posnic-workspace #infobar-settings-sidebar-tender-details:has(#collection-paid:not([hidden])) .card {
+        border-radius:14px; border:1px solid var(--ws-line); background:var(--ws-surface);
+    }
+    .posnic-workspace #infobar-settings-sidebar-tender-details:has(#collection-paid:not([hidden])) .card-header {
+        background:var(--bill-panel); border-radius:14px 14px 0 0;
+    }
+    .posnic-workspace .payment-lockable:has(#collection-paid:not([hidden])) h1 .tendered_total {
+        font-variant-numeric:tabular-nums; color:var(--ws-ink)!important; background:var(--ws-wash)!important;
+    }
+    .posnic-workspace #infobar-settings-sidebar-tender-details:has(#collection-paid:not([hidden])) #save_btn * {
+        color:inherit!important;
+    }
+    .posnic-workspace .payment-lockable:has(#collection-paid:not([hidden])) h1 {
+        background:var(--ws-wash)!important;
+    }
+    .posnic-workspace #collection-paid bdi {font-weight:700}
+    .posnic-workspace #infobar-settings-sidebar-tender-details:has(#collection-paid:not([hidden])) .cancel-save-hide-show .btn {
+        min-height:44px; border-radius:10px; color:var(--ws-ink); background:var(--ws-surface); border-color:var(--ws-line);
+    }
+    .posnic-workspace #infobar-settings-sidebar-tender-details:has(#collection-paid:not([hidden])) #save_btn {
+        background:var(--ws-ink); color:var(--ws-surface); font-weight:700;
+    }
+}
+@media screen and (min-width:960px) {
+    .posnic-workspace #sales_split.master-detail {
+        display:flex; flex-direction:row; flex-wrap:nowrap; align-items:stretch;
+        gap:12px; border:none; background:transparent; border-radius:0; overflow:visible;
+    }
+    .posnic-workspace #sales_split.master-detail>.card {
+        border-radius:14px!important; border:1px solid var(--ws-line)!important;
+        min-width:0; max-height:calc(100vh - 150px);
+    }
+    .posnic-workspace #sales_split.master-detail:not(.rail-collapsed)>.md-rail {
+        display:flex; flex:0 0 clamp(254px,26%,345px); max-width:none; width:auto;
+    }
+    .posnic-workspace #sales_split.master-detail>.md-detail {flex:1; width:auto}
+}
+@media screen and (max-width:959px) {
+    .posnic-workspace #sales_split.master-detail>.md-rail {max-height:34vh}
+    .posnic-workspace #sales_split:not(.master-detail) .history-open-bill {white-space:nowrap}
+}
+@media screen and (max-width:1120px) {
+    .posnic-workspace #sales_doc .p-doc-toolbar>.ml-auto {
+        flex-basis:100%;height:0;margin:0!important;
+    }
+    .posnic-workspace #sales_doc .p-doc-toolbar>.btn-primary {flex-basis:100%}
+    .posnic-workspace #sales_doc .p-doc-toolbar>.btn-group {flex:auto}
+}
+@media screen and (max-width:480px) {
+    .posnic-workspace #sales_doc {padding:10px}
+    .posnic-workspace #sales_doc .p-doc-toolbar {gap:6px}
+    .posnic-workspace #sales_doc .history-balance {width:100%;justify-content:space-between}
+    .posnic-workspace #sales_doc .p-doc-toolbar>.ml-auto {display:none}
+    .posnic-workspace #sales_doc .p-doc-toolbar .btn {padding-inline:6px}
+    .posnic-workspace #sales_doc .q-sheet {padding:12px}
+}
+@media screen {
+    .posnic-workspace #sales_split.master-detail #sales_list_rows thead {
+        position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+    }
+    .posnic-workspace #sales_split.master-detail #sales_list_rows :is(table,tbody) {display:block}
+    .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row {
+        display:grid; grid-template-columns:minmax(0,1fr) fit-content(45%); padding:8px 12px;
+        border-bottom:1px solid var(--ws-line); align-items:center; gap:3px 8px;
+    }
+    .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row:is(.is-active,:focus-within,:hover) {
+        background:var(--ws-wash)!important; border-inline-start:4px solid var(--ws-accent);
+        padding-inline-start:8px;
+    }
+    .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row>td {
+        white-space:normal; overflow-wrap:anywhere; padding:0!important; height:auto!important; min-height:0!important; border:none!important; background:transparent!important;
+    }
+    .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row>td:nth-last-child(2) {
+        grid-area:1/2; font-weight:700; font-variant-numeric:tabular-nums;
+    }
+    .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row>td:last-child {grid-area:2/2}
+    .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row>td:nth-child(3) {
+        color:var(--theme-text-secondary); font-size:12px;
+    }
+}
 @media print { .workspace-picker,.workspace-symbol,.workspace-module {display:none!important} }
