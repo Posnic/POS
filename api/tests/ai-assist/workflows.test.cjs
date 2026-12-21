@@ -59343,6 +59343,44 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_MARGIN==='1'){
+    await db.collection('users').updateOne({_id:owner},{$set:{
+      'access.dashboard.financials':true,'access.sales.read':true,'access.report.read':true,
+      'access.sales.session_filter':false
+    }});
+    const {sales,before,question,cases}=await marginRoundingFixture();
+    const write=(name,value)=>fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify(value,null,2),{flag:'wx'});
+    const receipts=rows=>rows.map(({currencyCode,currencyDigits,items})=>({currencyCode,currencyDigits,items}));
+    write('before',receipts(before));
+    write('ready',{url,question});
+    const until=Date.now()+1200000;
+    while(!fs.existsSync(path.join(dir,'finish'))){
+      assert.ok(Date.now()<until,'Android did not finish margin review');
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+    const turns=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
+      .filter(e=>e.route==='/ask-posnic/ask');
+    assert.equal(turns.length,1);
+    const [{response:reply,status,ms}]=turns;
+    assert.equal(status,200);
+    assert.equal(turns[0].question,question);
+    assert.equal(reply.intent,'product_margin');
+    assert.equal(reply.presentations.length,cases.length);
+    assert.equal(reply.ranking_export.count,6);
+    const results=marginComparisons(cases,reply);
+    for(const [i,{code,expected,actual}] of results.entries()){
+      const view=reply.presentations[i];
+      assert.ok(view.title.includes(code));
+      assert.deepEqual(view.currencyColumns,[2,3]);
+      assert.equal(view.percentageColumn,4);
+      assert.deepEqual(actual,expected,code);
+    }
+    const after=await sales.find({}).sort({_id:1}).toArray();
+    assert.deepEqual(after,before);
+    write('after',receipts(after));
+    write('verified',{question,status,ms,intent:reply.intent,answer:reply.answer,results});
+    return;
+  }
   if(process.env.ASSIST_ANDROID_CASHIER==='1'){
     // A native sign-in loads the stored role, unlike the HTTP fixture token.
     await db.collection('users').updateOne({_id:owner},{$set:{
@@ -62719,7 +62757,7 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   assert.equal(next.intent,'no_sale_items',next.answer);
   assert.equal(next.period,'today');
 });
-test('gross margin percentage ties round from decimals for both signs across currencies and exports',async t=>{
+async function marginRoundingFixture(){
   const sales=db.collection('sales');
   const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
   const cases=[['INR',2,20000,201],['JPY',0,20000,201],['KWD',3,20000,201]];
@@ -62733,18 +62771,28 @@ test('gross margin percentage ties round from decimals for both signs across cur
   await sales.insertMany(records);
   const before=await sales.find({}).sort({_id:1}).toArray();
   const question='Which products have the highest profit margins?';
-  const reply=await ask(question);
-  assert.equal(reply.intent,'product_margin');
-  const download=await post('reports/product-ranking',{intent:reply.intent,report_branch:String(branch),
-    from:reply.scope.from,to:reply.scope.to,check:reply.ranking_export.check});
+  return {sales,before,question,cases,bill};
+}
+function marginComparisons(cases,reply){
   const results=cases.map(([code,digits,revenue,profit])=>{
     const view=reply.presentations.find(v=>v.title.includes(code));
     // Independent integer calculation in hundredths of one percent.
     const rounded=Math.floor((profit*10000+revenue/2)/revenue)/100;
     const expected=[1,-1].map(sign=>[sign===1?'Above':'Below',1,revenue/10**digits,
       (revenue-sign*profit)/10**digits,sign*rounded]);
-    return {code,digits,expected,actual:view.rows,exported:download.rows.filter(row=>row[0]===code)};
+    return {code,digits,expected,actual:view.rows};
   });
+  return results;
+}
+test('gross margin percentage ties round from decimals for both signs across currencies and exports',async t=>{
+  const {sales,before,question,cases,bill}=await marginRoundingFixture();
+  const reply=await ask(question);
+  assert.equal(reply.intent,'product_margin');
+  const download=await post('reports/product-ranking',{intent:reply.intent,report_branch:String(branch),
+    from:reply.scope.from,to:reply.scope.to,check:reply.ranking_export.check});
+  const results=marginComparisons(cases,reply).map(result=>({
+    ...result,exported:download.rows.filter(row=>row[0]===result.code)
+  }));
   const write=loss=>{if(process.env.MARGIN_ROUND_PROOF)fs.writeFileSync(process.env.MARGIN_ROUND_PROOF,
     JSON.stringify({question,answer:reply.answer,results,loss},null,2));};
   write();

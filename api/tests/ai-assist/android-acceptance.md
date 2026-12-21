@@ -13,6 +13,25 @@ node --test --test-name-pattern="native Android AI Assist" api/tests/ai-assist/w
 
 In another shell, use adb reverse on the test emulator to map tcp:5517 to the port in ready.json. Connect a fresh test install manually to 127.0.0.1:5517 and use the disposable mobileqa user defined in the test. Open AI Assist. Capture screenshots at each step. Signal the fixture by creating the named empty files in its directory within 20 minutes.
 
+## Gross margin rounding across currencies
+
+Use only the scenario flag `ASSIST_ANDROID_MARGIN=1` alongside the evidence
+directory. Ask the exact question from `ready.json` once. Leave an unsent
+draft in the composer. Select INR, JPY and KWD in turn. Check both bars
+and tap Below. Inspect the highlighted table row, then return to the chart
+and check the draft. Capture the chart and selected row for each currency.
+
+Each sale contains two items with revenue of 20,000 minor units each.
+Costs of 19,799 and 20,201 give margins of +1.005% and −1.005%. Expect
+1.01% and −1.01% after rounding. For Below, verify revenue and cost of
+200.00 and 202.01 INR, 20,000 and 20,201 JPY, and 20.000 and 20.201 KWD.
+
+Create `finish` after inspecting all three views. The fixture checks the
+single request, all six response rows, export count, column metadata and
+unchanged sales documents. Keep the UI evidence alongside `verified.json`,
+`before.json` and `after.json`. The export count alone does not verify a
+native file download.
+
 ## Cashier report after an outlet transfer
 
 Use only the scenario flag `ASSIST_ANDROID_CASHIER=1`. The fixture grants
