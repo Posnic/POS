@@ -40,9 +40,25 @@ async function read(model, range, intent, fullRanking = false) {
     // Restrict the sort to the requested top ten in each facet. Both
     // inventory-health rankings use the same sales and stock observations.
     const rank = { $sort: { units: 1, stock: -1, label: 1, _id: 1 } };
-    const top = [rank, { $limit: 10 }];
+    const limit = 10;
+    const top = [rank, { $limit: limit }];
     const count = [{ $count: 'value' }];
-    const unsold = { $match: { units: 0 } };
+    // The overall top ten is contained in the union of the top ten from
+    // each partition. Keep the database collation and ID tie-breaker when
+    // merging those candidates, including any negative net quantities.
+    const partitions = [
+      { $group: {
+        _id: { $eq: ['$units', 0] },
+        total: { $sum: 1 },
+        best: { $topN: { sortBy: rank.$sort, output: '$$ROOT', n: limit } },
+      } },
+      { $facet: {
+        rows: [{ $unwind: '$best' }, { $replaceWith: '$best' }, ...top],
+        count: [{ $group: { _id: null, value: { $sum: '$total' } } }],
+        unsoldRows: [{ $match: { _id: true } }, { $unwind: '$best' }, { $replaceWith: '$best' }, rank],
+        unsoldCount: [{ $match: { _id: true } }, { $project: { value: '$total' } }],
+      } },
+    ];
     const combined = intent === 'inventory_health';
     // Group sales and scoped catalog entries once by product ID. This
     // includes unsold stock without running a sales query for every item.
@@ -87,10 +103,7 @@ async function read(model, range, intent, fullRanking = false) {
         },
       },
       { $match: { stock: { $gt: 0 }, ...(intent === 'no_sale_items' ? { units: 0 } : {}) } },
-      ...(fullRanking ? [rank] : [{ $facet: {
-        rows: top, count,
-        ...(combined ? { unsoldRows: [unsold, ...top], unsoldCount: [unsold, ...count] } : {}),
-      } }]),
+      ...(fullRanking ? [rank] : combined ? partitions : [{ $facet: { rows: top, count } }]),
     ];
   } else if (intent === 'category_performance') {
     return require('./ai-assist-category-revenue').read(model,sales,match);

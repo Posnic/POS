@@ -16154,6 +16154,53 @@ test('stock health load verifies both rankings across catalog sizes and simultan
   await post('ask',{question},{bearer:staffToken,status:403});
 });
 
+test('inventory health merges tied and negative quantities with exact unsold counts after stock changes',async()=>{
+  const products=[];
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  const snapshots=[];
+  async function check(){
+    const report=await ask('Show my inventory health today');
+    assert.equal(report.intent,'inventory_health');
+    const eligible=products.filter(p=>p.stock>0).sort((a,b)=>a.units-b.units||b.stock-a.stock||
+      a.name.localeCompare(b.name)||String(a.id).localeCompare(String(b.id)));
+    const views=report.presentations.slice(1);
+    for(const [index,rows] of [eligible,eligible.filter(p=>p.units===0)].entries()){
+      const view=views[index],shown=rows.slice(0,10);
+      assert.deepEqual(view.stats,[['Eligible products',rows.length]]);
+      assert.deepEqual(view.rows,shown.map(p=>[p.name,p.units,p.stock,'box']));
+      assert.deepEqual(view.itemIds,shown.map(p=>String(p.id)));
+    }
+    snapshots.push(views.map(({title,stats,rows})=>({title,stats,rows})));
+  }
+  for(let i=0;i<32;i++){
+    const name='Tea '+String(i%3),stock=5+i%2;
+    const id=await item('TEA-'+i,{name,unit:'box',available_quantity:stock});
+    products.push({name,id,stock,units:0});
+  }
+  await check();
+  async function sell(from,to){
+    const lines=products.slice(from,to).map((p,i)=>{
+      p.units=from===0 && i<2?-1:1+i%3;
+      return {item_id:p.id,item_quantity:p.units};
+    });
+    await db.collection('sales').insertOne({...sale,sale_process:from===16?'PartialReturn':'Add',items:lines});
+    await check();
+  }
+  const ignored=[{item_id:products[31].id,item_quantity:80}];
+  await db.collection('sales').insertMany([
+    {...sale,sale_process:'FullReturn',items:ignored},
+    {...sale,payment_status:'Cancelled',items:ignored},
+    {...sale,branch_id:otherBranch,items:ignored},
+  ]);
+  await sell(0,16);
+  await sell(16,29);
+  await sell(29,32);
+  await db.collection('items').updateMany({...scope,_id:{$in:products.map(p=>p.id)}},{$set:{available_quantity:0}});
+  for(const product of products)product.stock=0;
+  await check();
+  if(process.env.ASSIST_STOCK_MERGE)fs.writeFileSync(process.env.ASSIST_STOCK_MERGE,JSON.stringify(snapshots));
+});
+
 test('inventory health returns scoped stock rows and rejects a cashier without financial access',async()=>{
   await item('ASSIST-SHELF',{name:'Shelf rice',available_quantity:7});
   await item('OTHER-SHELF',{name:'Other outlet rice',available_quantity:9,branch_id:otherBranch});
