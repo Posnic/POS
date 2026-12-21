@@ -546,10 +546,10 @@ test('registered report visibility and saved answers follow current operator gra
     report:['cashFlow','settlementReview','tax','tillBalance'],
     expense:['expenseCategories','expenseComparison','expenseOutliers','netProfit','netMargin','financialSummary'],
     register:['openTillReview','tillVariance','tillBalance'],
-    user:['staffSchedule','openTimecards','employeeLeader','staffAttendance'],
+    user:['staffSchedule','openTimecards','shiftCoverage','employeeLeader','staffAttendance'],
     supplier:['supplierTerms','alternativeSuppliers'],branchWrite:['adjustmentOutliers'],
-    financials:['total','grossProfit','salesByTender','netProfit'],
-    session:['salesForecast','openTimecards','cashFlow']
+    financials:['total','grossProfit','salesByTender','netProfit','shiftCoverage'],
+    session:['salesForecast','openTimecards','shiftCoverage','cashFlow']
   };
   await branches.insertOne({_id:other,license,branch_name:'Second outlet',currency:'INR'});
   t.after(()=>branches.deleteOne({_id:other}));
@@ -61411,6 +61411,146 @@ test('transfer rejects inexact SKU before creating a review and keeps name match
   if(process.env.ASSIST_SKU_PROOF)fs.writeFileSync(process.env.ASSIST_SKU_PROOF,JSON.stringify({
     wrong,ambiguous,review,ids,before,after,rejected,movements:logs.map(row=>[row.process,row.view_item_id,row.opening_balance,row.closing_balance,row.count,row.action,row.adjustment_mode])
   },null,2));
+});
+
+test('shift coverage compares scheduled staff with live timecards and refreshes scoped follow-ups',async t=>{
+  const users=db.collection('users'),branches=db.collection('branches'),plans=db.collection('shift_schedules');
+  const shifts=db.collection('shifts'),original=await branches.findOne({_id:branch});
+  const offset=new Date().getUTCHours()-12;
+  const zone='Etc/GMT'+(offset>0?'+':'')+offset;
+  const date=require('moment-timezone').tz(zone).format('YYYY-MM-DD');
+  const people=['Asha','Ben','Chai','Devi','Esha','Farah','Guest'].map(username=>({
+    _id:new ObjectId(),license,branch_access:[{branch_id:branch}],activate:true,username
+  }));
+  const [a,b,c,d,e,f,g]=people.map(p=>p._id);
+  people[6].branch_access=[{branch_id:otherBranch}];
+  const ids=people.map(p=>p._id);
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},original);
+    await shifts.deleteMany({user_id:{$in:ids}});
+    await plans.deleteMany({user_id:{$in:ids}});
+    await users.deleteMany({_id:{$in:ids}});
+  });
+  await users.insertMany(people);
+  await branches.updateOne({_id:branch},{$set:{time_zone:zone,staff_shifts_enable:true,staff_roster_enable:true}});
+  const restrict=on=>users.updateOne({_id:owner},{$set:{'access.user.read':true,'access.report.read':true,
+    'access.dashboard.financials':true,'access.sales.session_filter':on}});
+  await restrict(false);
+  await setMode('read');
+  const slot={...scope,date,start:'09:00',end:'17:00',note:'private note'};
+  await plans.insertMany([...ids.map(user_id=>({...slot,user_id})),{...slot,user_id:a,branch_id:otherBranch}]);
+  await plans.updateOne({user_id:f},{$set:{start:'19:00',end:'22:00'}});
+  const open={...scope,status:'open',clock_in:new Date(Date.now()-60000),clock_out:null};
+  await shifts.insertMany([{...open,user_id:a},{...open,user_id:b,branch_id:otherBranch},
+    {...open,user_id:b,license:new ObjectId()},{...open,user_id:b,status:'closed',clock_out:new Date()},
+    {...open,user_id:b,clock_in:new Date(Date.now()+3600000)},{...open,user_id:c,clock_in:new Date(Date.now()-86400000)},
+    {...open,user_id:d},{...open,user_id:d},{...open,user_id:f}]);
+  const question='Compare the current roster with open timecards';
+  const discovered=async()=> (await call(assistant+'capabilities?version=3')).reports.some(r=>r.name==='shiftCoverage');
+  assert.equal(await discovered(),true);
+  const result=await ask(question);
+  assert.equal(result.intent,'shift_coverage',result.answer);
+  const expected=[['Asha','Open'],['Ben','No open timecard'],['Chai','Check timecard'],['Devi','Check timecard'],['Esha','No open timecard']];
+  assert.deepEqual(result.presentation.rows,expected.map(([name,state])=>[name,'09:00','17:00',state]));
+  assert.doesNotMatch(JSON.stringify(result),/private note|Farah|Guest|absent/i);
+  if(process.env.ASSIST_COVERAGE_WEB){
+    const dir=process.env.ASSIST_COVERAGE_WEB;
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const width of [320,390,768,1440]){
+      const context=await browser.createBrowserContext();
+      const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false,850,null,context);
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('No open timecard'));
+      const text=await panel.evaluate(n=>n.innerText);
+      assert.match(text,/Check timecard/);
+      assert.doesNotMatch(text,/private note|Farah|Guest/);
+      await audit('Coverage');
+      await panel.screenshot({path:path.join(dir,'Coverage-'+width+'.png')});
+      const search=await panel.waitForSelector('.assist-report-filter input',{visible:true});
+      await search.type('Ben');
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat tbody')?.rows.length===1);
+      const filtered=await panel.$eval('tbody',n=>n.innerText);
+      assert.match(filtered,/Ben/);
+      assert.match(filtered,/No open timecard/);
+      assert.doesNotMatch(filtered,/Asha|Chai|Devi|Esha/);
+      await panel.screenshot({path:path.join(dir,'Filtered-'+width+'.png')});
+      await context.close();
+    }
+  }
+  if(process.env.ASSIST_COVERAGE_MOBILE){
+    const dir=process.env.ASSIST_HANDSET_PROOF;
+    for(const width of [320,390,667,768]){
+      const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname)=>{
+        const response=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+          headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+        await route.fulfill({status:response.status,json:await response.json()});
+      },String(branch));
+      await login();
+      for(const [prompt,stage] of [[question,'all'],['Only those without an open timecard','missing']]){
+        await page.getByTestId('assist-question').fill(prompt);
+        await btn('Send').tap();
+        const report=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
+        await report.getByText(stage==='all'?'Chai':'Esha',{exact:true}).waitFor();
+        const text=await report.innerText();
+        assert.match(text,/No open timecard/);
+        if(stage==='missing')assert.doesNotMatch(text,/Asha|Chai|Devi/);
+        else assert.match(text,/Check timecard/);
+        assert.ok(await report.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await report.getByText('Ben',{exact:true}).evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+        await page.screenshot({path:path.join(dir,'Coverage-'+width+'-'+stage+'.png')});
+      }
+      await page.close();
+    }
+  }
+  const conversation_id=result.conversation_id;
+  const follow=question=>post('ask',{conversation_id,question});
+  const only='Only those without an open timecard';
+  const missing=await follow(only);
+  assert.equal(missing.intent,'shift_coverage',missing.answer);
+  assert.deepEqual(missing.presentation.rows.map(r=>r[0]),['Ben','Esha']);
+  await shifts.insertOne({...open,user_id:b});
+  const refreshed=await follow(only);
+  assert.deepEqual(refreshed.presentation.rows.map(r=>r[0]),['Esha']);
+  const all=await follow('Show everyone scheduled now');
+  assert.equal(all.presentation.rows[1][3],'Open');
+  const history=await call(assistant+'history/'+conversation_id);
+  assert.doesNotMatch(JSON.stringify(history),/Asha|Ben|Chai|Devi|Esha|private note/);
+  await restrict(true);
+  assert.equal(await discovered(),false);
+  await post('ask',{question:only,conversation_id},{status:403});
+  await post('ask',{question},{status:403});
+  await restrict(false);
+  await branches.updateOne({_id:branch},{$set:{staff_roster_enable:false}});
+  await post('ask',{question},{status:403});
+  await branches.updateOne({_id:branch},{$set:{staff_roster_enable:true}});
+  await shifts.insertOne({...open,user_id:e});
+  const direct='Which scheduled staff have no open timecard?';
+  const cleared=await ask(direct);
+  assert.equal(cleared.intent,'shift_coverage',cleared.answer);
+  assert.equal(cleared.presentation,undefined);
+  assert.match(cleared.answer,/no matching/i);
+  const additional=Array.from({length:102},(_,i)=>({
+    _id:new ObjectId(),license,branch_access:[{branch_id:branch}],activate:true,username:'Scheduled '+i
+  }));
+  ids.push(...additional.map(p=>p._id));
+  await users.insertMany(additional);
+  await plans.insertMany(additional.map(p=>({...slot,user_id:p._id,start:'10:00'})));
+  await shifts.insertMany(additional.slice(0,-1).map(p=>({...open,user_id:p._id})));
+  const capped=await ask(question);
+  assert.equal(capped.presentation.rows.length,100);
+  assert.match(capped.answer,/first 100/);
+  const beyond=await ask(direct);
+  assert.deepEqual(beyond.presentation.rows,[['Scheduled 101','10:00','17:00','No open timecard']]);
+  const planned=await ask('Who is scheduled now?');
+  const fromPlan=await post('ask',{question:only,conversation_id:planned.conversation_id});
+  assert.deepEqual(fromPlan.presentation.rows,beyond.presentation.rows);
+  const language=require('../../src/services/ai-assist-directory-language');
+  for(const other of ['Compare the roster with timecards tomorrow','Compare our roster with clock-ins at West',
+    'Which scheduled staff have no timecards?','Who is scheduled but not clocked in yesterday?'])
+    assert.equal(language.staffWindow(other),undefined);
+  if(process.env.ASSIST_SHIFT_COVERAGE)fs.writeFileSync(process.env.ASSIST_SHIFT_COVERAGE,JSON.stringify(
+    [[question,result],[only,missing],[only,refreshed],['Show everyone scheduled now',all],[direct,cleared],[direct,beyond],[only,fromPlan]]
+      .map(([question,r])=>({question,answer:r.answer,rows:r.presentation?.rows||[]})),null,2));
 });
 
 test('live staffing reports recheck access even when their history contains no names',async t=>{

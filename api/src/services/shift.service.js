@@ -201,7 +201,7 @@ class ShiftService {
     const moment = require('moment-timezone');
     const { ObjectId } = require('mongodb');
     const { SHIFT_STATUS, STALE_SHIFT_AFTER_MINUTES } = require('../constants/shift.constants');
-    if (![license, branch_id].every(id => ObjectId.isValid(id)) || !['day','planned','clocked'].includes(window))
+    if (![license, branch_id].every(id => ObjectId.isValid(id)) || !['day','planned','clocked','coverage','missing'].includes(window))
       throw Object.assign(new Error('Select a valid outlet and shift window.'), {statusCode:400});
     const scope = {license:new ObjectId(String(license)), branch_id:new ObjectId(String(branch_id))};
     const branches = (await BaseModel.getDb()).collection('branches');
@@ -220,14 +220,23 @@ class ShiftService {
     const zone = await readZone();
     const local = moment(now).tz(zone);
     const minute = local.format('HH:mm');
+    const timecards = {status:SHIFT_STATUS.OPEN, clock_out:null, clock_in:{$lte:now}};
+    const coverage = ['coverage','missing'].includes(window)
+      ? {filter:timecards,missing:window==='missing'} : null;
     const filter = clocked
-      ? {status:SHIFT_STATUS.OPEN, clock_out:null, clock_in:{$lte:now}}
+      ? timecards
       : {date:local.format('YYYY-MM-DD'), ...(window === 'day' ? {} : {start:{$lte:minute},end:{$gt:minute}})};
-    const records = await this.repository.staffingRows(scope, clocked, filter);
+    const records = await this.repository.staffingRows(scope, clocked, filter, coverage);
     if (await readZone() !== zone)
       throw Object.assign(new Error('The outlet time zone changed. Check shifts again.'), {statusCode:409});
     const rows = records.slice(0,100).map(row => {
       const name = row.name || 'Unnamed employee';
+      if (coverage) {
+        const status = !row.cards.length ? 'No open timecard' :
+          row.cards.length > 1 || now - row.cards[0].clock_in >= STALE_SHIFT_AFTER_MINUTES * 60000
+            ? 'Check timecard' : 'Open';
+        return [name,row.start,row.end,status];
+      }
       if (!clocked) return [name,row.start,row.end];
       const stale = now - row.clock_in >= STALE_SHIFT_AFTER_MINUTES * 60000;
       return [name,moment(row.clock_in).tz(zone).format('YYYY-MM-DD HH:mm'),stale ? 'Check timecard' : 'Open'];

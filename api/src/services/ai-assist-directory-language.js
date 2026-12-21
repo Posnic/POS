@@ -15,11 +15,23 @@ exports.staffWindow = question => {
   // "who is rostered at this outlet" means everyone assigned there.
   if (exports.employeeList(question)) return;
   const local=text.replace(/ (?:here|(?:at|in|for) (?:our|this|the current) (?:shop|store|outlet|branch))(?= (?:right now|now|today)$|$)/,'');
+  if (/^(?:compare|match|check) (?:the |our )?(?:current |staff )?(?:roster|schedule|scheduled shifts) (?:with|against|and|to) (?:the |our )?(?:open time ?cards|clock[ -]?ins)(?: right now| now)?$/.test(local))
+    return 'coverage';
+  if (/^(?:(?:which|what) (?:scheduled|rostered) (?:employees|staff) (?:have no open|are without an open) time ?cards?|who(?:['’]s| is) (?:scheduled|rostered)(?: right now| now)? (?:without an open time ?card|but (?:is )?not clocked in)|(?:show|list)(?: me)? (?:scheduled|rostered) (?:staff|employees) without (?:an open time ?card|open time ?cards))(?: right now| now)?$/.test(local))
+    return 'missing';
   if (/^(?:who(?:['’]s| is| are)(?: currently)? clocked in|(?:list|show)(?: me)? (?:all )?(?:clocked[ -]in (?:employees|staff)|open timecards))(?: right now| now)?$/.test(local))
     return 'clocked';
   if (/^(?:who(?:['’]s| is| are)(?: currently)? (?:rostered(?: in)?|scheduled)|(?:show|list)(?: me)? (?:the |our )?(?:staff )?(?:roster|scheduled shifts))(?: right now| now| today)?$/.test(local))
     return local.endsWith(' today')?'day':'planned';
   if (/^(?:show|list)(?: me)? today['’]s (?:staff )?(?:roster|scheduled shifts)$/.test(local)) return 'day';
+};
+
+exports.staffChange = question => {
+  const text=normalize(question).toLowerCase();
+  if (/^(?:only|show(?: me)?(?: only)?|what about) (?:those|people|staff) (?:without (?:an open time ?card|open time ?cards)|not clocked in)$/.test(text))
+    return 'missing';
+  if (/^(?:show|list)(?: me)? everyone (?:scheduled|rostered) (?:right )?now$/.test(text))
+    return 'coverage';
 };
 
 const branches = [

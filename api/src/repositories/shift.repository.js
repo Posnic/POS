@@ -512,8 +512,22 @@ class ShiftRepository {
 
   // Scope both the shift and its current employee. Cached display names and
   // free-text notes can outlive a reassignment and must stay out of this view.
-  async staffingRows(scope, clocked, filter) {
+  async staffingRows(scope, clocked, filter, coverage) {
     const collection = await this.model.getCollection(clocked ? 'shifts' : 'shift_schedules');
+    // Match by employee identity and outlet. Two matches already mean the
+    // timecard needs review. Filter before pagination so gaps cannot be hidden.
+    const comparison = coverage ? [
+      { $lookup: {
+        from: 'shifts', localField: 'user_id', foreignField: 'user_id',
+        pipeline: [
+          { $match: { ...scope, ...coverage.filter } },
+          { $limit: 2 },
+          { $project: { _id: 0, clock_in: 1 } },
+        ],
+        as: 'cards',
+      } },
+      ...(coverage.missing ? [{ $match: { 'cards.0': { $exists: false } } }] : []),
+    ] : [];
     return collection.aggregate([
       { $match: { ...filter, ...scope } },
       { $lookup: { from: 'users', localField: 'user_id', foreignField: '_id', as: 'employee' } },
@@ -524,9 +538,11 @@ class ShiftRepository {
         'employee.del_status': { $nin: [true, 1, '1'] }, 'employee.is_deleted': { $ne: true },
         'employee.status': { $nin: ['inactive','deleted','suspended','pending'] },
       } },
+      ...comparison,
       { $sort: { [clocked ? 'clock_in' : 'start']: 1, _id: 1 } },
       { $limit: 101 },
       { $project: { _id: 0, name: '$employee.username',
+        ...(coverage ? { cards: 1 } : {}),
         ...(clocked ? { clock_in: 1 } : { start: 1, end: 1 }) } },
     ]).toArray();
   }

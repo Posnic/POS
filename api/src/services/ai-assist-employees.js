@@ -78,11 +78,22 @@ async function sellerHint(req, question) {
 async function staffReport(req,prefs,window) {
   if (!req.assistAccess?.cloud || !canRead(req) || !platform.capabilityAllowed(prefs,'insights',req.user))
     throw Object.assign(new Error('Employee read access and AI Assist insights are required.'),{statusCode:403});
-  if (window==='clocked' && !require('./ai-assist-staff-activity').allowed(req))
+  const coverage=['coverage','missing'].includes(window);
+  if ((coverage || window==='clocked') && !require('./ai-assist-staff-activity').allowed(req))
     throw Object.assign(new Error('Outlet staff report access is required.'),{statusCode:403});
   const scope=platform.scope(req);
   const ShiftService=require('./shift.service');
   const {rows,truncated,at}=await new ShiftService().outletStaff(scope,window);
+  if (coverage) {
+    const title=window==='missing'?'Scheduled now without an open timecard':'Current roster and timecards';
+    const note='Timecards do not establish physical presence. Check stale or duplicate entries with the team.';
+    return {
+      intent:'shift_coverage',mode:'direct',
+      answer:title+' at this outlet · '+at+'. '+(rows.length?(truncated?'Showing the first 100 entries. ':''):'No matching entries. ')+note,
+      ...(rows.length?{presentation:{version:1,layout:'visitHistory',title,paginate:true,
+        columns:['Employee','Start','End','Timecard'],rows}}:{}),
+    };
+  }
   const actual=window==='clocked';
   const title=actual?'Open timecards':window==='day'?'Scheduled today':'Scheduled now';
   const note=actual?'Open timecards do not confirm physical presence.':'Planned shifts only. Check open timecards for clock-ins.';

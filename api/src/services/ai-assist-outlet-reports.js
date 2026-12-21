@@ -6,12 +6,12 @@ function staffReport(name,intent,description,windows) {
   const resolve = require('./ai-assist-directory-language').staffWindow;
   const matches = question => windows.includes(resolve(question));
   return {
-    name,intent,description,category:'Employees',permission:name==='openTimecards'?'staffActivityAllowed':'staffDirectoryAllowed',
+    name,intent,description,category:'Employees',permission:name==='staffSchedule'?'staffDirectoryAllowed':'staffActivityAllowed',
     components:['Answer','Table'],currentOnly:true,matches,supports:matches,
     // Never replay time-sensitive employee names as current attendance.
-    history:()=>({intent:'help',answer:'Ask again to check the current shift records for this outlet.'}),
-    read(req,question,preferences) {
-      const window=resolve(question);
+    history:data=>({intent:'help',staff_context:intent,scope:data.scope,answer:'Ask again to check the current shift records for this outlet.'}),
+    read(req,question,preferences,refinement) {
+      const window=refinement || resolve(question);
       if (!windows.includes(window)) return {intent:'clarification',
         answer:'Do you want the planned roster or open timecards for this outlet?',
         suggestions:['Who is scheduled now?', 'Show the roster today', 'Who is clocked in?']};
@@ -23,6 +23,12 @@ function staffReport(name,intent,description,windows) {
 const definitions = [
   staffReport('staffSchedule','staff_schedule','Planned shifts at the current outlet now or today. Excludes actual clock-ins and sales.',['planned','day']),
   staffReport('openTimecards','open_timecards','Open timecards for staff currently clocked in at this outlet. Excludes scheduled shifts and sales.',['clocked']),
+  {
+    ...staffReport('shiftCoverage','shift_coverage','Compare current scheduled shifts with open timecards at this outlet. Can show only scheduled shifts without an open timecard.',['coverage','missing']),
+    change:require('./ai-assist-directory-language').staffChange,
+    after:prior=>['staff_schedule','shift_coverage'].includes(prior?.staff_context),
+    refine:(_,change)=>change,
+  },
   require('./ai-assist-missing-barcodes'),
   {
     name:'stockAgeing', intent:'stock_ageing', category:'Inventory', permission:'stockAgeAllowed',
@@ -67,7 +73,7 @@ async function resume(req,question,preferences,grants) {
   if(!candidates.length)return null;
   const platform=require('./ask-posnic-platform.service');
   const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
-  const entry=candidates.find(item=>item.intent===prior?.intent);
+  const entry=candidates.find(item=>item.after ? item.after(prior) : item.intent===prior?.intent);
   if (!entry || prior.scope?.branch_id!==platform.scope(req).branch_id)return null;
   const filter=entry.refine(prior,entry.change(question));
   return filter?execute(req,question,preferences,entry,grants,filter):null;
