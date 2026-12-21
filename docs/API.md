@@ -15,8 +15,8 @@ behind the tenant hostname.
 Postman, Insomnia or Bruno, point Swagger UI or Redoc at it, or generate a
 client from it. It is OpenAPI 3.0.3.
 
-**90 of 1037 endpoints carry a request body schema** (9%), recovered from
-their `express-validator` middleware. The remaining 947 are listed with
+**93 of 1037 endpoints carry a request body schema** (9%), recovered from
+their `express-validator` middleware. The remaining 944 are listed with
 path, method and handler but no body, because inventing a schema is worse than
 admitting the gap.
 
@@ -66,8 +66,8 @@ Mounted at `/ask-posnic`. Source: `api/src/routes/ask-posnic.routes.js`.
 | GET | `/ask-posnic/receipts/:id/print/:requestId` | — | `receipts` |
 | POST | `/ask-posnic/restaurant/review-lines` | — | `reviewRestaurantLines` |
 | POST | `/ask-posnic/restaurant/cart-line` | — | `reviewRestaurantLines` |
-| POST | `/ask-posnic/purchases/search` | — | `controller.purchaseSearch` |
-| POST | `/ask-posnic/cash-sales/search` | — | `sales` |
+| POST | `/ask-posnic/purchases/search` | yes | `controller.purchaseSearch` |
+| POST | `/ask-posnic/cash-sales/search` | yes | `sales` |
 | POST | `/ask-posnic/cash-sales/:id/repair-stock` | — | `sales` |
 | POST | `/ask-posnic/cash-sales/:id/status` | — | `sales` |
 | POST | `/ask-posnic/cash-sales/:id/cancel` | — | `sales` |
@@ -99,7 +99,7 @@ Mounted at `/ask-posnic`. Source: `api/src/routes/ask-posnic.routes.js`.
 | POST | `/ask-posnic/files/preview` | — | `files.preview` |
 | GET | `/ask-posnic/files/:id/recovery` | — | `files.recover` |
 | POST | `/ask-posnic/files/:id/confirm` | — | `files.confirm` |
-| POST | `/ask-posnic/physical-stock/search` | — | `stock` |
+| POST | `/ask-posnic/physical-stock/search` | yes | `stock` |
 | POST | `/ask-posnic/physical-stock/:id/:action` | — | `stock` |
 | POST | `/ask-posnic/transfers/:id/:action` | — | `transfer` |
 | POST | `/ask-posnic/reviews/:id/confirm` | — | `catalog.confirm` |

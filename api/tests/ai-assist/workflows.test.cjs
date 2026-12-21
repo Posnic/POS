@@ -25343,7 +25343,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -48374,6 +48374,114 @@ if(process.env.STOCK_CARD_WEB)test('stock review keyboard controls reconcile typ
   }
   fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(evidence,null,2));
 });
+
+for(const route of ['cash-sales/search','purchases/search','physical-stock/search','reports/item-options']){
+  test('item lookup binds outlet and rechecks permissions before returning '+route,async t=>{
+    const picker=require('../../src/services/ai-assist-item-picker');
+    const users=db.collection('users'),branches=db.collection('branches'),second=new ObjectId();
+    await branches.insertOne({_id:second,license,branch_name:'Second store',currency:'INR'});
+    t.after(()=>branches.deleteOne({_id:second}));
+    await users.updateOne({_id:owner},{$push:{branch_access:{branch_id:second}}});
+    await item('LOCAL',{name:'Green tea',track_inventory:true});
+    await item('SECOND',{name:'Green tea',track_inventory:true,branch_id:second});
+    await item('FOREIGN',{name:'Green tea',track_inventory:true,license:new ObjectId()});
+    const snapshot=()=>Promise.all(['items','sales','transaction','stocklogs','purchase_orders','receivings']
+      .map(name=>db.collection(name).find().sort({_id:1}).toArray()));
+    const before=await snapshot();
+    const query='Green tea';
+    const schema=require('../../../docs/openapi.json').paths['/ask-posnic/'+route].post.requestBody.content['application/json'].schema;
+    const validate=new (require('ajv'))().compile(schema);
+    assert.ok(validate({query,report_branch:String(branch)}));
+    assert.ok(validate({query}));
+    assert.equal(validate({query,report_branch:null}),false);
+    let revoke=false,loaded=0;
+    const search=picker.searchPage;
+    t.mock.method(picker,'searchPage',async function(...args){
+      const page=await search.apply(this,args);
+      if(revoke){
+        revoke=false;
+        loaded=page.choices.length;
+        await users.updateOne({_id:owner},{$set:{'access.item.read':false}});
+      }
+      return page;
+    });
+    const request=async(outlet,report_branch)=>{
+      const response=await nativeFetch(url+assistant+route,{method:'POST',redirect:'error',
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(outlet),'content-type':'application/json'},
+        body:JSON.stringify({query,report_branch})});
+      const body=await response.json();
+      return {status:response.status,codes:body.data?.choices?.map(c=>c.code),cache:response.headers.get('cache-control'),
+        empty:body.data==null&&!/Green tea|LOCAL|SECOND|FOREIGN/i.test(JSON.stringify(body))};
+    };
+    const local=await request(branch,String(branch));
+    const switched=await request(second,String(second));
+    assert.deepEqual(local.codes,['LOCAL']);
+    assert.deepEqual(switched.codes,['SECOND']);
+    const stale=await request(second,String(branch));
+    revoke=true;
+    const removed=await request(branch,String(branch));
+    assert.equal(loaded,1);
+    await users.updateOne({_id:owner},{$set:{'access.item.read':true}});
+    const restored=await request(branch,String(branch));
+    assert.deepEqual(restored.codes,local.codes);
+    assert.deepEqual(await snapshot(),before);
+    if(process.env.PICKER_SCOPE_DIR)fs.writeFileSync(path.join(process.env.PICKER_SCOPE_DIR,route.split('/')[0]+'.json'),
+      JSON.stringify({route,local,switched,stale,loaded,removed,restored,unchanged:true},null,2));
+    for(const denied of [stale,removed]){
+      assert.equal(denied.status,403);
+      assert.ok(denied.empty);
+    }
+    for(const result of [local,switched,restored])assert.match(result.cache,/no-store/);
+  });
+}
+
+if(process.env.PICKER_SCOPE_DIR)for(const width of [390,768])for(const [name,prompt,host,route] of [
+  ['sale','Apply a 10% discount and complete the sale.','.assist-item-choice','cash-sales/search'],
+  ['purchase','Buy two Coke @ 12.50','.assist-purchase-choices','purchases/search'],
+  ['stock','Record physical inventory counts.','.assist-physical-form','physical-stock/search']
+]){
+  test('transaction picker stops after switching outlet for '+name+' at '+width,async t=>{
+    const dir=process.env.PICKER_SCOPE_DIR;
+    const supplier={supplier_name:'Local Drinks',supplier_id:new ObjectId()};
+    for(const size of [300,500])await item('COKE-'+size,{...supplier,name:'Coke '+size+' ml',track_inventory:true});
+    const {page,panel}=await openReviewWidget(t,width,dir,prompt,false,width===390?720:920);
+    page.setDefaultTimeout(6000);
+    const field=host+' input[type=search]',option=host+' .assist-picker-item';
+    await page.waitForSelector(field,{visible:true});
+    await page.focus(field);
+    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+    await page.keyboard.type('500');
+    await page.waitForFunction((r,sel)=>window.events.some(e=>e.route==='ask-posnic/'+r&&e.body.query==='500'&&e.status===200)
+      &&document.querySelectorAll(sel).length===1,{},route,option);
+    const count=()=>page.evaluate(()=>window.events.filter(e=>e.question).length);
+    const before=await count();
+    const base=path.join(dir,name+'-'+width);
+    await panel.screenshot({path:base+'-open.png'});
+    if(name==='stock'){
+      await page.click(option);
+      await page.type(host+' input[type=number]','4');
+    }
+    await page.evaluate(id=>{
+      const read=PosnicPro.local.get;
+      PosnicPro.local.get=k=>k==='branch_id_set'?id:read(k);
+    },String(otherBranch));
+    await page.click(name==='stock'?host+' .assist-record-actions button':option);
+    await page.waitForSelector(host+' [role=alert]',{visible:true});
+    assert.match(await page.$eval(host+' [role=alert]',e=>e.textContent),/outlet changed.*review again/i);
+    assert.equal(await page.$(option),null);
+    assert.equal(await page.$(field),null);
+    if(name==='stock'){
+      assert.equal(await page.$(host+' input[type=number]'),null);
+      assert.equal(await page.$(host+' .assist-record-actions button'),null);
+      assert.doesNotMatch(await page.$eval(host,el=>el.innerText),/COKE-500/);
+    }
+    assert.equal(await count(),before);
+    assert.equal(await page.evaluate(r=>window.events.find(e=>e.route==='ask-posnic/'+r&&e.body.query==='500').body.report_branch,route),String(branch));
+    for(const collection of ['sales','stocklogs','receivings','purchase_orders'])
+      assert.equal(await db.collection(collection).countDocuments(scope),0);
+    await panel.screenshot({path:base+'-stopped.png'});
+  });
+}
 
 test('stock, purchase and checkout pickers resolve the same catalog identifiers before partial names',async()=>{
   const probes=[];

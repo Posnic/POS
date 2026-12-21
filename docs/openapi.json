@@ -905,11 +905,63 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Outlet changed or required permissions unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "purchase_supplier": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{24}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/cash-sales/search": {
@@ -929,11 +981,45 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Outlet changed or required permissions unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/cash-sales/{id}/repair-stock": {
@@ -1930,6 +2016,9 @@
           "403": {
             "description": "Outlet changed or item access or AI Assist insights unavailable"
           },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
           "500": {
             "description": "Server error"
           }
@@ -2224,11 +2313,45 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Outlet changed or required permissions unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/physical-stock/{id}/{action}": {

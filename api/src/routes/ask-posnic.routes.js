@@ -76,6 +76,14 @@ const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 const verifiedRead = require('../services/ai-assist-verified-read');
 const readEndpoint = fn => endpoint(verifiedRead(fn));
+// All item pickers are read-only, even when the next step edits a transaction.
+// Older clients omit report_branch. Never use a supplied ID to select a tenant.
+const itemSearch = fn => readEndpoint((req, res) => {
+  const outlet = req.body?.report_branch;
+  if (outlet !== undefined && outlet !== String(req.tenantContext.branchId))
+    return res.status(403).json({ type: 'error', message: 'The outlet changed. Search again in the current outlet.' });
+  return fn(req, res);
+});
 const shopModels = require('../services/ai-assist-shop-models');
 router.post('/shop-models/catalog', endpoint(shopModels.catalog));
 router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
@@ -181,8 +189,8 @@ const reviewRestaurantLines = endpoint(async (req, res) => {
 });
 router.post('/restaurant/review-lines', reviewRestaurantLines);
 router.post('/restaurant/cart-line', reviewRestaurantLines);
-router.post('/purchases/search', endpoint(controller.purchaseSearch));
-router.post('/cash-sales/search', endpoint(require('../services/ai-assist-cash-sales').search));
+router.post('/purchases/search', itemSearch(controller.purchaseSearch));
+router.post('/cash-sales/search', itemSearch(require('../services/ai-assist-cash-sales').search));
 router.post('/cash-sales/:id/repair-stock', endpoint(require('../services/ai-assist-cash-sales').repairStock));
 router.post('/cash-sales/:id/status', endpoint(require('../services/ai-assist-cash-sales').checkoutStatus));
 router.post('/cash-sales/:id/cancel', endpoint(require('../services/ai-assist-cash-sales').cancel));
@@ -226,7 +234,7 @@ router.post('/reports/purchase-orders', readEndpoint(require('../services/ai-ass
 router.post('/reports/settlements', readEndpoint(require('../services/ai-assist-settlements').compare));
 router.post('/reports/product-ranking', readEndpoint(require('../services/ai-assist-product-ranking').exportRows));
 router.post('/reports/catalog', readEndpoint(require('../services/ai-assist-catalog-review').exportRows));
-router.post('/reports/item-options', readEndpoint(require('../services/ai-assist-price-estimate').search));
+router.post('/reports/item-options', itemSearch(require('../services/ai-assist-price-estimate').search));
 router.post(
   '/reports/sales',
   readEndpoint(async (req, res) => {
@@ -282,7 +290,7 @@ router.get(
 router.post('/files/preview', endpoint(files.preview));
 router.get('/files/:id/recovery', endpoint(files.recover));
 router.post('/files/:id/confirm', endpoint(files.confirm));
-router.post('/physical-stock/search', endpoint(require('../services/ai-assist-physical-stock').search));
+router.post('/physical-stock/search', itemSearch(require('../services/ai-assist-physical-stock').search));
 router.post('/physical-stock/:id/:action', endpoint(require('../services/ai-assist-physical-stock').decide));
 router.post('/transfers/:id/:action', endpoint(require('../services/ai-assist-transfer').decide));
 router.post('/reviews/:id/confirm', endpoint(catalog.confirm));

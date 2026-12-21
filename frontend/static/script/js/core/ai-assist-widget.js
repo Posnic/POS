@@ -10023,17 +10023,18 @@ $(function () {
         const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(label);
         const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
         let serial=0,timer;
-        const reportPicker=endpoint==='reports/item-options';
-        const outlet=reportPicker?String(PosnicPro.local.get('branch_id_set')):null;
+        const outlet=String(PosnicPro.local.get('branch_id_set'));
         const generation=scopeRevision;
         function sameOutlet(){
-            if(!reportPicker || (generation===scopeRevision && outlet===String(PosnicPro.local.get('branch_id_set'))))return true;
+            if(generation===scopeRevision && outlet===String(PosnicPro.local.get('branch_id_set')))return true;
             clearTimeout(timer);
             ++serial;
             const restore=host[0].contains(document.activeElement);
             label.remove();
             list.empty().removeAttr('aria-busy').attr({role:'alert',tabindex:-1,'data-error':'true'})
-                .text(t('lang_the_session_or_outlet_changed_run_the_repo','The session or outlet changed. Run the report again.'));
+                .text(generation===scopeRevision
+                    ?t('lang_the_outlet_changed_run_this_review_again','The outlet changed. Run this review again.')
+                    :t('lang_assist_reconnect','The shop, outlet or employee changed. Reconnect and check pending transactions before retrying.'));
             if(restore)list.trigger('focus');
             return false;
         }
@@ -10095,7 +10096,7 @@ $(function () {
                 }
                 option.on('click',event=>{
                     if(revision!==turn||!sameOutlet())return;
-                    onChoose(item,!event.originalEvent?.detail);
+                    onChoose(item,!event.originalEvent?.detail,sameOutlet);
                 });
             });
             requestAnimationFrame(revealFirstChoice);
@@ -10114,7 +10115,7 @@ $(function () {
             // Do not steal it back if the operator moved on during the request.
             const restore=()=>focus && document.activeElement===document.body;
             try{
-                const result=await request(endpoint,{query,...(reportPicker?{report_branch:outlet}:{}),...(after?{after}:{}),purchase_supplier:purchaseSupplier});
+                const result=await request(endpoint,{query,report_branch:outlet,...(after?{after}:{}),purchase_supplier:purchaseSupplier});
                 if(!active())return;
                 show(result.choices);
                 if(history.length||result.next_after){
@@ -10998,9 +10999,10 @@ $(function () {
                 const qty=$('<input type="number" step="0.001" max="999999.999" required aria-label="Quantity" data-t-aria-label="lang_quantity">')
                     .attr('min',r.stock_form==='count'?0:0.001).attr('placeholder',r.stock_form==='count'?'Counted total':'Quantity').appendTo(quantityLabel);
                 const review=$('<button type="button" disabled>').text(i18n.t('lang_review_change', 'Review change')).appendTo(editor);
-                let choice;
-                const find=searchItems(box,'',[],revision,item=>{
+                let choice,checkOutlet;
+                const find=searchItems(box,'',[],revision,(item,keyboard,sameOutlet)=>{
                     choice=item;
+                    checkOutlet=sameOutlet;
                     const step=item.fractional?0.001:1;
                     qty.attr({step,min:r.stock_form==='count'?0:step});
                     selected.text(item.name+' · '+item.code+' · '+item.unit);
@@ -11012,7 +11014,14 @@ $(function () {
                 find.on('input',()=>{choice=null;selected.empty();review.prop('disabled',true);});
                 editor.appendTo(box);
                 review.on('click',()=>{
-                    if(!choice||revision!==turn||!qty[0].reportValidity())return;
+                    if(!choice||revision!==turn)return;
+                    if(!checkOutlet()){
+                        choice=null;
+                        selected.empty();
+                        editor.remove();
+                        return;
+                    }
+                    if(!qty[0].reportValidity())return;
                     const command={count:'Counted ',damage:'Record damage ',loss:'Record loss '}[r.stock_form];
                     box.remove();
                     const requestText=command+Number(qty.val())+' ';

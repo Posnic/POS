@@ -227,15 +227,29 @@ function buildSpec(groups, validators) {
         },
       };
 
+      const pickerRoutes = [
+        '/ask-posnic/reports/item-options', '/ask-posnic/purchases/search',
+        '/ask-posnic/cash-sales/search', '/ask-posnic/physical-stock/search',
+      ];
+      if (pickerRoutes.includes(full) && r.method === 'POST') {
+        const id={type:'string',pattern:'^[a-fA-F0-9]{24}$'};
+        const properties={query:{type:'string',minLength:1,maxLength:200},report_branch:id,after:id};
+        if (full === '/ask-posnic/purchases/search') {
+          properties.purchase_supplier={type:'object',required:['id','name'],properties:{
+            id:{type:'string',pattern:'^[a-f0-9]{24}$'},name:{type:'string',minLength:1,maxLength:160}
+          }};
+        }
+        op.description='Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.';
+        op.requestBody={required:true,content:{'application/json':{schema:{type:'object',required:['query'],properties}}}};
+        op.responses[403]={description:'Outlet changed or required permissions unavailable'};
+        op.responses[409]={description:'The previous selection changed. Restart the search.'};
+      }
       if (full === '/ask-posnic/reports/item-options' && r.method === 'POST') {
         const id={type:'string',pattern:'^[a-fA-F0-9]{24}$'};
         const choice={type:'object',additionalProperties:false,required:['id','name','code'],
           properties:{id,name:{type:'string'},code:{type:'string'},unit:{type:'string'}}};
         op.summary='Find sellable items for a stock or price enquiry';
-        op.description='Read-only. Requires Cloud, item read permission and AI Assist insights. Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.';
-        op.requestBody={required:true,content:{'application/json':{schema:{
-          type:'object',required:['query'],properties:{query:{type:'string',minLength:1,maxLength:200},report_branch:id,after:id},
-        }}}};
+        op.description='Read-only. Requires Cloud, item read permission and AI Assist insights. '+op.description;
         op.responses[200]={description:'Current outlet product identities',content:{'application/json':{schema:{
           type:'object',required:['type','data'],properties:{type:{type:'string',enum:['success']},
             data:{type:'object',required:['choices'],properties:{choices:{type:'array',maxItems:8,items:choice},next_after:id}}},
