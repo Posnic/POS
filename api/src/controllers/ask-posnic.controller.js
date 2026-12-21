@@ -3141,8 +3141,9 @@ class AskPosnicController {
     const catalogReports = require('../services/ai-assist-catalog-review');
     const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' &&
       (m.payload?.action || m.payload?.presentation?.itemEditor)));
-    const [canOpenSavedReceipt, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
+    const [canOpenSavedReceipt, canOpenSupplierBalance, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
       receipts.savedReceiptAccess(req, rows),
+      supplierBalances.savedAccess(req,preferences,rows),
       require('../services/ai-assist-invoice-payment').savedPaymentAccess(req,preferences,rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
@@ -3226,8 +3227,7 @@ class AskPosnicController {
           require('../services/ai-assist-largest-bill').canReadReceipts(req, intent) &&
           (!openAccounts.intents.includes(intent) || (openAccounts.allowed(req,preferences,intent==='open_accounts') &&
             message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
-          (intent!=='supplier_balances' || (supplierBalances.canRead(req,preferences) &&
-            message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
+          (intent!=='supplier_balances' || canOpenSupplierBalance(message.payload)) &&
           (!orderCheck.intents.includes(intent) || (orderCheck.canRead(req,preferences) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (!supplierPrices.intents.includes(intent) || (supplierPrices.canRead(req,preferences,intent) &&
@@ -3343,6 +3343,10 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (intent==='supplier_balances') {
+          const {balance_refs, ...payload}=message.payload;
+          return {...message,payload};
+        }
         if (nameReport) return {...message,payload:catalogReports.savedNameReview(message.payload,req,preferences,accessMode)};
         if (accessMode === 'read' && action && message.payload.action) {
           const { action: button, ...snapshot } = message.payload;

@@ -165,6 +165,60 @@ function reconcile(doc, currency) {
   return { original, paid, credit, remaining };
 }
 
+function visiblePurchases(req) {
+  const { branchId, licenseId } = req.tenantContext;
+  return {
+    branch_id: branchId,
+    license: licenseId,
+    is_deleted: { $ne: true },
+    deleted: { $ne: true },
+    training: { $ne: true },
+    is_training: { $ne: true },
+    receiving_status: { $not: /^\s*(?:cancelled|canceled|fullreturn|draft|void|voided)\s*$/i },
+    status: { $not: /^\s*(?:cancelled|canceled|draft|void|voided)\s*$/i },
+  };
+}
+
+// Recheck record visibility, not the old amount. Settling an invoice later
+// does not invalidate a snapshot the operator still has permission to see.
+async function savedAccess(req, prefs, chats) {
+  const reports = new Map(), ids = new Set(), legacy = [];
+  if (!req.assistAccess.cloud || !canRead(req, prefs)) return () => false;
+  for (const chat of chats) for (const {role,payload} of chat.messages || []) {
+    if (role !== 'assistant' || payload?.intent !== 'supplier_balances' ||
+        payload.scope?.branch_id !== String(req.tenantContext.branchId)) continue;
+    if (payload.presentations !== undefined && !Array.isArray(payload.presentations)) continue;
+    const views = [payload.presentation, ...(payload.presentations || [])].filter(Boolean);
+    if (views.some(view => !Array.isArray(view.rows) || !Array.isArray(view.orderIds) ||
+        view.rows.length !== view.orderIds.length)) continue;
+    // Older truncated lists and messages without a table do not identify
+    // all contributing purchases. Only accept an unchanged source report.
+    if (payload.balance_refs === null || (payload.balance_refs === undefined &&
+        (!views.length || views.some(view => view.rows.length >= 50)))) {
+      if (payload.scope.signature) legacy.push(payload);
+      continue;
+    }
+    if (payload.balance_refs !== undefined && !Array.isArray(payload.balance_refs)) continue;
+    const refs = new Set([...views.flatMap(view => view.orderIds), ...(payload.balance_refs || [])]);
+    if (payload.scope.selected) refs.add(payload.scope.selected);
+    if ([...refs].some(id => typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id))) continue;
+    reports.set(payload,refs);
+    for (const id of refs) ids.add(id);
+  }
+  if (legacy.length) {
+    const {signature} = await read(req,prefs);
+    for (const payload of legacy) if (payload.scope.signature === signature) reports.set(payload,new Set());
+  }
+  const visible = new Set();
+  if (ids.size) {
+    const cursor = req.db.collection('receivings').find({
+      ...visiblePurchases(req), _id:{$in:Array.from(ids,id=>new ObjectId(id))},
+    },{projection:{_id:1}}).maxTimeMS(15000);
+    for await (const doc of cursor) visible.add(String(doc._id));
+  }
+  return payload => reports.has(payload) && [...reports.get(payload)].every(id => visible.has(id));
+}
+
 async function read(req, prefs, ageSummary = false) {
   if (!canRead(req, prefs))
     throw Object.assign(new Error('Receiving and financial access are required.'), {
@@ -178,16 +232,7 @@ async function read(req, prefs, ageSummary = false) {
   const cursor = db
     .collection('receivings')
     .find(
-      {
-        branch_id: branchId,
-        license: licenseId,
-        is_deleted: { $ne: true },
-        deleted: { $ne: true },
-        training: { $ne: true },
-        is_training: { $ne: true },
-        receiving_status: { $not: /^\s*(?:cancelled|canceled|fullreturn|draft|void|voided)\s*$/i },
-        status: { $not: /^\s*(?:cancelled|canceled|draft|void|voided)\s*$/i },
-      },
+      visiblePurchases(req),
       {
         projection: {
           ...Object.fromEntries(reviewFields.map((key) => [key, 1])),
@@ -334,6 +379,9 @@ async function fromChat(req, question, prefs, payment) {
           (unknown.length > 50 ? ' Showing the first 50.' : ''),
       },
     ];
+  // Keep off-page contributors on the server. Bound the extra size per
+  // message and use the report signature for exceptionally large lists.
+  let extraIds = ids.length + reviewIds.length > 1000 ? null : [...ids.slice(50), ...reviewIds.slice(50)];
   let reviewOnly = false;
   let paymentPrompt;
   // A list can change between turns. Never apply an old position to a new
@@ -355,6 +403,7 @@ async function fromChat(req, question, prefs, payment) {
       row[0].toLowerCase() === payment.invoice.toLowerCase() ? [i] : []
     );
     const [index] = indexes;
+    extraIds = indexes.length === 1 ? [ids[index]] : [];
     const collision = unknown.some((row) => row[0].toLowerCase() === payment.invoice.toLowerCase());
     if (indexes.length === 1 && !collision && unique[index] && !eligible[index] && Number(rows[index][5]) > 0) {
       const [invoice, , currency, , , credit, due] = rows[index];
@@ -421,7 +470,7 @@ async function fromChat(req, question, prefs, payment) {
   data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+  await platform.saveMessage(req, data.conversation_id, 'assistant', {...data, balance_refs:extraIds});
   // Never persist actionable controls. A reopened conversation is a historical snapshot.
   if (data.presentation && !reviewOnly && mayRecord(req, prefs) &&
       await require('./ai-assist-access').get(req) !== 'read') {
@@ -744,6 +793,7 @@ async function confirm(req, res) {
 }
 
 module.exports = {
+  savedAccess,
   reconcile,
   read,
   paymentRequest,

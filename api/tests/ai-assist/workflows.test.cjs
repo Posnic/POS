@@ -520,6 +520,7 @@ test('registered report visibility and saved answers follow current operator gra
     return {role:'assistant',at:new Date(),payload:{intent,answer:'Sample '+name,scope:{branch_id:String(branch),
       ...(['branch_stock','transfer_advice','outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(intent)?{outlets}:{})},
       ...(catalog.includes(intent)?{catalog_branch:String(branch)}:{}),
+      ...(intent==='supplier_balances'?{presentation:{rows:[],orderIds:[]}}:{}),
       ...(employeeReportIntents.includes(intent)?{employee_ids:[String(owner)]}:{}),
       ...(intent==='employee_sales'?{employee_id:String(owner)}:{}),
       ...([...customerReportIntents,...receivableIntents,'business_health'].includes(intent)?{customer_ids:[String(customer)]}:{}),
@@ -39058,6 +39059,130 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof.sort((a,b)=>a.outlet-b.outlet),null,2));
   assert.equal(statements.length,12);
   if(process.env.AGEING_PROOF)fs.writeFileSync(process.env.AGEING_PROOF,JSON.stringify(statements,null,2));
+});
+
+test('supplier balance history rechecks displayed, unverified and off-page purchases in all chat views',async t=>{
+  const purchases=db.collection('receivings'),users=db.collection('users');
+  const auth={bearer:staffToken},prefs=db.collection('ask_posnic_preferences');
+  const common={...scope,supplier_name:'Paper Supply',currencyCode:'INR',receiving_status:'Received',
+    date:new Date(),total_amount:170,items_total:170,paid_amount:20,balance:150,payment_status:'partial'};
+  const bills=Array.from({length:52},(_,i)=>({...common,_id:new ObjectId(),receiving_id:'P-'+(100+i)}));
+  const unclear={...common,_id:new ObjectId(),receiving_id:'CHECK-ME',invoice_total_mismatch:true};
+  const records=[...bills,unclear],filter={_id:{$in:records.map(r=>r._id)}};
+  await purchases.insertMany(records);
+  t.after(()=>purchases.deleteMany(filter));
+  await users.updateOne({_id:cashier},{$set:{'access.receiving.read':true,'access.receiving.write':true,
+    'access.dashboard.financials':true,'access.report.read':true}});
+  await prefs.updateOne({license:String(license)},{$set:{allowed_actions:['supplier_payment']}},{upsert:true});
+  await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
+  const questions=['Show pending supplier payments','Record a supplier payment of 25 for purchase P-100',
+    'Record a supplier payment of 200 for purchase P-101'];
+  const replies=[];
+  for(const question of questions)
+    replies.push(await post('ask',{question,conversation_id:replies[0]?.conversation_id},auth));
+  const [all,selected,excess]=replies;
+  assert.equal(all.presentation.rows.length,50);
+  assert.deepEqual(all.presentation.stats,[['Due · INR','7800.00']]);
+  assert.deepEqual(all.presentations[1].orderIds,[String(unclear._id)]);
+  assert.deepEqual(selected.presentation.orderIds,[String(bills[0]._id)]);
+  assert.match(excess.answer,/150\.00/);
+  assert.equal(excess.presentation,undefined);
+  const states=[];
+  const download=status=>post('reports/supplier-balances',{
+    report_branch:String(branch),signature:all.scope.signature
+  },{...auth,status});
+  const csv=await download(200);
+  assert.equal(csv.rows.length,bills.length);
+  assert.equal(csv.rows.reduce((sum,r)=>sum+Number(r[6]),0),7800);
+  assert.ok(!JSON.stringify(csv.rows).includes('CHECK-ME'));
+  const check=async(state,expected)=>{
+    const lists=[await call(assistant+'history',auth),(await call(assistant+'history?page=1',auth)).chats];
+    const visible=[];
+    const id=all.conversation_id,detail=await call(assistant+'history/'+id,auth);
+    for(const [i,reply] of replies.entries()){
+      assert.equal(reply.conversation_id,id);
+      for(const chat of [detail,...lists.map(page=>page.find(c=>c._id===id))]){
+        const saved=chat.messages.filter(m=>m.role==='assistant')[i].payload;
+        assert.equal(saved.intent,expected[i]?'supplier_balances':'restricted',state+' '+questions[i]);
+        if(expected[i]){
+          assert.deepEqual(saved.presentation?.rows,reply.presentation?.rows);
+          assert.deepEqual(saved.presentation?.stats,reply.presentation?.stats);
+          assert.equal(saved.balance_refs,undefined);
+          assert.equal(saved.presentation?.paymentRows,undefined);
+          assert.equal(saved.presentation?.openPayment,undefined);
+          assert.ok(!JSON.stringify(saved).includes(String(bills[51]._id)));
+        }else{
+          assert.deepEqual(Object.keys(saved).sort(),['answer','intent','metrics','mode']);
+          assert.doesNotMatch(saved.answer,/Paper Supply|CHECK-ME|7800|150\.00/);
+        }
+      }
+      if(expected[i])visible.push(i);
+    }
+    states.push({state,visible});
+  };
+  const unchanged=await purchases.find(filter).sort({_id:1}).toArray();
+  await check('initial',[true,true,true]);
+  for(const [label,doc,patch,expected] of [
+    ['other outlet',bills[0],{branch_id:otherBranch},[false,false,true]],
+    ['other company',bills[1],{license:new ObjectId()},[false,true,false]],
+    ['unverified deleted',unclear,{is_deleted:true},[false,true,true]],
+    ['outside preview',bills[51],{training:true},[false,true,true]],
+    ['voided',bills[2],{status:'void'},[false,true,true]],
+    ['paid later',bills[3],{paid_amount:170,balance:0,payment_status:'paid'},[true,true,true]]
+  ]){
+    await purchases.updateOne({_id:doc._id},{$set:patch});
+    try{
+      await check(label,expected);
+      await download(409);
+    }
+    finally{await purchases.replaceOne({_id:doc._id},doc);}
+  }
+  await users.updateOne({_id:cashier},{$set:{'access.receiving.read':false}});
+  await check('receiving revoked',[false,false,false]);
+  await download(403);
+  await users.updateOne({_id:cashier},{$set:{'access.receiving.read':true}});
+  await check('restored',[true,true,true]);
+  assert.deepEqual((await download(200)).rows,csv.rows);
+  // Older chats lack the source IDs beyond the first page. Their signatures
+  // must match the current scoped report before any totals can be reopened.
+  const chats=db.collection('ask_posnic_conversations');
+  const legacy=await chats.updateOne({_id:new ObjectId(all.conversation_id)},
+    {$unset:{'messages.$[].payload.balance_refs':''}});
+  assert.equal(legacy.modifiedCount,1);
+  await check('older history',[true,true,true]);
+  await purchases.updateOne({_id:bills[51]._id},{$set:{is_training:true}});
+  try{await check('older history outside preview',[false,true,false]);}
+  finally{await purchases.replaceOne({_id:bills[51]._id},bills[51]);}
+  assert.deepEqual(await purchases.find(filter).sort({_id:1}).toArray(),unchanged);
+  if(process.env.ASSIST_BALANCE_ACCESS)fs.writeFileSync(process.env.ASSIST_BALANCE_ACCESS,JSON.stringify({
+    questions,answers:replies.map(r=>r.answer),states,bills:bills.length,displayed:all.presentation.rows.length,
+    exported:csv.rows.length,unverified:all.presentations[1].rows.length,total:all.presentation.stats[0][1]
+  },null,2));
+});
+
+test('large supplier balance snapshots revalidate the complete report when references exceed the history budget',async t=>{
+  const purchases=db.collection('receivings');
+  const date=new Date(),docs=Array.from({length:1001},(_,i)=>({...scope,_id:new ObjectId(),date,
+    receiving_id:'ORDER-'+i,supplier_name:'Local supply',receiving_status:'Received',currencyCode:'INR',
+    total_amount:21,items_total:21,paid_amount:1,balance:20,payment_status:'partial'}));
+  await purchases.insertMany(docs);
+  t.after(()=>purchases.deleteMany({_id:{$in:docs.map(r=>r._id)}}));
+  const original=await ask('Show pending supplier payments');
+  const id=original.conversation_id;
+  const read=async()=> (await call(assistant+'history/'+id)).messages.at(-1).payload;
+  assert.equal(original.presentation.rows.length,50);
+  assert.deepEqual(original.presentation.stats,[['Due · INR','20020.00']]);
+  const stored=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(id)});
+  assert.equal(stored.messages.at(-1).payload.balance_refs,null);
+  const first=await read();
+  assert.deepEqual(first.presentation.stats,original.presentation.stats);
+  assert.equal(first.balance_refs,undefined);
+  const last=docs.at(-1);
+  assert.ok(!original.presentation.orderIds.includes(String(last._id)));
+  await purchases.updateOne({_id:last._id},{$set:{branch_id:otherBranch}});
+  assert.equal((await read()).intent,'restricted');
+  await purchases.replaceOne({_id:last._id},last);
+  assert.deepEqual((await read()).presentation.rows,original.presentation.rows);
 });
 
 test('supplier payment follow-ups bind the displayed position and require a fresh choice after changes',async()=>{
