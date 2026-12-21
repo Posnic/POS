@@ -447,7 +447,8 @@ async function recover(req, res) {
 }
 
 async function confirm(req, res) {
-  await catalog.authorize(req, 'file');
+  const preferences = await catalog.authorize(req, 'file');
+  const verifyAccess = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   const { db, reviews } = await collections();
   if (!ObjectId.isValid(req.params.id)) catalog.fail('Invalid review.');
   const filter = {
@@ -468,6 +469,7 @@ async function confirm(req, res) {
           ? 'No prices were updated. Review the file again against the current catalog.'
           : message,
     });
+  if (row.state === 'stale' || row.state === 'done') await verifyAccess();
   if (row.state === 'stale') return staleReview(row.answer);
   if (row.state === 'done') return res.json({ type: 'success', data: { answer: row.answer } });
   if (row.kind === 'prices' || row.kind === 'import') {
@@ -492,6 +494,8 @@ async function confirm(req, res) {
     // Do not send an HTTP response from a callback that the driver can retry.
     const execute = (applyImport) =>
       prices.withPriceTransaction(db, async (options) => {
+        // Import validation and transaction retries can outlive the original grants.
+        await verifyAccess();
         const standalone = applyImport && !options.session;
         const journal = standalone ? await claimImport(reviews, filter) : null;
         const claim = standalone
@@ -618,8 +622,12 @@ async function confirm(req, res) {
     if (result.state === 'stale') return staleReview(result.answer);
     return res.json({ type: 'success', data: { answer: result.answer } });
   }
+  await verifyAccess();
   if (
-    !(await reviews.updateOne({ ...filter, state: 'pending' }, { $set: { state: 'executing' } }))
+    !(await reviews.updateOne(
+      { ...filter, state: 'pending', expires: { $gt: new Date() } },
+      { $set: { state: 'executing' } }
+    ))
       .modifiedCount
   )
     catalog.fail('This review was already submitted. Check the item list.');

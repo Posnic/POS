@@ -4085,6 +4085,98 @@ for(const type of ['spreadsheet','invoice','prices']){
     assert.deepEqual(await confirm(result.review),done);
   });
 }
+test('file approvals recheck access before applying prices, imports and photos',async t=>{
+  const {PNG}=require('pngjs');
+  const catalog=require('../../src/services/ai-assist-catalog');
+  const original=catalog.authorize;
+  const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
+  const actions=on=>prefs.updateOne({license:String(license)},{$set:{actions_enabled:on}},{upsert:true});
+  const write=on=>users.updateOne({_id:owner},{$set:{'access.item.read':true,'access.item.write':on}});
+  await write(true);
+  await actions(true);
+  await setMode('ask');
+  const previous=process.env.ASSIST_BETA_MEDIA_DIR;
+  const directory=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'assist-file-access-'));
+  process.env.ASSIST_BETA_MEDIA_DIR=directory;
+  t.after(()=>{
+    if(previous===undefined)delete process.env.ASSIST_BETA_MEDIA_DIR;
+    else process.env.ASSIST_BETA_MEDIA_DIR=previous;
+    fs.rmSync(directory,{recursive:true,force:true});
+  });
+  t.mock.method(require('../../src/services/item.service').prototype,'uploadFileToS3',async()=>null);
+  const id=await item('TEA01',{name:'Green Tea'});
+  const [header,phone]=fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),'utf8').split(/\r?\n/);
+  const data=PNG.sync.write(new PNG({width:2,height:2})).toString('base64');
+  let change;
+  t.mock.method(catalog,'authorize',async function(...args){
+    const active=await original.apply(this,args);
+    if(change){
+      const revoke=change;
+      change=null;
+      await revoke();
+    }
+    return active;
+  });
+  const results=[];
+  for(const [kind,preview] of [
+    ['prices',()=>upload('itemid,selling_price\nTEA01,65.50')],
+    ['import',()=>upload([header,phone].join('\n'))],
+    ['photo',()=>post('files/preview',{extension:'png',data,target:'TEA01'})]
+  ]){
+    const {review}=await preview();
+    const snapshot=async()=>({
+      row:await db.collection('assist_file_reviews').findOne({_id:new ObjectId(review)}),
+      items:await db.collection('items').find(scope).sort({_id:1}).toArray(),
+      prices:await db.collection('price_history').find({}).sort({_id:1}).toArray(),
+      audits:await db.collection('ask_posnic_audit').countDocuments({event:'assist_file_applied','detail.review':review}),
+      files:fs.readdirSync(directory)
+    });
+    const before=await snapshot();
+    assert.equal(before.row.kind,kind);
+    assert.equal(before.row.state,'pending');
+    const denied=[];
+    for(const [policy,revoke,restore] of [
+      ['shop',()=>actions(false),()=>actions(true)],
+      ['operator',()=>write(false),()=>write(true)],
+      ['mode',()=>setMode('read'),()=>setMode('ask')]
+    ]){
+      change=revoke;
+      try{
+        await confirm(review,{status:403});
+        assert.equal(change,null);
+        assert.deepEqual(await snapshot(),before);
+        denied.push({policy,status:403});
+      }finally{
+        change=null;
+        await restore();
+      }
+    }
+    const {answer}=await confirm(review);
+    const after=await snapshot();
+    assert.equal(after.row.state,'done');
+    assert.equal(after.audits,1);
+    change=()=>write(false);
+    try{
+      await confirm(review,{status:403});
+      assert.equal(change,null);
+      assert.deepEqual(await snapshot(),after);
+      denied.push({policy:'replay',status:403});
+    }finally{
+      change=null;
+      await write(true);
+    }
+    assert.equal((await confirm(review)).answer,answer);
+    assert.deepEqual(await snapshot(),after);
+    const tea=after.items.find(i=>i._id.equals(id));
+    assert.equal(tea.selling_price,65.5);
+    if(kind==='import')assert.equal(after.items.length,before.items.length+1);
+    if(kind==='photo')assert.equal(tea.multi_image.length,1);
+    results.push({kind,denied,answer,itemsAdded:after.items.length-before.items.length,price:tea.selling_price,
+      photos:tea.multi_image?.length||0,audits:after.audits});
+  }
+  if(process.env.ASSIST_FILE_RECHECK)fs.writeFileSync(process.env.ASSIST_FILE_RECHECK,JSON.stringify(results,null,2));
+});
+
 test('photo review checks the current outlet, permissions and item before appending once',async t=>{
   const {PNG}=require('pngjs');
   const data=PNG.sync.write(new PNG({width:2,height:2})).toString('base64');
