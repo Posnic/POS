@@ -136,6 +136,8 @@ async function syncSale(saleId, { invoiceId, receiptId, reviewed } = {}) {
   if (!invId || !ObjectId.isValid(String(invId))) {
     return { synced: false, message: 'No invoice on this sale' };
   }
+  if (String(sale.source_invoice_id) !== String(invId))
+    return { synced: false, message: 'Check the sale linked to this invoice.' };
   const snapshot = snapshotFromSale(sale);
   if (!snapshot) return { synced: false, message: 'A parked cart is not a sale' };
 
@@ -155,7 +157,7 @@ async function syncSale(saleId, { invoiceId, receiptId, reviewed } = {}) {
         String(inv.data.source_quote_id),
         'convert',
         { sale_id: snapshot.sale_id },
-        ctx
+        { ...ctx, sourceInvoiceId: String(invId) }
       );
     }
   } catch (e) {

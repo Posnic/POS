@@ -43,6 +43,10 @@ const STATUSES = Object.freeze(['draft', 'unpaid', 'partial', 'paid', 'cancelled
 /* Still authoring: the numbers may change. Once the sale exists they may not -
    a customer holds a document and the books hold a record, and they must
    agree. */
+const LINK_PENDING = Object.freeze({
+  status: false, linkPending: true, data: null,
+  message: 'Reopen the quotation and check its invoice link before continuing.',
+});
 const EDITABLE = Object.freeze(['draft']);
 /* Money is owed on these - issued, not yet paid off; what "overdue" applies to. */
 const OWED = Object.freeze(['unpaid', 'partial']);
@@ -180,6 +184,11 @@ class InvoiceRepository extends BaseModel {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
 
+      // Only the server's quote conversion supplies a reviewed snapshot.
+      // A standalone invoice must not reserve a quote by copying form fields.
+      if (!id && !context.quoteRevision && (data.source_quote_id || data.source_quote_number))
+        return { status: false, message: 'Review the existing invoice before converting this quote.' };
+
       const parsed = docMath.normalizeLines(data.lines || data.items, 'invoice');
       if (parsed.error) return { status: false, data: null, message: parsed.error };
 
@@ -253,6 +262,11 @@ class InvoiceRepository extends BaseModel {
         }
         if (await this.hasBooking(id, context))
           return { status: false, message: 'Check invoice status before trying to issue again.' };
+        const source = await collection.findOne(
+          { _id: new ObjectId(String(id)), ...wall, status: 'draft' },
+          { projection: { source_quote_id: 1 } }
+        );
+        if (!await this._quoteReady(source, wall)) return LINK_PENDING;
         // Preserve the source quotation footer when the editing form
         // does not own these fields. Explicit empty arrays still clear.
         if (data.layout === undefined) delete doc.layout;
@@ -281,6 +295,7 @@ class InvoiceRepository extends BaseModel {
         }
         const result = await collection.updateOne(
           { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE }, sale_id: null,
+            source_quote_id: source?.source_quote_id ?? null,
             issue_pending: null, pending_receipt: null, paid_amount: { $in: [null, 0] }, updated_date: reviewed },
           { $set: doc }
         );
@@ -464,7 +479,8 @@ class InvoiceRepository extends BaseModel {
     const filter = { _id: new ObjectId(id), ...wall, ...context.invoiceVisibility,
       status: 'draft', issue_pending: null, sale_id: null, pending_receipt: null, paid_amount: 0 };
     const doc = await collection.findOne(filter);
-    if (!doc || await this.hasBooking(id, context)) return conflict;
+    if (!doc || !await this._quoteReady(doc, wall) || await this.hasBooking(id, context)) return conflict;
+    filter.source_quote_id = doc.source_quote_id ?? null;
     const decision = await require('../services/document-lines')({ id, doc, data, context, reviewed });
     if (!decision.fields) return decision;
     const { fields } = decision;
@@ -502,7 +518,9 @@ class InvoiceRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
     const filter = { _id: new ObjectId(id), ...wall, ...context.invoiceVisibility,
       status: 'draft', issue_pending: null, sale_id: null, pending_receipt: null, paid_amount: { $in: [null, 0] } };
-    if (await this.hasBooking(id, context)) return conflict;
+    const source = await collection.findOne(filter, { projection: { source_quote_id: 1 } });
+    if (!source || !await this._quoteReady(source, wall) || await this.hasBooking(id, context)) return conflict;
+    filter.source_quote_id = source.source_quote_id ?? null;
     const result = await collection.updateOne({ ...filter, updated_date: reviewed }, {
       $set: { ...fields, updated_by: context.userName, updated_date: new Date(Math.max(Date.now(), reviewed.getTime() + 1)) },
     });
@@ -679,6 +697,19 @@ class InvoiceRepository extends BaseModel {
     }
   }
 
+  // After a disconnect an inserted draft may still await the quotation's
+  // acknowledgement. Changing its revision would prevent a safe retry.
+  async _quoteReady(invoice, wall) {
+    if (invoice?.source_quote_id == null) return true;
+    if (!wall.license || !ObjectId.isValid(String(invoice.source_quote_id))) return false;
+    const quotes = await this.getCollection('quotes');
+    return !!await quotes.findOne({
+      ...wall, _id: new ObjectId(String(invoice.source_quote_id)), status: 'invoiced',
+      invoice_id: { $in: [invoice._id, String(invoice._id)] },
+      converted_sale_id: null, sale_pending: null,
+    }, { projection: { _id: 1 } });
+  }
+
   async getInvoice(id, context = {}) {
     try {
       const wall = this._wall(context);
@@ -689,6 +720,9 @@ class InvoiceRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility });
       if (!doc) return { status: false, data: null, message: 'Invoice not found' };
+      // Keep earlier bookings accessible for payment reconciliation.
+      if (doc.status === 'draft' && !doc.sale_id && !doc.issue_pending &&
+          !await this._quoteReady(doc, wall) && !await this.hasBooking(id, context)) return LINK_PENDING;
       const today = doc.due_date && OWED.includes(doc.status)
         ? InvoiceRepository.calendarDay(await this._defaults(wall)) : undefined;
       return { status: true, data: InvoiceRepository._decorate(doc, today), message: 'success' };
@@ -726,10 +760,12 @@ class InvoiceRepository extends BaseModel {
     if (records.length) return { status: true, existing: records[0] };
     const pending = { status: false, message: 'Check invoice status before trying to issue again.' };
     if (invoice.issue_pending || context.checkIssueOnly) return pending;
+    if (!await this._quoteReady(invoice, wall)) return LINK_PENDING;
     const invoices = await this.getCollection(this.collectionName);
     const saleId = new ObjectId();
     const result = await invoices.updateOne(
-      { ...key, status: 'draft', sale_id: null, issue_pending: null, pending_receipt: null,
+      { ...key, status: 'draft', source_quote_id: invoice.source_quote_id ?? null,
+        sale_id: null, issue_pending: null, pending_receipt: null,
         paid_amount: { $in: [null, 0] }, updated_date: invoice.updated_date ?? null },
       { $set: { issue_pending: saleId } }
     );
@@ -875,9 +911,11 @@ class InvoiceRepository extends BaseModel {
         const changed = { status: false, data: null, message: 'Invoice changed. Reload before cancelling.' };
         if (data.reviewedAt && Date.parse(data.reviewedAt) !== doc.updated_date?.getTime())
           return changed;
+        if (!await this._quoteReady(doc, wall)) return LINK_PENDING;
         if (await this.hasBooking(id, context)) return changed;
         const result = await collection.updateOne(
           { _id: doc._id, ...wall, ...context.invoiceVisibility, status: 'draft', sale_id: null, issue_pending: null,
+            source_quote_id: doc.source_quote_id ?? null,
             pending_receipt: null, paid_amount: { $in: [null, 0] }, updated_date: doc.updated_date ?? null },
           {
             $set: {
@@ -974,6 +1012,8 @@ class InvoiceRepository extends BaseModel {
     if (!wall || !reviewed || String(reviewed._id) !== String(id) || !ObjectId.isValid(String(id))) {
       return { status: false, conflict: true };
     }
+    if (reviewed.status === 'draft' && !await this._quoteReady(reviewed, wall))
+      return { status: false, conflict: true };
     // The upload can race a second till. Commit the pointer and first-share
     // time together, only if this is still the document we actually read.
     const rev = Number(reviewed.share?.rev ?? 0) + 1;
@@ -983,6 +1023,7 @@ class InvoiceRepository extends BaseModel {
       {
         _id: new ObjectId(String(id)), ...wall, ...context.invoiceVisibility,
         updated_date: reviewed.updated_date ?? null, 'share.rev': reviewed.share?.rev ?? null,
+        source_quote_id: reviewed.source_quote_id ?? null,
         status: reviewed.status, sale_id: reviewed.sale_id ?? null, total: reviewed.total,
         paid_amount: reviewed.paid_amount ?? null, balance: reviewed.balance ?? null,
         pending_receipt: null, issue_pending: null,

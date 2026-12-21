@@ -153,6 +153,9 @@ module.exports = {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
       const ctx = contextOf(req);
+      // Invoice and sale links are established by their booking services.
+      if (!['send', 'accept', 'decline', 'cancel', 'check-sale'].includes(req.body?.action))
+        return fail(res, 'Unknown action');
       let reviewed;
       if (req.body?.action === 'send') {
         const found = await repository.getQuote(req.params.id, ctx);

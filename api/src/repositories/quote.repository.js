@@ -664,6 +664,7 @@ class QuoteRepository extends BaseModel {
         const key = { _id: doc._id, ...wall };
         const result = await collection.updateOne(
           { ...key, sale_pending: null, status: original.status, updated_date: original.updated_date ?? null,
+            ...(action === 'convert' && context.sourceInvoiceId ? { invoice_id: doc.invoice_id, converted_sale_id: null } : {}),
             ...(decision ? { invoice_id: null, converted_sale_id: null } : {}) },
           update
         );
@@ -781,6 +782,10 @@ class QuoteRepository extends BaseModel {
       }
 
       if (action === 'convert') {
+        // A legacy, one-sided invoice reference cannot close another offer.
+        if (context.sourceInvoiceId && (!wall.license || !['invoiced', 'converted'].includes(doc.status) ||
+            String(doc.invoice_id) !== context.sourceInvoiceId))
+          return { status: false, message: 'Review the updated quotation.' };
         const saleId =
           data.sale_id && ObjectId.isValid(String(data.sale_id))
             ? new ObjectId(String(data.sale_id))

@@ -2336,6 +2336,9 @@
   "Remove tax from charges before continuing.": [
     "src/controllers/modern-sale.controller.js"
   ],
+  "Reopen the quotation and check its invoice link before continuing.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Report PDF missing or too large": [
     "src/services/document-email.js"
   ],

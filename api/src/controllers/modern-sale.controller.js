@@ -781,6 +781,7 @@ async function invoicePayment(req, res, next) {
       userName: req.user.username || req.user.email || '' };
     ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
     const found = await new InvoiceRepository().getInvoice(id, ctx);
+    if (found.linkPending) return res.status(409).json({ message: found.message });
     if (found.unavailable) return res.status(503).json({ message: 'Invoices unavailable.' });
     if (!found.status) return res.status(404).json({ message: 'Invoice not found' });
     const invoice = found.data;
@@ -1023,6 +1024,7 @@ async function savedDocuments(req, res, next, invoices, action) {
       if (typeof body.id !== 'string' || !/^[0-9a-f]{24}$/i.test(body.id)) return missing();
       if (invoices) {
         const found = await repository.getInvoice(body.id, ctx);
+        if (found.linkPending) return res.status(409).json({ message: found.message });
         if (found.unavailable) return res.status(503).json(unavailable());
         if (!found.status) return missing();
         if (action === 'refresh') {

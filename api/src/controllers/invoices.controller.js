@@ -202,7 +202,7 @@ module.exports = {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
       const ctx = contextOf(req);
       const r = await repository.getInvoice(req.params.id, ctx);
-      if (!r.status) return fail(res, r.message, 404);
+      if (!r.status) return fail(res, r.message, r.linkPending ? 409 : 404);
       const can_delete = await deletion.available(repository, r.data, ctx, req.user);
       return ok(res, { ...present(r.data), can_delete }, r.message);
     } catch (error) {
