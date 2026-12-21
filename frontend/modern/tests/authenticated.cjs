@@ -1031,6 +1031,15 @@ async function run() {
             await key('F1');
             assert.equal(await page.$eval('#hold-sale',el=>el.getAttribute('aria-keyshortcuts')),'F4');
             assert.deepEqual(await page.$$eval('.sale-keytip',els=>els.map(e=>e.textContent)),['F2','Alt+C','Alt+J','Alt+5','F4','F10']);
+            const positions=await page.evaluate(()=>{
+                const box=selector=>document.querySelector(selector).getBoundingClientRect();
+                const lines=box('.lines'), quantity=box('.lines [role=spinbutton]');
+                return {fullyVisible:quantity.top>=lines.top && quantity.bottom<=lines.bottom &&
+                    quantity.top>=0 && quantity.bottom<=innerHeight && box('#review').bottom<=innerHeight,
+                    quantityBottom:quantity.bottom,linesBottom:lines.bottom,reviewBottom:box('#review').bottom};
+            });
+            console.log('Profile cart bounds',positions);
+            assert.ok(positions.fullyVisible,'Quantity and Review stay visible together');
             await capture('tips');
             await key('Escape');
             await key('F9');

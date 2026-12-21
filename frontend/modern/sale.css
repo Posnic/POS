@@ -806,7 +806,13 @@
     vertical-align:top;
 }
 @media (min-width:761px) and (max-height:800px) {
-    .modern-sale #sale-cart:has(.lines:empty) { gap:10px; padding-block:14px; }
+    /* Keep the quantity stepper and payment controls in view as notes and
+       receipt actions wrap. Preserve full-size targets on touch tills. */
+    .modern-sale #sale-cart { gap:8px; padding:12px 14px; }
+    .modern-sale #sale-cart .cart-heading { gap:6px; justify-content:flex-start; }
+    .modern-sale #sale-cart .cart-heading button { padding-inline:8px; }
+    .modern-sale #sale-cart .lines { min-height:132px; }
+    .modern-sale #sale-cart .lines > div { padding-block:6px; gap:6px; }
 }
 
 .modern-sale #saved-receipt .receipt-output:not([hidden]) {
