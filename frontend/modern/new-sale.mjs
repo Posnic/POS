@@ -364,15 +364,19 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         return b;
     }
     let searchVersion = 0, searchTimer, waiting = false, acceptUnique = false;
-    const variants=mountVariants(root,{askQuantity,money,remaining,on,signal:life.signal,choose:selectProduct});
+    const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
+    const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
+    pages.setAttribute('aria-label',t('lang_product_pages','Product pages'));
+    previous.textContent=t('lang_previous','Previous');
+    next.textContent=t('lang_next','Next');
     let page=firstPage, paging=false;
     function pager() {
         pages.hidden=!page || !!search.value.trim() || (!page.offset && page.next===null);
         if (pages.hidden) return;
         previous.disabled=paging || !page.offset;
         next.disabled=paging || page.next===null;
-        pages.querySelector('span').textContent=paging ? 'Loading...' : page.offset+1+'–'+(page.offset+families(page.products).length);
+        pages.querySelector('span').textContent=paging ? t('lang_loading_2','Loading...') : number(page.offset+1)+'–'+number(page.offset+families(page.products).length);
     }
     async function load(offset, refresh=false) {
         if (paging || offset===null) return;
@@ -397,7 +401,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             (get('.shelf button') || search).focus({preventScroll:true});
         } catch (error) {
             if (token===searchVersion && !life.signal.aborted) {
-                get('#scan-notice').textContent=error.message+' Try the page again.';
+                get('#scan-notice').textContent=t('lang_could_not_load_try_again','Could not load - try again.');
                 paging=false;
                 pager();
                 if (!refresh) (offset>page.offset ? next : previous).focus();
@@ -476,7 +480,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             const prices=group.map(p=>p.price);
             const range=family && Math.min(...prices)!==Math.max(...prices);
             const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) : money(product.price);
-            const count=family ? group.length+' options' : '';
+            const count=family ? t('lang_options','Options')+' '+number(group.length) : '';
             const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
             if (family) variants.bind(b,group,label);
             const image = document.createElement('img');

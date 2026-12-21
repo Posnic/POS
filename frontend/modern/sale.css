@@ -440,6 +440,9 @@
 .modern-sale .shelf [data-family] span { font-size: .9em; font-weight: 500; }
 .modern-sale #variants {
     position: fixed;
+    /* Position is computed from the tile in physical viewport coordinates. */
+    right: auto;
+    bottom: auto;
     margin: 0;
     padding: 16px;
     width: min(388px, 100vw - 16px);
@@ -450,7 +453,16 @@
 }
 .modern-sale .family-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .modern-sale #variants h3 { font-size: 1em; margin: 12px 0 4px; width: 100%; }
-.modern-sale .variant-axis:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; }
+.modern-sale #variants :is(h2,h3,button,b,span) { min-inline-size: 0; overflow-wrap: anywhere; }
+.modern-sale #variants button { max-inline-size: 100%; white-space: normal; }
+.modern-sale .variant-axis:not([hidden]) {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    max-block-size: max(140px, 30dvh);
+    overflow: auto;
+    padding: 4px;
+}
 .modern-sale .variant-axis [aria-pressed=true] { background: var(--ink); color: var(--paper); }
 .modern-sale .variant-choices { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
 .modern-sale .variant-choices button {

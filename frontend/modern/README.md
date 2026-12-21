@@ -411,8 +411,10 @@ extra per-product requests, settings, routes or replicated fields. Search
 and exact barcode matches keep individual SKU identities. Choose a family
 with Enter or tap. Mouse hover previews the options without taking focus
 from search. Escape dismisses the preview. A second axis appears only for
-unambiguous pairs. Other labels stay together in a list. The selected
-child follows the existing unit, weight, stock and cash paths.
+unambiguous pairs. Duplicate pairs stay in a flat list with their SKU and availability.
+The first axis scrolls separately so a long colour list keeps sizes in reach.
+Press Enter on a colour to focus its first available size. Press Enter again to select it.
+The selected child follows the existing unit, weight, stock and cash paths.
 
 [Loyverse variant selection](https://help.loyverse.com/help/how-use-variants-items)
 informed the family-to-option sequence. The
@@ -425,8 +427,11 @@ so keyboard access works before a click.
     node frontend/modern/tests/authenticated.cjs --variant
     node frontend/modern/tests/authenticated.cjs --variant-touch
 
-Repeat with --electron for the offscreen desktop host. Reconcile the
-selected item and its stock movement independently of its siblings.
+Repeat with --electron for the offscreen desktop host. Set
+POSNIC_TEST_VARIANT_LANG to ta with --variant or ar with --variant-touch to
+add 20 sparse options, reload the language and verify the translated picker.
+Axis titles, product names and option labels are entered by the shop.
+Reconcile the selected item and its stock movement independently of its siblings.
 Existing sales, items and stocklogs remain branch scoped. No new sync
 lane or journal behavior. Resolve pending orders before turning off the
 review flag to return to Classic. Revert the Classic listener registration

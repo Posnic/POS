@@ -15,23 +15,28 @@ export function matrix(items) {
     const axis = items[0]?.axis || '';
     const axes = axis.split(' / ').map(s=>s.trim());
     if (axes.length!==2 || !axes.every(Boolean)) return null;
-    const groups=new Map();
+    const groups=new Map(), seen=new Set();
     for (const item of items) {
         const pair=(item.variant || '').split(' / ').map(s=>s.trim());
         if (item.axis!==axis || pair.length!==2 || !pair.every(Boolean)) return null;
         if (!groups.has(pair[0])) groups.set(pair[0],[]);
-        groups.get(pair[0]).push({label:pair[1],item});
+        const rows=groups.get(pair[0]);
+        const key=JSON.stringify(pair);
+        if (seen.has(key)) return null;
+        seen.add(key);
+        rows.push({label:pair[1],item});
     }
     return groups.size>1 ? {axes,groups} : null;
 }
 
-export function mountVariants(root,{askQuantity,money,remaining,on,signal,choose}) {
+export function mountVariants(root,{askQuantity,t,number,money,remaining,on,signal,choose}) {
     const panel=document.createElement('dialog');
     panel.id='variants';
     panel.setAttribute('aria-labelledby','family-name');
-    panel.innerHTML=`<div class="family-head"><h2 id="family-name"></h2><button id="close-family">Close</button></div>
+    panel.innerHTML=`<div class="family-head"><h2 id="family-name"></h2><button id="close-family"></button></div>
         <div class="variant-axis" role="group" aria-labelledby="axis-title"></div>
         <div class="variant-choices" role="group" aria-labelledby="option-title"></div>`;
+    panel.querySelector('#close-family').textContent=t('lang_close','Close');
     root.append(panel);
     const title=panel.querySelector('h2'), axes=panel.querySelector('.variant-axis');
     const choices=panel.querySelector('.variant-choices'), grid=root.querySelector('.shelf');
@@ -81,18 +86,23 @@ export function mountVariants(root,{askQuantity,money,remaining,on,signal,choose
         axes.replaceChildren();
         axes.hidden=!shape;
         function show(rows,group) {
-            choices.replaceChildren(heading('option-title',shape ? shape.axes[1]+' · '+group : 'Choose an option'));
+            choices.replaceChildren(heading('option-title',shape ? shape.axes[1]+' · '+group : t('lang_choose_a_variant','Choose a Variant')));
             for (const {item,label} of rows) {
                 const b=document.createElement('button');
                 const value=document.createElement('b'),price=document.createElement('span'),detail=document.createElement('span');
+                value.dir='auto';
                 value.textContent=label;
                 price.textContent=money(item.price);
                 const stock=remaining(item);
                 b.disabled=!canSell(item,stock,askQuantity);
-                const fields=[item.sku];
-                if (b.disabled) fields.push('Unavailable');
-                else if (Number.isFinite(stock)) fields.push(stock+' available');
-                detail.textContent=fields.filter(Boolean).join(' · ');
+                if (item.sku) {
+                    const code=document.createElement('bdi');
+                    code.textContent=item.sku;
+                    detail.append(t('lang_sku','SKU')+' ',code);
+                }
+                const availability=b.disabled ? t('lang_about_unavailable','Unavailable') :
+                    Number.isFinite(stock) ? t('lang_available','Available')+' '+number(stock) : '';
+                if (availability) detail.append((item.sku?' · ':'')+availability);
                 b.append(value,price);
                 if (detail.textContent) b.append(detail);
                 b.onclick=event=>{
@@ -112,19 +122,26 @@ export function mountVariants(root,{askQuantity,money,remaining,on,signal,choose
             axes.append(heading('axis-title',shape.axes[0]));
             for (const [group,rows] of shape.groups) {
                 const b=document.createElement('button');
+                b.dir='auto';
                 b.textContent=group;
                 const select=()=>{
                     for (const option of axes.querySelectorAll('button'))
                         option.setAttribute('aria-pressed',String(option===b));
                     show(rows,group);
                 };
-                b.onclick=select;
+                b.onclick=event=>{
+                    select();
+                    // Keyboard activation skips the remaining colours, even in large families.
+                    if (!event.detail) choices.querySelector('button:enabled')?.focus();
+                };
                 b.onpointerenter=e=>{ if (!pinned && e.pointerType==='mouse') select(); };
                 axes.append(b);
                 if (axes.childElementCount===2) select();
                 else b.setAttribute('aria-pressed','false');
             }
         } else show(items.map(item=>({item,label:item.variant || item.name})));
+        axes.scrollTop=0;
+        panel.scrollTop=0;
         if (explicit) {
             panel.showModal();
             (axes.querySelector('button') || choices.querySelector('button:enabled') || panel.querySelector('button')).focus();

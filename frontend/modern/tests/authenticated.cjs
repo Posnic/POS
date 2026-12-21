@@ -619,7 +619,7 @@ async function run() {
         await page.waitForFunction(() => window.jQuery.active === 0);
         if (modes[0]==='--branch-tray') return await require('./branch-tray.cjs').exercise({page,db,capture,desktop,errors});
         const quoteLanguage = /^--quotation-list-(ta|ar)(?:-touch)?$/.exec(modes[0])?.[1];
-        const language = (tipCase && process.env.POSNIC_TEST_TIP_LANG) || (lineCase && process.env.POSNIC_TEST_LINE_LANG) || (chargeCase && process.env.POSNIC_TEST_CHARGE_LANG) || (couponCase && process.env.POSNIC_TEST_COUPON_LANG) || (holdCase && process.env.POSNIC_TEST_HOLD_LANG) || quoteLanguage || /^--wallet-debt-(?:replica|retry|balance-split)-(?:touch-)?(ta|ar)$/.exec(walletCase)?.[1];
+        const language = (variants && process.env.POSNIC_TEST_VARIANT_LANG) || (tipCase && process.env.POSNIC_TEST_TIP_LANG) || (lineCase && process.env.POSNIC_TEST_LINE_LANG) || (chargeCase && process.env.POSNIC_TEST_CHARGE_LANG) || (couponCase && process.env.POSNIC_TEST_COUPON_LANG) || (holdCase && process.env.POSNIC_TEST_HOLD_LANG) || quoteLanguage || /^--wallet-debt-(?:replica|retry|balance-split)-(?:touch-)?(ta|ar)$/.exec(walletCase)?.[1];
         if (language) {
             if (mobileScan) assert.ok(await page.evaluate(()=>window.__mobileSafeMode),
                 'Touch checkout uses the default scan target without desktop focus storage');

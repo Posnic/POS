@@ -17,6 +17,11 @@ test('ambiguous separators, conflicting labels and one group stay a flat list',(
     for (const b of [make('b','Blue / Green / S'),make('b','Blue'),make('b','Red / M'),
         {...make('b','Blue / M'),axis:'Tone / Size'}]) assert.equal(matrix([a,b]),null);
 });
+test('duplicate option pairs keep separate SKUs in a flat list',()=>{
+    const products=[make('a','Blue / S'),make('b','Green / M'),make('c','Blue / S')];
+    assert.equal(matrix(products),null);
+    assert.deepEqual(families(products)[0].map(item=>item.id),['a','b','c']);
+});
 test('a page uses one request and rejects stale branch results and non-advancing offsets',async()=>{
     let branch='one';
     const calls=[];
