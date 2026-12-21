@@ -16,6 +16,7 @@ module.exports=async function checkOperations(t,{url,token,branch,cases}){
     const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
     page.setDefaultTimeout(15000);
+    if(process.env.AXE_CORE_PATH)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
     await page.evaluate(()=>{
       window.exports=[];
       URL.createObjectURL=blob=>{window.exports.push(blob);return 'blob:fixture'};
@@ -65,6 +66,16 @@ module.exports=async function checkOperations(t,{url,token,branch,cases}){
       displayed.push(...layout.rows);
     }
     assert.deepEqual(displayed,reply.presentation.rows.map(row=>row.map(v=>String(v??''))));
+    if(reply.intent==='stock_movements' && reply.stock_direction==='outliers'){
+      const checked=page.waitForResponse(r=>r.url().endsWith('/reports/stock-movements/verify'));
+      await page.evaluate(()=>[...document.querySelectorAll('#ai-assist-chat button')].find(b=>b.textContent==='Download full CSV').click());
+      assert.equal((await checked).status(),200);
+      await page.waitForFunction(()=>window.exports.length===1);
+      const csv=await page.evaluate(()=>window.exports[0].text());
+      assert.deepEqual(csv.trim().replaceAll('"','').split(/\r?\n/),
+        [reply.presentation.columns,...reply.presentation.rows].map(row=>row.join(',')));
+      screens.at(-1).csv=csv;
+    }
     assert.deepEqual(errors,[]);
     screens.at(-1).response=response;
     await page.close();

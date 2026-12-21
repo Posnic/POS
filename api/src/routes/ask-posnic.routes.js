@@ -60,7 +60,7 @@ modePolicy.post([
   '/reports/cash-flow', '/reports/registers', '/reports/earnings', '/reports/business-health',
   '/reports/customer-profile', '/reports/payment-reminders/verify', '/reports/supplier-balances',
   '/reports/supplier-prices', '/reports/purchase-orders', '/reports/settlements',
-  '/reports/stock-planning', '/reports/product-ranking', '/reports/catalog', '/reports/sales', '/reports/item-options',
+  '/reports/stock-movements/verify', '/reports/stock-planning', '/reports/product-ranking', '/reports/catalog', '/reports/sales', '/reports/item-options',
 ], continueToHandler);
 const settingsGuard = access.guard('settings');
 modePolicy.use(['/schedules', '/shop-models'], (req, res, next) =>
@@ -309,18 +309,39 @@ router.patch(
   require('../config/demo-mode').demoGuard,
   endpoint(shopModels.change)
 );
+// A change detector for already-rendered data. This never grants access.
+function operatorRevision(req, prefsForAccess) {
+  const platform = require('../services/ask-posnic-platform.service');
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([
+    require('../services/ai-assist-operator').operatorScope(req),
+    req.user.role, req.user.usertype, req.user.access,
+    req.assistAccess.cloud, req.assistAccess.restaurant,
+    ...['help', 'insights', 'actions'].map(name => platform.capabilityAllowed(prefsForAccess, name, req.user))
+  ])).digest('hex');
+}
+
+async function verifyStockMovementExport(req, res) {
+  const platform = require('../services/ask-posnic-platform.service');
+  const prefs = await platform.getPreferences(req);
+  const { branch_id } = platform.scope(req);
+  res.set('Cache-Control','no-store');
+  const verify = verifiedRead.begin(req, prefs);
+  if (!branch_id || branch_id !== req.body?.report_branch || !req.assistAccess?.cloud ||
+      !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+      !require('../services/ai-assist-stock-movements').canRead(req) ||
+      !await require('../services/ai-assist-stock-outliers').visibleActors(req, req.body))
+    return res.status(403).json({ type: 'error', message: 'Run the stock report again with your current access.' });
+  await verify();
+  return res.json({ type: 'success', data: { branch_id, accessRevision: operatorRevision(req, prefs) } });
+}
+router.post('/reports/stock-movements/verify', endpoint(verifyStockMovementExport));
+
 router.get(
   '/access',
   endpoint(async (req, res) => {
-    // A change detector for already-rendered data. This never grants access.
     const platform = require('../services/ask-posnic-platform.service');
     const prefsForAccess = await platform.getPreferences(req);
-    const accessRevision = require('node:crypto').createHash('sha256').update(JSON.stringify([
-      require('../services/ai-assist-operator').operatorScope(req),
-      req.user.role, req.user.usertype, req.user.access,
-      req.assistAccess.cloud, req.assistAccess.restaurant,
-      ...['help', 'insights', 'actions'].map(name => platform.capabilityAllowed(prefsForAccess, name, req.user))
-    ])).digest('hex');
+    const accessRevision = operatorRevision(req, prefsForAccess);
     res.set('Cache-Control','no-store');
     if (req.query.check === 'revision') return res.json({type:'success', data:{accessRevision}});
     if (req.query.check === 'stock-ageing') {

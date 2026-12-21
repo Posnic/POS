@@ -52,12 +52,27 @@ function actorId(row){
 async function directory(req,rows){
   const ids=new Set(rows.map(actorId).filter(Boolean));
   if(!ids.size || !actorAccess(req))return new Map();
+  return employeeNames(req,ids);
+}
+async function employeeNames(req,ids){
   const filter=require('./ai-assist-largest-bill').employeeFilter(req.tenantContext);
   const users=await req.db.collection('users').find({...filter,
     _id:{$in:[...ids].map(id=>new ObjectId(id))},deleted:{$ne:true},is_deleted:{$ne:true}},
     {projection:{username:1}}).toArray();
   return new Map(users.filter(u=>typeof u.username==='string' && u.username.trim())
     .map(u=>[String(u._id),u.username.trim()]));
+}
+function employeeRevision(names){
+  const entries=[...names].sort(([a],[b])=>a.localeCompare(b));
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+}
+async function visibleActors(req,{employee_ids:ids,employee_revision:revision}){
+  if(ids===undefined && revision===undefined)return true;
+  if(!actorAccess(req) || !Array.isArray(ids) || !ids.length || ids.length>500 ||
+     !ids.every(id=>typeof id==='string' && /^[a-f\d]{24}$/.test(id)) ||
+     new Set(ids).size!==ids.length || typeof revision!=='string')return false;
+  const names=await employeeNames(req,ids);
+  return names.size===ids.length && employeeRevision(names)===revision;
 }
 function reason(row){
   return typeof row.process==='string'?row.process.trim().replace(/\s+/g,' ').toLowerCase():'';
@@ -139,10 +154,10 @@ async function read(req,result,filter,range,timezone,enabled) {
   const stats=[['Adjustments',items.length],['Flagged',flagged],['Check records',gaps],['Insufficient history',sparse]];
   const summary=items.length===1 ? (flagged?'One stock adjustment flagged for review.':'One stock adjustment reviewed.') :
     flagged+' of '+items.length+' stock adjustments flagged for review.';
-  return {...base,...(names.size?{employee_ids:[...names.keys()]}:{}),answer:summary+(gaps+sparse?' '+(gaps+sparse)+' could not be classified.':'')+coverage,
+  return {...base,...(names.size?{employee_ids:[...names.keys()],employee_revision:employeeRevision(names)}:{}),answer:summary+(gaps+sparse?' '+(gaps+sparse)+' could not be classified.':'')+coverage,
     presentation:{version:1,title,layout:'visitHistory',paginate:true,stats,
       columns:['Item','Outlet time','Reason','Before','After','Change','Item limit','Result','Reason limit',...(names.size?['Changed by','Operator limit']:[])],rows:items.map(x=>x.cells),
       ...(coverage?{warning:coverage.trim()}:{}),
       note:'Flags depletion, crossing below zero or an absolute change above the upper quartile plus 1.5 times the interquartile range. Each limit uses the latest 8-30 valid changes in the previous 90 days for this item, separately across all reasons, the same reason'+(names.size?' and the same operator':'')+'. A dash means no reliable limit. Flags are prompts for review. '+rejected+(rejected===1?' historical row failed validation.':' historical rows failed validation.')+' Older custom reasons without adjustment tags may be missing.'}};
 }
-module.exports={parse,read,comparisonTopic,actorAccess};
+module.exports={parse,read,comparisonTopic,actorAccess,visibleActors};

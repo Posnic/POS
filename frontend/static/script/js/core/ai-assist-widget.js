@@ -5093,13 +5093,16 @@ $(function () {
             if((ageing || report.stock_direction==='outliers') && report.presentation?.rows?.length){
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
-                    if(ageing){
-                        const revision=displayedAccess,branch=report.scope.branch_id;
-                        const checked=await request('access?check=stock-ageing&branch='+encodeURIComponent(branch));
-                        if(!current())return 0;
-                        if(!revision || revision!==displayedAccess || checked?.accessRevision!==revision || checked.branch_id!==branch)
-                            throw Error('Access could not be verified. Run the report again.');
-                    }
+                    const revision=displayedAccess,branch=report.scope.branch_id;
+                    const {employee_ids,employee_revision}=report;
+                    if(!ageing && report.presentation.columns.includes('Changed by') && (!employee_ids?.length || !employee_revision))
+                        throw Error('Run the stock report again with your current access.');
+                    const checked=ageing
+                        ? await request('access?check=stock-ageing&branch='+encodeURIComponent(branch))
+                        : await request('reports/stock-movements/verify',{report_branch:branch,employee_ids,employee_revision});
+                    if(!current())return 0;
+                    if(!revision || revision!==displayedAccess || checked?.accessRevision!==revision || checked.branch_id!==branch)
+                        throw Error('Access could not be verified. Run the report again.');
                     const {columns,rows,currencyDigits}=report.presentation;
                     const data=ageing ? rows.map(([age,value,n])=>[age,value.toFixed(currencyDigits),n]) : rows;
                     await saveCsv(['\uFEFF',csvRow(columns),...data.map(row=>csvRow(row))],ageing?'stock_ageing':'stock_adjustment_review');

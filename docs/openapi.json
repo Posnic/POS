@@ -1330,6 +1330,30 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/reports/stock-planning": {
+      "post": {
+        "summary": "stockPlanningExport",
+        "operationId": "post_ask_posnic_reports_stock_planning",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/ask-posnic/reports/purchase-review": {
       "post": {
         "summary": "Verify purchase order and supplier delivery reports before CSV export",
@@ -2815,6 +2839,30 @@
             }
           }
         }
+      }
+    },
+    "/ask-posnic/reports/stock-movements/verify": {
+      "post": {
+        "summary": "verifyStockMovementExport",
+        "operationId": "post_ask_posnic_reports_stock_movements_verify",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/ask-posnic/support": {

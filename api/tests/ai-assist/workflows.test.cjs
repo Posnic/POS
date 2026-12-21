@@ -50365,13 +50365,31 @@ test('unusual stock adjustments reconcile till and mobile journals with scoped S
   assert.equal(split.presentation.stats[1][1],2);
   const comparisonScreens=process.env.OPS_WEB?await require('./operations-web.cjs')(t,{url,token,branch,
     cases:{'9.4-breakdown':{question:detail,reply:split}}}):[];
+  const verifyMovement=(data,opts)=>post('reports/stock-movements/verify',data,opts);
+  const movement={report_branch:String(branch),employee_ids:split.employee_ids,employee_revision:split.employee_revision};
+  const anonymous={report_branch:String(branch)};
+  const permitted=await verifyMovement(movement);
+  assert.deepEqual(Object.keys(permitted).sort(),['accessRevision','branch_id']);
+  assert.match(permitted.accessRevision,/^[a-f0-9]{64}$/);
+  assert.equal(permitted.branch_id,String(branch));
+  await verifyMovement({...movement,report_branch:String(otherBranch)},{status:403});
+  await verifyMovement(anonymous,{bearer:staffToken,status:403});
+  for(const employee_ids of [[],[String(owner)],['invalid'],[String(owner),String(owner)],Array(501).fill(String(owner))])
+    await verifyMovement({...movement,employee_ids},{status:403});
+  await verifyMovement({...movement,employee_revision:undefined},{status:403});
+  await users.updateOne({_id:cashier},{$set:{username:'Updated name'}});
+  try{await verifyMovement(movement,{status:403});}
+  finally{await users.updateOne({_id:cashier},{$set:{username:'cashier'}});}
   const saved=async()=>JSON.stringify(await call(assistant+'history/'+split.conversation_id));
   assert.match(await saved(),/Above operator limit/);
   await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:otherBranch}]}});
   assert.doesNotMatch(await saved(),/Above operator limit|cashier/);
+  await verifyMovement(movement,{status:403});
   await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:branch}]}});
   await users.updateOne({_id:owner},{$set:{'access.user.read':false}});
   assert.doesNotMatch(await saved(),/Above operator limit|cashier/);
+  await verifyMovement(movement,{status:403});
+  await verifyMovement(anonymous);
   const privateView=await ask(detail);
   assert.ok(!privateView.employee_ids);
   assert.equal(privateView.presentation.stats[1][1],1);
@@ -50380,6 +50398,7 @@ test('unusual stock adjustments reconcile till and mobile journals with scoped S
     JSON.stringify({scope,oil,owner,cashier,outside,source,detail,split,privateView,comparisonScreens},null,2));
   await users.updateOne({_id:owner},{$set:{'access.branch.write':false}});
   await post('ask',{question},{status:403});
+  await verifyMovement(anonymous,{status:403});
   assert.ok(!JSON.stringify(await call(assistant+'history/'+report.conversation_id)).includes('Samples discarded'));
   if(process.env.STOCK_OUTLIERS)fs.writeFileSync(process.env.STOCK_OUTLIERS,JSON.stringify({scope,tea,rice,salt,question,report,records,action,receipt,sku,past,screens},null,2));
 });
