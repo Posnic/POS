@@ -223,8 +223,21 @@
     .modern-sale .discount { flex-wrap: wrap; }
     .modern-sale .discount label { min-width: min(110px, 100%); }
     .modern-sale .lines { min-height: 124px; }
+    .modern-sale .lines > div { padding-block: 5px; }
     .modern-sale #cash { padding: 16px; }
     .modern-sale #cash dl { grid-template-columns: minmax(0,1fr) minmax(0,auto); }
+}
+/* Reserve room for the running total when focusing a field in a short cart. */
+@media (max-width:760px) and (min-height:560px) {
+    .modern-sale #sale-cart { scroll-padding-block-end: 5em; }
+    .modern-sale #sale-cart > .total {
+        position: sticky;
+        bottom: -14px;
+        padding: 8px 14px;
+        margin: -8px -14px;
+        background: var(--paper);
+        border-block-start: var(--edge);
+    }
 }
 @media (max-height: 480px) and (max-width: 760px) {
     .modern-sale section { padding-block: 8px; }
@@ -285,7 +298,13 @@
 @media (max-width:480px) {
     .modern-sale > header { justify-content:flex-end; padding:6px 10px; gap:4px; }
     .modern-sale > header :is(#open-guide,#about-design,#open-drawer) { padding:6px; min-width:44px; }
-    .modern-sale > header strong { flex:1 0 100%; font-size:1em; }
+    .modern-sale > header strong { flex:1 0 auto; max-inline-size:100%; font-size:1em; }
+    .modern-sale .cart-heading button {
+        padding-inline: 7px;
+        min-inline-size: 44px;
+        max-inline-size: 100%;
+        white-space: normal;
+    }
     .modern-sale > header > button { max-inline-size:100%; }
 }
 .modern-sale #sale-guide { max-height: 94dvh; overflow: auto; }

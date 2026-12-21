@@ -300,6 +300,43 @@ async function modern({page,db,couponCase:mode,key,capture,errors,writes,touch})
         await page.setViewport({width:390,height:768,hasTouch:true});
         await page.tap('#open-cart');
     }
+    if (process.env.CHECK_CART) {
+        const v=page.viewport();
+        await page.setViewport({...v,width:360,height:740});
+        const click=s=>touch?page.tap(s):page.click(s);
+        const inspect=async stage=>{
+            const layout=await page.evaluate(async ()=>{
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const visible=selector=>{
+                    const el=document.querySelector(selector),r=el.getBoundingClientRect();
+                    return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth &&
+                        el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                };
+                const cart=document.querySelector('#sale-cart'),lines=cart.querySelector('.lines');
+                return {
+                    cartOverflow:cart.scrollHeight-cart.clientHeight,
+                    itemOverflow:lines.scrollHeight-lines.clientHeight,
+                    hidden:['.cart-heading h1','#back-products','.lines b','.lines [role=spinbutton]',
+                        '#coupon','output','#review'].filter(s=>!visible(s)),
+                    focus:document.activeElement.id
+                };
+            });
+            console.log('Cart layout',stage,JSON.stringify(layout));
+            await capture(stage);
+            assert.deepEqual(layout,{cartOverflow:0,itemOverflow:0,hidden:[],focus:stage==='dismiss'?'coupon':'back-products'});
+        };
+        if (await page.$eval('#open-cart',el=>el.offsetWidth>0)) await click('#open-cart');
+        await inspect('cart');
+        await click('#coupon');
+        await page.waitForSelector('#sale-coupon[open]');
+        await key('Escape');
+        await inspect('dismiss');
+        await click('#back-products');
+        await page.waitForSelector('#product-query',{visible:true});
+        await click('#open-cart');
+        await inspect('reopen');
+        await page.setViewport(v);
+    }
     const chord=async keyName=>{
         await page.keyboard.down('Alt');
         await key(keyName);

@@ -926,6 +926,29 @@ async function run() {
                         const el=document.querySelector(s);
                         return el.scrollWidth<=el.clientWidth+1;
                     })),true,'cart width '+width);
+                if (width===320) {
+                    const checkTotal=async selector=>{
+                        const metrics=await page.evaluate(async selector=>{
+                            const el=document.querySelector(selector);
+                            el.focus();
+                            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                            const visible=node=>{
+                                const r=node.getBoundingClientRect();
+                                return r.top>=0 && r.bottom<=innerHeight &&
+                                    node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                            };
+                            return [document.activeElement===el,visible(el),visible(document.querySelector('output'))];
+                        },selector);
+                        assert.deepEqual(metrics,[true,true,true],'Focused control and total at 320px '+selector);
+                    };
+                    await checkTotal('#back-products');
+                    await capture('cart-top');
+                    await checkTotal('.discount input');
+                    await capture('cart-discount');
+                    await checkTotal('#review');
+                    await capture('cart-review');
+                    await checkTotal('#back-products');
+                }
                 await capture('cart-'+width);
             }
             await page.evaluate(() => { document.documentElement.dir='rtl'; });
