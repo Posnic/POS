@@ -7605,7 +7605,7 @@ if(process.env.EXCEL_REVIEW_DIR)for(const width of [390,768,1280]){
   const ids=[await item('003'),await item('3')];
   const read=async()=> (await db.collection('items').find(scope).sort({itemid:1}).toArray()).map(i=>[i.itemid,Number(i.selling_price)]);
   const before=await read(),observations=[];
-  for(const stage of ['masked','percent','valid']){
+  for(const stage of ['masked','percent','overflow','valid']){
     const page=await browser.newPage();
     page.setDefaultTimeout(10000);
     const errors=await require('./responsive-checkout.cjs').openTill(page,url,
@@ -7620,6 +7620,8 @@ if(process.env.EXCEL_REVIEW_DIR)for(const width of [390,768,1280]){
     sheet.getCell('A8').numFmt=stage==='masked'?'000':'@';
     sheet.getCell('B8').value=stage==='percent'?0.5:60;
     sheet.getCell('B8').numFmt=stage==='percent'?'0%':'#,##0.00';
+    if(stage==='overflow')sheet.getCell('E8').value=0;
+    if(stage==='valid'){sheet.getCell('E1').value='Notes';sheet.getCell('E8').value='local note';}
     const base=path.join(dir,'Excel-'+width+'-'+stage);
     await book.xlsx.writeFile(base+'.xlsx');
     const panel=await page.$('#ai-assist-chat');
@@ -7627,7 +7629,7 @@ if(process.env.EXCEL_REVIEW_DIR)for(const width of [390,768,1280]){
     const click=async text=>(await panel.waitForSelector('button::-p-text('+text+')',{visible:true})).click();
     await click('Review SKU and selling price only');
     const wait=async text=>page.waitForFunction(s=>document.querySelector('#ai-assist-chat').innerText.includes(s),{},text);
-    await wait(stage==='masked'?'as text to preserve':stage==='percent'?'percentage format':'Approve price updates');
+    await wait(stage==='masked'?'as text to preserve':stage==='percent'?'percentage format':stage==='overflow'?'without a header':'Approve price updates');
     const text=await panel.evaluate(e=>e.innerText);
     await panel.screenshot({path:base+'.png'});
     assert.deepEqual(await read(),before);
@@ -7652,7 +7654,7 @@ if(process.env.EXCEL_REVIEW_DIR)for(const width of [390,768,1280]){
     await page.close();
   }
   assert.deepEqual(await read(),[['003',60],['3',50]]);
-  const review=observations[2].calls[1][0].split('/').at(-2);
+  const review=observations.at(-1).calls[1][0].split('/').at(-2);
   const auditCount=await db.collection('ask_posnic_audit').countDocuments({event:'assist_file_applied','detail.review':review});
   const history=(await db.collection('price_history').find({item_id:{$in:ids}}).toArray())
     .map(h=>[String(h.item_id),h.field,Number(h.old_value),Number(h.new_value)]);

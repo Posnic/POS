@@ -6521,6 +6521,8 @@ $(function () {
                 styles.push(Number(style.getAttribute('numFmtId')||0));
         }
         const invalid=new Set(),styledNumbers=new Set(),percentages=new Set(),rowNumbers=[];
+        const labelled=new Set();
+        let unlabelledRow;
         const rows=source.slice(0,501).map((row,r)=>{
             const values=[];
             const number=Number(row.getAttribute('r')||row.getElementsByTagNameNS('*','c')[0]?.getAttribute('r')?.match(/\d+$/)?.[0]||(rowNumbers.at(-1)||0)+1);
@@ -6542,10 +6544,12 @@ $(function () {
                         /[ydhs]/i.test((formats.get(format)||'').replace(/"[^"]*"|\[[^\]]*\]/g,'')))invalid.add(key);
                 }
                 values[col]=type==='s'?strings[Number(raw)]||'':type==='inlineStr'?cell.textContent:raw;
+                if(!r&&values[col].trim())labelled.add(col);
+                if(r&&!labelled.has(col)&&(values[col].trim()||invalid.has(key)))unlabelledRow??=number;
             }
             return values;
         });
-        return {rows,rowNumbers,invalid,styledNumbers,percentages,importable:sheets.length===1&&source.length<=501};
+        return {rows,rowNumbers,invalid,styledNumbers,percentages,unlabelledRow,importable:sheets.length===1&&source.length<=501};
     }
     function spreadsheetActions(card,sheet,revision){
         const {rows}=sheet,headers=(rows[0]||[]).map(value=>value.trim().toLowerCase());
@@ -6571,6 +6575,8 @@ $(function () {
                     this.focus();
                 };
                 try{
+                    if(sheet.unlabelledRow)
+                        throw Error('Row '+sheet.unlabelledRow+' has data in a column without a header. Add a header or clear the extra cells.');
                     const extracted=[fields,...rows.slice(1).map((row,i)=>columns.map((col,j)=>{
                         if(sheet.invalid?.has('0,'+col)||sheet.invalid?.has((i+1)+','+col))
                             throw Error('Paste values in the selected columns before importing row '+(sheet.rowNumbers?.[i+1]??i+2)+'.');
