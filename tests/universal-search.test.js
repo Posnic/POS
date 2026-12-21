@@ -175,6 +175,41 @@ test('header search resolves action wording, settings and role changes through t
     w.PosnicPro.palette.close();
   }
   w.PosnicPro.palette.close();
+  const english = w.PosnicPro.i18n.t;
+  const savedUser = w.PosnicPro.userACL.user;
+  for (const pack of [require('../languages/ar.json'), require('../languages/ta.json')]) {
+    w.PosnicPro.i18n.t = (key, fallback) => pack[key] || fallback;
+    w.PosnicPro.userACL.user = {read:true};
+    for (const [term, key, hash] of [
+      ['New Sale', 'lang_addnewsale_title', 'sales/new'],
+      [pack.lang_addnewsale_title, 'lang_addnewsale_title', 'sales/new'],
+      ['save invoice', 'lang_new_invoice', 'invoices/new'],
+      [pack.lang_new_invoice, 'lang_new_invoice', 'invoices/new']
+    ]) {
+      const before = routes.length;
+      const rows = matches(term);
+      assert.equal(routes.length, before);
+      assert.equal(rows[0]?.firstChild.textContent, pack[key], term);
+      d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',isComposing:true}));
+      assert.equal(routes.length, before, 'Confirming composed text does not open a route');
+      assert.equal(d.querySelector('#cmdk-tabs [data-group="All"]').textContent, pack.lang_fg_all);
+      assert.equal(d.querySelector('#cmdk-tabs [data-group="Settings"]').textContent, pack.lang_setting);
+      assert.ok(d.querySelector('#cmdk-tabs [data-group="Employees"]'));
+      d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+      assert.equal(routes.at(-1), hash);
+    }
+    w.PosnicPro.userACL.user = {read:false};
+    w.PosnicPro.userACL.sales.write = false;
+    for (const term of [pack.lang_addnewsale_title, pack.lang_new_invoice]) {
+      assert.ok(!matches(term).some(row => row.firstChild.textContent === term));
+      assert.equal(d.querySelector('#cmdk-tabs [data-group="Employees"]'), null);
+      assert.equal(d.querySelector('#cmdk-group option[value="Employees"]'), null);
+      w.PosnicPro.palette.close();
+    }
+    w.PosnicPro.userACL.sales.write = true;
+  }
+  w.PosnicPro.i18n.t = english;
+  w.PosnicPro.userACL.user = savedUser;
   for (const phrase of ['save invoice','save as invoice','create draft invoice']) {
     assert.match(matches(phrase)[0].textContent,/New invoice/i);
     d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));

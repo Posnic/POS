@@ -310,9 +310,12 @@
     Employees: 'lang_user_title',
     Reports: 'lang_report_title',
     Extensions: 'lang_extensions',
-    Settings: 'lang_settings_title',
-    All: 'lang_all_title',
+    All: 'lang_fg_all',
   };
+  function groupLabel(group) {
+    return group === 'Settings' ? PosnicPro.i18n.t('lang_setting', 'Settings') :
+      PosnicPro.i18n.t(groupKeys[group], group);
+  }
   const kindLabels = {
     sales: 'Sale',
     customers: 'Customer',
@@ -416,6 +419,12 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    // Keep the original action phrase even when the UI uses the translated menu label.
+    const sale = list.get('sales/new');
+    if (sale) {
+      sale.phrases = [...(sale.phrases || []), sale.name, PosnicPro.i18n.t('lang_new_sale', 'New sale')];
+      sale.name = PosnicPro.i18n.t('lang_addnewsale_title', 'New Sale');
+    }
     // Return items starts with choosing the original receipt. Never submit a
     // return or assume the most recent sale belongs to the person searching.
     const history = list.get('sales');
@@ -489,10 +498,10 @@
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {
         const quotation = module === 'quotes';
         list.set(module + '/new', {
-          name: quotation ? PosnicPro.i18n.t('lang_new_quotation', name) : name,
+          name: quotation ? PosnicPro.i18n.t('lang_new_quotation', name) : PosnicPro.i18n.t('lang_new_invoice', 'New invoice'),
           hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true,
           ...(quotation ? { phrases: ['prepare estimate', 'make a quote', 'save quotation', PosnicPro.i18n.t('lang_save_quotation', 'Save quotation')] } :
-            { phrases: ['save invoice', 'save as invoice', 'create draft invoice', PosnicPro.i18n.t('lang_save_invoice','Save invoice')] }),
+            { phrases: [name, 'save invoice', 'save as invoice', 'create draft invoice', PosnicPro.i18n.t('lang_save_invoice','Save invoice')] }),
         });
       }
     }
@@ -699,7 +708,7 @@
         entry.kind ||
         (entry.create
           ? PosnicPro.i18n.t('lang_action', 'Action')
-          : PosnicPro.i18n.t(groupKeys[entry.group], entry.group));
+          : groupLabel(entry.group));
       row.append(kind);
       row.addEventListener('click', () => pick(entry));
       list.append(row);
@@ -707,7 +716,7 @@
     if (!entries.length) {
       const empty = document.createElement('div');
       empty.className = 'cmdk-empty';
-      empty.textContent = 'No matches';
+      empty.textContent = PosnicPro.i18n.t('lang_no_matches_found', 'No matches found.');
       list.append(empty);
     }
     highlight();
@@ -1022,25 +1031,41 @@
     if (node('cmdk-overlay')) return;
     const dialog = document.createElement('dialog');
     dialog.id = 'cmdk-overlay';
-    dialog.setAttribute('aria-label', 'Search POSNIC');
+    dialog.setAttribute('data-t-aria-label', 'lang_search_posnic');
     dialog.innerHTML =
-      '<div id="cmdk-box"><div class="cmdk-field"><input id="cmdk-input" type="search" maxlength="96" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search POSNIC" data-t-aria-label="lang_search_posnic" placeholder="Search anything" data-t-placeholder="lang_search_anything"><button type="button" id="cmdk-close" aria-label="Close search" data-t-aria-label="lang_close_search" title="Close search" data-t-title="lang_close_search"><i class="feather icon-x" aria-hidden="true"></i></button></div><div id="cmdk-tabs"></div><div id="cmdk-list" role="listbox"></div><div id="cmdk-status" role="status"></div><div id="cmdk-hint">↑ ↓ Select · Enter Open · Esc Close <button type="button" id="cmdk-clear"><lang class="lang_clear_history">Clear history</lang></button></div></div>';
+      '<div id="cmdk-box"><div class="cmdk-field"><input id="cmdk-input" type="search" maxlength="96" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search POSNIC" data-t-aria-label="lang_search_posnic" placeholder="Search" data-t-placeholder="lang_search"><button type="button" id="cmdk-close" aria-label="Close search" data-t-aria-label="lang_close_search" title="Close search" data-t-title="lang_close_search"><i class="feather icon-x" aria-hidden="true"></i></button></div><label class="cmdk-module"><lang class="lang_module">Module</lang><select id="cmdk-group"></select></label><div id="cmdk-tabs"></div><div id="cmdk-list" role="listbox"></div><div id="cmdk-status" role="status"></div><div id="cmdk-hint"><span class="cmdk-keys"><span><bdi dir="ltr">↑ ↓</bdi> <lang class="lang_select">Select</lang></span> <span><bdi dir="ltr">Enter</bdi> <lang class="lang_ai_howto_1">Open</lang></span> <span><bdi dir="ltr">Esc</bdi> <lang class="lang_close_title">Close</lang></span></span> <button type="button" id="cmdk-clear"><lang class="lang_clear_history">Clear history</lang></button></div></div>';
     document.body.append(dialog);
+    bindDialog(dialog);
+  }
+  function buildTabs() {
+    // The dialog is reused across language, branch and operator changes.
+    node('cmdk-tabs').replaceChildren();
+    const select = node('cmdk-group');
+    select.replaceChildren();
     for (const name of groupNames) {
       if (name === 'Employees' && !aclCan('user', 'read')) continue;
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.group = name;
-      b.textContent = PosnicPro.i18n.t(groupKeys[name], name);
-      b.onclick = () => {
-        itemMenu = false;
-        tab = name;
-        refreshTabs();
-        render();
-        node('cmdk-input').focus();
-      };
+      b.textContent = groupLabel(name);
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = b.textContent;
+      select.append(option);
+      b.onclick = () => chooseGroup(name);
       node('cmdk-tabs').append(b);
     }
+  }
+  function chooseGroup(name) {
+    itemMenu = false;
+    tab = name;
+    refreshTabs();
+    render();
+    // Keep focus on the native selector so arrow keys can visit every module.
+    if (document.activeElement !== node('cmdk-group')) node('cmdk-input').focus();
+  }
+  function bindDialog(dialog) {
+    node('cmdk-group').onchange = e => chooseGroup(e.target.value);
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       dismiss();
@@ -1061,6 +1086,14 @@
     };
     node('cmdk-input').oninput = () => { itemMenu = false; render(); };
     node('cmdk-input').onkeydown = (e) => {
+      if (e.isComposing) return;
+      // A search input otherwise consumes Escape to clear its value first.
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismiss();
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
         if (results[selected]) pick(results[selected]);
@@ -1075,6 +1108,7 @@
     };
   }
   function refreshTabs() {
+    node('cmdk-group').value = tab;
     for (const b of node('cmdk-tabs').children)
       b.setAttribute('aria-pressed', String(tab === b.dataset.group));
   }
@@ -1089,7 +1123,9 @@
     searchScope = scope();
     opened = true;
     tab = 'All';
+    buildTabs();
     refreshTabs();
+    node('cmdk-overlay').setAttribute('aria-label', PosnicPro.i18n.t('lang_search_posnic', 'Search POSNIC'));
     node('cmdk-overlay').showModal();
     node('cmdk-input').value = '';
     node('cmdk-input').focus();

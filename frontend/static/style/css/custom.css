@@ -2608,7 +2608,7 @@ input:checked + .slider:before {
     #sales_new .sale-header .page-title { width: auto; max-width: 100%; overflow-wrap: anywhere; }
     #sales_new .sale-header-actions { max-width: 100%; }
 }
-#cmdk-input::placeholder { color: var(--theme-text-secondary, #53647a); opacity: 1; }
+#cmdk-overlay #cmdk-input::placeholder { color: var(--theme-text-secondary, #53647a) !important; opacity: 1; }
 #cmdk-overlay {position:fixed;inset:clamp(10px,6vh,56px) 0 auto;width:min(820px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - clamp(10px,6vh,56px) - 10px);margin:0 auto;padding:0;border:0;border-radius:10px;color:var(--theme-text-primary,#16203a);background:var(--theme-card-bg,#fff);box-shadow:0 0 0 2px var(--theme-primary-color,#506fe4),0 16px 48px #172a5145;}
 #cmdk-overlay::backdrop {background:rgba(20,31,56,.35);}
 #cmdk-overlay[open]{animation:cmdk-expand .24s cubic-bezier(.2,.75,.25,1);}
@@ -2622,8 +2622,59 @@ input:checked + .slider:before {
 .cmdk-field,#cmdk-tabs,#cmdk-hint{display:flex;align-items:center;}
 #cmdk-tabs{flex-wrap:wrap;gap:4px;padding:5px 12px;}
 #cmdk-box button{background:transparent;border:0;color:inherit;padding:5px 8px;border-radius:6px;cursor:pointer;}
-#cmdk-tabs [aria-pressed="true"]{background:var(--theme-primary-color,#506fe4);color:white;}
-#cmdk-clear{margin-left:auto;}.cmdk-section,#cmdk-status:not(:empty){padding:7px 18px;font-size:12px;}
+#cmdk-box { --cmdk-selected: var(--theme-btn-primary-bg, var(--theme-primary-color, #506fe4)); }
+/* The macOS preset's standard blue has only 4.02:1 against white. */
+[data-theme="macos"] #cmdk-box { --cmdk-selected: var(--theme-primary-hover); }
+#cmdk-tabs [aria-pressed="true"], #cmdk-list .cmdk-active {
+    background: var(--cmdk-selected);
+    color: var(--theme-btn-primary-text, #fff);
+}
+@supports (color: contrast-color(red)) {
+    #cmdk-tabs [aria-pressed="true"], #cmdk-list .cmdk-active { color: contrast-color(var(--cmdk-selected)); }
+}
+#cmdk-tabs button, #cmdk-clear, #cmdk-list .cmdk-item {
+    min-height: 44px;
+    min-width: 44px;
+    overflow-wrap: anywhere;
+}
+#cmdk-tabs button:focus-visible, #cmdk-clear:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+.cmdk-module { display: none; }
+@media (max-width: 520px), (max-height: 560px) {
+    #cmdk-tabs { display: none; }
+    #cmdk-box .cmdk-module {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 12px;
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+    #cmdk-group {
+        appearance: auto;
+        flex: 1;
+        min-width: 0;
+        min-height: 44px;
+        padding-inline: 8px;
+        border: 1px solid var(--theme-border-color, #cbd5e1);
+        border-radius: 6px;
+        color: var(--theme-text-primary, #16203a);
+        background: var(--theme-card-bg, #fff);
+    }
+    #cmdk-group:focus-visible { outline: 2px solid var(--theme-text-primary, #16203a); }
+}
+.cmdk-keys { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cmdk-keys > span { max-width: 100%; overflow-wrap: anywhere; }
+#cmdk-hint { flex-wrap: wrap; gap: 4px 8px; }
+@media (max-width: 767px) {
+    #cmdk-box { display: flex; flex-direction: column; max-height: calc(100dvh - clamp(10px,6vh,56px) - 10px); }
+    #cmdk-tabs { max-height: 30dvh; overflow-y: auto; }
+    #cmdk-list { min-height: 88px; }
+    #cmdk-box #cmdk-hint { padding: 4px 12px; }
+}
+#cmdk-clear{margin-inline-start:auto;}.cmdk-section,#cmdk-status:not(:empty){padding:7px 18px;font-size:12px;}
 .cmdk-field {
     gap: 8px;
     padding: 6px 12px 6px 18px;
@@ -2660,6 +2711,7 @@ input:checked + .slider:before {
 }
 .cmdk-item {
     display: flex;
+    gap: 10px;
     align-items: center;
     justify-content: space-between;
     padding: 9px 18px;
@@ -2667,14 +2719,10 @@ input:checked + .slider:before {
     font-size: 14.5px;
 }
 .cmdk-item:hover { background: rgba(127, 127, 127, 0.10); }
-.cmdk-active,
-.cmdk-active:hover {
-    background: var(--theme-primary-color, #506fe4);
-    color: #fff;
-}
 .cmdk-kind {
-    font-size: 11px;
-    opacity: 0.65;
+    flex: none;
+    max-width: 35%;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
@@ -2684,8 +2732,8 @@ input:checked + .slider:before {
 }
 #cmdk-hint {
     padding: 8px 18px;
-    font-size: 11.5px;
-    color: var(--theme-text-muted, #5b6577);
+    font-size: 12px;
+    color: var(--theme-text-secondary, #3a4459);
     border-top: 1px solid rgba(127, 127, 127, 0.18);
 }
 
