@@ -17425,13 +17425,20 @@ test('mobile deferral and cancellation retire localized cash controls at '+width
   await field.fill('100');
   const labels=draft.receipt_summary.cash_labels;
   await btn(labels.no).click();
-  await page.getByText('Waiting for payment. Confirm when you receive the cash.',{exact:true}).waitFor();
+  const localized=require(path.join(process.env.ASSIST_HANDSET_ROOT,'src/i18n/mobile.json'))[language];
+  const waiting=localized.assistWaitingCash,cancelled=localized.assistCheckoutCancelled;
+  assert.ok(waiting && cancelled);
+  await page.getByText(waiting,{exact:true}).waitFor();
   assert.deepEqual(requests,[]);
   assert.equal(await field.inputValue(),'100');
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   await page.screenshot({path:prefix+'-wait.png'});
   await btn(labels.cancel).click();
-  await page.getByText('Checkout cancelled.',{exact:true}).waitFor();
+  await page.getByText(cancelled,{exact:true}).waitFor();
+  const transcript=await page.getByTestId('assist-latest-turn').innerText();
+  assert.ok(!transcript.includes(draft.receipt_summary.payment_question));
+  assert.ok(!transcript.includes(waiting));
+  assert.ok(transcript.includes('INR 90.00'));
   assert.deepEqual(requests,[{action:'cancel',body:{revision:0},status:200}]);
   assert.equal(await page.getByTestId('assist-checkout-confirm').count(),0);
   assert.equal(await field.count(),0);
@@ -17446,7 +17453,7 @@ test('mobile deferral and cancellation retire localized cash controls at '+width
   const sales=await db.collection('sales').countDocuments(scope);
   const moves=await db.collection('stocklogs').countDocuments({view_item_id:id});
   assert.deepEqual([stock,sales,moves],[10,0,0]);
-  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,language,labels,requests,answer,retry,stock,sales,moves},null,2));
+  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,language,labels,waiting,cancelled,transcript,requests,answer,retry,stock,sales,moves},null,2));
 });
 
 if(process.env.ASSIST_TENDER_GUARD)for(const mobile of [false,true])for(const width of (mobile?[320,390,667,768]:[320,390,768,1440]))
