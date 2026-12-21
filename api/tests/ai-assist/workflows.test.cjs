@@ -46707,6 +46707,36 @@ test('customer recommendation explains how to supply a name with chat history of
   assert.equal(report.presentation.rows[0][4],5);
 });
 
+if(process.env.ASSIST_BUYER_UI)for(const width of [320,390,768,1440])
+test('customer recommendation widget resolves a Tamil name after the original question at '+width,async t=>{
+  const dir=process.env.ASSIST_BUYER_UI;
+  const name='மீனா',question='Recommend relevant products for a customer.';
+  const {who,tea}=await repeatBuyer(t,name);
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,question,false,width===320?680:920);
+  await waitText('.assist-feed','Which customer?');
+  await panel.screenshot({path:path.join(dir,width+'-customer.png')});
+  const textarea='#ai-assist-chat form textarea';
+  await page.focus(textarea);
+  await page.keyboard.sendCharacter(name);
+  await page.keyboard.press('Enter');
+  const card='.assist-business-report';
+  await waitText(card,'Tea leaves');
+  await page.$eval(card,el=>el.scrollIntoView({block:'center'}));
+  await audit('repeat');
+  await panel.screenshot({path:path.join(dir,width+'-recommend.png')});
+  const link=await page.$eval('.assist-profile-actions a',a=>a.hash);
+  const product=await page.$eval(card+' a',a=>a.hash);
+  assert.equal(link,'#/customers/'+who);
+  assert.equal(product,'#/items/'+tea);
+  const trace=await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({
+    question:e.question,answer:e.response.answer,rows:e.response.presentation?.rows,status:e.status
+  })));
+  assert.deepEqual(trace.map(x=>x.question),[question,name]);
+  assert.deepEqual(trace.map(x=>x.status),[200,200]);
+  assert.deepEqual(trace[1].rows.map(([label,bills,units,,stock])=>[label,bills,units,stock]),[['Tea leaves · LEAF',2,4,5]]);
+  fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify({name,trace,link,product}));
+});
+
 test('customer product history and recommendations share scoped receipts and require current stock',async t=>{
   const moment=require('moment-timezone');
   const who=new ObjectId(),other=new ObjectId();

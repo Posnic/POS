@@ -47,7 +47,10 @@ module.exports=async function checkProfile(t,{url,token,branch,question,who,reco
         return {profile:actions.querySelector('a').hash,status:actions.querySelector('small').innerText,
           controls:Array.from(actions.querySelectorAll('a,button'),b=>[b.innerText,b.offsetHeight]),
           items:Array.from(card.querySelectorAll('a'),a=>a.hash),rows:Array.from(card.querySelectorAll('tbody tr'),r=>Array.from(r.cells,c=>c.innerText)),
-          violations:audit.violations.map(v=>v.id),incomplete:audit.incomplete.map(v=>v.id),overflow:card.scrollWidth-card.clientWidth};
+          violations:audit.violations.map(v=>v.id),incomplete:audit.incomplete.map(v=>v.id),
+          manualChecks:audit.incomplete.flatMap(v=>v.nodes.map(n=>({
+            rule:v.id,target:n.target,reason:n.failureSummary,text:n.html.slice(0,240)
+          }))),overflow:card.scrollWidth-card.clientWidth};
       });
       const {answer,period,customer_id,customer_profile,presentation}=await page.evaluate(()=>window.evidenceResult.json.data);
       const image=prefix+'-'+width+'-'+stage+'.png';
