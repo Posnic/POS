@@ -194,8 +194,23 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
       ...branchScope({$in:outletIds})};
     const findItems=filter=>catalogue.find({...visibleItems,...filter},{projection:{itemid:1,name:1}})
       .collation({locale:'en',strength:2}).sort({name:1,itemid:1,_id:1}).limit(6).toArray();
+    // A picker can stay open while the outlet renames or reuses a SKU.
+    // A remembered report follows its product, but a choice must still
+    // identify both the product and the code displayed on the button.
+    let choiceId=req.body?.movement_item_id;
+    if(!itemId && choiceId===undefined && req.body?.conversation_id){
+      const previous=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+      const choices=previous?.intent==='stock_movements' && previous.scope?.branch_id===String(branchId)
+        ? previous.stock_choices?.filter(c=>c.prompt===question) : null;
+      if(choices?.length)choiceId=choices.length===1 ? choices[0].item_id ?? null : null;
+    }
     let matches;
-    if(itemId){
+    if(!itemId && choiceId!==undefined){
+      matches=typeof choiceId==='string' && /^[a-f0-9]{24}$/i.test(choiceId)
+        ? await findItems({_id:new ObjectId(choiceId),itemid:item}) : [];
+      if(!matches.length)return {intent:'clarification',mode:'direct',
+        answer:'That product changed or is unavailable in this outlet. Search again to choose the current item.'};
+    }else if(itemId){
       result.stock_item_id=itemId;
       matches=await findItems({_id:new ObjectId(itemId)});
       if(!matches.length)return {...result,answer:'The previously selected item is unavailable in this outlet. Search for another item.'};
@@ -211,7 +226,7 @@ async function answer(req,question,preferences,item,itemId,direction,windowOverr
         matches=await findItems({name:new RegExp('^'+literal,'i')});
       }
       const choices=matches.slice(0,5).filter(row=>row.itemid).map(row=>({
-        label:row.name+' · '+row.itemid, prompt:'Show '+subject+' for '+row.itemid+' '+(range.period==='custom'?result.stock_window:when)
+        item_id:String(row._id), label:row.name+' · '+row.itemid, prompt:'Show '+subject+' for '+row.itemid+' '+(range.period==='custom'?result.stock_window:when)
       }));
       if(choices.length) return {...result,answer:'Choose the item to view its '+subject+'.',stock_choices:choices};
       return {...result,answer:'No matching SKU in this outlet. Use the exact item name or SKU.'};

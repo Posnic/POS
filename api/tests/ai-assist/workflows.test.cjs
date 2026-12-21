@@ -20182,6 +20182,87 @@ test('stock movement choices and date follow-ups track current product assignmen
   assert.equal(history.presentation.rows.length,3);
 });
 
+test('stock movement choices cannot switch products after SKU reuse',async()=>{
+  const id=await item('May 2025',{name:'Spring Tea'});
+  await item('MAY-B',{name:'Spring Tea'});
+  const day=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day').add(4,'hours').toDate();
+  const line={...scope,process:'Transfer In',opening_balance:0,date:day};
+  const journal=db.collection('stocklogs');
+  await journal.insertOne({...line,view_item_id:id,item_name:'Spring Tea',closing_balance:7});
+  const question='Show incoming stock transfers for Spring Tea yesterday';
+  const choose=async()=>{
+    const reply=await ask(question);
+    const option=reply.stock_choices.find(c=>c.label==='Spring Tea · May 2025');
+    assert.ok(option);
+    return {conversation_id:reply.conversation_id,question:option.prompt,movement_item_id:option.item_id};
+  };
+  const button=await choose(),legacy=await choose();
+  delete legacy.movement_item_id;
+  const current=await post('ask',await choose());
+  assert.equal(current.stock_item_id,String(id));
+  assert.deepEqual(current.presentation.rows.map(row=>row[5]),[7]);
+  await db.collection('items').updateOne({_id:id},{$set:{itemid:'MAY-ORIGINAL'}});
+  const replacement=await item('May 2025',{name:'Autumn Tea'});
+  await journal.insertOne({...line,view_item_id:replacement,item_name:'Autumn Tea',closing_balance:91});
+  const stale=await post('ask',button);
+  const prior=await post('ask',legacy);
+  const fresh=await ask(button.question);
+  const repeat=await post('ask',{question:'yesterday',conversation_id:current.conversation_id});
+  const events=[current,stale,prior,fresh,repeat].map(({answer,period,stock_item,presentation})=>
+    ({answer,period,stock_item,rows:presentation?.rows}));
+  if(process.env.ASSIST_SKU_REUSE)fs.writeFileSync(process.env.ASSIST_SKU_REUSE,JSON.stringify({question,prompt:button.question,events},null,2));
+  for(const report of [stale,prior]){
+    assert.equal(report.presentation,undefined);
+    assert.match(report.answer,/changed|unavailable/i);
+  }
+  assert.equal(button.movement_item_id,String(id));
+  assert.equal(fresh.stock_item_id,String(replacement));
+  assert.deepEqual(fresh.presentation.rows.map(row=>row[5]),[91]);
+  assert.equal(repeat.stock_item_id,String(id));
+  assert.equal(repeat.stock_item,'MAY-ORIGINAL');
+  assert.deepEqual(repeat.presentation.rows.map(row=>row[5]),[7]);
+});
+
+if(process.env.ASSIST_SKU_WIDGET)test('stock movement choices keep their product through the widget queue',async t=>{
+  const dir=process.env.ASSIST_SKU_WIDGET;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const products=db.collection('items');
+  const results=[];
+  for(const width of [320,768,1440]){
+    const code='Tea '+width;
+    const id=await item(code,{name:'Spring Tea '+width});
+    await item('B-'+width,{name:'Spring Tea '+width});
+    const question='Show incoming stock transfers for Spring Tea '+width+' yesterday';
+    const context=await browser.createBrowserContext();
+    const {page,panel}=await openReviewWidget(t,width,dir,question,null,width===320?640:900,null,context);
+    const buttons='[aria-label="Matching stock items"] button';
+    await page.waitForSelector(buttons,{visible:true});
+    const button=(await page.$$(buttons))[1];
+    assert.equal(await button.evaluate(el=>el.textContent),'Spring Tea '+width+' · '+code);
+    await button.focus();
+    await panel.screenshot({path:path.join(dir,width+'-choices.png')});
+    await products.updateOne({_id:id},{$set:{itemid:'Old-'+width}});
+    await item(code,{name:'Replacement'});
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.events.filter(e=>e.question).length===2);
+    const result=await page.evaluate(()=>{
+      const calls=window.events.filter(e=>e.question);
+      return {prompt:calls[1].question,bound:!!calls[1].body.movement_item_id &&
+        calls[1].body.movement_item_id===calls[0].response.stock_choices[1].item_id,
+        answer:calls[1].response.answer,rows:calls[1].response.presentation?.rows};
+    });
+    assert.equal(result.bound,true);
+    assert.match(result.answer,/changed or is unavailable/);
+    assert.equal(result.rows,undefined);
+    await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('changed or is unavailable'));
+    await panel.screenshot({path:path.join(dir,width+'-changed.png')});
+    results.push({width,question,...result});
+    await context.close();
+  }
+  fs.writeFileSync(path.join(dir,'widget.json'),JSON.stringify(results,null,2));
+});
+
 test('stock history keeps explicit calendar and spoken periods through product selection',async()=>{
   const {query}=require('../../src/services/ai-assist-stock-movements');
   assert.deepEqual(query('Show stock movements for May 2025'),{item:'May 2025',when:'today'});

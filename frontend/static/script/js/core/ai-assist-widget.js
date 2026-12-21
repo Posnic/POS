@@ -4535,9 +4535,10 @@ $(function () {
         for(const item of report.stock_choices){
             $('<button type="button" class="assist-inline-action">').text(item.label).appendTo(choices).on('click',()=>{
                 if(revision!==turn || conversation!==chatId)return;
+                if(capture || pendingCash?.awaitingResolution())return;
                 choices.remove();
-                input.val(item.prompt).trigger('input');
-                composer.trigger('submit');
+                enqueue({text:item.prompt,movementItemId:item.item_id});
+                renderQueue();drain();
             });
         }
     }
@@ -9851,7 +9852,11 @@ $(function () {
                 field.on('input',()=>{editing.draft=field.val();});
                 const finish=save=>{
                     if(save&&!field.val().trim())return field.trigger('focus');
-                    if(save)entry.text=field.val().trim();
+                    if(save){
+                        const text=field.val().trim();
+                        if(text!==entry.text)delete entry.movementItemId;
+                        entry.text=text;
+                    }
                     editing=null;renderQueue();drain();refocus(index,'edit');
                 };
                 $('<button type="button">').text(i18n.t('lang_save_title', 'Save')).appendTo(row).on('click',()=>finish(true));
@@ -10045,7 +10050,7 @@ $(function () {
     function drain(){
         if(sending||editing||queuePaused||!queue.length)return;
         if(pendingCash?.awaitingResolution()){queuePaused=true;renderQueue();return;}
-        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview,next.label,undefined,next.keyboardChoice,next.selection,next.route);
+        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview,next.label,undefined,next.keyboardChoice,next.selection,next.route,{movementItemId:next.movementItemId});
     }
     function refreshKitchenStatus(lookup){
         if(!access.cloud||!lookup)return;
@@ -10146,7 +10151,7 @@ $(function () {
             send('Give customer '+customer+' '+Number(rate.val())+'% off');
         });
     }
-    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),{supplierSelection,purchaseSupplier,purchaseCurrency,basketSelection,stockSelection}={}){
+    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),{supplierSelection,purchaseSupplier,purchaseCurrency,basketSelection,stockSelection,movementItemId}={}){
         if(pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
@@ -10258,7 +10263,7 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
