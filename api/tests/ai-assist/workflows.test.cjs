@@ -45203,6 +45203,37 @@ test('loss and register alerts distinguish balanced days from incomplete records
   if(process.env.STANDING_DIR)fs.writeFileSync(path.join(process.env.STANDING_DIR,'exceptions.json'),JSON.stringify(runs,null,2));
 });
 
+test('spoken till thresholds match elapsed hours in live reports and schedule previews',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
+  const store=db.collection('cashregister'),schedules=db.collection('ask_posnic_schedules');
+  const now=Date.now();
+  const records=[0.5,1.5,11.5,12.5,23.5,24.5,48.5].map(age=>({...scope,
+    register_name:'Counter '+age,register_status:'Opened',register_opendate:new Date(now-age*3600000)}));
+  await store.insertMany(records);
+  const results=[];
+  for(const [phrase,hours] of [['an hour',1],['twelve hours',12],['twenty-four hours',24],['forty eight hours',48],['over twelve hours',12]]){
+    const question='Show tills open for '+phrase;
+    const reply=await ask(question);
+    assert.equal(reply.scope?.hours,hours,question);
+    const actual=reply.presentation.rows.map(row=>row[0]);
+    const expected=records.filter(row=>now-row.register_opendate>=hours*3600000).reverse().map(row=>row.register_name);
+    assert.deepEqual(actual,expected);
+    const monitor='Monitor tills open for '+phrase+' daily';
+    const draft=await ask(monitor);
+    assert.equal(draft.schedule_setup?.stale_hours,hours,monitor);
+    results.push({question,hours,answer:reply.answer,actual,expected,monitor,preview:draft.schedule_setup.stale_hours});
+  }
+  const ambiguous=['half an hour','twelve and a half hours','two or three hours','one hundred and eighty hours','three hours and ten minutes',
+    'less than twelve hours','no more than twelve hours','up to 12 hours','at most 12 hours','two hours or 12 hours'];
+  for(const phrase of ambiguous){
+    assert.equal((await ask('Show tills open for '+phrase)).presentation,undefined,phrase);
+    assert.equal((await ask('Monitor tills open for '+phrase+' daily')).schedule_setup,undefined,phrase);
+  }
+  assert.equal(await schedules.countDocuments(scope),0);
+  assert.deepEqual(await store.find(scope).sort({_id:1}).toArray(),records);
+  if(process.env.TILL_HOURS_PROOF)fs.writeFileSync(process.env.TILL_HOURS_PROOF,JSON.stringify({results,ambiguous},null,2));
+});
+
 test('stale register review checks open timestamps, isolated exports and scheduled delivery',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const users=db.collection('users'),col=db.collection('ask_posnic_schedules'),store=db.collection('cashregister');

@@ -393,10 +393,12 @@ function setupFromQuestion(question) {
   if (!frequency) return null;
   let report;
   const openTills=topics.some(([key])=>key==='stale_registers');
+  let staleHours;
   if(openTills){
-    const filters=question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i,'')
-      .replace(/\b(?:each|every) day\b/i,'').replace(/\b\d+\s*(?:hours?|hrs?|h)\b/i,'');
-    if(!require('./ai-assist-registers').reviewHours(question) || /\d|\b(?:minutes?|hours?|days?|close|automatically|instant\w*|hourly|only|specific|all outlets|all branches)\b/i.test(filters))
+    // reviewHours validates both the duration and any leftover time filters.
+    staleHours=require('./ai-assist-registers').reviewHours(question);
+    if(!staleHours ||
+        /\b(?:close|automatically|instant\w*|hourly|only|specific|all outlets|all branches)\b/i.test(question))
       return {clarification:'I can check this outlet for tills open for 1 to 168 whole hours and flag invalid timestamps. Choose daily, weekly or monthly monitoring. Tills stay open for the cashier to review.'};
   }
   if(lowStock && !topics.length && !expiry){
@@ -424,7 +426,8 @@ function setupFromQuestion(question) {
   if (stockout && (/\b(?:only|except|excluding|specific|sku|below|under|immediately|real time|hourly|low stock|all branches)\b|[%₹$]/i.test(question) ||
       (frequency==='watch' && /\bat\s+\d/i.test(question))))
     return {clarification:'Watch all tracked products in this outlet on each scheduled check, or choose a daily, weekly or monthly digest. Instant and filtered alerts are unavailable.'};
-  const filterText=openTills?question.replace(/\b(?:over|more than|greater than)\s+\d+\s*(?:hours?|hrs?|h)\b/i,''):question;
+  const filterText=openTills?require('./ai-assist-registers').normalizeReviewHours(question)
+    .replace(/\b(?:over|more than|greater than)\s+\d+\s*(?:hours?|hrs?|h)\b/i,''):question;
   if ((!replenishment || topics.length>1 || expiry) && !stockout && !decline && topics.length && (topics.length>1 || expiry ||
       /\b(?:only|above|over|more than|greater than|except|excluding|card|upi|per sale|immediately|real time|hourly|each time|whenever|every time|as soon as)\b|[%₹$]/i.test(filterText)))
     return {clarification:'Choose one outlet report without extra filters. Scheduled reviews cover a complete day, week or month and are sent even when there are no issues.'};
@@ -438,7 +441,7 @@ function setupFromQuestion(question) {
   if(monitors.get(report)?.exceptions && monitor)draft.exceptions_only=true;
   if(report==='low_stock' && monitor)draft.stock_alert=true;
   if(cap)draft.proposal_limit=cap;
-  if(report==='stale_registers')draft.stale_hours=require('./ai-assist-registers').reviewHours(question);
+  if(report==='stale_registers')draft.stale_hours=staleHours;
   if (decline) draft.decline_percent=decline;
   if (expiry) {
     const duration = /\b(\d+)\s+days?\b/i.exec(question);

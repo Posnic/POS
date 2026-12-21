@@ -25,15 +25,26 @@ function unusualCash(text) {
     !/\b(?:card|upi|bank|sales|suppliers?|purchases?|expenses?)\b/i.test(text);
 }
 
+function normalizeReviewHours(text) {
+  // Anchor spoken amounts to the comparison so a range or a fractional
+  // phrase cannot be mistaken for its final number.
+  return String(text).replace(/\b(for(?: (?:over|more than|at least|longer than))?|over|more than|at least|longer than)\s+([\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+)?)\s+(hours?|hrs?)\b/giu,
+    (match,prefix,words,unit)=>{
+      const value=/^an?$/i.test(words)?1:require('./ai-assist-order-lines').spokenNumber(words);
+      return Number.isInteger(value)?prefix+' '+value+' '+unit:match;
+    });
+}
+
 function reviewHours(text) {
   const clean=String(text).replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/ig,'')
     .replace(/\b(?:each|every) (?:day|week|month)\b/ig,'');
   if (/\b(?:yesterday|last week|last month|last year|all branches|all outlets)\b/i.test(clean))return null;
-  const durations=[...clean.matchAll(/(?:^|\s)(\d+)\s*(?:hours?|hrs?|h)\b/gi)];
-  if(!durations.length)return /\d|\b(?:minutes?|hours?|hrs?|days?|weeks?)\b/i.test(clean)?null:24;
+  const normalized=normalizeReviewHours(clean);
+  const durations=[...normalized.matchAll(/(?:^|\s)(\d+)\s*(?:hours?|hrs?|h)\b/gi)];
+  if(!durations.length)return /\d|\b(?:minutes?|hours?|hrs?|days?|weeks?)\b/i.test(normalized)?null:24;
   const hours=Number(durations[0][1]);
   return durations.length===1 && hours>=1 && hours<=168 &&
-    !/\d|\b(?:less than|under|below|maximum|minutes?|days?)\b/i.test(clean.replace(durations[0][0],''))?hours:null;
+    !/\d|\b(?:less than|under|below|maximum|up to|at most|no more than|not more than|minutes?|hours?|hrs?|days?|weeks?|half|quarter|or|between)\b/i.test(normalized.replace(durations[0][0],''))?hours:null;
 }
 
 function staleTopic(text) {
@@ -288,4 +299,4 @@ async function checkExport(req,res){
   return res.json({type:'success',data:{view:result.presentation,check}});
 }
 
-module.exports={reviewHours,staleTopic,openReview,fingerprint,checkExport,comparisonTopic,unusualCash,allowed,intentFrom,intents,read};
+module.exports={normalizeReviewHours,reviewHours,staleTopic,openReview,fingerprint,checkExport,comparisonTopic,unusualCash,allowed,intentFrom,intents,read};
