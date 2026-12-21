@@ -894,6 +894,13 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             })));
             console.log('Classic phone widgets at first result',JSON.stringify(phoneWidgets));
             assert.deepEqual(phoneWidgets,[],'Closed contact forms should not build country lists during checkout');
+            const closed=await page.evaluate(()=>{
+                const panels=[...document.querySelectorAll('.infobar-settings-sidebar:not(.sidebarview):not(.sidebarshow)')];
+                return {count:panels.length,rendered:panels.filter(p=>getComputedStyle(p).contentVisibility!=='hidden').length};
+            });
+            console.log('Closed checkout drawers',closed);
+            assert.ok(closed.count>0);
+            assert.equal(closed.rendered,0);
             await capture('first-search');
             await page.keyboard.press('Escape');
             await page.keyboard.down('Control');
@@ -967,6 +974,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             const categorySection='#customer_add_form details.record-details:has(#customer_category)';
             await page.waitForFunction(async()=>{await Promise.all(document.querySelector('#infobar-settings-sidebar-customer')
                 .getAnimations().map(a=>a.finished.catch(()=>{})));return true;});
+            assert.equal(await page.$eval('#infobar-settings-sidebar-customer',
+                el=>getComputedStyle(el).contentVisibility),'visible');
             if(process.env.CHECK_HANDOFF_WIDGETS==='1'){
                 await page.focus('#customer_phone');
                 await page.waitForSelector('#customer_phone[data-intl-tel-input-id]',{visible:true,timeout:5000});
@@ -975,6 +984,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                     el.closest('.iti').querySelectorAll('.iti__country').length>200&&
                     document.querySelectorAll('#customer_add_form .iti').length===1));
                 await capture('customer-phone');
+                if(process.env.CHECK_DRAWER_THEMES==='1') await require('./checkout-drawers.cjs')(page,capture);
                 console.log('PASS customer phone and country picker on demand');
             }
             if(!await page.$eval(categorySection,el=>el.open))await page.click(categorySection+' summary');
@@ -1012,6 +1022,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await capture('category-retained');
             const fits=await page.$eval('#infobar-settings-sidebar-customer',el=>el.scrollWidth<=el.clientWidth+1);
             await page.evaluate(()=>PosnicPro.HideSideBarModal());
+            await page.waitForFunction(()=>getComputedStyle(document.querySelector('#infobar-settings-sidebar-customer'))
+                .contentVisibility==='hidden',{timeout:3000});
             if(narrow)await page.setViewport(viewport);
             assert.ok(fits,'Customer dialog overflows');
             console.log('PASS category keyboard selection, literal label and refresh');
@@ -1189,6 +1201,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             due:document.querySelector('#tendered_payment').textContent,
             save:!document.querySelector('#save_btn').disabled
         }));
+        assert.equal(await page.$eval('#infobar-settings-sidebar-tender-details',
+            el=>getComputedStyle(el).contentVisibility),'visible');
         console.log('Review collection',JSON.stringify(tender));
         await capture('collect');
         const stale=mode.endsWith('-stale');

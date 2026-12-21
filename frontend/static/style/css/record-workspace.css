@@ -120,6 +120,19 @@
 #user_form_upload:has(#apiMethod:checked) .profilebox { display: none; }
 .record-grid > .form-group > label { display: block; }
 .record-grid .iti { display: block; width: 100%; }
+/* Read the calling code and the local number in dialing order even when
+   the editor and the country names are right-to-left. */
+.record-dialog .iti .iti__selected-flag,
+.record-dialog .iti .iti__selected-dial-code,
+.record-dialog .iti .iti__dial-code,
+.record-dialog .iti input[type="tel"] {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+.record-dialog .iti input[type="tel"]:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
 /* The branch rail and logo leave much less space than the viewport suggests.
    Fit at most two columns and reserve room for the separate dial code. */
 #setting_add-section-0 .record-grid {

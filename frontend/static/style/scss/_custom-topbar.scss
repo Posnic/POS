@@ -325,6 +325,23 @@ html.is-electron .topbar { top: var(--titlebar-h, 44px); }
   background-color: $white;
   overflow-x: hidden;
   transition: 0.5s;
+  // A zero-width drawer still lays out thousands of controls at checkout.
+  // Keep their state and event bindings, and render as soon as either
+  // open class is present. Leave print layout alone.
+  @media screen {
+    &:not(.sidebarshow):not(.sidebarview) {
+      content-visibility: hidden;
+      // Finish the slide before skipping the contents on close.
+      @supports (transition-behavior: allow-discrete) {
+        transition: width 0.5s, content-visibility 0.5s allow-discrete;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      &, &:not(.sidebarshow):not(.sidebarview) {
+        transition: none;
+      }
+    }
+  }
   &.sidebarshow {
     width: 420px;
   }

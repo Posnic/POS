@@ -10,6 +10,7 @@ module.exports = async function start(page) {
     const trace = process.env.PROFILE_STYLES === '1';
     const styles = [];
     const reasons = new Map();
+    const tags = new Map();
     if (trace) {
         session.on('Tracing.dataCollected', ({value}) => {
             for (const event of value) {
@@ -17,6 +18,9 @@ module.exports = async function start(page) {
                     const {reason,subtree} = event.args.data || {};
                     const key=String(reason)+(subtree?' subtree':'');
                     reasons.set(key,(reasons.get(key)||0)+1);
+                    const tag = String(event.args.data?.nodeName || '').match(/^[A-Z]+/)?.[0] || 'unknown';
+                    const detail = key+' '+tag;
+                    tags.set(detail,(tags.get(detail)||0)+1);
                 }
                 if (event.name !== 'UpdateLayoutTree' || !event.dur) continue;
                 const frames = event.args.beginData?.stackTrace || [];
@@ -44,6 +48,7 @@ module.exports = async function start(page) {
             const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve));
             await session.send('Tracing.end');
             await complete;
+            console.log('Style targets',JSON.stringify([...tags].sort((a,b)=>b[1]-a[1]).slice(0,24)));
             console.log('Style causes', JSON.stringify([...reasons].sort((a,b)=>b[1]-a[1]).slice(0,20)));
             console.log('Style recalculations', JSON.stringify(styles.sort((a,b) => b.ms-a.ms).slice(0,30)));
         }
@@ -57,7 +62,10 @@ module.exports = async function start(page) {
                     !!pane.getClientRects().length];
             }
             const requests=performance.getEntriesByType('resource');
-            return {elements:document.querySelectorAll('*').length,selects:document.querySelectorAll('.select2-container').length,
+            const panels=Array.from(document.querySelectorAll('.infobar-settings-sidebar:not(.sidebarview):not(.sidebarshow)'));
+            const drawers=[panels.length,panels.reduce((n,p)=>n+p.querySelectorAll('*').length,0)];
+            return {drawers,skipped:panels.filter(p=>getComputedStyle(p).contentVisibility==='hidden').length,
+                elements:document.querySelectorAll('*').length,selects:document.querySelectorAll('.select2-container').length,
                 branchRequests:requests.filter(r=>new URL(r.name).pathname==='/branches/getBranchList').length,
                 largest:Object.entries(groups).sort((a,b)=>b[1][0]-a[1][0]).slice(0,10)};
         })));
