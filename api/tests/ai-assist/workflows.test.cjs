@@ -9265,6 +9265,75 @@ if(process.env.ASSIST_PAYER_DIR)test('monthly AI spend under concurrent reads re
   fs.writeFileSync(path.join(process.env.ASSIST_PAYER_DIR,'latency.json'),JSON.stringify({node:process.version,results}));
 });
 
+test('AI budget uses recorded outlet currencies for holds, settlement and the spend screen',async t=>{
+  const budget=require('../../src/services/ai-budget');
+  const ai=require('../../src/services/ai.service');
+  const shops=db.collection('branches'),usage=db.collection('ai_usage');
+  const context={licenseId:String(license),branchId:String(branch)};
+  const original=await shops.findOne({_id:branch});
+  const feature='currency_test',callData={feature,model:'gpt-4o',tokensIn:1000000,tokensOut:0,payer:'shop'};
+  const filter={license:context.licenseId,branch_id:context.branchId,feature};
+  const output=[];
+  t.mock.method(ai._repo(),'resolveGroup',async group=>({status:true,data:{values:
+    group==='preferences'?{ai_provider:'openai',ai_model:'gpt-4o',ai_monthly_cap:3}:{}}}));
+  t.after(async()=>{
+    await shops.replaceOne({_id:branch},original);
+    await usage.deleteMany(filter);
+    budget._currencyCache.clear();
+  });
+  for(const [fields,code,symbol,amount] of [
+    [{currencyCode:'USD'},'USD','USD',2.5],
+    [{currency_code:'EUR'},'EUR','EUR',2.3],
+    [{currencyCode:'USD',currency_text:'India Rupee / INR or ₹'},'USD','USD',2.5],
+    [{currencyCode:'USD',currency_text:'US Dollar / USD or $'},'USD','$',2.5],
+    [{currency_text:'US Dollar / USD or $'},'USD','$',2.5],
+  ]){
+    await shops.updateOne({_id:branch},{$unset:{currency:1,currencyCode:1,currency_code:1,currency_text:1}});
+    await shops.updateOne({_id:branch},{$set:fields});
+    budget._currencyCache.clear();
+    const resolved=await budget.currencyOf(context);
+    const offer=await budget.withinCap(context,3,callData);
+    const pending=await call('/api/items/aiSpend');
+    const trial={fields,resolved,approved:offer.ok,pending};
+    output.push(trial);
+    if(process.env.ASSIST_METER_CURRENCY)fs.writeFileSync(process.env.ASSIST_METER_CURRENCY,JSON.stringify(output,null,2));
+    assert.deepEqual(pending.currency,{code,symbol});
+    assert.equal(offer.ok,true);
+    assert.equal(pending.budget.pending,amount);
+    assert.equal((await budget.withinCap(context,3,callData)).ok,false);
+    await budget.record({...callData,hold:offer.hold},context);
+    await budget.releaseHold(offer.hold);
+    const meter=await call('/api/items/aiSpend');
+    assert.equal(meter.budget.recorded,amount);
+    assert.equal(meter.total,amount.toFixed(2));
+    assert.equal(meter.budget.pending,0);
+    const row=await usage.findOne(filter);
+    assert.equal(row.currency,code);
+    assert.equal(row.cost_minor,code==='EUR'?230:250);
+    trial.meter=meter;
+    await usage.deleteMany(filter);
+  }
+  const {hold}=await budget.withinCap(context,3,callData);
+  await shops.updateOne({_id:branch},{$set:{currencyCode:'EUR'}});
+  budget._currencyCache.clear();
+  const unavailable={unavailable:true,features:[]};
+  const held=await call('/api/items/aiSpend');
+  assert.deepEqual(held,unavailable);
+  await assert.rejects(budget.withinCap(context,3,callData),/currency/);
+  await budget.record({...callData,hold},context);
+  await budget.releaseHold(hold);
+  const settled=await call('/api/items/aiSpend');
+  assert.deepEqual(settled,unavailable);
+  await assert.rejects(budget.withinCap(context,3,callData),/currency/);
+  await budget.record(callData,context);
+  const rows=await usage.find(filter,{projection:{_id:0,currency:1,cost_minor:1,calls:1}}).sort({currency:1}).toArray();
+  assert.deepEqual(rows,[{currency:'EUR',cost_minor:230,calls:1},{currency:'USD',cost_minor:250,calls:1}]);
+  const mixed=await call('/api/items/aiSpend');
+  assert.deepEqual(mixed,unavailable);
+  if(process.env.ASSIST_METER_CURRENCY)fs.writeFileSync(process.env.ASSIST_METER_CURRENCY,
+    JSON.stringify({output,held,settled,rows,mixed},null,2));
+});
+
 test('monthly budget retries a concurrent settlement and rejects unreliable usage without changing the cap',async t=>{
   const budget=require('../../src/services/ai-budget');
   const context={licenseId:String(license),branchId:String(branch)};

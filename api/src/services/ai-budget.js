@@ -312,15 +312,15 @@ async function currencyOf(context) {
         : { _id: branchId };
       const doc = await db
         .collection('branches')
-        .findOne(filter, { projection: { currency_text: 1, currency: 1 } });
-      const parsed = parseCurrencyLabel((doc && (doc.currency_text || doc.currency)) || '');
-      if (parsed.code && USD_RATES[parsed.code]) {
-        value = {
-          code: parsed.code,
-          symbol: parsed.symbol || parsed.code,
-          rate: USD_RATES[parsed.code],
-          known: true,
-        };
+        .findOne(filter, { projection: { currencyCode: 1, currency_code: 1, currency_text: 1, currency: 1 } });
+      // Prefer the recorded ISO code. A stale display label must not
+      // change the exchange rate or supply another currency's symbol.
+      const labels = [doc?.currency_text, doc?.currency].map(label => parseCurrencyLabel(label || ''));
+      const code = [doc?.currencyCode, doc?.currency_code, ...labels.map(label => label.code)]
+        .find(candidate => typeof candidate === 'string' && /^[A-Z]{3}$/.test(candidate));
+      if (code && Object.hasOwn(USD_RATES, code)) {
+        const label = labels.find(entry => entry.code === code && entry.symbol !== code);
+        value = { code, symbol: label?.symbol || code, rate: USD_RATES[code], known: true };
       }
     }
   } catch (error) {
@@ -345,7 +345,7 @@ function scope(context) {
  *   `byFeature` is the cost per feature; `details` adds the calls and the
  *   seconds of line behind it, for a screen that shows more than a number.
  */
-async function spentThisMonth(context, window = scope(context)) {
+async function spentThisMonth(context, window = scope(context), currency) {
   const db = await BaseModel.getDb();
   const license = String(window.license || '');
   const filter = /^[a-f0-9]{24}$/i.test(license)
@@ -372,6 +372,10 @@ async function spentThisMonth(context, window = scope(context)) {
     managedCalls += managed;
     legacyCalls += calls - tracked;
     if (calls === managed && seconds === managedSeconds && gross === sponsored) continue;
+    if (gross !== sponsored && row.currency) {
+      currency ||= await currencyOf(context);
+      if (row.currency !== currency.code) throw new Error('Invalid AI usage currency for this month');
+    }
     const minor = (gross - sponsored) / 1e6;
     total += minor;
     byFeature[row.feature] = (byFeature[row.feature] || 0) + minor;
@@ -399,7 +403,7 @@ async function withinCap(context, cap, estimate) {
   const window = scope(context);
   await require('./voice-meter').recoverSilent(context);
   const capMinor = Math.round(Number(cap) * 100);
-  const currency = estimate && await currencyOf(context);
+  const currency = await currencyOf(context);
   const amount = estimate ? costMicrominor({ ...estimate, rate: currency.rate }) : 0;
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(capMinor * 1e6))
     throw new Error('Invalid AI budget');
@@ -410,15 +414,15 @@ async function withinCap(context, cap, estimate) {
   // Read the revision first. A concurrent settlement must post usage before
   // releasing its hold, so we can briefly overcount but never miss both.
   for (let attempt = 0; attempt < 16; attempt++) {
-    const guard = await guards.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
-    const { total } = await spentThisMonth(context, window);
-    const room = capMinor * 1e6 - commitment(total, guard);
+    const guard = await guards.findOne({ _id }, { projection: { revision: 1, currency: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
+    const { total } = await spentThisMonth(context, window, currency);
+    const room = capMinor * 1e6 - commitment(total, guard, currency);
     const result = { ok: room > 0 && room >= amount, spent: total, cap: capMinor };
     if (!result.ok || !estimate) return result;
     try {
       const change = await guards.updateOne(
         { _id, revision: guard?.revision || 0 },
-        { $inc: { revision: 1, reserved: amount }, $set: { ['holds.' + token]: amount } },
+        { $inc: { revision: 1, reserved: amount }, $set: { currency: currency.code, ['holds.' + token]: amount } },
         { upsert: !guard }
       );
       if (change.modifiedCount || change.upsertedCount)
@@ -456,7 +460,9 @@ async function closeUnconfirmedRequest({ _id, token, amount }) {
 // Share the exact limit calculation between admission and the display.
 // Costs are stored in millionths of one minor unit. Never round separate
 // components before comparing them with the cap.
-function commitment(total, guard) {
+function commitment(total, guard, currency) {
+  if (guard?.currency && guard.currency !== currency.code && (guard.reserved || guard.unconfirmedVoice))
+    throw new Error('Invalid AI budget currency for pending usage');
   const reserved = guard?.reserved ?? 0;
   const voice = guard?.unconfirmedVoice ?? 0;
   const used = Math.round(total * 1e6) + reserved + voice;
@@ -472,15 +478,16 @@ async function monthlySnapshot(context) {
   const window = scope(context);
   const db = await BaseModel.getDb();
   const _id = JSON.stringify([String(window.license), window.branch_id, window.month]);
+  const currency = await currencyOf(context);
   const holds = db.collection('ai_usage_holds');
   // A reservation may settle while usage is loading. Retry a changed
   // revision instead of presenting numbers from different snapshots.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const guard = await holds.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
-    const spend = await spentThisMonth(context, window);
+    const guard = await holds.findOne({ _id }, { projection: { revision: 1, currency: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
+    const spend = await spentThisMonth(context, window, currency);
     const latest = await holds.findOne({ _id }, { projection: { revision: 1 } });
     if (guard?.revision !== latest?.revision) continue;
-    return { spend, month: window.month, used: commitment(spend.total, guard) / 1e8,
+    return { spend, month: window.month, used: commitment(spend.total, guard, currency) / 1e8,
       requests: (guard?.unconfirmedRequests ?? 0) / 1e8,
       pending: ((guard?.reserved ?? 0) - (guard?.unconfirmedRequests ?? 0)) / 1e8, voice: (guard?.unconfirmedVoice ?? 0) / 1e8 };
   }
@@ -499,7 +506,7 @@ async function releaseHold({ _id, token, amount }) {
 /**
  * Write down what a call cost.
  *
- * One row per feature per month, incremented, rather than one row per call.
+ * Accumulate calls by feature, month and recorded currency.
  * A busy shop makes thousands of calls a month and nobody will ever read them
  * individually; what gets asked is "what did descriptions cost me in March".
  * The call-level detail that is worth keeping - failures, refusals - is in the
@@ -515,7 +522,8 @@ async function record({ feature, model, provider, tokensIn, tokensOut, payer, se
   const precise = costMicrominor({ model, provider, tokensIn, tokensOut, cacheUsage, rate: currency.rate });
   const callCount = calls == null ? 1 : Number(calls) || 0;
   await db.collection(usageCollection).updateOne(
-    { ...(hold?.window || scope(context)), feature: String(feature || 'unknown') },
+    { ...(hold?.window || scope(context)), feature: String(feature || 'unknown'),
+      currency: { $in: [currency.code, null] } },
     {
       $inc: {
         calls: callCount,
