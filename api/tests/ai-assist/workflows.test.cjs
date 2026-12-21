@@ -473,15 +473,15 @@ test('registered report visibility and saved answers follow current operator gra
   // Independent examples from module access rules. Directory consistency alone
   // would miss a grant that was accidentally omitted from both paths.
   const required={
-    sales:['bill','cancelledInvoices','cashierComparison','teamSales'],
+    sales:['bill','cancelledInvoices','cashierComparison','teamSales','customer','grossProfit','grossMargin','netProfit','netMargin','financialSummary'],
     receiving:['inboundDeliveries','outstandingOrders','orderMatch','supplierPrices'],
-    customer:['customerPurchases','customerRanking','loyaltyPoints'],
+    customer:['customer','customerPurchases','customerRanking','loyaltyPoints'],
     item:['lowStock','stockCover','stockHealth','stockAgeing'],
     report:['cashFlow','settlementReview','tax','tillBalance'],
-    expense:['expenseCategories','expenseComparison','expenseOutliers'],
+    expense:['expenseCategories','expenseComparison','expenseOutliers','netProfit','netMargin','financialSummary'],
     register:['openTillReview','tillVariance','tillBalance'],
     user:['staffSchedule','openTimecards','employeeLeader','staffAttendance'],
-    supplier:['supplierTerms'],branchWrite:['adjustmentOutliers'],
+    supplier:['supplierTerms','alternativeSuppliers'],branchWrite:['adjustmentOutliers'],
     financials:['total','grossProfit','salesByTender','netProfit'],
     session:['salesForecast','openTimecards','cashFlow']
   };
@@ -555,6 +555,8 @@ test('registered report visibility and saved answers follow current operator gra
     }
     if(change!=='insights')for(const key of names)if(!visible.includes(key))covered.add(key);
     assert.deepEqual(readable.filter(key=>!visible.includes(key)),[],change);
+    if(change==='supplier')assert.ok(visible.includes('supplierPrices'));
+    if(change==='item')assert.ok(visible.includes('customer'));
     if(change==='insights')assert.deepEqual(visible,[]);
   }
   // Require a specific module or session restriction for every new report.
@@ -4487,6 +4489,16 @@ test('customer revenue resolves a name, aggregates scoped receipts, and keeps th
   assert.equal(report.intent,'customer_revenue');assert.match(report.answer,/Maya.*50.00 across 2 bills/);
   const prior=await post('ask',{question:'What about yesterday?',conversation_id:report.conversation_id});
   assert.match(prior.answer,/Maya.*0.00 across 0 bills/);
+  const question='How much revenue did Maya bring in this week?';
+  for(const [sales,customer] of [[true,true],[false,true],[true,false],[true,true]]){
+    await db.collection('users').updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,
+      'access.sales.read':sales,'access.customer.read':customer,'access.item.read':false}});
+    const auth={bearer:staffToken};
+    const directory=await call(assistant+'capabilities?version=3',auth);
+    assert.equal(directory.reports.some(r=>r.name==='customer'),sales&&customer);
+    if(sales&&customer)assert.match((await post('ask',{question},auth)).answer,/Maya.*50.00 across 2 bills/);
+    else await post('ask',{question},{...auth,status:403});
+  }
 });
 test('unmatched operational questions do not become a shop total or a manual excerpt',async()=>{
   for(const question of ['Which sales include a red gift card and a refunded item?', 'remove 15 percent from the supplier balance']){
@@ -51508,7 +51520,13 @@ test('supplier terms compare trade credit with comparable prices and recheck acc
  const exported=await post('reports/supplier-prices',params);
  assert.deepEqual(exported.rows,rows);
  await post('reports/supplier-prices',{...params,report_branch:String(otherBranch)},{status:403});
+ const alternativeQuestion='Recommend alternative suppliers from available supplier records';
+ const alternative=await ask(alternativeQuestion);
+ assert.equal(alternative.intent,'alternative_suppliers');
  await users.updateOne({_id:owner},{$set:{'access.supplier.read':false}});
+ await post('ask',{question:alternativeQuestion},{status:403});
+ await post('reports/supplier-prices',{...params,intent:alternative.intent,period:alternative.period,
+   signature:alternative.scope.signature},{status:403});
  await post('ask',{question},{status:403});
  await post('reports/supplier-prices',params,{status:403});
  await users.updateOne({_id:owner},{$set:{'access.supplier.read':true}});

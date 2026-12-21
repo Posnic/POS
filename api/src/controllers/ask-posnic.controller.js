@@ -260,6 +260,7 @@ function plannerReports(req, preferences) {
     payableAgeingAllowed: openAccounts.allowed(req,preferences,false),
     openAccountsAllowed: openAccounts.allowed(req,preferences,true),
     orderCheckAllowed:orderCheck.canRead(req,preferences),
+    customerRevenueAllowed:require('../services/ai-assist-largest-bill').canReadCustomerRevenue(req),
     supplierTermsAllowed:supplierPrices.canRead(req,preferences,'supplier_terms'),
     supplierPricesAllowed: supplierPrices.canRead(req,preferences),
     quoteFunnelAllowed:quoteFunnel.canRead(req,preferences),

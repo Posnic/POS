@@ -148,7 +148,8 @@ describe('model report windows must come from the operator',()=>{
     for(const [report,cap] of Object.entries(reportCapabilities)){
       if(!cap.calendarActivity && !cap.combine)continue;
       const response=await route('What happened in July?', 'report',{report,period:'today'},
-        {employeeReportAllowed:true,staffActivityAllowed:true});
+        {employeeReportAllowed:true,staffActivityAllowed:true,customerRevenueAllowed:true,
+          rankingSalesAllowed:true,netEarningsAllowed:true});
       if(!response.period_selection)continue;
       for(const choice of response.suggestions){
         const next=resolve(choice,{...response,intent:'clarification'});
@@ -162,7 +163,11 @@ describe('model report windows must come from the operator',()=>{
     ['employee_sales','currentCashier','continue_cashier_report'],
     ['customer_revenue','currentCustomer','continue_customer_report'],
   ])('follow-up window for %s',async(intent,flag,tool)=>{
-    const context={lastReport:{intent,period:'last_month'},[flag]:true,employeeReportAllowed:true};
+    const context={lastReport:{intent,period:'last_month'},[flag]:true,employeeReportAllowed:true,customerRevenueAllowed:true};
+    if(flag==='currentCustomer'){
+      const revoked=await route('And by card?',tool,{tender:'card',period:'today'},{...context,customerRevenueAllowed:false});
+      expect(revoked.tool).toBeUndefined();
+    }
     const result=await route('And by card?',tool,{tender:'card',period:'today'},context);
     expect(result.tool?.intent).toBe(intent);
     expect(result.tool?.tender).toBe('card');

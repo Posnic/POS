@@ -497,6 +497,11 @@ async function visibleSavedPeople(req, conversations) {
 }
 
 // Aggregate financial rights alone do not grant access to individual receipts.
+function canReadCustomerRevenue(req) {
+  const {allowed}=require('../utils/mobile-pos-access');
+  return allowed(req.user,'customer','read') && allowed(req.user,'sales','read');
+}
+
 function canReadReceipts(req, intent) {
   return !['recent_sales', 'largest_bill', 'top_bills'].includes(intent) ||
     require('./ai-assist-invoice-list').canRead(req);
@@ -694,10 +699,7 @@ async function read(
 
   }
   if (intent === 'customer_revenue') {
-    if (
-      !require('../utils/mobile-pos-access').allowed(req.user, 'customer', 'read') ||
-      !require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read')
-    )
+    if (!canReadCustomerRevenue(req))
       throw Object.assign(new Error('Your role needs customer and sales read access.'), {
         statusCode: 403,
       });
@@ -1391,4 +1393,4 @@ async function read(
     } : {}),
   };
 }
-module.exports = { tenderNames, canReadReceipts, reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };
+module.exports = { tenderNames, canReadCustomerRevenue, canReadReceipts, reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };
