@@ -1,10 +1,11 @@
 // Branch-wide list visibility only. Never replay the action on a lost response.
-export function mountClearParked(root,list,{on,reviewClear,clearParked,busy,locale,invalidate,refresh}){
+export function mountClearParked(root,list,{t,on,reviewClear,clearParked,busy,locale,invalidate,refresh}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='clear-parked';
     trigger.hidden=true;
-    trigger.textContent='Clear list…';
+    const action=t('lang_hold_clear_action','Clear list');
+    trigger.textContent=action+'…';
     trigger.setAttribute('aria-haspopup','dialog');
     list.querySelector('footer').append(trigger);
     const panel=document.createElement('dialog');
@@ -12,18 +13,22 @@ export function mountClearParked(root,list,{on,reviewClear,clearParked,busy,loca
     panel.setAttribute('aria-labelledby','clear-title');
     panel.setAttribute('aria-describedby','clear-scope clear-effect');
     panel.innerHTML=`
-        <h2 id="clear-title">Clear parked list?</h2>
+        <h2 id="clear-title"></h2>
         <p id="clear-scope" role="status"></p>
-        <p id="clear-effect">This hides all holds in this branch from Parked and Recent sales, including those beyond the visible list. Stock stays reserved. Sale records and payments stay unchanged.</p>
+        <p id="clear-effect"></p>
         <p role="alert"></p>
-        <footer><button id="keep-parked" autofocus>Keep list</button>
-        <button id="hide-parked" disabled>Clear list</button></footer>`;
+        <footer><button id="keep-parked" autofocus></button>
+        <button id="hide-parked" disabled></button></footer>`;
     // Keep translated sentences and mixed-script branch names readable
     // without changing the parent dialog's button order.
     panel.querySelectorAll('h2,p').forEach(node=>node.dir='auto');
     root.append(panel);
     const scope=panel.querySelector('#clear-scope'), alert=panel.querySelector('[role=alert]');
     const back=panel.querySelector('#keep-parked'), confirm=panel.querySelector('#hide-parked');
+    panel.querySelector('#clear-title').textContent=t('lang_hold_clear_title','Clear parked list?');
+    panel.querySelector('#clear-effect').textContent=t('lang_hold_clear_effect','This hides all holds in this branch from Parked and Recent sales, including those beyond the visible list. Stock stays reserved. Sale records and payments stay unchanged.');
+    back.textContent=t('lang_hold_clear_keep','Keep list');
+    confirm.textContent=action;
     const format=new Intl.NumberFormat(locale);
     let request=0,review,saving=false;
     function close(){
@@ -46,7 +51,7 @@ export function mountClearParked(root,list,{on,reviewClear,clearParked,busy,loca
         review=null;
         confirm.disabled=true;
         alert.textContent='';
-        scope.textContent='Checking the full branch list…';
+        scope.textContent=t('lang_hold_clear_check','Checking the full branch list…');
         panel.showModal();
         back.focus();
         try{
@@ -54,7 +59,7 @@ export function mountClearParked(root,list,{on,reviewClear,clearParked,busy,loca
             if(version!==request || !panel.open)return;
             if(!current.count){
                 close();
-                await refresh('The list changed.');
+                await refresh(t('lang_hold_clear_changed','The list changed. Review it again.'));
                 return;
             }
             scope.replaceChildren();
@@ -63,7 +68,7 @@ export function mountClearParked(root,list,{on,reviewClear,clearParked,busy,loca
                 branch.textContent=current.shop;
                 scope.append(branch,' · ');
             }
-            scope.append(format.format(current.count)+(current.count===1?' parked sale':' parked sales'));
+            scope.append(t('lang_hold_clear_count','Parked sales')+' · '+format.format(current.count));
             review=current;
             confirm.disabled=false;
         }catch(error){
@@ -76,14 +81,14 @@ export function mountClearParked(root,list,{on,reviewClear,clearParked,busy,loca
         if(!review || saving || !panel.open)return;
         saving=back.disabled=confirm.disabled=true;
         busy(true,false);
-        scope.textContent='Clearing the parked list…';
+        scope.textContent=t('lang_hold_clearing','Clearing the parked list…');
         let notice;
         try{
             const count=await clearParked(review.revision);
-            notice=format.format(count)+(count===1?' parked sale hidden.':' parked sales hidden.');
+            notice=t('lang_hold_clear_hidden','Parked sales hidden')+' · '+format.format(count);
         }catch(error){
-            notice=error.status===409?'The list changed. Review it again.':
-                'Could not confirm the change. Check the refreshed list before trying again.';
+            notice=error.status===409?t('lang_hold_clear_changed','The list changed. Review it again.'):
+                t('lang_hold_clear_unknown','Could not confirm the change. Check the refreshed list before trying again.');
         }finally{
             review=null;
             saving=back.disabled=false;

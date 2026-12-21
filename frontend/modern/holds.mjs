@@ -33,7 +33,9 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
     const park=get('#hold-sale'), open=get('#parked'), back=get('#stay'), confirm=get('#park-confirm');
     const error=panel.querySelector('[role=alert]'), help=get('#hold-help');
     const holdLabel=t('lang_hold_sale','Hold sale');
-    back.textContent=t('lang_back','Back');
+    back.textContent=get('#close-parked').textContent=t('lang_back_title','Back');
+    get('#parked-title').textContent=t('lang_parked_title','Parked');
+    get('#reload-parked').textContent=t('lang_refresh','Refresh');
     get('#park-title').textContent=holdLabel;
     panel.querySelector('dt').textContent=t('lang_total','Total');
     let attempt, saving=false, unknown=false;
@@ -41,11 +43,11 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         const quote=current();
         if(!quote || saving || unknown || (seller && !seller.valid())) return;
         const {draft,total,pricing}=quote;
-        const issue=draft.create_customer_on_save?'Save the customer separately before holding this cart.':
-            draft.coupon_code || draft.redeem_points?'Remove coupons and points before holding. Apply them at payment.':
-            draft.tip_amount?'Remove the staff tip before holding. Add it at payment.':
-            pricing.discountPolicy?.needsApproval?'Remove the discount requiring approval before holding.':
-            total===0?'Review this zero-total sale before completing it.':'';
+        const issue=draft.create_customer_on_save?t('lang_hold_save_buyer','Save the customer separately before holding this cart.'):
+            draft.coupon_code || draft.redeem_points?t('lang_hold_remove_rewards','Remove coupons and points before holding. Apply them at payment.'):
+            draft.tip_amount?t('lang_hold_remove_tip','Remove the staff tip before holding. Add it at payment.'):
+            pricing.discountPolicy?.needsApproval?t('lang_hold_remove_discount','Remove the discount requiring approval before holding.'):
+            total===0?t('lang_hold_zero','Review this zero-total sale before completing it.'):'';
         get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
         help.hidden=false;
@@ -64,7 +66,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         if(saving || confirm.hidden || !attempt) return;
         const {quote,draft,key}=attempt;
         if(!unknown && current()!==quote){
-            error.textContent='Cart changed. Go back and review it.';
+            error.textContent=t('lang_hold_cart_changed','Cart changed. Go back and review it.');
             return;
         }
         saving=confirm.disabled=back.disabled=true;
@@ -116,9 +118,16 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         <button id="release-parked" class="primary"></button></footer>`;
     detail.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(detail);
-    if(reviewHold)list.querySelector('p').textContent='Choose a sale to review its items and amount due.';
+    if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
+    else list.querySelector('p').textContent=t('lang_hold_classic_help','Open this sale in Classic to check the payment details.');
     const leave=get('#leave-hold'), edit=get('#edit-held'), collect=get('#collect-held');
     const adjust=get('#adjust-held'), form=get('#held-quantities'), alert=detail.querySelector('[role=alert]');
+    const reviewChanges=t('lang_review_changes','Review changes');
+    const previousTotal=()=>t('lang_invoice_previous_total','Previous total')+' · '+money(original.total);
+    adjust.textContent=t('lang_modern_keys_quantity','Edit quantity');
+    edit.textContent=t('lang_hold_classic_edit','Edit in Classic');
+    get('#cancel-held-edit').textContent=t('lang_cancel','Cancel');
+    form.querySelector('[type=submit]').textContent=reviewChanges;
     const quantityText=new Intl.NumberFormat(locale,{maximumFractionDigits:3,useGrouping:false});
     const cancel=get('#cancel-parked'), cancelActions=get('#cancel-parked-actions');
     const keep=get('#keep-parked-sale'), release=get('#release-parked');
@@ -134,7 +143,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         form.querySelector('[type=submit]').disabled=false;
         adjust.hidden=!info.eligible;
         detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=false;
-        get('#resume-title').textContent=info.pricing?'Review changes':'Resume sale';
+        get('#resume-title').textContent=info.pricing?reviewChanges:t('lang_resume_this_sale','Resume this sale');
         chosen={info,key:crypto.randomUUID()};
         get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
@@ -147,21 +156,22 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         detail.querySelector('dt').textContent=info.trackingChanged?
             t('lang_hold_parked_total','Parked total'):t('lang_hold_cash_due','Cash due');
         detail.querySelector('dd').textContent=money(info.total);
-        leave.textContent=info.pricing?'Discard changes':'Back';
+        leave.hidden=false;
+        leave.textContent=info.pricing?t('lang_discard_edits','Discard edits'):back.textContent;
         edit.hidden=!!info.pricing || !!info.trackingChanged;
         collect.hidden=!info.eligible;
         get('#resume-help').textContent=info.trackingChanged?
             t('lang_hold_tracking_review','Check item availability and inventory tracking with a manager before taking payment.'):
-            info.eligible?'Stock is reserved. Confirm only after receiving cash.':
-            'Open this sale in Classic to check the payment details.';
-        collect.textContent='Confirm cash';
+            info.eligible?t('lang_hold_cash_reserved','Stock is reserved. Confirm only after receiving cash.'):
+            t('lang_hold_classic_help','Open this sale in Classic to check the payment details.');
+        collect.textContent=t('lang_modern_confirm_cash','Confirm cash');
         detail.querySelector('[role=alert]').textContent='';
         if(info.cancelling){
             edit.hidden=collect.hidden=cancel.hidden=adjust.hidden=true;
             get('#resume-help').textContent=pendingLabel;
             if(info.canCancel && cancelHold)showCancellation(true);
         }
-        if(info.pricing)get('#resume-help').textContent='Original total '+money(original.total)+'. Confirm only after receiving cash.';
+        if(info.pricing)get('#resume-help').textContent=previousTotal()+' · '+t('lang_hold_after_cash','Confirm only after receiving cash.');
     }
     function showCancellation(pending){
         cancel.hidden=adjust.hidden=collect.parentElement.hidden=true;
@@ -211,8 +221,8 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         if(saving || unknown || !chosen)return;
         const {info}=chosen;
         adjust.hidden=detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=true;
-        get('#resume-title').textContent='Change quantities';
-        get('#resume-help').textContent='Review the new total before payment. Your saved hold stays unchanged until you confirm cash.';
+        get('#resume-title').textContent=adjust.textContent;
+        get('#resume-help').textContent=t('lang_hold_edit_help','Review the new total before payment. Your saved hold stays unchanged until you confirm cash.');
         alert.textContent='';
         form.querySelector('div').replaceChildren(...info.items.map(line=>{
             const label=document.createElement('label');
@@ -246,8 +256,10 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         for(const field of form.querySelectorAll('input')){
             field.removeAttribute('aria-invalid');
             try{quantities.push(readQuantity(field.value,locale,info.items[quantities.length],Infinity));}
-            catch(error){
-                alert.textContent=error.message;
+            catch{
+                alert.textContent=info.items[quantities.length].whole?
+                    t('lang_retail_whole','Enter a positive whole quantity up to 100,000.'):
+                    t('lang_retail_quantity','Enter a positive quantity up to 100,000 with at most three decimal places.');
                 field.setAttribute('aria-invalid','true');
                 field.focus();
                 return;
@@ -260,7 +272,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             const updated=await reviewHold(info.id,info.revision,quantities);
             if(request!==sequence || !detail.open)return;
             if(updated.id!==info.id || !updated.pricing || updated.revision!==info.revision)
-                throw Error('Reopen the parked sale and check its details.');
+                throw Error(t('lang_hold_reopen','Reopen the parked sale and check its details.'));
             present(updated);
             leave.focus();
         }catch(error){
@@ -281,7 +293,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         if(open.disabled || !list.open)return;
         if(!reviewHold)return classic(id);
         const request=++sequence;
-        message.textContent='Opening held sale…';
+        message.textContent=t('lang_loading_3','Loading…');
         try{
             const info=await reviewHold(id);
             if(request!==sequence || !list.open || open.disabled)return;
@@ -291,7 +303,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             detail.showModal();
             (cancelActions.hidden?leave:keep).focus();
         }catch{
-            if(request===sequence)message.textContent='Hold unavailable. Refresh Parked and try again.';
+            if(request===sequence)message.textContent=t('lang_hold_unavailable','Hold unavailable. Refresh Parked and try again.');
         }
     }
     // Native dialog cancellation may become non-cancelable on repeated Escape.
@@ -333,10 +345,16 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
             saved([t('lang_paid','Paid'),info.number,money(info.total)].join(' · '),!!info.pricing,result);
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
-            detail.querySelector('[role=alert]').textContent=unknown?
-                'Payment status unknown. Retry without taking cash again.':cause.message;
-            if(unknown)collect.textContent='Retry same payment';
-            else if(cause.response?.data?.code==='held_tracking_changed'){
+            alert.textContent=unknown?t('lang_modern_sale_unknown','Sale status unknown. Do not collect payment again. Retry the same sale.'):cause.message;
+            if(unknown){
+                // Keep the original payload and key. The cashier may
+                // already have collected the cash.
+                get('#resume-title').textContent=t('lang_payment_unknown','Payment unknown');
+                detail.querySelector('dt').textContent=t('lang_sale_total','Sale total');
+                get('#resume-help').textContent='';
+                leave.hidden=edit.hidden=adjust.hidden=true;
+                collect.textContent=t('lang_modern_retry_sale','Retry same sale');
+            }else if(cause.response?.data?.code==='held_tracking_changed'){
                 present({...original,eligible:false,trackingChanged:true});
                 alert.textContent=t('lang_hold_tracking_cash','Inventory tracking changed. Payment was not saved. Check any cash received.');
             }else if(cause.response?.data?.code==='held_stock_shortage'){
@@ -344,14 +362,16 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
                 changeQuantities();
                 // Cancel must return to the original hold, not an invalid quote.
                 chosen={info:original,key:crypto.randomUUID()};
-                get('#resume-help').textContent='Original total '+money(original.total)+'. Review the corrected quantity.';
-                alert.textContent=cause.message+' Check any cash already received.';
+                get('#resume-help').textContent=previousTotal()+' · '+t('lang_hold_check_qty','Review the corrected quantity.');
+                alert.textContent=cause.message+' '+t('lang_hold_verify_cash','Check any cash already received.');
                 refreshPrices?.();
             }else{
+                leave.hidden=false;
+                leave.textContent=back.textContent;
                 adjust.hidden=edit.hidden=collect.hidden=true;
                 recoverShift?.(cause,alert,()=>{
                     present(info);
-                    alert.textContent='Shift resumed. Check the cash received before confirming.';
+                    alert.textContent=t('lang_hold_shift_resumed','Shift resumed. Check the cash received before confirming.');
                     collect.focus();
                 });
             }
@@ -366,7 +386,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
     const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
     let sequence=0;
     const clearing=reviewClear && clearParked && mountClearParked(root,list,{
-        on,reviewClear,clearParked,busy,locale,
+        t,on,reviewClear,clearParked,busy,locale,
         invalidate:()=>++sequence,
         refresh:async notice=>{
             await load();
@@ -378,12 +398,12 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         clearing?.(false);
         reload.disabled=true;
         rows.replaceChildren();
-        message.textContent='Loading parked sales…';
+        message.textContent=t('lang_loading_3','Loading…');
         try{
             const entries=await parked();
             if(sequence!==version || !list.open)return;
             list.querySelector('p').hidden=!entries.length;
-            message.textContent=entries.length?'Most recent holds · '+entries.length:'No parked sales.';
+            message.textContent=entries.length?t('lang_hold_latest','Most recent holds')+' · '+new Intl.NumberFormat(locale).format(entries.length):t('lang_hold_empty','No parked sales.');
             clearing?.(entries.length>0);
             for(const entry of entries){
                 const button=document.createElement('button');
@@ -398,7 +418,7 @@ export function mountHolds(root,{t=(_,fallback)=>fallback,seller,sellerLabel,on,
         }catch{
             if(sequence===version){
                 list.querySelector('p').hidden=true;
-                message.textContent='Unable to load parked sales. Try Refresh.';
+                message.textContent=t('lang_hold_load_failed','Unable to load parked sales. Try Refresh.');
             }
         }finally{
             if(sequence===version)reload.disabled=false;

@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "Satış kaydedildi",
   "lang_modern_no_payment_due": "Ödenecek tutar yok",
   "lang_register_sale_review": "Satış kaydedildi. Kasa kaydını kontrol edin. Tekrar ödeme almayın.",
+  "lang_hold_cash_reserved": "Stok ayrıldı. Yalnızca nakit parayı aldıktan sonra onaylayın.",
+  "lang_modern_confirm_cash": "Nakit ödemeyi onayla",
   "lang_pc_drawer_review": "Kasayı kapatmadan önce ödeme düzeltmesini kontrol edin.",
   "lang_pc_review_correction": "Düzeltmeyi gözden geçir",
   "lang_pc_save_correction": "Düzeltmeyi kaydet",

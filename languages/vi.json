@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "Đã ghi nhận giao dịch bán hàng",
   "lang_modern_no_payment_due": "Không cần thanh toán",
   "lang_register_sale_review": "Đã lưu giao dịch bán hàng. Kiểm tra bản ghi tại quầy thu ngân. Không thu tiền lần nữa.",
+  "lang_hold_cash_reserved": "Hàng đã được giữ. Chỉ xác nhận sau khi nhận tiền mặt.",
+  "lang_modern_confirm_cash": "Xác nhận thanh toán tiền mặt",
   "lang_pc_drawer_review": "Kiểm tra nội dung điều chỉnh thanh toán trước khi đóng quầy thu ngân.",
   "lang_pc_review_correction": "Đánh giá chỉnh sửa",
   "lang_pc_save_correction": "Lưu hiệu chỉnh",

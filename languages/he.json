@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "המכירה נרשמה",
   "lang_modern_no_payment_due": "אין סכום לתשלום",
   "lang_register_sale_review": "המכירה נשמרה. יש לבדוק את הרישום בקופה. אין לחייב שוב.",
+  "lang_hold_cash_reserved": "המלאי שמור. יש לאשר רק לאחר קבלת המזומן.",
+  "lang_modern_confirm_cash": "אישור תשלום במזומן",
   "lang_pc_drawer_review": "יש לבדוק את תיקון התשלום לפני סגירת הקופה.",
   "lang_pc_review_correction": "תיקון סקירה",
   "lang_pc_save_correction": "שמור תיקון",

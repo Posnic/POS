@@ -4813,6 +4813,8 @@
   "lang_modern_recorded": "Venda registada",
   "lang_modern_no_payment_due": "Nada a pagar",
   "lang_register_sale_review": "Venda guardada. Verifique o registo na caixa. Não cobre novamente.",
+  "lang_hold_cash_reserved": "Os artigos estão reservados. Confirme apenas depois de receber o dinheiro.",
+  "lang_modern_confirm_cash": "Confirmar pagamento em dinheiro",
   "lang_pc_drawer_review": "Confira a correção do pagamento antes de fechar o caixa.",
   "lang_pc_review_correction": "Correção de revisão",
   "lang_pc_save_correction": "Salvar correção",

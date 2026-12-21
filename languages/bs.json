@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Prodaja je evidentirana",
   "lang_modern_no_payment_due": "Nema iznosa za plaćanje",
   "lang_register_sale_review": "Prodaja je sačuvana. Provjerite unos u kasi. Ne naplaćujte ponovo.",
+  "lang_hold_cash_reserved": "Roba je rezervisana. Potvrdite tek nakon prijema gotovine.",
+  "lang_modern_confirm_cash": "Potvrdi gotovinu",
   "lang_pc_drawer_review": "Pregledajte ispravku plaćanja prije zatvaranja kase.",
   "lang_pc_review_correction": "Ispravljanje pregleda",
   "lang_pc_save_correction": "Sačuvaj ispravku",

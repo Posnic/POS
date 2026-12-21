@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "銷售已記錄",
   "lang_modern_no_payment_due": "無須付款",
   "lang_register_sale_review": "銷售已儲存。請核對收銀機紀錄。請勿重複收款。",
+  "lang_hold_cash_reserved": "已保留庫存。請收到現金後再確認。",
+  "lang_modern_confirm_cash": "確認收到現金",
   "lang_pc_drawer_review": "關閉收銀機前，請核對付款更正內容。",
   "lang_pc_review_correction": "複查更正",
   "lang_pc_save_correction": "儲存修正",

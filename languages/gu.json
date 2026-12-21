@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "વેચાણ નોંધાયું",
   "lang_modern_no_payment_due": "કંઈ ચૂકવવાનું નથી",
   "lang_register_sale_review": "વેચાણ સાચવ્યું છે. કેશ રજિસ્ટરમાં નોંધ તપાસો. ફરીથી પૈસા લેશો નહીં.",
+  "lang_hold_cash_reserved": "માલ અનામત છે. રોકડ મળ્યા પછી જ પુષ્ટિ કરો.",
+  "lang_modern_confirm_cash": "રોકડની પુષ્ટિ કરો",
   "lang_pc_drawer_review": "કૅશ રજિસ્ટર બંધ કરતાં પહેલાં ચુકવણીમાં કરેલો સુધારો તપાસો.",
   "lang_pc_review_correction": "સુધારણાની સમીક્ષા કરો",
   "lang_pc_save_correction": "સુધારણા સાચવો",

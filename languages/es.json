@@ -4809,6 +4809,8 @@
   "lang_modern_recorded": "Venta registrada",
   "lang_modern_no_payment_due": "No hay importe pendiente",
   "lang_register_sale_review": "Venta guardada. Revise el registro en caja. No vuelva a cobrar.",
+  "lang_hold_cash_reserved": "Los artículos están reservados. Confirme solo después de recibir el efectivo.",
+  "lang_modern_confirm_cash": "Confirmar pago en efectivo",
   "lang_pc_drawer_review": "Revisa la corrección del pago antes de cerrar la caja.",
   "lang_pc_review_correction": "Revisar la corrección",
   "lang_pc_save_correction": "Guardar la corrección",

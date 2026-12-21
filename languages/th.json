@@ -4813,6 +4813,8 @@
   "lang_modern_recorded": "บันทึกการขายแล้ว",
   "lang_modern_no_payment_due": "ไม่มียอดที่ต้องชำระ",
   "lang_register_sale_review": "บันทึกการขายแล้ว ตรวจสอบรายการในเครื่องบันทึกเงินสด อย่าเรียกเก็บเงินซ้ำ",
+  "lang_hold_cash_reserved": "สำรองสินค้าแล้ว ยืนยันหลังจากได้รับเงินสดแล้วเท่านั้น",
+  "lang_modern_confirm_cash": "ยืนยันการรับเงินสด",
   "lang_pc_drawer_review": "ตรวจสอบการแก้ไขรายการชำระเงินก่อนปิดเครื่องบันทึกเงินสด",
   "lang_pc_review_correction": "ทบทวนการแก้ไข",
   "lang_pc_save_correction": "บันทึกการแก้ไข",

@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Vânzare înregistrată",
   "lang_modern_no_payment_due": "Nimic de plată",
   "lang_register_sale_review": "Vânzarea a fost salvată. Verificați înregistrarea în casa de marcat. Nu încasați din nou.",
+  "lang_hold_cash_reserved": "Produsele sunt rezervate. Confirmă numai după primirea numerarului.",
+  "lang_modern_confirm_cash": "Confirmă plata în numerar",
   "lang_pc_drawer_review": "Verificați corecția plății înainte de a închide casa de marcat.",
   "lang_pc_review_correction": "Corecția de revizuire",
   "lang_pc_save_correction": "Salvați corecția",

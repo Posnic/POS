@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Продаж зареєстровано",
   "lang_modern_no_payment_due": "Оплата не потрібна",
   "lang_register_sale_review": "Продаж збережено. Перевірте запис у касі. Не приймайте оплату повторно.",
+  "lang_hold_cash_reserved": "Товар зарезервовано. Підтверджуйте лише після отримання готівки.",
+  "lang_modern_confirm_cash": "Підтвердити оплату готівкою",
   "lang_pc_drawer_review": "Перевірте виправлення платежу перед закриттям каси.",
   "lang_pc_review_correction": "Корекція огляду",
   "lang_pc_save_correction": "Зберегти корекцію",

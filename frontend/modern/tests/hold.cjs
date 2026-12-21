@@ -600,18 +600,28 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     }
     const language=process.env.POSNIC_TEST_HOLD_LANG;
     const labels=language?require('../../../languages/'+language+'.json'):require('../../../languages/_english.json');
-    async function checkNarrow(step){
+    async function checkNarrow(step,selector='#park-cart'){
         if(!language)return;
         const viewport=page.viewport();
         try{
             await page.setViewport({...viewport,width:320,height:640});
             await capture(step+'-320');
-            const overflow=await page.$eval('#park-cart',dialog=>
-                [dialog,...dialog.querySelectorAll('button:not([hidden]), h2, p:not([hidden]), dl')]
-                    .filter(el=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>320 ||
-                        el.getBoundingClientRect().left<0).map(el=>el.id || el.tagName));
-            assert.deepEqual(overflow,[]);
-            assert.ok(await page.$eval('#open-cart b',amount=>{
+            const overflow=await page.$eval(selector,dialog=>
+                [dialog,...dialog.querySelectorAll('button:not([hidden]), h2, p:not([hidden]), dl, input, li, dd')]
+                    .filter(el=>el.getClientRects().length && (el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>320 ||
+                        el.getBoundingClientRect().left<0)).map(el=>el.id || el.tagName));
+            assert.deepEqual(overflow,[],step);
+            if(step==='review' || step==='revised' || step==='retry'){
+                assert.ok(await page.$eval('#collect-held',button=>{
+                    const rect=button.getBoundingClientRect(),dialog=button.closest('dialog').getBoundingClientRect();
+                    return rect.height>=44 && rect.top>=dialog.top && rect.bottom<=dialog.bottom;
+                }),step+' payment action visible');
+            }
+            if(selector!=='#park-cart')return;
+            assert.ok(await page.evaluate(()=>{
+                const amount=['#open-cart b','#sale-cart .total output'].map(id=>document.querySelector(id))
+                    .find(el=>el?.getClientRects().length);
+                if(!amount)return false;
                 const range=document.createRange();
                 range.selectNodeContents(amount);
                 return new Set([...range.getClientRects()].map(rect=>rect.top)).size===1 &&
@@ -721,6 +731,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         await page.click('#parked');
         await page.waitForSelector('#parked-list div button',{visible:true});
         await capture('list');
+        await checkNarrow('list','#parked-list');
     }
     const first=await state('Held');
     assert.equal(first.docs.length,1);
@@ -791,13 +802,21 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             }
             assert.fail('Unreachable '+selector);
         };
+        const amount=async value=>{
+            const actual=await page.$eval('#resume-hold dd',el=>el.textContent);
+            const digits=actual.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15)).replace(/٫/g,'.');
+            assert.ok(digits.includes('₹') && digits.replace(/[^0-9.]/g,'')===value+'.00',actual);
+        };
         const review=async()=>{
             await press('#parked-list div button');
             await page.waitForSelector('#resume-hold[open]');
             console.log('Review',await page.$eval('#resume-hold',el=>el.innerText));
             if(seller)assert.match(await page.$eval('#held-customer',el=>el.textContent),/Meena/);
             await capture('review');
-            assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹'+initial*40+'.00');
+            await checkNarrow('review','#resume-hold');
+            await amount(initial*40);
+            assert.equal(await page.$eval('#resume-help',el=>el.textContent),labels.lang_hold_cash_reserved);
+            assert.equal(await page.$eval('#collect-held',el=>el.textContent),labels.lang_modern_confirm_cash);
             assert.ok(await page.$eval('#collect-held',el=>!el.hidden));
         };
         await review();
@@ -810,16 +829,19 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             const input='#held-quantities input';
             await page.waitForSelector(input,{visible:true});
             assert.equal(await page.evaluate(()=>document.activeElement.matches('#held-quantities input')),true);
-            await page.keyboard.type(String(number));
+            if(language==='ar')await page.keyboard.sendCharacter(String(number).replace(/[0-9]/g,n=>String.fromCharCode(1632+Number(n))));
+            else await page.keyboard.type(String(number));
             const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/hold-review');
             if(touch)await page.tap('#held-quantities [type=submit]');
             else await key('Enter');
             const result=await reply;
             if(!result.ok())console.log('Review failed',(await result.json()).message);
             assert.equal(result.status(),200);
-            await page.waitForFunction(()=>document.querySelector('#resume-title').textContent==='Review changes');
+            await page.waitForFunction(text=>document.querySelector('#resume-title').textContent===text,{},labels.lang_review_changes);
             await capture('revised-'+number);
-            assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹'+number*40+'.00');
+            await amount(number*40);
+            await checkNarrow('revised','#resume-hold');
+            assert.ok((await page.$eval('#resume-help',el=>el.textContent)).includes(labels.lang_hold_after_cash));
             assert.deepEqual((await state('Preview')).docs,first.docs);
         }
         if(editing){
@@ -828,6 +850,9 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             await key('Enter');
             await page.waitForSelector('#held-quantities [aria-invalid=true]');
             await capture('invalid');
+            const error=await page.$eval('#held-alert',el=>el.innerText);
+            assert.ok([labels.lang_retail_quantity,labels.lang_retail_whole].includes(error),error);
+            await checkNarrow('invalid','#resume-hold');
             await key('Escape');
             await page.waitForSelector('#adjust-held',{visible:true});
             await press('#adjust-held');
@@ -948,7 +973,13 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }else{
             if(mode.endsWith('-retry')||mode.endsWith('-reload')){
                 assert.equal(http,503);
-                await page.waitForFunction(()=>document.querySelector('#collect-held').textContent==='Retry same payment');
+                await page.waitForFunction(text=>document.querySelector('#collect-held').textContent===text,{},labels.lang_modern_retry_sale);
+                assert.equal(await page.$eval('#held-alert',el=>el.textContent),labels.lang_modern_sale_unknown);
+                assert.equal(await page.$eval('#resume-hold dt',el=>el.textContent),labels.lang_sale_total);
+                assert.equal(await page.$eval('#resume-help',el=>el.textContent),'');
+                assert.ok(await page.evaluate(()=>document.activeElement.id==='collect-held' &&
+                    [...document.querySelectorAll('#resume-hold button')].filter(b=>b.offsetWidth).length===1));
+                await checkNarrow('retry','#resume-hold');
                 await key('Escape');
                 await capture('retry-payment');
                 if(shift)await db.collection('cashregister').updateOne({},{$set:{lock_device_id:'other-device'}});
@@ -1003,10 +1034,10 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 }else assert.equal(await confirm(),200);
                 assert.deepEqual(posted[1],posted[0]);
             }else assert.equal(http,200);
-            if(!mode.endsWith('-reload'))await page.waitForFunction(number=>{
+            if(!mode.endsWith('-reload'))await page.waitForFunction((number,paid)=>{
                 const text=document.querySelector('#receipt-status').textContent;
-                return text.includes('Paid') && text.includes(number);
-            },{},sale.sales_id);
+                return text.includes(paid) && text.includes(number);
+            },{},sale.sales_id,labels.lang_paid);
             const final=await state('Paid');
             if(seller){
                 assert.deepEqual(final.docs[0].salesperson_credit,sale.salesperson_credit);
@@ -1041,7 +1072,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 assert.equal(!!settlement.register_review_required,staleHold);
                 if(staleHold) {
                     assert.equal(session.register_status,'Closed');
-                    const pack=require('../../../languages/_english.json');
+                    const pack=labels;
                     if(!mode.endsWith('-reload'))
                         assert.ok((await page.$eval('#receipt-status',el=>el.textContent)).includes(pack.lang_register_sale_review));
                 } else await verifyFloat(db,session,145);

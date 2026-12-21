@@ -4813,6 +4813,8 @@
   "lang_modern_recorded": "Vente enregistrée",
   "lang_modern_no_payment_due": "Rien à payer",
   "lang_register_sale_review": "Vente enregistrée. Vérifiez l’écriture de caisse. N’encaissez pas une deuxième fois.",
+  "lang_hold_cash_reserved": "Les articles sont réservés. Confirmez uniquement après avoir reçu les espèces.",
+  "lang_modern_confirm_cash": "Confirmer le paiement en espèces",
   "lang_pc_drawer_review": "Vérifiez la correction du paiement avant de fermer la caisse.",
   "lang_pc_review_correction": "Correction de la révision",
   "lang_pc_save_correction": "Enregistrer la correction",

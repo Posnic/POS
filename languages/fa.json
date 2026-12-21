@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "فروش ثبت شد",
   "lang_modern_no_payment_due": "نیازی به پرداخت نیست",
   "lang_register_sale_review": "فروش ذخیره شد. ثبت فروش در صندوق را بررسی کنید. دوباره وجه نگیرید.",
+  "lang_hold_cash_reserved": "کالا رزرو شده است. فقط پس از دریافت وجه نقد تأیید کنید.",
+  "lang_modern_confirm_cash": "تأیید پرداخت نقدی",
   "lang_pc_drawer_review": "پیش از بستن صندوق، اصلاح پرداخت را بررسی کنید.",
   "lang_pc_review_correction": "تصحیح را بررسی کنید",
   "lang_pc_save_correction": "ذخیره اصلاح",

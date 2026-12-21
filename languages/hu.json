@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Eladás rögzítve",
   "lang_modern_no_payment_due": "Nincs fizetendő összeg",
   "lang_register_sale_review": "Az eladás mentve. Ellenőrizze a pénztárbejegyzést. Ne kérjen újra fizetést.",
+  "lang_hold_cash_reserved": "Az áru foglalva van. Csak a készpénz átvétele után erősítse meg.",
+  "lang_modern_confirm_cash": "Készpénzfizetés megerősítése",
   "lang_pc_drawer_review": "A kassza lezárása előtt ellenőrizze a fizetés javítását.",
   "lang_pc_review_correction": "Felülvizsgálati korrekció",
   "lang_pc_save_correction": "Javítás mentése",

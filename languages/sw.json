@@ -4813,6 +4813,8 @@
   "lang_modern_recorded": "Mauzo yamerekodiwa",
   "lang_modern_no_payment_due": "Hakuna malipo yanayodaiwa",
   "lang_register_sale_review": "Mauzo yamehifadhiwa. Kagua rekodi kwenye rejista ya fedha. Usitoze tena.",
+  "lang_hold_cash_reserved": "Bidhaa zimetengwa. Thibitisha tu baada ya kupokea pesa taslimu.",
+  "lang_modern_confirm_cash": "Thibitisha malipo ya pesa taslimu",
   "lang_pc_drawer_review": "Kagua marekebisho ya malipo kabla ya kufunga rejista ya fedha.",
   "lang_pc_review_correction": "Mapitio marekebish",
   "lang_pc_save_correction": "Hifadhi Marekebisho",

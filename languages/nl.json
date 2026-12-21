@@ -3280,6 +3280,8 @@
   "lang_modern_recorded": "Verkoop geregistreerd",
   "lang_modern_no_payment_due": "Niets te betalen",
   "lang_register_sale_review": "Verkoop opgeslagen. Controleer de kassaboeking. Reken niet opnieuw af.",
+  "lang_hold_cash_reserved": "De artikelen zijn gereserveerd. Bevestig pas nadat u het contante geld hebt ontvangen.",
+  "lang_modern_confirm_cash": "Contante betaling bevestigen",
   "lang_pc_drawer_review": "Controleer de betalingscorrectie voordat u de kassa sluit.",
   "lang_pc_review_correction": "Correctie herzien",
   "lang_pc_save_correction": "Correctie opslaan",

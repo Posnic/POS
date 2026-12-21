@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Pārdošana reģistrēta",
   "lang_modern_no_payment_due": "Nav jāmaksā",
   "lang_register_sale_review": "Pārdošana saglabāta. Pārbaudiet ierakstu kasē. Neiekasējiet maksu atkārtoti.",
+  "lang_hold_cash_reserved": "Preces ir rezervētas. Apstipriniet tikai pēc skaidras naudas saņemšanas.",
+  "lang_modern_confirm_cash": "Apstiprināt skaidras naudas maksājumu",
   "lang_pc_drawer_review": "Pirms kases slēgšanas pārbaudiet maksājuma labojumu.",
   "lang_pc_review_correction": "Pārskatīt korekciju",
   "lang_pc_save_correction": "Saglabāt korekciju",

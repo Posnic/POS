@@ -4813,6 +4813,8 @@
   "lang_modern_recorded": "Verkauf erfasst",
   "lang_modern_no_payment_due": "Keine Zahlung fällig",
   "lang_register_sale_review": "Verkauf gespeichert. Prüfen Sie den Kasseneintrag. Kassieren Sie nicht erneut.",
+  "lang_hold_cash_reserved": "Ware reserviert. Bestätigen Sie erst, wenn Sie das Bargeld erhalten haben.",
+  "lang_modern_confirm_cash": "Barzahlung bestätigen",
   "lang_pc_drawer_review": "Prüfen Sie die Zahlungskorrektur, bevor Sie die Kasse schließen.",
   "lang_pc_review_correction": "Korrektur überprüfen",
   "lang_pc_save_correction": "Korrektur speichern",

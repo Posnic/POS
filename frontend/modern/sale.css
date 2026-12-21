@@ -578,7 +578,16 @@
 .modern-sale #parked-list small { display: block; margin-block-start: 4px; }
 .modern-sale #parked-list footer { margin-block-start: 10px; }
 
-.modern-sale #resume-hold :is(li,p,dd) { overflow-wrap: anywhere; }
+.modern-sale :is(#resume-hold,#parked-list) :is(li,p,button) { max-inline-size:100%; overflow-wrap:anywhere; }
+.modern-sale #resume-hold dl { grid-template-columns:minmax(0,1fr) minmax(0,max-content); gap:6px; }
+.modern-sale #resume-hold dd { overflow-wrap:anywhere; }
+.modern-sale #resume-hold #held-alert:not(:empty) {
+    border-inline-start:4px solid var(--theme-primary-color);
+    padding-inline-start:10px;
+    font-weight:600;
+}
+.modern-sale #resume-hold #resume-help:empty { display:none; }
+.modern-sale #resume-hold #held-quantities footer button { flex:1 1 auto; }
 .modern-sale #resume-hold #cancel-parked { margin-block-start: 1rem; inline-size: 100%; }
 .modern-sale #resume-hold #cancel-parked-actions button { flex: 1 1 100%; overflow-wrap: anywhere; }
 .modern-sale #resume-hold #resume-title { overflow-wrap: anywhere; }
@@ -614,6 +623,16 @@
 .modern-sale #clear-parked:active { background: var(--theme-body-bg); }
 .modern-sale #clear-scope { font-weight: 700; overflow-wrap: anywhere; margin-block: 1rem; }
 .modern-sale #clear-parked-confirm footer { justify-content: space-between; }
+.modern-sale #clear-parked-confirm :is(h2,p,button) { overflow-wrap:anywhere; max-inline-size:100%; }
+@media (max-width:480px) {
+    .modern-sale :is(#resume-hold,#parked-list,#clear-parked-confirm) { padding:14px; }
+    .modern-sale :is(#resume-hold,#parked-list,#clear-parked-confirm) h2 { font-size:1.15em; }
+    .modern-sale :is(#resume-hold,#parked-list,#clear-parked-confirm) p { margin-block:4px 10px; }
+    .modern-sale #resume-hold :is(ul,dl) { margin-block:8px; }
+    .modern-sale #resume-hold :is(dt,dd):nth-last-child(-n+2) { padding-block:6px; font-size:1.06em; }
+    .modern-sale #resume-hold #adjust-held { margin-block-end:0; }
+    .modern-sale #resume-hold footer { gap:8px; }
+}
 .modern-sale #hide-parked { border-color: currentColor; }
 
 .modern-sale #balance { overflow-wrap: anywhere; max-height: 95dvh; width: min(460px,95vw); }

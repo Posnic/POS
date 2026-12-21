@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Díolachán taifeadta",
   "lang_modern_no_payment_due": "Faic le híoc",
   "lang_register_sale_review": "Sábháladh an díolachán. Seiceáil an iontráil sa scipéad airgid. Ná gearr an táille arís.",
+  "lang_hold_cash_reserved": "Tá na hearraí curtha in áirithe. Ná deimhnigh go dtí go mbeidh an t-airgead tirim faighte agat.",
+  "lang_modern_confirm_cash": "Deimhnigh íocaíocht airgid",
   "lang_pc_drawer_review": "Seiceáil ceartú na híocaíochta sula ndúnann tú an clár airgid.",
   "lang_pc_review_correction": "Athbhreithniú a",
   "lang_pc_save_correction": "Sábháil ceartú",

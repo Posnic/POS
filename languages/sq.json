@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Shitja u regjistrua",
   "lang_modern_no_payment_due": "Nuk ka shumë për të paguar",
   "lang_register_sale_review": "Shitja u ruajt. Kontrolloni regjistrimin në arkë. Mos e merrni pagesën përsëri.",
+  "lang_hold_cash_reserved": "Artikujt janë rezervuar. Konfirmoni vetëm pasi të keni marrë paratë në dorë.",
+  "lang_modern_confirm_cash": "Konfirmo pagesën me para në dorë",
   "lang_pc_drawer_review": "Kontrolloni korrigjimin e pagesës përpara se të mbyllni arkën.",
   "lang_pc_review_correction": "Korrigjimi i rishik",
   "lang_pc_save_correction": "Ruaj korrigjimin",

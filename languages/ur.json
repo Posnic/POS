@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "فروخت درج ہو گئی",
   "lang_modern_no_payment_due": "کوئی رقم واجب الادا نہیں",
   "lang_register_sale_review": "فروخت محفوظ ہو گئی ہے۔ کیش رجسٹر میں اندراج دیکھیں۔ دوبارہ رقم وصول نہ کریں۔",
+  "lang_hold_cash_reserved": "سامان محفوظ کر دیا گیا ہے۔ نقد رقم ملنے کے بعد ہی تصدیق کریں۔",
+  "lang_modern_confirm_cash": "نقد ادائیگی کی تصدیق کریں",
   "lang_pc_drawer_review": "کیش رجسٹر بند کرنے سے پہلے ادائیگی میں کی گئی تصحیح کا جائزہ لیں۔",
   "lang_pc_review_correction": "اصلاح جائزہ",
   "lang_pc_save_correction": "اصلاح محفوظ کریں",

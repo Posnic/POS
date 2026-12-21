@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "판매 기록 완료",
   "lang_modern_no_payment_due": "결제할 금액 없음",
   "lang_register_sale_review": "판매가 저장되었습니다. 금전 등록기 내역을 확인하세요. 다시 결제하지 마세요.",
+  "lang_hold_cash_reserved": "재고가 확보되었습니다. 현금을 받은 후에만 확인하세요.",
+  "lang_modern_confirm_cash": "현금 수령 확인",
   "lang_pc_drawer_review": "계산대를 마감하기 전에 결제 수정 내역을 확인하세요.",
   "lang_pc_review_correction": "리뷰 수정",
   "lang_pc_save_correction": "수정 내용 저장",

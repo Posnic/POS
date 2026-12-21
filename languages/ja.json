@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "売上を記録しました",
   "lang_modern_no_payment_due": "お支払いは不要です",
   "lang_register_sale_review": "売上を保存しました。レジの記録を確認してください。再度代金を受け取らないでください。",
+  "lang_hold_cash_reserved": "在庫は確保済みです。現金を受け取ってから確定してください。",
+  "lang_modern_confirm_cash": "現金の受け取りを確認",
   "lang_pc_drawer_review": "レジを締める前に、支払いの訂正内容を確認してください。",
   "lang_pc_review_correction": "レビュー、訂正",
   "lang_pc_save_correction": "修正を保存",

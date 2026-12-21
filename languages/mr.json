@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "विक्री नोंदवली",
   "lang_modern_no_payment_due": "देय रक्कम नाही",
   "lang_register_sale_review": "विक्री जतन केली आहे. कॅश रजिस्टरमधील नोंद तपासा. पुन्हा पैसे घेऊ नका.",
+  "lang_hold_cash_reserved": "माल राखून ठेवला आहे. रोख रक्कम मिळाल्यानंतरच पुष्टी करा.",
+  "lang_modern_confirm_cash": "रोख रकमेची पुष्टी करा",
   "lang_pc_drawer_review": "कॅश रजिस्टर बंद करण्यापूर्वी पेमेंटमध्ये केलेली दुरुस्ती तपासा.",
   "lang_pc_review_correction": "पुनरावलोकन",
   "lang_pc_save_correction": "सुधारणा से",

@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "Продажа зарегистрирована",
   "lang_modern_no_payment_due": "Оплата не требуется",
   "lang_register_sale_review": "Продажа сохранена. Проверьте запись в кассе. Не принимайте оплату повторно.",
+  "lang_hold_cash_reserved": "Товар зарезервирован. Подтверждайте только после получения наличных.",
+  "lang_modern_confirm_cash": "Подтвердить оплату наличными",
   "lang_pc_drawer_review": "Проверьте исправление платежа перед закрытием кассы.",
   "lang_pc_review_correction": "Исправление отзыва",
   "lang_pc_save_correction": "Сохранить исправление",

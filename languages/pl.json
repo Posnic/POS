@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Sprzedaż zarejestrowana",
   "lang_modern_no_payment_due": "Brak kwoty do zapłaty",
   "lang_register_sale_review": "Sprzedaż zapisana. Sprawdź wpis w kasie. Nie pobieraj opłaty ponownie.",
+  "lang_hold_cash_reserved": "Towar jest zarezerwowany. Potwierdź dopiero po otrzymaniu gotówki.",
+  "lang_modern_confirm_cash": "Potwierdź płatność gotówką",
   "lang_pc_drawer_review": "Przed zamknięciem kasy sprawdź korektę płatności.",
   "lang_pc_review_correction": "Korekta przeglądu",
   "lang_pc_save_correction": "Zapisz korektę",

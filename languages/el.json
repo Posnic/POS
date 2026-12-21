@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Η πώληση καταχωρίστηκε",
   "lang_modern_no_payment_due": "Δεν απαιτείται πληρωμή",
   "lang_register_sale_review": "Η πώληση αποθηκεύτηκε. Ελέγξτε την εγγραφή στο ταμείο. Μην εισπράξετε ξανά.",
+  "lang_hold_cash_reserved": "Τα είδη έχουν δεσμευτεί. Επιβεβαιώστε μόνο αφού λάβετε τα μετρητά.",
+  "lang_modern_confirm_cash": "Επιβεβαίωση μετρητών",
   "lang_pc_drawer_review": "Ελέγξτε τη διόρθωση της πληρωμής πριν κλείσετε το ταμείο.",
   "lang_pc_review_correction": "Επανεξέταση διόρθωσης",
   "lang_pc_save_correction": "Αποθήκευση διόρθωσης",

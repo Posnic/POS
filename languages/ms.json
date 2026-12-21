@@ -4733,6 +4733,8 @@
   "lang_modern_recorded": "Jualan direkodkan",
   "lang_modern_no_payment_due": "Tiada bayaran perlu dibuat",
   "lang_register_sale_review": "Jualan disimpan. Semak catatan dalam daftar tunai. Jangan kenakan bayaran lagi.",
+  "lang_hold_cash_reserved": "Stok telah ditempah. Sahkan hanya selepas menerima wang tunai.",
+  "lang_modern_confirm_cash": "Sahkan bayaran tunai",
   "lang_pc_drawer_review": "Semak pembetulan bayaran sebelum menutup daftar tunai.",
   "lang_pc_review_correction": "Semak pembetulan",
   "lang_pc_save_correction": "Simpan pembetulan",

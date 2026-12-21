@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Prodej uložen",
   "lang_modern_no_payment_due": "Nic k úhradě",
   "lang_register_sale_review": "Prodej byl uložen. Zkontrolujte záznam v pokladně. Neúčtujte znovu.",
+  "lang_hold_cash_reserved": "Zboží je rezervováno. Potvrďte až po převzetí hotovosti.",
+  "lang_modern_confirm_cash": "Potvrdit hotovost",
   "lang_pc_drawer_review": "Před uzavřením pokladny zkontrolujte opravu platby.",
   "lang_pc_review_correction": "Oprava revize",
   "lang_pc_save_correction": "Uložit opravu",

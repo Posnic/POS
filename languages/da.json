@@ -4730,6 +4730,8 @@
   "lang_modern_recorded": "Salg registreret",
   "lang_modern_no_payment_due": "Intet at betale",
   "lang_register_sale_review": "Salget er gemt. Tjek posteringen i kassen. Opkræv ikke beløbet igen.",
+  "lang_hold_cash_reserved": "Varerne er reserveret. Bekræft først, når du har modtaget kontanterne.",
+  "lang_modern_confirm_cash": "Bekræft kontant betaling",
   "lang_pc_drawer_review": "Gennemgå rettelsen af betalingen, før du lukker kassen.",
   "lang_pc_review_correction": "Gennemgå korrektion",
   "lang_pc_save_correction": "Gem korrektion",

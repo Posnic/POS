@@ -63,6 +63,9 @@ exports.exercise=async ({page,db,holdCase,classicScan:classic,mobileScan:touch,c
 };
 
 async function modern({page,holdCase,touch,capture,key,writes,response,markers,sales}){
+    const locale=process.env.POSNIC_TEST_HOLD_LANG||'_english';
+    const labels=require('../../../languages/'+locale+'.json');
+    const count=await page.evaluate(()=>new Intl.NumberFormat(document.documentElement.lang).format(25));
     const lost=holdCase==='--hold-clear-lost';
     if(touch){
         await page.setViewport({width:390,height:768,hasTouch:true});
@@ -85,11 +88,21 @@ async function modern({page,holdCase,touch,capture,key,writes,response,markers,s
     async function review(){
         await press('#clear-parked');
         await page.waitForSelector('#hide-parked:enabled',{visible:true});
-        assert.equal(await page.$eval('#clear-scope',el=>el.textContent),'Test Bakery · 25 parked sales');
+        assert.equal(await page.$eval('#clear-scope',el=>el.textContent),'Test Bakery · '+labels.lang_hold_clear_count+' · '+count);
         assert.equal(await page.evaluate(()=>document.activeElement.id),'keep-parked');
+        assert.equal(await page.$eval('#clear-effect',el=>el.textContent),labels.lang_hold_clear_effect);
+        assert.equal(await page.$eval('#hide-parked',el=>el.textContent),labels.lang_hold_clear_action);
+        assert.equal(await page.$eval('#keep-parked',el=>el.textContent),labels.lang_hold_clear_keep);
     }
     await review();
     await capture('review');
+    const viewport=page.viewport();
+    try{
+        await page.setViewport({...viewport,width:320,height:640});
+        await capture('clear-320');
+        assert.ok(await page.$eval('#clear-parked-confirm',el=>el.scrollWidth<=el.clientWidth+1 &&
+            [...el.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth+1 && b.offsetHeight>=44)));
+    }finally{await page.setViewport(viewport);}
     if(touch)await page.tap('#keep-parked');else await key('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='clear-parked');
     assert.equal(writes.length,0);
@@ -100,7 +113,7 @@ async function modern({page,holdCase,touch,capture,key,writes,response,markers,s
         const changed=response();
         await press('#hide-parked');
         assert.equal((await changed).status(),409);
-        await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent.includes('list changed'));
+        await page.waitForFunction(text=>document.querySelector('#parked-list [aria-live]').textContent.includes(text),{},labels.lang_hold_clear_changed);
         assert.deepEqual(await markers(),[]);
         await capture('changed');
         await sales.updateOne({sales_id:'TEST-1'},{$unset:{updated_date:''}});
@@ -115,11 +128,11 @@ async function modern({page,holdCase,touch,capture,key,writes,response,markers,s
     assert.equal(writes.length,prior+1);
     assert.equal(writes.at(-1).confirmed,true);
     assert.match(writes.at(-1).revision,/^[0-9a-f]{64}$/);
-    await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent.includes('No parked sales.'));
+    await page.waitForFunction(text=>document.querySelector('#parked-list [aria-live]').textContent.includes(text),{},labels.lang_hold_empty);
     assert.equal(await page.$eval('#clear-parked',el=>el.hidden),true);
-    assert.match(await page.$eval('#parked-list [aria-live]',el=>el.textContent),lost?/Could not confirm/:/25 parked sales hidden/);
+    assert.equal(await page.$eval('#parked-list [aria-live]',el=>el.textContent),(lost?labels.lang_hold_clear_unknown:labels.lang_hold_clear_hidden+' · '+count)+' '+labels.lang_hold_empty);
     await capture('result');
     await press('#reload-parked');
-    await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent==='No parked sales.');
+    await page.waitForFunction(text=>document.querySelector('#parked-list [aria-live]').textContent===text,{},labels.lang_hold_empty);
     assert.equal(writes.length,prior+1);
 }

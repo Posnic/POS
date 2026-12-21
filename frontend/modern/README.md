@@ -3558,3 +3558,24 @@ For an isolated run set CHECK_SALE_CONFIRMATION=stale-hold and use
 node frontend/modern/tests/authenticated.cjs --hold-settle-edit-shift-reload
 with or without --electron. The fixture closes the original register between
 saving a paid hold and updating its drawer row, then loses the reply.
+
+### Parked sale review and retry
+
+Choose a parked bill, review quantities, then confirm the revised total
+only after receiving cash. A preview does not reserve additional stock.
+If confirmation is lost, Sale total replaces Cash due and Retry same sale
+is the only payment action. Reuse the original request. The editor, cash
+prompt and discard action stay unavailable while the outcome is uncertain.
+
+Clear list hides every eligible hold for the branch, including records beyond
+the visible page. It leaves the stock reservation intact. Cancel hold is a
+separate permission-checked command that releases stock. Keep the list on
+a revision conflict and check the refreshed list after a lost response.
+
+This is a presentation change. No new data, sync lane, setting, shortcut,
+route or permission is required. Existing scoped sale, stock and clearance
+records still synchronize. Retry identities stay on the originating device.
+Keep the guarded API on rollback to Classic. Test both dialogs with run.cjs
+--resume and --clear-list. Use POSNIC_TEST_HOLD_LANG=ta or ar with the
+authenticated harness for --hold-settle-edit-shift-retry, --hold-clear
+and --hold-clear-touch. Other languages still need complete hold wording.

@@ -152,7 +152,7 @@ module.exports = async ({page,db,capture,key,sale,labels,state,mode})=>{
     assert.equal(log.closing_balance,10);
     assert.equal(String(log.license),String(sale.license));
     await page.click('#parked');
-    await page.waitForFunction(()=>document.querySelector('#parked-list [aria-live]').textContent==='No parked sales.');
+    await page.waitForFunction(text=>document.querySelector('#parked-list [aria-live]').textContent===text,{},labels.lang_hold_empty);
     await capture('empty');
     console.log('PASS cancel hold and replay');
 };

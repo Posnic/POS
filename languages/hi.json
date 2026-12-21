@@ -4815,6 +4815,8 @@
   "lang_modern_recorded": "बिक्री दर्ज हुई",
   "lang_modern_no_payment_due": "कोई भुगतान बाकी नहीं है",
   "lang_register_sale_review": "बिक्री सहेजी गई है। कैश रजिस्टर की प्रविष्टि जाँचें। दोबारा पैसे न लें।",
+  "lang_hold_cash_reserved": "सामान आरक्षित है। नकद मिलने के बाद ही पुष्टि करें।",
+  "lang_modern_confirm_cash": "नकद भुगतान की पुष्टि करें",
   "lang_pc_drawer_review": "कैश रजिस्टर बंद करने से पहले भुगतान में किए गए सुधार की जाँच करें।",
   "lang_pc_review_correction": "सुधार की समीक्षा करें",
   "lang_pc_save_correction": "करेक्शन सेव करें",
