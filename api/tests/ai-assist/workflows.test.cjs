@@ -29470,6 +29470,116 @@ test('basket substitution widget carries '+(named?'named choices':plan?'a comple
   fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,recorded,review,replay:replay.sales_id,products:{pear:a,apple:b,lime:c,bread:d}}));
 });
 
+const stockLineCases=[
+  ['en','How many of the second item are left?','In stock'],
+  ['ta','இரண்டாவது பொருளின் கையிருப்பு எவ்வளவு?','கையிருப்பில் உள்ளது'],
+  ['hi','दूसरे उत्पाद का स्टॉक कितना है?','स्टॉक में है'],
+  ['es','¿Cuánto stock queda del segundo producto?','En stock'],
+  ['fr','Quel est le stock du deuxième produit ?','En stock']
+];
+async function stockLineShop(){
+  await item('A-TEA',{name:'Black Tea',available_quantity:12,selling_price:30});
+  const rice=await item('B-RICE',{name:'Loose Rice',available_quantity:7,unit:'kg',selling_price:50});
+  await item('C-MILK',{name:'Milk',available_quantity:3,selling_price:20});
+  await item('D-RICE',{name:'Loose Rice',branch_id:otherBranch,available_quantity:99});
+  const update=values=>db.collection('items').updateOne({_id:rice},{$set:values});
+  const prompt='Check availability for 2 Black Tea and 3 Loose Rice and 1 Milk';
+  return {prompt,update};
+}
+
+test('stock line references resolve displayed IDs across languages and recheck current inventory',async()=>{
+  await setMode('read');
+  const {prompt,update}=await stockLineShop();
+  const follow=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  const records=[];
+  for(const [lang,question,status] of stockLineCases){
+    await update({name:'Loose Rice',available_quantity:7});
+    const list=await ask(prompt);
+    assert.equal(list.presentation.rows[1][0],'Loose Rice');
+    await update({name:'Rice refill',available_quantity:0.375});
+    const result=await follow(list,question);
+    assert.equal(result.intent,'item_availability',question+' '+result.answer);
+    assert.deepEqual(result.presentation.rows,[['Rice refill','0.375 kg',status]]);
+    assert.equal(result.conversation_id,list.conversation_id);
+    assert.ok(!result.cash_review && !result.proposal);
+    records.push({lang,question,list,result});
+  }
+  await update({name:'Loose Rice',available_quantity:7});
+  const quote=await ask('Calculate the total for 2 Black Tea and 3 Loose Rice and 1 Milk');
+  assert.equal(quote.intent,'price_estimate',quote.answer);
+  const invalid=await follow(quote,'Check stock for line 9');
+  assert.match(invalid.answer,/outside|name or code/);
+  assert.ok(!invalid.presentation);
+  const last=await follow(quote,'How much of the last one is in stock?');
+  assert.deepEqual(last.presentation.rows,[['Milk','3','In stock']]);
+  const numbered=await follow(await ask(prompt),'Check stock for line 2');
+  assert.deepEqual(numbered.presentation.rows,[['Loose Rice','7 kg','In stock']]);
+  const shorthand=await follow(await ask(prompt),'How much of the 2nd item is left?');
+  assert.deepEqual(shorthand.presentation.rows,numbered.presentation.rows);
+  const zero=await follow(await ask(prompt),'Check stock for line 0');
+  assert.ok(!zero.presentation && !zero.cash_review);
+  const missing=await ask(stockLineCases[0][1]);
+  assert.equal(missing.intent,'price_estimate_help');
+  assert.ok(!missing.presentation && !missing.cash_review);
+  const stale=await ask(prompt);
+  await update({is_active:false});
+  const removed=await follow(stale,stockLineCases[1][1]);
+  assert.ok(!removed.presentation);
+  assert.match(removed.answer,/கிடைக்கவில்லை/);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  if(process.env.ASSIST_STOCK_LINES)fs.writeFileSync(process.env.ASSIST_STOCK_LINES,
+    JSON.stringify({prompt,records,quote,invalid,last,numbered,missing,removed},null,2));
+});
+
+test('stock line references never choose across alternative tables or an intervening conversation topic',async()=>{
+  const {prompt}=await replacementBasket();
+  const initial=await ask(prompt);
+  assert.equal(initial.presentations.length,2);
+  const follow=question=>post('ask',{question,conversation_id:initial.conversation_id});
+  const ambiguous=await follow('Check stock for line 1');
+  assert.match(ambiguous.answer,/name or code/);
+  assert.ok(!ambiguous.presentation);
+  const list=await ask('Check stock for Bread');
+  const next=question=>post('ask',{question,conversation_id:list.conversation_id});
+  const other=await next('List duplicate products');
+  assert.equal(other.intent,'duplicate_products');
+  const unrelated=await next('Quel est le stock du premier produit ?');
+  assert.match(unrelated.answer,/nom ou le code/);
+  assert.ok(!unrelated.presentation && !unrelated.cash_review);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'Check stock for line 1'},{bearer:staffToken,status:403});
+});
+
+if(process.env.ASSIST_STOCK_LINE_UI)for(const [index,width] of [320,390,667,768,1440].entries())
+test('stock line references refresh a renamed product in the widget at '+width,async t=>{
+  const [lang,question,status]=stockLineCases[index];
+  const dir=process.env.ASSIST_STOCK_LINE_UI;
+  const {prompt,update}=await stockLineShop();
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,prompt,false,width<500?690:850);
+  const capture=async(stage,product)=>{
+    await page.waitForFunction(name=>Array.from(document.querySelectorAll('.assist-planning-table'))
+      .some(table=>table.innerText.includes(name)),{},product);
+    await audit(stage);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  await capture('list','Loose Rice');
+  await update({name:'Rice refill',available_quantity:0.375});
+  await page.waitForSelector('#ai-assist-chat textarea:enabled');
+  await page.type('#ai-assist-chat textarea',question);
+  await page.keyboard.press('Enter');
+  await capture('balance','Rice refill');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({
+    question:e.question,status:e.status,answer:e.response.answer,rows:e.response.presentation?.rows
+  })));
+  assert.deepEqual(calls.map(c=>c.question),[prompt,question]);
+  assert.deepEqual(calls.map(c=>c.status),[200,200]);
+  assert.deepEqual(calls[0].rows[1],['Loose Rice',3,7,'Available']);
+  assert.deepEqual(calls[1].rows,[['Rice refill','0.375 kg',status]]);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  fs.writeFileSync(path.join(dir,width+'-lines.json'),JSON.stringify({lang,width,calls},null,2));
+});
+
 test('basket references select exact previous lines by position and reprice before checkout',async()=>{
   await setMode('ask');
   const customer=new ObjectId();

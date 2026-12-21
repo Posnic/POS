@@ -6,6 +6,7 @@ const {checkoutLanguage}=require('./ai-assist-languages');
 // Relative questions reuse the same outlet-scoped references as English.
 const languages={
   ta:{
+    identify:'பொருளின் பெயர் அல்லது குறியீட்டைச் சொல்லவும்.',
     choose:name=>'“'+name+'” என்ற பெயரில் எந்தப் பொருளின் கையிருப்பைச் சரிபார்க்க வேண்டும்?',
     search:'பொருள் கிடைக்கவில்லை. பெயர் அல்லது குறியீடு மூலம் தேடவும்.',
     unavailable:'தேர்ந்தெடுத்த பொருள் இந்தக் கடையில் கிடைக்கவில்லை. வேறு பொருளைத் தேர்ந்தெடுக்கவும்.',
@@ -17,6 +18,7 @@ const languages={
     states:['கையிருப்பில் உள்ளது','கையிருப்பில் இல்லை','எதிர்மறை கையிருப்பு','அளவு கண்காணிக்கப்படவில்லை','அளவு தெரியவில்லை','காலாவதியானது','காலாவதி தேதியைச் சரிபார்க்கவும்'],
   },
   hi:{
+    identify:'उत्पाद का नाम या कोड बताएं।',
     choose:name=>'“'+name+'” के लिए किस उत्पाद का स्टॉक देखना है?',
     search:'उत्पाद नहीं मिला। नाम या कोड से खोजें।',
     unavailable:'चुना हुआ उत्पाद इस दुकान में उपलब्ध नहीं है। कोई दूसरा उत्पाद चुनें।',
@@ -28,6 +30,7 @@ const languages={
     states:['स्टॉक में है','स्टॉक खत्म है','ऋणात्मक स्टॉक','मात्रा की निगरानी नहीं होती','मात्रा अज्ञात है','समाप्ति तिथि बीत चुकी है','समाप्ति तिथि जाँचें'],
   },
   es:{
+    identify:'Indica el nombre o el código del producto.',
     choose:name=>'¿Qué producto de «'+name+'» quieres consultar?',
     search:'No se encontró el producto. Busca por nombre o código.',
     unavailable:'El producto seleccionado no está disponible en esta tienda. Elige otro producto.',
@@ -38,6 +41,7 @@ const languages={
     states:['En stock','Agotado','Stock negativo','Sin seguimiento de cantidad','Cantidad desconocida','Caducado','Revisar fecha de caducidad'],
   },
   fr:{
+    identify:'Indiquez le nom ou le code du produit.',
     choose:name=>'Quel produit « '+name+' » souhaitez-vous vérifier ?',
     search:'Produit introuvable. Recherchez par nom ou par code.',
     unavailable:'Le produit sélectionné est indisponible dans ce magasin. Choisissez un autre produit.',
@@ -49,8 +53,42 @@ const languages={
   }
 };
 
+// Positions refer to the last displayed basket, never to catalog order.
+// Keep numeric product names intact unless an explicit line marker is present.
+const lineQueries=[
+  ['en',/^(?:how (?:much|many) of (?:the )?(.+?) (?:is|are) (?:left|in stock|on hand|remaining)|(?:check |show )?stock (?:for|of) (?:the )?(.+))$/iu,
+    ['first','second','third','fourth','fifth'],'last'],
+  ['ta',/^(.+?) பொருளின் (?:கையிருப்பு|ஸ்டாக்) எவ்வளவு$/u,
+    ['முதல்','இரண்டாவது','மூன்றாவது','நான்காவது','ஐந்தாவது'],'கடைசி'],
+  ['hi',/^(.+?) (?:उत्पाद|आइटम) का (?:स्टॉक कितना|कितना स्टॉक) है$/u,
+    ['पहले','दूसरे','तीसरे','चौथे','पाँचवें'],'आखिरी'],
+  ['es',/^¿?cu[aá]nto stock (?:queda|hay) del (.+?) producto$/iu,
+    ['primer','segundo','tercer','cuarto','quinto'],'último'],
+  ['fr',/^quel est le stock du (.+?) produit$/iu,
+    ['premier','deuxième','troisième','quatrième','cinquième'],'dernier']
+];
+
+function stockLine(input){
+  for(const [language,pattern,positions,last] of lineQueries){
+    const match=pattern.exec(input);
+    if(!match)continue;
+    const ref=(match[1] || match[2]).toLowerCase();
+    if(language==='en'){
+      const number=/^line (\d{1,3})$/.exec(ref) ||
+        /^(\d{1,3})(?:st|nd|rd|th) (?:one|item|line|product)$/.exec(ref);
+      if(number)return {language,position:Number(number[1])};
+    }
+    const label=language==='en' ? /^(.+?) (?:one|item|line|product)$/.exec(ref)?.[1] : ref;
+    if(label===last)return {language,position:'last'};
+    const index=positions.indexOf(label);
+    if(index>=0)return {language,position:index+1};
+  }
+}
+
 function parse(text){
   const input=text.replace(/\s+/g,' ').replace(/।$/u,'').trim();
+  const line=stockLine(input);
+  if(line)return line;
   for(const [language,spec] of Object.entries(languages)){
     if(spec.again.test(input)) return {language,again:true};
     for(const pattern of spec.queries){

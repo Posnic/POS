@@ -226,7 +226,7 @@ async function followUp(req,text,subject,local) {
   if (named) return replacement(req,{kind:'named',text:named[1]});
   const sale=/^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
   const price=/^(?:how much (?:for|is|are)|(?:check|show) the price (?:of|for)|price (?:of|for)) (.+)$/.exec(input);
-  const stock=local?.again || /^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);
+  const stock=local?.position!==undefined || local?.again || /^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);
   const unit=/^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(input);
   const available=/^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision=/^(?:what|how) about (.+)$/.exec(input);
@@ -249,7 +249,11 @@ async function followUp(req,text,subject,local) {
   if (!Array.isArray(selected) || !selected.length || selected.length>30 ||
       selected.some(row=>!row || !/^[a-f0-9]{24}$/.test(row.id))) return null;
   const kind=subject || (sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price');
-  if (ordinal) {
+  if (local?.position!==undefined) {
+    const position=local.position==='last' ? selected.length : local.position;
+    if(prior.presentation?.rows?.length!==selected.length || !selected[position-1])return null;
+    selected=[selected[position-1]];
+  } else if (ordinal) {
     const position=({first:1,second:2,third:3,fourth:4,fifth:5,last:selected.length})[ordinal[1]] ||
       Number.parseInt(ordinal[1],10);
     if (!selected[position-1]) return {kind,clarify:'That line is outside the previous list. Choose an item by name or code.'};
@@ -316,6 +320,12 @@ async function fromChat(req,question,prefs,selected) {
   const subject=!selected && !req.body.cart_review && basketSubject(text);
   const local=!selected && !req.body.cart_review && inventoryLanguage.parse(text);
   const follow=selected ? null : await followUp(req,text,subject,local);
+  if (local?.position!==undefined && (!follow || follow.clarify)) {
+    requireItems(req,prefs);
+    const answer=inventoryLanguage.labels(req,prefs,local.language)?.identify ||
+      'Which product should I check? Give the item name or code.';
+    return {intent:'price_estimate_help',answer,conversation_id:req.body.conversation_id};
+  }
   if (subject && !follow) {
     requireItems(req,prefs);
     if (subject==='price' && !allowed(req.user,'sales','read'))
