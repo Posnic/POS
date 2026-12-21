@@ -29561,6 +29561,98 @@ test('basket follow-up rechecks permissions and never replaces an unavailable or
   assert.equal(await db.collection('assist_cash_reviews').countDocuments(),pending);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+const localStockCases=[
+  ['en','Check stock for Loose Rice','How much is left?','In stock','Out of stock'],
+  ['ta','Loose Rice எவ்வளவு கையிருப்பில் உள்ளது?','இப்போது எவ்வளவு உள்ளது?','கையிருப்பில் உள்ளது','கையிருப்பில் இல்லை'],
+  ['hi','Loose Rice का कितना स्टॉक है?','अब कितना स्टॉक है?','स्टॉक में है','स्टॉक खत्म है'],
+  ['es','¿Cuánto stock queda de Loose Rice?','¿Cuánto queda ahora?','En stock','Agotado'],
+  ['fr','Quel est le stock de Loose Rice ?','Combien en reste-t-il ?','En stock','Rupture de stock']
+];
+test('localized on-hand questions recheck the selected product and preserve live outlet quantities',async()=>{
+  await setMode('read');
+  const id=await item('RICE-1',{name:'Loose Rice',unit:'kg',available_quantity:0.375});
+  await item('RICE-2',{name:'Loose Rice',unit:'kg',available_quantity:888,branch_id:otherBranch});
+  await item('RICE-3',{name:'Loose Rice',unit:'kg',available_quantity:999,license:new ObjectId()});
+  const update=available_quantity=>db.collection('items').updateOne({_id:id},{$set:{available_quantity}});
+  const runs=[];
+  for(const [lang,question,follow,positive,empty] of localStockCases){
+    await update(0.375);
+    const first=await ask(question);
+    assert.equal(first.intent,'item_availability',question+' '+first.answer);
+    assert.deepEqual(first.presentation.rows,[['Loose Rice','0.375 kg',positive]]);
+    assert.ok(first.answer.includes(positive));
+    await update(0);
+    const latest=await post('ask',{question:follow,conversation_id:first.conversation_id});
+    assert.equal(latest.intent,'item_availability',follow+' '+latest.answer);
+    assert.deepEqual(latest.presentation.rows,[['Loose Rice','0 kg',empty]]);
+    for(const reply of [first,latest]){
+      assert.equal(reply.scope.branch_id,String(branch));
+      assert.ok(!reply.cash_review && !reply.proposal);
+      assert.doesNotMatch(reply.answer,/888|999/);
+    }
+    runs.push({lang,question,first,follow,latest});
+  }
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:id}),0);
+  if(process.env.ASSIST_LOCAL_STOCK)fs.writeFileSync(process.env.ASSIST_LOCAL_STOCK,JSON.stringify(runs,null,2));
+});
+
+test('localized on-hand states respect language preferences, expiry, missing counts and permissions',async()=>{
+  await setMode('read');
+  await item('T-1',{name:'Tea 250 g',available_quantity:'unknown'});
+  await item('T-2',{name:'Tea 500 g',track_inventory:false,available_quantity:90});
+  await item('T-3',{name:'7 Up',available_quantity:5,items_expiry_date:'2020-01-01'});
+  await item('T-4',{name:'Cola',available_quantity:-2,items_expiry_date:'invalid'});
+  const check=async(question,expected)=>{
+    const r=await ask(question);
+    assert.equal(r.intent,'item_availability',question+' '+r.answer);
+    assert.deepEqual(r.presentation.rows,[expected]);
+  };
+  await check('Tea 250 g ஸ்டாக் எவ்வளவு?', ['Tea 250 g','—','அளவு தெரியவில்லை']);
+  await check('T-2 का स्टॉक कितना है?', ['Tea 500 g','—','मात्रा की निगरानी नहीं होती']);
+  await check('¿Cuántas unidades de 7 Up quedan?', ['7 Up','5','Caducado']);
+  await check('Combien de Cola reste-t-il en stock ?', ['Cola','-2','Stock négatif · Vérifier la date de péremption']);
+  const prefer=response_language=>db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{response_language}},{upsert:true});
+  await prefer('fr');
+  await check('7 Up கையிருப்பு எவ்வளவு?', ['7 Up','5','Date dépassée']);
+  await prefer('en');
+  await check('¿Cuánto stock hay de 7 Up?', ['7 Up','5','Expired']);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'T-1 का स्टॉक कितना है?'},{bearer:staffToken,status:403});
+});
+
+if(process.env.ASSIST_LOCAL_STOCK_UI)for(const [index,width] of [320,390,768,1440].entries())
+test('localized on-hand widget refreshes a fractional stock count at '+width,async t=>{
+  const [lang,question,follow,positive,empty]=localStockCases[index+1];
+  const dir=process.env.ASSIST_LOCAL_STOCK_UI;
+  const id=await item('RICE-1',{name:'Loose Rice',unit:'kg',available_quantity:0.375});
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false,width<=390?690:850);
+  const capture=async(name,label,amount)=>{
+    // The Tamil prompt itself contains the positive stock label.
+    await page.waitForFunction(status=>window.events.some(e=>
+      e.response?.presentation?.rows?.[0]?.[2]===status),{},label);
+    await page.waitForFunction(status=>Array.from(document.querySelectorAll('.assist-planning-table'))
+      .some(table=>table.innerText.includes(status)),{},label);
+    const data=await page.evaluate(()=>{
+      const feed=document.querySelector('.assist-feed');
+      return {overflow:feed.scrollWidth-feed.clientWidth,reply:window.events.filter(e=>e.question).at(-1).response};
+    });
+    assert.ok(data.overflow<=1);
+    assert.deepEqual(data.reply.presentation.rows,[['Loose Rice',amount,label]]);
+    await audit(name);
+    await panel.screenshot({path:path.join(dir,width+'-'+name+'.png')});
+    return data;
+  };
+  const initial=await capture('initial',positive,'0.375 kg');
+  await db.collection('items').updateOne({_id:id},{$set:{available_quantity:0}});
+  await page.waitForSelector('#ai-assist-chat textarea:enabled');
+  await page.type('#ai-assist-chat textarea',follow);
+  await page.keyboard.press('Enter');
+  const refreshed=await capture('refreshed',empty,'0 kg');
+  fs.writeFileSync(path.join(dir,width+'-stock.json'),JSON.stringify({lang,question,follow,initial,refreshed}));
+});
+
 test('stock on hand reports exact current quantities, units and expiry without quoting a sale',async()=>{
   await setMode('read');
   const entries=db.collection('items');

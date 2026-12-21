@@ -7,6 +7,7 @@ const { chatLines, countedItem } = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
 const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
+const inventoryLanguage = require('./ai-assist-on-hand');
 
 function basket(question) {
   const text = question.trim().replace(/[?.!]$/, '');
@@ -212,7 +213,7 @@ function basketSubject(text) {
   if (/^(?:(?:identify|check|confirm|tell me) (?:whether|if) |are )?(?:the )?(?:requested|these|those|selected) (?:products|items) (?:are )?(?:available|in stock)$/.test(request)) return 'availability';
   if (/^(?:calculate|estimate|show(?: me)?) (?:the )?(?:total|price)(?: (?:for|of) (?:these|those|the requested) (?:products|items))? (?:including|with) (?:all |the )?(?:applicable )?tax(?:es)?$/.test(request)) return 'price';
 }
-async function followUp(req,text,subject) {
+async function followUp(req,text,subject,local) {
   if (!req.body.conversation_id || req.body.cart_review) return null;
   const input=text.toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/\s+/g,' ');
   if (/^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(input))
@@ -225,11 +226,11 @@ async function followUp(req,text,subject) {
   if (named) return replacement(req,{kind:'named',text:named[1]});
   const sale=/^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
   const price=/^(?:how much (?:for|is|are)|(?:check|show) the price (?:of|for)|price (?:of|for)) (.+)$/.exec(input);
-  const stock=/^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);
+  const stock=local?.again || /^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);
   const unit=/^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(input);
   const available=/^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision=/^(?:what|how) about (.+)$/.exec(input);
-  const ref=subject ? 'them' : (sale || price || available || revision)?.[1];
+  const ref=subject ? 'them' : stock ? undefined : (sale || price || available || revision)?.[1];
   if (!ref && !stock && !unit) return null;
   // Bare numeric price lookups may be barcodes. A revision or a spoken
   // number can change the count without naming the product again.
@@ -305,7 +306,8 @@ async function fromChat(req,question,prefs,selected) {
   const alternatives=/^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(text);
   if (!req.assistAccess.cloud) return null;
   const subject=!selected && !req.body.cart_review && basketSubject(text);
-  const follow=selected ? null : await followUp(req,text,subject);
+  const local=!selected && !req.body.cart_review && inventoryLanguage.parse(text);
+  const follow=selected ? null : await followUp(req,text,subject,local);
   if (subject && !follow) {
     requireItems(req,prefs);
     if (subject==='price' && !allowed(req.user,'sales','read'))
@@ -316,7 +318,7 @@ async function fromChat(req,question,prefs,selected) {
     await platform.saveMessage(req,conversation_id,'assistant',response);
     return {...response,conversation_id,basket_picker:{enquiry:subject,quantity:1,query:'',line:0,lines:[''],choices:[]}};
   }
-  const onHand=follow ? follow.kind==='stock' : selected ? selected.enquiry==='stock' : onHandItem(text);
+  const onHand=follow ? follow.kind==='stock' : selected ? selected.enquiry==='stock' : local?.name || onHandItem(text);
   const stockQuery=follow ? follow.kind!=='price' : selected ? selected.enquiry!=='price' :
     Boolean(onHand || availability || alternatives);
   const wantsAlternatives=selected ? selected.enquiry==='alternatives' : subject==='alternatives' || Boolean(alternatives);
@@ -349,7 +351,7 @@ async function fromChat(req,question,prefs,selected) {
     } else if (onHand) {
       const snapshotItems=await drafts.resolveItems(model,lines,'pos',true);
       context=snapshotItems.map(({item})=>({id:String(item._id)}));
-      response={...stockSnapshot(snapshotItems,outletDay(branch)),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
+      response={...inventoryLanguage.localize(stockSnapshot(snapshotItems,outletDay(branch)),req,prefs,local?.language),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
     } else if (stockQuery) {
       const items=await drafts.resolveItems(model,lines,'pos',true);
       context=items.map(({item,qty})=>({id:String(item._id),qty}));
