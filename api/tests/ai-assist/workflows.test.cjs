@@ -40766,7 +40766,7 @@ test('stock depletion filters before the display limit and keeps precise boundar
   await post('reports/stock-planning',params,{status:403});
 });
 
-test('demand reports reconcile outlet stock, days left, velocity and purchases over complete local days',async t=>{
+async function demandFixture(t){
   const branches=db.collection('branches'),saved=await branches.findOne({_id:branch});
   await branches.updateOne({_id:branch},{$set:{notification_range:4,time_zone:'Asia/Kolkata'}});
   t.after(()=>branches.replaceOne({_id:branch},saved));
@@ -40804,15 +40804,82 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   const order={...scope,status:'partial',items:[{item_id:products.Coffee,qty_ordered:10,qty_received:6}]};
   const orders=db.collection('purchase_orders');
   await orders.insertMany([order,{...order,status:'cancelled'},{...order,branch_id:otherBranch}]);
-  const before=await orders.countDocuments(),runs=[];
-  for(const [question,intent] of [
-    ['Calculate how many days the current inventory will last','stock_cover'],
-    ['Identify excess stock','stock_excess'],
-    ['Find slow-moving and fast-moving products','stock_velocity'],
-    ['Identify dead stock','dormant_stock'],
-    ['Recommend reorder quantities','reorder_suggestions'],
-    ['Recommend purchasing quantities based on expected demand','reorder_suggestions'],
+  return {orders,fixture,receipts,order};
+}
+const demandQuestions=[
+  ['Calculate how many days the current inventory will last','stock_cover'],
+  ['Identify excess stock','stock_excess'],
+  ['Find slow-moving and fast-moving products','stock_velocity'],
+  ['Identify dead stock','dormant_stock'],
+  ['Recommend reorder quantities','reorder_suggestions'],
+  ['Recommend purchasing quantities based on expected demand','reorder_suggestions'],
+];
+
+for(const [question,intent] of demandQuestions.slice(0,5))
+test('stock planning permissions follow the cashier through changes for '+intent,async t=>{
+  const {orders}=await demandFixture(t);
+  const before=await orders.countDocuments();
+  const users=db.collection('users');
+  const reply=await ask(question);
+  assert.equal(reply.intent,intent);
+  assert.ok(reply.presentation.rows.length);
+  assert.doesNotMatch(JSON.stringify(reply.presentation),/Moved|Hidden|Retired|Unknown/);
+  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
+  const names=Object.keys(reportCapabilities).filter(k=>reportCapabilities[k].intent===intent);
+  assert.ok(names.length);
+  // Reuse the same cashier and saved conversation through each permission change.
+  const auth={bearer:staffToken};
+  const rights={'access.item.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false};
+  const grant=changes=>users.updateOne({_id:cashier},{$set:{...rights,...changes}});
+  await grant({});
+  const checks=[];
+  const live=await post('ask',{question},auth);
+  assert.equal(live.intent,reply.intent);
+  assert.deepEqual(live.presentation.rows,reply.presentation.rows);
+  const {from,to,lookback_days,coverage_days,within_horizon,planning_export}=live.scope;
+  const params={intent:live.intent,report_branch:String(branch),from,to,lookback_days,coverage_days,
+    within_horizon:within_horizon===true,planning_export};
+  for(const [stage,changes] of [
+    ['allowed',{}],['financials off',{'access.dashboard.financials':false}],
+    ['item read off',{'access.item.read':false}],['session only',{'access.sales.session_filter':true}],
+    ['insights off',{}],['restored',{}]
   ]){
+    await grant(changes);
+    const insights=stage!=='insights off';
+    await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+      {$set:{insights_enabled:insights}},{upsert:true});
+    const allowed=insights && !Object.keys(changes).length;
+    const directory=await call(assistant+'capabilities?version=3',auth);
+    const advertised=directory.reports.map(r=>r.name).filter(n=>names.includes(n));
+    assert.deepEqual(advertised.sort(),allowed?names.sort():[],stage);
+    const statuses=[];
+    const opts={...auth,status:allowed?200:403,onStatus:s=>statuses.push(s),envelope:true};
+    const response=await post('ask',{question},opts);
+    const file=await post('reports/stock-planning',params,opts);
+    const saved=await call(assistant+'history/'+live.conversation_id,auth);
+    const messages=saved.messages.filter(m=>m.role==='assistant');
+    if(allowed){
+      assert.deepEqual(response.data.presentation.rows,live.presentation.rows);
+      assert.deepEqual(file.data.rows,live.presentation.rows);
+      assert.deepEqual(messages[0].payload.presentation.rows,live.presentation.rows);
+    }else{
+      assert.equal(messages[0].payload.intent,'restricted');
+      for(const body of [response,file,saved]){
+        const text=JSON.stringify(body);
+        assert.doesNotMatch(text,/planning_export|"presentation"|Coffee|Bread|Rice|Jam|Tea/);
+        assert.ok(!text.includes(live.scope.planning_export.check));
+      }
+    }
+    checks.push({stage,question,intent,advertised,statuses,visibleRows:messages[0]?.payload?.presentation?.rows?.length||0});
+  }
+  assert.equal(await orders.countDocuments(),before);
+  if(process.env.ASSIST_PLAN_RIGHTS)fs.writeFileSync(path.join(process.env.ASSIST_PLAN_RIGHTS,intent+'.json'),JSON.stringify(checks,null,2));
+});
+
+test('demand reports reconcile outlet stock, days left, velocity and purchases over complete local days',async t=>{
+  const {orders,fixture,receipts,order}=await demandFixture(t);
+  const before=await orders.countDocuments(),runs=[];
+  for(const [question,intent] of demandQuestions){
     const reply=await ask(question);
     assert.equal(reply.intent,intent,JSON.stringify(reply).slice(0,400));
     assert.equal(reply.scope.lookback_days,30);
