@@ -25,6 +25,8 @@ exports.selectBuyer = async ({page,key,capture})=>{
         .find(el=>el.offsetWidth && el.innerText.includes('Test customer'))).click();
     await page.waitForFunction(()=>document.querySelector('#sales_new_customer_name').value==='Test customer' && !window.jQuery.active);
     await capture('customer');
+    if(process.env.CHECK_RAIL==='1' && process.env.CHECK_COMPLETION==='1')
+        await require('./completion.cjs').checkoutBounds(page,'populated');
 };
 
 exports.review = async ({page,db,loyaltyCase,key,capture,writes,points=5})=>{

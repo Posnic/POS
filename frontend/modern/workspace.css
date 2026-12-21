@@ -276,8 +276,13 @@ body.posnic-workspace {
         border-block-end:1px solid var(--ws-line);vertical-align:middle;
     }
     .posnic-workspace .leftbar img[id^=image_sidebar_] {display:none!important}
+    /* Match a short order so Pay stays in view before the first scan. */
     .posnic-workspace #sales_new .sales_new_tablerow_content_area .table_cart_content {
-        min-height:110px;background-size:contain!important;max-height:180px;
+        margin:0; padding:1rem; color:var(--ws-ink);
+        white-space:normal; overflow-wrap:anywhere;
+    }
+    .posnic-workspace #sales_new .sales_new_tablerow_content_area .sales-cart-image {
+        display:none;
     }
     .posnic-workspace #sales_new #paymentdisplay a.change-pay-text {
         background:var(--ws-ink)!important;color:var(--ws-surface)!important;

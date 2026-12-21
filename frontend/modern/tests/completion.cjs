@@ -11,6 +11,22 @@ exports.start=async(page,capture)=>{
         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
     if(process.env.CHECK_RAIL==='1') await require('./workspace.cjs').rail(page,capture);
     await capture('ready-modern');
+    if(process.env.CHECK_RAIL==='1') await exports.checkoutBounds(page,'empty');
+};
+
+exports.checkoutBounds=async(page,state)=>{
+    const bounds=await page.evaluate(()=>{
+        const result={};
+        for(const selector of ['#sales_new_item_name','#sales_new_grand_total','#paymentdisplay a.change-pay-text']){
+            const node=document.querySelector(selector);
+            const {left,right,top,bottom,width,height}=node.getBoundingClientRect();
+            result[selector]={bottom,visible:width>0 && height>0 && left>=0 && right<=innerWidth &&
+                top>=0 && bottom<=innerHeight && getComputedStyle(node).visibility==='visible'};
+        }
+        return result;
+    });
+    console.log('Checkout bounds',state,JSON.stringify(bounds));
+    for(const [key,value] of Object.entries(bounds)) assert.ok(value.visible,state+' '+key+' outside viewport');
 };
 
 async function stable(page){
