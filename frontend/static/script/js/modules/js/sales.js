@@ -1006,7 +1006,29 @@ PosnicPro.sales = {
                     + '</tr>';
             });
             html += '</tbody></table></div>';
-            $('#sales_list_rows').html(html);
+            var table = $('#sales_list_rows').html(html).find('table')[0];
+            if (table) {
+                // Keep the column relationships when a narrow list stacks its
+                // cells. Read captions from the same headers as the wide view.
+                table.setAttribute('role', 'table');
+                var headers = Array.from(table.tHead.rows[0].cells, function (header) {
+                    header.scope = 'col';
+                    header.setAttribute('role', 'columnheader');
+                    var lang = header.querySelector('lang');
+                    return lang ? PosnicPro.i18n.t(lang.className, lang.textContent) : header.textContent;
+                });
+                for (var section of [table.tHead, table.tBodies[0]]) {
+                    section.setAttribute('role', 'rowgroup');
+                    for (var row of section.rows) {
+                        row.setAttribute('role', 'row');
+                        if (section === table.tHead) continue;
+                        for (var cell of row.cells) {
+                            cell.setAttribute('role', 'cell');
+                            cell.dataset.historyLabel = headers[cell.cellIndex];
+                        }
+                    }
+                }
+            }
             self.renderHistoryPager(Number(data.total) || list.length);
         }, function () {
             if (requestId !== self._historyRequestId) return;

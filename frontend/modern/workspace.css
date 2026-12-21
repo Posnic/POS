@@ -357,7 +357,6 @@ body.posnic-workspace {
 }
 @media screen and (max-width:959px) {
     .posnic-workspace #sales_split.master-detail>.md-rail {max-height:34vh}
-    .posnic-workspace #sales_split:not(.master-detail) .history-open-bill {white-space:nowrap}
 }
 @media screen and (max-width:1120px) {
     .posnic-workspace #sales_doc .p-doc-toolbar>.ml-auto {
@@ -397,5 +396,124 @@ body.posnic-workspace {
     .posnic-workspace #sales_split.master-detail #sales_list_rows .sales-row>td:nth-child(3) {
         color:var(--theme-text-secondary); font-size:12px;
     }
+}
+/* Keep one table and one focus target per bill. The list adapts to the
+   available space when navigation expands, including tablet landscape. */
+@media screen {
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_card {
+        container:history-list / inline-size;
+        border:1px solid var(--ws-line); border-radius:14px; overflow:hidden;
+    }
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_card>.card-body {
+        padding:0!important; background:var(--ws-surface);
+    }
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows table {
+        margin:0; width:100%; color:var(--ws-ink);
+    }
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows th {
+        padding:14px 12px; color:var(--ws-ink); background:var(--ws-wash);
+        font-weight:650; white-space:normal;
+    }
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows td {
+        padding:6px 12px; border-bottom:1px solid var(--ws-line);
+        vertical-align:middle; white-space:normal; overflow-wrap:anywhere;
+    }
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows td:nth-last-child(2) {
+        font-weight:700; font-variant-numeric:tabular-nums;
+    }
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows td .rs-pill {
+        max-width:100%; white-space:normal; overflow-wrap:anywhere;
+        font-size:13px; line-height:1.45; padding:4px 10px;
+    }
+    .posnic-workspace #sales_split .rs-pill {
+        --bill-status:var(--theme-info-color);
+        display:inline-flex; align-items:center; gap:6px;
+        background:var(--ws-surface)!important; color:var(--ws-ink)!important;
+        border:1px solid var(--ws-line); border-radius:14px; font-weight:600;
+    }
+    .posnic-workspace #sales_split .rs-pill::before {
+        content:""; width:8px; height:8px; border-radius:50%; flex:none; background:var(--bill-status);
+    }
+    .posnic-workspace #sales_split .rs-pill.paid {--bill-status:var(--theme-success-color)}
+    .posnic-workspace #sales_split .rs-pill.unpaid {--bill-status:var(--theme-warning-color)}
+    .posnic-workspace #sales_split .rs-pill.cancelled {--bill-status:var(--theme-danger-color)}
+    .posnic-workspace #sales_list_paging {margin:0; padding:10px 12px}
+    .posnic-workspace #sales_list_paging button {min-width:44px; min-height:44px}
+    .posnic-workspace #sales_list_rows .history-open-bill {scroll-margin-top:90px}
+    .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .history-open-bill {
+        white-space:normal; text-align:start; font-size:15px;
+    }
+    .posnic-workspace #sales_list_rows td:has(.history-open-bill) {padding-inline-start:16px}
+    @container history-list (max-width:840px) {
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows thead {
+            position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows :is(table,tbody) {
+            display:block; width:100%; min-width:0!important;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row {
+            display:grid; grid-template-columns:minmax(0,1fr) fit-content(42%);
+            gap:4px 10px; padding:6px 16px 14px; align-items:center;
+            border-bottom:1px solid var(--ws-line);
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row:is(:hover,:focus-within) {
+            background:var(--ws-wash);
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td {
+            min-width:0; width:auto!important; height:auto!important; padding:0!important;
+            background:transparent!important; border:none!important; font-size:14px;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:nth-last-child(2) {
+            grid-area:1/2; font-size:17px!important; text-align:end!important;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:last-child {
+            grid-area:2/2; text-align:end!important;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:nth-child(2) {
+            font-weight:600; grid-area:2/1;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:nth-child(n+3):nth-last-child(n+3) {
+            display:flex; gap:8px; font-size:13px; text-align:start!important; grid-column:1/-1;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:nth-child(n+3):nth-last-child(n+3)::before {
+            content:attr(data-history-label); flex:none; max-width:45%; color:var(--theme-text-secondary);
+            unicode-bidi:isolate;
+        }
+    }
+    @container history-list (min-width:560px) and (max-width:840px) {
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row {
+            grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) fit-content(30%);
+            grid-auto-flow:row; gap:2px 16px; padding-block:6px 10px;
+        }
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:nth-last-child(2) {grid-area:1/3}
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:last-child {grid-area:2/3}
+        .posnic-workspace #sales_split:not(.master-detail) #sales_list_rows .sales-row>td:nth-child(n+3):nth-last-child(n+3) {
+            grid-column:2;
+        }
+    }
+}
+@media screen and (max-width:575px) {
+    .posnic-workspace #sales .contentbar {padding-inline:12px!important}
+    .posnic-workspace #sales .breadcrumbbar {padding-inline:12px!important}
+    .posnic-workspace #sales .row_filter {margin-inline:0; gap:8px}
+    .posnic-workspace #sales .row_filter>div {padding-inline:0}
+    .posnic-workspace #sales .row_filter>.col-auto:first-child {flex:1 0 100%;max-width:100%}
+    .posnic-workspace #sales .row_filter>.col:empty {display:none}
+    .posnic-workspace #sales .page-title {max-width:100%!important;width:auto!important}
+    .posnic-workspace #sales_quick_controls .lf-preset:dir(rtl) {background-position:left 8px center;padding-inline:10px 24px!important}
+    .posnic-workspace #sales .row_filter>.col-auto.text-right {width:100%;max-width:100%}
+    .posnic-workspace #sales .widgetbar {display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}
+    .posnic-workspace #sales .widgetbar .btn {min-height:44px;padding-inline:6px!important;margin:0!important}
+    .posnic-workspace #sales_filter_scope {max-width:100%;margin-inline:0}
+    .posnic-workspace #sales_history_summary {justify-content:flex-start;gap:6px}
+    .posnic-workspace #sales_history_summary .sales-history-stat {font-size:14px;padding:4px 8px}
+    .posnic-workspace #sales .transaction-filter-summary {align-items:start;gap:6px}
+    .posnic-workspace #sales_quick_controls :is(.lf-preset,.lf-search-bar) {min-height:44px!important}
+}
+@media screen and (max-width:365px) {
+    .posnic-workspace #sales .widgetbar {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .posnic-workspace #sales .widgetbar .btn {width:100%;white-space:normal}
+    .posnic-workspace #sales .widgetbar .dropdown-menu .btn {width:auto}
+    .posnic-workspace #sales_quick_controls .sales-date-group {flex:1 1 100%;width:100%}
 }
 @media print { .workspace-picker,.workspace-symbol,.workspace-module {display:none!important} }

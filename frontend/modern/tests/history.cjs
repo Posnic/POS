@@ -201,3 +201,149 @@ exports.recovery=async(page,capture,sale,lost)=>{
     assert.ok(await page.evaluate(()=>document.activeElement.matches('#sales .page-title')));
     console.log('PASS verified receipt and dismissed warning without replay');
 };
+
+// Seed only the disposable practice DB after verifying the real paid bill.
+// Read-only list fixtures do not stand in for payments or stock movements.
+exports.list=async(page,capture,db,sale)=>{
+    const saved=await db.collection('sales').findOne({_id:sale._id});
+    const {_id,billing_transaction_id,idempotency_key,...sample}=saved;
+    const rows=Array.from({length:30},(_,index)=>({
+        ...sample,sales_id:'TEA-'+String(index+1).padStart(6,'0'),
+        customer_name:['Oak Street Café','Mira','Harbour Kitchen','Sunrise Market'][index%4],
+        sold_by:'Counter 2'
+    }));
+    await db.collection('sales').insertMany([...rows,{...sample,branch_id:_id,sales_id:'OUTSIDE-90872'}]);
+    const bills=()=>page.$$eval('#sales_list_rows .history-open-bill',els=>els.map(el=>el.textContent));
+    const summary=()=>page.$$eval('#sales_history_summary strong',els=>els.map(el=>el.textContent.trim()));
+    const width=page.viewport();
+    const start=Date.now();
+    await page.evaluate(()=>{location.hash='#/sales';});
+    await page.waitForFunction(()=>document.querySelectorAll('#sales_list_rows .history-open-bill').length===25,
+        {timeout:12000});
+    await settled(page);
+    const first=await bills();
+    const totals=await summary();
+    console.log('History page one',Date.now()-start,'ms',JSON.stringify(totals));
+    assert.equal(totals[0],'31');
+    assert.match(totals[1].replace(/,/g,''),/1240\.00$/);
+    assert.ok(!first.includes('OUTSIDE-90872'));
+    const layout=async name=>{
+        await settled(page);
+        await page.waitForFunction(()=>!document.querySelector('#sales').closest('.rightbar')
+            ?.getAnimations().some(a=>a.playState==='running'),{timeout:5000});
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await settled(page);
+        const state=await page.evaluate(()=>{
+            const row=document.querySelector('#sales_list_rows tbody tr');
+            const frame=row.closest('.table-responsive');
+            const fields=[...row.cells].map(c=>[c.dataset.historyLabel,c.innerText,c.offsetWidth]);
+            return {width:innerWidth,layout:getComputedStyle(row).display,
+                overflow:Math.max(document.documentElement.scrollWidth-innerWidth,frame.scrollWidth-frame.clientWidth),
+                target:row.querySelector('button').offsetHeight,fields};
+        });
+        console.log('Sales list',name,JSON.stringify(state));
+        await capture(name);
+        assert.ok(state.fields.every(([label,value,size])=>label && value && size>0));
+        assert.ok(state.target>=44 && state.overflow<=1);
+        if(state.width<=480) assert.equal(state.layout,'grid');
+    };
+    await layout('list');
+    if(width && process.env.CHECK_LIST_PHONE==='1'){
+        for(const size of [1366,390,320]){
+            await page.setViewport({...width,width:size,height:844});
+            await layout('list-'+size);
+        }
+        const contrast=require('./contrast.cjs');
+        const original=await page.evaluate(()=>({
+            dir:document.documentElement.dir,
+            settings:PosnicPro.themeManager.getFromLocal()||{preset:document.documentElement.dataset.theme}
+        }));
+        const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+        for(const preset of [...presets,'custom']){
+            await page.evaluate(preset=>{
+                const rtl=preset==='custom';
+                document.documentElement.dir=rtl?'rtl':'ltr';
+                PosnicPro.themeManager.applyTheme({preset,overrides:rtl?
+                    {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+            },preset);
+            await settled(page);
+            const ratios=[];
+            for(const selector of ['.history-open-bill','td:nth-last-child(2)','.rs-pill']){
+                ratios.push(await contrast(page,'#sales_list_rows tbody '+selector));
+            }
+            console.log('List contrast',preset,Math.min(...ratios));
+            if(['dark','custom'].includes(preset)) await layout('list-'+preset);
+            assert.ok(Math.min(...ratios)>=4.5,preset);
+        }
+        await page.evaluate(({dir,settings})=>{
+            document.documentElement.dir=dir;
+            PosnicPro.themeManager.applyTheme(settings);
+        },original);
+        await page.setViewport(width);
+        await settled(page);
+    }
+    async function exportBills(){
+        // Exercise the real per-filter endpoint and CSV formatter, intercept
+        // only the local download so a test never writes to the user's files.
+        await page.evaluate(()=>{
+            const make=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
+            const blobs=new Map();
+            window.listCSV=null;
+            URL.createObjectURL=function(blob){
+                const href=make.call(this,blob);
+                if(blob.type.startsWith('text/csv')) blobs.set(href,blob);
+                return href;
+            };
+            HTMLAnchorElement.prototype.click=function(){
+                if(this.download!=='sales-history.csv') return click.apply(this,arguments);
+                URL.createObjectURL=make;
+                HTMLAnchorElement.prototype.click=click;
+                blobs.get(this.href).text().then(csv=>{window.listCSV=csv;});
+            };
+        });
+        await page.locator('#sales_export_filtered').setTimeout(5000).click();
+        await page.waitForFunction(()=>window.listCSV!==null,{timeout:10000});
+        const csv=await page.evaluate(()=>window.listCSV.split('\n'));
+        assert.ok(csv[0].includes('Sale ID'));
+        assert.ok(!csv.some(line=>line.includes('OUTSIDE-90872')));
+        return csv.slice(1);
+    }
+    const second='#sales_list_paging .q-pg-num button[onclick*="(2)"]';
+    await page.locator(second).setTimeout(6000).click();
+    await page.waitForFunction(()=>document.querySelectorAll('#sales_list_rows .history-open-bill').length===6);
+    await settled(page);
+    assert.deepEqual(await summary(),totals);
+    const choice=(await bills()).find(id=>id.startsWith('TEA-'));
+    assert.ok(choice && !first.includes(choice));
+    const search='#sales_filter_query';
+    await page.focus(search);
+    const then=Date.now();
+    await page.keyboard.type(choice);
+    await page.waitForFunction(id=>{
+        const buttons=document.querySelectorAll('#sales_list_rows .history-open-bill');
+        return buttons.length===1 && buttons[0].textContent===id;
+    },{timeout:10000},choice);
+    await settled(page);
+    const filtered=await summary();
+    console.log('Bill beyond page one',choice,Date.now()-then,'ms',JSON.stringify(filtered));
+    assert.equal(filtered[0],'1');
+    assert.match(filtered[1],/40\.00$/);
+    await capture('filtered');
+    const one=await exportBills();
+    assert.equal(one.length,1);
+    assert.ok(one[0].includes(choice));
+    await page.focus(search);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Backspace');
+    await page.waitForFunction(()=>document.querySelectorAll('#sales_list_rows .history-open-bill').length===25);
+    await settled(page);
+    assert.deepEqual(await summary(),totals);
+    assert.deepEqual(await bills(),first);
+    const all=await exportBills();
+    assert.equal(all.length,31);
+    assert.ok(all.some(line=>line.includes(choice)));
+    console.log('PASS CSV scope, filtered bill and 31 visible sales');
+    console.log('PASS history pagination, branch exclusion, exact bill and restored totals');
+};

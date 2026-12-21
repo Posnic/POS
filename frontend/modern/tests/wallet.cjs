@@ -1627,6 +1627,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(stock,9);
         assert.equal(movements,1);
         if(process.env.CHECK_HISTORY==='1') await require('./history.cjs').paid(page,capture,sale);
+        if(process.env.CHECK_SALES_LIST==='1') await require('./history.cjs').list(page,capture,db,sale);
         if (checkPickers && process.env.CHECK_HANDOFF_RECEIVING==='1') {
             const counts=async()=>Promise.all(['receivings','items','stocklogs'].map(name=>db.collection(name).countDocuments()));
             const before=await counts();
