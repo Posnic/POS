@@ -1,7 +1,7 @@
 'use strict';
 
 const {reportableSales} = require('../helpers/reportable-sales');
-const {policy} = require('../utils/currency');
+const {policy,toMinor,fromMinor} = require('../utils/currency');
 
 const numeric = input => ({
   $cond:[
@@ -112,12 +112,29 @@ async function productProfit(model, range, period, intent='product_profit', expo
     if (!row.complete || ![row.units,row.revenue,row.metric,...(revenueOnly ? [] : [row.cost])].every(value=>Number.isFinite(Number(value)))) {group.incomplete++;continue;}
     group.digits=Math.max(group.digits ?? 0,digits);
     if (margin && row.metric===null) {group.zeroRevenue++;continue;}
-    if (losses && Number(row.gross)>=0) continue;
+    // Round the Decimal128 text once, before conversion to binary floating
+    // point. Percentages use two places even for zero- or three-place money.
+    const money={currencyDigits:digits};
+    const metricScale=margin?{currencyDigits:2}:money;
+    let revenue,cost,metric;
+    try {
+      revenue=fromMinor(toMinor(row.revenue,money),money);
+      cost=revenueOnly?null:fromMinor(toMinor(row.cost,money),money);
+      metric=revenueOnly?revenue:fromMinor(toMinor(row.metric,metricScale),metricScale);
+    } catch {
+      group.incomplete++;
+      continue;
+    }
+    if (losses && metric>=0) {
+      // A sub-minor-unit loss still needs review. Do not silently clear an alert.
+      if (Number(row.gross)<0) group.incomplete++;
+      continue;
+    }
     group.count++;
     if (exportGroups || group.rows.length<500) {
       const label=row.label || row._id.id;
       const sku=row.sku===row.firstSku ? String(row.sku??'').trim() : '';
-      group.rows.push([label,Number(row.units),Number(row.revenue),revenueOnly ? null : Number(row.cost),Number(row.metric),sku]);
+      group.rows.push([label,Number(row.units),revenue,cost,metric,sku]);
     }
   }
   const presentations=[], summaries=[];
@@ -126,8 +143,8 @@ async function productProfit(model, range, period, intent='product_profit', expo
     const names=new Map();
     for(const [name] of group.rows) names.set(name,(names.get(name)||0)+1);
     const ranked=group.rows.map(([name,units,revenue,cost,metric,sku])=>[
-      names.get(name)>1 && sku && sku!==name ? name+' · '+sku : name,units,Number(revenue.toFixed(group.digits)),
-      ...(revenueOnly ? [] : [Number(cost.toFixed(group.digits)),Number(metric.toFixed(margin ? 2 : group.digits))]),
+      names.get(name)>1 && sku && sku!==name ? name+' · '+sku : name,units,revenue,
+      ...(revenueOnly ? [] : [cost,metric]),
     ]);
     if(exportGroups)exportGroups.push({currency:currency || 'Outlet currency',ranked,incomplete:group.incomplete,zeroRevenue:group.zeroRevenue});
     const rows=ranked.slice(0,500);

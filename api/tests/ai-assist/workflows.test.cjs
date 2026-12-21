@@ -62719,6 +62719,55 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   assert.equal(next.intent,'no_sale_items',next.answer);
   assert.equal(next.period,'today');
 });
+test('gross margin percentage ties round from decimals for both signs across currencies and exports',async()=>{
+  const sales=db.collection('sales');
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  const cases=[['INR',2,20000,201],['JPY',0,20000,201],['KWD',3,20000,201]];
+  const records=cases.map(([currencyCode,currencyDigits,revenue,profit])=>{
+    const scale=10**currencyDigits;
+    return {...bill,currencyCode,currencyDigits,items:[1,-1].map(sign=>({
+      item_id:sign===1?'Above':'Below',item_name:sign===1?'Above':'Below',item_quantity:1,
+      total_amount:revenue/scale,company_price_total:(revenue-sign*profit)/scale,tax_amount:0
+    }))};
+  });
+  await sales.insertMany(records);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const question='Which products have the highest profit margins?';
+  const reply=await ask(question);
+  assert.equal(reply.intent,'product_margin');
+  const download=await post('reports/product-ranking',{intent:reply.intent,report_branch:String(branch),
+    from:reply.scope.from,to:reply.scope.to,check:reply.ranking_export.check});
+  const results=cases.map(([code,digits,revenue,profit])=>{
+    const view=reply.presentations.find(v=>v.title.includes(code));
+    // Independent integer calculation in hundredths of one percent.
+    const rounded=Math.floor((profit*10000+revenue/2)/revenue)/100;
+    const expected=[1,-1].map(sign=>[sign===1?'Above':'Below',1,revenue/10**digits,
+      (revenue-sign*profit)/10**digits,sign*rounded]);
+    return {code,digits,expected,actual:view.rows,exported:download.rows.filter(row=>row[0]===code)};
+  });
+  const write=loss=>{if(process.env.MARGIN_ROUND_PROOF)fs.writeFileSync(process.env.MARGIN_ROUND_PROOF,
+    JSON.stringify({question,answer:reply.answer,results,loss},null,2));};
+  write();
+  for(const {code,expected,actual,exported} of results){
+    assert.deepEqual(actual,expected,code);
+    assert.deepEqual(exported,expected.map(row=>[code,...row]));
+  }
+  assert.equal(reply.answer.match(/1\.01%/g)?.length,3);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+  // Fractional quantities on legacy receipts can have unit costs only.
+  const weighted=(name,qty,unitCost,amount)=>({item_id:name,item_name:name,item_quantity:qty,
+    company_price:unitCost,total_amount:amount,tax_amount:0,item_unit:'kg'});
+  await sales.insertOne({...bill,currencyCode:'INR',currencyDigits:2,items:[
+    weighted('Bulk',0.5,6.01,2),weighted('Trace',0.1,10.01,1),weighted('Overflow',1,1e17,1)
+  ]});
+  const losses=await ask('Which products sold at a loss today?');
+  const loss=losses.presentations.find(v=>v.title.includes('INR'));
+  assert.deepEqual(loss.rows,[['Below',1,200,202.01,-2.01],['Bulk',0.5,2,3.01,-1.01]]);
+  assert.match(loss.note,/2 products have incomplete/);
+  assert.equal(losses.needsAttention,true);
+  write(loss);
+});
+
 test('financial product rankings isolate conflicting receipt units and precision across exports and loss alerts',async()=>{
   const sales=db.collection('sales');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.session_filter':false}});
