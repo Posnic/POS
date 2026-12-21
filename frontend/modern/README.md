@@ -285,7 +285,11 @@ A saved receipt uses the sale's original wording for the selected language.
 Missing labels use the installed language pack, then English. The current
 cashier's profile still applies to design previews and legacy receipts without
 snapshots. Cash, Card and Wallet are included in new document snapshots.
-Keep custom methods and rows with a printed reference verbatim. The existing
+Keep custom methods and rows with a printed reference verbatim.
+The default greeting is created only when the branch has no footer or the
+operator explicitly resets a template. Non-English defaults reuse the receipt
+thank-you label. English keeps its existing greeting. Stored text and blank
+footers remain literal and switching language never edits the design. The existing
 sales sync path carries the snapshot. Never rewrite earlier sales or replay a
 refund to update its wording. Run CHECK_DECIMAL_PACK=return in Tamil and
 Arabic to verify the refund block at 58 mm, 80 mm and A4.

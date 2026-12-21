@@ -1535,6 +1535,35 @@ test('first-time designs include customer details and greeting but preserve expl
     dom.window.close();
 });
 
+test('only an unset receipt greeting follows the language and original document wording', () => {
+    const { dom, w, engine, sale, $ } = setup();
+    try {
+        const current = engine.defaults({});
+        const i18n = w.PosnicPro.i18n;
+        const key = 'lang_rd_thank_you';
+        i18n.code = () => 'ta';
+        i18n.t = (id,fallback) => id===key ? 'Current shop' : fallback;
+        i18n._dict = { [key]:'Shipped' };
+        const snapshot = {schemaVersion:1,locales:{ta:{values:{[key]:'Sale <hello>'}}}};
+        const original = engine.defaults({},snapshot);
+        const fallback = engine.defaults({wording_snapshot:{schemaVersion:1,locales:{}}});
+        const custom = engine.defaults({footer_print:'Thank you! Visit again.'},snapshot);
+        const blank = engine.defaults({footer_print:''},snapshot);
+        const texts = layout => layout.blocks.filter(b=>b.type==='text').map(b=>b.text).join('');
+        for(const format of Object.keys(original.layouts)){
+            assert.equal(texts(original.layouts[format]),'Sale <hello>');
+            assert.equal(texts(fallback.layouts[format]),'Shipped');
+            assert.equal(texts(custom.layouts[format]),'Thank you! Visit again.');
+            assert.equal(texts(blank.layouts[format]),'');
+            assert.equal(texts(engine.standardLayout(format)),'Current shop');
+            const render = design => $('<div>').html(engine.render({...sale,receipt_designs:design,wording_snapshot:snapshot},format,false));
+            assert.match(render(current).text(),/Thank you! Visit again/);
+            assert.equal(render(original).find('hello').length,0);
+            assert.match(render(original).text(),/Sale <hello>/);
+        }
+    } finally { dom.window.close(); }
+});
+
 test('four-inch fixed columns give HSN its own column and keep quantity totals aligned', () => {
     const { dom, engine, sale, design, $ } = setup();
     for (const format of ['58', '80', '112']) {

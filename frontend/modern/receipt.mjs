@@ -249,7 +249,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
             designed=!!result.data.receipt_designs;
             presentation=JSON.stringify(result.presentation);
             data={...result.presentation,...result.data};
-            if(!data.receipt_designs)data.receipt_designs=designer.defaults(result.presentation);
+            if(!data.receipt_designs)data.receipt_designs=designer.defaults(result.presentation,result.data.wording_snapshot);
             if(!data.currency_type)data.currency_type=currency;
             for(const [value,format] of Object.entries(designer.contract.formats)){
                 // Keep the width with its unit when the label language differs

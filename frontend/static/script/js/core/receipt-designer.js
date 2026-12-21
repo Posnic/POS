@@ -28,12 +28,19 @@
         });
         return next;
     }
+    // Localize only when creating a new block. Existing text, including a
+    // merchant's copy of a default greeting, belongs to the saved template.
+    function defaultGreeting(snapshot) {
+        var locale = PosnicPro.i18n.code ? PosnicPro.i18n.code() : 'en';
+        if (/^en(?:-|$)/i.test(locale)) return 'Thank you! Visit again.';
+        return receiptText(snapshot)('lang_rd_thank_you', 'Thank you for shopping!');
+    }
     function standardLayout(format) {
         var sheet = !!contract.formats[format].height;
         var align = contract.formats[format].height ? 'left' : 'center';
         return { fontSize: contract.formats[format].font, blocks: [block('logo', { align: align }), block('store', { align: align, fssaiInHeader: !sheet }), block('transaction', sheet ? {} : { showTitle: false, fontSize: 10 })]
             .concat(['customer_name', 'customer_phone', 'customer_address', 'customer_tax_number'].map(function (field) { return block('field', { field: field }); }))
-            .concat([block('items', sheet ? {} : { itemLayout: 'columns', nameMaxChars: 20, lineStyle: 'dotted', fontSize: format === '58' ? 9 : 11 })].concat(sheet ? [] : [block('field', { field: 'total_quantity' })]).concat([block('totals'), block('text', { text: 'Thank you! Visit again.', align: 'center' })])) };
+            .concat([block('items', sheet ? {} : { itemLayout: 'columns', nameMaxChars: 20, lineStyle: 'dotted', fontSize: format === '58' ? 9 : 11 })].concat(sheet ? [] : [block('field', { field: 'total_quantity' })]).concat([block('totals'), block('text', { text: defaultGreeting(), align: 'center' })])) };
     }
     // Shared by the Classic and Modern editors. Normalize transparency to
     // receipt paper and strip file metadata before storing any pixels.
@@ -61,7 +68,8 @@
         if (!contract.image(src)) throw Error('This image is too detailed. Choose a smaller image.');
         return src;
     }
-    function defaults(branch) {
+    function defaults(branch, snapshot) {
+        var greeting = branch.footer_print == null ? defaultGreeting(snapshot || branch.wording_snapshot) : null;
         // Hardware Manager stores e.g. "58mm", older branches store "58" or 58.
         var roll = /^(58|80|112)(?:mm)?$/.exec(String(branch.print_width));
         var result = { version: 1, defaultFormat: branch.print_type === 'a4' ? 'a4' : roll ? roll[1] : '80', layouts: {} };
@@ -79,7 +87,7 @@
             blocks.push(block('items', { hsn: contract.fieldAvailable('hsn', branch) && on(branch.bill_print_hsn), itemLayout: sheet ? 'detailed' : 'columns', nameMaxChars: 20, lineStyle: 'dotted', fontSize: sheet ? undefined : format === '58' ? 9 : 11 }), block('totals'));
             if (on(branch.bill_print_total_qty) || (!sheet && branch.bill_print_total_qty == null)) blocks.push(block('field', { field: 'total_quantity' }));
             if (on(branch.print_sale_notes)) blocks.push(block('field', { field: 'sale_note' }));
-            if (branch.footer_print == null) blocks.push(block('text', { text: 'Thank you! Visit again.', align: 'center' }));
+            if (greeting) blocks.push(block('text', { text: greeting, align: 'center' }));
             if (branch.footer_print) blocks.push(block('text', { text: plain(branch.footer_print), align: 'center' }));
             if (branch.footer_image_caption) blocks.push(block('text', { text: branch.footer_image_caption, align: 'center' }));
             if (branch.footer_qr_url) blocks.push(block('qr', { text: branch.footer_qr_url, src: branch.footer_image || '', width: sheet ? 20 : 50, align: 'center' }));
@@ -268,16 +276,18 @@
         var line = fixedItems && ['solid', 'dashed', 'dotted'].includes(fixedItems.lineStyle) ? fixedItems.lineStyle : 'dotted';
         return css(format, Number(font)) + (fixedItems ? '.rd-fixed-columns .rd-number{white-space:nowrap;}.rd-fixed-columns td{border-bottom:0;padding-top:2px;padding-bottom:2px;}.rd-fixed-columns th,.rd-total-quantity td,.rd-grand-total{border-color:#333;border-top-style:' + line + ';border-bottom-style:' + line + ';}.rd-transaction{border-bottom-style:' + line + ';}.rd-total-quantity td{border-top:1px ' + line + ' #333;padding-top:6px;}.rd-grand-total{border-top-width:1px;border-bottom:1px ' + line + ' #333;padding-bottom:6px;}' : '');
     }
-    function render(data, format, preview) {
-        var snapshot = !preview && data.wording_snapshot;
+    function receiptText(snapshot) {
         var locale = PosnicPro.i18n.code ? PosnicPro.i18n.code() : 'en';
         var saved = snapshot && snapshot.schemaVersion === 1 && snapshot.locales && snapshot.locales[locale];
-        var text = function (key, fallback) {
+        return function (key, fallback) {
             return saved && saved.values && typeof saved.values[key] === 'string'
                 ? saved.values[key] : snapshot
                     ? ((PosnicPro.i18n._dict || {})[key] || fallback)
                     : PosnicPro.i18n.t(key, fallback);
         };
+    }
+    function render(data, format, preview) {
+        var text = receiptText(!preview && data.wording_snapshot);
         var label = function (value) {
             return PosnicPro.receiptDesignLabel ? PosnicPro.receiptDesignLabel(value, text) : value;
         };

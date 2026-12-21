@@ -131,6 +131,8 @@ module.exports=async({page,db,sale,activate,capture,touch,key,pack,errors})=>{
             const label=saved.wording_snapshot?.locales?.[process.env.POSNIC_TEST_UNIT_LANG]?.values?.[key]||pack[key];
             if(label)assert.ok(summary.text.replace(/\s+/gu,' ').includes(label),key);
         }
+        const greeting=pack.lang_rd_thank_you||'Thank you! Visit again.';
+        assert.ok(await frame.evaluate(text=>document.body.innerText.replace(/\s+/gu,' ').includes(text),greeting));
         await capture('paper-'+size);
         const output='#saved-receipt .receipt-output';
         if(desktop){
@@ -145,7 +147,7 @@ module.exports=async({page,db,sale,activate,capture,touch,key,pack,errors})=>{
         assert.equal(feedback,message);
         if(!desktop){
             const printed=await page.evaluate(()=>window.testReceiptDialogs.at(-1));
-            for(const value of ['100 g','200 g','12.00','0.00',pack.lang_after_returns||'Total after returns'])
+            for(const value of ['100 g','200 g','12.00','0.00',greeting,pack.lang_after_returns||'Total after returns'])
                 assert.ok(printed?.replace(/\s+/gu,' ').includes(value),value);
         }
         console.log('Output',size,feedback);
