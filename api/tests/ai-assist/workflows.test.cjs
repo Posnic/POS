@@ -32729,6 +32729,149 @@ async function supplierChoiceFixture(t){
   return {vendors,orders,north,west,question:'Buy 3 x FIZZ @ 12.50 from Orchid'};
 }
 
+test('supplier-first purchase asks who before items and saves one reviewed draft',async t=>{
+  const {vendors,orders,north,west}=await supplierChoiceFixture(t);
+  const question='Create a purchase order for a specific supplier.';
+  const choices=[{id:String(north),name:'Orchid North'},{id:String(west),name:'Orchid West'}];
+  const prompt=await ask(question);
+  assert.equal(prompt.intent,'purchase_line');
+  assert.equal(prompt.purchase_picker,undefined,prompt.answer);
+  assert.deepEqual(prompt.supplier_picker?.choices,choices,prompt.answer);
+  assert.equal(prompt.purchase_review,undefined);
+  assert.equal(prompt.pending_supplier,undefined);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  const follow=question=>post('ask',{conversation_id:prompt.conversation_id,question});
+  const selected=await follow('Orchid West');
+  assert.deepEqual(selected.pending_supplier,choices[1],selected.answer);
+  const priced=await follow('3 x FIZZ');
+  assert.match(priced.answer,/unit cost/i);
+  const review=await follow('12.50');
+  assert.ok(review.purchase_review,review.answer);
+  const inventory=async()=>({
+    units:(await db.collection('items').findOne({...scope,itemid:'FIZZ'})).available_quantity,
+    movements:await db.collection('stocklogs').countDocuments(scope),
+    deliveries:await db.collection('receivings').countDocuments(scope)
+  });
+  const before=await inventory();
+  assert.equal(await orders.countDocuments(scope),0);
+  await post('actions/confirm',{token:review.purchase_review});
+  await post('actions/confirm',{token:review.purchase_review},{status:400});
+  assert.equal(await orders.countDocuments(scope),1);
+  const order=await orders.findOne(scope);
+  assert.equal(String(order.supplier_id),String(west));
+  assert.equal(order.status,'draft');
+  assert.equal(order.grand_total,37.5);
+  assert.equal(order.items.length,1);
+  const line=order.items[0];
+  assert.deepEqual([line.qty_ordered,line.unit_cost,line.qty_received],[3,12.5,0]);
+  const after=await inventory();
+  assert.deepEqual(after,before);
+  const pick=supplier_selection=>post('ask',{question,supplier_selection});
+  const chosen=await pick(choices[1]);
+  assert.deepEqual(chosen.pending_supplier,choices[1]);
+  await vendors.updateOne({_id:west},{$set:{is_deleted:true}});
+  const stale=await pick(choices[1]);
+  assert.equal(stale.pending_supplier,undefined);
+  assert.deepEqual(stale.supplier_picker?.choices,[choices[0]]);
+  assert.equal(stale.purchase_review,undefined);
+  const single=await ask('Please draft a PO with a vendor');
+  assert.deepEqual(single.supplier_picker?.choices,[choices[0]]);
+  assert.equal(single.pending_supplier,undefined);
+  if(process.env.ASSIST_VENDOR_CASE)fs.writeFileSync(path.join(process.env.ASSIST_VENDOR_CASE,'supplier.json'),
+    JSON.stringify({question,answer:prompt.answer,choices,selected:selected.answer,priced:priced.answer,
+      review:review.answer,before,after,order:{supplier:order.supplier_name,status:order.status,total:order.grand_total,
+        qty:line.qty_ordered,cost:line.unit_cost,received:line.qty_received},stale:stale.answer},null,2));
+});
+
+test('supplier-first purchase keeps unnamed and ambiguous suppliers out of item selection',async t=>{
+  const {vendors,orders,west}=await supplierChoiceFixture(t);
+  const question='Prepare a purchase order for one supplier';
+  const start=await ask(question);
+  assert.ok(start.supplier_picker,start.answer);
+  const follow=question=>post('ask',{conversation_id:start.conversation_id,question});
+  const missing=await follow('3 x FIZZ @ 12.50');
+  assert.equal(missing.purchase_review,undefined);
+  assert.ok(missing.supplier_picker,missing.answer);
+  const ambiguous=await follow('Orchid');
+  assert.equal(ambiguous.supplier_picker?.choices.length,2,ambiguous.answer);
+  const many=await vendors.insertMany(Array.from({length:14},(_,i)=>({...scope,name:'Supplier '+i})));
+  t.after(()=>vendors.deleteMany({_id:{$in:Object.values(many.insertedIds)}}));
+  const list=await ask(question);
+  assert.equal(list.supplier_picker,undefined);
+  assert.match(list.answer,/supplier.*name/i);
+  const typed=await post('ask',{question:'Orchid West',conversation_id:list.conversation_id});
+  assert.equal(typed.pending_supplier?.id,String(west),typed.answer);
+  const report=await ask(question);
+  const unrelated=await post('ask',{question:'Show sales today',conversation_id:report.conversation_id});
+  assert.notEqual(unrelated.intent,'purchase_line');
+  assert.equal(await orders.countDocuments(scope),0);
+});
+
+test('supplier-first purchase respects private chat and does not archive directory choices',async t=>{
+  const {orders}=await supplierChoiceFixture(t);
+  const question='Create a purchase order for a particular vendor';
+  const prompt=await ask(question);
+  assert.equal(prompt.supplier_picker?.choices.length,2);
+  const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(prompt.conversation_id)});
+  assert.equal(chat.messages.at(-1).payload.supplier_picker,undefined);
+  assert.equal(chat.messages.at(-1).payload.awaiting_supplier,true);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}});
+  const privateReply=await ask(question);
+  assert.match(privateReply.answer,/Chat history is off/);
+  assert.equal(privateReply.supplier_picker,undefined);
+  assert.equal(privateReply.awaiting_supplier,undefined);
+  assert.equal(privateReply.purchase_review,undefined);
+  assert.equal(await orders.countDocuments(scope),0);
+});
+
+if(process.env.ASSIST_VENDOR_UI)for(const width of [320,390,768,1440])
+test('supplier-first purchase widget collects the order after keyboard selection at '+width,async t=>{
+  const {orders,west}=await supplierChoiceFixture(t);
+  const question='Create a purchase order for a specific supplier.';
+  const dir=process.env.ASSIST_VENDOR_UI;
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,false,width===320?680:920);
+  const capture=async stage=>{
+    await audit('vendor-'+stage);
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  const buttons='.assist-supplier-choices button';
+  await page.waitForSelector(buttons);
+  const names=await page.$$eval(buttons,buttons=>buttons.map(b=>b.textContent));
+  assert.deepEqual(names,['Orchid North','Orchid West']);
+  await page.focus(buttons+':last-child');
+  await capture('suppliers');
+  await page.keyboard.press('Enter');
+  await waitText('.assist-feed','order from Orchid West');
+  const send=async value=>{
+    await page.type('#ai-assist-chat form textarea',value);
+    await page.keyboard.press('Enter');
+  };
+  await send('3 x FIZZ');
+  await waitText('.assist-feed','unit cost for 3');
+  await capture('cost');
+  await send('12.50');
+  const approve='.assist-purchase-approval button[data-pending-change]';
+  await page.waitForSelector(approve);
+  await waitText('.assist-business-report','37.50');
+  await page.$eval(approve,b=>b.scrollIntoView({block:'nearest'}));
+  await capture('review');
+  assert.equal(await orders.countDocuments(scope),0);
+  await page.click(approve);
+  await waitText('.assist-feed','Purchase order draft saved.');
+  const order=await orders.findOne(scope);
+  assert.equal(await orders.countDocuments(scope),1);
+  assert.equal(String(order.supplier_id),String(west));
+  assert.equal(order.status,'draft');
+  assert.equal(order.grand_total,37.5);
+  await capture('saved');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route==='ask-posnic/actions/confirm')
+    .map(e=>({route:e.route,question:e.question,status:e.status,choice:e.body?.supplier_selection?.name,answer:e.response?.answer})));
+  assert.equal(calls[1].choice,'Orchid West');
+  assert.equal(calls.filter(c=>c.route==='ask-posnic/actions/confirm').length,1);
+  fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify({names,calls,supplier:order.supplier_name,
+    qty:order.items[0].qty_ordered,unitCost:order.items[0].unit_cost,total:order.grand_total,status:order.status}));
+});
+
 test('supplier choices retain priced lines, reject stale selections and require an independent approval',async t=>{
   const {vendors,orders,north,west,question}=await supplierChoiceFixture(t);
   const before=await orders.countDocuments(scope);

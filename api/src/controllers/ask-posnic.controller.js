@@ -780,12 +780,18 @@ class AskPosnicController {
       const access = require('../services/ai-assist-access');
       const inventoryChat = require('../services/ai-assist-inventory-chat');
       const budgetRequest = require('../services/ai-assist-purchase-budget').matches(question);
-      const namedOrder = !budgetRequest && inventoryChat.supplierOrder(question);
+      let namedOrder = !budgetRequest && inventoryChat.supplierOrder(question);
       const cost = inventoryChat.unitCost(question);
       let purchase = namedOrder ? namedOrder.lines : !budgetRequest && inventoryChat.purchaseLine(question);
       const quantityReply = require('../services/ai-assist-order-lines').startsWithQuantity(question);
-      const previousPurchase = !namedOrder && req.body?.conversation_id && (cost !== null || purchase || quantityReply)
-        ? await platform.previousAnswer(req, req.body.conversation_id) : null;
+      const replyName = !namedOrder && !budgetRequest && req.assistAccess.cloud && req.body?.conversation_id &&
+        !purchase && !quantityReply && cost===null && inventoryChat.supplierReply(question);
+      const previousPurchase = !namedOrder && req.body?.conversation_id && (cost !== null || purchase || quantityReply || replyName)
+        ? await platform.previousAnswer(req, req.body.conversation_id, {requireLastMessage:true}) : null;
+      if (previousPurchase?.intent==='purchase_line' && previousPurchase.awaiting_supplier && !purchase) {
+        if (replyName) namedOrder={name:replyName,lines:null};
+        else if (quantityReply || cost!==null) namedOrder={chooseSupplier:true,lines:null};
+      }
       const pickerSupplier=req.body.purchase_supplier;
       if (pickerSupplier!=null && (!purchase || namedOrder || req.body.supplier_selection!=null))
         return res.status(400).json({type:'error',message:'Choose an item from the current purchase request.'});
@@ -925,7 +931,10 @@ class AskPosnicController {
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        // Supplier options are a live directory lookup, not conversation history.
+        const archived = { ...data };
+        delete archived.supplier_picker;
+        await platform.saveMessage(req, data.conversation_id, 'assistant', archived);
         // Mobile needs the amounts from the signed draft to render each supplier.
         // Keep this extra view out of archived conversation text.
         if (data.purchase_review && req.body.client?.surface === 'mobile') {

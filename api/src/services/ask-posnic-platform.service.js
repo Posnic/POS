@@ -938,10 +938,13 @@ async function previousAnswer(req, conversationId, { receiptTopic = false, requi
     await collection('ask_posnic_conversations')
   ).findOne(
     { _id: new ObjectId(conversationId), ...scope(req) },
-    { projection: { messages: { $slice: -20 } } }
+    { projection: { messages: { $slice: requireLastMessage && !receiptTopic ? -1 : -20 } } }
   );
   const cutoff = retention.cutoffFor(preferences);
-  if (requireLastMessage && row?.messages?.at(-1)?.role !== 'assistant') return null;
+  if (requireLastMessage) {
+    const last = row?.messages?.at(-1);
+    if (last?.role !== 'assistant' || !retention.isCurrent(last, cutoff)) return null;
+  }
   const answers = (row?.messages || [])
     .filter(message => message.role === 'assistant' && retention.isCurrent(message, cutoff))
     .map(message => message.payload);
