@@ -6728,6 +6728,65 @@ test('multilingual cash checkout requires confirmation and replays one paid rece
   if(process.env.ASSIST_SPOKEN_SALE_PROOF)fs.writeFileSync(process.env.ASSIST_SPOKEN_SALE_PROOF,JSON.stringify(cases,null,2));
 });
 
+test('spoken measures select the selling unit and reconcile fractional cash receipts',async()=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  const rice=await item('R-KG',{name:'Rice',unit:'kg',selling_price:80});
+  const oil=await item('O-L',{name:'Oil',unit:'litre',selling_price:96});
+  const pack=await item('R-P',{name:'Rice',unit:'packet',selling_price:40});
+  const small=await item('O-ML',{name:'Oil',unit:'ml',selling_price:1});
+  const ids=[rice,oil,pack,small];
+  const stock=()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  const records=[];
+  for(const [question,weights] of [
+    ['Sell half a kilo of Rice and a quarter litre of Oil for cash',[0.5,0.25]],
+    ['डेढ़ किलो Rice, आधा लीटर Oil की कैश सेल करें',[1.5,0.5]],
+    ['முக்கால் கிலோ Rice, அரை லிட்டர் Oil க்கு கேஷ் சேல் பண்ணுங்க',[0.75,0.5]],
+  ]){
+    const before=await stock(),draft=await ask(question);
+    assert.ok(draft.cash_review,question+' '+draft.answer);
+    const expected=weights[0]*80+weights[1]*96;
+    assert.deepEqual(draft.receipt_summary.lines.map(x=>[x.item_name,x.qty]),[['Rice',weights[0]],['Oil',weights[1]]]);
+    assert.equal(draft.receipt_summary.total,expected);
+    assert.deepEqual(await stock(),before);
+    assert.equal(await db.collection('sales').countDocuments(scope),records.length);
+    const route='cash-sales/'+draft.cash_review+'/confirm',body={cash_received:200};
+    const receipt=await post(route,body),retry=await post(route,body);
+    assert.equal(retry.sales_id,receipt.sales_id);
+    const sale=await db.collection('sales').findOne({...scope,_id:new ObjectId(receipt.sales_id)});
+    const lines=sale.items.map(x=>[String(x.item_id),x.item_quantity]);
+    assert.deepEqual(lines,[[String(rice),weights[0]],[String(oil),weights[1]]]);
+    assert.deepEqual([sale.sales_total,sale.cash_received,sale.change_due,sale.payment_status],[expected,200,200-expected,'Paid']);
+    const after=await stock();
+    assert.deepEqual(after,[before[0]-weights[0],before[1]-weights[1],10,10]);
+    assert.equal(await db.collection('sales').countDocuments(scope),records.length+1);
+    records.push({question,answer:draft.answer,weights,lines,before,after,total:sale.sales_total,cash:sale.cash_received,
+      change:sale.change_due,status:sale.payment_status,sale:receipt.sales_id,replay:retry.sales_id});
+  }
+  if(process.env.ASSIST_MEASURE_PROOF)fs.writeFileSync(process.env.ASSIST_MEASURE_PROOF,JSON.stringify({ids,records},null,2));
+});
+
+test('spoken measures keep exact product names and require compatible outlet units',async()=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});
+  await item('BOX',{name:'Half Kilo Rice',unit:'box',selling_price:56});
+  await item('BULK',{name:'Rice',unit:'kg',selling_price:80});
+  await item('ONLY',{name:'Beans',unit:'packet',selling_price:32});
+  await item('OTHER',{name:'Beans',unit:'kg',branch_id:otherBranch});
+  const exact=await ask('Sell Half Kilo Rice for cash');
+  assert.deepEqual(exact.receipt_summary.lines.map(l=>[l.item_name,l.qty,l.unit]),[['Half Kilo Rice',1,'box']]);
+  const mismatch=await post('ask',{question:'Sell half a kilo of Beans for cash'},{status:400,envelope:true});
+  assert.equal(mismatch.item_picker.requestedUnit,'kg');
+  assert.equal(mismatch.item_picker.quantity,0.5);
+  assert.deepEqual(mismatch.item_picker.choices.map(c=>[c.code,c.unit]),[['ONLY','packet']]);
+  const counted=await ask('Half a kilogram of Rice, cash');
+  assert.equal(counted.receipt_summary.total,40);
+  await item('COLLISION',{name:'Kilo of Rice',unit:'bag',selling_price:96});
+  const conflict=await post('ask',{question:'Sell half a kilo of Rice for cash'},{status:400,envelope:true});
+  assert.match(conflict.message,/selling unit/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('cash sale chat recognizes spoken quantities and preserves exact numbered item names',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

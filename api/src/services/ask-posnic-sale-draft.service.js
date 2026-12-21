@@ -111,14 +111,16 @@ async function searchPage(model, items, text, channel, after, supplierId) {
 const sellingUnits = [
   ['carton','cartons'], ['pack','packs'], ['packet','packets'], ['box','boxes'],
   ['can','cans'], ['bag','bags'], ['bottle','bottles'], ['piece','pieces','pc','pcs'],
-  ['kg','kilo','kilos','kilogram','kilograms'], ['g','gram','grams'],
-  ['l','liter','liters','litre','litres'], ['ml','milliliter','milliliters','millilitre','millilitres'],
+  ['kg','kilo','kilos','kilogram','kilograms','किलो','किलोग्राम','கிலோ'], ['g','gram','grams'],
+  ['l','liter','liters','litre','litres','लीटर','लीटरों','லிட்டர்'], ['ml','milliliter','milliliters','millilitre','millilitres'],
 ];
 function sellingUnit(word) {
   return sellingUnits.find(group => group.includes(word.toLowerCase()));
 }
 function packageQuery(query) {
-  const prefix = /^([a-z]+)\s+of\s+(.+)$/i.exec(query);
+  const measure = /^(\S+)\s+(?:of\s+)?(.+)$/i.exec(query);
+  const prefix = measure && ['kg','l'].includes(sellingUnit(measure[1])?.[0])
+    ? measure : /^([a-z]+)\s+of\s+(.+)$/i.exec(query);
   const suffix = !prefix && /^(.+?)\s+([a-z]+)$/i.exec(query);
   if (!prefix && !suffix) return;
   const label = prefix ? prefix[2] : suffix[1];

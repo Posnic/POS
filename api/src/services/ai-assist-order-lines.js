@@ -18,6 +18,21 @@ for (const words of [
 ]) {
   words.split(' ').forEach((word, index) => localCounts.set(word, index + 1));
 }
+// A spoken fraction needs a matching weight or volume unit. Never convert
+// between units or treat a fraction of a packet as a loose product.
+const measures = new Map([
+  ['quarter',0.25],['a quarter',0.25],['one quarter',0.25],['पाव',0.25],['கால்',0.25],
+  ['half',0.5],['one half',0.5],['आधा',0.5],['आधी',0.5],['அரை',0.5],
+  ['three quarters',0.75],['पौना',0.75],['முக்கால்',0.75],
+  ['डेढ़',1.5],['डेढ',1.5],['ஒன்றரை',1.5],['ढाई',2.5],
+]);
+const measuredLine = new RegExp('^(' + [...measures.keys()].join('|') + ')\\s+(?:of\\s+)?(?:a\\s+)?((\\S+)\\s+.+)$','i');
+function measure(text) {
+  const hit = measuredLine.exec(text);
+  const units = hit && drafts.sellingUnit(hit[3]);
+  if (units && ['kg', 'l'].includes(units[0]))
+    return { quantity: measures.get(hit[1].toLowerCase()), query: hit[2], units };
+}
 const digits = '[0-9०-९௦-௯]';
 const numeric = digits + '+(?:\\.' + digits + '{1,3})?';
 const spokenQuantity = [...localCounts.keys()].join('|') + '|' +
@@ -232,7 +247,17 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
       const name = part.trim(),
         match = name.match(counted) || name.match(compact);
       const tail = tailCount(name) || (paired && /^(.+?)\s+([1-9]\d?)$/.exec(name));
-      const exact = (match || tail) && await lookup(name);
+      const measured = forSale && channel === 'pos' && measure(name);
+      const exact = (measured || match || tail) && await lookup(name);
+      if (measured && !exact) {
+        // An exact name or code for the shorter phrase can identify a
+        // different package. Do not apply a fractional count to that item.
+        const item = await lookup(measured.query);
+        if (item && !measured.units.includes(String(item.unit).trim().toLowerCase()))
+          throw Object.assign(new Error('Check the selling unit and enter the exact SKU and quantity.'), {statusCode:400});
+        lines.push(measured.quantity + ' x ' + (item ? String(item._id) : measured.query));
+        continue;
+      }
       // A quantity after a numbered product ("7 Up six") belongs to the whole name.
       const suffix = tail && !exact && !match?.[2] && (!match || await lookup(tail[1])) ? tail : null;
       const hasCount = match && !suffix && !exact;
@@ -297,6 +322,6 @@ module.exports = {
   hasTrailingSpokenQuantity: (text) => trailingCount.test(text.trim()),
   startsWithQuantity: (text) => {
     const first = text.split(/\r?\n/, 1)[0].trim();
-    return counted.test(first) || compact.test(first);
+    return counted.test(first) || compact.test(first) || !!measure(first);
   },
 };
