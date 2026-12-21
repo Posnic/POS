@@ -45419,7 +45419,7 @@ test('stale register review checks open timestamps, isolated exports and schedul
   if(process.env.STALE_TILL_PROOF)fs.writeFileSync(process.env.STALE_TILL_PROOF,JSON.stringify({question,at,opened,answer:report.answer,view:file.view,runs,captures,settings,custom:custom.presentation.stats,threshold:twelve.schedule_setup.stale_hours}));
 });
 
-test('register monitors recheck changing counts and open tills before sending or staying quiet',async()=>{
+test('register monitors recheck changing counts and open tills before sending or staying quiet',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const store=db.collection('cashregister'),jobs=db.collection('ask_posnic_schedules');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
@@ -45431,6 +45431,65 @@ test('register monitors recheck changing counts and open tills before sending or
   const base={...scope,register_id,register_name:'Front'};
   const closed=(days,delta)=>({...base,register_status:'Closed',register_closedate:new Date(+at-days*86400000),
     closing_expected:100,closing_counted:100+delta,over_short:delta});
+  const screens=[];
+  let browser;
+  async function inspectSchedule(id,state){
+    if(!process.env.MONITOR_STATUS_WEB)return;
+    if(!browser){
+      browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+      t.after(()=>browser.close());
+    }
+    const page=await browser.newPage(),errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    page.setDefaultTimeout(8000);
+    const filter={_id:new ObjectId(id)};
+    const before=await jobs.findOne(filter);
+    await openScheduleFixture(page);
+    await page.waitForFunction(id=>$('.assist-schedule-row').toArray().some(el=>$(el).data('scheduleId')===id),{},id);
+    for(const width of [320,390,768,1440]){
+      await page.setViewport({width,height:840});
+      const card=await page.evaluateHandle(id=>$('.assist-schedule-row').toArray().find(el=>$(el).data('scheduleId')===id),id);
+      const details=await card.evaluate(el=>{
+        const box=el.getBoundingClientRect();
+        return {text:el.innerText,actions:Array.from(el.querySelectorAll('button'),b=>b.innerText),
+          fits:box.left>=0 && box.right<=innerWidth+1 && el.scrollWidth<=el.clientWidth+1};
+      });
+      const image=state+'-'+width+'.png';
+      await card.screenshot({path:path.join(process.env.MONITOR_STATUS_WEB,image)});
+      assert.ok(details.fits,JSON.stringify(details));
+      assert.match(details.text,/Register figures changed. Nothing was sent/);
+      assert.ok(details.actions.includes('History'));
+      if(state==='suspended'){
+        assert.ok(details.actions.includes('Resume') && !details.actions.includes('Run now'));
+        assert.match(details.text,/Retries disabled/);
+        assert.doesNotMatch(details.text,/Retry 1 of|Next check|Retries exhausted/);
+      }else{
+        assert.match(details.text,/Retry 1 of 1/);
+        assert.doesNotMatch(details.text,/in 15 minutes/);
+        assert.ok(details.actions.includes('Pause'));
+      }
+      const clickAction=async name=>{
+        const button=await card.$('button[aria-label^="'+name+'"]');
+        assert.ok(button,name);
+        await button.click();
+        await page.waitForSelector('dialog[open]',{visible:true});
+      };
+      await clickAction('History');
+      const history=await page.$eval('dialog[open] li',el=>el.innerText);
+      assert.match(history,state==='suspended'?/Preparation stopped/:/Preparation failed/);
+      await page.click('dialog[open] button[aria-label="Close"]');
+      await page.waitForSelector('dialog[open]',{hidden:true});
+      const action=state==='suspended'?'Resume':'Pause';
+      await clickAction(action);
+      await page.click('dialog[open] .btn-outline-secondary');
+      await page.waitForSelector('dialog[open]',{hidden:true});
+      assert.deepEqual(await jobs.findOne(filter),before);
+      screens.push({width,state,image,history,cancelled:action,...details});
+      await card.dispose();
+    }
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
   const results=[];
   for(const [question,report,initial,retry_limit=1] of [
     ['Monitor tills open for twelve hours daily','stale_registers',null],
@@ -45470,6 +45529,7 @@ test('register monitors recheck changing counts and open tills before sending or
     const pending=await jobs.findOne(filter);
     assert.match(pending.last_error,/Register figures changed. Nothing was sent/);
     const evidence={question,report,initial,original,first:first[0].status,message:pending.last_error,captures};
+    if(initial===0 || !retry_limit)await inspectSchedule(saved._id,pending.last_status);
     if(!retry_limit){
       assert.equal(pending.enabled,false);
       assert.match(pending.last_error,/before resuming/);
@@ -45478,7 +45538,7 @@ test('register monitors recheck changing counts and open tills before sending or
       results.push({...evidence,retry:'disabled'});
       continue;
     }
-    assert.match(pending.last_error,/15 minutes/);
+    assert.match(pending.last_error,/Retry scheduled/);
     assert.equal(+pending.next_run_at,+retry);
     assert.equal(+pending.retry_period_at,+at);
     const run=()=>runner.sweep({db,context,at:retry,send});
@@ -45497,7 +45557,7 @@ test('register monitors recheck changing counts and open tills before sending or
     results.push({...evidence,retry:second[0].status});
     await jobs.updateOne(filter,{$set:{enabled:false}});
   }
-  if(process.env.TILL_MONITOR_PROOF)fs.writeFileSync(process.env.TILL_MONITOR_PROOF,JSON.stringify({at,retry,results},null,2));
+  if(process.env.TILL_MONITOR_PROOF)fs.writeFileSync(process.env.TILL_MONITOR_PROOF,JSON.stringify({at,retry,results,screens},null,2));
 });
 
 test('scheduled loss and register monitors reconcile scoped periods, retry once and stop after permission changes',async()=>{

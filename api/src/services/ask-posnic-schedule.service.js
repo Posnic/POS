@@ -910,7 +910,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
             ? 'Delivery was not confirmed. Check the provider before re-enabling.'
             : changed ? (stop
               ? 'Register figures changed. Nothing was sent. Review the register before resuming.'
-              : 'Register figures changed. Nothing was sent. Retrying in 15 minutes.')
+              : 'Register figures changed. Nothing was sent. Retry scheduled.')
             : stop ? 'Preparation stopped. Check owner access and report settings before resuming.'
               : 'Preparation failed. Check owner access and report settings.',
           ...(!delivering && !stop && manual ? {manual_retry:true} : {}),

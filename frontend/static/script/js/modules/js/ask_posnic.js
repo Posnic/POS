@@ -460,7 +460,8 @@ PosnicPro.askposnic = {
                 }
                 if(row.enabled && row.next_run_at && !busy)
                     $('<div class="assist-next-run">').text((row.preparation_failures?'Retry '+row.preparation_failures+' of '+(row.retry_limit??2):'Next check')+' · '+when(row.next_run_at)).appendTo(body);
-                var status=row.last_status==='needs_review'?labelsByStatus.needs_review:
+                var status=row.last_status==='suspended' && row.retry_limit===0?'Retries disabled':
+                    row.last_status==='needs_review'?labelsByStatus.needs_review:
                     row.running_at?(row.run_phase==='preparing'?'Preparing report':'Processing'):labelsByStatus[row.last_status]||'Waiting for first run';
                 if(uncertain){
                     $('<div class="assist-delivery-warning">').text('Delivery paused. The recipient may already have this report. Check delivery history with support before resuming.').appendTo(body);
@@ -527,7 +528,7 @@ PosnicPro.askposnic = {
                     var events=$('<ol>').appendTo(content);
                     history.forEach(function(entry){
                         var item=$('<li>').appendTo(events);
-                        $('<strong>').text(labelsByStatus[entry.status]||entry.status).appendTo(item);
+                        $('<strong>').text(entry.status==='suspended'?'Preparation stopped':labelsByStatus[entry.status]||entry.status).appendTo(item);
                         $('<time>').text(when(entry.at)).appendTo(item);
                     });
                     showDialog(modal);
