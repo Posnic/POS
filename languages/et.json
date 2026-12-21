@@ -1074,6 +1074,8 @@
   "lang_created": "Loodud",
   "lang_createdate_title": "Loodud kuupäev",
   "lang_credit_carried": "Krediit kantud",
+  "lang_document_copy_warning": "Koopia võib olla aegunud. Muudatuste tegemiseks avage originaal.",
+  "lang_document_copies": "Sünkroonitud koopiad (kirjutuskaitstud)",
   "lang_credit_check_original_till": "Kontrollige algses kassas",
   "lang_credit_default_limit": "Krediidi maksejõuetuse",
   "lang_credit_limits_and_payment_reminders": "Krediidilimiidid ja maksete meeldetuletused.",

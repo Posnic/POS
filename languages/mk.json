@@ -1074,6 +1074,8 @@
   "lang_created": "Создадено",
   "lang_createdate_title": "Датум на создавање",
   "lang_credit_carried": "Кредит пренесен",
+  "lang_document_copy_warning": "Копијата може да е застарена. За измени отворете го оригиналот.",
+  "lang_document_copies": "Синхронизирани копии (само за читање)",
   "lang_credit_check_original_till": "Проверете на првичната каса",
   "lang_credit_default_limit": "Кредитен лимит",
   "lang_credit_limits_and_payment_reminders": "Кредитни лимити и потсетници за плаќање.",

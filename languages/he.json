@@ -1074,6 +1074,8 @@
   "lang_created": "נוצר",
   "lang_createdate_title": "תאריך יצירה",
   "lang_credit_carried": "אשראי נשא",
+  "lang_document_copy_warning": "ייתכן שהעותק אינו מעודכן. לביצוע שינויים יש לפתוח את המקור.",
+  "lang_document_copies": "עותקים מסונכרנים (לקריאה בלבד)",
   "lang_credit_check_original_till": "יש לבדוק בקופה המקורית",
   "lang_credit_default_limit": "מגבלת ברירת מחדל באשראי",
   "lang_credit_limits_and_payment_reminders": "גבולות אשראי ותזכורות לתשלום.",

@@ -1083,6 +1083,8 @@
   "lang_created": "創建",
   "lang_createdate_title": "建立日期",
   "lang_credit_carried": "承擔的信用",
+  "lang_document_copy_warning": "此副本可能並非最新版本。如需變更，請開啟原始文件。",
+  "lang_document_copies": "已同步副本（唯讀）",
   "lang_credit_check_original_till": "請在原收銀機上核對",
   "lang_credit_default_limit": "信用違約限額",
   "lang_credit_limits_and_payment_reminders": "信用限額和付款提醒。",

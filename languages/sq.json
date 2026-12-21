@@ -1074,6 +1074,8 @@
   "lang_created": "Krijuar",
   "lang_createdate_title": "Data e krijimit",
   "lang_credit_carried": "Kredia e bartur",
+  "lang_document_copy_warning": "Kopja mund të jetë e vjetruar. Hapni origjinalin për të bërë ndryshime.",
+  "lang_document_copies": "Kopje të sinkronizuara (vetëm për lexim)",
   "lang_credit_check_original_till": "Kontrolloni te kasa fillestare",
   "lang_credit_default_limit": "Kufiri i pamundësimit",
   "lang_credit_limits_and_payment_reminders": "Kufijtë e kredisë dhe kujtesat e pagesave.",

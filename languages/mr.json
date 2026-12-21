@@ -1085,6 +1085,8 @@
   "lang_created": "तयार केले",
   "lang_createdate_title": "तयार दिनांक",
   "lang_credit_carried": "क्रेडिट घेण्या",
+  "lang_document_copy_warning": "ही प्रत जुनी असू शकते. बदल करण्यासाठी मूळ दस्तऐवज उघडा.",
+  "lang_document_copies": "सिंक केलेल्या प्रती (फक्त वाचण्यासाठी)",
   "lang_credit_check_original_till": "मूळ कॅश काउंटरवर तपासा",
   "lang_credit_default_limit": "क्रेडिट डिफॉल्ट",
   "lang_credit_limits_and_payment_reminders": "क्रेडिट मर्यादा आणि पेमेंट रिमर",

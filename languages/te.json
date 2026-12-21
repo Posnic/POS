@@ -678,6 +678,8 @@
   "lang_created": "సృష్టించబడింది",
   "lang_createdate_title": "సృష్టించిన తేదీ",
   "lang_credit_carried": "ముందుకు తెచ్చిన క్రెడిట్",
+  "lang_document_copy_warning": "ఈ కాపీ పాతది కావచ్చు. మార్పులు చేయడానికి అసలు పత్రాన్ని తెరవండి.",
+  "lang_document_copies": "సింక్ చేసిన కాపీలు (చదవడానికి మాత్రమే)",
   "lang_credit_check_original_till": "అమ్మకం జరిగిన కౌంటర్‌లో తనిఖీ చేయండి",
   "lang_credit_default_limit": "డిఫాల్ట్ క్రెడిట్ పరిమితి",
   "lang_credit_limits_and_payment_reminders": "క్రెడిట్ పరిమితులు మరియు చెల్లింపు రిమైండర్లు.",

@@ -678,6 +678,8 @@
   "lang_created": "Dibuat",
   "lang_createdate_title": "Tanggal dibuat",
   "lang_credit_carried": "Kredit yang dibawa",
+  "lang_document_copy_warning": "Salinan ini mungkin sudah usang. Buka dokumen asli untuk mengubahnya.",
+  "lang_document_copies": "Salinan tersinkron (hanya baca)",
   "lang_credit_check_original_till": "Periksa di kasir asal",
   "lang_credit_default_limit": "Batas kredit bawaan",
   "lang_credit_limits_and_payment_reminders": "Batas kredit dan pengingat pembayaran.",

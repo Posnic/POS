@@ -678,6 +678,8 @@
   "lang_created": "Erstellt",
   "lang_createdate_title": "Erstellungsdatum",
   "lang_credit_carried": "Übertragener Kredit",
+  "lang_document_copy_warning": "Die Kopie kann veraltet sein. Öffnen Sie zum Bearbeiten das Original.",
+  "lang_document_copies": "Synchronisierte Kopien (schreibgeschützt)",
   "lang_credit_check_original_till": "An der ursprünglichen Kasse prüfen",
   "lang_credit_default_limit": "Standard-Kreditlimit",
   "lang_credit_limits_and_payment_reminders": "Kreditlimits und Zahlungserinnerungen.",

@@ -1107,6 +1107,8 @@
   "lang_created": "Aangemaakt",
   "lang_createdate_title": "Aanmaakdatum",
   "lang_credit_carried": "Openstaand krediet",
+  "lang_document_copy_warning": "Deze kopie kan verouderd zijn. Open het origineel om wijzigingen aan te brengen.",
+  "lang_document_copies": "Gesynchroniseerde kopieën (alleen-lezen)",
   "lang_credit_check_original_till": "Controleer op de oorspronkelijke kassa",
   "lang_credit_default_limit": "Standaard kredietlimiet",
   "lang_credit_limits_and_payment_reminders": "Kredietlimieten en betalingsherinneringen.",

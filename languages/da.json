@@ -1074,6 +1074,8 @@
   "lang_created": "Oprettet",
   "lang_createdate_title": "Oprettelsesdato",
   "lang_credit_carried": "Bearbejdet kredit",
+  "lang_document_copy_warning": "Kopien kan være forældet. Åbn originalen for at foretage ændringer.",
+  "lang_document_copies": "Synkroniserede kopier (skrivebeskyttet)",
   "lang_credit_check_original_till": "Kontrollér på den oprindelige kasse",
   "lang_credit_default_limit": "Kreditmisligholdelsesgrænse",
   "lang_credit_limits_and_payment_reminders": "Kreditgrænser og betalingspåmindelser.",

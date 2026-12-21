@@ -678,6 +678,8 @@
   "lang_created": "Créé le",
   "lang_createdate_title": "Date de création",
   "lang_credit_carried": "Crédit reporté",
+  "lang_document_copy_warning": "Cette copie peut être obsolète. Ouvrez l’original pour le modifier.",
+  "lang_document_copies": "Copies synchronisées (lecture seule)",
   "lang_credit_check_original_till": "Vérifier sur la caisse d’origine",
   "lang_credit_default_limit": "Limite de crédit par défaut",
   "lang_credit_limits_and_payment_reminders": "Limites de crédit et rappels de paiement.",

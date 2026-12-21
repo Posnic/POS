@@ -30,6 +30,30 @@ sales reports or as authority to issue, collect, print or send a document.
   time, omit deleted rows and present the source date. Search by number within
   the allowed rows. Never pass a summary ID to an editable document route.
 
+## Find a copy in Modern
+
+In New Sale, open Quotes or Invoices. The source buttons appear when
+the branch has a received copy for that document type. This installation
+retains the original list, buyer lookup, balance summaries and commands.
+Synced copies lists only received records, with no buyer fallback or actions.
+Filter by document number, status and last change date. Sort by last change
+or total. The original and received lists keep separate filters and pages.
+Enter opens the selected copy. Escape rechecks the list, returning focus
+to that row or to search if it disappeared. Check the original before
+making changes. Amounts are snapshots and never enter this till's totals.
+
+The existing document list endpoints enforce the same permission and
+feature checks for both sources. A prefixed copy ID cannot open an original.
+No independent route, command, stored preference or Classic change is needed.
+The Classic lists still show local originals only.
+
+For a synthetic end-to-end check, set POSNIC_GATEWAY_ROOT and
+CHECK_DOCUMENT_COPIES=1 and run
+`node frontend/modern/tests/authenticated.cjs --invoices-limited` or
+`node frontend/modern/tests/authenticated.cjs --quotation-list-ar-touch --electron`.
+The fixture uses the Gateway router with synthetic device authentication
+and an authenticated user in the application.
+
 ## Integration order
 
 Verify the Gateway first, then the separately distributed compatible agent,

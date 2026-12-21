@@ -1074,6 +1074,8 @@
   "lang_created": "Maħluq",
   "lang_createdate_title": "Data maħluqa",
   "lang_credit_carried": "Kreditu mġarr",
+  "lang_document_copy_warning": "Din il-kopja tista’ tkun skaduta. Iftaħ l-oriġinal biex tagħmel bidliet.",
+  "lang_document_copies": "Kopji sinkronizzati (qari biss)",
   "lang_credit_check_original_till": "Iċċekkja fuq il-kaxxa oriġinali",
   "lang_credit_default_limit": "Limitu ta' inadempjenza tal-kreditu",
   "lang_credit_limits_and_payment_reminders": "Limiti tal-kreditu u tfakkiriet fil-ħlas.",

@@ -1074,6 +1074,8 @@
   "lang_created": "Creat",
   "lang_createdate_title": "Data creării",
   "lang_credit_carried": "Creditul transportat",
+  "lang_document_copy_warning": "Copia poate fi învechită. Deschideți originalul pentru modificări.",
+  "lang_document_copies": "Copii sincronizate (doar în citire)",
   "lang_credit_check_original_till": "Verificați la casa inițială",
   "lang_credit_default_limit": "Limita de nerambursare",
   "lang_credit_limits_and_payment_reminders": "Limite de credit și mementouri de plată.",

@@ -678,6 +678,8 @@
   "lang_created": "සෑදූ",
   "lang_createdate_title": "සෑදූ දිනය",
   "lang_credit_carried": "ඉදිරියට ගෙන යන ණය",
+  "lang_document_copy_warning": "මෙම පිටපත යල් පැන තිබිය හැක. වෙනස්කම් කිරීමට මුල් ලේඛනය විවෘත කරන්න.",
+  "lang_document_copies": "සමමුහුර්ත පිටපත් (කියවීමට පමණි)",
   "lang_credit_check_original_till": "මුල් මුදල් කවුන්ටරයෙන් පරීක්ෂා කරන්න",
   "lang_credit_default_limit": "පෙරනිමි ණය සීමාව",
   "lang_credit_limits_and_payment_reminders": "ණය සීමා සහ ගෙවීම් සිහිකැඳවීම්.",

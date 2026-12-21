@@ -1085,6 +1085,8 @@
   "lang_created": "Dicipta",
   "lang_createdate_title": "Tarikh Dicipta",
   "lang_credit_carried": "Kredit dibawa",
+  "lang_document_copy_warning": "Salinan ini mungkin lapuk. Buka dokumen asal untuk membuat perubahan.",
+  "lang_document_copies": "Salinan disegerakkan (baca sahaja)",
   "lang_credit_check_original_till": "Semak di kaunter asal",
   "lang_credit_default_limit": "Had lalai kredit",
   "lang_credit_limits_and_payment_reminders": "Had kredit dan peringatan pembayaran.",

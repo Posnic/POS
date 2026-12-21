@@ -65,7 +65,7 @@ async function run() {
         const profilePath=restartCase?require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(),'refund-profile-')):null;
         const launch=()=>puppeteer.launch(desktop ? {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true, protocolTimeout:90000,
-            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(process.env.POSNIC_TEST_HOLD_ACK==='release' || process.env.POSNIC_TEST_HOLD_SHORT || ['--receipt-editor','--invoices-paper','--quotation-delivery','--quotation-touch','--invoices-cart-touch','--invoices-cart-reload','--invoices-issue-touch','--invoices-touch','--quotation-team-touch','--quotation-sale-touch','--quotation-list-invoice-touch','--quotation-reload','--quotation-list-touch','--quotation-list-delete-touch'].includes(modes[0])?['--confirm-reload']:[]),...(profilePath?['--user-data-dir='+profilePath]:[]),...(compact || scale || (process.env.POSNIC_TEST_SPLIT_EXCHANGE && modes[0]==='--hold-shift-split-touch') || ['--receipt-editor','--quotation-list-touch','--invoices-paper','--retry','--keyboard','--touch','--discount-cap','--hold-settle-touch','--wallet-split','--wallet-debt-balance-split-touch-ar','--hold-shift-split-card'].includes(modes[0]) ?
+            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(process.env.CHECK_DOCUMENT_COPIES==='1' || process.env.POSNIC_TEST_HOLD_ACK==='release' || process.env.POSNIC_TEST_HOLD_SHORT || ['--receipt-editor','--invoices-paper','--quotation-delivery','--quotation-touch','--invoices-cart-touch','--invoices-cart-reload','--invoices-issue-touch','--invoices-touch','--quotation-team-touch','--quotation-sale-touch','--quotation-list-invoice-touch','--quotation-reload','--quotation-list-touch','--quotation-list-delete-touch'].includes(modes[0])?['--confirm-reload']:[]),...(profilePath?['--user-data-dir='+profilePath]:[]),...(compact || scale || (process.env.POSNIC_TEST_SPLIT_EXCHANGE && modes[0]==='--hold-shift-split-touch') || ['--receipt-editor','--quotation-list-touch','--invoices-paper','--retry','--keyboard','--touch','--discount-cap','--hold-settle-touch','--wallet-split','--wallet-debt-balance-split-touch-ar','--hold-shift-split-card'].includes(modes[0]) ?
                 ['--controls','--drawer-case='+modes[0].slice(2)] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
         } : {headless:!interactive});
         browser=await launch();
@@ -591,6 +591,9 @@ async function run() {
         }
         await page.click('#modern-checkout');
         await page.waitForSelector('.search input');
+        if(process.env.CHECK_DOCUMENT_COPIES==='1')return await require('./document-copies.cjs').exercise({
+            page,db,capture,key,errors,invoices:invoiceList,touch:modes[0].endsWith('touch')
+        });
         if(modes[0]==='--invoices-paper')return await require('./invoice-paper.cjs').exercise({
             page,db,capture,key,errors,desktop
         });

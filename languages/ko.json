@@ -1085,6 +1085,8 @@
   "lang_created": "생성됨",
   "lang_createdate_title": "생성 날짜",
   "lang_credit_carried": "크레딧 지급",
+  "lang_document_copy_warning": "최신 사본이 아닐 수 있습니다. 변경하려면 원본을 여세요.",
+  "lang_document_copies": "동기화된 사본(읽기 전용)",
   "lang_credit_check_original_till": "판매한 계산대에서 확인하세요",
   "lang_credit_default_limit": "크레딧 디폴트 한도",
   "lang_credit_limits_and_payment_reminders": "크레딧 한도 및 결제 알림.",

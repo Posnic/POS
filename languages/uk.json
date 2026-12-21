@@ -1074,6 +1074,8 @@
   "lang_created": "Створено",
   "lang_createdate_title": "Дата створення",
   "lang_credit_carried": "Кредит переданий",
+  "lang_document_copy_warning": "Копія може бути застарілою. Щоб внести зміни, відкрийте оригінал.",
+  "lang_document_copies": "Синхронізовані копії (лише читання)",
   "lang_credit_check_original_till": "Перевірте на початковій касі",
   "lang_credit_default_limit": "Ліміт кредитного дефолту",
   "lang_credit_limits_and_payment_reminders": "Кредитні ліміти та нагадування про оплату.",

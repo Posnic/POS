@@ -861,6 +861,18 @@
     gap:8px;
     align-items:end;
 }
+.modern-sale :is(#quote-browser,#invoice-browser) .qb-source {
+    grid-column:1/-1;
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:6px;
+}
+.modern-sale .qb-source button { overflow-wrap:anywhere; min-width:0; white-space:normal; }
+.modern-sale .qb-source [aria-pressed=true] {
+    background:var(--ink);
+    color:var(--paper);
+    box-shadow:none;
+}
 .modern-sale :is(#quote-browser,#invoice-browser) form label { display:grid; gap:4px; min-width:0; }
 .modern-sale :is(#quote-browser,#invoice-browser) form :is(input,select) { width:100%; min-width:0; }
 .modern-sale :is(#quote-browser,#invoice-browser) > form summary { cursor:pointer; min-height:46px; padding:10px 0; }

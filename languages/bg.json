@@ -1074,6 +1074,8 @@
   "lang_created": "Създаден",
   "lang_createdate_title": "Дата на създаване",
   "lang_credit_carried": "Носен кредит",
+  "lang_document_copy_warning": "Копието може да е остаряло. За промени отворете оригинала.",
+  "lang_document_copies": "Синхронизирани копия (само за четене)",
   "lang_credit_check_original_till": "Проверете на първоначалната каса",
   "lang_credit_default_limit": "Лимит за кредитно неизпълнение",
   "lang_credit_limits_and_payment_reminders": "Кредитни лимити и напомняния за плащане.",

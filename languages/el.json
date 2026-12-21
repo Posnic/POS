@@ -1074,6 +1074,8 @@
   "lang_created": "Δημιουργήθηκε",
   "lang_createdate_title": "Ημερομηνία Δημιουργίας",
   "lang_credit_carried": "Μεταφερόμενη πίστωση",
+  "lang_document_copy_warning": "Το αντίγραφο μπορεί να είναι παλιό. Για αλλαγές ανοίξτε το πρωτότυπο.",
+  "lang_document_copies": "Συγχρονισμένα αντίγραφα (μόνο για ανάγνωση)",
   "lang_credit_check_original_till": "Ελέγξτε στο αρχικό ταμείο",
   "lang_credit_default_limit": "Όριο πιστωτικής αδυναμίας",
   "lang_credit_limits_and_payment_reminders": "Πιστωτικά όρια και υπενθυμίσεις πληρωμής.",

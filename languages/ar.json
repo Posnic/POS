@@ -673,6 +673,8 @@
   "lang_created": "تاريخ الإنشاء",
   "lang_createdate_title": "تاريخ الإنشاء",
   "lang_credit_carried": "الائتمان المرحّل",
+  "lang_document_copy_warning": "قد تكون هذه النسخة قديمة. افتح الأصل لإجراء التغييرات.",
+  "lang_document_copies": "نسخ متزامنة (للقراءة فقط)",
   "lang_credit_check_original_till": "تحقّق من جهاز البيع الأصلي",
   "lang_credit_default_limit": "حد الائتمان الافتراضي",
   "lang_credit_limits_and_payment_reminders": "حدود الائتمان وتذكيرات الدفع.",

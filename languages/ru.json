@@ -1085,6 +1085,8 @@
   "lang_created": "Создан",
   "lang_createdate_title": "Дата создания",
   "lang_credit_carried": "Кредит осуществлен",
+  "lang_document_copy_warning": "Копия может быть устаревшей. Чтобы внести изменения, откройте оригинал.",
+  "lang_document_copies": "Синхронизированные копии (только чтение)",
   "lang_credit_check_original_till": "Проверьте на исходной кассе",
   "lang_credit_default_limit": "Лимит невозврата кредита",
   "lang_credit_limits_and_payment_reminders": "Кредитные лимиты и напоминания об оплате.",

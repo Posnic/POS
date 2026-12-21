@@ -1085,6 +1085,8 @@
   "lang_created": "作成済み",
   "lang_createdate_title": "作成日",
   "lang_credit_carried": "クレジットキャリー",
+  "lang_document_copy_warning": "このコピーは最新でない可能性があります。変更するには元の書類を開いてください。",
+  "lang_document_copies": "同期済みのコピー（読み取り専用）",
   "lang_credit_check_original_till": "販売時のレジで確認してください",
   "lang_credit_default_limit": "クレジットのデフォルト限度額",
   "lang_credit_limits_and_payment_reminders": "与信限度額と支払い通知。",

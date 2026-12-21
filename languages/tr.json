@@ -1085,6 +1085,8 @@
   "lang_created": "Oluşturuldu",
   "lang_createdate_title": "Oluşturulma Tarihi",
   "lang_credit_carried": "Kredi taşındı",
+  "lang_document_copy_warning": "Bu kopya güncel olmayabilir. Değişiklik yapmak için asıl belgeyi açın.",
+  "lang_document_copies": "Eşitlenmiş kopyalar (salt okunur)",
   "lang_credit_check_original_till": "İlk satışın yapıldığı kasada kontrol edin",
   "lang_credit_default_limit": "Kredi temerrüt limiti",
   "lang_credit_limits_and_payment_reminders": "Kredi limitleri ve ödeme hatırlatıcıları.",

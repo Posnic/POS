@@ -832,6 +832,15 @@ async function savedDocuments(req, res, next, invoices, action) {
     const ctx = { branchId: scope.branchId, licenseId: scope.licenseId,
       invoiceSummary: invoices, quoteSummary: !invoices, includeBuyer };
     const body = req.body || {};
+    const copies = () => BaseModel.getDb().then(db =>
+      require('../services/document-summaries').reader(db, invoices ? 'invoices' : 'quotes', ctx));
+    if (body.copies === true) {
+      if (action || body.linked || body.paperRevision || body.section) return res.status(400).json(unavailable());
+      if (Object.hasOwn(body, 'id')) {
+        const copy = await (await copies()).get(body.id);
+        return copy ? res.json(copy) : res.status(404).json(unavailable());
+      }
+    }
     // Only the dedicated command routes may send or publish a document.
     const shareAllowed = invoices && includeBuyer && canRecordInvoice(scope, req.user);
     const canEditQuote = !invoices && includeBuyer && req.user.access?.sales?.write !== false &&
@@ -1141,13 +1150,19 @@ async function savedDocuments(req, res, next, invoices, action) {
           (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))) ||
         (from && to && Date.parse(from) > Date.parse(to)))
       return res.status(422).json({ message: 'Check the filters.' });
+    if (body.copies === true) {
+      const result = await (await copies()).list({ search, page, from, to, status, sort });
+      return result ? res.json(result) : res.status(422).json({ message: 'Check the filters.' });
+    }
     const method = invoices ? 'listInvoices' : 'listQuotes';
     const result = await repository[method]({
       search, page, from, to, limit: 12, status: typeof status === 'string' ? status : '',
       sort: typeof sort === 'string' ? sort : '', field: includeBuyer ? 'all' : invoices ? 'invoice_id' : 'quote_id',
     }, ctx);
     if (!result.status) return res.status(503).json(unavailable());
-    return res.json({ rows: result.data.map(summary), meta: result.meta });
+    // A missing summary store must never prevent access to local originals.
+    const hasCopies = await copies().then(reader => reader.available()).catch(() => false);
+    return res.json({ rows: result.data.map(summary), meta: { ...result.meta, hasCopies } });
   } catch (error) {
     return next(error);
   }

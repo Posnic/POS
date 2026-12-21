@@ -1074,6 +1074,8 @@
   "lang_created": "Cruthaithe",
   "lang_createdate_title": "Dáta Cruthaithe",
   "lang_credit_carried": "Creidmheas a iompar",
+  "lang_document_copy_warning": "D’fhéadfadh an chóip a bheith as dáta. Oscail an bhunchóip chun athruithe a dhéanamh.",
+  "lang_document_copies": "Cóipeanna sioncronaithe (inléite amháin)",
   "lang_credit_check_original_till": "Seiceáil ar an scipéad airgid bunaidh",
   "lang_credit_default_limit": "Teorainn réamhshocraithe cre",
   "lang_credit_limits_and_payment_reminders": "Teorainneacha creidmheasa agus meabhrúcháin í",

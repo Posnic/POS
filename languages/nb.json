@@ -1074,6 +1074,8 @@
   "lang_created": "Opprettet",
   "lang_createdate_title": "Opprettet dato",
   "lang_credit_carried": "Kreditt som bæres",
+  "lang_document_copy_warning": "Kopien kan være utdatert. Åpne originalen for å gjøre endringer.",
+  "lang_document_copies": "Synkroniserte kopier (skrivebeskyttet)",
   "lang_credit_check_original_till": "Sjekk i den opprinnelige kassen",
   "lang_credit_default_limit": "Kredittmisligholdsgrense",
   "lang_credit_limits_and_payment_reminders": "Kredittgrenser og betalingspåminnelser.",

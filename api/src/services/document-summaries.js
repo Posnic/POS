@@ -174,4 +174,84 @@ function start({ tenants }) {
     clearTimeout(timer);
   };
 }
-module.exports = { reconcile, start };
+// Read only received rows. Keep the type prefix in every public ID so it
+// cannot be passed to an ObjectId-based issue, conversion or payment route.
+async function reader(db, kind, context) {
+  if (!Object.hasOwn(states, kind) || !context.branchId || !context.licenseId)
+    throw new Error('Missing document scope');
+  const collection = db.collection('document_summaries');
+  const prefix = kind + ':';
+  const scope = {
+    branch_id: new ObjectId(String(context.branchId)),
+    license: new ObjectId(String(context.licenseId)),
+    '_syncMeta.src': { $exists: true },
+    deleted: { $ne: true },
+    _id: { $gt: prefix, $lt: prefix + 'g' },
+  };
+  await require('../db/ensure-index').ensureIndexOnce(
+    collection,
+    { branch_id: 1, license: 1, _id: 1 },
+    {
+      name: 'received_documents',
+      partialFilterExpression: { '_syncMeta.src': { $exists: true } },
+    }
+  );
+  const projection = { number: 1, total: 1, status: 1, changed: 1 };
+  const present = ({ _id, number, total, status, changed }) => ({
+    id: _id,
+    number,
+    total,
+    status,
+    changed,
+    copy: true,
+  });
+  return {
+    async available() {
+      return !!(await collection.findOne(scope, { projection: { _id: 1 } }));
+    },
+    async get(id) {
+      if (
+        typeof id !== 'string' ||
+        !id.startsWith(prefix) ||
+        !/^[0-9a-f]{24}$/.test(id.slice(prefix.length))
+      )
+        return null;
+      const row = await collection.findOne({ ...scope, _id: id }, { projection });
+      return row && present(row);
+    },
+    async list({ search, page, status, sort, from, to }) {
+      const query = { ...scope };
+      if (status) {
+        if (!states[kind].includes(status) && status !== 'processing') return null;
+        query.status = status;
+      }
+      if (search)
+        query.number = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+      if (from || to)
+        query.changed = {
+          ...(from && { $gte: new Date(from) }),
+          ...(to && { $lte: new Date(to) }),
+        };
+      if (sort && !['recent', 'total_asc', 'total_desc'].includes(sort)) return null;
+      const order = {
+        ...(sort && sort !== 'recent' && { total: sort === 'total_asc' ? 1 : -1 }),
+        changed: -1,
+        _id: -1,
+      };
+      const count = await collection.countDocuments(query);
+      const pages = Math.max(1, Math.ceil(count / 12));
+      page = Math.min(page, pages);
+      const rows = await collection
+        .find(query, { projection })
+        .sort(order)
+        .skip((page - 1) * 12)
+        .limit(12)
+        .toArray();
+      return {
+        rows: rows.map(present),
+        meta: { page, pages, hasMore: page < pages, hasCopies: true },
+      };
+    },
+  };
+}
+module.exports = { reconcile, start, reader };

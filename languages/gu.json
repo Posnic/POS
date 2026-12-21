@@ -1085,6 +1085,8 @@
   "lang_created": "બનાવેલ",
   "lang_createdate_title": "બનાવેલ તારીખ",
   "lang_credit_carried": "ક્રેડિટ વહન",
+  "lang_document_copy_warning": "આ નકલ જૂની હોઈ શકે છે. ફેરફાર કરવા મૂળ દસ્તાવેજ ખોલો.",
+  "lang_document_copies": "સિંક કરેલી નકલો (ફક્ત વાંચવા માટે)",
   "lang_credit_check_original_till": "મૂળ કેશ કાઉન્ટર પર તપાસો",
   "lang_credit_default_limit": "ક્રેડિટ ડિફોલ્ટ મર્યાદા",
   "lang_credit_limits_and_payment_reminders": "ક્રેડિટ મર્યાદા અને ચુકવણી રીમાઇન્ડર્સ.",

@@ -740,6 +740,8 @@
   "lang_created": "बनाया गया",
   "lang_createdate_title": "बनाने की तारीख",
   "lang_credit_carried": "आगे ले जाया गया क्रेडिट",
+  "lang_document_copy_warning": "यह प्रति पुरानी हो सकती है। बदलाव करने के लिए मूल दस्तावेज़ खोलें।",
+  "lang_document_copies": "सिंक की गई प्रतियाँ (केवल पढ़ने के लिए)",
   "lang_credit_check_original_till": "मूल कैश काउंटर पर जाँचें",
   "lang_credit_default_limit": "डिफ़ॉल्ट क्रेडिट सीमा",
   "lang_credit_limits_and_payment_reminders": "क्रेडिट सीमा और भुगतान रिमाइंडर।",

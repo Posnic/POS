@@ -1074,6 +1074,8 @@
   "lang_created": "Luotu",
   "lang_createdate_title": "Luontipäivämäärä",
   "lang_credit_carried": "Myönnetty luotto",
+  "lang_document_copy_warning": "Kopio voi olla vanhentunut. Tee muutokset alkuperäiseen asiakirjaan.",
+  "lang_document_copies": "Synkronoidut kopiot (vain luku)",
   "lang_credit_check_original_till": "Tarkista alkuperäisellä kassalla",
   "lang_credit_default_limit": "Luottohäiriöraja",
   "lang_credit_limits_and_payment_reminders": "Luottorajat ja maksumuistutukset.",

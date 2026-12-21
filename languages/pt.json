@@ -678,6 +678,8 @@
   "lang_created": "Criado",
   "lang_createdate_title": "Data de criação",
   "lang_credit_carried": "Crédito transportado",
+  "lang_document_copy_warning": "A cópia pode estar desatualizada. Abra o original para fazer alterações.",
+  "lang_document_copies": "Cópias sincronizadas (só de leitura)",
   "lang_credit_check_original_till": "Verifique na caixa original",
   "lang_credit_default_limit": "Limite de crédito padrão",
   "lang_credit_limits_and_payment_reminders": "Limites de crédito e lembretes de pagamento.",

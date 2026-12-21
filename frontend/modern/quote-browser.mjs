@@ -67,6 +67,40 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         client.buyers?t('lang_modern_quote_query','Quote number or customer'):t('lang_modern_quote_number','Quote number'),
         t('lang_status_title','Status'),t('lang_sort','Sort'),t('lang_from_date','From date'),t('lang_to_date','To date')];
     form.querySelectorAll('label span').forEach((el,i)=>{el.textContent=captions[i];});
+    const source=node('div','');
+    source.hidden=true;
+    source.className='qb-source';
+    source.setAttribute('role','group');
+    source.setAttribute('aria-label',t('lang_source','Source'));
+    let origin='local';
+    const copiesLabel=t('lang_document_copies','Synced copies (read-only)');
+    for(const [value,text] of Object.entries({local:t('lang_desktop_installation','This installation'),copies:copiesLabel})){
+        const choice=node('button',text);
+        choice.type='button';
+        choice.dataset.source=value;
+        choice.setAttribute('aria-pressed',String(value===origin));
+        source.append(choice);
+    }
+    form.before(source);
+    let hasCopies=false;
+    const copies=()=>origin==='copies';
+    const check=t('lang_business_check_status','Check status');
+    const updated=t('lang_last_updated','Last updated');
+    const copyStates={'':t('lang_all_statuses','All statuses'),...labels,processing:check};
+    for(const key of ['pending','collecting','owed','overdue'])delete copyStates[key];
+    const localFilters={};
+    function configureSource(){
+        const remote=copies();
+        input.labels[0].querySelector('span').textContent=remote?
+            (invoices?t('lang_invoice_2','Invoice #'):t('lang_modern_quote_number','Quote number')):captions[0];
+        fields.state.replaceChildren();
+        fields.sort.replaceChildren();
+        addOptions(fields.state,remote?copyStates:{'':t('lang_all_statuses','All statuses'),...labels});
+        addOptions(fields.sort,remote?{recent:updated,total_desc:sorts.total_desc,total_asc:sorts.total_asc}:sorts);
+        const saved=localFilters[origin];
+        input.value=saved?.search || '';
+        for(const key of ['state','sort','from','to'])fields[key].value=saved?.[key] || (key==='sort'?'recent':'');
+    }
     get('[type=submit]').textContent=t('lang_search','Search');
     get('[type=reset]').textContent=t('lang_clear_filters','Clear filters');
     get('summary').textContent=t('lang_filter','Filter');
@@ -86,6 +120,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         return el;
     }
     function state(q){
+        if(q.copy && q.status==='processing')return check;
         if(invoices || q.linked){
             const label=Object.hasOwn(invoiceStates,q.status)?invoiceStates[q.status]:'—';
             return q.overdue?label+' · '+t('lang_overdue','Overdue'):label;
@@ -95,7 +130,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             return labels[q.status]+' · '+t('lang_expired','Expired');
         return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
     }
-    const buyer=q=>client.buyers?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
+    const buyer=q=>!q.copy && client.buyers?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
     const valid=t('lang_valid_till','Valid till');
     let generation=0,page=1,selected,scroll=0,again,timer;
     function begin(){
@@ -125,7 +160,8 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         detail.replaceChildren();
         detail.hidden=true;
         form.hidden=list.hidden=false;
-        totals.hidden=!invoices || !list.childElementCount;
+        source.hidden=!hasCopies;
+        totals.hidden=copies() || !invoices || !list.childElementCount;
         footer.hidden=!list.childElementCount;
         alert.textContent=status.textContent='';
     }
@@ -401,16 +437,31 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         detail.append(group);
     }
     async function showDocument(id,linked=false){
+        const remote=id.startsWith(kind+'s:');
         parentQuote=linked?id:undefined;
         detail.replaceChildren();
         form.hidden=list.hidden=footer.hidden=true;
+        source.hidden=true;
         back.hidden=false;
         heading.textContent=invoices?open.textContent:linked?t('lang_modern_linked_invoice','Linked invoice'):t('lang_quotation_2','Quotation');
         back.focus();
         const request=begin();
         try{
-            const q=await client.read(linked?{id,linked:true}:{id});
+            const q=await client.read(remote?{id,copies:true}:linked?{id,linked:true}:{id});
             if(!live(request))return;
+            if(remote){
+                if(!q.copy || q.id!==id)throw Error();
+                heading.textContent=q.number;
+                detail.append(node('small',copiesLabel),node('h3',state(q)),node('strong',amount(q.total)),
+                    node('p',updated+' · '+when(q.changed,stamp)),
+                    node('p',t('lang_document_copy_warning','This copy may be out of date. Open the original to make changes.')));
+                detail.hidden=false;
+                detail.scrollTop=0;
+                status.textContent='';
+                refresh=true;
+                heading.focus();
+                return;
+            }
             if(q.id!==id || Boolean(q.linked)!==linked || !Array.isArray(q.items))throw Error();
             heading.textContent=q.number;
             const current=state(q);
@@ -639,17 +690,19 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             heading.focus();
         }catch(error){
             if(!live(request))return;
+            if(remote)refresh=true;
             failed(error,()=>showDocument(id,linked));
             if(linked)alert.textContent=t('lang_invoice_link_unavailable','Linked invoice unavailable. Check the invoice list before continuing.');
         }
     }
+    const stamp=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'});
     function result(q){
         const button=node('button','');
         const ref=node('bdi',q.number);
         ref.dir='ltr';
         button.append(ref,node('strong',amount(q.total)),
             node('span',[buyer(q),state(q)].filter(Boolean).join(' · ')),
-            node('small',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
+            node('small',q.copy?updated+' · '+when(q.changed,stamp):when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
         if(invoices && q.balance>0){
             button.append(node('b',t('lang_balance_due_2','Balance due')+' · '+amount(q.balance)),
                 node('small',q.due?t('lang_due_date','Due date')+' · '+when(q.due,validity):''));
@@ -676,11 +729,14 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
             const query={page:target,search:input.value.trim().replace(/^#/,''),status:fields.state.value,sort:fields.sort.value};
             if(from)query.from=new Date(from+'T00:00:00').toISOString();
             if(to)query.to=new Date(to+'T23:59:59.999').toISOString();
+            if(copies())query.copies=true;
             const {rows,meta}=await client.read(query);
             if(!live(request))return;
+            hasCopies=copies() || meta.hasCopies===true;
+            source.hidden=!hasCopies;
             page=meta.page;
             list.replaceChildren(...rows.map(result));
-            if(invoices && rows.length){
+            if(!copies() && invoices && rows.length){
                 const summary=meta.totals;
                 totals.replaceChildren(...['owed','overdue'].map(key=>{
                     const group=node('button',labels[key]+' ('+number.format(summary[key+'_count'])+')');
@@ -748,6 +804,17 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
         get('details').open=false;
         input.focus();
         load();
+    });
+    on(source,'click',event=>{
+        const value=event.target.closest('button')?.dataset.source;
+        if(!value || value===origin)return;
+        localFilters[origin]={search:input.value,state:fields.state.value,sort:fields.sort.value,
+            from:fields.from.value,to:fields.to.value,page};
+        origin=value;
+        for(const button of source.children)button.setAttribute('aria-pressed',String(button.dataset.source===origin));
+        configureSource();
+        get('details').open=false;
+        load(localFilters[origin]?.page || 1);
     });
     on(form,'change',e=>{if(e.target!==input)load();});
     on(input,'keydown',e=>{

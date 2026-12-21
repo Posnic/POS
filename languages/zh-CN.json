@@ -1083,6 +1083,8 @@
   "lang_created": "已创建",
   "lang_createdate_title": "创建日期",
   "lang_credit_carried": "已携带信贷",
+  "lang_document_copy_warning": "此副本可能不是最新的。如需更改，请打开原件。",
+  "lang_document_copies": "已同步副本（只读）",
   "lang_credit_check_original_till": "请在原收银机上核对",
   "lang_credit_default_limit": "信用违约限额",
   "lang_credit_limits_and_payment_reminders": "信用额度和付款提醒。",

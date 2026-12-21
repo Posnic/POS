@@ -1074,6 +1074,8 @@
   "lang_created": "Skapat",
   "lang_createdate_title": "Skapat datum",
   "lang_credit_carried": "Kredit som bärs",
+  "lang_document_copy_warning": "Kopian kan vara inaktuell. Öppna originalet för att göra ändringar.",
+  "lang_document_copies": "Synkroniserade kopior (skrivskyddade)",
   "lang_credit_check_original_till": "Kontrollera i den ursprungliga kassan",
   "lang_credit_default_limit": "Kreditgräns",
   "lang_credit_limits_and_payment_reminders": "Kreditgränser och betalningspåminnelser.",

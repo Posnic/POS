@@ -678,6 +678,8 @@
   "lang_created": "สร้างเมื่อ",
   "lang_createdate_title": "วันที่สร้าง",
   "lang_credit_carried": "เครดิตยกยอด",
+  "lang_document_copy_warning": "สำเนานี้อาจไม่เป็นปัจจุบัน หากต้องการแก้ไข ให้เปิดต้นฉบับ",
+  "lang_document_copies": "สำเนาที่ซิงค์แล้ว (อ่านอย่างเดียว)",
   "lang_credit_check_original_till": "ตรวจสอบที่เครื่องขายเดิม",
   "lang_credit_default_limit": "วงเงินเครดิตเริ่มต้น",
   "lang_credit_limits_and_payment_reminders": "วงเงินเครดิตและการแจ้งเตือนชำระเงิน",

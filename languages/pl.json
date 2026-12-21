@@ -1074,6 +1074,8 @@
   "lang_created": "Utworzony",
   "lang_createdate_title": "Data utworzenia",
   "lang_credit_carried": "Kredyt przeniesiony",
+  "lang_document_copy_warning": "Kopia może być nieaktualna. Aby wprowadzić zmiany, otwórz oryginał.",
+  "lang_document_copies": "Zsynchronizowane kopie (tylko do odczytu)",
   "lang_credit_check_original_till": "Sprawdź na pierwotnej kasie",
   "lang_credit_default_limit": "Limit niewypłacalności kredytowej",
   "lang_credit_limits_and_payment_reminders": "Limity kredytowe i przypomnienia o płatnościach.",

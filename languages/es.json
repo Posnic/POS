@@ -667,6 +667,8 @@
   "lang_created": "Creada",
   "lang_createdate_title": "Fecha de creación",
   "lang_credit_carried": "Crédito trasladado",
+  "lang_document_copy_warning": "La copia puede estar desactualizada. Abra el original para hacer cambios.",
+  "lang_document_copies": "Copias sincronizadas (solo lectura)",
   "lang_credit_check_original_till": "Comprueba en la caja original",
   "lang_credit_default_limit": "Límite de crédito predeterminado",
   "lang_credit_limits_and_payment_reminders": "Límites de crédito y recordatorios de pago.",

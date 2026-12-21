@@ -745,6 +745,8 @@
   "lang_created": "सिर्जना गरिएको",
   "lang_createdate_title": "सिर्जना मिति",
   "lang_credit_carried": "सारिएको क्रेडिट",
+  "lang_document_copy_warning": "यो प्रतिलिपि पुरानो हुन सक्छ। परिवर्तन गर्न मूल कागजात खोल्नुहोस्।",
+  "lang_document_copies": "सिङ्क गरिएका प्रतिहरू (पढ्न मात्र)",
   "lang_credit_check_original_till": "मूल क्यास काउन्टरमा जाँच गर्नुहोस्",
   "lang_credit_default_limit": "क्रेडिट पूर्वनिर्धारित सीमा",
   "lang_credit_limits_and_payment_reminders": "क्रेडिट सीमा र भुक्तानी रिमाइन्डर।",

@@ -1074,6 +1074,8 @@
   "lang_created": "Stvoreno",
   "lang_createdate_title": "Datum kreiranja",
   "lang_credit_carried": "Kredit koji se prenosi",
+  "lang_document_copy_warning": "Копија је можда застарела. За измене отворите оригинал.",
+  "lang_document_copies": "Синхронизоване копије (само за читање)",
   "lang_credit_check_original_till": "Проверите на првобитној каси",
   "lang_credit_default_limit": "Limit kreditnog neispunjavanja obaveza",
   "lang_credit_limits_and_payment_reminders": "Kreditni limiti i podsetnici za plaćanje.",

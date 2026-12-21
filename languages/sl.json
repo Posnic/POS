@@ -1074,6 +1074,8 @@
   "lang_created": "Ustvarjeno",
   "lang_createdate_title": "Datum ustvarjanja",
   "lang_credit_carried": "Preneseni kredit",
+  "lang_document_copy_warning": "Kopija je morda zastarela. Za spremembe odprite izvirnik.",
+  "lang_document_copies": "Sinhronizirane kopije (samo za branje)",
   "lang_credit_check_original_till": "Preverite na prvotni blagajni",
   "lang_credit_default_limit": "Omejitev kreditne zamude",
   "lang_credit_limits_and_payment_reminders": "Kreditne omejitve in opomniki za plačilo.",

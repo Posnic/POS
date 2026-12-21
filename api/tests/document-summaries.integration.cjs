@@ -212,6 +212,48 @@ test(
     assert.equal(await pullCollection(...args('b')), 0);
     assert.equal(await remote.countDocuments({ deleted: { $ne: true } }), 512);
     console.log('512 summaries from source through HTTP, paged pull and replay ms', Date.now() - start);
+    const reader = require('../src/services/document-summaries').reader;
+    const scope = { branchId: branch, licenseId: license };
+    const quotes = await reader(b, 'quotes', scope);
+    const invoices = await reader(b, 'invoices', scope);
+    assert.equal((await quotes.list({ page: 999 })).meta.page, 43);
+    assert.equal((await quotes.list({ page: 1, search: 'Q-531' })).rows.length, 1);
+    assert.equal((await invoices.list({ page: 1 })).rows.length, 0);
+    assert.equal(await quotes.available(), true);
+    assert.equal(await invoices.available(), false);
+    assert.equal(await quotes.list({ page: 1, status: 'unpaid' }), null);
+    const BaseModel = require('../src/models/base.model');
+    t.mock.method(BaseModel.prototype, 'initializeDB', async () => a);
+    t.mock.method(BaseModel.prototype, 'getCollection', async function (target) {
+      return a.collection(target || this.collectionName);
+    });
+    const origin = batch[0];
+    await a.collection('quotes').updateOne({ _id: origin._id }, { $set: {
+      items: [{ item_id: new ObjectId(), item_name: 'Tea', qty: 2, unit_price: 21 }],
+      subtotal: 42, updated_date: new Date(),
+    } });
+    const issueDraft = () => require('../src/controllers/invoices.controller').fromQuote({
+      params: { quoteId: String(origin._id) },
+      user: { license, branch_id: branch, access: { sale: { write: true } } },
+    }, { status() { return this; }, json(body) { return body; } });
+    const draft = await issueDraft();
+    assert.equal(draft.type, 'success', draft.message);
+    assert.equal((await issueDraft()).data.id, draft.data.id);
+    await reconcile(a, 'quotes');
+    await reconcile(a, 'invoices');
+    const quoteId = 'quotes:' + origin._id;
+    const invoiceId = 'invoices:' + draft.data.id;
+    assert.equal((await quotes.get(quoteId)).status, 'open');
+    assert.equal(await invoices.get(invoiceId), null);
+    await pushCollection(...args('a'));
+    await pullCollection(...args('b'));
+    assert.equal((await quotes.get(quoteId)).status, 'invoiced');
+    assert.equal(await quotes.get(invoiceId), null);
+    assert.equal((await invoices.get(invoiceId)).status, 'draft');
+    assert.equal((await invoices.get(invoiceId)).total, 42);
+    assert.equal(await a.collection('invoices').countDocuments(), 1);
+    assert.equal(await a.collection('sales').countDocuments(), 0);
+    console.log('PASS one real draft on issuer, disconnected peer unchanged, read-only quote and invoice after reconnect');
     for (const collection of ['invoices', 'quotes', 'sales', 'stocklogs', 'transactions'])
       assert.equal(await b.collection(collection).countDocuments(), 0);
   }

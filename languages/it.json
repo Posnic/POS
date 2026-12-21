@@ -678,6 +678,8 @@
   "lang_created": "Creato",
   "lang_createdate_title": "Data di creazione",
   "lang_credit_carried": "Credito riportato",
+  "lang_document_copy_warning": "La copia potrebbe non essere aggiornata. Apri l’originale per modificarlo.",
+  "lang_document_copies": "Copie sincronizzate (sola lettura)",
   "lang_credit_check_original_till": "Verifica alla cassa originale",
   "lang_credit_default_limit": "Limite di credito predefinito",
   "lang_credit_limits_and_payment_reminders": "Limiti di credito e promemoria di pagamento.",

@@ -678,6 +678,8 @@
   "lang_created": "Imeundwa",
   "lang_createdate_title": "Tarehe ya kuundwa",
   "lang_credit_carried": "Mkopo uliohamishwa",
+  "lang_document_copy_warning": "Huenda nakala hii imepitwa na wakati. Fungua hati asili ili kufanya mabadiliko.",
+  "lang_document_copies": "Nakala zilizosawazishwa (kusoma tu)",
   "lang_credit_check_original_till": "Hakiki kwenye kaunta ya awali",
   "lang_credit_default_limit": "Kikomo cha mkopo cha chaguo-msingi",
   "lang_credit_limits_and_payment_reminders": "Vikomo vya mkopo na vikumbusho vya malipo.",

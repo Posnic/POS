@@ -1462,6 +1462,8 @@
   "lang_do_you_want_remove_this_image": "Do you want remove this image?",
   "lang_doc": "Doc",
   "lang_document": "Document",
+  "lang_document_copies": "Synced copies (read-only)",
+  "lang_document_copy_warning": "This copy may be out of date. Open the original to make changes.",
   "lang_document_prepare_failed": "Could not prepare the document. Check print settings and try again.",
   "lang_document_print_settings": "Document print settings",
   "lang_document_title": "Document title",
