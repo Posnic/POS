@@ -2218,10 +2218,15 @@ class AskPosnicController {
       }
       if (planningIntents.includes(intent)) {
         requireReorderAccess(req, preferences);
-        const planning = reorder.options(req.body?.planning, question);
+        const window = intent === 'stock_cover' && reorder.coverWindow(question);
+        const planning = followup.coverChange
+          ? reorder.options({...followup.planning,...followup.coverChange})
+          : window?.lookback_days
+            ? reorder.options({coverage_days:window.days,lookback_days:window.lookback_days})
+            : reorder.options(req.body?.planning, question);
         if (intent==='clearance_review' && req.body?.planning?.coverage_days==null && !/\bnext\b/i.test(question))
           planning.coverage_days=30;
-        if (followup.planning) {
+        if (followup.planning && !followup.coverChange) {
           if (!/\b(?:past|last|previous)\b/i.test(question)) planning.lookback_days = followup.planning.lookback_days;
           if (!/\bnext\b/i.test(question)) planning.coverage_days = followup.planning.coverage_days;
         }
@@ -2235,9 +2240,8 @@ class AskPosnicController {
           await platform.audit(req,'question',{intent:data.intent,plan:planning,report:plan.source});
           return res.json({type:'success',data});
         }
-        const window = intent === 'stock_cover' && reorder.coverWindow(question);
         const withinHorizon = intent === 'stock_cover' &&
-          Boolean(window || followup.planning?.within_horizon || (followup.planning && /\bnext\b/i.test(question)));
+          Boolean(window || followup.coverChange?.coverage_days || followup.planning?.within_horizon || (followup.planning && /\bnext\b/i.test(question)));
         if (window) planning.coverage_days = window.days;
         const result = await reorder.read(model, planning, new Date(), intent, {
           withinHorizon, exportRows:intent!=='clearance_review'

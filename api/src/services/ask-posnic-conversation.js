@@ -133,6 +133,7 @@ function needsContext(question) {
     downloadOnly.test(question.trim()) ||
     visitWindow.test(question.trim()) ||
     planningWindow.test(question.trim()) ||
+    !!require('./ask-posnic-reorder.service').coverRefinement(question) ||
     require('./ai-assist-largest-bill').calendarOnly.test(question.trim()) ||
     rollingPeriodOnly.test(question.trim()) ||
     allTimeOnly.test(question.trim()) ||
@@ -288,6 +289,15 @@ function resolve(question, previous) {
        require('./ai-assist-purchase-budget').supplierFollow.test(question.trim()) ||
        require('./ai-assist-purchase-budget').lotFollow.test(question.trim())))
     return {intent:previous.intent,planning:previous.scope};
+  if(previous?.intent==='stock_cover' && previous.scope?.lookback_days && previous.scope.coverage_days){
+    const change=require('./ask-posnic-reorder.service').coverRefinement(question);
+    if(change){
+      if(change.coverage_days<1 || change.coverage_days>90 || change.lookback_days<7 || change.lookback_days>90)
+        return {clarification:'Choose 1 to 90 days for the stock forecast and 7 to 90 days of sales history.',
+          suggestions:['Which items will run out within 7 days?', 'Which products will run out within 30 days?']};
+      return {intent:previous.intent,planning:previous.scope,coverChange:change};
+    }
+  }
   if (planningWindow.test(question.trim()) && previous?.scope?.lookback_days && previous.scope.coverage_days &&
       require('./ai-assist-report-capabilities').planningIntents.includes(previous.intent))
     return {intent: previous.intent, planning: previous.scope};
@@ -616,6 +626,10 @@ function operationChoice(question) {
   };
   if (/\b(?:run out|sell out|go out of stock)\b.*\b(?:within|next|in \d+|tomorrow)\b/.test(text)) {
     const projection = require('./ask-posnic-reorder.service').coverWindow(question);
+    if (projection && (projection.lookback_days<7 || projection.lookback_days>90)) return {
+      answer:'Choose 7 to 90 complete days of sales history for the stock forecast.',
+      suggestions:['Which items will run out within 7 days using the last 30 days of sales?'],
+    };
     if (!projection || projection.days < 1 || projection.days > 90) return {
       answer: 'I can forecast stock across this outlet for 1 to 90 days. Which period should I check for all products?',
       suggestions: ['Which items will run out within 7 days?', 'Which products will run out within 30 days?'],

@@ -10,6 +10,37 @@ const numeric = (field) => ({ $convert: { input: field, to: 'double', onError: n
 const string = (field) => ({ $convert: { input: field, to: 'string', onError: '', onNull: '' } });
 const round = (value) => Math.round(value * 1000) / 1000;
 
+function durationDays(amount, unit) {
+  const words = { a:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7,
+    eight:8, nine:9, ten:10, eleven:11, twelve:12 };
+  return (words[amount] ?? Number(amount || 1)) * (unit.startsWith('week') ? 7 : 1);
+}
+
+function salesHistory(text) {
+  const match=/(?:^(?:(?:use|using|based on) )?|,? (?:using|based on|from) )(?:the )?(?:last|past|previous) (?:(\d+|[a-z]+) )?(days?|weeks?)(?: of sales)?$/.exec(text);
+  if(!match || (!match[1] && match[2].endsWith('s')))return;
+  return {rest:text.slice(0,match.index),days:durationDays(match[1],match[2])};
+}
+
+// Only consume complete time refinements. Product and outlet requests need
+// their own resolution and must not silently become an outlet-wide forecast.
+function coverRefinement(question) {
+  let text=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'')
+    .replace(/^(?:and |what about |how about |show me )/,'');
+  const change={};
+  const history=salesHistory(text);
+  if(history){
+    change.lookback_days=history.days;
+    text=history.rest;
+  }
+  if(text){
+    const future=/^(?:(?:within|in|for) (?:the )?(?:next )?|(?:the )?next )(?:(\d+|[a-z]+) )?(days?|weeks?)$/.exec(text);
+    if(!future || (!future[1] && !/next (day|week)$/.test(text)))return;
+    change.coverage_days=durationDays(future[1],future[2]);
+  }
+  if(Object.keys(change).length && Object.values(change).every(n=>!Number.isNaN(n)))return change;
+}
+
 function options(input = {}, question = '') {
   input = input || {};
   if (typeof input !== 'object' || Array.isArray(input))
@@ -33,9 +64,7 @@ function options(input = {}, question = '') {
   const daysFor = (pattern) => {
     const match = question.toLowerCase().match(pattern);
     if (!match) return undefined;
-    const words = { one: 1, two: 2, three: 3, four: 4 };
-    const amount = words[match[1]] ?? Number(match[1] || 1);
-    return amount * (match[2].startsWith('week') ? 7 : 1);
+    return durationDays(match[1],match[2]);
   };
   return {
     lookback_days: bounded(input.lookback_days ?? daysFor(/\b(?:last|previous|past)\s+(?:(\d+|one|two|three|four)\s+)?(days?|weeks?)\b/i), 30, 7),
@@ -48,12 +77,13 @@ function options(input = {}, question = '') {
 // alone must never silently filter the ordinary days-of-stock report.
 function coverWindow(question) {
   const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'');
-  const normalized = text.replace(/ next (day|week)$/, ' next 1 $1');
-  const match = /^(?:(?:please|can you|could you) )?(?:(?:what|which|show|list)(?: me)? (?:products|items|goods|stock|skus)(?: that)?(?: will| could| might| may| are likely to)? (?:run out|sell out|go out of stock)|what (?:will|might|could) (?:run out|sell out)|(?:show|list)(?: me)? (?:products|items|skus) with (?:at most|up to)) (?:within |in )?(?:the )?(?:next )?(\d+|one|two|three|four|a) (days?|weeks?)(?: of (?:stock|inventory)(?: left)?)?$/.exec(normalized);
+  const history=salesHistory(text);
+  const normalized = (history ? history.rest : text).replace(/ next (day|week)$/, ' next 1 $1');
+  const match = /^(?:(?:please|can you|could you) )?(?:(?:what|which|show|list)(?: me)? (?:products|items|goods|stock|skus)(?: that)?(?: will| could| might| may| are likely to)? (?:run out|sell out|go out of stock)|what (?:will|might|could) (?:run out|sell out)|(?:show|list)(?: me)? (?:products|items|skus) with (?:at most|up to)) (?:within |in )?(?:the )?(?:next )?(\d+|[a-z]+) (days?|weeks?)(?: of (?:stock|inventory)(?: left)?)?$/.exec(normalized);
   if (!match) return;
-  const days = ({a:1,one:1,two:2,three:3,four:4}[match[1]] ?? Number(match[1] || 1)) *
-    (match[2].startsWith('week') ? 7 : 1);
-  return {days};
+  const days=durationDays(match[1],match[2]);
+  if(Number.isNaN(days) || (history && Number.isNaN(history.days)))return;
+  return history ? {days,lookback_days:history.days} : {days};
 }
 
 const reportFilters = {
@@ -493,4 +523,4 @@ function planningExport(result,intent,operator){
   return {ticket:{check,digest,count},columns:table.columns,rows:table.rows};
 }
 
-module.exports = { intents, options, read, answer, prepare, validate, coverWindow, planningExport };
+module.exports = { intents, options, read, answer, prepare, validate, coverWindow, coverRefinement, planningExport };

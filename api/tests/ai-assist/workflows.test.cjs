@@ -40577,12 +40577,15 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
     ['Find slow-moving and fast-moving products','stock_velocity','0072',3],
     ['Identify dead stock','dormant_stock','0075',2],
     ['Recommend purchasing quantities based on expected demand','reorder_suggestions','0073 bags',2],
-    ['Which products will run out in the next 7 days?','stock_cover','0073',2]
+    ['Which products will run out in the next 7 days?','stock_cover','0073',2],
+    ['Use the last two weeks of sales','stock_cover','0072',2,7,14],
+    ['And within ten days?','stock_cover','0074',3,10,14],
+    ['What about within three days?','stock_cover','0073',2,3,14]
   ];
   const {page,panel,audit}=await openReviewWidget(t,width,dir,cases[0][0],false);
   if(width>320)await page.click('#ai-assist-chat [data-do="expand"]');
   const runs=[];
-  for(const [i,[question,intent,query,count]] of cases.entries()){
+  for(const [i,[question,intent,query,count,days,history]] of cases.entries()){
     if(i){
       await page.type('#ai-assist-chat textarea',question);
       await page.keyboard.press('Enter');
@@ -40600,7 +40603,12 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
       const feed=el.closest('.assist-feed');
       feed.scrollTop+=el.getBoundingClientRect().top-feed.getBoundingClientRect().top-6;
     });
-    if(i===1||i===6)await panel.screenshot({path:path.join(dir,'StockTask-'+width+'-'+i+'-all.png')});
+    if(days){
+      assert.equal(reply.scope.coverage_days,days);
+      assert.equal(reply.scope.lookback_days,history);
+      assert.equal(reply.scope.within_horizon,true);
+    }
+    if(i===1||i===6||days)await panel.screenshot({path:path.join(dir,'StockTask-'+width+'-'+i+'-all.png')});
     await field.type(query);
     const filtered=await rows();
     assert.equal(filtered.length,1);
@@ -40627,7 +40635,7 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
     assert.equal((await rows()).length,0);
     await page.keyboard.press('Escape');
     assert.deepEqual(await rows(),visible);
-    runs.push({question,intent,query,visible,filtered,bounds,csv,columns:reply.presentation.columns,rows:reply.presentation.rows,answer:reply.answer});
+    runs.push({question,intent,query,days,history,visible,filtered,bounds,csv,columns:reply.presentation.columns,rows:reply.presentation.rows,answer:reply.answer});
   }
   const after=await snapshot();
   assert.deepEqual(after,before);
@@ -40914,6 +40922,37 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   assert.equal(recent.scope.coverage_days,2);
   assert.equal(recent.scope.lookback_days,14);
   assert.deepEqual(recent.presentation.rows.map(row=>row[0]),['Bread','Coffee']);
+  const revisions=[];
+  for(const [prompt,days,history,names] of [
+    ['What about within three days?',3,14,['Bread','Coffee','Rice']],
+    ['Use the last 30 days of sales',3,30,['Bread','Coffee']],
+    ['And next week?',7,30,['Bread','Coffee','Rice']],
+    ['Within 2 days based on the past two weeks of sales',2,14,['Bread','Coffee']],
+    ['In a day?',1,14,['Bread']]
+  ]){
+    const result=await post('ask',{question:prompt,conversation_id:limited.conversation_id});
+    assert.equal(result.intent,'stock_cover',prompt+' '+result.answer);
+    assert.equal(result.scope.within_horizon,true);
+    assert.equal(result.scope.lookback_days,history,prompt);
+    assert.equal(result.scope.coverage_days,days,prompt);
+    assert.deepEqual(result.presentation.rows.map(row=>row[0]),names,prompt);
+    assert.equal(result.action,undefined);
+    revisions.push({prompt,days,history,answer:result.answer,columns:result.presentation.columns,rows:result.presentation.rows});
+  }
+  const invalid=await post('ask',{question:'Within 91 days?',conversation_id:limited.conversation_id});
+  assert.match(invalid.answer,/1 to 90/);
+  assert.equal(invalid.presentation,undefined);
+  assert.equal(invalid.action,undefined);
+  const combined='Which items will run out within three days using the last two weeks of sales?';
+  const direct=await ask(combined);
+  assert.equal(direct.scope.lookback_days,14);
+  assert.equal(direct.scope.coverage_days,3);
+  assert.deepEqual(direct.presentation.rows,revisions[0].rows);
+  const short=await ask('Which items will run out within five days using the last 3 days of sales?');
+  assert.match(short.answer,/7 to 90/);
+  assert.equal(short.presentation,undefined);
+  if(process.env.ASSIST_FORECAST_PROOF)fs.writeFileSync(process.env.ASSIST_FORECAST_PROOF,
+    JSON.stringify({question,combined,direct:direct.presentation.rows,revisions,clarification:invalid.answer,historyLimit:short.answer},null,2));
   const week=await ask('What will run out next week?');
   assert.equal(week.scope.coverage_days,7);
   assert.deepEqual(week.presentation.rows,limited.presentation.rows);

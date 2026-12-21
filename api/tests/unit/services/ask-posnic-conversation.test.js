@@ -91,3 +91,24 @@ test.each([
   expect(conversation.resolve(question, {intent:'clarification', pending_calendar:'unsold'}))
     .toMatchObject({intent:'no_sale_items', period});
 });
+
+const forecast={intent:'stock_cover',scope:{coverage_days:7,lookback_days:30,within_horizon:true}};
+test.each([
+  ['What about within three days?',{coverage_days:3}],
+  ['And next week?',{coverage_days:7}],
+  ['In a day?',{coverage_days:1}],
+  ['Use the past two weeks of sales',{lookback_days:14}],
+  ['Within five days, based on the last 90 days',{coverage_days:5,lookback_days:90}],
+  ['How about the next twelve weeks using the previous week?',{coverage_days:84,lookback_days:7}],
+])('refines stock coverage without replacing unrelated reports for %s',(q,change)=>{
+  expect(conversation.needsContext(q)).toBe(true);
+  expect(conversation.resolve(q,forecast)).toMatchObject({intent:'stock_cover',coverChange:change});
+  for(const prior of [undefined,repeatReport,{intent:'stock_cover'}])
+    expect(conversation.resolve(q,prior).coverChange).toBeUndefined();
+});
+test.each(['within 0 days','in 13 weeks','using the last 6 days','last 91 days'])('clarifies a forecast outside supported dates for %s',q=>{
+  expect(conversation.resolve(q,forecast).clarification).toMatch(/7 to 90/);
+});
+test.each(['in two days except tea','within three days at North','in 1.5 days','use the last 2 months','order coffee in a week'])('does not broaden a qualified request for %s',q=>{
+  expect(conversation.resolve(q,forecast).coverChange).toBeUndefined();
+});
