@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "สต็อกด่วน",
+  "lang_add_stock": "เพิ่มสต็อก",
+  "lang_reduce_stock": "ลดสต็อก",
+  "lang_scan_next": "สแกนรายการถัดไป",
+  "lang_save_price_only": "บันทึกเฉพาะราคา",
   "lang_scan_printed_text": "สแกนข้อความที่พิมพ์",
   "lang_use_as_item_photo": "ใช้เป็นรูปสินค้า",
   "lang_create_a_transaction": "สร้างรายการธุรกรรม",

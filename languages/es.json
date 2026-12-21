@@ -1,4 +1,8 @@
 {
+  "lang_add_stock": "Añadir stock",
+  "lang_reduce_stock": "Reducir stock",
+  "lang_scan_next": "Escanear siguiente",
+  "lang_save_price_only": "Guardar solo precio",
   "lang_scan_printed_text": "Escanear texto impreso",
   "lang_use_as_item_photo": "Usar como foto del artículo",
   "lang_create_a_transaction": "Crear una transacción",

@@ -2,20 +2,20 @@
 (function (app) {
   'use strict';
   const labels = {
-    'Quick Stock': 'quick_stock',
-    Supplier: 'supplier',
-    Quantity: 'quantity',
-    'Current stock': 'current_stock',
-    'New stock': 'new_stock',
-    'Selling price': 'selling_price_2',
-    'Cost price': 'cost_price_2',
-    Category: 'category',
-    Unit: 'unit_title',
-    Tax: 'module_tax',
-    Margin: 'margin',
-    Cancel: 'cancel',
-    Search: 'search',
-    Barcode: 'barcode_title',
+    'Quick Stock': 'lang_quick_stock',
+    Supplier: 'lang_supplier',
+    Quantity: 'lang_quantity',
+    'Current stock': 'lang_current_stock',
+    'New stock': 'lang_new_stock',
+    'Selling price': 'lang_selling_price_2',
+    'Cost price': 'lang_cost_price_2',
+    Category: 'lang_category',
+    Unit: 'lang_unit_title',
+    Tax: 'lang_module_tax',
+    Margin: 'lang_margin',
+    Cancel: 'lang_cancel',
+    Search: 'lang_search',
+    Barcode: 'lang_barcode_title',
   };
   function translate(container) {
     if (!app.i18n?.t) return;
@@ -23,7 +23,7 @@
     while (nodes.nextNode()) {
       const node = nodes.currentNode,
         key = labels[node.data.trim()];
-      if (typeof key === 'string') node.data = app.i18n.t('lang_' + key, node.data.trim());
+      if (typeof key === 'string') node.data = app.i18n.t(key, node.data.trim());
     }
   }
   function enabled() {
@@ -39,12 +39,14 @@
       return false;
     }
   }
+  const httpPost = 'POST';
   function api(query, body) {
+    const method = body ? httpPost : 'GET';
     return new Promise((resolve, reject) => {
       app.request(
         {
           url: 'inventory-counts/quick-stock' + query,
-          method: body ? 'POST' : 'GET',
+          method,
           ...(body ? { data: JSON.stringify(body) } : {}),
         },
         (r) => {
@@ -68,11 +70,11 @@
     const root = document.createElement('div');
     host.replaceChildren(root);
     root.className = 'qs-box';
-    root.innerHTML = `<div class="qs-row qs-head"><strong class="qs-grow">Quick Stock</strong><span class="qs-branch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v11h18V10M2 10l3-7h14l3 7M2 10q3 5 7 0 3 5 6 0 4 5 7 0M10 21v-6h4v6"/></svg><span data-id="branch"></span></span><button data-id="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    root.innerHTML = `<div class="qs-row qs-head"><strong class="qs-grow"><lang class="lang_quick_stock">Quick Stock</lang></strong><span class="qs-branch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v11h18V10M2 10l3-7h14l3 7M2 10q3 5 7 0 3 5 6 0 4 5 7 0M10 21v-6h4v6"/></svg><span data-id="branch"></span></span><button data-id="close" aria-label="Close" data-t-aria-label="lang_close_title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 <div class="qs-sheet">
-<div class="qs-row qs-scan"><label><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M7 8v8m3-8v8m4-8v8m3-8v8"/></svg><input data-id="scan" aria-label="Barcode or item" placeholder="Scan barcode or search item" maxlength="100" autocomplete="off"></label><button data-id="search">Search</button></div>
+<div class="qs-row qs-scan"><label><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M7 8v8m3-8v8m4-8v8m3-8v8"/></svg><input data-id="scan" aria-label="Search or scan barcode" data-t-aria-label="lang_search_or_scan_barcode" placeholder="Scan barcode or search item..." data-t-placeholder="lang_scan_barcode_or_search_item" maxlength="100" autocomplete="off"></label><button data-id="search"><lang class="lang_search">Search</lang></button></div>
 <div role="status" data-id="msg"></div><div data-id="panel"></div></div>
-<div class="qs-history"><div class="qs-row"><strong class="qs-grow">Recent activity</strong>${dialog ? '' : '<a href="#/stocklogs">View all</a>'}</div><div data-id="recent"></div></div>`;
+<div class="qs-history"><div class="qs-row"><strong class="qs-grow"><lang class="lang_inventory_activity">Inventory activity</lang></strong>${dialog ? '' : '<a href="#/stocklogs"><lang class="lang_view_all">View All</lang></a>'}</div><div data-id="recent"></div></div>`;
     translate(root);
     const el = (k) => root.querySelector('[data-id="' + k + '"]');
     const scan = el('scan'),
@@ -156,7 +158,7 @@
       seq++;
       scan.value = '';
       scan.disabled = false;
-      panel.innerHTML = '<div class="text-center py-5">Ready to scan an item</div>';
+      panel.innerHTML = '<div class="text-center py-5"><lang class="lang_search_or_scan_barcode">Search or scan barcode</lang></div>';
       if (info.prices) {
         const add = document.createElement('button');
         add.className = 'btn btn-outline-primary btn-block';
@@ -188,19 +190,19 @@
       scan.disabled = true;
       const factor = 10 ** info.digits;
       const start = create ? 0 : item.quantity / 1000;
-      panel.innerHTML = `<form><div class="qs-row qs-item"><div class="qs-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5V13"/></svg></div><div class="qs-grow"><strong data-id="name"></strong><span class="qs-meta" data-id="meta"></span></div><button ${create ? 'hidden' : ''} class="qs-print" type="button" aria-label="Print Label" data-id="print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg><span>Print Label</span></button></div>
+      panel.innerHTML = `<form><div class="qs-row qs-item"><div class="qs-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5V13"/></svg></div><div class="qs-grow"><strong data-id="name"></strong><span class="qs-meta" data-id="meta"></span></div><button ${create ? 'hidden' : ''} class="qs-print" type="button" aria-label="Print labels" data-t-aria-label="lang_print_labels" data-id="print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg><span><lang class="lang_print_labels">Print labels</lang></span></button></div>
 ${
   create
     ? `<div class="qs-row qs-fields"><label>Item name *<input name="title" required maxlength="160"></label><label>Barcode<input name="barcode" maxlength="128"></label><svg data-id="preview" style="width:140px;height:52px"></svg></div>
 <div class="qs-row qs-fields"><label>Category<select name="category"></select></label><label>Tax<select name="tax"></select></label><label>Unit<select name="unit"></select></label></div>`
     : ''
 }<div class="qs-receive" ${create ? 'style="margin-top:18px"' : ''}>
-<div class="qs-switch" ${create ? 'hidden' : ''}><button type="button" data-id="add" aria-pressed="true">＋ Add Stock</button><button type="button" data-id="reduce" aria-pressed="false">− Reduce Stock</button></div>
-<input name="mode" type="hidden" value="receive"><input name="reason" hidden placeholder="Reason for reduction" maxlength="500" style="margin-top:12px;width:100%">
-<div class="qs-math"><div><label for="qs-qty-${dialog ? 'dialog' : 'page'}">${create ? 'Opening stock' : 'Quantity'}</label><div class="qs-step"><button type="button" aria-label="Decrease quantity" data-id="minus">−</button><input id="qs-qty-${dialog ? 'dialog' : 'page'}" name="qty" type="number" required inputmode="decimal" min="1" max="999999.999"><button type="button" aria-label="Increase quantity" data-id="plus">+</button></div></div>
-<div class="qs-totals"><div><small>Current stock</small><b data-id="current"></b></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg><div><small>New stock</small><b data-id="balance"></b></div></div></div></div><div class="qs-row qs-fields"><label>Supplier<select name="supplier"></select></label><label ${info.prices ? '' : 'hidden'}>Cost price<input type="number" name="cost" min="0" step=".01" ${create ? '' : 'readonly'}></label><label>Selling price<input type="number" name="selling" min="0" step=".01"  required ${info.prices ? '' : 'readonly'}></label><label ${info.prices ? '' : 'hidden'}>Margin<output data-id="margin"></output></label></div>
-${create ? `<details style="margin-top:16px"><summary>More Item Details</summary><div class="qs-row qs-fields"><label>Item code<input name="sku"></label><label>Brand<input name="brand"></label><label>MRP<input type="number" min="0" step=".01" name="mrp"></label></div><div class="qs-row qs-opts"><label><input name="inclusive" type="checkbox"> Tax inclusive</label><label><input name="weighed" type="checkbox"> Fractional quantities</label>${dialog ? '' : '<a href="#/items/new">Full Create Item</a>'}</div></details>` : ''}<div class="qs-row qs-opts"><label><input type="checkbox" name="after">Print label after saving</label><label><input type="checkbox" name="keep">Keep supplier for next item</label></div>
-<div class="qs-row qs-actions"><button type="button" hidden data-id="priceOnly">Save price only</button><button class="qs-flat" type="button" data-id="cancel">Cancel</button><button class="qs-save" data-id="save"><span>Add Stock &amp; Scan Next</span><kbd>Enter ↵</kbd></button></div></form>`;
+<div class="qs-switch" ${create ? 'hidden' : ''}><button type="button" data-id="add" aria-pressed="true">＋ <lang class="lang_add_stock">Add Stock</lang></button><button type="button" data-id="reduce" aria-pressed="false">− <lang class="lang_reduce_stock">Reduce Stock</lang></button></div>
+<input name="mode" type="hidden" value="receive"><input name="reason" hidden placeholder="Reason" data-t-placeholder="lang_stock_adjust_reason" maxlength="500" style="margin-top:12px;width:100%">
+<div class="qs-math"><div><label for="qs-qty-${dialog ? 'dialog' : 'page'}">${create ? PosnicPro.i18n.t('lang_opening_stock', 'Opening stock') : PosnicPro.i18n.t('lang_quantity', 'Quantity')}</label><div class="qs-step"><button type="button" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" data-id="minus">−</button><input id="qs-qty-${dialog ? 'dialog' : 'page'}" name="qty" type="number" required inputmode="decimal" min="1" max="999999.999"><button type="button" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" data-id="plus">+</button></div></div>
+<div class="qs-totals"><div><small><lang class="lang_current_stock">Current stock</lang></small><b data-id="current"></b></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg><div><small><lang class="lang_new_stock">New stock</lang></small><b data-id="balance"></b></div></div></div></div><div class="qs-row qs-fields"><label>Supplier<select name="supplier"></select></label><label ${info.prices ? '' : 'hidden'}>Cost price<input type="number" name="cost" min="0" step=".01" ${create ? '' : 'readonly'}></label><label>Selling price<input type="number" name="selling" min="0" step=".01"  required ${info.prices ? '' : 'readonly'}></label><label ${info.prices ? '' : 'hidden'}>Margin<output data-id="margin"></output></label></div>
+${create ? `<details style="margin-top:16px"><summary>More Item Details</summary><div class="qs-row qs-fields"><label>Item code<input name="sku"></label><label>Brand<input name="brand"></label><label>MRP<input type="number" min="0" step=".01" name="mrp"></label></div><div class="qs-row qs-opts"><label><input name="inclusive" type="checkbox"> Tax inclusive</label><label><input name="weighed" type="checkbox"> Fractional quantities</label>${dialog ? '' : '<a href="#/items/new"><lang class="lang_create_item">Create item</lang></a>'}</div></details>` : ''}<div class="qs-row qs-opts"><label><input type="checkbox" name="after">Print label after saving</label><label><input type="checkbox" name="keep">Keep supplier for next item</label></div>
+<div class="qs-row qs-actions"><button type="button" hidden data-id="priceOnly"><lang class="lang_save_price_only">Save price only</lang></button><button class="qs-flat" type="button" data-id="cancel"><lang class="lang_cancel_title">Cancel</lang></button><button class="qs-save" data-id="save"><span></span><kbd>Enter ↵</kbd></button></div></form>`;
       translate(panel);
       const form = panel.querySelector('form'),
         f = form.elements;
@@ -210,7 +212,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
       };
       el('name').textContent = create
         ? code
-          ? 'Item not found — Create Item'
+          ? 'Item not found - Create Item'
           : 'Create Item'
         : item.name;
       if (create) {
@@ -265,13 +267,13 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         section.className = 'my-2';
         section.innerHTML =
           '<summary>+ ' +
-          (supplier ? 'Supplier' : 'Category') +
-          '</summary><div class="qs-row"><input class="form-control qs-grow" placeholder="Name" maxlength="50">' +
+          (supplier ? PosnicPro.i18n.t('lang_newsupplier_title', 'Supplier') : PosnicPro.i18n.t('lang_newcategory_title', 'Category')) +
+          '</summary><div class="qs-row"><input class="form-control qs-grow" placeholder="Name" data-t-placeholder="lang_name_title" maxlength="50">' +
           (supplier
-            ? '<input class="form-control qs-grow" placeholder="Phone" maxlength="20">'
+            ? '<input class="form-control qs-grow" placeholder="Phone" data-t-placeholder="lang_phone_title" maxlength="20">'
             : '') +
-          '<button type="button" class="btn btn-light">Create</button></div>';
-        select.add(new Option('+ ' + (supplier ? 'Supplier' : 'Category'), '__new'));
+          '<button type="button" class="btn btn-light"><lang class="lang_po_create">Create</lang></button></div>';
+        select.add(new Option('+ ' + (supplier ? PosnicPro.i18n.t('lang_newsupplier_title', 'Supplier') : PosnicPro.i18n.t('lang_newcategory_title', 'Category')), '__new'));
         section.hidden = true;
         select.closest('.qs-row').after(section);
         select.onchange = () => {
@@ -378,7 +380,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         f.qty.step = item?.quantityScale || f.weighed?.checked ? '0.001' : '1';
         f.qty.min = create ? '0' : f.qty.step;
         el('save').firstElementChild.textContent =
-          (create ? 'Create Item' : reducing ? 'Reduce Stock' : 'Add Stock') + ' & Scan Next';
+          (create ? 'Create Item' : reducing ? PosnicPro.i18n.t('lang_reduce_stock', 'Reduce Stock') : PosnicPro.i18n.t('lang_add_stock', 'Add Stock')) + ' & ' + PosnicPro.i18n.t('lang_scan_next','Scan Next');
         form.classList.toggle('qs-loss', reducing);
         el('add').setAttribute('aria-pressed', String(!reducing));
         el('reduce').setAttribute('aria-pressed', String(reducing));
@@ -533,7 +535,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
           row.append(title, time);
           const retry = document.createElement('button');
           retry.className = 'qs-flat';
-          retry.textContent = 'Print Label';
+          retry.textContent = 'Print labels';
           retry.onclick = () => print(id);
           row.append(retry);
           el('recent').prepend(row);
@@ -578,7 +580,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         msg.textContent = '';
         if (!data.rows.length) return edit(null, q);
         if (data.exact && data.rows.length === 1) return edit(data.rows[0], q);
-        msg.textContent = data.more ? 'Refine search or select an item' : 'Select an item';
+        msg.textContent = data.more ? PosnicPro.i18n.t('lang_search_and_pick_items_to_adjust', 'Search and pick items to adjust.') : PosnicPro.i18n.t('lang_choose_item', 'Choose item');
         for (const row of data.rows) {
           const b = document.createElement('button');
           b.className = 'btn btn-light btn-block';

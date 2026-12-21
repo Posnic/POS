@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Szybki magazyn",
+  "lang_add_stock": "Dodaj zapas",
+  "lang_reduce_stock": "Zmniejsz zapas",
+  "lang_scan_next": "Skanuj następny",
+  "lang_save_price_only": "Zapisz tylko cenę",
   "lang_scan_printed_text": "Skanuj drukowany tekst",
   "lang_use_as_item_photo": "Użyj jako zdjęcia produktu",
   "lang_create_a_transaction": "Utwórz transakcję",

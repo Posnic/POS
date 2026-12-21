@@ -56,6 +56,7 @@ test('scan, create and continuously receive through the browser and inventory se
   await page.addScriptTag({ path: path.join(ui, 'static/script/js/JsBarcode.all.min.js') });
   await page.evaluate(() => {
     window.PosnicPro = {
+      i18n: { t: (_key, fallback) => fallback },
       checkAccess: () => true,
       local: {
         get: (key) => (key === 'general_settings' ? '{"quick_stock_enable":true}' : 'north'),
@@ -100,7 +101,7 @@ test('scan, create and continuously receive through the browser and inventory se
   await page.evaluate(() => document.getElementById('qs-sale').click());
   await page.waitForSelector('dialog [data-id=scan]:focus');
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await page.locator('#qs-dialog').waitFor({ state: 'detached' });
   await scan.fill('0001');
   await scan.press('Enter');
   await page.waitForSelector('[name=qty]:focus');

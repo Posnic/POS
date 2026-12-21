@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "ತ್ವರಿತ ದಾಸ್ತಾನು",
+  "lang_add_stock": "ದಾಸ್ತಾನು ಸೇರಿಸಿ",
+  "lang_reduce_stock": "ದಾಸ್ತಾನು ಕಡಿಮೆ ಮಾಡಿ",
+  "lang_scan_next": "ಮುಂದಿನದನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ",
+  "lang_save_price_only": "ಬೆಲೆ ಮಾತ್ರ ಉಳಿಸಿ",
   "lang_scan_printed_text": "ಮುದ್ರಿತ ಪಠ್ಯವನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ",
   "lang_use_as_item_photo": "ವಸ್ತುವಿನ ಚಿತ್ರವಾಗಿ ಬಳಸಿ",
   "lang_create_a_transaction": "ವಹಿವಾಟು ರಚಿಸಿ",

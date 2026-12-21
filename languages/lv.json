@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Ātrā krājumu uzskaite",
+  "lang_add_stock": "Pievienot krājumus",
+  "lang_reduce_stock": "Samazināt krājumus",
+  "lang_scan_next": "Skenēt nākamo",
+  "lang_save_price_only": "Saglabāt tikai cenu",
   "lang_scan_printed_text": "Skenēt drukātu tekstu",
   "lang_use_as_item_photo": "Izmantot kā preces fotoattēlu",
   "lang_create_a_transaction": "Izveidot darījumu",

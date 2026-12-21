@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Быстрый учёт",
+  "lang_add_stock": "Добавить остаток",
+  "lang_reduce_stock": "Уменьшить остаток",
+  "lang_scan_next": "Сканировать следующий",
+  "lang_save_price_only": "Сохранить только цену",
   "lang_scan_printed_text": "Сканировать печатный текст",
   "lang_use_as_item_photo": "Использовать как фото товара",
   "lang_create_a_transaction": "Создать операцию",

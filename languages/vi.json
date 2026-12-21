@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Kho nhanh",
+  "lang_add_stock": "Thêm hàng",
+  "lang_reduce_stock": "Giảm hàng",
+  "lang_scan_next": "Quét tiếp",
+  "lang_save_price_only": "Chỉ lưu giá",
   "lang_scan_printed_text": "Quét văn bản in",
   "lang_use_as_item_photo": "Dùng làm ảnh mặt hàng",
   "lang_create_a_transaction": "Tạo giao dịch",

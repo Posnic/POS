@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Stoc rapid",
+  "lang_add_stock": "Adaugă stoc",
+  "lang_reduce_stock": "Redu stocul",
+  "lang_scan_next": "Scanează următorul",
+  "lang_save_price_only": "Salvează doar prețul",
   "lang_scan_printed_text": "Scanează textul tipărit",
   "lang_use_as_item_photo": "Folosește ca fotografie a articolului",
   "lang_create_a_transaction": "Creează o tranzacție",

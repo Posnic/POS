@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Швидкий облік",
+  "lang_add_stock": "Додати запас",
+  "lang_reduce_stock": "Зменшити запас",
+  "lang_scan_next": "Сканувати наступний",
+  "lang_save_price_only": "Зберегти лише ціну",
   "lang_scan_printed_text": "Сканувати друкований текст",
   "lang_use_as_item_photo": "Використати як фото товару",
   "lang_create_a_transaction": "Створити операцію",

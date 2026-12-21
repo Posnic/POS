@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "ઝડપી સ્ટોક",
+  "lang_add_stock": "સ્ટોક ઉમેરો",
+  "lang_reduce_stock": "સ્ટોક ઘટાડો",
+  "lang_scan_next": "આગલું સ્કૅન કરો",
+  "lang_save_price_only": "ફક્ત કિંમત સાચવો",
   "lang_scan_printed_text": "છાપેલું લખાણ સ્કેન કરો",
   "lang_use_as_item_photo": "વસ્તુના ફોટા તરીકે વાપરો",
   "lang_create_a_transaction": "વ્યવહાર બનાવો",

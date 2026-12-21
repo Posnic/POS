@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Γρήγορη απογραφή",
+  "lang_add_stock": "Προσθήκη αποθέματος",
+  "lang_reduce_stock": "Μείωση αποθέματος",
+  "lang_scan_next": "Σάρωση επόμενου",
+  "lang_save_price_only": "Αποθήκευση μόνο τιμής",
   "lang_scan_printed_text": "Σάρωση τυπωμένου κειμένου",
   "lang_use_as_item_photo": "Χρήση ως φωτογραφίας είδους",
   "lang_create_a_transaction": "Δημιουργία συναλλαγής",

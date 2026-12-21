@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Brza zaliha",
+  "lang_add_stock": "Dodaj zalihe",
+  "lang_reduce_stock": "Smanji zalihe",
+  "lang_scan_next": "Skeniraj sljedeći",
+  "lang_save_price_only": "Sačuvaj samo cijenu",
   "lang_scan_printed_text": "Skeniraj štampani tekst",
   "lang_use_as_item_photo": "Koristi kao sliku artikla",
   "lang_create_a_transaction": "Kreiraj transakciju",
