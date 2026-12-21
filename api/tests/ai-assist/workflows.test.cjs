@@ -9340,6 +9340,28 @@ test('AI budget uses recorded outlet currencies for holds, settlement and the sp
     JSON.stringify({output,held,settled,rows,mixed},null,2));
 });
 
+test('monthly budget waits for an unreadable outlet currency and recovers without a new reservation',async t=>{
+  const budget=require('../../src/services/ai-budget');
+  const context={licenseId:String(license),branchId:String(branch)};
+  const guards=db.collection('ai_usage_holds');
+  const guard={_id:JSON.stringify([context.licenseId,context.branchId,budget.monthKey()])};
+  const before=await guards.findOne(guard);
+  const currency=await budget.currencyOf(context,{fresh:true});
+  const proto=Object.getPrototypeOf(guards),read=proto.findOne;
+  const mock=t.mock.method(proto,'findOne',async function(filter,...rest){
+    if(this.collectionName==='branches' && rest[0]?.projection?.currencyCode)
+      throw new Error('Outlet lookup interrupted');
+    return read.call(this,filter,...rest);
+  });
+  assert.deepEqual(await call('/api/items/aiSpend'),{unavailable:true,features:[]});
+  await assert.rejects(budget.withinCap(context,1000,{model:'gpt-4o',tokensIn:1000}),/currency/);
+  assert.deepEqual(await guards.findOne(guard),before);
+  mock.mock.restore();
+  const meter=await call('/api/items/aiSpend');
+  assert.equal(meter.currency.code,currency.code);
+  assert.equal(meter.budget.pending,0);
+});
+
 test('monthly budget retries a concurrent settlement and rejects unreliable usage without changing the cap',async t=>{
   const budget=require('../../src/services/ai-budget');
   const context={licenseId:String(license),branchId:String(branch)};

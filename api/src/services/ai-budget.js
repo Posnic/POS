@@ -292,8 +292,8 @@ const currencyCache = new Map();
 
 /**
  * @returns {Promise<{code: string, symbol: string, rate: number, known: boolean}>}
- *   Never throws: a meter that cannot find the currency counts in rupees, as
- *   it always did, rather than refusing the call.
+ *   Routine metering retains the legacy rupee fallback. A fresh budget
+ *   lookup must report a failed read without caching a guessed rate.
  */
 async function currencyOf(context, { fresh = false } = {}) {
   const branchId = String((context && context.branchId) || '');
@@ -325,6 +325,7 @@ async function currencyOf(context, { fresh = false } = {}) {
       }
     }
   } catch (error) {
+    if (fresh) throw new Error('Outlet currency unavailable', { cause: error });
     console.error('[ai] could not read the shop currency, counting in rupees:', error.message);
   }
   currencyCache.set(cacheKey, { at: Date.now(), value });
