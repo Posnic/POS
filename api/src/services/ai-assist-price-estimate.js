@@ -148,6 +148,21 @@ function stockSnapshot(items,today) {
       columns:['Item','On hand','Status'],rows}};
 }
 
+const productLabel=value=>String(value).trim().replace(/\s+/g,' ').toLowerCase();
+
+// Match complete displayed labels. Splitting on "with" would misread
+// product names such as "Tea with milk". Never search for a new SKU here.
+function namedChoice(options,display,request) {
+  if (!Array.isArray(display) || display.length!==options.length) return [];
+  return options.filter((option,index)=>{
+    if (!Array.isArray(display[index])) return false;
+    const [from,to]=display[index].slice(0,2).map(productLabel);
+    if (request.kind==='replace' || request.kind==='swap')
+      return from+' with '+to===request.text || (request.kind==='swap' && from+' for '+to===request.text);
+    return to+' instead'===request.text || to+' instead of '+from===request.text;
+  });
+}
+
 // An alternative refers to the displayed order of the previous answer, even
 // when prices have since changed. The new enquiry resolves live stock by ID.
 async function replacement(req,match) {
@@ -164,9 +179,23 @@ async function replacement(req,match) {
     return {kind:'availability',lines:rows.map((row,i)=>row.qty+' x @item:'+ids[i]).join('\n')};
   }
   const options=rows.flatMap(row=>(row.alternatives || []).map(id=>({row,id})));
-  const index=({first:1,second:2,third:3,last:options.length})[match[1]] ||
-    Number(match[2]) || (options.length===1 ? 1 : 0);
-  const chosen=options[index-1];
+  let chosen;
+  if (match.kind) {
+    const candidates=namedChoice(options,prior.presentations?.[1]?.rows,match);
+    if (!candidates.length)
+      return {kind:'availability',clarify:'Choose a listed replacement for that item, or select an alternative by number.'};
+    if (candidates.length>1) {
+      const sameLine=candidates.every(option=>option.row===candidates[0].row);
+      return {kind:'availability',clarify:sameLine
+        ? 'More than one alternative has that name. Choose an alternative by number.'
+        : 'More than one option matches. Which item should I replace? Give both product names or choose by number.'};
+    }
+    chosen=candidates[0];
+  } else {
+    const index=({first:1,second:2,third:3,last:options.length})[match[1]] ||
+      Number(match[2]) || (options.length===1 ? 1 : 0);
+    chosen=options[index-1];
+  }
   if (!chosen) return {kind:'availability',clarify:'Which replacement should I check? Choose an alternative from the list by number.'};
   return {kind:'availability',lines:rows.map(row=>row.qty+' x @item:'+
     (row===chosen.row ? chosen.id : row.id)).join('\n')};
@@ -190,6 +219,10 @@ async function followUp(req,text,subject) {
     return replacement(req,'all');
   const swap=/^(?:use|take|try|choose|check|pick|go with) (?:the )?(?:(first|second|third|last) )?(?:alternative|substitute|replacement)(?: (?:number |#)?([1-9]\d?))?(?: instead)?$/.exec(input);
   if (swap && !(swap[1] && swap[2])) return replacement(req,swap);
+  const pair=/^(replace|swap) (.+ (?:with|for) .+)$/.exec(input);
+  if (pair) return replacement(req,{kind:pair[1],text:pair[2]});
+  const named=/^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
+  if (named) return replacement(req,{kind:'named',text:named[1]});
   const sale=/^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
   const price=/^(?:how much (?:for|is|are)|(?:check|show) the price (?:of|for)|price (?:of|for)) (.+)$/.exec(input);
   const stock=/^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);

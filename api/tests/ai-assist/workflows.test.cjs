@@ -29225,6 +29225,60 @@ async function competingBasket(){
   return {...base,plum,prompt:'Check availability for 2 Pear Fizz and 5 Plum Fizz and 1 Bread'};
 }
 
+test('named basket alternatives resolve a displayed pair and recheck live quantities without a sale',async()=>{
+  await setMode('read');
+  const {b,c,prompt,balances}=await competingBasket();
+  const initial=await ask(prompt);
+  const conversation_id=initial.conversation_id;
+  const follow=question=>post('ask',{question,conversation_id});
+  const uncertain=await follow('Use Apple Fizz instead');
+  assert.match(uncertain.answer,/which item|more than one/i);
+  const missing=await follow('Replace Pear Fizz with Remote Fizz');
+  assert.match(missing.answer,/listed|list of alternatives/i);
+  const wrong=await follow('Replace Plum Fizz with Lime Fizz');
+  assert.match(wrong.answer,/listed|list of alternatives/i);
+  await db.collection('items').updateOne({_id:b},{$set:{available_quantity:3}});
+  const question='Could you replace PLUM Fizz with Apple   Fizz?';
+  const checked=await follow(question);
+  assert.deepEqual(checked.presentation.rows,[['Pear Fizz',2,1,'Short by 1'],['Apple Fizz',5,3,'Short by 2'],['Bread',1,10,'Available']]);
+  assert.ok(!checked.cash_review && !checked.proposal);
+  const next=await follow('Use Lime Fizz instead of Pear Fizz');
+  assert.deepEqual(next.presentation.rows,[['Lime Fizz',2,4,'Available'],['Apple Fizz',5,3,'Short by 2'],['Bread',1,10,'Available']]);
+  const fresh=await ask(prompt);
+  await db.collection('items').updateOne({_id:c},{$set:{available_quantity:0}});
+  const last=await post('ask',{question:'Go with Lime Fizz instead',conversation_id:fresh.conversation_id});
+  assert.deepEqual(last.presentation.rows[0],['Lime Fizz',2,0,'Out of stock']);
+  assert.deepEqual(await balances(),[1,3,0,10]);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:{$in:[b,c]}}),0);
+  if(process.env.ASSIST_NAMED_ALTERNATIVES)fs.writeFileSync(process.env.ASSIST_NAMED_ALTERNATIVES,
+    JSON.stringify({prompt,initial,uncertain,missing,wrong,question,checked,next,last,balances:await balances()},null,2));
+});
+
+test('named basket choices preserve product names containing with and never pick a matching label arbitrarily',async()=>{
+  const family={variant_parent_name:'Tea'};
+  const add=(code,name,available_quantity)=>item(code,{...family,name,available_quantity,selling_price:10});
+  await add('TEA-1','Tea with milk',0);
+  await add('TEA-2','Tea with honey',8);
+  await item('OTHER',{name:'Orange juice',available_quantity:9,selling_price:10});
+  const prompt='Check availability for 2 Tea with milk';
+  const first=await ask(prompt);
+  const follow=(result,question)=>post('ask',{question,conversation_id:result.conversation_id});
+  const other=await follow(first,'Replace Tea with milk with Orange juice');
+  assert.match(other.answer,/listed replacement/);
+  const selected=await follow(first,'Replace Tea with milk with Tea with honey');
+  assert.deepEqual(selected.presentation.rows,[['Tea with honey',2,8,'Available']]);
+  const swap=await follow(await ask(prompt),'Swap Tea with milk for Tea with honey');
+  assert.deepEqual(swap.presentation.rows,selected.presentation.rows);
+  await add('TEA-3','Tea with honey',15);
+  const duplicate=await ask(prompt);
+  const unclear=await follow(duplicate,'Use Tea with honey instead');
+  assert.match(unclear.answer,/more than one/i);
+  assert.equal(unclear.cash_review,undefined);
+  const byNumber=await follow(duplicate,'Use alternative 2');
+  assert.deepEqual(byNumber.presentation.rows,[['Tea with honey',2,15,'Available']]);
+});
+
 test('basket plan preserves available lines, rechecks live quantities and rejects conflicting replacements',async()=>{
   const {b,c,prompt,balances}=await competingBasket();
   const result=await ask(prompt);
@@ -29320,9 +29374,13 @@ test('basket plan combines shared replacement stock exactly and rechecks after a
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
-for(const [plan,output] of [[false,process.env.ASSIST_REPLACEMENT_DIR],[true,process.env.ASSIST_PLAN_DIR]])
+for(const [plan,output,named] of [
+  [false,process.env.ASSIST_REPLACEMENT_DIR],
+  [true,process.env.ASSIST_PLAN_DIR],
+  [true,process.env.ASSIST_NAMED_PLAN_DIR,true]
+])
 if(output)for(const width of [320,390,768,1440])
-test('basket substitution widget carries '+(plan?'a complete plan':'an alternative')+' to payment at '+width,async t=>{
+test('basket substitution widget carries '+(named?'named choices':plan?'a complete plan':'an alternative')+' to payment at '+width,async t=>{
   const dir=output;
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -29347,7 +29405,21 @@ test('basket substitution widget carries '+(plan?'a complete plan':'an alternati
     });
   },{},options);
   await capture('options');
-  await page.click(plan?options:options+':last-child');
+  if(named){
+    const send=async question=>{
+      await page.waitForSelector('#ai-assist-chat textarea:enabled');
+      await page.type('#ai-assist-chat textarea',question);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(q=>window.events.some(e=>e.question===q && e.response),{},question);
+    };
+    await send('Use Apple Fizz instead');
+    await waitText('.assist-feed','Which item should I replace');
+    await capture('clarification');
+    await send('Replace Plum Fizz with Apple Fizz');
+    await waitText('.assist-feed','1 item is short');
+    await capture('partial');
+    await send('Use Lime Fizz instead of Pear Fizz');
+  }else await page.click(plan?options:options+':last-child');
   await waitText('.assist-feed','The requested quantities are in stock');
   await capture('availability');
   await page.waitForSelector('#ai-assist-chat textarea:enabled');
@@ -29366,8 +29438,14 @@ test('basket substitution widget carries '+(plan?'a complete plan':'an alternati
   const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm'))
     .map(e=>({question:e.question,intent:e.response.intent,status:e.status,answer:e.response.answer,
       rows:e.response.presentation?.rows,alternatives:e.response.presentations?.[1]?.rows,lines:e.response.receipt_summary?.lines})));
-  assert.deepEqual(calls.slice(0,3).map(e=>e.intent),['item_availability','item_availability','cash_sale_action']);
-  assert.equal(calls.length,4);
+  const intents=['item_availability','item_availability','cash_sale_action'];
+  if(named){
+    intents.splice(1,0,'price_estimate_help','item_availability');
+    assert.deepEqual(calls[2].rows,[['Pear Fizz',2,1,'Short by 1'],['Apple Fizz',5,6,'Available'],['Bread',1,10,'Available']]);
+    assert.deepEqual(calls[3].rows,[['Lime Fizz',2,4,'Available'],['Apple Fizz',5,6,'Available'],['Bread',1,10,'Available']]);
+  }
+  assert.deepEqual(calls.slice(0,-1).map(e=>e.intent),intents);
+  assert.equal(calls.length,intents.length+1);
   assert.ok(calls.every(e=>e.status===200));
   const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
   const total=2*30+12+(plan?5*23:0);
