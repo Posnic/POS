@@ -149,16 +149,7 @@ function asksForCheckoutSteps(question) {
     question
   );
 }
-function checkoutLanguage(req, prefs, detected) {
-  if (prefs.response_language && prefs.response_language !== 'auto') return prefs.response_language;
-  if (detected) return detected;
-  const client = req.body?.client;
-  const locale =
-    client?.surface === 'mobile' && typeof client.locale === 'string'
-      ? client.locale.toLowerCase().split(/[-_]/)[0]
-      : '';
-  return locale !== 'auto' && Object.hasOwn(languages.names, locale) ? locale : 'en';
-}
+const { checkoutLanguage } = languages;
 async function restaurantAnswer(req, question, prefs, saleRequest) {
   if (!req.assistAccess?.restaurant) return null;
   const text = question.normalize('NFC').trim();

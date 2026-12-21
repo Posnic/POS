@@ -6728,6 +6728,67 @@ test('multilingual cash checkout requires confirmation and replays one paid rece
   if(process.env.ASSIST_SPOKEN_SALE_PROOF)fs.writeFileSync(process.env.ASSIST_SPOKEN_SALE_PROOF,JSON.stringify(cases,null,2));
 });
 
+test('localized receipt prompts distinguish cash, credit, split revisions and electronic payments',()=>{
+  const {localizedReview,commandLanguage}=require('../../src/services/ai-assist-review-language');
+  const {names}=require('../../src/services/ai-assist-languages');
+  assert.equal(commandLanguage('Sell கேஷ் Tea for cash'),undefined);
+  const summary={currencyDigits:3,line_adjustment:-0.001,rounding:0.002};
+  const base={lines:[{qty:1,item_name:'Té',unit_price:12.345}],currency:'KWD',total:12.345,tax:0.123,customerName:'Ravi $& {method}'};
+  for(const code of Object.keys(names).filter(c=>!['auto','en'].includes(c))){
+    const prompts=new Set();
+    for(const fields of [{},{credit:true},{payment_method:'Card'},{payment_method:'Upi'},{allocation:{Cash:10,Upi:2.345}},{split_draft:true}]){
+      const {payment_question,answer}=localizedReview(code,{...base,...fields},summary);
+      assert.ok(payment_question.includes(base.customerName));
+      assert.ok(answer.includes('KWD 12.345') && answer.includes('0.123') && answer.includes('-0.001') && answer.includes('0.002'));
+      if(fields.payment_method==='Upi')assert.match(payment_question,/UPI/);
+      if(fields.allocation)assert.match(answer,/KWD 10\.000 · UPI: KWD 2\.345/);
+      prompts.add(payment_question);
+    }
+    assert.equal(prompts.size,6,code);
+  }
+});
+
+test('checkout review language follows the request, edits and latest saved preference',async()=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Ravi'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  const id=await item('TEA',{name:'Tea',selling_price:40});
+  const prefs=language=>db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:language}},{upsert:true});
+  const question='இரண்டு Tea க்கு கேஷ் சேல் பண்ணுங்க';
+  const first=await ask(question);
+  const review_id=first.cash_review,records=[];
+  function check(reply,lang,phrase,total){
+    const summary=reply.receipt_summary;
+    assert.equal(summary.total,total);
+    assert.match(reply.answer,phrase);
+    assert.match(reply.answer,/Ravi/);
+    assert.ok(reply.answer.includes('INR '+total.toFixed(2)));
+    assert.equal(summary.review_language,lang);
+    assert.ok(reply.answer.startsWith(summary.payment_question));
+    records.push({lang,answer:reply.answer,summary});
+  }
+  check(first,'ta',/பணம்/,80);
+  const edit=async(revision,more)=>post('cash-sales/preview',{review_id,revision,...more});
+  check(await edit(0,{lines_text:'3 x '+id}),'ta',/பணம்/,120);
+  await prefs('hi');
+  const revised=await edit(1,{discount_percent:10});
+  check(revised,'hi',/नकद/,108);
+  assert.match(revised.answer,/छूट.*10%/);
+  const history=await call(assistant+'history/'+first.conversation_id);
+  assert.equal(history.messages.at(-1).payload.answer,revised.answer);
+  await prefs('auto');
+  check(await edit(2,{discount_percent:0}),'ta',/பணம்/,120);
+  check(await ask('दो Tea की कैश सेल करें'),'hi',/नकद/,80);
+  for(const [lang,phrase] of [['es',/efectivo/],['fr',/espèces/],['ml',/പണം/],['te',/నగదు/],['kn',/ನಗದು/],['ar',/نقد/]]){
+    await prefs(lang);
+    check(await ask(question),lang,phrase,80);
+  }
+  await prefs('en');
+  assert.match((await ask(question)).answer,/Have you received the cash from Ravi/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+  if(process.env.ASSIST_REVIEW_LANGUAGE)fs.writeFileSync(process.env.ASSIST_REVIEW_LANGUAGE,JSON.stringify({question,records},null,2));
+});
+
 test('spoken measures select the selling unit and reconcile fractional cash receipts',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});

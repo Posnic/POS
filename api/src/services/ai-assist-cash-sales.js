@@ -3,6 +3,8 @@ const { ObjectId } = require('mongodb');
 const { isDeepStrictEqual } = require('node:util');
 const Base = require('../models/base.model');
 const access = require('./ai-assist-access');
+const { checkoutLanguage } = require('./ai-assist-languages');
+const { commandLanguage, localizedReview } = require('./ai-assist-review-language');
 const platform = require('./ask-posnic-platform.service');
 const money = require('../utils/currency');
 const drafts = require('./ask-posnic-sale-draft.service');
@@ -483,18 +485,18 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
   };
 }
 async function preview(req, linesText) {
-  await authorize(req);
-  return prepareReview(req, linesText, undefined, req.body?.review_id);
+  const preferences = await authorize(req);
+  return prepareReview(req, preferences, linesText, undefined, req.body?.review_id);
 }
 async function calculate(req) {
-  await authorize(req);
+  const preferences = await authorize(req);
   const edit = req.body;
   if (!edit?.review_id || !Number.isSafeInteger(edit.revision) || edit.revision < 0 ||
       typeof edit.lines_text !== 'string' || !edit.lines_text.trim())
     fail('Choose an active receipt and enter the items to recalculate.');
   if (edit.line_pricing_version !== undefined && edit.line_pricing_version !== 1)
     fail('Unsupported line pricing version.');
-  return prepareReview(req, edit.lines_text, undefined, edit.review_id, 0, undefined, edit, undefined, true);
+  return prepareReview(req, preferences, edit.lines_text, undefined, edit.review_id, 0, undefined, edit, undefined, true);
 }
 function revisionFilter(value) {
   if (value === undefined || value === 0) return { revision: { $exists: false } };
@@ -563,7 +565,7 @@ function checkoutSummary(bill, offer) {
   };
 }
 
-async function prepareReview(req, linesText, quotedRupees, reviewId, discountPercent = 0, tender, edit = req.body, offer, calculateOnly = false) {
+async function prepareReview(req, preferences, linesText, quotedRupees, reviewId, discountPercent = 0, tender, edit = req.body, offer, calculateOnly = false) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
   let original;
@@ -659,7 +661,10 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
     reviews = db.collection('assist_cash_reviews');
   await reviews.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
   const _id = reviewId ? new ObjectId(reviewId) : new ObjectId();
-  const draft = { bill, linesText, ...(offer ? {offer} : {}), ...(tender ? { tender } : {}), expires: new Date(Date.now() + 15 * 60000) };
+  const detected = original?.commandLanguage || commandLanguage(req.body?.question);
+  const language = checkoutLanguage(req, preferences, detected);
+  const localized = localizedReview(language, bill, summary);
+  const draft = { ...(detected ? {commandLanguage:detected} : {}), bill, linesText, ...(offer ? {offer} : {}), ...(tender ? { tender } : {}), expires: new Date(Date.now() + 15 * 60000) };
   const session = access.session(req);
   let revision = 0;
   if (reviewId) {
@@ -703,8 +708,9 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
       ...(bill.credit ? {credit:true} : {}),
       ...(tender?.amount !== undefined ? { proposed_cash: tender.amount } : {}),
       ...summary,
+      ...(localized && { payment_question:localized.payment_question, review_language:language }),
     },
-    answer:
+    answer: localized?.answer ?? (
       (bill.split_draft ? 'The total changed. Update the payment split or choose one payment method before confirming.\nCustomer: ' :
         bill.credit ? 'Record the full amount as owed by ' : bill.allocation ? 'Have you received all split payments from ' : bill.payment_method ? 'Have you verified the '+(bill.payment_method==='Upi'?'UPI':'card')+' payment from ' : 'Have you received the cash from ') +
       bill.customerName +
@@ -721,7 +727,7 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
       bill.tax.toFixed(bill.currencyDigits ?? 2) + '.' +
       (bill.allocation ? '\n' + Object.entries(bill.allocation).map(([name,value]) =>
         (name === 'Upi' ? 'UPI' : name) + ': ' + bill.currency + ' ' + value.toFixed(bill.currencyDigits ?? 2)
-      ).join(' · ') : ''),
+      ).join(' · ') : '')),
   };
   if (reviewId) {
     const lookup = { checkoutKey: 'assist-cash-' + reviewId };
@@ -752,7 +758,7 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
 async function propose(req, question, { orderText, tender, priced, addToCart }) {
   if(addToCart && req.body.cart_review)
     fail('Use Add item on the current bill to check its outlet price. Your existing cart is unchanged.',409);
-  await authorize(req);
+  const preferences = await authorize(req);
   const discount = /(?:[,.;]?\s+(?:with|less|(?:and\s+)?apply)\s+)(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:off|discount)$/i.exec(orderText);
   const discountPercent = discount ? Number(discount[1]) : 0;
   if (discount) orderText = orderText.slice(0, discount.index);
@@ -765,7 +771,7 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
     if (bundle?.offer && discount) fail('Bundle offers cannot be combined with other discounts.');
     if (bundle && quoted) fail('A bundle uses its component prices. Remove the per-item price override to continue.');
     const linesText = bundle?.lines ?? await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText, { deferChoices: true, forSale: true, channel: 'pos' });
-    review = await prepareReview(req, linesText, quoted ? Number(quoted[1]) : undefined, undefined, bundle?.offer?.rate ?? discountPercent, tender, req.body, bundle?.offer);
+    review = await prepareReview(req, preferences, linesText, quoted ? Number(quoted[1]) : undefined, undefined, bundle?.offer?.rate ?? discountPercent, tender, req.body, bundle?.offer);
   } catch (error) {
     if (error.picker) {
       error.picker.quoted = quoted ? quoted[1] : null;
@@ -787,8 +793,8 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
 
 // Resolved references must never be reparsed as product names or bundle offers.
 async function reviewSelection(req,question,linesText) {
-  await authorize(req);
-  const review=await prepareReview(req,linesText);
+  const preferences = await authorize(req);
+  const review=await prepareReview(req, preferences,linesText);
   return saveReview(req,question,review);
 }
 
@@ -984,7 +990,7 @@ async function reviseFromChat(req, question) {
   if (req.body.cart_review && !displayed)fail('Review the current bill before changing it.',409);
   const id = displayed?.[1] || prior?.[1];
   if (!id) return missingBill();
-  await authorize(req);
+  const preferences = await authorize(req);
   const revision = displayed ? Number(displayed[2]) : previous.revision || 0;
   const review = await req.db.collection('assist_cash_reviews').findOne({
     _id:new ObjectId(id),session:access.session(req),...revisionFilter(revision),
@@ -1048,7 +1054,7 @@ async function reviseFromChat(req, question) {
   const lines = plan ? await planLines(req,review.bill,plan) : change ? await editCartLines(req,review.bill,change) : undefined;
   let edited;
   try {
-    edited = await prepareReview(req,lines,quotedItem ? Number(change.quote) : undefined,id,undefined,revisedTender,{
+    edited = await prepareReview(req, preferences,lines,quotedItem ? Number(change.quote) : undefined,id,undefined,revisedTender,{
       revision,quotedItem,...(switchMethod?{payment_method:require('./payment-methods').canonical(switchMethod[1])}:{}),...(lineEdit ? {line_discounts:lineEdit} : {}),...(discount ? {discount_percent:Number(discount[1])} : {})
     });
   } catch (error) {
