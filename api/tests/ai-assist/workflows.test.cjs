@@ -58902,16 +58902,22 @@ async function rankedFixture(kind){
   if(kind==='payments' || kind==='categories')return breakdownFixture(kind);
   const filtered=kind==='categoryUnits';
   const margin=kind==='margin', best=kind==='best' || filtered, revenue=kind==='revenue';
-  const question=filtered?'Show top products in category Books today':revenue?'Rank products by revenue today':margin?'Which products have the highest profit margins?':
+  const loss=kind==='loss', profit=kind==='profit', unsold=kind==='unsold';
+  const question=loss?'Identify products I am selling at a loss.':
+    profit?'Calculate product profitability.':unsold?'Which items in stock had zero sales today?':
+    filtered?'Show top products in category Books today':revenue?'Rank products by revenue today':margin?'Which products have the highest profit margins?':
     best?'What are my best-selling products?':'What are my worst-selling products?';
   const products=Array.from({length:margin?503:15},(_,i)=>({...scope,_id:new ObjectId(),name:'Product '+i,
     itemid:'SKU'+i,track_inventory:true,available_quantity:10,unit:'pack'}));
   await db.collection('items').insertMany(products);
   const items=products.slice(0,margin?503:14).map((p,i)=>({item_id:String(p._id),item_name:p.name,item_sku:p.itemid,
-    ...(filtered?{category_name:i<7?'Books':'Pens'}:{}),item_quantity:i+1,total_amount:revenue?1000+i:1000,company_price_total:i+1,tax_amount:0}));
+    ...(filtered?{category_name:i<7?'Books':'Pens'}:{}),item_quantity:i+1,total_amount:revenue?1000+i:1000,company_price_total:loss?1001+i:i+1,tax_amount:0}));
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items};
   const {insertedId}=await db.collection('sales').insertOne(sale);
-  const expected=filtered?products.slice(0,7).map((p,i)=>['books',p.name,i+1]).reverse():
+  const expected=unsold?[['Product 14',0,10,'pack']]:
+    profit?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000,i+1,999-i]):
+    loss?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000,1001+i,-1-i]).reverse():
+    filtered?products.slice(0,7).map((p,i)=>['books',p.name,i+1]).reverse():
     revenue?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000+i]).reverse():
     margin?products.map((p,i)=>['INR',p.name,i+1,1000,i+1,(999-i)/10]):
     best?products.slice(0,14).map((p,i)=>[p.name,i+1]).reverse():
@@ -58927,7 +58933,17 @@ async function rankedFixture(kind){
   return {question,expected,change,verify};
 }
 
-for(const kind of ['best','worst','margin','revenue','payments','categories']){
+const rankingAccessCases={
+  best:['items','top_items'],worst:['slow','slow_items'],unsold:['unsold','no_sale_items'],
+  margin:['productMargin','product_margin'],revenue:['productRevenue','product_revenue'],
+  profit:['productProfit','product_profit'],loss:['productLoss','product_loss'],
+  payments:['salesByTender','payment_mix'],categories:['categories','category_performance']
+};
+test('ranking permission cases cover every registered ranking and breakdown',()=>{
+  const {intents,breakdowns}=require('../../src/services/ai-assist-product-ranking');
+  assert.deepEqual(Object.values(rankingAccessCases).map(([,intent])=>intent).sort(),[...intents,...breakdowns].sort());
+});
+for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
   test('ranking permissions follow the current operator across chat, history and CSV · '+kind,async()=>{
     const {question,expected}=await rankedFixture(kind);
     const users=db.collection('users');
@@ -58937,13 +58953,12 @@ for(const kind of ['best','worst','margin','revenue','payments','categories']){
     await grant('report.read',true);
     await call(assistant+'access',{method:'PUT',body:{mode:'read'},...auth});
     const report=await post('ask',{question},auth);
+    assert.equal(report.intent,intent);
     assert.equal(report.ranking_export?.count,expected.length,report.intent);
     const body={intent:report.intent,from:report.scope.from,to:report.scope.to,
       report_branch:String(branch),check:report.ranking_export.check};
     const history=async()=> (await call(assistant+'history/'+report.conversation_id,auth)).messages.at(-1).payload;
     const discover=async expectedAccess=>{
-      const names={best:'items',worst:'slow',revenue:'productRevenue',margin:'productMargin',payments:'salesByTender',categories:'categories'};
-      const name=names[kind];
       const filtered=await call(assistant+'capabilities?version=3&ids=report.'+name,auth);
       assert.deepEqual(filtered.reports.map(r=>r.name),expectedAccess?[name]:[],kind);
     };
@@ -58954,7 +58969,7 @@ for(const kind of ['best','worst','margin','revenue','payments','categories']){
     };
     await verify();
     const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[]};
-    for(const key of ['dashboard.financials','sales.read',...(['worst','margin','revenue'].includes(kind)?['item.read']:[])]){
+    for(const key of ['dashboard.financials','sales.read',...(['worst','unsold','margin','revenue','profit','loss'].includes(kind)?['item.read']:[])]){
       await grant(key,false);
       await discover(false);
       const restricted=await history();
