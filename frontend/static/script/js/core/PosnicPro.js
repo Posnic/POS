@@ -6287,8 +6287,8 @@ $(".infobar-denom-close").on("click", function (e) {
     $("#infobar-settings-sidebar-denom").removeClass("sidebarshow");
     $("#infobar-settings-sidebar-denomcash").removeClass("sidebarshow");
 });
-$(".infobar-tender-close").on("click", function (e) {
-    e.preventDefault();
+PosnicPro.closeTender = function () {
+    if (PosnicPro.sales?._collectionPending) return;
     $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
     $("#infobar-settings-sidebar-tender-details").removeClass("sidebarview");
     $("#infobar-settings-sidebar-profile-details").removeClass("sidebarview");
@@ -6326,6 +6326,10 @@ $(".infobar-tender-close").on("click", function (e) {
         PosnicPro.sales.kotPaymentMode = false;
         PosnicPro.sales.originalSaleData = null;
     }
+};
+$(".infobar-tender-close").on("click", function (e) {
+    e.preventDefault();
+    PosnicPro.closeTender();
 });
 $(".infobar-transaction-close").on("click", function (e) {
     e.preventDefault();

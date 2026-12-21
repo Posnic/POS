@@ -125,3 +125,79 @@ exports.paid=async(page,capture,sale)=>{
     assert.match(values[1],/40\.00$/);
     await capture('history-paid');
 };
+
+// Only the callback is lost. The real collection endpoint and database
+// complete normally so the receipt must show the authoritative result.
+exports.interrupt=async(page,lost)=>{
+    await page.evaluate(lost=>{
+        const app=PosnicPro, request=app.request;
+        window.collectionAttempts=0;
+        app.request=function(params,done,fail){
+            if(!params.url?.endsWith('/collect')) return request.apply(this,arguments);
+            window.collectionAttempts++;
+            if(window.collectionAttempts===1){
+                app.sales.addSale.cartOrderSubmit();
+                app.closeTender();
+                window.keptCollection=app.sales.paymentOnlyMode && app.sales._collectionPending;
+            }
+            return request.call(this,params,lost?()=>fail({status:0,responseText:''}):done,fail);
+        };
+    },lost);
+};
+
+exports.recovery=async(page,capture,sale,lost)=>{
+    const panel='#sales_collection_review';
+    await page.waitForSelector(panel,{visible:true,timeout:9000});
+    await settled(page);
+    const info=await page.$eval(panel,el=>({
+        focused:el===document.activeElement, text:el.textContent,
+        route:location.hash, checkout:$('#sales_new').is(':visible'),
+        pending:!!PosnicPro.sales._collectionPending, busy:PosnicPro.sales.submissionInProgress,
+        mode:PosnicPro.sales.paymentOnlyMode, writes:window.collectionAttempts, guarded:window.keptCollection
+    }));
+    console.log('Recovery',JSON.stringify(info));
+    await capture('recovery');
+    assert.equal(info.route,'#/sales');
+    assert.ok(info.focused && !info.busy && !info.checkout && !info.pending && !info.mode);
+    assert.ok(info.text.includes(sale.sales_id));
+    assert.match(info.text,lost?/Payment status unknown.*Do not collect again/i:/Not saved/i);
+    assert.equal(info.writes,1);
+    assert.equal(info.guarded,true);
+    if(process.env.CHECK_RECOVERY_PHONE==='1'){
+        const viewport=page.viewport();
+        await page.setViewport({...viewport,width:390,height:844});
+        await settled(page);
+        await page.waitForFunction(()=>!document.querySelector('#sales').closest('.rightbar')
+            ?.getAnimations().some(a=>a.playState==='running'),{timeout:5000});
+        await page.$eval(panel,el=>el.scrollIntoView({block:'center'}));
+        await settled(page);
+        await capture('recovery-phone');
+        assert.ok(await page.$eval(panel,el=>el.scrollWidth<=el.clientWidth+1 &&
+            [...el.querySelectorAll('button')].every(button=>{
+                const r=button.getBoundingClientRect();
+                return r.height>=44 && r.left>=0 && r.right<=innerWidth &&
+                    button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            })));
+        await page.setViewport(viewport);
+        await settled(page);
+        await page.focus(panel);
+    }
+    await page.keyboard.press('Tab');
+    assert.ok(await page.evaluate(()=>document.activeElement.matches('#sales_collection_review .btn-primary')));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#sales_doc .p-doc-title',{visible:true});
+    await settled(page);
+    assert.equal(await page.$eval('#sales_doc .p-doc-title',el=>el.textContent),sale.sales_id);
+    assert.equal(!!await page.$(pay),!lost);
+    assert.equal(!!await page.$('#sales_doc .rs-pill.paid'),lost);
+    assert.equal(await page.evaluate(()=>window.collectionAttempts),1);
+    await capture('verified');
+    if(lost){
+        assert.equal(await page.$eval(panel+' strong',el=>el.textContent),'Balance paid');
+        assert.equal(await page.$(panel+' .btn-primary'),null);
+    }
+    await page.locator(panel+' .btn-light').setTimeout(5000).click();
+    assert.equal(await page.$(panel),null);
+    assert.ok(await page.evaluate(()=>document.activeElement.matches('#sales .page-title')));
+    console.log('PASS verified receipt and dismissed warning without replay');
+};

@@ -296,7 +296,54 @@ PosnicPro.sales = {
     showPrint: function (id) {
         PosnicPro.sales.view.printSale(id, 'sale');
     },
+    // A failed balance collection must never fall through to full bill editing.
+    // Close via the same payment-only route as Cancel. Checking the receipt is
+    // a new authorized read, never a replay of the payment request.
+    reviewCollection: function (id, bill, rejection) {
+        var sales = PosnicPro.sales;
+        var t = PosnicPro.i18n.t;
+        var reference = String(bill.receiptSnapshot?.sales_id || '');
+        var title = rejection ? t('lang_not_saved', 'Not saved') :
+            t('lang_modern_balance_unknown', 'Payment status unknown. Do not collect again. Check this payment or reload for recovery.');
+        var detail = rejection || '';
+        sales.submissionInProgress = false;
+        sales.collectBalance = null;
+        $('#save_submit').removeClass('disabled');
+        PosnicPro.closeTender();
+        $('#sales_collection_review').remove();
+        var panel = $('<section id="sales_collection_review" role="alert" tabindex="-1">');
+        panel.data('receipt', String(id));
+        var copy = $('<div>').appendTo(panel);
+        if (reference) $('<bdi>').text(t('lang_bill', 'Bill #') + ' ' + reference).appendTo(copy);
+        $('<strong>').text(title).appendTo(copy);
+        $('<p>').text(detail).prop('hidden', !detail).appendTo(copy);
+        var actions = $('<div class="collection-actions">').appendTo(panel);
+        $('<button type="button" class="btn btn-primary">')
+            .text(t('lang_invoice_check_payment', 'Check payment status'))
+            .on('click', function () {
+                sales.openDoc(id);
+                $('#sales_doc').attr('tabindex', '-1').trigger('focus');
+            }).appendTo(actions);
+        $('<button type="button" class="btn btn-light">')
+            .text(t('lang_close_title', 'Close'))
+            .on('click', function () {
+                panel.remove();
+                $(window).off('hashchange.collectionReview');
+                $('#sales .page-title').first().attr('tabindex', '-1').trigger('focus');
+            }).appendTo(actions);
+        var clear = function () {
+            if (location.hash !== '#/sales' && location.hash !== '#/sales/' + id) {
+                panel.remove();
+                $(window).off('hashchange.collectionReview');
+            }
+        };
+        $(window).off('hashchange.collectionReview').on('hashchange.collectionReview', clear);
+        panel.insertBefore('#sales_filter_scope').trigger('focus');
+    },
     showPayment: function (id) {
+        if (PosnicPro.sales._collectionPending) return;
+        $('#sales_collection_review').remove();
+        $(window).off('hashchange.collectionReview');
         // Payment-only flow from Sales history (â‚¹ / dollar icon)
         // Mark we are in payment-only mode and reuse the normal Edit flow to load
         // the sale page and items. Once the edit data is ready, we will open the
@@ -1256,6 +1303,14 @@ PosnicPro.sales = {
                 : '')
             + '<button type="button" class="btn btn-sm btn-light" title="Close and show the full list" data-t-title="lang_close_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.sales.closeDoc();"><i class="feather icon-x"></i></button>'
             + '</div>';
+        var review = $('#sales_collection_review');
+        if (review.data('receipt') === id && !cancelled && /^paid$/i.test(String(d.payment_status || ''))) {
+            review.addClass('collection-confirmed');
+            review.find('strong').text(PosnicPro.i18n.t('lang_modern_balance_paid', 'Balance paid'));
+            review.find('p').prop('hidden', false).text(PosnicPro.i18n.t('lang_modern_balance_review',
+                'Check the ledger and register. Do not collect again.'));
+            review.find('.btn-primary').remove();
+        }
         PosnicPro.sales._correctionSaleId = id;
         $('#sales_doc').html(toolbar + '<div class="doc-scroll">' + PosnicPro.restaurantSaleDetails.render(d) + PosnicPro.sales.buildSaleSheet(d) + '</div>');
         if (window.PosnicPaymentCorrection) PosnicPaymentCorrection.attach(id, d);
@@ -4440,6 +4495,7 @@ PosnicPro.sales.guardDiscountApproval = function (params, proceed, checkedPendin
 PosnicPro.sales.addSale = {
     /*Save Sales Order*/
     cartOrderSubmit: function (payment) {
+        if (PosnicPro.sales._collectionPending) return false;
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('submit')) return false;
         if (PosnicPro.sales.SaleAction !== 'return' && PosnicPro.sales.saleProcess !== 'KOT' &&
             $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
@@ -4830,7 +4886,13 @@ PosnicPro.sales.addSale = {
                     PosnicPro.stocklogs.viewLowStockDashboard();
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
                     $('#customer_current_balance').val(response.data.customer_balance);
-                    PosnicPro.alert(response.type, response.message);
+                    // The confirmation card already announces success. Keep the
+                    // fallback for tills without it and leave register warnings intact.
+                    if (!response.data?.register_review_required && !response.data?.collection_review_required &&
+                        !(response.type === 'success' && $('#newsalespage').is(':visible') &&
+                            PosnicPro.local.get('balance_view') === 'true')) {
+                        PosnicPro.alert(response.type, response.message);
+                    }
                     if (PosnicPro.sales.saleProcess === 'KOT' &&
                         !(PosnicPro.kotorder && PosnicPro.kotorder.editSaleId)) {
                         // Refresh KOT data to show updated table list
@@ -5418,8 +5480,28 @@ PosnicPro.sales.editSale = {
 
             PosnicPro.sales._editDiscountRetried = false;
             var completingParkedSale = PosnicPro.sales.EditRecentSaleParams.sale_process === 'Hold' && !isKotEditFlow;
+            var collecting = dataEdit.collect_balance !== undefined;
+            var sales = PosnicPro.sales;
             var submitEditSale = function () {
+            if (collecting) {
+                if (sales._collectionPending) return;
+                sales._collectionPending = true;
+                paramsEdit.timeout = 30000;
+                paramsEdit.quietStatuses = [0, 400, 403, 409, 422, 500, 502, 503, 504];
+            }
+            var finishCollection = function () {
+                if (!collecting) return true;
+                sales._collectionPending = false;
+                loader.find(".loadingSpinner:first").remove();
+                return sales.paymentOnlyMode && sales.EditRecentSaleParams === originalBill &&
+                    sales.editSaleId === SalesDocumentId;
+            };
             PosnicPro.request(paramsEdit, function (response) {
+                if (!finishCollection()) return;
+                if (collecting && response?.type !== 'success') {
+                    sales.reviewCollection(SalesDocumentId, originalBill);
+                    return;
+                }
                 if (response.type === 'success') {
                     PosnicPro.sales.showRegisterReview(response.data);
                     // An edit moves stock; cached items are stale.
@@ -5592,7 +5674,11 @@ PosnicPro.sales.editSale = {
                     loader.find(".loadingSpinner:first").remove();
                 }
             }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
+                if (!finishCollection()) return;
+                var response = xhr.responseJSON;
+                if (!response && xhr.responseText) {
+                    try { response = JSON.parse(xhr.responseText); } catch (ignore) { /* interrupted response */ }
+                }
 
                 // A discount added while editing needs a manager: prompt for the
                 // PIN/card, attach the token, and resubmit once.
@@ -5617,6 +5703,13 @@ PosnicPro.sales.editSale = {
                         });
                     return;
                 }
+                if (collecting) {
+                    var rejected = [400, 403, 409, 422].includes(xhr.status) &&
+                        typeof response?.message === 'string' && response.message.trim();
+                    sales.reviewCollection(SalesDocumentId, originalBill, rejected);
+                    return;
+                }
+                if (!response) response = { type: 'error', message: PosnicPro.i18n.t('lang_refresh_failed', 'Refresh failed') };
                 PosnicPro.alert(response.type, response.message);
 
                 if (response.data && ['held_stock_shortage', 'retail_stock_shortage'].includes(response.data.code)) {

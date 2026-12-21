@@ -184,6 +184,14 @@ exports.exercise=async options=>{
             }
             await capture('wallet');
             console.log('After',JSON.stringify(await state()));
+            await page.evaluate(()=>{
+                const notify=PosnicPro.alert;
+                window.completionNotices=[];
+                PosnicPro.alert=function(type,message){
+                    if(type==='success' && $('#newsalespage').is(':visible')) window.completionNotices.push(message);
+                    return notify.apply(this,arguments);
+                };
+            });
             const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' && r.request().method()==='POST');
             await page.click('#save_btn');
             const response=await reply;
@@ -205,6 +213,9 @@ exports.exercise=async options=>{
             }
             assert.equal(response.status(),200);
             await page.waitForSelector('.sale-done-primary',{visible:true});
+            await capture('sale-complete');
+            assert.deepEqual(await page.evaluate(()=>window.completionNotices),[],
+                'The visible sale completion card must not also announce a success toast');
         } else {
             if(process.env.CHECK_HANDOFF_PICK==='1') await interruptedPick(page,capture);
             await modern(options,wallet);
@@ -1568,6 +1579,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await capture('collect');
         const stale=mode.endsWith('-stale');
         const disabled=mode.endsWith('-disabled');
+        const lost=process.env.CHECK_COLLECTION_LOST==='1';
+        if(stale || disabled || lost) await require('./history.cjs').interrupt(page,lost);
         if(disabled) await db.collection('payment_method').updateOne({payment_field:'Cash'},{$set:{enabled:false}});
         if(stale) await db.collection('transaction').updateOne({sale_id:sale._id},{$set:{pending:20}});
         const request=page.waitForResponse(response=>response.request().method()==='PUT' &&
@@ -1592,6 +1605,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.deepEqual(after.date,sale.date);
         assert.deepEqual(after.user_id,sale.user_id);
         assert.ok(new URL(response.url()).pathname.endsWith('/collect'));
+        if(stale || disabled || lost) await require('./history.cjs').recovery(page,capture,sale,lost);
         if(stale || disabled){
             assert.equal(response.status(),400);
             assert.equal(after.partial_balance,12);

@@ -3633,6 +3633,21 @@ html:not([data-theme]) .loadingSpinner::after {
 /* Keep the history summary beside the date shortcuts without squeezing them. */
 .sales-history-topline { display:flex; align-items:center; flex-wrap:wrap; gap:8px 24px; }
 .sales-history-summary { display:flex; flex-wrap:wrap; gap:10px 22px; margin-left:auto; padding:8px 0; color:var(--theme-text-primary); }
+#sales_collection_review {
+    display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:14px;
+    margin-block:10px; border:1px solid var(--theme-border-color); border-inline-start:4px solid var(--theme-danger-color);
+    background:var(--theme-card-bg); color:var(--theme-text-primary); border-radius:8px;
+}
+#sales_collection_review.collection-confirmed { border-inline-start-color:var(--theme-success-color); }
+#sales_collection_review > div:first-child { flex:1 1 300px; min-width:0; overflow-wrap:anywhere; }
+#sales_collection_review bdi { display:block; font-size: .9em; font-variant-numeric:tabular-nums; }
+#sales_collection_review strong { display:block; margin-block:4px; }
+#sales_collection_review p { margin:0; }
+#sales_collection_review .collection-actions { display:flex; flex-wrap:wrap; gap:8px; }
+#sales_collection_review button { min-height:44px; max-width:100%; white-space:normal; }
+#sales_collection_review:focus, #sales_collection_review button:focus-visible {
+    outline:2px solid var(--theme-text-primary); outline-offset:2px;
+}
 .history-open-bill { font:inherit; text-align:start; color:inherit; background:none; padding:0; border:none; overflow-wrap:anywhere; }
 .history-open-bill:is(:focus-visible,:hover) { text-decoration:underline; }
 .history-open-bill:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
