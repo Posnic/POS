@@ -385,13 +385,29 @@ test('action discovery applies each current module permission to full and select
 });
 
 test('registered report visibility and saved answers follow current operator grants together',async t=>{
-  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
+  const {reportCapabilities,employeeReportIntents,customerReportIntents,receivableIntents}=require('../../src/services/ai-assist-report-capabilities');
   const names=Object.keys(reportCapabilities).sort();
   const chats=db.collection('ask_posnic_conversations'),users=db.collection('users');
   const auth={bearer:staffToken};
+  const other=new ObjectId(),branches=db.collection('branches');
+  const customer=new ObjectId(),sale=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Report buyer'});
+  t.after(()=>db.collection('customers').deleteOne({_id:customer}));
+  await db.collection('sales').insertOne({...scope,_id:sale,sale_process:'Add',date:new Date(),sales_id:'REPORT-1',
+    customer_id:customer,items_total:10,items:[{item_name:'Notebook',item_quantity:1,item_price:10}]});
+  t.after(()=>db.collection('sales').deleteOne({_id:sale}));
+  const outlets=[branch,other].map(id=>({branch_id:String(id)}));
+  const catalog=require('../../src/services/ai-assist-catalog-review').reportIntents;
   const messages=names.map(name=>{
     const {intent,profile,sections}=reportCapabilities[name];
-    return {role:'assistant',at:new Date(),payload:{intent,answer:'Sample '+name,scope:{branch_id:String(branch)},
+    return {role:'assistant',at:new Date(),payload:{intent,answer:'Sample '+name,scope:{branch_id:String(branch),
+      ...(['branch_stock','transfer_advice','outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(intent)?{outlets}:{})},
+      ...(catalog.includes(intent)?{catalog_branch:String(branch)}:{}),
+      ...(employeeReportIntents.includes(intent)?{employee_ids:[String(owner)]}:{}),
+      ...(intent==='employee_sales'?{employee_id:String(owner)}:{}),
+      ...([...customerReportIntents,...receivableIntents,'business_health'].includes(intent)?{customer_ids:[String(customer)]}:{}),
+      ...(['customer_revenue','credit_sale_items'].includes(intent)?{customer_id:String(customer)}:{}),
+      ...(intent==='recent_sales'?{receipt_context:String(sale),recent_sales:{entries:[{id:String(sale)}]}}:{}),
       ...(profile?{customer_profile:profile}:{}),...(sections?{components:sections}:{})}};
   });
   const groups=[];
@@ -417,7 +433,6 @@ test('registered report visibility and saved answers follow current operator gra
     financials:['total','grossProfit','salesByTender','netProfit'],
     session:['salesForecast','openTimecards','cashFlow']
   };
-  const other=new ObjectId(),branches=db.collection('branches');
   await branches.insertOne({_id:other,license,branch_name:'Second outlet',currency:'INR'});
   t.after(()=>branches.deleteOne({_id:other}));
   await users.updateOne({_id:cashier},{$push:{branch_access:{branch_id:other}}});
@@ -478,11 +493,7 @@ test('registered report visibility and saved answers follow current operator gra
   if(process.env.ASSIST_REPORT_GRANTS)fs.writeFileSync(process.env.ASSIST_REPORT_GRANTS,JSON.stringify({names,required,scenarios,boundaries},null,2));
   const [initial]=scenarios;
   assert.deepEqual(initial.visible,names);
-  // Some reports also need the original customer, receipt or employee scope.
-  // Exercise positive history controls before counting any revoked access.
-  for(const key of ['inboundDeliveries','total','grossProfit','staffSchedule','supplierTerms','expenseCategories',
-    'stockHealth','tillBalance','loyaltyPoints','tax','adjustmentOutliers','salesForecast'])
-    assert.ok(initial.readable.includes(key),key);
+  assert.deepEqual(initial.readable,names);
   assert.deepEqual((await chats.find({_id:{$in:groups}}).sort({_id:1}).toArray()).flatMap(row=>row.messages),messages);
   const covered=new Set();
   for(const {change,visible,readable} of scenarios){
@@ -498,6 +509,48 @@ test('registered report visibility and saved answers follow current operator gra
   assert.deepEqual(names.filter(key=>!covered.has(key)),[]);
   assert.deepEqual(scenarios.at(-1).visible,initial.visible);
   assert.deepEqual(scenarios.at(-1).readable,initial.readable);
+});
+
+test('saved outlet comparisons and receipts require the original records to remain in scope',async t=>{
+  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
+  const users=db.collection('users'),branches=db.collection('branches'),sales=db.collection('sales');
+  const chats=db.collection('ask_posnic_conversations'),other=new ObjectId(),sale=new ObjectId(),id=new ObjectId();
+  await branches.insertOne({_id:other,license,branch_name:'Comparison outlet',currency:'INR'});
+  t.after(()=>branches.deleteOne({_id:other}));
+  await sales.insertOne({...scope,_id:sale,sale_process:'Add',date:new Date(),sales_id:'LOCAL-1',items_total:10});
+  t.after(()=>sales.deleteOne({_id:sale}));
+  const outlets=[branch,other].map(key=>({branch_id:String(key)}));
+  const names=['compareBranchStock','suggestTransfers','fewestOutletBills','weakestOutlet','latest','inboundDeliveries'];
+  const messages=names.map(name=>({role:'assistant',at:new Date(),payload:{
+    intent:reportCapabilities[name].intent,answer:'Sample '+name,scope:{branch_id:String(branch),
+      ...(!['latest','inboundDeliveries'].includes(name)?{outlets}:{})},
+    ...(name==='latest'?{receipt_context:String(sale),recent_sales:{entries:[{id:String(sale)}]}}:{})
+  }}));
+  await chats.insertOne({_id:id,license:String(license),branch_id:String(branch),user_id:String(cashier),messages});
+  t.after(()=>chats.deleteOne({_id:id}));
+  const results=[];
+  for(const change of ['initial','outlet removed','receipt moved','both','restored']){
+    const hideOutlet=change==='outlet removed'||change==='both',hideReceipt=change==='receipt moved'||change==='both';
+    await users.updateOne({_id:cashier},{$set:{'access.receiving.read':true,'access.dashboard.financials':true,
+      'access.report.read':true,branch_access:(hideOutlet?[branch]:[branch,other]).map(branch_id=>({branch_id}))}});
+    await sales.updateOne({_id:sale},{$set:{branch_id:hideReceipt?other:branch}});
+    const chat=await call(assistant+'history/'+id,{bearer:staffToken});
+    assert.equal(chat.messages.length,names.length);
+    const visible=[];
+    for(const [i,name] of names.entries()){
+      const {payload}=chat.messages[i];
+      if(name==='latest'?hideReceipt:name!=='inboundDeliveries'&&hideOutlet){
+        assert.equal(payload.intent,'restricted',change+' '+name);
+        for(const marker of ['Sample ',String(other),String(sale)])assert.ok(!JSON.stringify(payload).includes(marker));
+      }else{
+        assert.equal(payload.answer,'Sample '+name,change+' '+name);
+        visible.push(name);
+      }
+    }
+    results.push({change,visible});
+  }
+  assert.deepEqual((await chats.findOne({_id:id})).messages,messages);
+  if(process.env.ASSIST_REFERENCE_GRANTS)fs.writeFileSync(process.env.ASSIST_REFERENCE_GRANTS,JSON.stringify(results,null,2));
 });
 
 test('saved people reports recheck each referenced customer and employee in the current outlet',async t=>{
