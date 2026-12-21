@@ -454,6 +454,43 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       });
     });
 
+    test('reconnect waits for the previous browser to release this profile', async () => {
+      await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      let release;
+      mockClient.destroy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          })
+      );
+      getCapturedHandler('disconnected')('NAVIGATION');
+      const first = service.initializeClient(DEVICE_ID, BRANCH_ID);
+      const second = service.initializeClient(DEVICE_ID, BRANCH_ID);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(Client).toHaveBeenCalledTimes(1);
+      expect(mockClient.logout).not.toHaveBeenCalled();
+      release();
+      expect((await first).status).toBe(true);
+      await second;
+      expect(Client).toHaveBeenCalledTimes(2);
+      expect(service.closing.size).toBe(0);
+    });
+
+    test('a profile in use elsewhere is left intact and no private path reaches the UI', async () => {
+      mockClient.initialize.mockRejectedValueOnce(
+        new Error(
+          'The browser is already running for C:/Users/Private/.wwebjs_auth/session-x. Use a different userDataDir.'
+        )
+      );
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/already in use/);
+      expect(result.message).not.toMatch(/Private|userDataDir|wwebjs/);
+      expect(mockClient.logout).not.toHaveBeenCalled();
+      expect(Client).toHaveBeenCalledTimes(1);
+      expect(service.clients.has(CLIENT_KEY)).toBe(false);
+    });
+
     describe('disconnected event handler', () => {
       test('cleans the client up entirely - a disconnected device reads as not_initialized', async () => {
         /*
@@ -764,6 +801,28 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
     });
   });
 });
+test('owned browser cleanup waits for process exit after a close request', async () => {
+  const child = Object.assign(new (require('events').EventEmitter)(), {
+    exitCode: null,
+    signalCode: null,
+    killed: true,
+  });
+  let finished = false;
+  const closing = service
+    ._closeFailedClient({
+      pupBrowser: { process: () => child },
+      destroy: jest.fn().mockResolvedValue(),
+    })
+    .then(() => {
+      finished = true;
+    });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(finished).toBe(false);
+  child.emit('exit');
+  await closing;
+  expect(child.listenerCount('exit')).toBe(0);
+});
+
 test('concurrent connection requests share one browser initialization', async () => {
   service.clients.clear();
   service.connectionStatus.clear();

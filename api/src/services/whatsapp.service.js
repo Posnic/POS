@@ -7,6 +7,7 @@ class WhatsAppService extends EventEmitter {
     super();
     this.clients = new Map();
     this.initializations = new Map();
+    this.closing = new Map();
     this.connectionTimers = new Map();
     this.qrCodes = new Map();
     this.loginPages = new WeakSet();
@@ -74,6 +75,7 @@ class WhatsAppService extends EventEmitter {
       const qrcode = require('qrcode');
 
       const clientKey = this._clientKey(deviceId, branchId);
+      while (this.closing.has(clientKey)) await this.closing.get(clientKey);
       if (this.legacySessionPath !== this.sessionPath) {
         const oldSession = path.join(this.legacySessionPath, `session-${clientKey}`);
         const newSession = path.join(this.sessionPath, `session-${clientKey}`);
@@ -97,17 +99,7 @@ class WhatsAppService extends EventEmitter {
           );
         }
 
-        // Replace stale/inactive client sessions so a fresh QR can be generated.
-        try {
-          await existingClient.destroy();
-        } catch (err) {
-          console.warn(
-            `[WHATSAPP INIT] Existing client destroy failed for ${clientKey}, continuing:`,
-            err?.message || err
-          );
-        }
-
-        this._safeCleanupClient(clientKey);
+        await this._retireClient(clientKey, existingClient);
       }
 
       // Ensure we don't have leftover QR/status from a prior attempt.
@@ -167,11 +159,9 @@ class WhatsAppService extends EventEmitter {
         clearDeadline();
         const timer = setTimeout(() => {
           if (this.clients.get(clientKey) !== client) return;
-          this._safeCleanupClient(clientKey);
+          void this._retireClient(clientKey, client);
           this.connectionStatus.set(clientKey, 'auth_failed');
           rejectDeadline(new Error('WhatsApp connection timed out. Please try again.'));
-          // Preserve the saved login; a retry may resume it without another scan.
-          void client.destroy().catch(() => {});
         }, 120000);
         timer.unref?.();
         this.connectionTimers.set(clientKey, timer);
@@ -216,7 +206,8 @@ class WhatsAppService extends EventEmitter {
         console.log(`Disconnected ${deviceId}:`, reason);
         this.connectionStatus.set(clientKey, 'disconnected');
         this.qrCodes.delete(clientKey);
-        this._safeCleanupClient(clientKey);
+        void this._retireClient(clientKey, client);
+        rejectDeadline(new Error('WhatsApp disconnected while connecting. Please try again.'));
         this.emit('disconnected', { deviceId, clientKey, reason });
       });
 
@@ -231,19 +222,34 @@ class WhatsAppService extends EventEmitter {
         connected: this.connectionStatus.get(clientKey) === 'connected',
       };
     } catch (error) {
-      console.error('Error initializing WhatsApp:', error);
+      const message = String(error?.message || error);
+      const busy =
+        /browser is already running for|user data directory is already in use|profile appears to be in use/i.test(
+          message
+        );
+      console.error(
+        'Error initializing WhatsApp:',
+        busy ? 'WhatsApp profile already in use' : error
+      );
       try {
         const failedKey = this._clientKey(deviceId, branchId);
         const failedClient = this.clients.get(failedKey);
         if (failedClient === client && client) {
-          this._safeCleanupClient(failedKey);
-          await this._closeFailedClient(client);
+          await this._retireClient(failedKey, client);
           this.connectionStatus.set(failedKey, 'auth_failed');
         }
       } catch (_) {
         /* Invalid identifiers never create sessions. */
       }
-      const message = String(error?.message || error);
+      if (busy) {
+        return {
+          status: false,
+          connected: false,
+          message: process.versions.electron
+            ? 'WhatsApp is already in use. Close any other copy of Posnic, then refresh the connection. If this continues, exit Posnic from the tray and reopen it.'
+            : 'WhatsApp is already in use on the server. Refresh the connection in a moment. If this continues, contact support.',
+        };
+      }
       if (
         /failed to launch the browser|error while loading shared libraries|does not point to an installed browser/i.test(
           message
@@ -360,6 +366,21 @@ class WhatsAppService extends EventEmitter {
     };
   }
 
+  // A disconnect can arrive before Chromium releases the profile. Detach
+  // listeners immediately, then serialize reconnects behind our own cleanup.
+  _retireClient(key, client) {
+    if (this.clients.get(key) !== client) return this.closing.get(key);
+    this._safeCleanupClient(key);
+    const closing = Promise.resolve()
+      .then(() => this._closeFailedClient(client))
+      .catch(() => console.warn('[WHATSAPP] Browser cleanup did not complete'))
+      .finally(() => {
+        if (this.closing.get(key) === closing) this.closing.delete(key);
+      });
+    this.closing.set(key, closing);
+    return closing;
+  }
+
   async _closeFailedClient(client) {
     // A lost DevTools connection can make destroy() skip a still-running
     // browser. Close only the process owned by this failed client, preserving
@@ -374,6 +395,19 @@ class WhatsAppService extends EventEmitter {
         /* Lost DevTools connection. */
       }
       if (child.exitCode === null && !child.killed) child.kill();
+    }
+    // kill() only requests termination. Allow Chromium to release the profile
+    // before launching its replacement, even when close() lost its connection.
+    if (child?.exitCode === null && child.signalCode == null && child.once) {
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          child.removeListener('exit', done);
+          resolve();
+        };
+        const timer = setTimeout(done, 3000);
+        child.once('exit', done);
+      });
     }
   }
 
@@ -428,10 +462,22 @@ class WhatsAppService extends EventEmitter {
 
   async logout(deviceId, branchId) {
     const clientKey = this._clientKey(deviceId, branchId);
-    const client = this.clients.get(clientKey);
+    const pending = this.closing.get(clientKey);
+    const closing = Promise.resolve(pending)
+      .then(() => this._logoutClient(clientKey))
+      .finally(() => {
+        if (this.closing.get(clientKey) === closing) this.closing.delete(clientKey);
+      });
+    this.closing.set(clientKey, closing);
+    return closing;
+  }
 
+  async _logoutClient(clientKey) {
+    const client = this.clients.get(clientKey);
     try {
       if (client) {
+        // Explicit logout owns cleanup. Its disconnect event must not race it.
+        this._safeCleanupClient(clientKey);
         // whatsapp-web.js / puppeteer can throw errors like
         // "Attempted to use detached Frame" or "Target closed" if the
         // underlying Chromium page is already gone. For a "Disconnect"
