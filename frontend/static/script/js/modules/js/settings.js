@@ -8468,21 +8468,32 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
 
 PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
-        PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
-    }, function (xhr) {
-        var resp = {};
-        try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-        /*
-         * "Already here" is the ordinary case - the switch only hides, so the
-         * rows are usually still there. Closing quietly is right: the shop
-         * asked to see the samples and they are about to, which is the answer
-         * they wanted.
-         */
-        var msg = resp.message || '';
-        var harmless = /already/i.test(msg);
-        PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not add the sample data'), harmless);
-    });
+    // Signup may already have installed the selected trade. Check the
+    // authenticated branch now, since the pre-login status can be stale.
+    PosnicPro.get({ url: 'items/demo/status', data: '' }, function (status) {
+        if (Number(status && status.data && status.data.total) > 0) {
+            PosnicPro.settings.demoProgress.close(null, true);
+            return;
+        }
+        install();
+    }, install);
+    function install() {
+        PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+            PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
+        }, function (xhr) {
+            var resp = {};
+            try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
+            /*
+             * "Already here" is the ordinary case - the switch only hides, so the
+             * rows are usually still there. Closing quietly is right: the shop
+             * asked to see the samples and they are about to, which is the answer
+             * they wanted.
+             */
+            var msg = resp.message || '';
+            var harmless = /already/i.test(msg);
+            PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not add the sample data'), harmless);
+        });
+    }
 };
 
 /* The kiosk pane pays for its own artwork, on first open only - see the

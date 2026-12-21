@@ -89,3 +89,56 @@ test('desktop quick setup offers every signup trade independently of samples', (
   expect(options).toEqual(expect.arrayContaining(signup));
   expect(new Set(options).size).toBe(options.length);
 });
+
+test.each([
+  ['cafe', 'Menu items', 'Your order is empty', 'Search menu & supplies'],
+  [
+    'salon_spa',
+    'Product / service',
+    'Add a product or service to start',
+    'Search products & services',
+  ],
+  [
+    'clinic_medical',
+    'Product / service',
+    'Add a product or service to start',
+    'Search products & services',
+  ],
+  ['auto_parts', 'Parts', 'Add a part to start', 'Search parts'],
+  ['retail', 'Products', 'Add a product to start', 'Search products'],
+])(
+  'upgrades only unchanged original %s starters without rewriting history',
+  async (trade, header, empty, search) => {
+    const service = new WordingProfiles(
+      { findOne: async () => null, insertOne: jest.fn() },
+      branch.license
+    );
+    const old = tradeWording(trade, true);
+    const state = await service.seedInitial(old, branch.branch_id, 'owner');
+    const before = JSON.stringify(state);
+    const read = () => resolveBundle(state, branch.branch_id, 'en', service.labels).values;
+    expect(read()).toMatchObject({
+      lang_sold_items: header,
+      lang_sale_empty: empty,
+      lang_inline_search_items: search,
+    });
+    expect(JSON.stringify(state)).toBe(before);
+    const revision = state.profiles[0].revisions[0];
+    revision.overrides['posnic.lang_sale_empty'] = 'My basket';
+    expect(read().lang_sale_empty).toBe('My basket');
+    expect(read().lang_sold_items).toBeUndefined();
+  }
+);
+test('all empty cart render paths use the same translated wording', () => {
+  const fs = require('node:fs'),
+    path = require('node:path');
+  for (const file of [
+    'modules/sales_write.html',
+    'static/script/js/modules/js/sales.js',
+    'static/script/js/modules/js/customer_view.js',
+  ]) {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../../../frontend', file), 'utf8');
+    expect(source).toContain('class="lang_sale_empty">Your cart is empty</lang>');
+    expect(source).not.toContain('>Sale Order Empty<');
+  }
+});
