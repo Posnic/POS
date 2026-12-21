@@ -39230,6 +39230,11 @@ test('supplier payment approval records only the reviewed increment once and rec
   await permit(true);
   const enabled=await ask(question);
   assert.deepEqual(enabled.presentation.paymentRows,[true]);
+  const choose=await ask('Record a supplier payment');
+  assert.match(choose.answer,/Choose Record payment/);
+  const reopened=(await call(assistant+'history/'+choose.conversation_id)).messages.at(-1).payload;
+  assert.doesNotMatch(reopened.answer,/Choose Record payment/);
+  assert.equal(reopened.presentation.paymentRows,undefined);
   const direct=await ask('Record a supplier payment of 45.50 for purchase BILL-PAY');
   assert.deepEqual(direct.presentation.orderIds,[id]);
   assert.equal(direct.presentation.amount,'45.50');
@@ -39280,7 +39285,28 @@ test('supplier payment approval records only the reviewed increment once and rec
   await permit(true);
   await call(assistant+'access',{method:'PUT',body:{mode:'read'}});
   await post(confirm,confirmation,{status:403});
+  const readOnly=await ask(question);
+  assert.deepEqual(readOnly.presentation.rows,enabled.presentation.rows);
+  assert.equal(readOnly.presentation.paymentRows,undefined);
+  assert.equal(readOnly.presentation.openPayment,undefined);
+  await post(review,params(readOnly),{status:403});
+  const previous=await history();
+  assert.deepEqual(previous.presentation.rows,direct.presentation.rows);
+  assert.doesNotMatch(previous.presentation.note,/enter the new payment/i);
+  assert.doesNotMatch(previous.answer,/choose record payment/i);
+  assert.match(previous.presentation.note,/payment history/i);
+  assert.equal(previous.presentation.paymentRows,undefined);
+  assert.equal(previous.presentation.openPayment,undefined);
+  assert.equal(previous.presentation.amount,undefined);
+  assert.equal(previous.presentation.reference,undefined);
+  assert.deepEqual(await saved(),initial);
   await call(assistant+'access',{method:'PUT',body:{mode:'ask'}});
+  const restored=await ask(question);
+  assert.deepEqual(restored.presentation.paymentRows,[true]);
+  if(process.env.ASSIST_SUPPLIER_POLICY)fs.writeFileSync(process.env.ASSIST_SUPPLIER_POLICY,JSON.stringify({
+    question,states:[disabled,enabled,readOnly,restored].map(r=>({answer:r.answer,buttons:r.presentation.paymentRows||[],
+      balance:r.presentation.rows[0][6]})),originalNote:direct.presentation.note,savedNote:previous.presentation.note
+  },null,2));
   await invoices.updateOne({_id:insertedId},{$set:{supplier_name:'Other'}});
   await post(confirm,confirmation,{status:409});
   await invoices.updateOne({_id:insertedId},{$set:{supplier_name:initial.supplier_name}});
@@ -39376,7 +39402,8 @@ test('supplier payment recovery only checks the original record after two lost r
   }),'Payment warning was clipped');
   if(!touch)await control.hover();
   const info=await control.evaluate(b=>{
-   const r=b.getBoundingClientRect(),f=b.closest('form');
+   // After posting, the status group replaces the entry form.
+   const r=b.getBoundingClientRect(),f=b.closest('.assist-supplier-payment');
    return {height:r.height,width:r.width,label:b.textContent,hit:b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)),
     overflow:f.scrollWidth-f.clientWidth,content:f.innerText};
   });

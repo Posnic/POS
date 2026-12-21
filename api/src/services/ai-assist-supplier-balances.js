@@ -335,6 +335,7 @@ async function fromChat(req, question, prefs, payment) {
       },
     ];
   let reviewOnly = false;
+  let paymentPrompt;
   // A list can change between turns. Never apply an old position to a new
   // list, even if the new invoice has the same number or amount.
   if (payment && Object.hasOwn(payment, 'position')) {
@@ -396,23 +397,25 @@ async function fromChat(req, question, prefs, payment) {
         '. Enter a positive payment within that balance using the invoice precision. Nothing was recorded.';
       delete data.presentation;
     } else {
-      data.answer = data.summary =
+      paymentPrompt =
         (Number(rows[index][5]) > 0
           ? 'After the return credit of ' + rows[index][2] + ' ' + rows[index][5] +
             ', the remaining balance is ' + rows[index][2] + ' ' + rows[index][6] + '. '
           : '') + 'Review the selected purchase. This records a payment already made and does not transfer money.';
       view.rows = [rows[index]];
       view.orderIds = [ids[index]];
-      view.note = 'Enter the new payment and its reference, then review the remaining balance.';
+      data.answer = data.summary = 'Saved purchase review. Open the purchase to check its current balance.';
+      view.note = 'Open the purchase number to review its payment history.';
       delete view.stats;
       data.scope.selected = ids[index];
     }
     delete data.presentations;
   } else if (payment && !reviewOnly) {
     if (rows.length) {
-      data.answer = data.summary = eligible.slice(0, view.rows.length).some(Boolean)
-        ? 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.'
-        : 'No purchase shown is eligible for payment in AI Assist. Open a purchase number to review its balance. No payment was recorded.';
+      if (eligible.slice(0, view.rows.length).some(Boolean))
+        paymentPrompt = 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.';
+      else data.answer = data.summary =
+        'No purchase shown is eligible for payment in AI Assist. Open a purchase number to review its balance. No payment was recorded.';
     }
   }
   data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -420,10 +423,12 @@ async function fromChat(req, question, prefs, payment) {
   });
   await platform.saveMessage(req, data.conversation_id, 'assistant', data);
   // Never persist actionable controls. A reopened conversation is a historical snapshot.
-  if (data.presentation && !reviewOnly && mayRecord(req, prefs)) {
+  if (data.presentation && !reviewOnly && mayRecord(req, prefs) &&
+      await require('./ai-assist-access').get(req) !== 'read') {
     const presentation = data.scope.selected
       ? {
           ...view,
+          note: 'Enter the new payment and its reference, then review the remaining balance.',
           paymentRows: [true],
           openPayment: true,
           amount: payment.amount,
@@ -432,6 +437,7 @@ async function fromChat(req, question, prefs, payment) {
       : { ...view, paymentRows: eligible.slice(0, 50) };
     return {
       ...data,
+      ...(paymentPrompt && {answer:paymentPrompt,summary:paymentPrompt}),
       presentation,
       ...(data.presentations && { presentations: [presentation, data.presentations[1]] }),
     };
