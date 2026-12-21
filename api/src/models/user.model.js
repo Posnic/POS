@@ -276,6 +276,8 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       select: false,
     },
+    // Set once during installation, never a profile or permissions field.
+    signupWorkspaceBranch: { type: mongoose.Schema.Types.ObjectId, immutable: true, select: false },
     // PHP: created_date
     created_date: {
       type: Date,

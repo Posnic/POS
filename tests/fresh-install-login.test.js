@@ -10,6 +10,37 @@ const apiRequire = createRequire(path.join(__dirname, '../api/package.json'));
 const InstallService = apiRequire('./src/services/install.service');
 const { passwordMatches } = apiRequire('./src/utils/password-match');
 
+test('only a review installation marks its original owner branch for Modern', async () => {
+  const keys = ['NODE_ENV', 'POSNIC_MODERN_REVIEW_BRANCH', 'POSNIC_DESKTOP', 'POSNIC_CLOUD', 'POSNIC_KEY'];
+  const original = new Map(keys.map(key => [key, process.env[key]]));
+  const service = Object.create(InstallService.prototype);
+  const branch = 'a'.repeat(24);
+  let saved;
+  service.repository = { updateUserBranchAccess: async (user, license, data) => {
+    assert.equal(user, 'owner');
+    assert.equal(license, 'shop');
+    saved = data;
+  } };
+  try {
+    for (const key of keys) delete process.env[key];
+    for (const [mode, review, cloud, expected] of [
+      ['production', branch, '', undefined],
+      ['test', '', '', undefined],
+      ['test', branch, '1', undefined],
+      ['test', branch, '', branch],
+    ]) {
+      Object.assign(process.env, { NODE_ENV: mode, POSNIC_MODERN_REVIEW_BRANCH: review, POSNIC_CLOUD: cloud });
+      await service._updateUserBranchAccess({ register_companyname: 'Example' }, 'owner', 'shop', branch);
+      assert.equal(saved.signupWorkspaceBranch, expected);
+    }
+  } finally {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 // Exercise production hashing and verification together; only persistence is
 // replaced. This is not a substitute for the packaged desktop acceptance run.
 for (const password of ['Fresh194!Test', 'Fresh194!LongPasswordForOwner', ' Fresh194!Test ', 'A'.repeat(71) + '!']) {

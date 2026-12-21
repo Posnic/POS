@@ -615,10 +615,13 @@ async function run() {
         }
         if (classicScan) return await checkScan();
         if (profile) {
-            await page.click('#layout-choice button:last-child');
+            await page.waitForSelector('#workspace-invitation button[value=later]',{visible:true});
+            await page.click('#workspace-invitation button[value=later]');
             await page.reload();
             await page.waitForSelector('#modern-checkout',{visible:true});
             await page.waitForFunction(() => window.jQuery.active === 0);
+            await page.waitForSelector('#workspace-layout');
+            assert.equal(await page.$('#workspace-invitation:not([hidden])'),null);
             assert.equal(await page.$eval('#layout-choice button:last-child', b => b.hidden),true);
             await page.evaluate(() => {
                 const scope = JSON.stringify([PosnicPro.local.get('userid'),PosnicPro.local.get('branch_id_set')]);

@@ -4,8 +4,14 @@ const primary=root+' .sale-done-primary';
 
 exports.start=async(page,capture)=>{
     await page.waitForSelector('#workspace-layout',{timeout:9000});
-    await page.click('#themelink');
-    await page.locator('#workspace-layout [value=modern]').setTimeout(5000).click();
+    if(process.env.CHECK_WORKSPACE_ENTRY==='signup'){
+        assert.ok(await page.$('.posnic-workspace'),'New shop starts in Modern before any picker action');
+        assert.equal(await page.$('#workspace-invitation:not([hidden])'),null);
+        await capture('signup');
+    }else{
+        await page.click('#themelink');
+        await page.locator('#workspace-layout [value=modern]').setTimeout(5000).click();
+    }
     await page.waitForSelector('.posnic-workspace #sales_new_item_name',{visible:true});
     if(process.env.DONE_REDUCED==='1')
         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);

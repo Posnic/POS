@@ -117,7 +117,51 @@ exports.rail=async(page,capture)=>{
 
 exports.preview=async(page,capture,interactive)=>{
     await page.waitForSelector('#workspace-layout',{timeout:6000});
-    await change(page,capture,'modern');
+    const scenario=process.env.CHECK_WORKSPACE_ENTRY;
+    if(scenario){
+        await page.waitForFunction(()=>document.querySelector('#layout-choice button:last-child')?.hidden);
+        const invitation='#workspace-invitation:not([hidden])';
+        const reload=async()=>{
+            await page.reload({waitUntil:'domcontentloaded'});
+            await page.waitForSelector('#workspace-layout',{timeout:45000});
+            await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:45000});
+            await page.waitForFunction(()=>document.querySelector('#layout-choice button:last-child')?.hidden &&
+                window.jQuery?.isReady && !window.jQuery.active);
+        };
+        const verify=async(modern,offer)=>{
+            assert.equal(!!await page.$(active),modern);
+            assert.equal(!!await page.$(invitation),offer);
+            assert.ok(await page.$eval('#layout-choice button:last-child',b=>b.hidden));
+        };
+        const signup=scenario==='signup';
+        await verify(signup,!signup);
+        await capture(signup?'signup':'invitation');
+        if(interactive){
+            await page.focus('#sales_new_item_name');
+            return;
+        }
+        if(signup){
+            await reload();
+            await verify(true,false);
+            await change(page,capture,'classic');
+            await reload();
+            await verify(false,false);
+            await capture('classic-saved');
+            await change(page,capture,'modern');
+        }else{
+            const defer=scenario==='later';
+            await page.focus(invitation+' button[value='+(defer?'later':'modern')+']');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(invitation,{hidden:true,timeout:5000});
+            await verify(!defer,false);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'sales_new_item_name');
+            await reload();
+            await verify(!defer,false);
+            await capture(defer?'dismissed':'accepted');
+            if(defer) await change(page,capture,'modern');
+        }
+        console.log('PASS workspace entry and saved choice',scenario);
+    }else await change(page,capture,'modern');
     await page.focus('#sales_new_item_name');
     if(interactive) return;
     if(process.env.CHECK_RAIL==='1') await exports.rail(page,capture);

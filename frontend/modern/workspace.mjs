@@ -65,10 +65,41 @@ export async function installWorkspace(client) {
                 '#posnic-lock.is-open,#infobar-settings-sidebar-tender-details.sidebarview');
     }
     const brand=host.querySelector('#v-pills-tab>.logobar');
+    const invite=document.createElement('div');
+    invite.id='workspace-invitation';
+    invite.hidden=true;
+    for(const [value,key,label] of [['modern','lang_try_new_layout','Try the new look'],
+        ['later','lang_layout_later','Maybe later']]){
+        const action=document.createElement('button');
+        action.type='button';
+        action.value=value;
+        action.dataset.t=key;
+        action.textContent=t(key,label);
+        on(action,'click',()=>{
+            if(!allowed() || invite.hidden) return;
+            // A preference may have changed in another window since the invitation appeared.
+            try {
+                if(!choice().read().offer) return update();
+            } catch { return; }
+            if(!select(value)) return;
+            const scan=document.getElementById('sales_new_item_name');
+            const next=scan?.offsetWidth ? scan : theme;
+            next?.focus({preventScroll:true});
+        });
+        invite.append(action);
+    }
     function update(){
         if(brand) brand.dataset.workspaceBrand=host.querySelector('.vertical-menu-detail .logobar h1')?.textContent.trim()||'';
         let enabled=false;
-        try { enabled=allowed() && choice().read().modern; } catch { /* unavailable storage */ }
+        let offer=false;
+        try {
+            if(allowed()) ({modern:enabled,offer}=choice().read());
+        } catch { /* unavailable storage */ }
+        const destination=/^#\/sales\/new(?:$|\?)/.test(location.hash)
+            ? document.getElementById('sale-header-actions')
+            : document.querySelector('#dashboard .breadcrumbbar');
+        invite.hidden=!offer || !destination;
+        if(!invite.hidden && invite.parentElement!==destination) destination.prepend(invite);
         document.body.classList.toggle('posnic-workspace',enabled);
         for(const group of groups){
             group.hidden=!allowed();
@@ -77,6 +108,23 @@ export async function installWorkspace(client) {
             }
         }
         updateRail(enabled);
+    }
+    function select(value){
+        const canChange=value==='later' ? allowed : safe;
+        if(!canChange()){
+            client.alert('warning',t('lang_layout_busy','Finish or clear this sale before switching layouts.'));
+            return false;
+        }
+        let saved=false;
+        try { saved=choice().choose(value,canChange); } catch { /* private browsing */ }
+        if(!saved){
+            client.alert('warning',t('lang_layout_storage','Unable to save the layout on this device.'));
+            return false;
+        }
+        update();
+        // Never re-enter the route, restart checkout or submit the current form.
+        if(value!=='later') window.dispatchEvent(new Event('resize'));
+        return true;
     }
     function mountPicker(parent,before,id){
         const group=document.createElement('section');
@@ -98,21 +146,7 @@ export async function installWorkspace(client) {
             preview.setAttribute('aria-hidden','true');
             button.append(preview,name);
             on(button,'click',()=>{
-                let saved=false;
-                if(!safe()){
-                    client.alert('warning',t('lang_layout_busy','Finish or clear this sale before switching layouts.'));
-                    return;
-                }
-                try { saved=choice().choose(button.value,safe); } catch { /* private browsing */ }
-                if(!saved){
-                    client.alert('warning',t('lang_layout_storage','Unable to save the layout on this device.'));
-                    return;
-                }
-                update();
-                // Resize only. Changing a layout never re-enters the route,
-                // restarts checkout or submits the current form.
-                window.dispatchEvent(new Event('resize'));
-                if(parent===menu) theme.focus({preventScroll:true});
+                if(select(button.value) && parent===menu) theme.focus({preventScroll:true});
             });
             group.append(button);
         }
@@ -130,6 +164,7 @@ export async function installWorkspace(client) {
     });
     function dispose(){
         life.abort();
+        invite.remove();
         groups.forEach(group=>group.remove());
         if(brand) delete brand.dataset.workspaceBrand;
         updateRail(false);
@@ -153,4 +188,5 @@ export async function installWorkspace(client) {
     on(window,'pagehide',event=>{if(!event.persisted)dispose();});
     on(window,'pageshow',update);
     update();
+    window.dispatchEvent(new Event('posnic-workspace-ready'));
 }

@@ -1417,6 +1417,16 @@ PosnicPro.users = {
                         db.customerPlan.put({id: '1', read: response.data['userACLPlan']});
                         PosnicPro.users.createCookie('loginuser', '', -1);
                         PosnicPro.local.set('userid', response.data['sid']);
+                        // A signup hint is separate from the operator's device preference.
+                        // Store only the signed-in scope. Login must work without storage.
+                        try {
+                            var layoutHint = 'posnic.workspace.signup.v1';
+                            if (response.data.signupWorkspace === 'modern') {
+                                localStorage.setItem(layoutHint, JSON.stringify([response.data.sid, response.data.branchId]));
+                            } else {
+                                localStorage.removeItem(layoutHint);
+                            }
+                        } catch (ignored) { /* Classic remains available. */ }
                         PosnicPro.local.set('userfirstname', response.data['firstname']);
                         PosnicPro.local.set('userlastname', response.data['lastname']);
                         PosnicPro.local.set('username', response.data['user_name']);

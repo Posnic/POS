@@ -296,7 +296,7 @@ class UsersController extends BaseController {
           $or: [{ email: emailMatch(loginId) }, { username: loginId }],
         })
         .select(
-          '+password +license +branch_access +printing_design +access +plan +plan_access +activate +firstname +lastname +username +email +image +register_status +usertype +role_id'
+          '+password +license +branch_access +printing_design +access +plan +plan_access +activate +firstname +lastname +username +email +image +register_status +usertype +role_id +signupWorkspaceBranch'
         )
         .lean();
 
@@ -567,6 +567,11 @@ class UsersController extends BaseController {
 
       const param = {
         sid: String(user._id),
+        ...(require('../utils/runtime-info').modernSaleReview(process.env) &&
+          String(branchId) === process.env.POSNIC_MODERN_REVIEW_BRANCH &&
+          String(user.signupWorkspaceBranch) === String(branchId)
+          ? { signupWorkspace: 'modern' }
+          : {}),
         usertype: user.usertype,
         firstname: user.firstname,
         lastname: user.lastname,

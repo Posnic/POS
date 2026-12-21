@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import { navigation } from '../navigation.mjs';
 import { layoutPreference, workspacePreference } from '../layout.mjs';
 
+test('only the signed-in signup scope defaults to Modern, and explicit choices win',()=>{
+    const data=new Map([['posnic.workspace.signup.v1',JSON.stringify(['U','S'])]]);
+    const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+    const scope={shop:'S',user:'U',device:'D'};
+    const choice=workspacePreference(storage,scope);
+    assert.deepEqual(choice.read(),{modern:true,offer:false});
+    for(const other of [{shop:'X'},{user:'Y'}])
+        assert.deepEqual(workspacePreference(storage,{...scope,...other}).read(),{modern:false,offer:true});
+    assert.deepEqual(layoutPreference(storage,scope).read(),{modern:false,offer:true});
+    assert.equal(choice.choose('classic',()=>true),true);
+    assert.deepEqual(choice.read(),{modern:false,offer:false});
+    const second=workspacePreference(storage,{...scope,device:'other'});
+    assert.equal(second.read().modern,true);
+    second.choose('later',()=>true);
+    assert.deepEqual(second.read(),{modern:false,offer:false});
+    data.set('posnic.workspace.signup.v1','invalid');
+    assert.deepEqual(workspacePreference(storage,{...scope,device:'third'}).read(),{modern:false,offer:true});
+});
+
 test('workspace is opt-in even after a checkout trial, local to one user, branch and device',()=>{
     const values=new Map([['posnic_theme_settings','custom']]);
     const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};

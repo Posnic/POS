@@ -13,7 +13,19 @@ export function layoutPreference(storage, scope) {
 
 // A past checkout-only trial is not opt-in to changing every page.
 export function workspacePreference(storage, scope) {
-    return preference(storage, scope, 'posnic.workspace.v1.');
+    const saved = preference(storage, scope, 'posnic.workspace.v1.');
+    return {
+        ...saved,
+        read() {
+            const state = saved.read();
+            if (!state.offer) return state;
+            try {
+                if (storage.getItem('posnic.workspace.signup.v1') === JSON.stringify([scope.user, scope.shop]))
+                    return { modern:true, offer:false };
+            } catch { /* No verified signup hint. */ }
+            return state;
+        }
+    };
 }
 
 function preference(storage, { shop, user, device }, prefix) {

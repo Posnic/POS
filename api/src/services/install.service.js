@@ -703,6 +703,11 @@ class InstallService {
       printing_design: printBranch,
       created_by_id: userId,
       updated_by_id: userId,
+      // Only a newly provisioned shop owner receives this initial layout.
+      // Never backfill from first login, local storage, or an upgrade date.
+      ...(require('../utils/runtime-info').modernSaleReview(process.env)
+        ? { signupWorkspaceBranch: branchId }
+        : {}),
     });
   }
 

@@ -55,6 +55,12 @@ exports.start = async function ({
         }
 
         process.env.POSNIC_MODERN_REVIEW_BRANCH = String(branch);
+        if(process.env.CHECK_WORKSPACE_ENTRY==='signup'){
+            const InstallService=api('./src/services/install.service');
+            const install=new InstallService();
+            install.repository.getCollection=async name=>db.collection(name);
+            await install._updateUserBranchAccess({register_companyname:'Test Bakery'},user,license,branch);
+        }
         const app = api('./app');
         const managerPin = String(require('node:crypto').randomInt(100000,1000000));
         const managerCard = randomBytes(8).toString('hex');
