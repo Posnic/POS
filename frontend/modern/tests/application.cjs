@@ -141,6 +141,20 @@ exports.start = async function ({
         if(process.env.POSNIC_TEST_KEEP_LOST)loseReply='retain';
         let skipFirstBalance=process.env.POSNIC_TEST_LINKED_PAYMENT==='lost';
         if(skipFirstBalance)loseReply='balance';
+        if (process.env.POSNIC_TEST_CLEAR_BATCH === 'interrupt') {
+            const collection = api('mongodb').Collection.prototype;
+            const write = collection.bulkWrite;
+            collection.bulkWrite = async function(operations, ...args) {
+                const result = await write.call(this, operations, ...args);
+                if (this.collectionName==='settings' && result.upsertedCount===500 &&
+                    operations[0].updateOne?.update?.$setOnInsert?.kind==='parked_sale_clearance') {
+                    collection.bulkWrite=write;
+                    console.log('Interrupted after 500 committed clearance markers');
+                    throw new Error('Fixture lost batch acknowledgement');
+                }
+                return result;
+            };
+        }
         if (process.env.POSNIC_TEST_CANCEL_HOLD === 'interrupt') {
             const collection = api('mongodb').Collection.prototype;
             const update = collection.findOneAndUpdate;

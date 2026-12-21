@@ -50,7 +50,7 @@ function branchScope({ branchId, licenseId, userId }) {
 async function visibleSet(db, { filter, license, branch, userId }) {
   const sales = await db.collection('sales').aggregate([
     { $match: filter },
-    { $project: { _id: 1, license: 1, sale_process: 1, updated_date: 1 } },
+    { $project: { _id: 1, license: 1, branch_id: 1, branch: 1, sale_process: 1, updated_date: 1 } },
     ...visibilityStages(),
     { $sort: { _id: 1 } },
   ]).toArray();
@@ -73,29 +73,37 @@ async function clearAll(db, scope) {
     return { changed: true };
   const { sales, revision } = await visibleSet(db, context);
   if (revision !== scope.revision) return { changed: true };
-  const now = new Date();
   let cleared = 0;
   for (let i = 0; i < sales.length; i += 500) {
-    const result = await db.collection('settings').bulkWrite(
-      sales.slice(i, i + 500).map((sale) => ({
-        updateOne: {
-          filter: { _id: 'parked-clear:' + String(sale._id) },
-          update: {
-            $setOnInsert: {
-              kind: 'parked_sale_clearance',
-              branch_id: branch,
-              license,
-              parked_sale_id: sale._id,
-              cleared_by: String(userId),
-              created_date: now,
-              updated_date: now,
-            },
+    // A settings sync can complete between batches. Reusing the first
+    // timestamp would put later inserts behind its push checkpoint.
+    const now = new Date();
+    const operations = sales.slice(i, i + 500).map((sale) => ({
+      updateOne: {
+        filter: { _id: 'parked-clear:' + String(sale._id), license, branch_id: branch, kind: 'parked_sale_clearance' },
+        update: {
+          $setOnInsert: {
+            kind: 'parked_sale_clearance',
+            branch_id: branch,
+            license,
+            parked_sale_id: sale._id,
+            cleared_by: String(userId),
+            created_date: now,
+            updated_date: now,
           },
-          upsert: true,
         },
-      }))
-    );
-    cleared += result.upsertedCount || 0;
+        upsert: true,
+      },
+    }));
+    try {
+      const result = await db.collection('settings').bulkWrite(operations);
+      cleared += result.upsertedCount || 0;
+    } catch (error) {
+      // A marker from a different scope must never be overwritten. Earlier
+      // writes may have committed, so the cashier must review the list again.
+      if (error.code === 11000) return { changed: true };
+      throw error;
+    }
   }
   return { cleared };
 }
@@ -105,12 +113,13 @@ function visibilityStages() {
     {
       $lookup: {
         from: 'settings',
-        let: { key: { $concat: ['parked-clear:', { $toString: '$_id' }] }, tenant: '$license' },
+        let: { key: { $concat: ['parked-clear:', { $toString: '$_id' }] }, tenant: '$license', outlet: { $ifNull: ['$branch_id', '$branch'] } },
         pipeline: [
           {
             $match: {
               kind: 'parked_sale_clearance',
-              $expr: { $and: [{ $eq: ['$_id', '$$key'] }, { $eq: ['$license', '$$tenant'] }] },
+              $expr: { $and: [{ $eq: ['$_id', '$$key'] }, { $eq: ['$license', '$$tenant'] },
+                { $eq: ['$branch_id', '$$outlet'] }] },
             },
           },
         ],

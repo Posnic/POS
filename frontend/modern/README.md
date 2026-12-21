@@ -3600,3 +3600,17 @@ continues to sync via branch-scoped settings markers. Other authorized
 tills should see the same exclusions after reconnecting. No inventory,
 sale or payment commands are replayed. Run the authenticated harness with
 --hold-clear-classic to race a new hold against the confirmation.
+
+Clearance markers are immutable and use the existing settings lane. Each
+500-row write gets its own timestamp so an intervening settings upload
+does not leave later batches behind the checkpoint. The operation can
+partially complete. After interruption, reopen the list and confirm the
+remaining branch count. Never replay a previous confirmation.
+
+Roll out the Gateway marker filter before the updated POS API. Normal
+preferences remain shared. Only the matching branch and tenant should see
+a clearance marker. No new agent lane is needed. Existing copies on other
+devices are not purged by this change. Reconcile previously missed markers
+with the authority before any manual repair. Keep both guards when switching
+back to Classic. Test with POSNIC_TEST_CLEAR_BATCH=interrupt and the
+--hold-clear, --hold-clear-touch and --hold-clear-classic scenarios.

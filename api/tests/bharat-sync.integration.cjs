@@ -38,13 +38,13 @@ test(
         saleId = new ObjectId();
       await cloud.collection('branches').insertMany([{ _id: branch }, { _id: otherBranch }]);
       const app = express();
-      app.use(express.json());
+      app.use(express.json({ limit: '25mb' })); // Match the Gateway for full 500-record requests.
       app.use((req, res, next) => {
         const id = req.get('authorization')?.replace('Bearer ', '');
-        if (!['a', 'b', 'foreign', 'split-a', 'split-b', 'split-foreign'].includes(id)) return res.sendStatus(401);
+        if (!['a', 'b', 'foreign', 'split-a', 'split-b', 'split-foreign', 'batch-a', 'batch-b', 'batch-foreign'].includes(id)) return res.sendStatus(401);
         req.device = {
           deviceId: id,
-          tenantDb: id.startsWith('split-') ? 'split_cloud' : 'cloud',
+          tenantDb: id.startsWith('batch-') ? 'batch_cloud' : id.startsWith('split-') ? 'split_cloud' : 'cloud',
           branches: [String(id.endsWith('foreign') ? otherBranch : branch)],
         };
         next();
@@ -56,6 +56,9 @@ test(
       const cfg = (id) => ({
         deviceToken: id,
         gatewayUrl: 'http://127.0.0.1:' + server.address().port,
+      });
+      await require('./parked-batch-sync.cjs')({
+        uri: mongo.getUri(), client, apiClient, branch, otherBranch, license, cfg, SyncState, pushCollection, pullCollection,
       });
       // Independent checkpoints keep this real correction separate from the historical fixtures.
       {
