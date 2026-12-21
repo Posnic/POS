@@ -28559,8 +28559,49 @@ test('named customer pricing on mobile awaits confirmation at '+width,async t=>{
   assert.deepEqual(turns.map(e=>e.total),[240,216]);
   assert.equal(turns[1].review,turns[0].review);
   assert.equal(turns[1].revision,1);
-  await id('tender').fill('250');
-  await page.getByText(/34[.]00/).first().waitFor();
+  const tender=id('tender'),confirm=id('checkout-confirm'),corrections=[];
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Accessibility.enable');
+  const inspect=async(stage,expected,invalid)=>{
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await page.screenshot({path:base+'-'+stage+'.png'});
+    const {root}=await cdp.send('DOM.getDocument');
+    const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'[data-testid="assist-tender"]'});
+    const {nodes}=await cdp.send('Accessibility.getPartialAXTree',{nodeId});
+    const field=nodes.find(n=>n.role?.value==='textbox');
+    const feedback={stage,value:await tender.inputValue(),name:field?.name?.value,description:field?.description?.value,
+      invalid:await tender.getAttribute('aria-invalid'),disabled:await confirm.isDisabled(),sales:await sales.countDocuments(scope)};
+    corrections.push(feedback);
+    fs.writeFileSync(base+'-corrections.json',JSON.stringify(corrections,null,2));
+    assert.match(feedback.name,/Cash received.*INR/);
+    assert.match(feedback.description||'',expected);
+    assert.equal(feedback.invalid==='true',invalid);
+    assert.equal(feedback.disabled,invalid);
+    assert.ok(await tender.evaluate(input=>{
+      const message=document.getElementById(input.getAttribute('aria-describedby'));
+      return [input,message,document.querySelector('[data-testid="assist-tender-label"]')].every(el=>{
+        const box=el.getBoundingClientRect(),x=box.left+box.width/2;
+        return el.scrollWidth<=el.clientWidth+1 && [box.top+1,box.bottom-1].every(y=>
+          el.contains(document.elementFromPoint(x,y)));
+      });
+    }), 'Cash input and feedback must both be visible after '+stage);
+    assert.equal(feedback.sales,0);
+  };
+  await tender.evaluate(el=>el.scrollIntoView({block:'center'}));
+  await tender.fill('200');
+  await tender.clear();
+  await inspect('cleared',/Enter the cash received or choose Exact amount[.]/,true);
+  await tender.fill('216.005');
+  await inspect('precision',/Maximum decimal places: 2/,true);
+  await tender.fill('215.99');
+  await inspect('short',/Balance due.*INR 0[.]01/,true);
+  await tender.press('Tab');
+  await page.keyboard.press('Enter');
+  assert.equal(await tender.inputValue(),'216.00');
+  await inspect('exact',/Change.*INR 0[.]00/,false);
+  await tender.fill('250');
+  await inspect('change',/Change.*INR 34[.]00/,false);
+  await cdp.detach();
   const summary=id('priced-customer');
   assert.match(await summary.innerText(),/Kavi[\s\S]*INR 216[.]00/);
   await capture('payment',id('checkout-confirm'));
