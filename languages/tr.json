@@ -636,6 +636,7 @@
   "lang_branch_changed": "Şube değişti",
   "lang_branch_changed_please_select_a_register_be": "Şube değiştirildi - Lütfen satış oluşturmadan önce bir kayıt seçin",
   "lang_branch_payments": "Şube ödemeleri",
+  "lang_branch_sale_busy": "Şube değiştirmeden önce bu satışı tamamlayın veya beklemeye alın.",
   "lang_branch_title": "Şube",
   "lang_branchaccess_title": "Öğe Konumu",
   "lang_branchchange": "Şube Değişim Detayları",

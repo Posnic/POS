@@ -624,6 +624,7 @@
   "lang_branch_changed": "Филијалата е сменета",
   "lang_branch_changed_please_select_a_register_be": "Сменета филијалата - Ве молиме изберете регистар пред да креирате продажба",
   "lang_branch_payments": "Плаќања во филијала",
+  "lang_branch_sale_busy": "Завршете ја оваа продажба или ставете ја на чекање пред да ја смените филијалата.",
   "lang_branch_title": "Филијала",
   "lang_branchaccess_title": "Позиција на предметот",
   "lang_branchchange": "Детали за промена на филијалата",

@@ -624,6 +624,7 @@
   "lang_branch_changed": "Filial ændret",
   "lang_branch_changed_please_select_a_register_be": "Filial ændret - Vælg et register, før du opretter salg",
   "lang_branch_payments": "Filialbetalinger",
+  "lang_branch_sale_busy": "Afslut eller parkér dette salg, før du skifter afdeling.",
   "lang_branch_title": "Afdeling",
   "lang_branchaccess_title": "Vareposition",
   "lang_branchchange": "Oplysninger om filialændring",

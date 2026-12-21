@@ -389,6 +389,7 @@
   "lang_branch_4": "Filiale",
   "lang_branch_changed": "Filiale gewechselt",
   "lang_branch_changed_please_select_a_register_be": "Filiale gewechselt - Bitte wählen Sie eine Kasse, bevor Sie Verkäufe anlegen",
+  "lang_branch_sale_busy": "Schließen Sie diesen Verkauf ab oder parken Sie ihn, bevor Sie die Filiale wechseln.",
   "lang_branch_title": "Filiale",
   "lang_branchaccess_title": "Artikelposition",
   "lang_branchchange": "Details zum Filialwechsel",

@@ -624,6 +624,7 @@
   "lang_branch_changed": "Το υποκατάστημα άλλαξε",
   "lang_branch_changed_please_select_a_register_be": "Αλλαγή υποκαταστήματος - Επιλέξτε ένα μητρώο πριν δημιουργήσετε πωλήσεις",
   "lang_branch_payments": "Πληρωμές υποκαταστήματος",
+  "lang_branch_sale_busy": "Ολοκληρώστε ή θέστε σε αναμονή αυτή την πώληση πριν αλλάξετε κατάστημα.",
   "lang_branch_title": "Υποκατάστημα",
   "lang_branchaccess_title": "Θέση αντικειμένου",
   "lang_branchchange": "Λεπτομέρειες αλλαγής υποκαταστήματος",

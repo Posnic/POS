@@ -624,6 +624,7 @@
   "lang_branch_changed": "Haara vaihtui",
   "lang_branch_changed_please_select_a_register_be": "Konttori vaihdettu - Valitse rekisteri ennen myynnin aloittamista",
   "lang_branch_payments": "Sivuliikkeiden maksut",
+  "lang_branch_sale_busy": "Viimeistele tämä myynti tai aseta se odottamaan ennen toimipisteen vaihtamista.",
   "lang_branch_title": "haara",
   "lang_branchaccess_title": "Kohteen sijainti",
   "lang_branchchange": "Haaravaihdon tiedot",

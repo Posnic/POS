@@ -624,6 +624,7 @@
   "lang_branch_changed": "Grenen endret",
   "lang_branch_changed_please_select_a_register_be": "Filial endret - Velg et register før du oppretter salg",
   "lang_branch_payments": "Filialbetalinger",
+  "lang_branch_sale_busy": "Fullfør eller parker dette salget før du bytter avdeling.",
   "lang_branch_title": "Grenen",
   "lang_branchaccess_title": "Elementposisjon",
   "lang_branchchange": "Grenendringsdetaljer",

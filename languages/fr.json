@@ -389,6 +389,7 @@
   "lang_branch_4": "succursale",
   "lang_branch_changed": "Succursale modifiée",
   "lang_branch_changed_please_select_a_register_be": "Succursale modifiée - Veuillez sélectionner une caisse avant de créer des ventes",
+  "lang_branch_sale_busy": "Terminez cette vente ou mettez-la en attente avant de changer de succursale.",
   "lang_branch_title": "Succursale",
   "lang_branchaccess_title": "Position de l'article",
   "lang_branchchange": "Détails du changement de succursale",

@@ -1112,20 +1112,23 @@ PosnicPro.users = {
         });
     },
 
-    restoreRegisterSession: function (data) {
+    restoreRegisterSession: function (data, onWrite) {
         var open = data && data.open_register;
-        if (!open || open.register_status !== 'Opened' || open.resume_required !== false) {
+        var ready = !!(open && open.register_status === 'Opened' && open.resume_required === false &&
+            open.cash_register_id && open.register_id);
+        var row = {id: '1', register_id: ready ? open.register_id : '',
+            register_name: ready ? open.register_name : '', register_status: ready ? 'open' : 'closed'};
+        if (ready) {
+            PosnicPro.local.set('cash_register_id', open.cash_register_id);
+            PosnicPro.local.set('register_id', row.register_id);
+            PosnicPro.local.set('register_name', row.register_name);
+            PosnicPro.local.set('userRegisterStatus', 'Open');
+        } else {
             PosnicPro.local.set('userRegisterStatus', 'Closed');
-            db.currentregister.put({id: '1', register_status: 'closed'});
-            return false;
         }
-        PosnicPro.local.set('cash_register_id', open.cash_register_id);
-        PosnicPro.local.set('register_id', open.register_id);
-        PosnicPro.local.set('register_name', open.register_name);
-        PosnicPro.local.set('userRegisterStatus', 'Open');
-        db.currentregister.put({id: '1', register_id: open.register_id,
-            register_name: open.register_name, register_status: 'open'});
-        return true;
+        var write = db.currentregister.put(row);
+        if (onWrite) onWrite(write);
+        return ready;
     },
 
     selectedRegisterActiveBranchUser: function (id) {
@@ -1330,7 +1333,7 @@ PosnicPro.users = {
             db.recevingAutoFocus.put({id: '1', branch_id: response.data.branch_id, addReceiving: true, editReceiving: true});
 
             db.currentregister.get('1').then(function (data) {
-                if (data.register_status === 'close') {
+                if (!data || data.register_status !== 'open') {
                     PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
                 } else {
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);

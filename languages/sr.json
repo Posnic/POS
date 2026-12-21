@@ -624,6 +624,7 @@
   "lang_branch_changed": "Podružnica je promenjena",
   "lang_branch_changed_please_select_a_register_be": "Podružnica je promenjena - Molimo izaberite registar pre kreiranja prodaje",
   "lang_branch_payments": "Plaćanja filijala",
+  "lang_branch_sale_busy": "Завршите ову продају или је ставите на чекање пре промене пословнице.",
   "lang_branch_title": "Filijala",
   "lang_branchaccess_title": "Položaj predmeta",
   "lang_branchchange": "Detalji promene filijale",

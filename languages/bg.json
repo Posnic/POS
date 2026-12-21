@@ -624,6 +624,7 @@
   "lang_branch_changed": "Клонът е променен",
   "lang_branch_changed_please_select_a_register_be": "Клонът е променен - Моля, изберете регистър, преди да създадете продажби",
   "lang_branch_payments": "Плащания по клонове",
+  "lang_branch_sale_busy": "Завършете или отложете продажбата, преди да смените обекта.",
   "lang_branch_title": "Клон",
   "lang_branchaccess_title": "Позиция на артикула",
   "lang_branchchange": "Подробности за промяна на клона",

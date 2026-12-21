@@ -624,6 +624,7 @@
   "lang_branch_changed": "Útibú breytt",
   "lang_branch_changed_please_select_a_register_be": "Útibú breytt - Vinsamlegast veldu skrá áður en þú býrð til sölu",
   "lang_branch_payments": "Greiðslur í útibúum",
+  "lang_branch_sale_busy": "Ljúktu þessari sölu eða settu hana í bið áður en þú skiptir um útibú.",
   "lang_branch_title": "Útibú",
   "lang_branchaccess_title": "Staða hlutar",
   "lang_branchchange": "Upplýsingar um breytingu á útibúi",

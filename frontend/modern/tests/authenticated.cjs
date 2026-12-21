@@ -137,7 +137,7 @@ async function run() {
         }
         console.log(client, await browser.version());
         page.setDefaultTimeout(20000);
-        await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
+        await page.setViewport({width:1024,height:768,hasTouch:modes[0]==='--branch-tray' ? process.env.CHECK_OUTLET_DESKTOP!=='1' : (!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         let dropCount=holdCase==='--hold-register-disconnect-classic';
         let decline = quoteTeam || approval || ['manager','card'].includes(process.env.POSNIC_TEST_RETURN);

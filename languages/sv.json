@@ -624,6 +624,7 @@
   "lang_branch_changed": "Filialen har ändrats",
   "lang_branch_changed_please_select_a_register_be": "Filialen har ändrats - Välj ett register innan du skapar försäljning",
   "lang_branch_payments": "Filialbetalningar",
+  "lang_branch_sale_busy": "Slutför eller parkera den här försäljningen innan du byter butik.",
   "lang_branch_title": "Gren",
   "lang_branchaccess_title": "Objektposition",
   "lang_branchchange": "Detaljer om filialändring",

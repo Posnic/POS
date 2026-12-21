@@ -624,6 +624,7 @@
   "lang_branch_changed": "Dega ndryshoi",
   "lang_branch_changed_please_select_a_register_be": "Dega ndryshoi - Ju lutemi zgjidhni një regjistër para se të krijoni shitje",
   "lang_branch_payments": "Pagesat e degës",
+  "lang_branch_sale_busy": "Përfundoni ose pezulloni këtë shitje para se të ndërroni degën.",
   "lang_branch_title": "degë",
   "lang_branchaccess_title": "Pozicioni i artikullit",
   "lang_branchchange": "Detajet e ndryshimit të degës",

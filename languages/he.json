@@ -624,6 +624,7 @@
   "lang_branch_changed": "הסניף השתנה",
   "lang_branch_changed_please_select_a_register_be": "סניף השתנה - אנא בחר רישום לפני יצירת מכירות",
   "lang_branch_payments": "תשלומי סניף",
+  "lang_branch_sale_busy": "יש להשלים את המכירה הזו או להעביר אותה להמתנה לפני מעבר לסניף אחר.",
   "lang_branch_title": "ענף",
   "lang_branchaccess_title": "מיקום הפריט",
   "lang_branchchange": "פרטי שינוי סניף",

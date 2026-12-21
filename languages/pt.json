@@ -389,6 +389,7 @@
   "lang_branch_4": "filial",
   "lang_branch_changed": "Filial alterada",
   "lang_branch_changed_please_select_a_register_be": "Filial alterada - Selecione um caixa antes de criar vendas",
+  "lang_branch_sale_busy": "Conclua ou suspenda esta venda antes de mudar de filial.",
   "lang_branch_title": "Filial",
   "lang_branchaccess_title": "Posição do item",
   "lang_branchchange": "Detalhes da troca de filial",

@@ -624,6 +624,7 @@
   "lang_branch_changed": "Podružnica se promijenila",
   "lang_branch_changed_please_select_a_register_be": "Podružnica promijenjena - Molimo odaberite registar prije stvaranja prodaje",
   "lang_branch_payments": "Plaćanje u podružnicama",
+  "lang_branch_sale_busy": "Dovršite ovu prodaju ili je stavite na čekanje prije promjene poslovnice.",
   "lang_branch_title": "grana",
   "lang_branchaccess_title": "Položaj predmeta",
   "lang_branchchange": "Pojedinosti o promjeni podružnice",

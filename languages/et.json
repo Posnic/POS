@@ -624,6 +624,7 @@
   "lang_branch_changed": "Filiaal muutus",
   "lang_branch_changed_please_select_a_register_be": "Filiaal muudetud - palun valige register enne müügi loomist",
   "lang_branch_payments": "Filiaali maksed",
+  "lang_branch_sale_busy": "Enne müügikoha vahetamist lõpeta see müük või pane see ootele.",
   "lang_branch_title": "Haru",
   "lang_branchaccess_title": "Üksuse asukoht",
   "lang_branchchange": "Filiaali muutmise üksikasjad",

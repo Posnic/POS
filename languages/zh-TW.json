@@ -632,6 +632,7 @@
   "lang_branch_changed": "分公司更改",
   "lang_branch_changed_please_select_a_register_be": "分行更改-請在創建銷售前選擇一個註冊商",
   "lang_branch_payments": "分行支付",
+  "lang_branch_sale_busy": "切換分店前，請先完成這筆銷售或掛單。",
   "lang_branch_title": "分支機構",
   "lang_branchaccess_title": "物品位置",
   "lang_branchchange": "分支變更詳細資料",

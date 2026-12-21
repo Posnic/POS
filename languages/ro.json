@@ -624,6 +624,7 @@
   "lang_branch_changed": "Sucursala a fost schimbată",
   "lang_branch_changed_please_select_a_register_be": "Sucursala schimbată - Vă rugăm să selectați un registru înainte de a crea vânzări",
   "lang_branch_payments": "Plăți sucursale",
+  "lang_branch_sale_busy": "Finalizați sau puneți în așteptare această vânzare înainte de a schimba sucursala.",
   "lang_branch_title": "Filială",
   "lang_branchaccess_title": "Poziția articolului",
   "lang_branchchange": "Detalii despre schimbarea sucursalei",

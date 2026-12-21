@@ -389,6 +389,7 @@
   "lang_branch_4": "filiale",
   "lang_branch_changed": "Filiale cambiata",
   "lang_branch_changed_please_select_a_register_be": "Filiale cambiata - Seleziona una cassa prima di creare vendite",
+  "lang_branch_sale_busy": "Completa o sospendi questa vendita prima di cambiare punto vendita.",
   "lang_branch_title": "Filiale",
   "lang_branchaccess_title": "Posizione articolo",
   "lang_branchchange": "Dettagli cambio filiale",

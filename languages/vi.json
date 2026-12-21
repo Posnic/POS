@@ -636,6 +636,7 @@
   "lang_branch_changed": "Chi nhánh thay đổi",
   "lang_branch_changed_please_select_a_register_be": "Chi nhánh đã thay đổi - Vui lòng chọn đăng ký trước khi tạo doanh số",
   "lang_branch_payments": "Thanh toán chi nhánh",
+  "lang_branch_sale_busy": "Hoàn tất hoặc tạm giữ giao dịch bán hàng này trước khi chuyển chi nhánh.",
   "lang_branch_title": "Chi nhánh",
   "lang_branchaccess_title": "Vị trí mặt hàng",
   "lang_branchchange": "Chi tiết thay đổi chi nhánh",

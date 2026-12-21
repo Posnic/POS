@@ -624,6 +624,7 @@
   "lang_branch_changed": "Zmieniono gałąź",
   "lang_branch_changed_please_select_a_register_be": "Zmiana oddziału - Proszę wybrać rejestr przed utworzeniem sprzedaży",
   "lang_branch_payments": "Płatności oddziałów",
+  "lang_branch_sale_busy": "Zakończ lub wstrzymaj tę sprzedaż przed zmianą oddziału.",
   "lang_branch_title": "gałąź",
   "lang_branchaccess_title": "Pozycja przedmiotu",
   "lang_branchchange": "Szczegóły zmiany oddziału",

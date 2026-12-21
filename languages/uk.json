@@ -624,6 +624,7 @@
   "lang_branch_changed": "Відділення змінилося",
   "lang_branch_changed_please_select_a_register_be": "Відділення змінено - Будь ласка, виберіть реєстр перед створенням продажів",
   "lang_branch_payments": "Платежі філій",
+  "lang_branch_sale_busy": "Завершіть або відкладіть цей продаж перед зміною філії.",
   "lang_branch_title": "Відділення",
   "lang_branchaccess_title": "Позиція елемента",
   "lang_branchchange": "Деталі зміни відділення",

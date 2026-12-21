@@ -624,6 +624,7 @@
   "lang_branch_changed": "Filiāle mainījusies",
   "lang_branch_changed_please_select_a_register_be": "Filiāle mainīta - Lūdzu, izvēlieties reģistru pirms pārdošanas izveides",
   "lang_branch_payments": "Filiāļu maksājumi",
+  "lang_branch_sale_busy": "Pirms filiāles maiņas pabeidziet vai atlikiet šo pārdošanu.",
   "lang_branch_title": "Filiāle",
   "lang_branchaccess_title": "Vienuma pozīcija",
   "lang_branchchange": "Filiāles maiņu informācija",

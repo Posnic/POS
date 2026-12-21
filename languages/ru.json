@@ -636,6 +636,7 @@
   "lang_branch_changed": "Филиал изменился",
   "lang_branch_changed_please_select_a_register_be": "Филиал изменился. Пожалуйста, выберите регистр перед началом продаж",
   "lang_branch_payments": "Платежи филиалов",
+  "lang_branch_sale_busy": "Завершите или отложите эту продажу перед сменой филиала.",
   "lang_branch_title": "Ветка",
   "lang_branchaccess_title": "Положение товара",
   "lang_branchchange": "Сведения об изменении филиала",

@@ -378,6 +378,7 @@
   "lang_branch_4": "sucursal",
   "lang_branch_changed": "Sucursal cambiada",
   "lang_branch_changed_please_select_a_register_be": "Sucursal cambiada - Seleccione una caja antes de crear ventas",
+  "lang_branch_sale_busy": "Finaliza o deja en espera esta venta antes de cambiar de sucursal.",
   "lang_branch_title": "Sucursal",
   "lang_branchaccess_title": "Posición del artículo",
   "lang_branchchange": "Detalles del cambio de sucursal",

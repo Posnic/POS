@@ -636,6 +636,7 @@
   "lang_branch_changed": "지점 변경",
   "lang_branch_changed_please_select_a_register_be": "지점 변경 - 판매를 생성하기 전에 등록을 선택하십시오.",
   "lang_branch_payments": "지점 결제",
+  "lang_branch_sale_busy": "지점을 변경하기 전에 이 판매를 완료하거나 보류하세요.",
   "lang_branch_title": "분기",
   "lang_branchaccess_title": "아이템 위치",
   "lang_branchchange": "브랜치 변경 세부 정보",

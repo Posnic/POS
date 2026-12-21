@@ -624,6 +624,7 @@
   "lang_branch_changed": "Filialas pasikeitė",
   "lang_branch_changed_please_select_a_register_be": "Filialas pakeistas - prieš kurdami pardavimus pasirinkite registrą",
   "lang_branch_payments": "Mokėjimai filialams",
+  "lang_branch_sale_busy": "Prieš keisdami filialą užbaikite šį pardavimą arba jį atidėkite.",
   "lang_branch_title": "Filialas",
   "lang_branchaccess_title": "Prekės padėtis",
   "lang_branchchange": "Filialo keitimo informacija",

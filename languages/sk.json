@@ -624,6 +624,7 @@
   "lang_branch_changed": "Pobočka sa zmenila",
   "lang_branch_changed_please_select_a_register_be": "Zmenená pobočka - Pred vytvorením predaja vyberte register",
   "lang_branch_payments": "Platby pobočky",
+  "lang_branch_sale_busy": "Pred zmenou pobočky dokončite alebo odložte tento predaj.",
   "lang_branch_title": "vetva",
   "lang_branchaccess_title": "Poloha položky",
   "lang_branchchange": "Podrobnosti o zmene pobočky",

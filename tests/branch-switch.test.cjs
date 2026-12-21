@@ -55,6 +55,30 @@ test('switch works on a fresh profile without a current-register row', async () 
     assert.deepEqual(s.calls, [['switch', 'b']]);
     assert.equal(s.values.changebranchid, 'b');
 });
+test('unfinished sales, scans and payments cannot switch or start register close', async () => {
+    const s = setup({ register_status:'open' });
+    for (const state of [{addSalesLineTable:[{}]}, {returnSalesLineTable:[{}]}, {submissionInProgress:true},
+        {_searchScanPending:true}, {_loadingPaymentMethods:true}, {salesExchange:true}, {paymentOnlyMode:true}]) {
+        s.PosnicPro.sales = state;
+        await s.PosnicPro.branches.showChange('b');
+        assert.equal(s.calls.pop()[0], 'alert');
+        assert.equal(s.values.changebranchid, undefined);
+    }
+    s.PosnicPro.sales = {};
+    s.PosnicPro.branches.switchPending = true;
+    await s.PosnicPro.branches.showChange('b');
+    assert.equal(s.calls.length,0);
+});
+
+test('every shipped language has the blocked outlet change message', () => {
+    const path = require('node:path');
+    const folder = path.resolve(__dirname,'../languages');
+    for (const name of fs.readdirSync(folder).filter(f=>f.endsWith('.json') && !f.startsWith('_'))) {
+        const pack = JSON.parse(fs.readFileSync(path.join(folder,name),'utf8'));
+        assert.ok(pack.lang_branch_sale_busy?.trim(),name);
+    }
+});
+
 test('open register requires the existing close-register flow', async () => {
     for (const [record, values] of [[{ register_status: 'open' }, {}], [undefined, { userRegisterStatus: 'Open' }]]) {
         const s = setup(record, { values });

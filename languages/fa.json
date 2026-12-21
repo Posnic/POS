@@ -624,6 +624,7 @@
   "lang_branch_changed": "شعبه تغییر کرد",
   "lang_branch_changed_please_select_a_register_be": "تغییر شعبه - لطفا قبل از ایجاد فروش یک ثبت نام را انتخاب کنید",
   "lang_branch_payments": "پرداخت های شعبه",
+  "lang_branch_sale_busy": "پیش از تغییر شعبه، این فروش را تکمیل کنید یا در حالت انتظار قرار دهید.",
   "lang_branch_title": "شعبه",
   "lang_branchaccess_title": "موقعیت مورد",
   "lang_branchchange": "جزئیات تغییر شعبه",

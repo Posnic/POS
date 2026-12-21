@@ -632,6 +632,7 @@
   "lang_branch_changed": "分支已更改",
   "lang_branch_changed_please_select_a_register_be": "分支机构已更改-请在创建销售额之前选择一个注册表",
   "lang_branch_payments": "分行付款",
+  "lang_branch_sale_busy": "切换分店前，请先完成本次销售或挂单。",
   "lang_branch_title": "分支",
   "lang_branchaccess_title": "物品位置",
   "lang_branchchange": "分支机构变更详情",

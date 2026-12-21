@@ -636,6 +636,7 @@
   "lang_branch_changed": "ブランチが変更されました",
   "lang_branch_changed_please_select_a_register_be": "支店が変更されました-売上を作成する前にレジスターを選択してください",
   "lang_branch_payments": "支店決済",
+  "lang_branch_sale_busy": "店舗を切り替える前に、この販売を完了するか保留にしてください。",
   "lang_branch_title": "ブランチ",
   "lang_branchaccess_title": "アイテム位置",
   "lang_branchchange": "ブランチ変更の詳細",

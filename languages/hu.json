@@ -624,6 +624,7 @@
   "lang_branch_changed": "Fiók megváltozott",
   "lang_branch_changed_please_select_a_register_be": "Fiók megváltozott - Értékesítés létrehozása előtt kérjük, válasszon egy regisztrációt",
   "lang_branch_payments": "Fiókkifizetések",
+  "lang_branch_sale_busy": "A fiókváltás előtt fejezze be vagy függessze fel ezt az értékesítést.",
   "lang_branch_title": "Ág",
   "lang_branchaccess_title": "Elem pozíció",
   "lang_branchchange": "Fiók módosításának részletei",

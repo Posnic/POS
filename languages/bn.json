@@ -636,6 +636,7 @@
   "lang_branch_changed": "শাখা পরিবর্তিত",
   "lang_branch_changed_please_select_a_register_be": "শাখা পরিবর্তন হয়েছে - বিক্রয় তৈরির আগে দয়া করে একটি রেজিস্টার",
   "lang_branch_payments": "শাখা পেমেন্ট",
+  "lang_branch_sale_busy": "শাখা বদলানোর আগে এই বিক্রয়টি শেষ করুন বা স্থগিত রাখুন।",
   "lang_branch_title": "শাখা",
   "lang_branchaccess_title": "আইটেম অবস্থান",
   "lang_branchchange": "শাখা পরিবর্তনের বিবরণ",

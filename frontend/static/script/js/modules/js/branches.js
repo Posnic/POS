@@ -281,12 +281,22 @@ PosnicPro.branches = {
             PosnicPro.listDoc.body('branches', '<div class="text-danger p-3"><lang class="lang_could_not_open_this_branch">Could not open this branch.</lang></div>');
         });
     },
+    canLeaveSale: function () {
+        var sale = PosnicPro.sales;
+        if (!sale || !(sale.submissionInProgress || sale._loadingPaymentMethods || sale._searchScanPending ||
+            sale.addSalesLineTable?.length || sale.returnSalesLineTable?.length || sale.SaleTableLineItems?.length ||
+            sale.paymentOnlyMode || sale.kotPaymentMode || sale.salesExchange || sale.editSaleAction ||
+            $('#sales_new_items_table [name="addSalesLineItemId"], #sale_charges_list > *').length)) return true;
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_branch_sale_busy', 'Finish or hold this sale before switching branches.'));
+        return false;
+    },
     showChange: function (id) {
-        if (!id || String(id) === String(PosnicPro.local.get('branch_id_set'))) { return; }
+        if (PosnicPro.branches.switchPending || !id || String(id) === String(PosnicPro.local.get('branch_id_set'))) { return; }
         if (typeof billingWindowId !== 'undefined' && billingWindowId) {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_this_window_belongs_to_one_branch_open_ano', 'This window belongs to one branch. Open another outlet from the main window.'));
             return;
         }
+        if (!PosnicPro.branches.canLeaveSale()) return;
         PosnicPro.local.set('changebranchid', id);
         return db.currentregister.get('1').then(function (record) {
             if ((record && record.register_status === 'open') || PosnicPro.local.get('userRegisterStatus') === 'Open') {

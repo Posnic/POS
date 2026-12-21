@@ -2811,12 +2811,25 @@ if ($("#sale_quick_edit").is(":checked")) {
         });
     },
     listBranchName: function (id) {
+        if (PosnicPro.branches.switchPending || PosnicPro.branches.canLeaveSale?.() === false) return;
+        var route = hasher.getHash();
+        var salePage = route === 'sales/new' && document.getElementById('sales_new');
+        PosnicPro.branches.switchPending = true;
+        if (salePage) salePage.inert = true;
+        function release() {
+            PosnicPro.branches.switchPending = false;
+            if (salePage) salePage.inert = false;
+        }
         var params = {
-            url: 'users/changeBranch',
+            url: 'users/changeBranch', timeout: 15000,
             data: JSON.stringify({ branch_no: id })
         };
         PosnicPro.post(params, function (response) {
             if (response.type === 'success') {
+                // Switching assigned outlets does not imply permission to manage them.
+                var checkout = route === 'sales/new' || (PosnicPro.userACL?.sales?.write === true &&
+                    (route === 'branches/' + id + '/change' || !(PosnicPro.userACL?.branch?.read === true ||
+                        PosnicPro.authority.moduleAdmin(PosnicPro.local.get('usertype')))));
                 $("#v-pills-dashboard-tab,#v-pills-sales-tab,#v-pills-inventory-tab,#v-pills-purchase-tab,#v-pills-customer-tab,#v-pills-report-tab,#v-pills-manage-tab,#v-pills-branch-tab").removeClass("active");
                 PosnicPro.local.set("branch_id_set", id);
                 PosnicPro.getBranchTaxList();
@@ -2838,9 +2851,9 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.local.set('branchimage', data.branch_logo);
                 var branchRecord = [];
                 branchRecord.push({ name: data.branch_name, phone: data.branch_phone, email: data.branch_email, address: data.branch_address, image: data.branch_logo });
-                db.customerDisplay.put({ id: '2', 'clear': 'no', 'get': 'no', branch: branchRecord });
+                var displayWrite = db.customerDisplay.put({ id: '2', 'clear': 'no', 'get': 'no', branch: branchRecord });
                 var userid = PosnicPro.local.get('userid');
-                db.currentbranch.put({ id: '1', branch_id: id, branch_name: data.branch_name, user_id: userid });
+                var branchWrite = db.currentbranch.put({ id: '1', branch_id: id, branch_name: data.branch_name, user_id: userid });
                 PosnicPro.settings.viewSettings(id);
                 PosnicPro.items.itemClearForm();
                 PosnicPro.categories.categoryClearForm();
@@ -2856,42 +2869,42 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.receivings.resetReceivingsForm();
                 setLocalValue();
                 
-                // Check if there's an open register for this branch in database
+                // A previous outlet's session cannot authorize the next one, even
+                // if the register lookup fails or needs an explicit Resume.
+                PosnicPro.local.set('branch_has_no_registers', '');
+                PosnicPro.local.set('cash_register_id', '');
+                PosnicPro.local.set('register_id', '');
+                PosnicPro.local.set('register_name', '');
+                PosnicPro.users.restoreRegisterSession(null);
                 var registerParams = {
                     url: 'branches/userRegisterBranchSelect',
-                    data: {id: id}
+                    data: {id: id}, timeout: 10000
                 };
+                function resumeCheckout(registerWrite) {
+                    if (!checkout) return release();
+                    // Restart with the destination's prices, tax, payment methods and layout eligibility.
+                    Promise.all([displayWrite, branchWrite, registerWrite]).then(function () {
+                        if (id !== PosnicPro.local.get('branch_id_set') || userid !== PosnicPro.local.get('userid')) return release();
+                        history.replaceState(history.state, '', '#/sales/new');
+                        location.reload();
+                    }, function () {
+                        release();
+                        PosnicPro.alert('error', PosnicPro.i18n.t('lang_request_failed', 'Request failed'));
+                    });
+                }
                 PosnicPro.get(registerParams, function (registerResponse) {
-                    if (registerResponse.type === 'success' && registerResponse.data.open_register && registerResponse.data.open_register.register_status === 'Opened') {
-                        // Load existing open register
-                        PosnicPro.local.set('cash_register_id', registerResponse.data.open_register.cash_register_id);
-                        PosnicPro.local.set('register_id', registerResponse.data.open_register.register_id);
-                        PosnicPro.local.set('register_name', registerResponse.data.open_register.register_name);
-                        PosnicPro.local.set('userRegisterStatus', 'Open');
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                        
-                        db.currentregister.put({
-                            id: '1', 
-                            register_id: registerResponse.data.open_register.register_id, 
-                            register_name: registerResponse.data.open_register.register_name, 
-                            register_status: 'open'
-                        });
-                        
-                        PosnicPro.alert('success', 'Branch changed - Continuing with open register: ' + registerResponse.data.open_register.register_name);
-                    } else {
-                        // No open register - clear register data
-                        PosnicPro.local.set('userRegisterStatus', 'Closed');
-                        PosnicPro.local.set('cash_register_id', '');
-                        PosnicPro.local.set('register_id', '');
-                        PosnicPro.local.set('register_name', '');
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                        
-                        db.currentregister.put({id: '1', register_id: '', register_name: '', register_status: 'close'});
-                        
+                    if (id !== PosnicPro.local.get('branch_id_set') || userid !== PosnicPro.local.get('userid')) return release();
+                    var data = registerResponse.type === 'success' ? registerResponse.data : null;
+                    var ready = PosnicPro.users.restoreRegisterSession(data, resumeCheckout);
+                    if (!checkout && !ready && data?.register_data?.length) {
                         PosnicPro.alert('success', PosnicPro.i18n.t('lang_branch_changed_please_select_a_register_be', 'Branch changed - Please select a register before creating sales'));
                     }
+                }, function () {
+                    if (id !== PosnicPro.local.get('branch_id_set') || userid !== PosnicPro.local.get('userid')) return release();
+                    PosnicPro.users.restoreRegisterSession(null, resumeCheckout);
                 });
-                
+                if (checkout) return false;
+
                 PosnicPro.stocklogs.viewLowStockDashboard();
                 PosnicPro.sales.itemsMenu.onlineProductList();
                 $("#dashboardModule a").addClass('active');
@@ -2904,11 +2917,15 @@ if ($("#sale_quick_edit").is(":checked")) {
                     hasher.setHash('branches');
                 }
                 PosnicPro.alert('success', PosnicPro.i18n.t('lang_branch_changed', 'Branch changed'));
+            } else {
+                release();
+                PosnicPro.alert(response.type, response.message);
             }
             return false;
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            release();
+            // The shared transport displays server messages, including access denials.
+            if (!xhr.responseJSON?.message) PosnicPro.alert('error', PosnicPro.i18n.t('lang_request_failed', 'Request failed'));
         });
     },
     removePopupBranchImage: function () {

@@ -389,6 +389,7 @@
   "lang_branch_4": "cabang",
   "lang_branch_changed": "Cabang diubah",
   "lang_branch_changed_please_select_a_register_be": "Cabang diubah - Silakan pilih mesin kasir sebelum membuat penjualan",
+  "lang_branch_sale_busy": "Selesaikan atau tangguhkan penjualan ini sebelum berpindah cabang.",
   "lang_branch_title": "Cabang",
   "lang_branchaccess_title": "Posisi barang",
   "lang_branchchange": "Detail pindah cabang",

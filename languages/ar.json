@@ -384,6 +384,7 @@
   "lang_branch_4": "فرع",
   "lang_branch_changed": "تم تغيير الفرع",
   "lang_branch_changed_please_select_a_register_be": "تم تغيير الفرع - يرجى اختيار صندوق قبل إنشاء المبيعات",
+  "lang_branch_sale_busy": "أكمل عملية البيع هذه أو علّقها قبل تبديل الفرع.",
   "lang_branch_title": "فرع",
   "lang_branchaccess_title": "موقع الصنف",
   "lang_branchchange": "تفاصيل تغيير الفرع",

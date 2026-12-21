@@ -389,6 +389,7 @@
   "lang_branch_4": "สาขา",
   "lang_branch_changed": "เปลี่ยนสาขาแล้ว",
   "lang_branch_changed_please_select_a_register_be": "เปลี่ยนสาขาแล้ว - กรุณาเลือกเครื่องบันทึกเงินสดก่อนทำการขาย",
+  "lang_branch_sale_busy": "ปิดการขายนี้หรือพักการขายไว้ก่อนเปลี่ยนสาขา",
   "lang_branch_title": "สาขา",
   "lang_branchaccess_title": "ตำแหน่งสินค้า",
   "lang_branchchange": "รายละเอียดการเปลี่ยนสาขา",

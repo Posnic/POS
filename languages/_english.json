@@ -535,6 +535,7 @@
   "lang_branch_changed_please_select_a_register_be": "Branch changed - Please select a register before creating sales",
   "lang_branch_default": "Branch default",
   "lang_branch_payments": "Branch payments",
+  "lang_branch_sale_busy": "Finish or hold this sale before switching branches.",
   "lang_branch_title": "Branch",
   "lang_branch_update_results": "Branch update results",
   "lang_branchaccess_title": "Item Position",
