@@ -423,7 +423,7 @@ $(function () {
         }
         const issuedScope=scopeRevision;
         const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -2973,13 +2973,14 @@ $(function () {
             filteredReports.set(report,{card,indices:()=>matches.slice()});
         }
         if(view.layout==='stockPlanning' && report?.period==='reorder_planning' && scope?.branch_id &&
-            Number.isSafeInteger(scope.product_count) && scope.product_count>0 && view.rows.length){
+            Number.isSafeInteger(scope.product_count) && scope.product_count>0 && view.rows.length &&
+            scope.planning_export?.count===scope.product_count){
             const actions=$('<div class="assist-record-actions assist-stock-export">').appendTo(card);
             downloadButton(actions,scope.branch_id,async current=>{
                 const data=await request('reports/stock-planning',{
                     intent,report_branch:scope.branch_id,from:scope.from,to:scope.to,
                     lookback_days:scope.lookback_days,coverage_days:scope.coverage_days,
-                    within_horizon:scope.within_horizon===true
+                    within_horizon:scope.within_horizon===true,planning_export:scope.planning_export
                 });
                 if(!current())return;
                 if(data?.report_branch!==scope.branch_id || !Array.isArray(data.rows) ||
@@ -2988,6 +2989,11 @@ $(function () {
                     !data.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
                         row.every(x=>typeof x==='string' || Number.isFinite(x))))
                     throw new Error('Stock or sales changed. Run the report again before exporting.');
+                const bytes=new TextEncoder().encode(JSON.stringify([data.columns,data.rows]));
+                const hash=await window.crypto.subtle.digest('SHA-256',bytes);
+                if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==scope.planning_export.digest)
+                    throw Error('Stock planning changed. Run the report again before exporting.');
+                if(!current())return 0;
                 await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],intent+'-'+reportPeriod(scope));
                 return data.rows.length;
             });

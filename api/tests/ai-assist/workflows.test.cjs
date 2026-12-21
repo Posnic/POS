@@ -21610,7 +21610,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -40654,7 +40654,7 @@ if(process.env.ASSIST_STOCK_TASK)for(const width of [320,768,1440])test('stock p
   fs.writeFileSync(path.join(dir,'StockTask-'+width+'.json'),JSON.stringify({width,fixture,before,after,runs,stale,emptyCount:empty.scope.product_count},null,2));
 });
 
-test('stock depletion filters before the display limit and keeps precise boundary quantities',async ()=>{
+test('stock depletion filters before the display limit and keeps precise boundary quantities',async t=>{
   for(const question of ['Which items will run out within 91 days?', 'What will run out next week except tea?', 'Which items will run out within 0 days?']){
     const clarified=await post('ask',{question});
     assert.match(clarified.answer,/1 to 90 days/);
@@ -40686,6 +40686,66 @@ test('stock depletion filters before the display limit and keeps precise boundar
   for(const change of [{report_branch:String(otherBranch)},{intent:'stock_velocity'},{within_horizon:'true'},{intent:'clearance_review'}])
     await post('reports/stock-planning',{...params,...change},{status:400});
   await post('reports/stock-planning',{...params,from:'previous period'},{status:409});
+  const last=products.find(p=>p.name===csv.rows.at(-1)[0].split(' · ')[0]);
+  assert.ok(last);
+  const setUnit=unit=>db.collection('items').updateOne({_id:last._id},{$set:{unit}});
+  if(process.env.ASSIST_PLAN_MOBILE){
+    const dir=process.env.ASSIST_HANDSET_PROOF;
+    for(const width of [320,390,667,768]){
+      const checks=[];
+      let downloads=0;
+      const {page,login}=await handsetFixture(t,width,async(route,request,pathname)=>{
+        const response=await nativeFetch(url+pathname+new URL(request.url()).search,{
+          method:request.method(),body:request.postData()||undefined,
+          headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+        if(pathname.endsWith('/reports/stock-planning'))checks.push(response.status);
+        await route.fulfill({status:response.status,json:await response.json()});
+      },String(branch));
+      await login();
+      page.on('download',()=>downloads++);
+      await page.getByTestId('assist-question').fill(question);
+      await page.getByRole('button',{name:'Send',exact:true}).tap();
+      const panel=page.getByTestId('assist-latest-turn').getByTestId('assist-report');
+      const save=panel.getByTestId('report-export');
+      await save.waitFor({timeout:15000});
+      assert.match(await save.innerText(),/502/);
+      const [file]=await Promise.all([page.waitForEvent('download',{timeout:15000}),save.tap()]);
+      const lines=fs.readFileSync(await file.path(),'utf8').trim().split(/\r?\n/);
+      assert.deepEqual(lines,[csv.columns,...csv.rows].map(row=>row.map(v=>'"'+v+'"').join(',')));
+      assert.deepEqual(checks,[200]);
+      await page.screenshot({path:path.join(dir,'plan-'+width+'-saved.png')});
+      await setUnit('packs');
+      try{
+        await save.tap();
+        const alert=panel.getByRole('alert');
+        await alert.waitFor({timeout:10000});
+        await alert.scrollIntoViewIfNeeded();
+        assert.deepEqual(checks,[200,409]);
+        assert.equal(downloads,1);
+        assert.equal(await save.count(),0);
+        await page.screenshot({path:path.join(dir,'plan-'+width+'-changed.png')});
+        fs.writeFileSync(path.join(dir,'plan-'+width+'.json'),JSON.stringify({
+          width,question,checks,downloads,verifiedRows:lines.length-1,tail:lines.slice(-2)
+        },null,2));
+      }finally{
+        await setUnit('pieces');
+        await page.close();
+      }
+    }
+  }
+  await setUnit('packs');
+  const changed=await post('ask',{question});
+  assert.deepEqual(changed.presentation.rows,report.presentation.rows);
+  assert.equal(changed.scope.product_count,502);
+  await post('reports/stock-planning',params,{status:409});
+  const refreshed=await post('reports/stock-planning',{...params,...changed.scope});
+  assert.equal(refreshed.rows[501][1],'packs');
+  assert.notDeepEqual(changed.scope.planning_export,report.scope.planning_export);
+  await setUnit('pieces');
+  assert.deepEqual(await post('reports/stock-planning',params),csv);
+  if(process.env.ASSIST_PLAN_PROOF)fs.writeFileSync(process.env.ASSIST_PLAN_PROOF,
+    JSON.stringify({question,preview:report.presentation.rows.length,count:csv.rows.length,columns:csv.columns,
+      before:csv.rows[501],after:refreshed.rows[501],stale:409,restored:true},null,2));
   await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
   await post('reports/stock-planning',params,{status:403});
 });

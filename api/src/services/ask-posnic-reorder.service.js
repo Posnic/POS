@@ -480,4 +480,17 @@ async function validate(model, payload) {
     }
 }
 
-module.exports = { intents, options, read, answer, prepare, validate, coverWindow };
+// Bind the public file to the same complete set of products as the preview.
+// The calculation timestamp changes on every read and is not a report filter.
+function planningExport(result,intent,operator){
+  const {plan,count,rows}=result;
+  if(!count || rows.length!==count || intent==='clearance_review')return null;
+  const table=answer(result,intent).presentation;
+  const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const digest=hash([table.columns,table.rows]);
+  const check=hash([operator,intent,plan.from,plan.to,plan.timezone,plan.lookback_days,
+    plan.coverage_days,!!plan.within_horizon,result.excluded,rows.map(row=>row.item_id),digest]);
+  return {ticket:{check,digest,count},columns:table.columns,rows:table.rows};
+}
+
+module.exports = { intents, options, read, answer, prepare, validate, coverWindow, planningExport };

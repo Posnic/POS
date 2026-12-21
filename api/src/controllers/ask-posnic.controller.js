@@ -592,7 +592,11 @@ class AskPosnicController {
       return res.status(422).json({type:'error', message:'More than 5,000 products match. No partial CSV was saved.'});
     // Only the public table is downloadable. Internal costs, identifiers and
     // supplier details in the ordering calculation must stay on the server.
-    const {columns, rows} = reorder.answer(result, intent).presentation;
+    const file = reorder.planningExport(result, intent, require('../services/ai-assist-operator').operatorScope(req));
+    const ticket = req.body.planning_export;
+    if (!file || ticket?.check !== file.ticket.check || ticket.digest !== file.ticket.digest || ticket.count !== file.ticket.count)
+      return res.status(409).json({type:'error', message:'Stock planning changed. Run the report again before exporting.'});
+    const {columns, rows} = file;
     await platform.audit(req, 'stock_planning_export', {intent, plan:result.plan, count:rows.length});
     return res.json({type:'success', data:{columns, rows, report_branch}});
   }
@@ -2235,11 +2239,17 @@ class AskPosnicController {
         const withinHorizon = intent === 'stock_cover' &&
           Boolean(window || followup.planning?.within_horizon || (followup.planning && /\bnext\b/i.test(question)));
         if (window) planning.coverage_days = window.days;
-        const result = await reorder.read(model, planning, new Date(), intent, {withinHorizon});
+        const result = await reorder.read(model, planning, new Date(), intent, {
+          withinHorizon, exportRows:intent!=='clearance_review'
+        });
+        const file = reorder.planningExport(result, intent, require('../services/ai-assist-operator').operatorScope(req));
+        const preview = reorder.answer({...result, rows:result.rows.slice(0,500)}, intent);
+        if (result.count > 5000 && intent!=='clearance_review')
+          preview.presentation.note += ' More than 5,000 products match. A full CSV is unavailable.';
         const data = {
           intent,
           period: 'reorder_planning',
-          ...reorder.answer(result, intent),
+          ...preview,
           mode: 'direct',
           conversation_id: conversationId,
           scope: {
@@ -2247,6 +2257,7 @@ class AskPosnicController {
             outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
             ...result.plan,
             product_count: result.count,
+            ...(file ? {planning_export:file.ticket} : {}),
           },
         };
         if (!purchaseOrdersAllowed(req, preferences)) delete data.action;
