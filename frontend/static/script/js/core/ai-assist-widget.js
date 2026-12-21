@@ -4089,7 +4089,17 @@ $(function () {
         if(document.hidden)clearTimeout(accessTimer);
         else void checkDisplayedAccess();
     });
-    function setOpen(open) {
+    // Explicit dismissal returns to the module that opened chat. Navigation
+    // and session changes close silently and discard the old focus target.
+    let chatOpener=null;
+    function dismissChat(){
+        const target=chatOpener;
+        setOpen(false);
+        if(target?.isConnected)target.focus();
+        if(!target || document.activeElement!==target)launcher.trigger('focus');
+    }
+    function setOpen(open, opener=null) {
+        chatOpener=open?opener:null;
         clearTimeout(accessTimer);
         reportWorkspace?.(false);
         for(const event of ['resize','scroll']){
@@ -4175,7 +4185,7 @@ $(function () {
         if(!enabled && featureEnabled)clearSession();
         featureEnabled=enabled;
     }
-    $(document).on('click','[data-open-assist]',()=>{if(launcher.is(':visible'))setOpen(true);});
+    $(document).on('click','[data-open-assist]',function(){if(launcher.is(':visible'))setOpen(true,this);});
     launcher.on('click',()=>setOpen(panel.prop('hidden')));
     function drawer(open){
         if(!open){resetSearch();historyRevision++;}
@@ -6346,13 +6356,13 @@ $(function () {
             return;
         }
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openHistory();}
-        if(e.key==='Escape'){e.preventDefault();if(!panel.find('#assist-drawer').prop('hidden')){drawer(false);input.trigger('focus');}else if(panel.hasClass('assist-expanded')){setExpanded(false);expand.trigger('focus');}else{setOpen(false);launcher.trigger('focus');}}
+        if(e.key==='Escape'){e.preventDefault();if(!panel.find('#assist-drawer').prop('hidden')){drawer(false);input.trigger('focus');}else if(panel.hasClass('assist-expanded')){setExpanded(false);expand.trigger('focus');}else{dismissChat();}}
     });
     panel.on('click','[data-do]',async function(){
         const action=this.dataset.do, revision=turn;
         try {
             if(action==='fresh'){if(pendingRefund)return pendingRefund.focus();if(pendingCash?.awaitingResolution())return;reset();input.trigger('focus');return;}
-            if(action==='close'){setOpen(false);launcher.trigger('focus');return;}
+            if(action==='close'){dismissChat();return;}
             if(action==='attach'&&access.cloud)return pick();
             if(action==='mic'&&access.voice){
                 if(!capture && input.val().length>1000){input.trigger('focus');return;}
@@ -7937,7 +7947,7 @@ $(function () {
         if(!launcher.is(':visible') || !outlet || outlet!==String(branch))return;
         this.disabled=true;
         try{
-            setOpen(true);
+            setOpen(true,this);
             const current=accessRevision,revision=turn;
             await openingAccess;
             if(current!==accessRevision || revision!==turn || !access.cloud)return;

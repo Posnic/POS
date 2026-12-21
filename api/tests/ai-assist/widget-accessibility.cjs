@@ -177,6 +177,66 @@ const results=[];
  await p.focus('#ai-assist-chat textarea');await key('Escape');
  row.checks.exitFull=await focus('[data-do=expand]');
  await key('Escape');row.checks.close=await focus('#ai-assist-launch');
+ // Exercise the same module buttons used in inventory counts and settings.
+ for(const [module,closeWith] of [['inventoryCounts','Escape'],['settings_write','button']]){
+   const html=fs.readFileSync(path.join(root,'frontend/modules',module+'.html'),'utf8');
+   await p.evaluate(source=>{
+     const button=new DOMParser().parseFromString(source,'text/html').querySelector('button[data-open-assist]');
+     button.style.display='';
+     document.querySelector('main').append(button);
+     button.focus();
+   },html);
+   await key('Enter');
+   await p.waitForSelector('[data-picker=model]:enabled');
+   row.checks[module+'Opened']=await focus('#ai-assist-chat textarea');
+   if(closeWith==='Escape')await key('Escape');
+   else{
+     await p.focus('[data-do=close]');
+     await key('Enter');
+   }
+   row.checks[module+'Return']=await focus('button[data-open-assist]');
+   await p.screenshot({path:path.join(output,'Access-'+width+'-'+module+'-return.png')});
+   await p.focus('button[data-open-assist]');await key('Enter');
+   await p.waitForSelector('[data-picker=model]:enabled');
+   await p.evaluate(remove=>{
+     const entry=document.querySelector('button[data-open-assist]');
+     if(remove)entry.remove();else entry.disabled=true;
+   },module==='inventoryCounts');
+   await key('Escape');
+   row.checks[module+'Fallback']=await focus('#ai-assist-launch');
+   if(module==='settings_write'){
+     await p.evaluate(()=>{document.querySelector('button[data-open-assist]').disabled=false;});
+     await p.focus('button[data-open-assist]');await key('Enter');
+     await p.waitForSelector('[data-picker=model]:enabled');
+     await p.evaluate(()=>{document.querySelector('button[data-open-assist]').hidden=true;});
+     await key('Escape');
+     row.checks.hiddenFallback=await focus('#ai-assist-launch');
+   }
+   await p.evaluate(()=>document.querySelector('button[data-open-assist]')?.remove());
+ }
+ // The schedule shortcut disables its opener during the access check.
+ // A stale schedule should request a refresh without preparing any orders.
+ await p.evaluate(()=>{
+   const review=document.createElement('button');
+   review.dataset.reviewReplenishment='';
+   review.dataset.outlet='fixture';
+   review.textContent='Review replenishment';
+   document.querySelector('main').append(review);
+   review.focus();
+ });
+ await key('Enter');
+ await p.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('Refresh schedules') &&
+   !document.querySelector('[data-review-replenishment]').disabled);
+ await p.focus('[data-do=expand]');await key('Enter');
+ await key('Escape');
+ row.checks.reviewExitFull=await focus('[data-do=expand]');
+ await key('Escape');
+ row.checks.reviewReturn=await focus('[data-review-replenishment]');
+ await p.screenshot({path:path.join(output,'Access-'+width+'-review-return.png')});
+ await p.focus('#ai-assist-launch');await key('Enter');
+ await p.waitForSelector('[data-picker=model]:enabled');
+ await key('Escape');
+ row.checks.noStaleOpener=await focus('#ai-assist-launch');
  console.log(width,JSON.stringify(row.checks),JSON.stringify(row.states.filter(x=>x.violations.length||x.overflow.length)));
  await p.close();
  }
