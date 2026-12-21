@@ -58,6 +58,18 @@ For an interactive Chrome review, run the following and close the test window wh
 
     node frontend/modern/tests/authenticated.cjs --preview
 
+A fresh Chrome window signs in to Test Bakery, opens Classic New Sale,
+then selects Modern. Wait for the product tiles. Resize the window to
+review the narrow cart. Invoices and Quotes are enabled only in this
+disposable shop. Open each empty list and press Escape to return.
+Use sample data only. Avoid sending documents or printing on real devices.
+Closing the preview discards the local shop. No existing shop is required.
+
+Run authenticated.cjs --preview-check to exercise the same startup headlessly.
+Set POSNIC_TEST_RETURN to modern for two separate refunds or classic to
+switch layouts and return both units in one step. Set CHECK_SAMPLE_BANNER=1
+with --keyboard to verify the signed-in sample count on the Classic page.
+
 Search for Croissant and press Enter. Increase the quantity to two.
 Use Alt+C to find Test customer, apply 10%, then press F9. Back out once before confirming.
 Classic is available when the draft is clear. The retry test simulates losing a successful

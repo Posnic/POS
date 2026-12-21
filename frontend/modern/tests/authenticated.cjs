@@ -37,8 +37,9 @@ const manageEmail = process.argv.includes('--email-settings');
 const loseReply = ['--wallet-debt-balance-split-seller-retry','--wallet-debt-balance-split-ta','--wallet-debt-balance-split-ar','--wallet-debt-balance-split-touch-ta','--wallet-debt-balance-split-touch-ar','--wallet-debt-balance-split-part-retry','--wallet-debt-balance-split-part-reload','--wallet-debt-balance-split-retry','--wallet-debt-balance-split-reload','--wallet-debt-balance-split-interrupt','--wallet-debt-balance-retry','--wallet-debt-balance-reload','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict'].includes(walletCase)?'balance':holdCase==='--hold-register-lost-classic'?'count':holdCase==='--hold-clear-lost'?'clear':['--hold-settle-edit-shift-reload','--hold-settle-edit-shift-retry','--hold-settle-edit-retry','--hold-settle-edit-reload','--hold-settle-retry','--hold-settle-reload'].includes(holdCase)?'settle':['--hold-shift-split-retry','--hold-retry','--hold-reload'].includes(holdCase) || walletCase?.startsWith('--wallet-debt-retry') || walletCase==='--wallet-retry' || loyaltyCase==='--loyalty-retry' || tipCase==='--tip-retry' || ['--coupon-zero-retry','--coupon-retry'].includes(couponCase) || couponCase==='--coupon-lost' || chargeCase==='--charge-lost' || (unitTouch && !process.env.CHECK_PACK_STOCK && !process.env.CHECK_DECIMAL_PACK) || recovery || process.argv.includes('--quotation-sale-touch') || process.argv.includes('--retry');
 const restricted = chargeCase==='--charge-restricted' || process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
+const practice = interactive || process.argv.includes('--preview-check');
 const cashRefusal=process.argv.includes('--cash-refusal');
-const keyboard = cashRefusal || (approval && !cardApproval) || capped || focusOff || process.argv.includes('--keyboard');
+const keyboard = practice || cashRefusal || (approval && !cardApproval) || capped || focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
@@ -46,9 +47,9 @@ const quotation=modes[0]?.startsWith('--quotation');
 const invoiceList=modes[0]?.startsWith('--invoices');
 const quoteTeam=modes[0]?.startsWith('--quotation-team');
 const quoteDelivery=modes[0]?.startsWith('--quotation-delivery');
-const allowed = ['--branch-tray','--receipt-editor','--receipt-editor-limited','--receipt-design','--quotation-delivery-classic','--quotation-delivery','--quotation-team','--quotation-team-touch','--quotation-sale','--quotation-sale-touch','--quotation-sale-classic','--quotation-list-delete','--quotation-list-delete-touch','--quotation-list-ar-touch','--quotation-list-ta','--invoices-paper','--invoices-issue-cap','--invoices-cart-buyer','--invoices-cart','--invoices-cart-touch','--invoices-cart-reload','--invoices','--invoices-issue','--invoices-issue-touch','--invoices-touch','--invoices-limited','--document-payment-classic','--document-issue-classic','--quotation-list-invoice','--quotation-list-invoice-touch','--quotation-list-limited','--quotation-list','--quotation-list-touch','--quotation-touch','--quotation-discount','--quotation','--quotation-retry','--quotation-reload','--quotation-stale','--document-classic','--customer-defer-phone-touch','--customer-defer-race','--customer-defer-name-race','--hold-settle-edit-seller','--wallet-debt-balance-split-seller-retry','--wallet-debt-balance-split-seller-touch','--wallet-debt-balance-split-ta','--wallet-debt-balance-split-ar','--wallet-debt-balance-split-touch-ta','--wallet-debt-balance-split-touch-ar','--wallet-debt-balance-legacy','--wallet-debt-balance-split-part','--wallet-debt-balance-split-part-touch','--wallet-debt-balance-split-part-retry','--wallet-debt-balance-split-part-reload','--wallet-debt-balance-split','--wallet-debt-balance-split-touch','--wallet-debt-balance-split-card','--wallet-debt-balance-split-retry','--wallet-debt-balance-split-reload','--wallet-debt-balance-split-interrupt','--wallet-debt-balance-split-disabled','--wallet-debt-retry-touch-ta','--wallet-debt-retry-ar','--cash-refusal','--wallet-debt-replica-touch-ta','--wallet-debt-replica-ta','--wallet-debt-replica-ar','--branch-reference','--wallet-debt-replica','--wallet-debt-replica-touch','--wallet-debt-replica-race','--wallet-debt-replica-full','--wallet-debt-balance','--wallet-debt-balance-save','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict','--wallet-debt-balance-shift','--wallet-debt-balance-reload','--wallet-debt-balance-unpaid','--wallet-debt-balance-retry','--wallet-debt-balance-touch','--wallet-debt-balance-stale','--wallet-debt-collect','--wallet-debt-collect-unpaid','--wallet-debt-collect-stale','--wallet-debt-collect-disabled','--hold-shift-split-card','--hold-shift-split-race','--hold-shift-split','--hold-shift-split-touch','--hold-shift-split-retry','--hold-shift-split-stale','--hold-shift-split-wide','--hold-register-split-classic','--hold-shift-change','--hold-shift-change-touch','--hold-shift-change-wide','--hold-register-change-classic','--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic','--hold-settle-edit-shift-reload','--hold-settle-edit-shift-retry','--hold-shift-cash','--hold-shift-transfer','--hold-settle-edit-shift','--hold-settle-edit-shift-resume','--hold-settle-edit-shift-stale','--hold-settle-edit-shift-touch','--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-settle-edit-tracking','--hold-paid-discount','--hold-paid-discount-line','--hold-paid-discount-switch','--hold-paid-discount-touch','--hold-paid-discount-percent','--hold-paid-discount-sync','--hold-paid-history-peer','--hold-paid-edit','--hold-paid-edit-lost','--hold-paid-edit-touch','--hold-paid-short-classic','--hold-paid-tracking-classic','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-split','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--branch-tray','--receipt-editor','--receipt-editor-limited','--receipt-design','--quotation-delivery-classic','--quotation-delivery','--quotation-team','--quotation-team-touch','--quotation-sale','--quotation-sale-touch','--quotation-sale-classic','--quotation-list-delete','--quotation-list-delete-touch','--quotation-list-ar-touch','--quotation-list-ta','--invoices-paper','--invoices-issue-cap','--invoices-cart-buyer','--invoices-cart','--invoices-cart-touch','--invoices-cart-reload','--invoices','--invoices-issue','--invoices-issue-touch','--invoices-touch','--invoices-limited','--document-payment-classic','--document-issue-classic','--quotation-list-invoice','--quotation-list-invoice-touch','--quotation-list-limited','--quotation-list','--quotation-list-touch','--quotation-touch','--quotation-discount','--quotation','--quotation-retry','--quotation-reload','--quotation-stale','--document-classic','--customer-defer-phone-touch','--customer-defer-race','--customer-defer-name-race','--hold-settle-edit-seller','--wallet-debt-balance-split-seller-retry','--wallet-debt-balance-split-seller-touch','--wallet-debt-balance-split-ta','--wallet-debt-balance-split-ar','--wallet-debt-balance-split-touch-ta','--wallet-debt-balance-split-touch-ar','--wallet-debt-balance-legacy','--wallet-debt-balance-split-part','--wallet-debt-balance-split-part-touch','--wallet-debt-balance-split-part-retry','--wallet-debt-balance-split-part-reload','--wallet-debt-balance-split','--wallet-debt-balance-split-touch','--wallet-debt-balance-split-card','--wallet-debt-balance-split-retry','--wallet-debt-balance-split-reload','--wallet-debt-balance-split-interrupt','--wallet-debt-balance-split-disabled','--wallet-debt-retry-touch-ta','--wallet-debt-retry-ar','--cash-refusal','--wallet-debt-replica-touch-ta','--wallet-debt-replica-ta','--wallet-debt-replica-ar','--branch-reference','--wallet-debt-replica','--wallet-debt-replica-touch','--wallet-debt-replica-race','--wallet-debt-replica-full','--wallet-debt-balance','--wallet-debt-balance-save','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict','--wallet-debt-balance-shift','--wallet-debt-balance-reload','--wallet-debt-balance-unpaid','--wallet-debt-balance-retry','--wallet-debt-balance-touch','--wallet-debt-balance-stale','--wallet-debt-collect','--wallet-debt-collect-unpaid','--wallet-debt-collect-stale','--wallet-debt-collect-disabled','--hold-shift-split-card','--hold-shift-split-race','--hold-shift-split','--hold-shift-split-touch','--hold-shift-split-retry','--hold-shift-split-stale','--hold-shift-split-wide','--hold-register-split-classic','--hold-shift-change','--hold-shift-change-touch','--hold-shift-change-wide','--hold-register-change-classic','--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic','--hold-settle-edit-shift-reload','--hold-settle-edit-shift-retry','--hold-shift-cash','--hold-shift-transfer','--hold-settle-edit-shift','--hold-settle-edit-shift-resume','--hold-settle-edit-shift-stale','--hold-settle-edit-shift-touch','--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-settle-edit-tracking','--hold-paid-discount','--hold-paid-discount-line','--hold-paid-discount-switch','--hold-paid-discount-touch','--hold-paid-discount-percent','--hold-paid-discount-sync','--hold-paid-history-peer','--hold-paid-edit','--hold-paid-edit-lost','--hold-paid-edit-touch','--hold-paid-short-classic','--hold-paid-tracking-classic','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-split','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--preview-check','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
-assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
+assert.ok(modes.length <= 1 && !(practice && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
 async function submitFixtureLogin(page,fixture) {
@@ -83,7 +84,7 @@ async function run() {
         historyPeer:holdCase==='--hold-paid-history-peer',
         invoiceEmail:quoteDelivery || ['--invoices-paper','--document-issue-classic'].includes(modes[0]),
         invoiceCharges:['--invoices-issue','--invoices-issue-touch','--quotation-list','--quotation-list-touch','--quotation-list-invoice','--quotation-list-invoice-touch','--document-classic'].includes(modes[0]),
-        interruptBalanceSave:walletCase==='--wallet-debt-balance-save',deleteSales:(holdCase==='--hold-settle-edit-shift' && !!process.env.POSNIC_TEST_CANCEL_HOLD) || modes[0]?.startsWith('--quotation-list-delete') || modes[0]==='--document-classic' || holdCase==='--hold-delete-guard' || ['--invoices','--invoices-touch','--document-issue-classic','--invoices-issue','--invoices-issue-touch'].includes(modes[0]),discountCap:holdCase?.startsWith('--hold-paid-discount')?10:quoteTeam || modes[0]==='--invoices-issue-cap'?5:['--line-cap','--line-zero-cap'].includes(lineCase) ? 8 : capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',invoice:process.env.CHECK_CART_NOTES==='documents' || invoiceList || modes[0]?.startsWith('--quotation-list-invoice'),limitedQuotes:['--quotation-list-limited','--invoices-limited'].includes(modes[0]),quotation:process.env.CHECK_CART_NOTES==='documents' || quotation || modes[0]==='--invoices-cart-buyer',loseReply:holdCase==='--hold-paid-edit-lost'?'retail':quoteTeam?modes[0].endsWith('-touch'):modes[0]?.startsWith('--invoices-cart')?'invoice':modes[0]==='--quotation-list-invoice-touch'?'draft':quotation && ['--quotation-retry','--quotation-reload'].includes(modes[0])?'quotation':loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
+        interruptBalanceSave:walletCase==='--wallet-debt-balance-save',deleteSales:(holdCase==='--hold-settle-edit-shift' && !!process.env.POSNIC_TEST_CANCEL_HOLD) || modes[0]?.startsWith('--quotation-list-delete') || modes[0]==='--document-classic' || holdCase==='--hold-delete-guard' || ['--invoices','--invoices-touch','--document-issue-classic','--invoices-issue','--invoices-issue-touch'].includes(modes[0]),discountCap:holdCase?.startsWith('--hold-paid-discount')?10:quoteTeam || modes[0]==='--invoices-issue-cap'?5:['--line-cap','--line-zero-cap'].includes(lineCase) ? 8 : capped ? 12.5 : approval ? 5 : 0, loseCustomerReply:customerCase==='--customer-lost',invoice:practice || process.env.CHECK_CART_NOTES==='documents' || invoiceList || modes[0]?.startsWith('--quotation-list-invoice'),limitedQuotes:['--quotation-list-limited','--invoices-limited'].includes(modes[0]),quotation:practice || process.env.CHECK_CART_NOTES==='documents' || quotation || modes[0]==='--invoices-cart-buyer',loseReply:holdCase==='--hold-paid-edit-lost'?'retail':quoteTeam?modes[0].endsWith('-touch'):modes[0]?.startsWith('--invoices-cart')?'invoice':modes[0]==='--quotation-list-invoice-touch'?'draft':quotation && ['--quotation-retry','--quotation-reload'].includes(modes[0])?'quotation':loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -94,7 +95,10 @@ async function run() {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true, protocolTimeout:90000,
             args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(process.env.CHECK_DOCUMENT_COPIES==='1' || process.env.POSNIC_TEST_HOLD_ACK==='release' || process.env.POSNIC_TEST_HOLD_SHORT || ['--receipt-editor','--invoices-paper','--quotation-delivery','--quotation-touch','--invoices-cart-touch','--invoices-cart-reload','--invoices-issue-touch','--invoices-touch','--quotation-team-touch','--quotation-sale-touch','--quotation-list-invoice-touch','--quotation-reload','--quotation-list-touch','--quotation-list-delete-touch'].includes(modes[0])?['--confirm-reload']:[]),...(profilePath?['--user-data-dir='+profilePath]:[]),...(compact || scale || modes[0]==='--branch-tray' || (process.env.POSNIC_TEST_SPLIT_EXCHANGE && modes[0]==='--hold-shift-split-touch') || ['--receipt-editor','--quotation-list-touch','--invoices-paper','--retry','--keyboard','--touch','--discount-cap','--hold-settle-touch','--wallet-split','--wallet-debt-balance-split-touch-ar','--hold-shift-split-card'].includes(modes[0]) ?
                 ['--controls','--drawer-case='+modes[0].slice(2)] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
-        } : {headless:!interactive});
+        } : practice ? {
+            headless:!interactive, defaultViewport:null,
+            args:['--window-size=1366,900','--no-first-run']
+        } : {headless:true});
         browser=await launch();
         let page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
         async function restart(onRequest){
@@ -137,7 +141,7 @@ async function run() {
         }
         console.log(client, await browser.version());
         page.setDefaultTimeout(20000);
-        await page.setViewport({width:1024,height:768,hasTouch:modes[0]==='--branch-tray' ? process.env.CHECK_OUTLET_DESKTOP!=='1' : (!scan && !focusOff) || mobileScan});
+        if(!practice)await page.setViewport({width:1024,height:768,hasTouch:modes[0]==='--branch-tray' ? process.env.CHECK_OUTLET_DESKTOP!=='1' : (!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         let dropCount=holdCase==='--hold-register-disconnect-classic';
         let decline = quoteTeam || approval || ['manager','card'].includes(process.env.POSNIC_TEST_RETURN);
@@ -152,12 +156,16 @@ async function run() {
         let failQr=modes[0]==='--receipt-editor';
         let failLayout=modes[0]==='--receipt-editor';
         let rejectPreview=modes[0]==='--retry';
+        const samplePages=[];
         let previewRequests=0;
         let dropLookup=!!splitBalance;
         let dropQuoteList=['--invoices','--quotation-list'].includes(modes[0]);
         const cashAttempts=[];
         page.on('request', request => {
             const url = new URL(request.url());
+            if(url.pathname==='/items/demo/status'){
+                samplePages.push(new URL(request.frame().url()).pathname);
+            }
             if(failQr && url.pathname==='/setting/receiptDesignQr'){
                 failQr=false;
                 return request.respond({status:503,contentType:'application/json',body:'{}'});
@@ -393,6 +401,10 @@ async function run() {
                 register_opendate:new Date(),lock_device_id:'a'.repeat(32)
             });
         }
+        if(process.env.CHECK_SAMPLE_BANNER){
+            await db.collection('branches').updateOne({},{$set:{module_demo_data_enable:true}});
+            await db.collection('items').updateOne({name:'Sourdough'},{$set:{demo_pack:'bakery'}});
+        }
         await page.goto(origin+'/public/login.html');
         if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
         await page.waitForSelector('#username',{visible:true});
@@ -567,6 +579,13 @@ async function run() {
             assert.deepEqual(emailRequests,[]);
             console.log('PASS no email configuration request without permission');
         }
+        assert.ok(!samplePages.includes('/public/login.html'),'Sample status requested before sign-in');
+        if(process.env.CHECK_SAMPLE_BANNER){
+            await page.waitForSelector('#demo_data_bar',{visible:true,timeout:6000});
+            assert.equal(await page.evaluate(()=>PosnicPro.demoSamples._status.counts.items),1);
+            assert.deepEqual(samplePages,['/public/dashboard.html']);
+            console.log('PASS one signed-in sample count and visible banner');
+        }
         await capture('offer');
         const checkScan = () => require(holdCase?.startsWith('--hold-clear') ? './clear-parked.cjs' : holdCase ? './hold.cjs' : walletCase ? './wallet.cjs' : loyaltyCase ? './loyalty.cjs' : tipCase ? './tips.cjs' : couponCase ? './coupon.cjs' : chargeCase ? './charges.cjs' : lineCase ? './line.cjs' : customerCase ? './customer.cjs' : quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,verifyReceipt,holdCase,fixture,walletCase,managerPin:fixture.managerPin,loyaltyCase,tipCase,couponCase,chargeCase,lineCase,customerCase,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
         if ((scan && !mobileScan) || focusOff) {
@@ -689,10 +708,36 @@ async function run() {
             return result;
         }
         if (focusOff) assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
+        if (practice) {
+            for(const selector of ['#saved-invoices','#saved-quotes','#classic','#product-query']){
+                assert.ok(await page.$(selector),selector);
+            }
+            await capture('bakery');
+            console.log('Test Bakery ready. Practice data only. Use F1 for shortcuts.');
+        }
         if (interactive) {
             console.log('Disposable shop ready. Close the preview window when finished.');
-            await new Promise(resolve => page.once('close',resolve));
+            await new Promise(resolve => {
+                browser.once('disconnected',resolve);
+                page.once('close',resolve);
+                if(page.isClosed() || !browser.connected)resolve();
+            });
             return;
+        }
+        if (practice) {
+            for (const kind of ['invoice','quote']) {
+                const trigger='#saved-'+kind+'s';
+                const dialog='#'+kind+'-browser';
+                await page.click(trigger);
+                await page.waitForFunction((id,label)=>document.querySelector(id)?.innerText.includes(label),
+                    {timeout:6000},dialog,'No matching '+kind+'s.');
+                await capture(kind+'-list');
+                await key('Escape');
+                await page.waitForSelector(dialog,{hidden:true});
+                await page.waitForFunction(id=>document.activeElement.matches(id),{timeout:4000},trigger);
+            }
+            assert.equal(await db.collection('sales').countDocuments(),0);
+            console.log('PASS empty invoice and quote lists, Escape, focus return, no sale');
         }
         await page.click('#about-design');
         await capture('about');
@@ -1177,7 +1222,7 @@ async function run() {
                 console.log('PASS restricted cashier cannot browse receipts');
                 console.log('PASS restricted cashier has no preview control and receipt requests by ID and number refused');
             }
-            if (['--keyboard','--compact','--retry'].includes(modes[0])) {
+            if (practice || ['--keyboard','--compact','--retry'].includes(modes[0])) {
                 const trigger=compact?'#receipt-status button':'#sale-cart > [role=status] button';
                 await page.click(trigger);
                 if(modes[0]==='--retry'){

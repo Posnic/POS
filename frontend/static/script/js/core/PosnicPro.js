@@ -3230,8 +3230,10 @@ PosnicPro = {
         if (!samplesOn) {
             PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
             $('#demo_data_bar,#demo_data_card').hide();
-        } else {
-            /* How many, before anything is said: a shop whose samples are all
+        } else if ($('#demo_data_bar').length) {
+            /* The login page also initializes the sidebar, but has no
+               sample banner or signed-in shop to count yet.
+               How many, before anything is said: a shop whose samples are all
                gone but whose switch is still on is told nothing. */
             PosnicPro.demoSamples.load();
         }
