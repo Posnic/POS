@@ -4,23 +4,24 @@ const transfers=require('./stock-transfer');
 const access=require('./ai-assist-access');
 
 async function context(req) {
-  await require('./ai-assist-catalog').authorize(req,'stock_transfer');
+  const prefs=await require('./ai-assist-catalog').authorize(req,'stock_transfer');
   if (process.env.POSNIC_DESKTOP==='1'||req.user.api_token||req.isScopedApiToken||req.isApiKey)
     throw Object.assign(new Error('Use a signed-in Cloud session to transfer stock.'),{statusCode:403});
-  return {license:new ObjectId(String(req.tenantContext.licenseId)),branch:new ObjectId(String(req.tenantContext.branchId)),
+  const ctx={license:new ObjectId(String(req.tenantContext.licenseId)),branch:new ObjectId(String(req.tenantContext.branchId)),
     userId:new ObjectId(String(req.user._id)),userName:req.user.username||req.user.email||'',session:access.session(req)};
+  return {ctx,verify:require('./ai-assist-verified-read').beforeWrite(req,prefs)};
 }
 
 async function fromChat(req,text) {
   const m=/^(?:(?:please|can you|could you)\s+)*(?:transfer|move|shift)\s+(\d+)\s+(.+?)\s+from\s+(?:the\s+)?(.+?)\s+to\s+(?:the\s+)?(.+?)[.?!]?$/i.exec(text.trim());
   if (!m) return null;
-  const ctx=await context(req);
+  const {ctx,verify}=await context(req);
   const unit=m[2].match(/^(packs?|pieces?|bottles?|bags?|cartons?)\s+of\s+/i)?.[1];
   const product=m[2].replace(/^(?:packs?|bottles?|bags?|cartons?)\s+of\s+/i,'').replace(/^(?:units?|pieces?|items?|stock)\b(?:\s+of)?\s*/i,'').replace(/^sku\s+/i,'').trim();
   const intent='stock_transfer';
   if (!product) return {intent,answer:'Which product should I transfer? Include the product name or SKU with the quantity and both branch names. No stock moved.'};
   try {
-    const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field:/\bsku\s+/i.test(m[2])?'itemid':'name',product,from:m[3],to:m[4]});
+    const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field:/\bsku\s+/i.test(m[2])?'itemid':'name',product,from:m[3],to:m[4]},verify);
     return {intent,transfer_review:id,transfer_snapshot:{version:1,plan},answer:'Review this stock transfer before moving inventory.',
       presentation:{version:1,layout:'visitHistory',title:plan.name+' · '+plan.sku,
         columns:['Branch','On hand','Change','After'],rows:[plan.source,plan.destination].map(p=>
@@ -36,7 +37,8 @@ async function decide(req,res) {
   try {
     if (!['cancel','confirm'].includes(req.params.action)) return res.sendStatus(404);
     const cancel=req.params.action==='cancel';
-    const {plan,replay}=await transfers.decide(await context(req),req.params.id,cancel,req.body?.transfer_snapshot);
+    const {ctx,verify}=await context(req);
+    const {plan,replay}=await transfers.decide(ctx,req.params.id,cancel,req.body?.transfer_snapshot,verify);
     const answer=cancel?'Transfer cancelled. No stock moved.':
       (replay?'Already recorded. No additional stock moved. ':'Transfer recorded. ')+plan.name+' · '+plan.quantity+' '+plan.unit+
         ' from '+plan.source.outlet+' to '+plan.destination.outlet+'. Reference '+req.params.id;

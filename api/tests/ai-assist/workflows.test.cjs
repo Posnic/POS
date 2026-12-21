@@ -58607,6 +58607,75 @@ if(process.env.ASSIST_CREATION_ACCESS_PROOF)for(const width of [320,768,1440])te
   await panel.screenshot({path:path.join(dir,'Restricted-create-'+width+'.png')});
 });
 
+if(process.env.ASSIST_REFUND_REPLICA==='1')test('transfer authorization survives destination revocation during approval and replay',async t=>{
+  const destination=new ObjectId();
+  const users=db.collection('users');
+  const grant=()=>users.updateOne({_id:owner},{$addToSet:{branch_access:{branch_id:destination}}});
+  const revoke=()=>users.updateOne({_id:owner},{$pull:{branch_access:{branch_id:destination}}});
+  await db.collection('branches').insertOne({_id:destination,license,branch_name:'Harbour'});
+  t.after(async()=>{
+    await revoke();
+    await db.collection('branches').deleteOne({_id:destination});
+    await db.collection('stock_transfer_reviews').deleteMany({license,'plan.destination.branch':String(destination)});
+  });
+  await grant();
+  const product={name:'Coffee',unit:'packs'};
+  const ids=[await item('C12',product),await item('C12',{...product,branch_id:destination})];
+  const question='Transfer 3 packs of SKU C12 from Test outlet to Harbour.';
+  const review=await ask(question);
+  assert.ok(review.transfer_review,review.answer);
+  const key={_id:new ObjectId(review.transfer_review)};
+  const send=opts=>post('transfers/'+review.transfer_review+'/confirm',{transfer_snapshot:review.transfer_snapshot},opts);
+  async function read(){
+    const items=await Promise.all(ids.map(_id=>db.collection('items').findOne({_id})));
+    const draft=await db.collection('stock_transfer_reviews').findOne(key);
+    const transfers=await db.collection('stock_transfers').find(key).toArray();
+    const logs=await db.collection('stocklogs').find({view_item_id:{$in:ids}}).sort({process:1}).toArray();
+    return {items,draft,transfers,logs};
+  }
+  const snapshot=state=>({balances:state.items.map(x=>x.available_quantity),completed:!!state.draft.completed,
+    transfers:state.transfers.length,logs:state.logs.map(x=>[x.process,x.opening_balance,x.count,x.closing_balance])});
+  const results=[];
+  async function denied(phase){
+    const before=await read();
+    const proto=Object.getPrototypeOf(users);
+    const journal=phase==='before commit';
+    const method=journal?'insertOne':'findOne';
+    const original=proto[method];
+    let changed=false,status,reply;
+    const stub=t.mock.method(proto,method,async function(...args){
+      const result=await original.apply(this,args);
+      const collection=journal?'stock_transfers':'stock_transfer_reviews';
+      if(!changed&&this.collectionName===collection&&key._id.equals(journal?result.insertedId:result?._id)){
+        changed=true;
+        assert.equal((await revoke()).modifiedCount,1);
+      }
+      return result;
+    });
+    try{reply=await send({status:403,envelope:true,onStatus:value=>status=value});}
+    finally{stub.mock.restore();await grant();}
+    assert.equal(changed,true);
+    assert.equal(reply.data,undefined);
+    assert.equal(reply.type,'error');
+    const after=await read();
+    assert.deepEqual(after,before);
+    results.push({phase,status,reply,before:snapshot(before),after:snapshot(after)});
+  }
+  await denied('approval');
+  await denied('before commit');
+  const accepted=await send();
+  assert.equal(accepted.replay,false);
+  const posted=await read();
+  assert.deepEqual(snapshot(posted),{balances:[7,13],completed:true,transfers:1,
+    logs:[['Transfer In','10','3','13'],['Transfer Out','10','-3','7']]});
+  await denied('replay');
+  const replay=await send();
+  assert.equal(replay.replay,true);
+  assert.deepEqual(await read(),posted);
+  if(process.env.ASSIST_TRANSFER_CHECK)fs.writeFileSync(process.env.ASSIST_TRANSFER_CHECK,
+    JSON.stringify({question,review,results,accepted,replay,final:snapshot(posted)},null,2));
+});
+
 test('transfer rejects inexact SKU before creating a review and keeps name matching flexible',async t=>{
   const destination=new ObjectId();
   await db.collection('branches').insertOne({_id:destination,license,branch_name:'River'});

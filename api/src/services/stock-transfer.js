@@ -67,21 +67,31 @@ async function resolve(db,ctx,branches,order,options) {
   return {quantity,name:a.name,sku:a.itemid,unit:a.unit,source:leg(a,from,-quantity),destination:leg(b,to,quantity)};
 }
 
-async function preview(ctx,order) {
+// Read live grants outside the transaction snapshot. A destination can also
+// be suspended while both stock movements are being journalled.
+async function verifyDestination(db,ctx,plan,verify) {
+  const branches=await scope(db,ctx,{});
+  if (!branches.some(b=>String(b._id)===plan.destination.branch)) fail('Destination access changed.',403);
+  await verify();
+}
+
+async function preview(ctx,order,verify) {
   const db=await Base.getDb();
   const plan=await resolve(db,ctx,await scope(db,ctx,{}),order,{});
   const drafts=db.collection('stock_transfer_reviews');
   await drafts.createIndex({expires:1},{expireAfterSeconds:0});
+  await verifyDestination(db,ctx,plan,verify);
   const {insertedId}=await drafts.insertOne({...ctx,order,plan,expires:new Date(Date.now()+600000)});
   return {id:String(insertedId),plan};
 }
 
-async function decide(ctx,id,cancel,snapshot) {
+async function decide(ctx,id,cancel,snapshot,verify) {
   if (!ObjectId.isValid(id)) fail('Invalid transfer.');
   const db=await Base.getDb();
   const drafts=db.collection('stock_transfer_reviews');
   const filter={_id:new ObjectId(id),license:ctx.license,branch:ctx.branch,userId:ctx.userId,session:ctx.session};
   if (cancel) {
+    await verify();
     const result=await drafts.deleteOne({...filter,completed:{$exists:false}});
     if (!result.deletedCount) fail('This transfer is no longer pending.');
     return {cancelled:true};
@@ -93,14 +103,19 @@ async function decide(ctx,id,cancel,snapshot) {
     if (!draft || !branches.some(b=>String(b._id)===draft.plan.destination.branch)) fail('Transfer unavailable. Check access or request a new review.');
     if (snapshot?.version!==1 || !isDeepStrictEqual(snapshot.plan,draft.plan))
       fail('The transfer preview does not match this approval. Request a fresh review.');
-    if (draft.completed) return {plan:draft.plan,replay:true};
+    if (draft.completed) {
+      await verifyDestination(db,ctx,draft.plan,verify);
+      return {plan:draft.plan,replay:true};
+    }
     const plan=await resolve(db,ctx,branches,draft.order,options);
     if (!isDeepStrictEqual(plan,draft.plan)) fail('The balances or products changed. Review the transfer again.');
+    await verifyDestination(db,ctx,plan,verify);
     const completed=new Date();
     const claim=await drafts.updateOne({...filter,completed:{$exists:false},expires:{$gt:completed}},{$set:{completed}},options);
     if (!claim.modifiedCount) fail('Transfer unavailable.');
     await new ItemRepository().transferStock(db,plan,id,ctx,options);
     await db.collection('stock_transfers').insertOne({_id:filter._id,license:ctx.license,userId:ctx.userId,completed,plan},options);
+    await verifyDestination(db,ctx,plan,verify);
     return {plan,replay:false};
   });
 }

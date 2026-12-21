@@ -214,6 +214,7 @@ async function authorize(req, kind) {
     fail('Item and financial access are required for this price change.', 403);
   if (!platform.capabilityAllowed(prefs, 'actions', req.user))
     fail('Actions are disabled for your role.', 403);
+  return prefs;
 }
 
 function bundlePreview(op, components) {
