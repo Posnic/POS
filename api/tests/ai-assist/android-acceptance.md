@@ -13,6 +13,25 @@ node --test --test-name-pattern="native Android AI Assist" api/tests/ai-assist/w
 
 In another shell, use adb reverse on the test emulator to map tcp:5517 to the port in ready.json. Connect a fresh test install manually to 127.0.0.1:5517 and use the disposable mobileqa user defined in the test. Open AI Assist. Capture screenshots at each step. Signal the fixture by creating the named empty files in its directory within 20 minutes.
 
+## Stock movement selection after a SKU change
+
+Run the isolated fixture with only the scenario flag
+`ASSIST_ANDROID_MOVEMENT=1`. Use a fresh app installation. Map the
+loopback port in `ready.json` to the same port on the disposable emulator
+and connect the app to that URL.
+
+1. Open AI Assist and send the question from `ready.json`. Capture the
+   two Spring Tea choices and select MAY-2. Check the seven incoming units.
+2. Send **Both directions**. Verify yesterday's two outgoing units and
+   seven incoming units for the same product.
+3. Repeat the initial question. Leave the picker open and create
+   `reassign` in the evidence directory. Wait for `changed.json` before
+   selecting MAY-2. The fixture has moved that code to a replacement product.
+4. Verify the request to choose again and the absence of the replacement
+   ledger. Create `finish` and check the test exit code and `verified.json`.
+   The stock and ledger snapshots must match before and after each read.
+   Remove only this run's reverse mapping.
+
 ## Duplicate product selection and approval
 
 Use a fresh test install with the matching Mobile revision. Start the same fixture

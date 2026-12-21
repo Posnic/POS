@@ -100,6 +100,7 @@ before(async()=>{
           log.question=req.body.question;
           log.response=body.data;
           if(process.env.ASSIST_ANDROID_STOCK_PICKER==='1')log.selection=req.body.basket_selection;
+          if(process.env.ASSIST_ANDROID_MOVEMENT==='1')log.movementItem=req.body.movement_item_id;
         }
         if(process.env.ASSIST_ANDROID_TIMED_RETURN==='1' && /\/refund-(preview|confirm)$/.test(route)){
           log.quantity=req.body.selection?.[0]?.quantity;
@@ -58799,6 +58800,69 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_MOVEMENT==='1'){
+    const id=await item('MAY-2',{name:'Spring Tea',available_quantity:5});
+    const alt=await item('MAY-1',{name:'Spring Tea',available_quantity:3});
+    const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(1,'day').hour(11);
+    const ledger=db.collection('stocklogs'),catalog=db.collection('items');
+    const log={...scope,view_item_id:id,item_name:'Spring Tea',process:'Transfer In',date:day.toDate(),opening_balance:0,closing_balance:7};
+    await ledger.insertMany([log,{...log,process:'Transfer Out',date:day.clone().add(1,'hour').toDate(),opening_balance:7,closing_balance:5}]);
+    const wait=async marker=>{
+      const until=Date.now()+1200000;
+      while(!fs.existsSync(path.join(dir,marker))){
+        assert.ok(Date.now()<until,'Android did not reach '+marker);
+        await new Promise(resolve=>setTimeout(resolve,300));
+      }
+    };
+    const turns=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
+      .filter(e=>e.route==='/ask-posnic/ask');
+    const snapshot=async()=>({
+      products:await catalog.find({...scope},{projection:{_id:0,itemid:1,name:1,available_quantity:1}}).sort({itemid:1}).toArray(),
+      ledger:await ledger.find(scope,{projection:{_id:0,item_name:1,process:1,opening_balance:1,closing_balance:1}}).sort({date:1}).toArray(),
+      sales:await db.collection('sales').countDocuments(scope),
+    });
+    const write=(name,data)=>fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify(data,null,2),{flag:'wx'});
+    const before=await snapshot();
+    write('before',before);
+    const question='Show incoming stock transfers for Spring Tea yesterday';
+    write('ready',{url,question});
+    await wait('reassign');
+    const trace=turns();
+    assert.equal(trace.length,4);
+    for(const i of [0,3]){
+      assert.equal(trace[i].question,question);
+      assert.deepEqual(trace[i].response.stock_choices.map(c=>c.item_id),[String(alt),String(id)]);
+    }
+    assert.equal(trace[1].movementItem,String(id));
+    assert.equal(trace[2].question,'Both directions');
+    for(const i of [1,2]){
+      assert.equal(trace[i].response.stock_item_id,String(id));
+      assert.equal(trace[i].response.period,'yesterday');
+    }
+    assert.deepEqual(trace[1].response.presentation.rows.map(r=>r.slice(2)),[['Transfer In',0,7,7]]);
+    assert.deepEqual(trace[2].response.presentation.rows.map(r=>r.slice(2)),[['Transfer Out',7,5,-2],['Transfer In',0,7,7]]);
+    assert.deepEqual(await snapshot(),before);
+    await catalog.updateOne({_id:id},{$set:{itemid:'OLD-2'}});
+    const replacement=await item('MAY-2',{name:'Autumn Tea',available_quantity:91});
+    await ledger.insertOne({...log,_id:new ObjectId(),view_item_id:replacement,item_name:'Autumn Tea',closing_balance:91});
+    const changed=await snapshot();
+    write('changed',changed);
+    await wait('finish');
+    const all=turns();
+    assert.equal(all.length,5);
+    assert.ok(all.every(r=>r.status===200 && r.response.conversation_id===all[0].response.conversation_id &&
+      !r.response.cash_review && !r.response.proposal));
+    assert.equal(all[4].movementItem,String(id));
+    assert.equal(all[4].response.presentation,undefined);
+    assert.match(all[4].response.answer,/changed or is unavailable/);
+    const after=await snapshot();
+    assert.deepEqual(after,changed);
+    write('after',after);
+    write('verified',all.map(({question,status,response,movementItem})=>({question,status,
+      selectedOriginal:movementItem===String(id),answer:response.answer,choices:response.stock_choices?.map(c=>c.label),
+      period:response.period,rows:response.presentation?.rows})));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_STOCK_PICKER==='1'){
     await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
       {$set:{response_language:'ta'}},{upsert:true});
