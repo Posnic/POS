@@ -25,7 +25,7 @@ const results=[];
  await p.addStyleTag({path:path.join(root,'frontend/static/style/css/modules/ask-posnic.css')});
  await p.evaluate(()=>{
  window.PosnicPro={local:{get:k=>k==='branch_id_set'?'fixture':null},i18n:{t:(_,v)=>v},request:(obj,ok,fail)=>{
- const access={cloud:true,mode:'ask',voice:true,models:{standardLabel:'Nova 2 Lite',standardEfforts:['low','medium','high'],canConfigure:true,assigned:[{id:'first',label:'Model one',provider:'openai'},{id:'22222222222222222222222222222222',label:'Model two',provider:'anthropic',efforts:['low','medium','high']}]}};
+ const access={cloud:true,mode:'ask',voice:true,models:{standardLabel:'Nova 2 Lite',standardEfforts:['low','medium','high'],canConfigure:true,assigned:[{id:'first',label:'GPT-5.4 mini',provider:'openai'},{id:'22222222222222222222222222222222',label:'Model two',provider:'anthropic',efforts:['low','medium','high']}]}};
  if(obj.url==='ask-posnic/ask'){
    window.sentQuestion=JSON.parse(obj.data);
    return fail({status:503,responseJSON:{message:'Report temporarily unavailable'}});
@@ -122,6 +122,13 @@ const results=[];
  await key('Escape');
  row.checks.restore=await focus('[data-picker=model]');
  await key('Enter');
+ // Compact names should work without merging version digits or unrelated fields.
+ for(const [query,count] of [['gpt5.4mini',1],['open ai gpt5.4',1],['gpt54',0],['miniopenai',0],['nova2',1]]){
+   await p.type('.assist-picker input',query);
+   const found=await p.evaluate(()=>Array.from(document.querySelectorAll('.assist-picker button.assist-picker-row'),b=>b.querySelector('b').textContent));
+   row.checks[query]=found.length===count&&(!count||found[0]===(query==='nova2'?'Nova 2 Lite':'GPT-5.4 mini'));
+   await key('Escape');
+ }
  await p.type('.assist-picker input','zzzz');
  await scan('empty');
  row.checks.noMatches=await p.evaluate(()=>!!document.querySelector('.assist-picker [role=status]'));

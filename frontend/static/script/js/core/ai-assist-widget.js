@@ -319,8 +319,9 @@ $(function () {
             const choices=isModel?modelOptions():modes;
             for(const [id,label,description] of choices){
                 if(needle){
-                    const terms=searchText(label+' '+description);
-                    if(!words.every(word=>terms.includes(word)))continue;
+                    // Accept compact model names while keeping version dots and field boundaries.
+                    const fields=[label,...description.split(' · ')].map(value=>searchText(value).replace(/ /g,''));
+                    if(!words.every(word=>fields.some(field=>field.includes(word))))continue;
                 }
                 const selected=id===(isModel?modelChoice:access.mode);
                 const levels=isModel?effortLevels(id,catalog):[];
