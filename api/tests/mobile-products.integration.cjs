@@ -225,6 +225,21 @@ test('Quick Stock gates, exact lookup, opening, retry, concurrent receipts, redu
   assert.equal((await lookup('00001')).rows.length, 0);
   req.body.product.barcode = '00001';
   const made = await quick.save(req);
+  const clerk = {
+    ...req,
+    user: { _id: user, usertype: 'staff', access: { item: { read: true, write: true } } },
+    query: { q: '00001' },
+  };
+  const visible = await quick.lookup(clerk);
+  assert.equal(visible.prices, false);
+  assert.equal('cost' in visible.rows[0], false);
+  await assert.rejects(
+    quick.save({
+      ...clerk,
+      body: { scope: req.body.scope, mode: 'receive', selling: 5000, previous: 65 },
+    }),
+    /Manager/
+  );
   await quick.save(req);
   assert.equal((await lookup('00001')).rows[0].quantity, 12000);
   await db.collection('items').updateOne({}, { $set: { barcodes: ['00002'] } });

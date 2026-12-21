@@ -38,6 +38,7 @@ async function lookup(req) {
   const page = exact.rows.length
     ? exact
     : await inventory.catalogue({ ...quick, query: { q, limit: '25' } });
+  const supplierRead = allowed(req.user, 'supplier', 'read');
   const rows = await req.db
     .collection('items')
     .find(
@@ -46,7 +47,14 @@ async function lookup(req) {
         branch_id: c.branchId,
         _id: { $in: page.rows.map((r) => new ObjectId(r.id)) },
       },
-      { projection: { company_price: 1, selling_price: 1, category_name: 1, barcode_id: 1 } }
+      {
+        projection: {
+          ...(prices ? { company_price: 1 } : {}),
+          selling_price: 1,
+          category_name: 1,
+          barcode_id: 1,
+        },
+      }
     )
     .toArray();
   const details = new Map(rows.map((r) => [String(r._id), r]));
@@ -59,6 +67,7 @@ async function lookup(req) {
       if (!row) fail('Check item assignment in this branch before receiving stock.', 409);
       return {
         ...r,
+        ...(!supplierRead ? { supplierId: '', supplierName: '' } : {}),
         barcode: String(row.barcode_id || ''),
         category: row.category_name || '',
         selling: Number(row.selling_price || 0),
@@ -85,17 +94,16 @@ async function save(req) {
   }
   if (!['receive', 'loss', 'damage'].includes(b.mode)) fail('Choose Add Stock or Reduce Stock.');
   const meta = {};
+  if (req.handsetDevice) meta.device = String(req.handsetDevice).slice(0, 128);
   if (b.supplierId) {
     if (!allowed(req.user, 'supplier', 'read') || !/^[a-f0-9]{24}$/i.test(b.supplierId))
       fail('Check supplier access.', 403);
-    const supplier = await req.db
-      .collection('suppliers')
-      .findOne({
-        ...withBranchScope({ license: c.license }, c.branchId),
-        _id: new ObjectId(b.supplierId),
-        is_deleted: { $ne: true },
-        del_status: { $nin: [1, '1', true] },
-      });
+    const supplier = await req.db.collection('suppliers').findOne({
+      ...withBranchScope({ license: c.license }, c.branchId),
+      _id: new ObjectId(b.supplierId),
+      is_deleted: { $ne: true },
+      del_status: { $nin: [1, '1', true] },
+    });
     if (!supplier) fail('Choose an available supplier.');
     meta.supplierId = String(supplier._id);
   }
