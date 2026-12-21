@@ -4,8 +4,17 @@ const {checkoutLanguage}=require('./ai-assist-languages');
 
 // Keep the original product text, including SKU punctuation and numbers.
 // Relative questions reuse the same outlet-scoped references as English.
+const quantityQueries={
+  ta:/^(?<item>.+?) பொருளில் (?<qty>\d+(?:\.\d+)?) (?:கிடைக்குமா|இருக்கிறதா|இருக்கா)$/u,
+  hi:/^(?:क्या )?(?<item>.+?) (?:उत्पाद|आइटम) की (?<qty>\d+(?:\.\d+)?) (?:इकाइयाँ|इकाइयां|इकाई) (?:उपलब्ध|स्टॉक में) (?:हैं|है)$/u,
+  es:/^¿?(?:tenemos|hay) (?<qty>\d+(?:[.,]\d+)?) unidades? del (?<item>.+?) producto(?: en stock)?$/iu,
+  fr:/^(?:avons-nous|a-t-on) (?<qty>\d+(?:[.,]\d+)?) unités? du (?<item>.+?) produit(?: en stock)?$/iu
+};
+
 const languages={
   ta:{
+    invalidQuantity:'மூன்று தசம இடங்களுக்கு மிகாமல், பூஜ்ஜியத்தை விட அதிகமான அளவை உள்ளிடவும்.',
+    requested:'தேவை',short:n=>n+' குறைவு',tiny:'0.001 க்கும் குறைவான பற்றாக்குறை',
     identify:'பொருளின் பெயர் அல்லது குறியீட்டைச் சொல்லவும்.',
     choose:name=>'“'+name+'” என்ற பெயரில் எந்தப் பொருளின் கையிருப்பைச் சரிபார்க்க வேண்டும்?',
     search:'பொருள் கிடைக்கவில்லை. பெயர் அல்லது குறியீடு மூலம் தேடவும்.',
@@ -18,6 +27,8 @@ const languages={
     states:['கையிருப்பில் உள்ளது','கையிருப்பில் இல்லை','எதிர்மறை கையிருப்பு','அளவு கண்காணிக்கப்படவில்லை','அளவு தெரியவில்லை','காலாவதியானது','காலாவதி தேதியைச் சரிபார்க்கவும்'],
   },
   hi:{
+    invalidQuantity:'शून्य से अधिक मात्रा दर्ज करें, दशमलव के बाद अधिकतम तीन अंक रखें।',
+    requested:'माँगी गई मात्रा',short:n=>n+' कम',tiny:'0.001 से कम की कमी',
     identify:'उत्पाद का नाम या कोड बताएं।',
     choose:name=>'“'+name+'” के लिए किस उत्पाद का स्टॉक देखना है?',
     search:'उत्पाद नहीं मिला। नाम या कोड से खोजें।',
@@ -30,6 +41,8 @@ const languages={
     states:['स्टॉक में है','स्टॉक खत्म है','ऋणात्मक स्टॉक','मात्रा की निगरानी नहीं होती','मात्रा अज्ञात है','समाप्ति तिथि बीत चुकी है','समाप्ति तिथि जाँचें'],
   },
   es:{
+    invalidQuantity:'Introduce una cantidad positiva con hasta tres decimales.',
+    requested:'Solicitado',short:n=>(n==='1'?'Falta ':'Faltan ')+n.replace('.',','),tiny:'Falta menos de 0,001',
     identify:'Indica el nombre o el código del producto.',
     choose:name=>'¿Qué producto de «'+name+'» quieres consultar?',
     search:'No se encontró el producto. Busca por nombre o código.',
@@ -41,6 +54,8 @@ const languages={
     states:['En stock','Agotado','Stock negativo','Sin seguimiento de cantidad','Cantidad desconocida','Caducado','Revisar fecha de caducidad'],
   },
   fr:{
+    invalidQuantity:'Saisissez une quantité positive avec trois décimales au maximum.',
+    requested:'Demandé',short:n=>'Il manque '+n.replace('.',','),tiny:'Il manque moins de 0,001',
     identify:'Indiquez le nom ou le code du produit.',
     choose:name=>'Quel produit « '+name+' » souhaitez-vous vérifier ?',
     search:'Produit introuvable. Recherchez par nom ou par code.',
@@ -82,6 +97,11 @@ function linePosition(language,ref,positions,last){
 
 function stockLine(input){
   for(const [language,pattern,positions,last] of lineQueries){
+    const request=quantityQueries[language]?.exec(input)?.groups;
+    if(request){
+      const position=linePosition(language,request.item.toLowerCase(),positions,last);
+      if(position!==undefined)return {language,position,quantity:Number(request.qty.replace(',','.'))};
+    }
     const match=pattern.exec(input);
     if(!match)continue;
     const position=linePosition(language,(match[1] || match[2]).toLowerCase(),positions,last);
@@ -127,4 +147,26 @@ function localize(snapshot,req,prefs,detected){
   return {...snapshot,answer,summary:answer,presentation:{...snapshot.presentation,title,columns,rows}};
 }
 
-module.exports={parse,requestedLine,localize,labels};
+// Keep the quantities numeric for the report and export renderers. Only a
+// single referenced line has a common unit for both column headings.
+function quantityReport(response,item,req,prefs,language){
+  const spec=labels(req,prefs,language);
+  const view=response.presentation;
+  const unit=typeof item.unit==='string' ? item.unit.trim() : '';
+  const suffix=unit ? ' ('+unit+')' : '';
+  if(spec){
+    const [name,onHand,status]=spec.columns;
+    view.title=spec.title;
+    view.columns=[name,spec.requested,onHand,status];
+    const row=view.rows[0];
+    const state=row[3];
+    const short=/^Short by (\d+(?:\.\d+)?)$/.exec(state);
+    row[3]=short ? spec.short(short[1]) : state==='Short by less than 0.001' ? spec.tiny :
+      spec.states[states.indexOf(state==='Available'?'In stock':state)] || state;
+    response.answer=response.summary=row[0]+' · '+row[3];
+  }
+  view.columns[1]+=suffix;
+  view.columns[2]+=suffix;
+}
+
+module.exports={parse,requestedLine,localize,labels,quantityReport};

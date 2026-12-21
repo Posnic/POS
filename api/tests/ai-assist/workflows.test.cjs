@@ -29620,6 +29620,86 @@ test('basket quantity checks compare current stock to a new requested count by p
     JSON.stringify({prompt,records,missing,invalid,zero,named},null,2));
 });
 
+const quantityLineCases=[
+  ['en','Do we have enough for 4 of the second item?','Short by 0.25','Requested'],
+  ['ta','இரண்டாவது பொருளில் 4 கிடைக்குமா?','0.25 குறைவு','தேவை'],
+  ['hi','क्या दूसरे उत्पाद की 4 इकाइयाँ उपलब्ध हैं?','0.25 कम','माँगी गई मात्रा'],
+  ['es','¿Tenemos 4 unidades del segundo producto?','Faltan 0,25','Solicitado'],
+  ['fr','Avons-nous 4 unités du deuxième produit ?','Il manque 0,25','Demandé']
+];
+
+test('localized quantity requests use the current outlet quantity and respect expiry',async()=>{
+  await setMode('read');
+  const {prompt,update}=await stockLineShop();
+  const records=[];
+  for(const [lang,question,status,requested] of quantityLineCases){
+    await update({name:'Loose Rice',available_quantity:7});
+    const list=await ask(prompt);
+    await update({name:'Rice refill',available_quantity:3.75});
+    const result=await post('ask',{question,conversation_id:list.conversation_id});
+    assert.equal(result.intent,'item_availability',question+' '+result.answer);
+    assert.deepEqual(result.presentation.rows,[['Rice refill',4,3.75,status]]);
+    assert.equal(result.presentation.columns[1],requested+' (kg)');
+    assert.ok(result.answer.includes(status));
+    records.push({lang,question,list,result});
+  }
+  await update({name:'Loose Rice',available_quantity:7});
+  const follow=async(question,values)=>{
+    const list=await ask(prompt);
+    await update(values);
+    return post('ask',{question,conversation_id:list.conversation_id});
+  };
+  const zero=await follow('¿Hay 0 unidades del segundo producto?',{available_quantity:7});
+  assert.match(zero.answer,/cantidad positiva/);
+  assert.ok(!zero.presentation);
+  const precise=await follow('Avons-nous 1,1234 unités du deuxième produit ?',{available_quantity:7});
+  assert.match(precise.answer,/trois décimales/);
+  assert.ok(!precise.presentation);
+  const exact=await follow('¿Hay 3,75 unidades del segundo producto?',{available_quantity:3.75});
+  assert.deepEqual(exact.presentation.rows,[['Loose Rice',3.75,3.75,'En stock']]);
+  const expired=await follow('Avons-nous 1 unité du deuxième produit ?',{
+    items_expiry_date:'2000-01-01',available_quantity:8});
+  assert.deepEqual(expired.presentation.rows,[['Loose Rice',1,8,'Date dépassée']]);
+  const unknown=await follow(quantityLineCases[2][1],{items_expiry_date:null,track_inventory:false});
+  assert.deepEqual(unknown.presentation.rows,[['Loose Rice',4,'—','मात्रा की निगरानी नहीं होती']]);
+  const missing=await ask(quantityLineCases[1][1]);
+  assert.ok(!missing.presentation && !missing.proposal);
+  assert.match(missing.answer,/குறியீட்டை/);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  if(process.env.ASSIST_QUANTITY_PROOF)fs.writeFileSync(process.env.ASSIST_QUANTITY_PROOF,
+    JSON.stringify({prompt,records,zero,precise,exact,expired,unknown,missing},null,2));
+});
+
+if(process.env.ASSIST_QUANTITY_UI)for(const [index,width] of [320,390,667,768,1440].entries())
+test('localized quantity requests compare balances in the widget at '+width,async t=>{
+  const [lang,question,status]=quantityLineCases[index];
+  const dir=process.env.ASSIST_QUANTITY_UI;
+  const {prompt,update}=await stockLineShop();
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,prompt,false,width<500?690:850);
+  const capture=async(stage,product)=>{
+    await page.waitForFunction(name=>Array.from(document.querySelectorAll('.assist-planning-table'))
+      .some(table=>table.innerText.includes(name)),{},product);
+    await audit(stage);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  await capture('list','Loose Rice');
+  await update({name:'Rice refill',available_quantity:3.75});
+  await page.waitForSelector('#ai-assist-chat textarea:enabled');
+  await page.type('#ai-assist-chat textarea',question);
+  await page.keyboard.press('Enter');
+  await capture('balance','Rice refill');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({
+    question:e.question,status:e.status,answer:e.response.answer,rows:e.response.presentation?.rows
+  })));
+  assert.deepEqual(calls.map(c=>c.question),[prompt,question]);
+  assert.deepEqual(calls.map(c=>c.status),[200,200]);
+  assert.deepEqual(calls[0].rows[1],['Loose Rice',3,7,'Available']);
+  assert.deepEqual(calls[1].rows,[['Rice refill',4,3.75,status]]);
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+  fs.writeFileSync(path.join(dir,width+'-lines.json'),JSON.stringify({lang,width,calls},null,2));
+});
+
 test('basket references select exact previous lines by position and reprice before checkout',async()=>{
   await setMode('ask');
   const customer=new ObjectId();

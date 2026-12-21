@@ -267,7 +267,7 @@ async function followUp(req,text,subject,local) {
     return {clarify:'How many should I sell? Include the quantity and payment method, for example “Sell two of them for cash”.'};
   const lines=selected.map(row=>[row.id,local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
   if (lines.some(([,qty])=>!Number.isFinite(qty) || qty<=0 || qty>100000 || !/^\d+(?:\.\d{1,3})?$/.test(String(qty))))
-    return {clarify:'Enter a positive quantity with up to three decimal places.'};
+    return {invalidQuantity:true,clarify:'Enter a positive quantity with up to three decimal places.'};
   return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),kind,
     chooseQuantity:choose ? counted?.quantity ?? 1 : undefined};
 }
@@ -325,7 +325,8 @@ async function fromChat(req,question,prefs,selected) {
   const follow=selected ? null : await followUp(req,text,subject,local);
   if (local?.position!==undefined && (!follow || follow.clarify)) {
     requireItems(req,prefs);
-    const answer=inventoryLanguage.labels(req,prefs,local.language)?.identify || follow?.clarify ||
+    const messages=inventoryLanguage.labels(req,prefs,local.language);
+    const answer=(follow?.invalidQuantity ? messages?.invalidQuantity : messages?.identify) || follow?.clarify ||
       'Which product should I check? Give the item name or code.';
     return {intent:'price_estimate_help',answer,conversation_id:req.body.conversation_id};
   }
@@ -400,6 +401,8 @@ async function fromChat(req,question,prefs,selected) {
           : 'The requested quantities are in stock.';
       response={intent:'item_availability',answer,summary:answer,scope:{outlet:branch.branch_name,branch_id:String(branch._id)},
         presentation:{version:1,title:'Stock availability',layout:'basketCheck',columns:['Item','Requested','On hand','Availability'],rows}};
+      if(local?.quantity!==undefined && items.length===1)
+        inventoryLanguage.quantityReport(response,items[0].item,req,prefs,stockLanguage);
       const options=await stockAlternatives(model,items,wantsAlternatives,today,unknown ? 0 : held+short);
       if (options.length) {
         for(const row of context){
