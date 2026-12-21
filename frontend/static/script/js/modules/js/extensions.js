@@ -4,6 +4,8 @@
   "use strict";
   var generation = 0,
     menuGeneration = 0,
+    menuBranch = null,
+    menuUser = null,
     mounted = null;
   // Only host sale lines may supply identity and price. Never use extension HTML
   // or the receipt queue for a product ticket.
@@ -114,6 +116,7 @@
             (detail && detail.message) ||
               "Unable to reach Posnic. Check the connection and retry.",
           );
+          error.status = xhr.status;
           error.code = (detail && detail.code) || "EXTENSION_CONNECTION_FAILED";
           reject(error);
         },
@@ -360,12 +363,29 @@
     closeEmbedded: close,
     refreshMenu: async function () {
       var menuRun = ++menuGeneration;
+      var user = PosnicPro.local.get('userid');
+      function currentMenu() {
+        return menuRun === menuGeneration && user === PosnicPro.local.get('userid') &&
+          branch === String(PosnicPro.local.get('branch_id_set') || '');
+      }
       var branch = String(PosnicPro.local.get('branch_id_set') || '');
       document.querySelectorAll('[data-extension-menu]').forEach(function (node) { node.remove(); });
-      if (!branch) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); return; }
+      // Revoke the previous shop's contributions before waiting for a new list.
+      // A routine refresh in the same shop must leave an in-flight command alone.
+      function clearContributions() {
+        PosnicPro.saleExtensions?.configure([]);
+        PosnicPro.printSettings?.configureExtensions([]);
+      }
+      if (menuBranch !== branch || menuUser !== user) {
+        if (menuBranch !== null) close();
+        menuBranch = branch;
+        menuUser = user;
+        clearContributions();
+      }
+      if (!branch) return;
       try {
         var data = await request('');
-        if (menuRun !== menuGeneration || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+        if (!currentMenu()) return;
         document.querySelectorAll('[data-extension-menu]').forEach(function (node) { node.remove(); });
         if (PosnicPro.saleExtensions) PosnicPro.saleExtensions.configure(data.extensions);
         if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions(data.extensions);
@@ -388,7 +408,16 @@
             $('.vertical-menu-icon [href="#' + pane.attr('id') + '"]').tab('show');
           }
         });
-      } catch (_) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); /* No extension navigation when the authorised list is unavailable. */ }
+      } catch (error) {
+        if (!currentMenu()) return;
+        // Losing access invalidates the workspace. Transport failure alone
+        // says nothing about the outcome of an active payment.
+        if (error.status === 401 || error.status === 403) {
+          close();
+          clearContributions();
+        }
+        else PosnicPro.printSettings?.configureExtensions([]);
+      }
     },
     showDataTablePage: async function (selectedTab) {
       var run = show("Extensions");
@@ -493,6 +522,8 @@
                 toggle.disabled = true;
                 try {
                   await request("/" + encodeURIComponent(item.id) + "/enabled", { enabled: item.enabled === false });
+                  if (branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+                  if (item.enabled !== false) PosnicPro.saleExtensions?.retire(item.id);
                   await PosnicPro.extensions.refreshMenu();
                   if (run === generation) await PosnicPro.extensions.showDataTablePage();
                 } catch (error) {
@@ -517,7 +548,8 @@
                 removal.disabled = true;
                 try {
                   await request("/" + encodeURIComponent(item.id) + "/installed", { installed: item.installed === false, retainData: true });
-                  if (!current()) return;
+                  if (branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+                  if (item.installed !== false) PosnicPro.saleExtensions?.retire(item.id);
                   await PosnicPro.extensions.refreshMenu();
                   if (current()) await PosnicPro.extensions.showDataTablePage();
                 } catch (error) {
@@ -625,15 +657,17 @@
         return;
       }
       var commandBusy = false;
+      var actor = PosnicPro.local.get('userid');
       var base = "/" + id;
       // Pin the branch at opening. Switching branch requires reopening
       // the frame so an old basket can never be submitted in a new shop.
       var branch = String(PosnicPro.local.get("branch_id_set") || "");
+      function currentWorkspace() {
+        return run === generation && actor === PosnicPro.local.get('userid') &&
+          branch === String(PosnicPro.local.get("branch_id_set") || "");
+      }
       async function afterCommand(result, commandType) {
-        if (
-          run !== generation ||
-          branch !== String(PosnicPro.local.get("branch_id_set") || "")
-        )
+        if (!currentWorkspace())
           return result;
         if (embedded && embedded.onCommand) embedded.onCommand(result, commandType);
         var drawer = window.electronAPI && window.electronAPI.cashDrawer;
@@ -645,10 +679,7 @@
             throw new Error("Choose the drawer printer in Hardware Manager.");
           for (var action of result.hostActions) {
             if (action.type !== "cash-sale-completed") continue;
-            if (
-              run !== generation ||
-              branch !== String(PosnicPro.local.get("branch_id_set") || "")
-            )
+            if (!currentWorkspace())
               return result;
             var claim = await request(base + "/cash-drawer", {
               saleId: action.saleId,
@@ -656,10 +687,7 @@
             if (!claim.open) continue;
             // Claim is durable before IPC, so lost responses/restarts never
             // automatically pulse a second time. A miss needs manual opening.
-            if (
-              run !== generation ||
-              branch !== String(PosnicPro.local.get("branch_id_set") || "")
-            )
+            if (!currentWorkspace())
               return result;
             var opened = await drawer.openViaPrinter(
               config.printerName,
@@ -680,7 +708,7 @@
       }
       try {
         var data = await request(base + "/view");
-        if (run !== generation) return;
+        if (!currentWorkspace()) return;
         document.getElementById("extensions_title").textContent =
           data.displayName;
         status("");
@@ -696,22 +724,18 @@
           presentation: embedded?.workspace?.presentation,
           view: data.view,
           request: function (method, input) {
-            if (
-              run !== generation ||
-              branch !== String(PosnicPro.local.get("branch_id_set") || "")
-            )
+            if (!currentWorkspace())
               throw new Error(
                 "The shop or page changed. Reopen the extension before continuing.",
               );
             if (method === "productLabel") {
               if (commandBusy) throw Error('Finish the current operation first.');
-              return productLabel(embedded?.workspace, input, () => run === generation &&
-                branch === String(PosnicPro.local.get('branch_id_set') || '') && !commandBusy);
+              return productLabel(embedded?.workspace, input, () => currentWorkspace() && !commandBusy);
             }
             if (method === "closeWorkspace") {
               if (!embedded?.onClose || embedded.workspace?.presentation !== 'compact' || commandBusy) throw new Error('This workspace cannot close yet.');
               const message = typeof input?.message === 'string' ? input.message.slice(0,300) : '';
-              setTimeout(function(){if(run === generation) embedded.onClose({message});}, 0);
+              setTimeout(function(){if(currentWorkspace()) embedded.onClose({message});}, 0);
               return {closed:true};
             }
             if (method === "openSale") {
@@ -723,11 +747,12 @@
                 request(base + "/capabilities"),
                 request(base + "/state"),
               ]).then(function (values) {
+                if (!currentWorkspace()) throw new Error("Reopen the extension before continuing.");
                 return { productLabelPreview: true, capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
               });
             if (method === "state") return request(base + "/state");
             if (method === "connector") return request(base + "/connector", input).then(function(value) {
-              if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))
+              if (!currentWorkspace())
                 throw Error('Workspace changed. Reopen the extension.');
               return value;
             });
@@ -772,11 +797,7 @@
             if (method === "receipt")
               return request(base + "/receipt", input).then(
                 async function (receipt) {
-                  if (
-                    run !== generation ||
-                    branch !==
-                      String(PosnicPro.local.get("branch_id_set") || "")
-                  )
+                  if (!currentWorkspace())
                     throw new Error(
                       "The shop changed. Reopen the extension before printing.",
                     );
@@ -802,11 +823,7 @@
                       );
                     });
                   }
-                  if (
-                    run !== generation ||
-                    branch !==
-                      String(PosnicPro.local.get("branch_id_set") || "")
-                  )
+                  if (!currentWorkspace())
                     throw new Error(
                       "The shop changed. Reopen the extension before printing.",
                     );
@@ -826,7 +843,7 @@
           },
         });
       } catch (error) {
-        if (run === generation) { if (embedded) embedded.container.textContent = error.message; else status(error.message); }
+        if (currentWorkspace()) { if (embedded) embedded.container.textContent = error.message; else status(error.message); }
       }
     },
   };

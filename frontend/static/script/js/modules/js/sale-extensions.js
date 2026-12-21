@@ -2,6 +2,7 @@
  * No browser session or privileged API is passed into the extension frame. */
 (function () {
   'use strict';
+  var workspaceRevision = 0;
   var selected = null, dialog = null, resumeContext = null, restoring = false;
   var icons = {cash:'<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/>',card:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 15h4"/>',box:'<path d="m12 2 10 5v10l-10 5-10-5V7Zm0 10v10M2 7l10 5 10-5M7 4.5l10 5"/>',pause:'<rect x="5" y="3" width="4" height="18" rx="1"/><rect x="15" y="3" width="4" height="18" rx="1"/>',printer:'<path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6ZM17 12h.01"/>'};
   function icon(name) { var span=document.createElement('span');span.setAttribute('aria-hidden','true');span.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||'')+'</svg>';return span; }
@@ -192,14 +193,26 @@
     var pane=document.getElementById('instance-view');if(visible && pane)sale.style.setProperty('--sale-pane-height',Math.max(420,window.innerHeight-(pane.getBoundingClientRect().top+window.scrollY)-16)+'px');
   }
   function active(){return Boolean(selected) && /^#\/?sales\/new(?:$|\?)/.test(location.hash) && PosnicPro.sales.SaleAction==='add';}
+  function selectWorkspace(next) {
+    if (JSON.stringify(selected) !== JSON.stringify(next)) {
+      workspaceRevision++;
+      close();
+      resumeContext=null;
+      document.getElementById('sale-clear-dialog')?.remove();
+      document.querySelectorAll('.sale-extension-actions').forEach(function(el){el.remove();});
+    }
+    selected=next;
+    render();
+  }
   PosnicPro.saleExtensions={active:active,policy:function(name){return active() && selected.salesWorkspace.policies?.[name]===true;},dispatch:function(event){
     var action=active() && selected.salesWorkspace.events?.[event];if(!action)return false;open(action);return true;
+  },retire:function(id){
+    // A successful lifecycle action is authoritative even if the next list fails.
+    if (selected?.id === id) selectWorkspace(null);
   },configure:function(extensions){
     // More than one owner must never silently redirect checkout to the first.
-    var owners=extensions.filter(function(e){return e.enabled!==false && e.salesWorkspace?.version===1 && Array.isArray(e.salesWorkspace.controls);});
-    var next=owners.length===1 ? owners[0] : null;
-    if(JSON.stringify(selected)!==JSON.stringify(next)){close();resumeContext=null;document.querySelectorAll('.sale-extension-actions').forEach(function(el){el.remove();});}
-    selected=next;render();
+    var owners=extensions.filter(function(e){return e.enabled!==false && e.installed!==false && e.salesWorkspace?.version===1 && Array.isArray(e.salesWorkspace.controls);});
+    selectWorkspace(owners.length===1 ? owners[0] : null);
     if(owners.length>1)PosnicPro.alert('error', PosnicPro.i18n.t('lang_multiple_extensions_request_the_sales_work', 'Multiple extensions request the sales workspace. Enable only one sales workspace provider.'));
   },open:open,restore:async function(id,input,branch){
     if(!selected || selected.id!==id || restoring)throw Error('This extension cannot open Sales.');
@@ -207,21 +220,28 @@
     if(!Array.isArray(lines)||lines.length>200||lines.some(function(l){return !/^[a-f0-9]{24}$/i.test(l.productId)||!Number.isSafeInteger(l.quantityMilli)||l.quantityMilli<=0||!Number.isFinite(l.sellingPrice)||l.sellingPrice<0;}))throw Error('Invalid saved sale.');
     if(lines.length && cart().length)throw Error('Hold or clear the current sale before opening another basket.');
     if(input.context && JSON.stringify(input.context).length>1024)throw Error('Invalid sale context.');
+    var revision=workspaceRevision, actor=PosnicPro.local.get('userid');
+    function ensureCurrent() {
+      if (revision!==workspaceRevision || selected?.id!==id || actor!==PosnicPro.local.get('userid') ||
+          branch!==String(PosnicPro.local.get('branch_id_set')||'') || (lines.length && cart().length))
+        throw Error('The shop or current sale changed. Try again.');
+    }
     restoring=true;
     try{
       var products=await freshProducts(lines.map(function(line){return line.productId;}));
-      if(branch!==String(PosnicPro.local.get('branch_id_set')||'') || (lines.length && cart().length) || selected?.id!==id)throw Error('The shop or current sale changed. Try again.');
+      ensureCurrent();
       var items=lines.map(function(line){var item=products.get(line.productId);if(!item)throw Error('A saved product is unavailable. Review the basket before resuming.');return Object.assign({},item,{available_quantity:Number(item.available_quantity)||0,id:line.productId,item_quantity:line.quantityMilli/1000,selling_price:line.sellingPrice,mrp_price:line.sellingPrice,discount_amount:0,discount_percentage:0,_modifiersResolved:true,_priceAsked:true});});
       if(!/^#\/?sales\/new(?:$|\?)/.test(location.hash)){
         location.hash='#/sales/new';
         await new Promise(function(resolve,reject){var until=Date.now()+8000;function ready(){var scanner=document.getElementById('sales_new_item_name');if(scanner?.getClientRects().length && PosnicPro.sales.SaleAction==='add')return resolve();if(Date.now()>until)return reject(Error('Open Sales and try resuming again.'));setTimeout(ready,50);}setTimeout(ready,50);});
       }
-      if(branch!==String(PosnicPro.local.get('branch_id_set')||'') || (lines.length && cart().length) || selected?.id!==id)throw Error('The shop or current sale changed. Try again.');
+      ensureCurrent();
       items.forEach(function(item){PosnicPro.sales.addSalesLineItems(item);});
       if(lines.length)resumeContext=input.context||null;
       if(input.customer)$('#sales_new_customer_name').val(String(input.customer).slice(0,120));
       document.getElementById('sales_new_item_name')?.focus();
-      setTimeout(close,0);
+      var restoredDialog=dialog;
+      setTimeout(function(){if (dialog===restoredDialog && revision===workspaceRevision) close();},0);
       return {opened:true};
     }finally{restoring=false;}
   }};
