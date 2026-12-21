@@ -67348,6 +67348,10 @@ async function transferOutletFixture(t){
     suspended:[destination,'status','suspended']
   };
   const change=async key=>{
+    if(key==='sourceDuplicate'||key==='destinationDuplicate'){
+      const _id=await item('C12',{...product,branch_id:key==='sourceDuplicate'?branch:destination});
+      return ()=>db.collection('items').deleteOne({_id});
+    }
     const [id,field,value]=changes[key];
     const previous=await branches.findOne({_id:id});
     assert.equal((await branches.updateOne({_id:id},{$set:{[field]:value}})).modifiedCount,1);
@@ -67366,7 +67370,7 @@ async function transferOutletFixture(t){
 
 if(process.env.ASSIST_REFUND_REPLICA==='1'){
   for(const phase of ['preview','commit'])for(const reason of ['sourceLogging','destinationLogging','sourceName',
-    'destinationName','destinationCode','ambiguous','suspended']){
+    'destinationName','destinationCode','ambiguous','suspended','sourceDuplicate','destinationDuplicate']){
     test('transfer rechecks outlet settings at '+phase+' after '+reason,async t=>{
       const {question,change,read,summary}=await transferOutletFixture(t);
       const commit=phase==='commit';

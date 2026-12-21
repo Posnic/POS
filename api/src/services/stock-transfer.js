@@ -81,11 +81,14 @@ async function verifyDestination(db,ctx,plan,verify,order) {
   // Re-resolve the original name or code against live outlet settings.
   // Completed receipts need current access but never move stock again.
   if (order) {
-    const {from,to}=resolveBranches(ctx,branches,order);
-    for (const [branch,leg] of [[from,plan.source],[to,plan.destination]]) {
-      if (String(branch._id)!==leg.branch || branch.branch_name!==leg.outlet)
+    // Outside the transaction the original balances remain visible. A new
+    // matching SKU can be inserted without conflicting with either stock write.
+    const current=await resolve(db,ctx,branches,order,{});
+    for (const [branch,leg] of [[current.source,plan.source],[current.destination,plan.destination]]) {
+      if (branch.branch!==leg.branch || branch.outlet!==leg.outlet)
         fail('The transfer outlets changed. Check both branches and request a new preview.');
     }
+    if (!isDeepStrictEqual(current,plan)) fail('The balances or products changed. Review the transfer again.');
   }
 }
 
