@@ -4,7 +4,7 @@
  * "why these many activated already. this is not i wanted. when account
  * creation why its not created properly."
  *
- * New shops are fixed - they are created with four features on and the rest
+ * New shops are fixed - they are created with selected features on and the rest
  * off. Defaults only apply at creation, so every shop that already exists still
  * shows the full menu, and the reason is that a module reads as ON unless a
  * branch document explicitly says false. A shop that has never opened Settings
@@ -62,10 +62,11 @@ test('a shop with no history gets the new-shop defaults', () => {
   const plan = planBranch({}, noUsage(), FEATURES);
   const value = (k) => plan.find((p) => p.key === k).value;
 
-  // The four a new shop is created with, minus demo data, which is evidenced.
+  // Demo data depends on evidence. These switches default to on.
   assert.strictEqual(value('module_tax_enable'), true);
   assert.strictEqual(value('quick_sale_enable'), true);
   assert.strictEqual(value('module_themes_enable'), true);
+  assert.strictEqual(value('module_recyclebin_enable'), true);
 
   // And the rest off, which is the complaint being answered.
   assert.strictEqual(value('module_marketing_enable'), false);
@@ -242,4 +243,13 @@ test('report is the default and writing has to be asked for', () => {
   assert.match(src, /const args = \{ apply: false \}/);
   assert.match(src, /if \(args\.apply\) \{/);
   assert.match(src, /Report only\. Re-run with --apply to write\./);
+});
+
+test('existing Recycle Bin choices survive even with retained records', () => {
+  const key = 'module_recyclebin_enable';
+  for (const value of [false, true]) {
+    const row = planBranch({ [key]: value }, { [key]: 2 }, FEATURES).find((r) => r.key === key);
+    assert.strictEqual(row.action, 'keep');
+    assert.strictEqual(row.value, value);
+  }
 });
