@@ -67322,6 +67322,50 @@ if(process.env.ASSIST_CREATION_ACCESS_PROOF)for(const width of [320,768,1440])te
 });
 
 if(process.env.ASSIST_REFUND_REPLICA==='1'){
+  for(const [scenario,name,words,expected] of [
+    ['literal','Pack Blend','pack blend','P1'],
+    ['generic','Stock Blend','Stock Blend','P1'],
+    ['ambiguous','Pack Coffee','Pack Coffee',null],
+    ['compound','Bag of Coffee','Bag of Coffee',null],
+    ['explicit','Pack Coffee','packs of SKU C12','C12'],
+    ['changed','Pack Coffee','Pack Coffee',null]
+  ]){
+    test('transfer distinguishes unit prefixes from product names '+scenario,async t=>{
+      const {read,summary,destination}=await transferOutletFixture(t);
+      const question='Move 1 '+words+' from Test outlet to HBR.';
+      const earlier=scenario==='changed'?await ask(question):null;
+      if(earlier)assert.equal(earlier.transfer_snapshot.plan.sku,'C12');
+      const product={name,unit:'boxes',available_quantity:9};
+      const ids=[await item('P1',product),await item('P1',{...product,branch_id:destination})];
+      const state=async()=>({...summary(await read()),literal:await Promise.all(ids.map(async _id=>
+        (await db.collection('items').findOne({_id})).available_quantity))});
+      const before=await state();
+      let reply,status;
+      if(earlier){
+        const result=await nativeFetch(url+assistant+'transfers/'+earlier.transfer_review+'/confirm',{
+          method:'POST',headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+          body:JSON.stringify({transfer_snapshot:earlier.transfer_snapshot})});
+        status=result.status;
+        const body=await result.json();
+        reply={answer:body.message||body.data?.answer};
+      }else reply=await ask(question);
+      const plan=reply.transfer_snapshot?.plan,after=await state();
+      if(process.env.TRANSFER_BOUNDARY_DIR)fs.writeFileSync(path.join(process.env.TRANSFER_BOUNDARY_DIR,
+        'name-'+scenario+'.json'),JSON.stringify({question,name,expected,answer:reply.answer,plan,status,before,after},null,2));
+      if(expected){
+        assert.equal(plan?.sku,expected,reply.answer);
+        assert.equal(plan.unit,expected==='P1'?'boxes':'packs');
+        await post('transfers/'+reply.transfer_review+'/cancel');
+        assert.deepEqual(await state(),before);
+      }else{
+        if(earlier)assert.equal(status,409);
+        assert.equal(reply.transfer_review,undefined);
+        assert.equal(plan,undefined);
+        assert.match(reply.answer,/exact SKU/i);
+        assert.deepEqual(after,before);
+      }
+    });
+  }
   test('transfer returns the receipt when another approval posts after the snapshot',async t=>{
     const {read,summary,question}=await transferOutletFixture(t);
     const review=await ask(question);
@@ -67416,7 +67460,7 @@ async function transferOutletFixture(t){
   });
   const summary=s=>({balances:s.items.map(i=>i.available_quantity),reviews:s.reviews.length,
     transfers:s.records.length,logs:s.logs.map(l=>[l.process,l.opening_balance,l.count,l.closing_balance])});
-  return {question,change,read,summary};
+  return {question,change,read,summary,destination};
 }
 
 if(process.env.ASSIST_REFUND_REPLICA==='1'){

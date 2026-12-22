@@ -42,11 +42,24 @@ async function resolve(db,ctx,branches,order,options) {
   const {from,to}=resolveBranches(ctx,branches,order);
   // Match explicit codes and both legs of the transfer by exact SKU.
   // Only product names support case-insensitive lookup.
-  async function match(b,key,value) {
+  async function lookup(b,key,value) {
     const ids=[b._id,String(b._id)];
-    const rows=await db.collection('items').find({license:ctx.license,...activeCatalog(),[key]:value,
+    return db.collection('items').find({license:ctx.license,...activeCatalog(),[key]:value,
       $or:[{'branch_access.branch_id':{$in:ids}},{'branch_access.0':{$exists:false},branch_id:{$in:ids}}]},
       {...options,collation:key==='itemid'?{locale:'simple'}:{locale:'en',strength:2}}).limit(2).toArray();
+  }
+  let literalName=false;
+  async function match(b,key,value) {
+    let rows=await lookup(b,key,value);
+    // A leading unit can be part of a registered name. Keep both readings
+    // in the review so a new competing name also invalidates approval.
+    if (key==='name' && order.fullName) {
+      const literal=await lookup(b,key,order.fullName);
+      if (literal.length) {
+        literalName=true;
+        rows=rows.concat(literal);
+      }
+    }
     if (!rows.length && key==='itemid')
       fail('No exact SKU match in '+b.branch_name+'. Check the code, including upper and lower case, at both branches.');
     if (rows.length>1 && key==='name')
@@ -62,7 +75,7 @@ async function resolve(db,ctx,branches,order,options) {
   const a=await match(from,field,product);
   if (field==='name') await match(from,'itemid',a.itemid);
   const b=await match(to,'itemid',a.itemid);
-  if (order.unit && order.unit.toLowerCase().replace(/s$/,'')!==String(a.unit).toLowerCase().replace(/s$/,''))
+  if (!literalName && order.unit && order.unit.toLowerCase().replace(/s$/,'')!==String(a.unit).toLowerCase().replace(/s$/,''))
     fail('The requested unit differs from the stock unit.');
   if (a._id.equals(b._id)||a.unit!==b.unit||a.itemid!==b.itemid||a.name!==b.name)
     fail('Check the product name, SKU and unit at both branches.');

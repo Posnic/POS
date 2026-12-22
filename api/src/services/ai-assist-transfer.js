@@ -21,10 +21,11 @@ async function fromChat(req,text) {
   const description=m[2].slice(prefix?.[0].length||0).trim();
   const field=/^sku\s+/i.test(description)?'itemid':'name';
   const product=description.replace(/^sku\s+/i,'').trim();
+  const fullName=prefix&&field==='name'?m[2].trim():undefined;
   const intent='stock_transfer';
   if (!product) return {intent,answer:'Which product should I transfer? Include the product name or SKU with the quantity and both branch names. No stock moved.'};
   try {
-    const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field,product,from:m[3],to:m[4]},verify);
+    const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field,product,fullName,from:m[3],to:m[4]},verify);
     return {intent,transfer_review:id,transfer_snapshot:{version:1,plan},answer:'Review this stock transfer before moving inventory.',
       presentation:{version:1,layout:'visitHistory',title:plan.name+' · '+plan.sku,
         columns:['Branch','On hand','Change','After'],rows:[plan.source,plan.destination].map(p=>
