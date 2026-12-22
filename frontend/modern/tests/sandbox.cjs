@@ -32,7 +32,7 @@ async function run(){
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
         if(process.argv.includes('--startup')){
-            await page.evaluate(()=>localStorage.setItem('language_code','en'));
+            await page.evaluate(()=>localStorage.setItem('language_code','ar'));
             await page.setCacheEnabled(false);
             const modules=[];
             await page.setRequestInterception(true);
@@ -47,10 +47,12 @@ async function run(){
             await open();
             await page.waitForSelector('#notice button',{timeout:6000});
             assert.equal(await page.$('#product-query'),null);
-            await page.focus('#notice button');
+            await page.waitForFunction(()=>document.documentElement.dir==='rtl' &&
+                document.querySelector('#notice button').textContent!=='Try again',{timeout:6000});
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#notice button')),true);
             await page.keyboard.press('Enter');
-            for(const locale of ['en','ar','ta','de']){
-                if(locale!=='en'){
+            for(const locale of ['ar','en','ta','de']){
+                if(locale!=='ar'){
                     await page.evaluate(code=>localStorage.setItem('language_code',code),locale);
                     await page.reload();
                 }
@@ -58,7 +60,8 @@ async function run(){
                 assert.equal(await page.evaluate(()=>document.documentElement.lang),locale);
                 assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
             }
-            assert.deepEqual(modules,Array(5).fill('/public/script/modern/sandbox.mjs'));
+            const entry='/public/script/modern/sandbox.mjs';
+            assert.deepEqual(modules,[entry,'/public/script/modern/language.mjs',...Array(4).fill(entry)]);
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             assert.deepEqual(errors,[]);
             console.log('One sale module per cold load, 503 retry and four locales passed');
