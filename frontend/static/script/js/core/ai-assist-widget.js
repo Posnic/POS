@@ -4019,6 +4019,40 @@ $(function () {
     }
     const itemOnlyCatalog=new Set(['low_stock','negative_stock','zero_stock','out_of_stock','missing_product_images',
         'missing_selling_prices','catalog_name_review','duplicate_products']);
+    // Only recheck chats that still show an employee list. A new directory
+    // answer is already current. Otherwise use the same scoped history read
+    // as reopening the conversation, including after an outlet transfer.
+    async function refreshDirectory(reply,revision){
+        const nodes=feed.children('.assist-employee-directory').toArray().filter(node=>downloadViews.has(node));
+        if(!nodes.length)return;
+        const id=conversation,branch=String(PosnicPro.local.get('branch_id_set'));
+        const current=row=>row?.intent==='employee_list' && row.scope?.branch_id===branch &&
+            typeof row.answer==='string' && row.answer && row.link==='#/users';
+        let directory=current(reply) && reply.conversation_id===id ? reply : null;
+        let unavailable=false;
+        if(!directory && id){
+            try{
+                const chat=await request('history/'+encodeURIComponent(id));
+                if(chat?._id===id && Array.isArray(chat.messages)){
+                    directory=chat.messages.find(m=>m.role==='assistant' && current(m.payload))?.payload;
+                }else unavailable=true;
+            }catch{unavailable=true;}
+        }
+        if(revision!==turn || conversation!==id || !currentChatSession())return;
+        if(!directory){
+            const message=unavailable?i18n.t('lang_assist_history_unavailable','Could not load chat history.'):
+                i18n.t('lang_user_title','Employees')+' — '+i18n.t('lang_permission_is_required','Permission is required');
+            removeReportViews(null,message,row=>row.intent==='employee_list');
+            return;
+        }
+        for(const node of nodes){
+            if(!node.isConnected)continue;
+            const answer=downloadViews.get(node)?.nodes.filter('.assist-answer');
+            if(answer?.length!==1 || answer.text()===directory.answer)continue;
+            const currentLabel=i18n.t('lang_current','Current')+' · '+i18n.t('lang_user_title','Employees');
+            answer.text(directory===reply?currentLabel+'\n\n'+directory.answer:directory.answer);
+        }
+    }
     function applyReportRestrictions(url,response){
         if(url==='ask')applyCatalogRestriction(response?.catalog_restriction);
         if(!['ask','reports/product-ranking'].includes(url) || !Array.isArray(response?.visible_rankings))return;
@@ -4113,7 +4147,7 @@ $(function () {
         // endpoint. It still belongs to the current outlet's item permissions.
         const catalogBranch=reply.catalog_branch || (reply.intent==='low_stock' && String(PosnicPro.local.get('branch_id_set')));
         const dashboard=['business_performance','inventory_health','commerce_review'].includes(reply.intent);
-        const reportStart=dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
+        const reportStart=reply.intent==='employee_list' || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -5199,7 +5233,7 @@ $(function () {
             return;
         }
         if(report.intent==='employee_list' && report.link==='#/users'){
-            recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
+            recordLink(reportControls(report).addClass('assist-employee-directory'),'#/users',i18n.t('lang_user_title','Employees'));
             return;
         }
         if(['business_review','business_health'].includes(report.intent) && report.scope){
@@ -10590,6 +10624,8 @@ $(function () {
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
             const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatSession())return;
+            await refreshDirectory(r,revision);
+            if(revision!==turn||!currentChatSession())return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
@@ -11761,6 +11797,7 @@ $(function () {
                 }
             }
         }catch(err){
+            if(err?.status===403 && revision===turn && currentChatSession())await refreshDirectory(null,revision);
             if(revision===turn && currentChatSession()){
                 queuePaused=queue.length>0;
                 const notice=line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
