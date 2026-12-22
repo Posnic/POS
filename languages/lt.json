@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Pardavimo rodinys",
+  "lang_touch_layout": "Jutiklinis ekranas",
+  "lang_keyboard_sales": "Pardavimas klaviatūra",
+  "lang_modern_layout": "Modernus",
+  "lang_last_change": "Paskutinis pakeitimas",
   "lang_quick_stock": "Greitas atsargų valdymas",
   "lang_add_stock": "Pridėti atsargų",
   "lang_reduce_stock": "Sumažinti atsargas",

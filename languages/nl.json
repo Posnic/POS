@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Verkoopweergave",
+  "lang_touch_layout": "Aanraakscherm",
+  "lang_keyboard_sales": "Verkoop met toetsenbord",
+  "lang_modern_layout": "Modern",
+  "lang_last_change": "Laatste wijziging",
   "lang_automatically_send_whatsapp_receipts_after": "Na betaling automatisch een bon via WhatsApp versturen",
   "lang_could_not_save_whatsapp_receipt_settings": "De instellingen voor WhatsApp-bonnen konden niet worden opgeslagen.",
   "lang_demo_receipt_preview": "Demovoorbeeld. Verzenden is uitgeschakeld.",

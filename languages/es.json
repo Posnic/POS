@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Diseño de venta",
+  "lang_touch_layout": "Táctil",
+  "lang_keyboard_sales": "Venta con teclado",
+  "lang_modern_layout": "Moderno",
+  "lang_last_change": "Último cambio",
   "lang_add_stock": "Añadir stock",
   "lang_reduce_stock": "Reducir stock",
   "lang_scan_next": "Escanear siguiente",

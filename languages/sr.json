@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Приказ продаје",
+  "lang_touch_layout": "Додир",
+  "lang_keyboard_sales": "Продаја тастатуром",
+  "lang_modern_layout": "Модеран",
+  "lang_last_change": "Последња измена",
   "lang_quick_stock": "Брза залиха",
   "lang_add_stock": "Додај залихе",
   "lang_reduce_stock": "Смањи залихе",

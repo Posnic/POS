@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "販売画面のレイアウト",
+  "lang_touch_layout": "タッチ操作",
+  "lang_keyboard_sales": "キーボード販売",
+  "lang_modern_layout": "モダン",
+  "lang_last_change": "直前の変更",
   "lang_quick_stock": "在庫の簡単登録",
   "lang_add_stock": "在庫を追加",
   "lang_reduce_stock": "在庫を減らす",
