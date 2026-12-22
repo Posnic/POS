@@ -433,6 +433,16 @@ function handsetJobId(req, saleId, requestId) {
   );
   return new ObjectId(hash.slice(0, 24));
 }
+async function verifyReceiptShift(req, db, filter) {
+  if (filter.date) {
+    const latest = await receiptSessionDates(req, db);
+    if (!latest || +latest.$gte !== +filter.date.$gte)
+      throw Object.assign(new Error('Open the receipt again in your current session.'), {
+        statusCode: 403,
+      });
+  }
+}
+
 async function printStatus(req, res) {
   const { id, requestId } = req.params;
   if (!req.assistAccess.cloud || !req.handsetDevice)
@@ -449,9 +459,10 @@ async function printStatus(req, res) {
     user: req.user,
     db,
   });
+  const filter = await saleFilter(req, db);
   const sale = await db
     .collection('sales')
-    .findOne({ ...(await saleFilter(req, db)), _id: new ObjectId(id) }, { projection: { _id: 1 } });
+    .findOne({ ...filter, _id: new ObjectId(id) }, { projection: { _id: 1 } });
   const job =
     sale &&
     (await db
@@ -460,6 +471,8 @@ async function printStatus(req, res) {
         { _id: handsetJobId(req, sale._id, requestId), branch_id: context.branchId },
         { projection: { status: 1 } }
       ));
+  // A shift may end while the sale or the till job is being read.
+  await verifyReceiptShift(req, db, filter);
   if (!job)
     return res.status(404).json({ type: 'error', message: 'This print request is unavailable.' });
   return res.json({ type: 'success', data: { id, status: job.status } });
@@ -1881,14 +1894,8 @@ async function dispatch(req, res) {
   // Authorization can change while the receipt and till settings are loading.
   // Never upgrade a pending approval or dispatch a job after a shift closes.
   await verify();
-  if (filter.date) {
-    const latest = await receiptSessionDates(req, db);
-    if (!latest || +latest.$gte !== +filter.date.$gte)
-      throw Object.assign(new Error('Open the receipt again in your current session.'), {
-        statusCode: 403,
-      });
-  }
   const mode = await access.requireMode(req, 'write');
+  await verifyReceiptShift(req, db, filter);
   const confirm = needsApproval || (req.body.confirmed !== true && mode !== 'auto');
   if (queue && !confirm) {
     const jobId = handsetJobId(req, sale._id, req.body.requestId);
