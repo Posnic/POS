@@ -19713,6 +19713,7 @@ test('spoken cash values preserve paise and require a separate checkout confirma
     ['customer paid five hundred cash','500'],
     ['cash received: one thousand and fifty rupees','1050'],
     ['collect 200 rupees in cash','200'],
+    ['paid one lakh five thousand rupees and ten paise in cash','105000.10'],
     ['paid in cash one hundred and twenty-five rupees and five paise','125.05']
   ]){
     const question='Sell 2 Tea, '+clause;
@@ -33609,6 +33610,38 @@ test('invoice collection settles the remaining balance across turns and tenders 
     },null,2));
   }
   assert.equal(closed.invoice_payment_review,undefined);
+});
+
+test('invoice review preserves Indian grouping and spoken scales without charging on preview',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),total=15000000;
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-GROUP',sale_id:saleId,status:'unpaid',balance:total,total});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:'GROUP',
+    currencyCode:'INR',currencyDigits:2,sales_total:total,payment_status:'Unpaid',payment_pending:total});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  const turns=[];
+  for(const [text,expected] of [
+    ['INR 1,25,000.50',12500050],['125,000.50 rupees',12500050],
+    ['one lakh twenty five thousand rupees and fifty paise',12500050],
+    ['one crore and five rupees',1000000500],
+    ['1,25,00.50'],['12,34,567,890'],['one thousand lakh'],['two lakh lakh'],
+    ['one crore one hundred lakh'],['one lakh or two lakh'],['1,250.005']
+  ]){
+    const question='Collect '+text+' by UPI for invoice INV-GROUP';
+    const reply=await post('ask',{question});
+    turns.push({question,answer:reply.answer,amount:reply.collection?.amount,review:!!reply.invoice_payment_review});
+    if(process.env.GROUPED_INVOICE_PROOF)fs.writeFileSync(process.env.GROUPED_INVOICE_PROOF,JSON.stringify(turns,null,2));
+    assert.equal(reply.collection?.amount,expected,text+' '+reply.answer);
+    assert.equal(!!reply.invoice_payment_review,expected!==undefined,text);
+    if(expected)assert.equal(reply.collection.due,1500000000);
+    else assert.equal(reply.invoice_payment_draft,undefined,text);
+  }
+  assert.equal((await invoices.findOne({_id:invoiceId})).balance,total);
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,total);
+  assert.equal(await db.collection('transaction').countDocuments({}),0);
 });
 
 test('spoken invoice amounts keep paise, currency and tender through review without guessing',async t=>{

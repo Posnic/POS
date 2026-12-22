@@ -36,20 +36,29 @@ function wholeAmount(text) {
   if (/^\d+$/.test(text)) return text;
   if (!/^[a-z]+(?:[ -][a-z]+)*$/.test(text) || text === 'a') return;
   const words = text.split(/[ -]/);
-  const scale = words.indexOf('thousand');
-  if (scale < 0) {
-    const value = spokenGroup(words);
-    if (Number.isInteger(value)) return String(value);
-    return;
+  // Read scales in descending order. Each group must fit below the
+  // previous scale, so "one lakh one hundred thousand" is ambiguous.
+  let total = 0;
+  let ceiling = Infinity;
+  for (const [name, multiplier] of [
+    [/^crores?$/, 10000000],
+    [/^la(?:kh|c)s?$/, 100000],
+    [/^thousand$/, 1000],
+  ]) {
+    const index = words.findIndex((word) => name.test(word));
+    if (index < 0) continue;
+    const group = spokenGroup(words.slice(0, index));
+    const value = group * multiplier;
+    if (!Number.isInteger(value) || value >= ceiling) return;
+    total += value;
+    ceiling = multiplier;
+    words.splice(0, index + 1);
+    if (!words.length) return String(total);
+    if (words[0] === 'and') words.shift();
   }
-  const thousands = spokenGroup(words.slice(0, scale));
-  if (!Number.isInteger(thousands)) return;
-  const rest = words.slice(scale + 1);
-  if (!rest.length) return String(thousands * 1000);
-  if (rest[0] === 'and') rest.shift();
-  if (rest.length === 1 && rest[0] === 'a') return;
-  const units = spokenGroup(rest);
-  if (Number.isInteger(units)) return String(thousands * 1000 + units);
+  if (words.length === 1 && words[0] === 'a') return;
+  const units = spokenGroup(words);
+  if (Number.isInteger(units)) return String(total + units);
 }
 
 // Only an explicit rupee unit permits a paise component. Preserve decimal
