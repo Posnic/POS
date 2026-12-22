@@ -7,10 +7,12 @@
     var refreshTimer;
     var cartObserver;
     function refreshVisible() {
-        if (!$('#tender_receipt_preview').is(':visible')) return;
+        if (!$('#tender_receipt_preview').is(':visible') || $('#newsalespage').is(':visible')) return;
         ++revision; // Invalidate an older response as soon as the cart changes.
         clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(function () { PosnicPro.tenderReceipt.show(); }, 120);
+        refreshTimer = setTimeout(function () {
+            if (!$('#newsalespage').is(':visible')) PosnicPro.tenderReceipt.show();
+        }, 120);
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',
@@ -265,6 +267,10 @@
             if (PosnicPro.sales.SaleAction === 'return') {
                 box.empty().hide(); $('#tender_amount_list').show(); return;
             }
+            // Save clears the cart while the cashier is choosing how to share
+            // this receipt. A late branch or stylesheet response still belongs
+            // to the bill that opened the payment screen.
+            var snapshot = cartData({});
             var message = $('<div class="text-muted text-center" role="status">')
                 .text(PosnicPro.i18n.t('lang_loading_print_preview', 'Loading print preview…'));
             box.empty().append(message).show();
@@ -284,7 +290,7 @@
                 var printer = window.electronAPI && window.electronAPI.printer;
                 if (!branch.receipt_designs && layout !== 'a4' && printer && printer.previewReceipt && PosnicPro.receiptData) {
                     try {
-                        var html = documentFor(branch, cartData(branch), layout);
+                        var html = documentFor(branch, $.extend({}, branch, snapshot), layout);
                         printer.previewReceipt(rawData(html), {
                             paperWidth: layout,
                             symbolGlyphs: PosnicPro.local.get('receipt_symbol_glyphs') !== 'false'
@@ -297,7 +303,7 @@
                 (branch.receipt_designs ? $.Deferred().resolve('').promise() : styles(layout)).then(function (css) {
                     if (current !== revision) { return; }
                     try {
-                        var data = cartData(branch);
+                        var data = $.extend({}, branch, snapshot);
                         mount(box, documentFor(branch, data, layout), css, layout);
                     } catch (error) {
                         console.warn('[receipt preview]', error.message);
