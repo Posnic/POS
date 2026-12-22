@@ -7765,6 +7765,45 @@ test('spoken measures select the selling unit and reconcile fractional cash rece
   if(process.env.ASSIST_MEASURE_PROOF)fs.writeFileSync(process.env.ASSIST_MEASURE_PROOF,JSON.stringify({ids,records},null,2));
 });
 
+for(const [key,question] of [['single','Sell 2 Box of Tea for cash'],['cart','New sale: 2 Box of Tea, 1 Water, cash.']]){
+  test('cash sale asks before choosing a package or literal name '+key,async()=>{
+    const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});
+    const a=await item('LITERAL',{name:'Box of Tea',unit:'piece',selling_price:90});
+    const b=await item('BULK',{name:'Tea',unit:'boxes',selling_price:60});
+    await item('OTHER',{name:'Tea',unit:'box',branch_id:otherBranch});
+    await item('WATER',{name:'Water',selling_price:15});
+    const state=async()=>({sales:await db.collection('sales').countDocuments(scope),
+      stock:await Promise.all([a,b].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
+    const before=await state();
+    const response=await nativeFetch(url+assistant+'ask',{method:'POST',headers:{authorization:'Bearer '+token,
+      'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify({question})});
+    const result=await response.json(),picker=result.item_picker,after=await state();
+    if(process.env.CHECKOUT_PACKAGE_DIR)fs.writeFileSync(path.join(process.env.CHECKOUT_PACKAGE_DIR,
+      'checkout-'+key+'.json'),JSON.stringify({question,status:response.status,message:result.message,
+        answer:result.data?.answer,total:result.data?.receipt_summary?.total,choices:picker?.choices,quantity:picker?.quantity,before,after},null,2));
+    assert.equal(response.status,400);
+    assert.equal(picker.quantity,2);
+    assert.deepEqual(picker.choices.map(x=>x.id).sort(),[String(a),String(b)].sort());
+    assert.deepEqual(after,before);
+    const resolved=[];
+    for(const choice of picker.choices){
+      const lines=picker.lines.slice();
+      lines[picker.line]=picker.quantity+' x '+choice.id;
+      const command='Sell '+lines.join('\n')+' for cash';
+      const draft=await ask(command);
+      assert.ok(draft.cash_review,draft.answer);
+      const expected=(choice.code==='BULK'?120:180)+(key==='cart'?15:0);
+      assert.equal(draft.receipt_summary.total,expected);
+      assert.deepEqual(draft.receipt_summary.lines.map(l=>[l.item_name,l.qty]),
+        [[choice.name,2],...(key==='cart'?[['Water',1]]:[])]);
+      resolved.push({command,code:choice.code,answer:draft.answer,expected,total:draft.receipt_summary.total});
+    }
+    assert.deepEqual(await state(),before);
+    if(process.env.CHECKOUT_PACKAGE_DIR)fs.writeFileSync(path.join(process.env.CHECKOUT_PACKAGE_DIR,
+      'resolved-'+key+'.json'),JSON.stringify(resolved,null,2));
+  });
+}
 test('spoken measures keep exact product names and require compatible outlet units',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});

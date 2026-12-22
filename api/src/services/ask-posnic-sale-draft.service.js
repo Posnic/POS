@@ -154,6 +154,16 @@ const saleProjection = {
     items_expiry_date: 1,
 };
 const savedItem = /^@item:([a-f0-9]{24})$/i;
+// "Box of Tea" can be the complete item name or Tea sold by the box.
+// Include both in the same scoped lookup, including the multi-line fast path.
+function packageCondition(query) {
+  if (!/^[a-z]+\s+of\s+/i.test(query)) return;
+  const pack=packageQuery(query);
+  if (!pack || ['kg','g','l','ml'].includes(pack.units[0])) return;
+  const label=pack.label.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+  return {name:new RegExp('^'+label+'$','i'),unit:new RegExp('^(?:'+pack.units.join('|')+')$','i')};
+}
+
 function exactConditions(query,exact) {
   const alternatives = [
     ...salesSearch.conditions(['name'], query, exact),
@@ -183,6 +193,11 @@ async function batchExact(model,items,raw,channel,checkMissing=false) {
   queries.forEach((q,i)=>{
     const exact=new RegExp('^'+escaped[i]+'$','i');
     const terms=exactConditions(q,exact);
+    const packaged=channel==='pos' && packageCondition(q);
+    if (packaged) {
+      terms.push(packaged);
+      conditions.push(packaged);
+    }
     if(checkMissing){
       const variants=variantConditions(q);
       families.push(...variants.map(v=>v.variant_parent_name));
@@ -211,6 +226,8 @@ async function matchItem(model, items, query, { allowMissing = false, forSale = 
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exact = new RegExp('^' + escaped + '$', 'i');
   const alternatives = exactConditions(query,exact);
+  const packagedMatch=forSale && channel==='pos' && packageCondition(query);
+  if (packagedMatch) alternatives.push(packagedMatch);
   const filter = forSale ? sellableCatalog(channel) : { ...activeCatalog(), is_deleted: { $ne: true } };
   const findMatches = (conditions) => catalogMatches(items
     .find(
