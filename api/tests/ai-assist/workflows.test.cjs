@@ -33705,6 +33705,66 @@ test('invoice collection settles the remaining balance across turns and tenders 
   assert.equal(closed.invoice_payment_review,undefined);
 });
 
+test('invoice payment replacement blocks the previous chat review but preserves receipt retries',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Revision fixture'});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-REPLACE',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'REPLACE',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+    await db.collection('customers').deleteOne({_id:customer});
+  });
+  const snap=async()=>({
+    balance:(await invoices.findOne({_id:invoiceId})).balance,
+    pending:(await sales.findOne({_id:saleId})).payment_pending,
+    receipts:(await invoices.findOne({_id:invoiceId})).payments?.length||0,
+    ledger:await db.collection('transaction').countDocuments({customer_id:customer,type:'in'})
+  });
+  const original=await ask('Collect full balance by card for invoice INV-REPLACE');
+  assert.equal(original.collection.amount,12000);
+  const next=question=>post('ask',{question,conversation_id:original.conversation_id});
+  const revised=await next('Collect 35.75 by UPI for invoice INV-REPLACE');
+  assert.equal(revised.collection.amount,3575);
+  const submit=(review,status=200)=>post('invoices/payment',
+    {token:review.invoice_payment_review,collection:review.collection},{status,envelope:status!==200});
+  const before=await snap();
+  assert.deepEqual(before,{balance:120,pending:120,receipts:0,ledger:0});
+  await submit(original,409);
+  assert.deepEqual(await snap(),before);
+  assert.equal((await submit(revised)).balance,84.25);
+  const after=await snap();
+  assert.deepEqual(after,{balance:84.25,pending:84.25,receipts:1,ledger:1});
+  const third=await next('Collect 10 by card for invoice INV-REPLACE');
+  assert.equal(third.collection.amount,1000);
+  assert.equal((await submit(revised)).already,true);
+  const change=await next('Collect 20 for invoice INV-REPLACE');
+  assert.equal(change.intent,'invoice_payment_details');
+  await submit(third,409);
+  assert.deepEqual(await snap(),after);
+  const separate=await ask('Collect 5 cash for invoice INV-REPLACE');
+  assert.notEqual(separate.conversation_id,original.conversation_id);
+  const fourth=await next('Collect 20 by cheque for invoice INV-REPLACE');
+  const chats=db.collection('ask_posnic_conversations');
+  await chats.deleteOne({_id:new ObjectId(original.conversation_id)});
+  await submit(fourth,409);
+  assert.deepEqual(await snap(),after);
+  assert.equal((await submit(revised)).already,true);
+  assert.equal((await submit(separate)).balance,79.25);
+  const prefs=db.collection('ask_posnic_preferences'),filter={license:String(license)};
+  const prior=await prefs.findOne(filter);
+  t.after(async()=>{if(prior)await prefs.replaceOne(filter,prior);else await prefs.deleteOne(filter);});
+  await prefs.updateOne(filter,{$set:{store_conversations:false}},{upsert:true});
+  const stored=await chats.countDocuments({});
+  const privateReview=await ask('Collect 10 cash for invoice INV-REPLACE');
+  assert.equal(await chats.countDocuments({}),stored);
+  assert.equal((await submit(privateReview)).balance,69.25);
+  assert.equal((await submit(privateReview)).already,true);
+  assert.deepEqual(await snap(),{balance:69.25,pending:69.25,receipts:3,ledger:3});
+});
+
 test('correcting a full balance before invoice selection collects only the revised amount',async t=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales');
   const invoiceId=new ObjectId(),saleId=new ObjectId();

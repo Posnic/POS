@@ -342,7 +342,7 @@ async function prepare(req, question) {
       delete draft.amount;
     }
   }
-  await authorize(req);
+  const prefs = await authorize(req);
   const detected = require('./ai-assist-review-language').commandLanguage(question);
   if (detected) draft.language = detected;
   const language = ['hi', 'ta'].includes(draft.language) ? draft.language : 'en';
@@ -481,29 +481,31 @@ async function prepare(req, question) {
     amount: Math.round(draft.amount * 100),
     due: Math.round(snapshot.balance * 100),
   };
-  const token = jwt.sign(
-    {
-      ...platform.scope(req),
-      invoice: draft.id,
-      sale: String(sale._id),
-      amount: draft.amount,
-      method: draft.method,
-      identity,
-      balance: snapshot.balance,
-      request_id: collection.request_id,
-      collection,
-    },
-    secret(),
-    { algorithm: 'HS256', audience, expiresIn: '10m' }
-  );
+  const sign = (conversation) =>
+    jwt.sign(
+      {
+        ...platform.scope(req),
+        conversation: prefs.store_conversations === false ? null : conversation,
+        invoice: draft.id,
+        sale: String(sale._id),
+        amount: draft.amount,
+        method: draft.method,
+        identity,
+        balance: snapshot.balance,
+        request_id: collection.request_id,
+        collection,
+      },
+      secret(),
+      { algorithm: 'HS256', audience, expiresIn: '10m' }
+    );
   const remaining = currency + ' ' + (snapshot.balance - draft.amount).toFixed(2);
   const label = tenders[language][tenders.en.indexOf(draft.method)];
   return {
     intent: 'invoice_payment_review',
-    invoice_payment_source: paymentSource,
+    invoice_payment_source: { ...paymentSource, request: collection.request_id },
     ...locale,
     invoice_id: draft.id,
-    invoice_payment_review: token,
+    sign,
     collection,
     summary: {
       hi: 'इनवॉइस ' + number + ' के भुगतान की पुष्टि करें।',
@@ -551,6 +553,34 @@ async function prepare(req, question) {
   };
 }
 
+// Read only the identifiers of saved turns. A later amount prompt for this
+// invoice also retires the previous review, even before a method is chosen.
+async function checkLatestPayment(req, review) {
+  if (review.conversation === null) return; // Conversation storage was disabled.
+  if (!/^[a-f0-9]{24}$/i.test(review.conversation)) fail('Request a fresh payment review.', 409);
+  const chat = await req.db.collection('ask_posnic_conversations').findOne(
+    { _id: new ObjectId(review.conversation), ...platform.scope(req) },
+    {
+      projection: {
+        'messages.role': 1,
+        'messages.payload.intent': 1,
+        'messages.payload.invoice_id': 1,
+        'messages.payload.invoice_payment_draft.id': 1,
+        'messages.payload.invoice_payment_source.request': 1,
+      },
+    }
+  );
+  const latest = chat?.messages?.findLast(
+    ({ role, payload }) =>
+      role === 'assistant' &&
+      ((payload?.intent === 'invoice_payment_review' && payload.invoice_id === review.invoice) ||
+        (payload?.intent === 'invoice_payment_details' &&
+          payload.invoice_payment_draft?.id === review.invoice))
+  );
+  if (latest?.payload.invoice_payment_source?.request !== review.request_id)
+    fail('This payment review is no longer current. Check the latest invoice details.', 409);
+}
+
 async function confirm(req, res) {
   const prefs = await authorize(req);
   const verifyAccess = require('./ai-assist-verified-read').beforeWrite(
@@ -579,7 +609,7 @@ async function confirm(req, res) {
     fail('The customer, invoice or currency changed. Review the payment again.', 409);
   // A cashier's session can close or move while the ledger is being read.
   // Use the signed invoice ID, and never restart a payment after the claim.
-  req.verifyAssistPayment = async () => {
+  req.verifyAssistPayment = async ({ newClaim } = {}) => {
     const current = await findInvoice(req, { id: review.invoice });
     if (
       !current ||
@@ -588,6 +618,7 @@ async function confirm(req, res) {
       invoiceSync.paymentIdentity(sale, current) !== review.identity
     )
       fail('The invoice changed. Review the payment again.', 409);
+    if (newClaim) await checkLatestPayment(req, review);
     await verifyAccess();
     if (!approvalDeadline.current(review)) fail('Review the invoice payment again.', 409);
   };
@@ -615,7 +646,8 @@ async function proposal(req, command, question = command) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  const { invoice_payment_review, collection, ...message } = data;
+  const { sign, collection, ...message } = data;
+  const invoice_payment_review = sign?.(conversation_id);
   await platform.saveMessage(req, conversation_id, 'assistant', message);
   const response = { ...message, invoice_payment_review, collection, conversation_id };
   delete response.invoice_payment_source;

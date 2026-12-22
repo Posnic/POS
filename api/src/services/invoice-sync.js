@@ -376,7 +376,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     };
     // Authorization must follow every asynchronous lookup for a new claim.
     // Once claimed, finish the same payment without splitting its writes.
-    if (context.beforePayment) await context.beforePayment();
+    if (context.beforePayment) await context.beforePayment({ newClaim: true });
     const claim = await sales.updateOne(
       {
         // The database may receive the claim after the signed review expires.
