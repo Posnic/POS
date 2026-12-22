@@ -72,6 +72,105 @@ function item(row) {
     expires: row.items_expiry_date || null,
   };
 }
+// Separate from the stock revision so a sale does not invalidate a name edit.
+function detailsRevision(row) {
+  return mobile.hash(
+    mobile.canonical({
+      name: row.name ?? null,
+      legacy: row.item_name ?? null,
+      supplier: String(row.supplier_id || ''),
+      supplierName: row.supplier_name ?? null,
+    })
+  );
+}
+function catalogueItem(req, row) {
+  const result = item(row);
+  if (!mobile.allowed(req.user, 'supplier', 'read')) {
+    result.supplierId = '';
+    result.supplierName = '';
+  }
+  if (mobile.allowed(req.user, 'item', 'write')) result.detailsRevision = detailsRevision(row);
+  return result;
+}
+async function editDetails(req) {
+  const c = await access(req, true);
+  const body = req.body || {};
+  const { scope, name, supplierId, detailsRevision: expected } = body;
+  if (
+    !scope ||
+    scope.shopId !== c.shopId ||
+    scope.branchId !== String(c.branchId) ||
+    scope.staffId !== String(c.userId)
+  )
+    mobile.fail('Refresh your shop and try again.', 409);
+  if (
+    Object.keys(body).some(
+      (k) => !['scope', 'name', 'supplierId', 'detailsRevision'].includes(k)
+    ) ||
+    (name === undefined && supplierId === undefined) ||
+    typeof expected !== 'string'
+  )
+    mobile.fail('Invalid item edit.', 400);
+  const live = { is_deleted: { $ne: true }, del_status: { $nin: [1, '1', true] } };
+  const items = req.db.collection('items');
+  const filter = { ...wall(c), ...live, _id: oid(req.params.id) };
+  const row = await items.findOne(filter);
+  if (!row) mobile.fail('Item not found in this branch.', 409);
+  if (detailsRevision(row) !== expected) mobile.fail('Item changed. Refresh before editing.', 409);
+  const changes = {};
+  if (name !== undefined) {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      name.length > 160 ||
+      [...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)
+    )
+      mobile.fail('Enter a valid item name.', 400);
+    changes.name = name.trim();
+    if (row.item_name !== undefined) changes.item_name = changes.name;
+  }
+  if (supplierId !== undefined) {
+    if (!mobile.allowed(req.user, 'supplier', 'read'))
+      mobile.fail('Supplier access required.', 403);
+    const supplier = await req.db.collection('suppliers').findOne({
+      ...withBranchScope({ license: c.license }, c.branchId),
+      ...live,
+      _id: oid(supplierId),
+      status: { $nin: ['inactive', false, 0, '0'] },
+    });
+    if (!supplier) mobile.fail('Choose an active supplier in this branch.', 409);
+    changes.supplier_id = supplier._id;
+    changes.supplier_name = supplier.name || supplier.supplier_name || '';
+  }
+  // Compare the exact fields read. Never replace the item or rewrite its balance.
+  const result = await items.updateOne(
+    {
+      ...filter,
+      name: row.name ?? null,
+      item_name: row.item_name ?? null,
+      supplier_id: row.supplier_id ?? null,
+      supplier_name: row.supplier_name ?? null,
+    },
+    {
+      $set: { ...changes, updated_by: String(req.user.username || req.user.name || c.userId) },
+      $currentDate: { updated_date: true },
+    }
+  );
+  if (!result.matchedCount) mobile.fail('Item changed. Refresh before editing.', 409);
+  require('../sync/outbox').enqueue({
+    collection: 'items',
+    documentId: row._id,
+    reason: 'inventory',
+  });
+  const fresh = await items.findOne(filter);
+  if (!fresh) mobile.fail('Refresh inventory.', 409);
+  return {
+    shopId: c.shopId,
+    branchId: String(c.branchId),
+    staffId: String(c.userId),
+    item: catalogueItem(req, fresh),
+  };
+}
 async function catalogue(req) {
   const c = await access(req);
   const kind = req.query?.kind || 'items';
@@ -124,7 +223,7 @@ async function catalogue(req) {
     asOf: new Date().toISOString(),
     rows:
       kind === 'items'
-        ? page.map(item)
+        ? page.map((r) => catalogueItem(req, r))
         : page.map((r) => ({
             id: String(r._id),
             name: String(r.name || r.category_name || r.supplier_name || ''),
@@ -789,6 +888,7 @@ async function policy(req) {
   };
 }
 module.exports = {
+  editDetails,
   access,
   item,
   catalogue,
