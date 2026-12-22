@@ -26,7 +26,7 @@ function bounds(parts) {
 // disappear while extracting a time. A missing clock is not midnight.
 function parse(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/’/g,"'").replace(/\s+/g,' ')
-    .replace(/[?!.]+$/,'').trim().replace(/^(?:hey|hi)[, ]+/,'').replace(/^just checking[, —:-]+/,'');
+    .replace(/[?!.]+$/,'').trim().replace(/^(?:hey|hi)[, ]+/,'').replace(/^just checking[, \u2014:-]+/,'');
   const spanishClock=/^¿?(?:qué|cuáles) (?:productos|artículos) en (?:stock|bodega) (?:no se vendieron|sin ventas|no se han vendido) (?:hoy )?desde (?:las? )?(\d{1,2}:\d{2})(?: de hoy)?$/u.exec(text);
   if(spanishClock){
     const start=minutes(spanishClock[1]);
@@ -101,7 +101,7 @@ function reply(question) {
 function morning(text) {
   // Opening is a local clock boundary when paired with "now". An
   // unqualified "since opening" may instead refer to the shop's lifetime.
-  const shelf=text.replace(/^(?:hey[, ]+)?(?:just checking|quick question)[, —:-]+/,'');
+  const shelf=text.replace(/^(?:hey[, ]+)?(?:just checking|quick question)[, \u2014:-]+/,'');
   const opening=/ (?:between (?:opening|when we opened) and now|from (?:opening|when we opened) (?:to|until|till) now|since (?:opening|we opened) this morning)$/.exec(shelf);
   if(opening){
     const subject=shelf.slice(0,opening.index);

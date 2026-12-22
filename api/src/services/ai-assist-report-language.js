@@ -17,7 +17,7 @@ const aliases = new Map(Object.entries(calendar).flatMap(([unit,names])=>names.m
 const calendarWords = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_-])(?:'+[...aliases.keys()].join('|').replaceAll(' ','\\s+')+')(?![\\p{L}\\p{M}\\p{N}_-])','gu');
 function periods(phrase) {
   const units=Array.from(phrase.matchAll(calendarWords), match=>aliases.get(match[0].replace(/\s+/g,' ')));
-  const subject=phrase.replace(/[’‘]/g,"'").trim().split(/[,—–-] *(?=(?:cash|card|upi)\b)/u,1)[0].trim().replace(/[?!.]+$/,'');
+  const subject=phrase.replace(/[’‘]/g,"'").trim().split(/[,\u2014\u2013-] *(?=(?:cash|card|upi)\b)/u,1)[0].trim().replace(/[?!.]+$/,'');
   if(dayToDateSubject.test(subject)) units.push('today');
   return units;
 }
@@ -185,8 +185,8 @@ function rankingHours(question) {
   if(!/\d/.test(question))return;
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim()
     .replace(/^(?:hey|hi|oye|mira|also)[, ]+/,'')
-    .replace(/^(?:just checking|hier ist ganz schön was los|dá uma olhada(?: aí)?(?:, por favor)?|por favor)[,: —–-]+/,'')
-    .replace(/^(?:haben sie kurz zeit\?|ah,? nesse (?:horário movimentado|movimento todo),|just (?:had )?a quick (?:one|question)[,:—–-]) */,'')
+    .replace(/^(?:just checking|hier ist ganz schön was los|dá uma olhada(?: aí)?(?:, por favor)?|por favor)[,: \u2014\u2013-]+/,'')
+    .replace(/^(?:haben sie kurz zeit\?|ah,? nesse (?:horário movimentado|movimento todo),|just (?:had )?a quick (?:one|question)[,:\u2014\u2013-]) */,'')
     .replace(/^dites-moi,? /,'')
     .replace(/^¿/,'');
   const match=/^(.+?) (between|from|entre|das|zwischen|de) (?=\d)(.+?)(?: (today|yesterday|hoje|ontem|hoy|ayer|heute|gestern|hier|aujourd'hui))?$/u.exec(clockLast(text));
@@ -226,7 +226,7 @@ function salesHours(question) {
   if(!/\d/.test(question))return;
   const text=question.normalize('NFC').trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ')
     .replace(/[.!?]+$/,'').trim().replace(/^(?:hey|hi|oye|mira|dites-moi)[, ]+/,'')
-    .replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'').replace(/^¿/,'');
+    .replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: \u2014\u2013-]+/,'').replace(/^¿/,'');
   const ordered=clockLast(text).replace(/(bénéfice brut(?: des ventes)?) (?:d'|de )(aujourd'hui|hier)(?:,? hors frais)? (?=entre |de )/,"$1 $2 ");
   const range=/^(.+?),? (today|yesterday|hoy|ayer|hier|aujourd'hui|ce matin|hoje|ontem),? (between|from|entre|das|de) (\d.+)$/.exec(ordered);
   if(!range)return;
@@ -261,7 +261,7 @@ function salesHours(question) {
 
 function receiptHours(question) {
   const text=question.toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
-    .replace(/^(?:hey|hi)[, ]+/,'').replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: —–-]+/,'')
+    .replace(/^(?:hey|hi)[, ]+/,'').replace(/^(?:just wondering|quick q(?:uestion)?|just checking)[,: \u2014\u2013-]+/,'')
     .replace(/^(?:can|could|would) you (?:please )?(?:tell me |show me )?/,'');
   const range=/^(.+?) (today|yesterday),? (?:(?:counting|including) (?:every (?:transaction|sale|receipt)|all (?:transactions|sales|receipts)) )?(between|from|since) (.+)$/.exec(text);
   if(!range)return;
@@ -314,7 +314,7 @@ function openEndedSales(question) {
 const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )?card|upi)(?:(?:, |,? and )(?:cash|(?:credit |debit )?card|upi))*(?:,? (?:and|or) (?:anything else(?: rung up)?|all other (?:methods|tenders)))?$/;
 // A list of payment examples only has universal scope when it explicitly
 // includes other methods. Keep a closed list or any trailing filter intact.
-const inclusiveExamples = /^(?:cash|(?:debit |credit )?card|upi)(?:, (?:cash|(?:debit |credit )?card|upi)){0,4},? or (?:whatever|anything else|any other (?:payment )?method|all other (?:methods|tenders))(?:, | *[—–-] *)(.+)$/;
+const inclusiveExamples = /^(?:cash|(?:debit |credit )?card|upi)(?:, (?:cash|(?:debit |credit )?card|upi)){0,4},? or (?:whatever|anything else|any other (?:payment )?method|all other (?:methods|tenders))(?:, | *[\u2014\u2013-] *)(.+)$/;
 const dailySum = /^(?:(?:(?:what's|what is|what was|show(?: me)?|give me) )?(?:the |our )?(?:full|total|overall) (?:sales(?: amount| haul)?|take|takings|revenue|turnover)|how much did (?:we|the register) (?:take in|pull in|collect|ring up) (?:altogether|overall|in total)) (?:for )?(?:today|yesterday)(?:,? straight up)?$/;
 const dayToDateSubject=/^(?:so,? )?(?:(?:uh|um),? )?(?:(?:what's|what does|how does) )?(?:the )?day's (?:total|sales|take|takings)(?: look like)? so far$/;
 function combinedSales(question) {
@@ -341,7 +341,7 @@ function combinedSales(question) {
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
   // Require an explicit all-methods ending and consume the entire
   // subject so a date, exclusion or outlet qualifier cannot be lost.
-  const inclusiveTail=text.match(/^(.+?)(?:, | *[—–-] *)(?:cash|card|upi)(?:(?:, |,? and )(?:cash|card|upi)){0,3}(?:, |,? and )(?:everything(?: else| rolled in| included)?|the whole lot|all (?:other )?(?:payment methods|methods|tenders))$/);
+  const inclusiveTail=text.match(/^(.+?)(?:, | *[\u2014\u2013-] *)(?:cash|card|upi)(?:(?:, |,? and )(?:cash|card|upi)){0,3}(?:, |,? and )(?:everything(?: else| rolled in| included)?|the whole lot|all (?:other )?(?:payment methods|methods|tenders))$/);
   if (inclusiveTail) {
     // Normalize spoken framing only on the amount clause, after proving
     // the entire trailing list is inclusive. Preserve date and actor.
@@ -355,7 +355,7 @@ function combinedSales(question) {
   const exampleList = inclusiveExamples.exec(text);
   if (exampleList && dailySum.test(exampleList[1])) return true;
   if (recordedRegisterTotal(text)) return true;
-  if (/^(?:mal kurz gefragt[, —–:-]+)?wie sieht (?:denn )?(?:der |unser )?gesamtumsatz (?:für )?(?:heute|gestern) aus,? (?:also )?(?:alles )?(?:inklusive |insgesamt )?(?:aus|mit|bei) allen (?:zahlungsarten|zahlungsmethoden|zahlungsweisen)(?: bis jetzt)?$/.test(text)) return true;
+  if (/^(?:mal kurz gefragt[, \u2014\u2013:-]+)?wie sieht (?:denn )?(?:der |unser )?gesamtumsatz (?:für )?(?:heute|gestern) aus,? (?:also )?(?:alles )?(?:inklusive |insgesamt )?(?:aus|mit|bei) allen (?:zahlungsarten|zahlungsmethoden|zahlungsweisen)(?: bis jetzt)?$/.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)?,? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:में जोड़कर|को मिलाकर) (?:बताएं|बताओ|दिखाओ)।?$/u.test(text)) return true;
   // Explicitly inclusive totals can list examples after the requested day.
   if (/^how much (?:have we sold|did we sell) (?:today|yesterday|(?:last|this) (?:week|month|year)) (?:altogether|in total|overall)$/.test(text)) return true;
@@ -407,7 +407,7 @@ function combinedSales(question) {
   // another sentence. Preserve the anchored amount and tender checks.
   // Only consume a second clause that restates a single amount. Leave
   // payment splits, exceptions and additional periods for separate routing.
-  const restatement=/[.?!—–] (?:i |we )?(?:just |only )?(?:want|need) (?:the |one )?(?:full|total|combined|overall) (?:amount|sum|figure|total)(?: rung (?:up|through)| collected)?( so far)?$/;
+  const restatement=/[.?!\u2014\u2013] (?:i |we )?(?:just |only )?(?:want|need) (?:the |one )?(?:full|total|combined|overall) (?:amount|sum|figure|total)(?: rung (?:up|through)| collected)?( so far)?$/;
   const tail=restatement.exec(text);
   const amount=tail && (!tail[1] || /\btoday\b/.test(text)) ? text.slice(0,tail.index) : text;
   const inclusiveText=require('./ai-assist-request-prefix').strip(amount).replace(tenderExamples,'')
@@ -417,7 +417,7 @@ function combinedSales(question) {
     // Move a final period next to the amount so the two-period guard still applies.
     .replace(/ (from|across|with) (all payment (?:methods|types|modes) combined) for (today|yesterday|(?:this|last) (?:week|month|year))$/,' for $3 $1 $2')
     .replace(/^(?:hey|hi)[, ]+/,'')
-    .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: —–-]+/,'')
+    .replace(/^(?:(?:just|mind|would you mind) checkin(?:g|['’])?|just wondering|quick question|just a quick one)[,: \u2014\u2013-]+/,'')
     .replace(/^(?:can|could|would) you (?:quickly |please )?check /,'');
   // A statement of inclusion modifies one total. A request for individual
   // tender amounts, or a list limited to specific methods, stays separate.
@@ -581,7 +581,7 @@ function inventoryIntent(question) {
   if (/^welche (?:artikel|produkte|waren) (?:im lager|auf lager|im bestand) (?:hatten|haben) (?:heute|gestern) (?:keine|null|0) (?:verkäufe|verkaufseinheiten|verkauften einheiten)(?: erzielt| verzeichnet)?[?!.]*$/u.test(inventoryText.toLowerCase())) return 'no_sale_items';
   // A zero-sales predicate excludes slow movers with any posted units.
   const stockQuery=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
-    .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :—–-]+/u,'');
+    .replace(/^(?:na,? )?wie sieht(?:['’]s| es) aus[, :\u2014\u2013-]+/u,'');
   if (/^(?:(?:kannst|könntest) du (?:mal )?(?:kurz )?(?:schauen|prüfen),? )?welche (?:lagerartikel|produkte auf lager) (?:heute|gestern) (?:auf|bei) (?:null|0) verkaufseinheiten stehen[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   if (/^welche (?:lagerartikel|lagerprodukte|(?:artikel|produkte) auf lager) hatten (?:heute|gestern) (?:null|0|keine) verkäufe[?!.]*$/u.test(stockQuery)) return 'no_sale_items';
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();

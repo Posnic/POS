@@ -8,9 +8,9 @@ const germanThreshold='unter (?:(?:dem|ihrem) (?:mindestbestand|meldebestand|bes
 const listRequest=/^(?:(?:can|could|would) you (?:please |just )?)?(?:run a check on|check|run|give|show|pull up|get|grab|fetch|list)(?: me)? (?:a (?:quick )?list of )?/;
 const point='(?:(?:their|the) )?(?:(?:reorder|restock) (?:points?|levels?|thresholds?)|minimum stock levels?)';
 const presentOnly=[
-  new RegExp("^(?:(?:which|what) (?:items|products|goods) (?:we've|we have) (?:dipped|fallen|dropped) (?:under|below) "+point+"(?: on)?|(?:what's running low ?[—–-] ?)?(?:stuff|items|products) that(?:'s| have| has) (?:dipped|fallen|dropped) (?:under|below) "+point+") (?:right now|currently)$"),
+  new RegExp("^(?:(?:which|what) (?:items|products|goods) (?:we've|we have) (?:dipped|fallen|dropped) (?:under|below) "+point+"(?: on)?|(?:what's running low ?[\u2014\u2013-] ?)?(?:stuff|items|products) that(?:'s| have| has) (?:dipped|fallen|dropped) (?:under|below) "+point+") (?:right now|currently)$"),
   /^अभी (?:ऐसे )?कौन से (?:प्रोडक्ट|उत्पाद|सामान|आइटम) (?:ऐसे )?हैं जिनका स्टॉक रीऑर्डर (?:लेवल|पॉइंट) से (?:नीचे (?:चला गया है|है)|कम (?:हो गया है|है))$/u,
-  /^(?:bhai,? )?(?:thoda )?(?:dekh ke )?(?:batao(?: na)?[ ,—–-]+)?kaun(?:-kaun)? (?:si|se) (?:cheezein|items|products) abhi (?:apne )?reorder (?:level|point) (?:ke|se) (?:neeche|niche) (?:(?:pahunch|chali|chale) (?:gayi|gaye) )?hain$/,
+  /^(?:bhai,? )?(?:thoda )?(?:dekh ke )?(?:batao(?: na)?[ ,\u2014\u2013-]+)?kaun(?:-kaun)? (?:si|se) (?:cheezein|items|products) abhi (?:apne )?reorder (?:level|point) (?:ke|se) (?:neeche|niche) (?:(?:pahunch|chali|chale) (?:gayi|gaye) )?hain$/,
   /^abhi kaun (?:si|se) (?:cheezin|cheezein|items|products) (?:(?:apne|unke) )?reorder (?:level|point) se (?:neeche|niche) (?:(?:chali gayi|chale gaye) )?hain$/,
 ];
 // Bind the whole subject, comparison and threshold independently. A bare
@@ -130,13 +130,13 @@ const current = [
 const day=/(?<![\p{L}\p{M}])(?:today|heute|hoje|aujourd'hui|hoy|आज)(?![\p{L}\p{M}])/gu;
 // Allow a conversational lead or a restatement of the same scope.
 // Retain unknown context so a location, exclusion or time cannot disappear.
-const opening=/^(?:(?:na,? )?was läuft (?:gerade )?knapp(?: bei uns| ein)?(?:[?.:] | ?[–—-] ?)|(?:what (?:needs restocking|is running low)|was braucht nachschub|(?:tá|está) faltando o qu[eê](?: aqui)? no estoque)(?:, (?:mano|amigo))?[.?] |(?:please|bitte|por favor|s'il te plaît),? )/;
+const opening=/^(?:(?:na,? )?was läuft (?:gerade )?knapp(?: bei uns| ein)?(?:[?.:] | ?[\u2013\u2014-] ?)|(?:what (?:needs restocking|is running low)|was braucht nachschub|(?:tá|está) faltando o qu[eê](?: aqui)? no estoque)(?:, (?:mano|amigo))?[.?] |(?:please|bitte|por favor|s'il te plaît),? )/;
 const closing=/(?:, (?:bitte|hab (?:das |ich (?:grad |gerade )?)im blick|por favor|please|s'il te plaît)|,? là tout de suite| right now)$/;
 // Two clauses can describe the same watchlist. Only reconcile a generic
 // low-stock clause with a complete comparison. Keep any additional filter,
 // conflicting comparison or time qualifier unresolved.
 function restatedLevel(requested) {
-  const parts=requested.split(/(?:\s*[—–:]\s*|[?.!] +)/);
+  const parts=requested.split(/(?:\s*[\u2014\u2013:]\s*|[?.!] +)/);
   if(parts.length!==2)return;
   const generic=/^(?:(?:just )?(?:want to|wanna) see )?what(?: stock)?(?:'s| is) (?:running )?low(?: on stock| in stock)?(?: right now| currently)?$/;
   const detail=generic.test(parts[0]) ? parts[1] : generic.test(parts[1]) ? parts[0] : null;
